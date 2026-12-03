@@ -40,9 +40,21 @@
 import { expect, test, type Download, type Locator, type Page, type Request, type TestInfo } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-import { focusCanvas, saveNow } from "../e2e/_frame";
-import { activate, images, openBatch, openProject, putAwayPanel, token, zipEntries, zipEntry } from "./_walk";
+import { closeReview, expectPinnedSchema, focusCanvas, openInfo, openReview, openReviewAll, reviewMove, reviewTile, saveNow } from "../e2e/_frame";
+import {
+  activate,
+  closeTags,
+  images,
+  openBatch,
+  openProject,
+  openTags,
+  putAwayPanel,
+  token,
+  zipEntries,
+  zipEntry,
+} from "./_walk";
 import { emptyWorkspace } from "./_workspace";
+import { expectSection, openSection } from "../e2e/_sections";
 
 const TAG = "v1";
 
@@ -117,10 +129,24 @@ test.beforeEach(async ({ request }) => {
   await emptyWorkspace(request, token());
 });
 
-test("the whole cycle, from opening the app to a downloaded export", async ({ page }, info) => {
+test("the whole cycle, from opening the app to a downloaded export", async ({ page, request }, info) => {
   test.slow();
 
   const PROJECT = projectFor(info);
+
+  /*
+   * The project is made through the API, before the app opens. New project in the
+   * browser no longer makes an empty project: it asks for the classes, the files
+   * and the batch in one go, and `new-project.spec.ts` walks it against this same
+   * server. This walk is about what comes after — the schema editor's empty
+   * draft, Add images, the batch — so it starts from the empty project that
+   * dialog would never leave behind.
+   */
+  const created = await request.post("/projects", {
+    headers: { Authorization: `Bearer ${token()}` },
+    data: { name: PROJECT, description: "Driven by #59" },
+  });
+  expect(created.ok(), `POST /projects answered ${created.status()}`).toBe(true);
 
   // Collected across the whole walk rather than
   // asserted at one moment: a clean load should produce **zero** console errors and
@@ -229,28 +255,25 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // The credential a third party uses, exercised in the one place a browser can
     // still reach the form. The session cookie is *still in the jar* while this
     // runs, so it is also the proof that the bearer header is tried first.
-    await page.getByTestId("rail-sign-out").click();
-    await page.getByTestId("token-input").fill(token());
-    await page.getByTestId("token-submit").click();
+    // The way to it is Settings → Access ("Use a different token"), which verifies the token
+    // against the real server exactly as the front door's form does.
+    await page.getByTestId("rail-settings").click();
+    await page.getByTestId("settings-access-different-button").click();
+    await page.getByTestId("settings-access-token-input").fill(token());
+    await page.getByTestId("settings-access-token-submit").click();
+    await expect(page.getByTestId("settings-access-kind")).toHaveText("Token");
+    await page.getByTestId("rail-projects").click();
     // The rail is the product; reaching it means the credential was accepted by
     // the real `StoredTokenAuthProvider` against a real digest.
     await expect(page.getByTestId("app-rail")).toBeVisible();
   });
 
-  await test.step("create a project", async () => {
+  await test.step("open the project from the list", async () => {
     // From the project list, which is where `/` lands: there is no Home page.
     await expect(page.getByTestId("projects-screen")).toBeVisible();
-    await page.getByTestId("new-project").click();
-    await page.getByTestId("project-name").fill(PROJECT);
-    await page.getByTestId("project-description").fill("Driven by #59");
-    await page.getByTestId("create-submit").click();
-    // Straight into it: a project is made in order to do something with
-    // it, so the list it was made from is never the destination. The route is
-    // asserted as well as the screen, because "the callback fired" and "the app
-    // turned it into a URL" are two claims and only the second survives a
-    // reload.
+    await page.getByTestId(`open-${PROJECT}`).click();
     await expect(page.getByTestId("project-screen")).toBeVisible();
-    // A new project opens on its default section, spelled in the URL.
+    // A project opens on its default section, spelled in the URL.
     await expect(page).toHaveURL(/\/projects\/[0-9a-f-]{36}\/overview$/);
     // The open-project tab names it; no eyebrow line is drawn over the content.
     await expect(page.getByTestId(/^open-tab-[0-9a-f-]{36}$/)).toContainText(PROJECT);
@@ -283,7 +306,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await expect(page.getByTestId("journey-checklist")).toHaveCount(0);
 
     await page.getByTestId("first-run-classes").click();
-    await expect(page.getByTestId("nav-schema")).toHaveAttribute("aria-current", "page");
+    await expectSection(page, "schema");
 
     // A project starts schema-less on purpose, so the editor opens on an empty
     // draft rather than an error.
@@ -304,11 +327,17 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
       await page.getByTestId("add-class").click();
       await page.getByTestId(`class-name-${index}`).fill(name);
       if (geometry !== "bbox") {
-        // Press the wanted shape *before* clearing the default, which is also the
+        // Pick the wanted shape *before* clearing the default, which is also the
         // only order the control permits: a class never passes through accepting
-        // nothing, so the last pressed toggle refuses to come off.
+        // nothing, so the last shape standing refuses to come off. The list
+        // stays open between the two picks; Escape puts it away and leaves the
+        // class sheet where it is.
+        await page.getByTestId(`class-geometry-${index}-input`).click();
         await page.getByTestId(`class-geometry-${index}-${geometry}`).click();
         await page.getByTestId(`class-geometry-${index}-bbox`).click();
+        await page.keyboard.press("Escape");
+        await expect(page.getByTestId(`class-geometry-${index}-chip-${geometry}`)).toBeVisible();
+        await expect(page.getByTestId(`class-geometry-${index}-chip-bbox`)).toHaveCount(0);
       }
       // New class opened the class sheet on a blank class, with focus in its name.
       // Nothing is in the draft until it is submitted, which also puts it away
@@ -326,9 +355,11 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
      * document. `vehicle` keeps its box and gains a polygon.
      */
     await page.getByTestId("class-card-0").click();
+    await page.getByTestId("class-geometry-0-input").click();
     await page.getByTestId("class-geometry-0-polygon").click();
-    await expect(page.getByTestId("class-geometry-0-bbox")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("class-geometry-0-polygon")).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("class-geometry-0-chip-bbox")).toBeVisible();
+    await expect(page.getByTestId("class-geometry-0-chip-polygon")).toBeVisible();
     // The shape reaches the draft on Save, not on the click.
     await page.getByTestId("class-sheet-done").click();
     await expect(page.getByTestId("class-sheet")).toHaveCount(0);
@@ -343,9 +374,9 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
      * ever has to lose, and losing it here would be silent — the run would carry
      * on and publish version 1 with whatever survived.
      */
-    await page.getByTestId("nav-overview").click();
+    await openSection(page, "overview");
     await expect(page.getByTestId("schema-editor")).toHaveCount(0);
-    await page.getByTestId("nav-schema").click();
+    await openSection(page, "schema");
     for (const name of ["vehicle", "lane", "daytime", "centerline"]) {
       await expect(page.getByTestId("class-list")).toContainText(name);
     }
@@ -376,8 +407,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // The two shapes on `vehicle` survive too, so what came back is the draft as
     // edited rather than a re-seed from the four names alone.
     await page.getByTestId("class-card-0").click();
-    await expect(page.getByTestId("class-geometry-0-bbox")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("class-geometry-0-polygon")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("class-geometry-0-chip-bbox")).toBeVisible();
+    await expect(page.getByTestId("class-geometry-0-chip-polygon")).toBeVisible();
     // Nothing was changed, so Save just closes the dialog.
     await page.getByTestId("class-sheet-done").click();
     await expect(page.getByTestId("class-sheet")).toHaveCount(0);
@@ -521,7 +552,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // The job names no frame, so it opens on its first — and the annotator then
     // writes the frame it is showing into the address, as it does after any
     // walk, which is why `?asset=` may already be there.
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+(\?asset=[0-9a-f-]+)?$/);
     // The arrow goes up to the batch, which is the Overview with its panel open.
     await page.getByTestId("back").click();
@@ -537,7 +568,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await openBatch(page, PROJECT, "cycle-batch");
     await page.getByTestId("batch-sheet").getByTestId("sheet-annotate").click();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
 
     // The grid button switches frames without leaving: an overlay over the
     // workspace, the URL unmoved, and Escape returning to exactly the frame that
@@ -548,7 +579,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     expect(page.url()).toBe(inTheEditor);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("frame-gallery")).toHaveCount(0);
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
 
     // The **third** frame, so "it opened the job" and "it opened this frame" cannot
     // be confused: a page that ignored the click would still show 1/3. By its
@@ -557,7 +588,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await page.getByTestId("open-gallery").click();
     await page.getByRole("button", { name: /^Frame 3,/ }).click();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
     await expect(page).toHaveURL(/\/jobs\/[0-9a-f-]+\?asset=[0-9a-f-]+$/);
     const chosen = new URL(page.url()).searchParams.get("asset");
 
@@ -569,7 +600,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await settled();
     await page.reload();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
     expect(new URL(page.url()).searchParams.get("asset")).toBe(chosen);
 
     // And back to the batch, from the arrow. Leaving is still a thing you can
@@ -689,7 +720,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await openBatch(page, PROJECT, "cycle-batch");
     await page.getByTestId("batch-sheet").getByTestId("sheet-annotate").click();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
 
     // A class first: the suggestion is a shape and a shape needs one, which is
     // the whole reason the model is never asked to name anything.
@@ -697,7 +728,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await page.getByTestId("tool-suggest").click();
 
     // One connection, so the panel names it in a sentence rather than offering a
-    // picker — `suggest-connection-select` appears from two upwards.
+    // picker — `suggest-connection-select` appears from two upwards, counting the
+    // detectors Detect all can be pointed at.
     await expect(page.getByTestId("suggest-connection")).toContainText(STAND_IN);
     await expect(page.getByTestId("suggest-idle")).toBeVisible();
 
@@ -713,7 +745,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
 
     // Accepting is what puts it in the document, and the count is what says so.
     await page.getByTestId("suggest-accept").click();
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
 
     // And taken back, so nothing downstream inherits it. Undo rather than a
     // delete: it is one gesture, and it also asserts that an accepted
@@ -721,8 +753,8 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // reach.
     await page.getByTestId("annotator-root").focus();
     await page.keyboard.press("ControlOrMeta+z");
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
-    await expect(page.getByTestId("save-state").filter({ hasText: /unsaved|Saving/ })).toHaveCount(0);
+    await expect(page.getByTestId("object-count")).toHaveText("0");
+    await expect(page.getByTestId("save-state").filter({ hasText: /Edited|Saving|Not saved/ })).toHaveCount(0);
 
     // Back to the batch, because the step after this one starts there. A step
     // that leaves the walk somewhere its successor does not expect fails in the
@@ -736,50 +768,53 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // drawing below walks 1 → 2 → 3.
     await page.getByTestId("batch-sheet").getByTestId("sheet-annotate").click();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("asset-position")).toContainText("1/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 3");
     // The batch's pin, named on the screen. Not the project's active
     // version — they are the same number here because nothing has published
     // since approval, and the point is that the annotator says which one it is
     // judged against, because the pin is movable.
-    await expect(page.getByTestId("pinned-schema")).toHaveText("v1");
-
-    // And it answers the question it raises. Nothing about the project's
-    // active version is fetched until this is pressed — the rule
-    // `annotate.spec.ts` pins from the other side — so the popover is the only
-    // place in the editor where that read is legitimate. Here the pin *is* the
-    // active version, because nothing has published since approval.
-    await page.getByTestId("pinned-schema").click();
-    await expect(page.getByTestId("pin-current")).toBeVisible();
+    //
+    // And it answers the question it raises, in the frame's information card.
+    // Nothing about the project's active version is read until the card is
+    // opened, so it is the only place in the editor where that read is
+    // legitimate. Here the pin *is* the active version, because nothing has
+    // published since approval: the footer says it is not behind.
+    await openInfo(page);
+    await expect(page.getByTestId("frame-info-schema")).toContainText("v1");
+    await expect(page.getByTestId("frame-info-schema")).toHaveAttribute("data-behind", "false");
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("pin-popover")).toHaveCount(0);
+    await expect(page.getByTestId("frame-info-trigger")).toHaveAttribute("aria-expanded", "false");
 
     // 1 — a box.
     await drawBox(page);
     await saveNow(page);
-    await expect(page.getByTestId("save-state")).toContainText("Saved");
-    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("save-state")).toContainText("All saved");
+    await page.getByTestId("next-asset").click();
 
     // 2 — a polygon, closed with Enter.
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await drawPolygon(page);
     await saveNow(page);
-    await expect(page.getByTestId("save-state")).toContainText("Saved");
-    await page.getByTestId("save-and-next").click();
+    await expect(page.getByTestId("save-state")).toContainText("All saved");
+    await page.getByTestId("next-asset").click();
 
-    // 3 — a whole-asset tag, from the panel's chip strip. Never the canvas: a tag
+    // 3 — a whole-asset tag, from the rail's tags popover. Never the canvas: a tag
     // is not a shape, so no tool and no gesture reaches one.
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
+    await openTags(page);
     await page.getByTestId("tag-chip-daytime").click();
     await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
+    // The stage says it too, on the chip row beside the ⓘ, while the popover is open.
+    await expect(page.getByTestId("frame-tag-chip-daytime")).toBeVisible();
     // And it is counted where it is assigned, not where shapes are counted: a tag
     // renders in neither canvas layer, so a badge on the picture reading
     // `1 object` was a number nothing on screen could account for.
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
-    await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
     await expect(page.getByTestId("objects-empty")).toHaveText("Nothing drawn yet.");
+    await closeTags(page);
     await saveNow(page);
-    await expect(page.getByTestId("save-state")).toContainText("Saved");
+    await expect(page.getByTestId("save-state")).toContainText("All saved");
 
     // 3a — a lane, written the way lanes are actually written.
     //
@@ -838,15 +873,18 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await page.goto(`./jobs/${jobId}?asset=${assetId}`);
     await expect(page.getByTestId("annotation-page")).toBeVisible();
     // One: the lane. The tag on this frame is not an object, and the count says so.
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     // Still assigned, and still counted in its own region — excluding it from the
-    // objects is not the same as losing it.
+    // objects is not the same as losing it. The tags live in the rail's popover now,
+    // and the stage's chip row says them without opening it.
+    await expect(page.getByTestId("frame-tag-chip-daytime")).toBeVisible();
+    await openTags(page);
     await expect(page.getByTestId("tag-chip-daytime")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
-    // The row is the class and its number; the shape is named only for a class
-    // accepting more than one, where it is what tells two rows apart.
+    await closeTags(page);
+    // The row is its number, first, and the class; there is no trailing `#n` any more.
     await expect(page.getByTestId("object-row-0")).toContainText("centerline");
-    await expect(page.getByTestId("object-row-0")).toContainText("#1");
+    await expect(page.getByTestId("object-row-0")).toHaveText(/^\s*1\s*centerline/);
     // Drawn as an open path. `<polyline>` and not `<polygon>` is the whole
     // difference between a lane and a closed ring, and it is the one thing a unit
     // test over the document model structurally cannot see.
@@ -879,20 +917,20 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // survives a reload: the visibility went to the server and came back, rather
     // than living in the browser's document. The release exported further down
     // carries it into OpenLane 2D.
-    await page.getByTestId("object-select-0").click();
+    await selectObject(page, 0);
     await expect(page.getByTestId("vertex-occluded-count")).toHaveText("Not recorded");
     await page.getByTestId("vertex-toggle-1").focus();
     await page.keyboard.press("Space");
     await expect(page.getByTestId("vertex-toggle-1")).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-annotation-id] polyline[data-occluded="true"]')).toHaveCount(1);
     await saveNow(page);
-    await expect(page.getByTestId("save-state")).toContainText("Saved");
+    await expect(page.getByTestId("save-state")).toContainText("All saved");
 
     await settled();
     await page.reload();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
     await expect(page.locator('[data-annotation-id] polyline[data-occluded="true"]')).toHaveCount(1);
-    await page.getByTestId("object-select-0").click();
+    await selectObject(page, 0);
     await expect(page.getByTestId("vertex-toggle-1")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("vertex-occluded-count")).toHaveText("1 occluded");
     const stored = await page.request.get(`${origin}/jobs/${jobId}/assets/${assetId}/annotations`, {
@@ -976,29 +1014,26 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await settled();
     await page.reload();
     await expect(page.getByTestId("annotation-page")).toBeVisible();
-    await expect(page.getByTestId("pinned-schema")).toHaveText(`v${beforePin + 1}`);
+    await expectPinnedSchema(page, beforePin + 1);
     // And the class it brought is drawable here, which is the whole point.
     await expect(page.getByTestId("class-row-pedestrian")).toBeVisible();
 
     /*
-     * #596 — which side of a class row gives way, measured rather than asserted.
+     * #596 — a class row stays one line, whatever its name and however many shapes
+     * the class accepts, measured rather than asserted.
      *
-     * A four-shape class used to render its whole set beside the name — 176px of
-     * a ~240px row — and the name is `flex-1`, so it took what was left: **34px,
-     * two characters of it**. The row's identity was the first thing to go.
-     *
-     * The first answer shortened the *set* to `box +3`. The set is now a row of
-     * chips, and every one of them is a press target, so shortening it is no
-     * longer available: what gives instead is the row's **height**. The name has a
-     * flex floor to push against and the chips wrap under it.
+     * A four-shape class once rendered its whole set of shape chips beside the name
+     * and the name, `flex-1`, took what was left: 34px, two characters of it. The
+     * chips then wrapped the row onto a second line. The row is ONE button now (hotkey,
+     * swatch, name) and which shape a class is drawn as is the rail's — so the claim
+     * that survives is the one about the name: the long name is not truncated, the row
+     * is the one fixed height, and no chip is anywhere in it.
      *
      * Here rather than in `e2e/`, and that is not a preference: the demo schema
      * those scenarios run against has no multi-shape class at all, and inflating a
      * fixture the whole suite asserts on to make room for this would be the more
-     * expensive change. This walk publishes real classes anyway.
-     *
-     * jsdom cannot answer it — there is no layout — so the vitest half asserts the
-     * *structure* (`dataDisplay.test.tsx`) and this asserts the pixels.
+     * expensive change. This walk publishes real classes anyway. jsdom has no
+     * layout, so the vitest half asserts the *structure* and this asserts the pixels.
      */
     const crossing = page.getByTestId("class-row-pedestrian crossing-name");
     await expect(crossing).toBeVisible();
@@ -1007,56 +1042,22 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
       needed: el.scrollWidth,
     }));
     expect(fit.needed).toBeGreaterThan(0);
-    // Not truncated at all: the name takes what it needs. Against the original
-    // layout this reads ~34 of ~130.
+    // Not truncated at all: the name takes what it needs.
     expect(fit.shown).toBeGreaterThanOrEqual(fit.needed - 1);
 
-    // The chips went to a second line to pay for it, which is the whole
-    // mechanism — a row that stayed one line tall here would mean the name won
-    // its width by truncating a control instead.
-    const row = page.getByTestId("class-row-pedestrian crossing");
-    const rowBox = await row.boundingBox();
-    const nameBox = await crossing.boundingBox();
-    // The **last** chip, because the claim below is about the right edge.
-    const chipBox = await page
-      .getByTestId("class-row-pedestrian crossing-shape-polyline")
-      .boundingBox();
-    expect(rowBox).not.toBeNull();
-    expect(nameBox).not.toBeNull();
-    expect(chipBox).not.toBeNull();
-    // Taller than the 36px an unwrapped row stands at.
-    expect(rowBox!.height).toBeGreaterThan(36);
-    // The chips are *below* the name, not beside it.
-    expect(chipBox!.y).toBeGreaterThanOrEqual(nameBox!.y + nameBox!.height);
-    // And they end where every other row's chips end. The name spans the first
-    // line, so its right edge is the column every unwrapped row aligns to; a
-    // wrapped line that started under the name instead would read as a different
-    // kind of row.
-    const chipRight = chipBox!.x + chipBox!.width;
-    const nameRight = nameBox!.x + nameBox!.width;
-    expect(Math.abs(chipRight - nameRight)).toBeLessThanOrEqual(1);
+    // The long four-shape class and the short three-shape one are the same row: one
+    // 32px line (`CLASS_ROW_PX`). Without the short one, "the long row did not wrap"
+    // is satisfied by a layout that is simply one line for every row.
+    const rowBox = (await page.getByTestId("class-row-pedestrian crossing").boundingBox())!;
+    const vanBox = (await page.getByTestId("class-row-van").boundingBox())!;
+    expect(rowBox.height).toBeLessThanOrEqual(32.5);
+    expect(Math.abs(rowBox.height - vanBox.height)).toBeLessThanOrEqual(0.5);
 
-    // Every shape is a chip, and the tag is not among them: a tag has no canvas
-    // gesture, and the Tags section below is where this class is tagged.
-    for (const shape of ["bbox", "polygon", "polyline"]) {
-      await expect(
-        page.getByTestId(`class-row-pedestrian crossing-shape-${shape}`),
-      ).toBeVisible();
-    }
-    await expect(
-      page.getByTestId("class-row-pedestrian crossing-shape-classification_tag"),
-    ).toHaveCount(0);
-
-    // The control: `van` carries the same three chips and a short name, and stays
-    // on one line. This is what separates "the row wrapped because it had to" from
-    // "every row wraps" — the second passes every assertion above.
-    const van = (await page.getByTestId("class-row-van").boundingBox())!;
-    expect(van.height).toBeLessThanOrEqual(36);
-    const vanName = (await page.getByTestId("class-row-van-name").boundingBox())!;
-    const vanChip = (await page.getByTestId("class-row-van-shape-polyline").boundingBox())!;
-    // Beside the name, not under it.
-    expect(vanChip.x).toBeGreaterThan(vanName.x);
-    expect(Math.abs(vanChip.y - vanName.y)).toBeLessThan(vanName.height);
+    // The shape chips left the row for the rail: none of the classes carries one,
+    // and the rail is where the shapes a drawable schema offers are chosen.
+    await expect(page.locator('[data-testid^="class-row-"][data-testid*="-shape-"]')).toHaveCount(0);
+    await expect(page.getByTestId("tool-polygon")).toBeVisible();
+    await expect(page.getByTestId("tool-polyline")).toBeVisible();
 
     /*
      * 3a-ter — **the annotator's own add-a-class door, which is now two calls.**
@@ -1099,7 +1100,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     expect(posted.filter((path) => path.endsWith("/repin"))).toHaveLength(0);
     // The pin followed anyway, which is the whole of what the third call used to
     // do — and the class the dialog armed is drawable on this frame.
-    await expect(page.getByTestId("pinned-schema")).toHaveText(`v${beforePin + 2}`);
+    await expectPinnedSchema(page, beforePin + 2);
 
     // 3b — the review round-trip, on the frame we are already standing on.
     //
@@ -1111,12 +1112,22 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // that the moves are accepted and that an `accepted` asset still settles the
     // job and still promotes — `SETTLED_PROGRESS` and `PROMOTABLE_PROGRESS` both
     // include it, and a suite of stubs cannot check that.
-    await page.getByTestId("submit-for-review").click();
+    //
+    // The moves are the job review's tiles now, and pressing one does not leave the
+    // frame — the page saves it first and the tile says where it went.
+    const standing = (await page.getByTestId("annotation-page").getAttribute("data-asset"))!;
+    await openReviewAll(page);
+    await reviewMove(page, standing, "submit_for_review").click();
+    await expect(reviewTile(page, standing)).toHaveAttribute("data-progress", "review_pending");
+    await closeReview(page);
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "review_pending");
     // A frame out for review is not writable, and the banner names the way back.
     await expect(page.getByTestId("readonly-banner")).toContainText(/return it to the annotator/i);
 
-    await page.getByTestId("accept").click();
+    await openReviewAll(page);
+    await reviewMove(page, standing, "accept").click();
+    await expect(reviewTile(page, standing)).toHaveAttribute("data-progress", "accepted");
+    await closeReview(page);
     await expect(page.getByTestId("asset-progress")).toHaveAttribute("data-progress", "accepted");
 
     // The chain the browser has to close: a batch cannot
@@ -1127,9 +1138,16 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // counts `SETTLED_PROGRESS`, which does not go backwards when a frame is
     // accepted. Read as `3 / 3`; the spaces are margins.
     await expect(page.getByTestId("job-progress")).toHaveAttribute("data-settled", "3");
-    await expect(page.getByTestId("job-progress")).toHaveText("3/3");
-    await page.getByTestId("finish-job").click();
-    await expect(page.getByTestId("finish-job")).toHaveText("Finished");
+    await expect(page.getByTestId("job-progress")).toContainText("3/3");
+    // Finish job lives in the job's review now. This is the last frame, where the bar's
+    // `Review job` opens it, and with nothing outstanding the review's head says so.
+    await page.getByTestId("open-review").click();
+    const review = page.getByTestId("job-review");
+    await expect(review).toBeVisible();
+    await expect(review.getByTestId("finish-job")).toHaveAttribute("data-withheld", "false");
+    await review.getByTestId("finish-job").click();
+    // The review closes on success, and the job is finished: the viewer is what is left.
+    await expect(review).toHaveCount(0);
 
     /*
      * The job's own gate, against the real kernel and in place — no reload, no
@@ -1144,22 +1162,28 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
      *
      * Worth stating about the frame we are standing on: it was already a viewer
      * a moment ago, because `accepted` is not writable — and `Finish job` was
-     * still on the bar, which is why it could be pressed at all. That is the
-     * rule kept deliberately when the frame's own verbs left the read-only mode:
+     * still pressable in the review, which is why it could be pressed at all.
+     * That is the rule kept deliberately when the frame's own verbs left the read-only mode:
      * `complete` is the job's declaration, not the frame's.
      */
     await expect(page.getByTestId("readonly-banner")).toContainText(/this job is finished/i);
+    // The control that did it is the review's still, and now states the outcome.
+    await openReview(page);
+    await expect(page.getByTestId("job-review").getByTestId("finish-job")).toHaveText("Finished");
+    await expect(page.getByTestId("job-review").getByTestId("finish-job")).toBeDisabled();
+    await closeReview(page);
     // The strip stays and carries navigation only (#576): the hand is not a
     // drawing tool, and a viewer moving around a finished job still needs it.
     await expect(page.getByTestId("tool-select")).toHaveCount(0);
     await expect(page.getByTestId("tool-hand")).toHaveCount(1);
     await expect(page.getByTestId("class-region")).toHaveCount(0);
-    await expect(page.getByTestId("save-and-next")).toHaveCount(0);
+    // The frame's verbs left with the writes: nothing to confirm on the bar.
+    await expect(page.getByTestId("confirm")).toHaveCount(0);
 
     // Every frame, not only the one it was pressed on — and navigation is what
     // proves it, which is also half the decision: only editing dies.
     await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toHaveText("2/3");
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
     await expect(page.getByTestId("readonly-banner")).toContainText(/this job is finished/i);
     await expect(page.getByTestId("tool-select")).toHaveCount(0);
     await expect(page.getByTestId("tool-hand")).toHaveCount(1);
@@ -1214,7 +1238,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await page.mouse.down();
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
     await page.mouse.up();
-    await expect(page.getByTestId("save-state")).toHaveCount(0);
+    await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "idle");
 
     // The address bar is the second entry: a cold load of the same job answers
     // the same mode, with nothing inherited from the session above.
@@ -1362,7 +1386,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // and the trunk is the product's central object, so that was the wrong shape
     // rather than a tidy one.
     await putAwayPanel(page);
-    await page.getByTestId("nav-dataset").click();
+    await openSection(page, "dataset");
     await expect(page.getByTestId("kpi-images")).toContainText("3");
     await expect(page.getByTestId("dataset-screen")).toBeVisible();
 
@@ -1455,33 +1479,39 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     await expect(page.getByTestId("annotation-page")).toBeVisible();
     // The parent's box, drawn, selectable and deletable — on a job that has
     // written nothing of its own.
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
     await expect(page.getByTestId("object-row-0")).toContainText("vehicle");
 
+    await page.getByTestId("object-menu-0").click();
     await page.getByTestId("object-delete-0").click();
-    await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+    await expect(page.getByTestId("object-count")).toHaveText("0");
     // And something of the correction's own, so the frame stays settled and the
     // trunk has an addition to show as well as a removal.
     await drawPolygon(page);
     await saveNow(page);
-    await expect(page.getByTestId("save-state")).toContainText("Saved");
+    await expect(page.getByTestId("save-state")).toContainText("All saved");
 
-    // Out to the end of the job, because **Finish job renders on the
-    // last frame only** — it is the filled slot there, and `Next` is the
-    // filled slot everywhere else. Walking there is not incidental to this step:
-    // it is the same save-first advance a person makes, over frames this
-    // correction round left alone.
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("2/3");
-    await page.getByTestId("save-and-next").click();
-    await expect(page.getByTestId("asset-position")).toContainText("3/3");
+    // Out to the end of the job, because **`Review job` renders on the last frame
+    // only** and Finish job is in the review. Walking there is not incidental to
+    // this step: it is the same save-first advance a person makes with `›`, over
+    // frames this correction round left alone.
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 3");
+    await page.getByTestId("next-asset").click();
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 3 of 3");
     // The third frame carries the tag and the lane from the parent round, untouched by
     // this one: the lane is the one object, and the tag is assigned.
-    await expect(page.getByTestId("object-total")).toHaveText("1 object");
+    await expect(page.getByTestId("object-count")).toHaveText("1");
+    await openTags(page);
     await expect(page.getByTestId("tag-count")).toHaveText("1 assigned");
+    await closeTags(page);
 
-    await page.getByTestId("finish-job").click();
-    await expect(page.getByTestId("finish-job")).toHaveText("Finished");
+    await page.getByTestId("open-review").click();
+    await page.getByTestId("job-review").getByTestId("finish-job").click();
+    await expect(page.getByTestId("job-review")).toHaveCount(0);
+    await openReview(page);
+    await expect(page.getByTestId("job-review").getByTestId("finish-job")).toHaveText("Finished");
+    await closeReview(page);
 
     await openBatch(page, PROJECT, CORRECTION, { correction: true });
     await page.getByTestId(`complete-${CORRECTION}`).click();
@@ -1504,7 +1534,7 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     );
 
     await putAwayPanel(page);
-    await page.getByTestId("nav-dataset").click();
+    await openSection(page, "dataset");
     await expect(page.getByTestId("dataset-screen")).toBeVisible();
     // (2) The deleted box is gone from the trunk — and `vehicle` was the only one
     // of its class, so it has none left. The class is still declared, so its row
@@ -1923,6 +1953,21 @@ function classRow(page: Page, name: string): Locator {
  */
 
 
+/**
+ * Select an object from its row, from the keyboard.
+ *
+ * The row's select button is a full-row overlay under the row's other controls, and
+ * on a model-written object (the agent's lane here) the "Model-produced" marker sits
+ * at the middle of that overlay in the panel, so a pointer click at the centre
+ * lands on the marker and Playwright's actionability check refuses it. Focus and Enter
+ * is the same activation a keyboard user makes, and does not depend on the layout.
+ */
+async function selectObject(page: Page, index: number): Promise<void> {
+  const select = page.getByTestId(`object-select-${index}`);
+  await select.focus();
+  await page.keyboard.press("Enter");
+}
+
 async function drawBox(page: Page): Promise<void> {
   await activate(page, "vehicle");
   const box = (await page.getByTestId("annotator-canvas").boundingBox())!;
@@ -1931,7 +1976,7 @@ async function drawBox(page: Page): Promise<void> {
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 }
 
 async function drawPolygon(page: Page): Promise<void> {
@@ -1946,7 +1991,7 @@ async function drawPolygon(page: Page): Promise<void> {
     await page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
   }
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 }
 
 /**

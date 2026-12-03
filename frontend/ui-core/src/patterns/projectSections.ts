@@ -5,6 +5,8 @@
  * components only.
  */
 
+import { Database, Grid3x3, Images, Tags, type LucideIcon } from "lucide-react";
+
 /**
  * The four sections of a project, in the order work happens in: what a project
  * *is* and what needs doing (the Overview, where batches are listed and opened),
@@ -20,6 +22,18 @@
 export type ProjectSection = "overview" | "images" | "schema" | "dataset";
 
 export const PROJECT_SECTIONS: readonly ProjectSection[] = ["overview", "images", "schema", "dataset"];
+
+/**
+ * What a person reads for each section, and its glyph — spelled once, because two
+ * navigations draw them: the project bar (`ProjectNav`) and the application rail's
+ * project block. The labels are the product's words, the ids above its nouns.
+ */
+export const PROJECT_SECTION_LABELS: Readonly<Record<ProjectSection, { readonly label: string; readonly icon: LucideIcon }>> = {
+  overview: { label: "Overview", icon: Grid3x3 },
+  images: { label: "Assets", icon: Images },
+  schema: { label: "Classes", icon: Tags },
+  dataset: { label: "Dataset", icon: Database },
+};
 
 export function isProjectSection(value: string | undefined): value is ProjectSection {
   return PROJECT_SECTIONS.includes(value as ProjectSection);

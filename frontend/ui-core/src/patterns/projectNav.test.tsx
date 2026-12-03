@@ -171,6 +171,45 @@ describe("ProjectNav", () => {
     expect(screen.getByTestId("project-menu")).toBeTruthy();
   });
 
+  it.each(["bar", "strip"] as const)("holds each counted section's place in the %s until the counts land, then draws them", (layout) => {
+    const { rerender } = render(<ProjectNav {...props({ layout, countsPending: ["images", "schema", "dataset"] })} />);
+    for (const section of ["images", "schema", "dataset"]) {
+      expect(within(screen.getByTestId(`nav-${section}`)).getByTestId("nav-count-pending")).toBeTruthy();
+    }
+    expect(within(screen.getByTestId("nav-overview")).queryByTestId("nav-count-pending")).toBeNull();
+    rerender(<ProjectNav {...props({ layout, counts: { images: 30, schema: 4, dataset: 30 }, countsPending: ["images", "schema", "dataset"] })} />);
+    expect(screen.queryByTestId("nav-count-pending")).toBeNull();
+    expect(screen.getByTestId("nav-schema").textContent).toContain("4");
+  });
+
+  it("without tabs names the open section where the tabs were, and keeps its line and its actions", async () => {
+    render(<ProjectNav {...props({ tabs: false, meta: "Version 6 in force", ingest: "menu" })} />);
+    // No section is offered here: the host lists them (the standalone app, in its rail).
+    for (const section of PROJECT_SECTIONS) expect(screen.queryByTestId(`nav-${section}`)).toBeNull();
+    expect(screen.queryByRole("navigation")).toBeNull();
+    // The open section's name, as a page header sets it — hidden from assistive
+    // technology, because the section's own h1 already says it.
+    const title = screen.getByTestId("section-title");
+    expect(title.textContent).toBe("Classes");
+    expect(title.getAttribute("aria-hidden")).toBe("true");
+    expect(screen.getByTestId("section-meta").textContent).toBe("Version 6 in force");
+    await userEvent.click(screen.getByTestId("project-menu"));
+    expect(await screen.findByTestId("menu-ingest")).not.toBeNull();
+    expect(screen.getByTestId("rename-project")).not.toBeNull();
+  });
+
+  it("without tabs the strip is the name and the actions above the content, with no tab list", () => {
+    render(
+      <ProjectNav {...props({ tabs: false, layout: "strip" })}>
+        <p data-testid="content">the section</p>
+      </ProjectNav>,
+    );
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.getByTestId("section-title").textContent).toBe("Classes");
+    expect(filled()).toHaveLength(1);
+    expect(within(screen.getByTestId("project-strip")).getByTestId("content")).not.toBeNull();
+  });
+
   it("draws from the one icon set and no other", () => {
     // `import.meta.url` is an `http://localhost/` URL under jsdom, so the path is
     // resolved from the package root vitest runs in rather than from this module.

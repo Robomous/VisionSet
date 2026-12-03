@@ -88,9 +88,13 @@ through one origin. `GET /session` is an app bootstrap route outside the OpenAPI
 ### When the form still appears
 
 The app shows its token form when the server cannot issue a session. This includes LAN
-connections in `auto` mode and all connections in `never` mode. **Use a token** switches from
-automatic sign-in to the form for the current page. Reloading can establish a session again.
-When signed in with an API token, the control reads **Sign out**.
+connections in `auto` mode and all connections in `never` mode. The form is the first entry: a
+browser that holds no credential sees it, and a browser signed in by the server never does.
+Once signed in, **Settings > Access** says which credential the browser uses and offers
+**Use a different token**, which checks the token with the server before using it. When
+signed in with an API token it also offers **Sign out**, which forgets the token and returns
+to the form. A browser session has no sign-out, because the cookie is `HttpOnly`; reloading
+signs a browser back in where the server issues one.
 
 ## What a refusal looks like
 

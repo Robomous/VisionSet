@@ -113,26 +113,38 @@ describe("useScanWorkspace", () => {
     expect(probe.current()).toBeNull();
   });
 
-  it("holds the scan's cuboids and turns Edit on once the frame is known", async () => {
+  it("holds the scan's cuboids, opens on Orbit, and edits with Select once the frame is known", async () => {
     const probe = workspace();
     expect(probe.current()?.snapshot.document.annotations.has("car")).toBe(true);
     await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
     expect(probe.current()?.editBlocked).toBeNull();
     expect(probe.current()?.cuboidClasses.map((one) => one.name)).toEqual(["vehicle"]);
     expect(probe.current()?.cuboidClass).toBe("vehicle");
-    act(() => probe.current()?.setEditing(true));
+    expect(probe.current()?.toolKind).toBe("orbit");
+    expect(probe.current()?.editing).toBe(false);
+    act(() => probe.current()?.setToolKind("select"));
     expect(probe.current()?.editing).toBe(true);
+  });
+
+  it("arms a class's drawing tool, and writes nothing to keep a label in its own class", async () => {
+    const probe = workspace();
+    await waitFor(() => expect(probe.current()?.editBlocked).toBeNull());
+    act(() => probe.current()?.armClass("vehicle"));
+    expect(probe.current()?.toolKind).toBe("cuboid");
+    expect(probe.current()?.drawClass).toBe("vehicle");
+    act(() => probe.current()?.reassign("car", "vehicle"));
+    expect(probe.current()?.canUndo).toBe(false);
   });
 
   it("will not edit a scan whose source declares no frame, and says why", async () => {
     frame = null;
     const probe = workspace();
     await waitFor(() => expect(probe.current()?.editBlocked).toBe(FRAME_UNDECLARED_REASON));
-    act(() => probe.current()?.setEditing(true));
+    act(() => probe.current()?.setToolKind("select"));
     expect(probe.current()?.editing).toBe(false);
   });
 
-  it("says Edit waits for the source while it is read, then opens", async () => {
+  it("says the editing tools wait for the source while it is read, then open", async () => {
     let release: (() => void) | null = null;
     const answered = new Promise<void>((resolve) => {
       release = resolve;
@@ -144,7 +156,7 @@ describe("useScanWorkspace", () => {
     };
     const probe = workspace();
     expect(probe.current()?.editBlocked).toBe(SOURCE_LOADING_REASON);
-    act(() => probe.current()?.setEditing(true));
+    act(() => probe.current()?.setToolKind("select"));
     expect(probe.current()?.editing).toBe(false);
     act(() => release?.());
     await waitFor(() => expect(probe.current()?.editBlocked).toBeNull());
@@ -155,7 +167,7 @@ describe("useScanWorkspace", () => {
     const probe = workspace();
     await waitFor(() => expect(probe.current()?.editBlocked).toBe(SOURCE_FAILED_REASON));
     expect(probe.current()?.frameKnown).toBe(false);
-    act(() => probe.current()?.setEditing(true));
+    act(() => probe.current()?.setToolKind("select"));
     expect(probe.current()?.editing).toBe(false);
   });
 
@@ -163,7 +175,7 @@ describe("useScanWorkspace", () => {
     const probe = workspace({ readOnly: true });
     await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
     expect(probe.current()?.editBlocked).toBe(READ_ONLY_REASON);
-    act(() => probe.current()?.setEditing(true));
+    act(() => probe.current()?.setToolKind("select"));
     expect(probe.current()?.editing).toBe(false);
   });
 
@@ -211,7 +223,7 @@ describe("useScanWorkspace", () => {
     const probe = workspace({ loaded: [] });
     await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
     act(() => {
-      probe.current()?.setEditing(true);
+      probe.current()?.setToolKind("select");
       probe.current()?.setToolKind("cuboid");
     });
     const editor = () => {
@@ -239,7 +251,7 @@ describe("useScanWorkspace", () => {
   it("plans a moved imported box as an update that keeps its provenance", async () => {
     const probe = workspace();
     await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
-    act(() => probe.current()?.setEditing(true));
+    act(() => probe.current()?.setToolKind("select"));
     const onBody = pixel([7.2, 0.4, 0.8]);
     const to: readonly [number, number] = [onBody[0] + 40, onBody[1]];
     act(() =>
@@ -255,11 +267,11 @@ describe("useScanWorkspace", () => {
     expect(probe.current()?.snapshot.canUndo).toBe(true);
   });
 
-  it("ends a drag when Edit turns off under it", async () => {
+  it("ends a drag when Orbit is armed under it", async () => {
     const probe = workspace();
     await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
     act(() => {
-      probe.current()?.setEditing(true);
+      probe.current()?.setToolKind("select");
       probe.current()?.store.select(selectOnly("car"));
     });
     const onBody = pixel([7.2, 0.4, 0.8]);
@@ -270,7 +282,7 @@ describe("useScanWorkspace", () => {
     expect(probe.current()?.editor.state.type).toBe("moving");
     expect(probe.current()?.snapshot.preview).not.toBeNull();
 
-    act(() => probe.current()?.setEditing(false));
+    act(() => probe.current()?.setToolKind("orbit"));
     expect(probe.current()?.editor.state.type).toBe("idle");
     expect(probe.current()?.snapshot.preview).toBeNull();
     expect(probe.current()?.plan.updated).toEqual([]);
@@ -281,7 +293,7 @@ describe("useScanWorkspace", () => {
       const probe = workspace({ loaded: [] });
       await waitFor(() => expect(probe.current()?.editability.editable).toBe(true));
       act(() => {
-        probe.current()?.setEditing(true);
+        probe.current()?.setToolKind("select");
         probe.current()?.setToolKind("polyline");
       });
       return {

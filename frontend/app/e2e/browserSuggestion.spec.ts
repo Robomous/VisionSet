@@ -5,16 +5,17 @@
  * the fixture is absent; VISIONSET_REQUIRE_BROWSER_MODELS=1 turns that into a hard failure,
  * the same bargain frontend/browser-inference/browser/efficientSam.spec.ts strikes.
  *
- * The Backend | Browser choice is a radio group in the suggest tool's bar
- * (`SuggestBar.tsx`) defaulting to Backend, so every browser-target scenario here
- * clicks `suggest-target-browser` before touching the acquire button. There is no
+ * Where it runs is a select in the suggest tool's bar (`SuggestBar.tsx`,
+ * `suggest-target`) defaulting to Backend, so every browser-target scenario here
+ * chooses `suggest-target-browser` in it (`runOn`) before touching the acquire
+ * button. There is no
  * dedicated "ready" testid: the Browser control shows the word "Ready" once
  * `listTargets()` answers non-empty, so "now ready" is read as that text appearing
  * inside `suggest-device-section` — and a failed acquisition renders `role="alert"`
  * beside the still-present acquire button. Remove lives in the small menu on the
  * model's name (`suggest-device-menu`).
  *
- * The choice — and with it `suggest-target-browser` — is only drawn while nothing
+ * The choice — and with it `suggest-target` — is only drawn while nothing
  * is pending (`SuggestBar.tsx`'s `choosing`). While a proposal is shown or a
  * refusal is up it is absent, so a claim about the active side has to be made
  * from idle, never from mid-suggestion or mid-refusal.
@@ -236,11 +237,17 @@ async function armSuggestTool(page: Page): Promise<void> {
  * already exists (`session !== null` → `setSession(null)`), unmounting the very
  * bar this helper is trying to drive rather than doing nothing.
  */
+/** Where it runs, chosen through the bar's select: open it, then press the option. */
+async function runOn(page: Page, target: "server" | "browser"): Promise<void> {
+  await page.getByTestId("suggest-target").click();
+  await page.getByTestId(`suggest-target-${target}`).click();
+}
+
 async function acquireAndSelectBrowserTarget(
   page: Page,
   readyLabel: "Ready" | "Ready, not saved" = "Ready",
 ): Promise<void> {
-  await page.getByTestId("suggest-target-browser").click();
+  await runOn(page, "browser");
   await page.getByTestId("suggest-device-acquire-efficient-sam-ti").click();
   await expect(page.getByTestId("suggest-device-section").getByText(readyLabel, { exact: true })).toBeVisible({
     timeout: 60_000,
@@ -474,15 +481,15 @@ test.describe("browser suggestion", () => {
     expect(modelRequests()).toBe(0);
 
     // Merely switching to Browser — without ever pressing Download — must not
-    // fetch anything either. Still idle here, so `suggest-target-browser` and the
+    // fetch anything either. Still idle here, so `suggest-target` and the
     // acquire button are both mounted.
-    await page.getByTestId("suggest-target-browser").click();
+    await runOn(page, "browser");
     await expect(page.getByTestId("suggest-device-acquire-efficient-sam-ti")).toBeVisible();
     expect(modelRequests()).toBe(0);
 
     // Back to Backend, and the original claim: a Backend suggestion never touches
     // the model CDN at all.
-    await page.getByTestId("suggest-target-server").click();
+    await runOn(page, "server");
     const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
     await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
     await expect(page.getByTestId("suggestion-shape")).toBeVisible();
@@ -504,7 +511,7 @@ test.describe("browser suggestion", () => {
       route.fulfill({ body: wrongBytes, contentType: "application/octet-stream" }),
     );
     await armSuggestTool(page);
-    await page.getByTestId("suggest-target-browser").click();
+    await runOn(page, "browser");
     await page.getByTestId("suggest-device-acquire-efficient-sam-ti").click();
     await expect(page.getByRole("alert")).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId("suggest-device-section").getByText(/ready/i)).toHaveCount(0);
@@ -544,14 +551,14 @@ test.describe("browser suggestion", () => {
     await expect(page.getByTestId("suggest-refused")).toBeVisible();
     await expect(page.getByTestId("suggest-tip")).toHaveText(/positive-point refinement only/i);
 
-    // A refused session is pending, so the Backend | Browser choice is not drawn at
+    // A refused session is pending, so the choice of where it runs is not drawn at
     // this instant — asserting on it here would fail on a missing element, not a
     // real regression. Escape (`discardSuggestion` → `cleared`, since a refused
     // session always `hasPending`) drops the session back to idle, which redraws
     // the choice without touching `activeTarget` — the fact this is actually
     // proving no silent fallback to Backend.
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("suggest-target-browser")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("suggest-target")).toHaveAttribute("data-target", "browser");
     expect(suggestCallsOf(sent)).toHaveLength(0);
   });
 });

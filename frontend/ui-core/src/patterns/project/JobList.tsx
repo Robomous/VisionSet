@@ -9,7 +9,9 @@
  * ones; its state as a glyph in the state chips' grammar (a ring not started,
  * a pie that fills by the quarter, the check once done); who holds it; how many
  * of its images are decided, which opens the job's split when pointed at
- * (`ProgressHoverCard`); and where the row leads — Open, or View once done.
+ * (`ProgressHoverCard`) — right-aligned in a box as wide as its widest reading
+ * (*8 of 8 · 100%*), so the figures arriving after the rows do not move the
+ * name beside them; and where the row leads — Open, or View once done.
  *
  * **The whole row is the target.** One button stretched under the row's
  * content, which lets the pointer through to it; the count, which has a card
@@ -38,6 +40,7 @@ import { ProgressHoverCard } from "../ProgressHoverCard";
 import { StateGlyph } from "../StateChip";
 import type { SheetJob } from "./BatchSheet";
 import { initials, jobDetail } from "./batchRowModel";
+import { formatCount } from "../../lib/format";
 import { ProgressText } from "../ProgressText";
 
 export function JobList({ jobs }: { readonly jobs: readonly SheetJob[] }): JSX.Element {
@@ -76,7 +79,11 @@ function JobRow({ job }: { readonly job: SheetJob }): JSX.Element {
         <span className={cn("min-w-0 flex-1 truncate", job.assignee === null ? "text-muted-foreground" : "font-medium")}>{job.assignee ?? "Unassigned"}</span>
         <span className="pointer-events-auto">
           <ProgressHoverCard detail={jobDetail(job)} value={done} total={job.images} tone="progress" complete={job.finished}>
-            <span className="text-xs text-muted-foreground tabular-nums">
+            {/* Sized for its widest reading so the count arriving fills the box it was waiting in. */}
+            <span
+              data-widest={`${formatCount(job.images)} of ${formatCount(job.images)} · 100%`}
+              className="inline-flex flex-col items-end text-xs text-muted-foreground tabular-nums after:invisible after:block after:h-0 after:overflow-hidden after:content-[attr(data-widest)]"
+            >
               <ProgressText done={job.done} total={job.images} />
             </span>
           </ProgressHoverCard>

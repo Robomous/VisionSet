@@ -224,7 +224,8 @@ export function OverviewPanel({
         <div className={WORK_ROW}>
           <Batches projectId={projectId} model={model} onOpenJob={onOpenJob} onOpenSchema={onOpenSchema} onIngest={onIngest} />
           {/* The rail is the fourth KPI column, so its hairline continues the one above. */}
-          <div className={RAIL}>
+          {/* Stacked, the rail sits under the table: it waits for the table's rows so it never moves for them. */}
+          <div className={cn(RAIL, model.batches.isPending && "max-xl:hidden")}>
             <RecentImages projectId={projectId} total={counted.asset_count} {...(onOpenImages === undefined ? {} : { onOpenImages })} />
           </div>
         </div>
@@ -273,7 +274,9 @@ const FRAMED_BELOW_LG = "max-lg:overflow-hidden max-lg:rounded-lg max-lg:border 
 /**
  * The work row on the KPI row's four columns, a 1px gap over the border colour
  * between its cells: the batches take three, the images' rail one. Below `xl`
- * they stack and each takes its own height.
+ * they stack and each takes its own height — the rail under the table, drawn
+ * once the table's rows are, since their count is not known until they arrive
+ * and anything laid out under them would move.
  */
 const WORK_ROW = "grid min-h-0 flex-1 gap-px bg-border/70 xl:grid-cols-4";
 const RAIL = "flex min-h-0 min-w-0 flex-col gap-px bg-border/70";

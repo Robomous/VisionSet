@@ -10,8 +10,8 @@
  * has no layout, so `getBoundingClientRect` answers zero for everything and a test
  * reading real geometry would pass over any rule at all. What a component test
  * *can* prove is that the number handed to the browser is the one the rule says,
- * and that the list is the thing that scrolls; whether eight rows of 36px actually
- * come out 288px tall is `e2e/annotate.spec.ts`'s, in a browser.
+ * and that the list is the thing that scrolls; whether six rows of 28px actually
+ * come out 168px tall is `e2e/annotate.spec.ts`'s, in a browser.
  */
 
 import { render, screen } from "@testing-library/react";
@@ -20,9 +20,15 @@ import { describe, expect, it, vi } from "vitest";
 import type { AnnotationSchema } from "@visionset/annotator";
 import type { JSX } from "react";
 
-import { CLASS_ROW_PX } from "../patterns/DataDisplay";
+import { TooltipProvider } from "@robomous/ui-core";
+
 import { ClassRegion } from "./ClassRegion";
-import { MAX_CLASS_ROWS, MIN_CLASS_ROWS, classListHeight } from "./classRegionLayout";
+import {
+  CLASS_ROW_PX,
+  MAX_CLASS_ROWS,
+  MIN_CLASS_ROWS,
+  classListHeight,
+} from "./classRegionLayout";
 
 /** A schema of `n` classes, named so the row order is readable in a failure. */
 function schemaOf(n: number): AnnotationSchema {
@@ -43,12 +49,16 @@ function schemaOf(n: number): AnnotationSchema {
 
 function mount(n: number, overrides: Partial<Parameters<typeof ClassRegion>[0]> = {}): JSX.Element {
   return (
-    <ClassRegion
-      schema={schemaOf(n)}
-      activeClass={null}
-      onActivateClass={vi.fn()}
-      {...overrides}
-    />
+    // The region carries tooltips (the add button, a read-only row's reason), and
+    // the page's provider is not in a component-level render.
+    <TooltipProvider>
+      <ClassRegion
+        schema={schemaOf(n)}
+        activeClass={null}
+        onActivateClass={vi.fn()}
+        {...overrides}
+      />
+    </TooltipProvider>
   );
 }
 
@@ -58,13 +68,13 @@ function listHeight(): number {
 }
 
 describe("the height rule", () => {
-  it("gives a one-class schema three rows' worth of height, not one", () => {
-    // The floor exists so a small ontology does not render as a sliver with a
-    // filter box over it — three rows is enough for the region to read as a list.
+  it("gives a small schema exactly its rows, so no empty row sits above Objects", () => {
+    // The floor is one row: three left a two-class schema over an empty row.
     render(mount(1));
 
-    expect(listHeight()).toBe(MIN_CLASS_ROWS * CLASS_ROW_PX);
-    expect(screen.getByTestId("class-list").getAttribute("data-rows")).toBe("3");
+    expect(MIN_CLASS_ROWS).toBe(1);
+    expect(listHeight()).toBe(CLASS_ROW_PX);
+    expect(screen.getByTestId("class-list").getAttribute("data-rows")).toBe("1");
   });
 
   it("grows one row per class between the floor and the cap", () => {
@@ -81,7 +91,7 @@ describe("the height rule", () => {
 
   it("stops growing at the cap and scrolls the surplus instead", () => {
     // The claim the cap exists for: twelve classes must not push the objects
-    // region off the bottom of the panel. The region is fixed at eight rows and
+    // region off the bottom of the panel. The region is fixed at six rows and
     // the rest is reachable by scrolling *inside* it.
     render(mount(12));
 
@@ -114,15 +124,43 @@ describe("the height rule", () => {
   });
 });
 
+describe("the rule's numbers", () => {
+  it("is six 28px rows at most, so the drawn objects keep the room", () => {
+    // The calm rows: one 28px rhythm for both lists, and a cap that leaves a
+    // 700px window more than a handful of objects.
+    expect(CLASS_ROW_PX).toBe(28);
+    expect(MAX_CLASS_ROWS).toBe(6);
+    expect(classListHeight(12)).toBe(168);
+  });
+});
+
+describe("how many of each are on the frame", () => {
+  it("ends each row in its count, with a zero there but faint", () => {
+    const counts = new Map([["class-1", 3]]);
+    render(mount(2, { counts }));
+
+    expect(screen.getByTestId("class-row-class-1-count").textContent).toBe(", 3 on this frame");
+    const zero = screen.getByTestId("class-row-class-2-count");
+    expect(zero.textContent).toBe(", 0 on this frame");
+    expect(zero.className).toContain("text-muted-foreground/40");
+  });
+
+  it("says no count at all where it is shown with no frame behind it", () => {
+    render(mount(2));
+    expect(screen.queryByTestId("class-row-class-1-count")).toBeNull();
+  });
+});
+
 describe("the hotkeys the rows advertise", () => {
   it("numbers the first nine in schema order and nothing after them", () => {
     render(mount(12));
 
     expect(screen.getByTestId("class-row-class-1").textContent).toContain("1");
     expect(screen.getByTestId("class-row-class-9").textContent).toContain("9");
-    // The tenth answers to no digit, so it carries no chip — a key badge on a row
-    // the key does not reach is the lie `ReassignMenu` refuses to tell.
-    expect(screen.getByTestId("class-row-class-10").querySelector("kbd")).toBeNull();
+    // The tenth answers to no digit, so its keycap is empty — a key badge on a
+    // row the key does not reach is the lie `ReassignMenu` refuses to tell. The
+    // row's text is then the name alone.
+    expect(screen.getByTestId("class-row-class-10").textContent).toBe("class-10");
   });
 });
 
@@ -138,7 +176,7 @@ describe("the empty schema", () => {
   });
 });
 
-describe("the shape chips on a class row", () => {
+describe("a class row", () => {
   /** One class taking two shapes, one taking a third, one taking only a tag. */
   const MIXED = {
     project_id: "p",
@@ -155,78 +193,50 @@ describe("the shape chips on a class row", () => {
 
   function mountMixed(overrides: Partial<Parameters<typeof ClassRegion>[0]> = {}): JSX.Element {
     return (
-      <ClassRegion
-        schema={MIXED}
-        activeClass="car"
-        onActivateClass={vi.fn()}
-        activeTool="bbox"
-        onActivateTool={vi.fn()}
-        {...overrides}
-      />
+      <TooltipProvider>
+        <ClassRegion schema={MIXED} activeClass="car" onActivateClass={vi.fn()} {...overrides} />
+      </TooltipProvider>
     );
   }
 
-  it("offers one control per drawable shape, with the active one pressed", () => {
+  it("is one button and nothing else, because the shape is chosen on the rail", () => {
+    // A class that admits two shapes used to carry a chip per shape. The shape is
+    // the rail's now, so the row is a single tab stop whose press only picks the
+    // class — there is nothing inside it left to press.
     render(mountMixed());
 
-    const box = screen.getByTestId("class-row-car-shape-bbox");
-    const polygon = screen.getByTestId("class-row-car-shape-polygon");
-    expect(box.getAttribute("aria-pressed")).toBe("true");
-    expect(polygon.getAttribute("aria-pressed")).toBe("false");
-    // The word, and visibly so — the display word, never the wire value.
-    expect(box.textContent).toBe("box");
-    expect(polygon.textContent).toBe("polygon");
-    expect(box.getAttribute("aria-label")).toBe("box");
-    expect(box.getAttribute("title")).toBe("box");
+    const row = screen.getByTestId("class-row-car");
+    expect(row.tagName).toBe("BUTTON");
+    expect(row.querySelectorAll("button")).toHaveLength(0);
+    expect(screen.queryByTestId("class-row-car-shape-bbox")).toBeNull();
+    expect(screen.queryByTestId("class-row-car-shape-polygon")).toBeNull();
+    expect(screen.queryByTestId("class-row-lane-shape-polyline")).toBeNull();
   });
 
-  it("changes the tool and not the class, which is the whole point of it being here", () => {
-    // The retarget guard, from the panel's side. `ToolPalette` already holds this
-    // rule and is tested in both directions; a second caller getting it wrong
-    // would silently move somebody's labels to a different class than the one
-    // they had armed — and with a two-shape class there is no visible tell.
+  it("arms the class on a press, from the row or from its name", async () => {
     const onActivateClass = vi.fn();
-    const onActivateTool = vi.fn();
-    render(mountMixed({ onActivateClass, onActivateTool }));
+    render(mountMixed({ activeClass: "lane", onActivateClass }));
 
-    screen.getByTestId("class-row-car-shape-polygon").click();
+    await userEvent.click(screen.getByTestId("class-row-car"));
+    await userEvent.click(screen.getByTestId("class-row-car-name"));
 
-    expect(onActivateTool).toHaveBeenCalledWith("polygon");
-    expect(onActivateClass).not.toHaveBeenCalled();
+    expect(onActivateClass).toHaveBeenCalledTimes(2);
+    expect(onActivateClass).toHaveBeenNthCalledWith(1, "car");
+    expect(onActivateClass).toHaveBeenNthCalledWith(2, "car");
   });
 
-  it("offers its shapes on a row that is not armed, with none of them lit", () => {
-    // A chip on an unarmed row arms the class *with that shape*. What must not
-    // happen is one drawn as chosen on a class nothing is armed to.
+  it("marks the armed class, and only that one", () => {
     render(mountMixed({ activeClass: "lane" }));
 
-    const box = screen.getByTestId("class-row-car-shape-bbox");
-    const polygon = screen.getByTestId("class-row-car-shape-polygon");
-    expect(box.getAttribute("aria-pressed")).toBe("false");
-    expect(polygon.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByTestId("class-row-lane").getAttribute("aria-current")).toBe("true");
+    expect(screen.getByTestId("class-row-lane").getAttribute("data-selected")).toBe("true");
+    expect(screen.getByTestId("class-row-car").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByTestId("class-row-car").getAttribute("data-selected")).toBeNull();
   });
 
-  it("arms the class and the shape together, from an unarmed row's chip", () => {
-    const onActivateClass = vi.fn();
-    const onActivateTool = vi.fn();
-    render(mountMixed({ activeClass: "lane", onActivateClass, onActivateTool }));
-
-    screen.getByTestId("class-row-car-shape-polygon").click();
-
-    expect(onActivateClass).toHaveBeenCalledWith("car");
-    expect(onActivateTool).toHaveBeenCalledWith("polygon");
-  });
-
-  it("shows a chip for a class accepting a single shape, so every row answers", () => {
-    // A row with no chip would stop answering what it draws.
-    render(mountMixed({ activeClass: "lane" }));
-
-    expect(screen.getByTestId("class-row-lane-shape-polyline")).toBeTruthy();
-  });
-
-  it("offers drawable shapes only, so a tag beside a box is not a second chip", () => {
+  it("lists a class declaring a tag beside a box once, as the box's row", () => {
     // The tag has no canvas gesture and is assigned in the Tags section, so the
-    // row shows one chip — exactly as if it were not declared.
+    // class is listed exactly as if the tag were not declared.
     const tagAndBox = {
       ...MIXED,
       classes: [
@@ -235,8 +245,8 @@ describe("the shape chips on a class row", () => {
     } as unknown as AnnotationSchema;
     render(mountMixed({ schema: tagAndBox }));
 
-    expect(screen.getByTestId("class-row-car-shape-bbox")).toBeTruthy();
-    expect(screen.queryByTestId("class-row-car-shape-classification_tag")).toBeNull();
+    expect(screen.getAllByTestId(/^class-row-[^-]+$/)).toHaveLength(1);
+    expect(screen.getByTestId("class-row-car").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("leaves a class that can only be tagged out of the list altogether", () => {
@@ -245,26 +255,31 @@ describe("the shape chips on a class row", () => {
     render(mountMixed());
 
     expect(screen.queryByTestId("class-row-weather")).toBeNull();
-    // car, lane. Not weather.
-    expect(screen.getByTestId("class-count").textContent).toBe("2 classes");
+    // car, lane. Not weather. The count is the number alone: the head already
+    // says "Classes".
+    expect(screen.getByTestId("class-count").textContent).toBe("2");
   });
 
-  it("lights the shape that would actually be drawn, not the raw preference", () => {
-    // The held tool may be one this class forbids — arriving from a class that
-    // allowed it. `toolForClass` resolves that to the class's first drawable
-    // shape, and the lit segment has to be that, or the panel and the canvas
-    // disagree about what the next drag produces.
-    render(mountMixed({ activeTool: "polyline" }));
+  it("lists a keypoints class as a disabled row that does not arm it", async () => {
+    // Nothing draws a keypoints class — its labels are on the canvas — so the row
+    // is there, counted, and refuses the press. `aria-disabled` rather than
+    // `disabled` keeps it focusable, which is what lets its reason open.
+    const keypoints = {
+      ...MIXED,
+      classes: [
+        { name: "pose", geometries: ["keypoints"], color: null, attributes: [] },
+        { name: "car", geometries: ["bbox"], color: null, attributes: [] },
+      ],
+    } as unknown as AnnotationSchema;
+    const onActivateClass = vi.fn();
+    render(mountMixed({ schema: keypoints, onActivateClass }));
 
-    expect(screen.getByTestId("class-row-car-shape-bbox").getAttribute("aria-pressed")).toBe(
-      "true",
-    );
-  });
+    const row = screen.getByTestId("class-row-pose");
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("class-count").textContent).toBe("2");
 
-  it("renders a plain row, one tab stop, when no host takes the answer", () => {
-    // A picker nothing listens to is worse than none.
-    render(mountMixed({ onActivateTool: undefined }));
+    await userEvent.click(row);
 
-    expect(screen.queryByTestId("class-row-car-shape-polygon")).toBeNull();
+    expect(onActivateClass).not.toHaveBeenCalled();
   });
 });

@@ -98,9 +98,18 @@ import {
   FINER_SUGGESTION,
   FOCUS_CLASS_FIELD,
   SAVE,
+  NEXT_FRAME,
+  OPEN_REVIEW,
+  PREV_FRAME,
+  FIRST_FRAME,
+  LAST_FRAME,
+  LEAP_BACK,
+  LEAP_FORWARD,
+  TOGGLE_FRAMES,
   SAVE_AND_NEXT,
-  SKIP_FRAME,
   TOGGLE_HELP,
+  TOGGLE_TAGS,
+  TOGGLE_INFO,
   TOGGLE_HAND,
   TOGGLE_SUGGEST,
   acceptedAnnotations,
@@ -117,6 +126,7 @@ import {
   hasPending,
   isParked,
   isTagAnnotation,
+  isTaggableClass,
   parseGeometry,
   promptOf,
   randomUuid,
@@ -154,7 +164,7 @@ import {
   type PointCloudView,
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
-import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronLeft, ChevronRight, CircleHelp, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, LayoutGrid, Loader2, MonitorSmartphone, MoreHorizontal, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -162,8 +172,10 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type Dispatch,
   type JSX,
   type ReactNode,
+  type SetStateAction,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
@@ -182,13 +194,19 @@ import {
 import type { OpenMember } from "../generated/api.js";
 import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
-import { Badge, Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, HoverCard, HoverCardContent, HoverCardTrigger, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
+import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { EmptyState, ErrorState, LoadingState } from "../patterns/AsyncStates";
 import { ErrorLink, ErrorPage } from "../patterns/ErrorPage";
 import { WayLink } from "../patterns/WayLink";
 import { isNotOnRecord, recordNoun } from "../patterns/error/recordNoun";
 import type { RoutedLink } from "../patterns/routed";
-import { AnnotatorPanel, type TrackMark } from "./AnnotatorPanel";
+import { AnnotatorPanel, TagsPanel, type TrackMark } from "./AnnotatorPanel";
+import type { AttributesHandle } from "./AttributesForm";
+import { FrameDock } from "./FrameDock";
+import { DOCK_RESERVE_PX } from "./frameDockLayout";
+import { FrameInfo } from "./FrameInfo";
+import { FrameTags } from "./FrameTags";
+import { JobReview } from "./JobReview";
 import { SCAN_UNTRACKABLE_REASON, TrackRegion, type TrackCandidate, type TrackFocus, type TrackOutcome } from "./TrackRegion";
 import {
   observationOf,
@@ -203,20 +221,22 @@ import {
 } from "./trackQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
-import { Withheld } from "./Withheld";
 import { classColor } from "../palette";
-import { CanvasReassign } from "./CanvasReassign";
+import { CanvasObjectBar } from "./CanvasObjectBar";
+import { CanvasSuggestionBars } from "./CanvasSuggestionBars";
+import { queueShown } from "./suggestReview";
 import { CanvasShapeMenu, type ShapeMenuRequest } from "./CanvasShapeMenu";
 import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
 import { modKey } from "./modKey";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
-import { ToolPalette } from "./ToolPalette";
-import { ZoomWidget } from "./ZoomWidget";
+import { ScanToolPalette, ToolPalette } from "./ToolPalette";
+import { ScanToolOptions } from "./ScanBar";
+import { useScanDisplay } from "./scanDisplay";
 import { ANNOTATOR_MIN_VIEWPORT_PX, useViewportAtLeast } from "./viewportFloor";
 import { AssetImage } from "./AssetImage";
 import { PointCloudStage } from "./PointCloudStage";
-import { useScanWorkspace } from "./scanWorkspace";
+import { scanSchemaOf, useScanWorkspace } from "./scanWorkspace";
 import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3DWithheld } from "./overlay3d";
 import { NO_KEYPOINTS, keypointOverlayFor } from "./keypointOverlay";
 import type { AssetProgress, WireAnnotation } from "./jobQueries";
@@ -241,9 +261,11 @@ import {
 } from "./jobQueries";
 import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
-import { FrameGallery } from "./FrameGallery";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
-import { useConnections, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
+import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
+import { suggestModels } from "./suggestModels";
+import { useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
+import { entriesOf } from "../screens/inferenceCatalog";
 import type { DetectionOut, SuggestionOut } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
 import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
@@ -269,6 +291,11 @@ import { assetNoun, type Modality } from "../lib/assetNoun";
  */
 function preferredConnectionKey(projectId: string): string {
   return `suggest.connection.${projectId}`;
+}
+
+/** Where a project's Detect all model is remembered — the detector's own pick, beside the click's. */
+function preferredDetectorKey(projectId: string): string {
+  return `suggest.detector.${projectId}`;
 }
 
 /** Where a project's browser-vs-server suggest target is remembered — separate from,
@@ -331,8 +358,8 @@ function nothing(): void {}
 
 /** The save queue's start: no save out. One value, so a render allocates nothing. */
 const NOTHING_OUT: Promise<void> = Promise.resolve();
-import { PROGRESS_LABEL, outstandingWork, progressCellClass, progressDotClass, progressTone } from "../screens/batchState";
-import type { DraftLabelClassBody, LabelClassBody, SchemaDiff, SchemaVersion } from "../screens/queries";
+import { PROGRESS_LABEL, outstandingWork } from "../screens/batchState";
+import type { DraftLabelClassBody, LabelClassBody } from "../screens/queries";
 import {
   batchKeys,
   useActiveSchema,
@@ -341,7 +368,6 @@ import {
   usePublishSchemaDraft,
   useSaveSchemaDraft,
   useOfferedGeometries,
-  useSchemaComparison,
   useSchemaDraft,
 } from "../screens/queries";
 import { toast } from "sonner";
@@ -516,6 +542,9 @@ export interface AnnotationPageProps {
   readonly toProjects?: RoutedLink;
 }
 
+/** How far `shift+←` / `shift+→` move along the job. */
+const FRAME_LEAP = 10;
+
 export function AnnotationPage(props: AnnotationPageProps): JSX.Element {
   const roomy = useViewportAtLeast(ANNOTATOR_MIN_VIEWPORT_PX);
   if (!roomy) {
@@ -555,6 +584,11 @@ function TooNarrow({
   const job = useJob(jobId);
   const batch = useBatchOf(job.data?.batch_id);
   const destination = batch.data;
+  const wired = onOpenGallery !== undefined || batchHref !== undefined;
+  // The way back waits on two reads, the job and then its batch. The notice is
+  // centred, so an action arriving late grew it and moved every line of it: its
+  // place is held, unseen and unreachable, until the batch is known.
+  const awaiting = wired && destination === undefined && !job.isError && !batch.isError;
 
   return (
     <div className="flex h-full items-center justify-center p-6" data-testid="viewport-too-narrow">
@@ -562,7 +596,17 @@ function TooNarrow({
         icon={<MonitorSmartphone className="size-8" />}
         title="This screen is too narrow to annotate on"
         description={`Annotating is precision work on a large surface: the editor needs at least ${ANNOTATOR_MIN_VIEWPORT_PX}px of width for the canvas, the tools and the object list to coexist. Rotate to landscape, widen the window, or open this job on a larger screen.`}
-        {...((onOpenGallery === undefined && batchHref === undefined) || destination === undefined
+        {...(awaiting
+          ? {
+              action: (
+                <span aria-hidden="true" inert className="invisible">
+                  <WayLink onNavigate={() => undefined} direction="back">
+                    Back to the batch
+                  </WayLink>
+                </span>
+              ),
+            }
+          : !wired || destination === undefined
           ? {}
           : {
               // A way back to the batch, so a link: it opens in a new tab on a wide screen.
@@ -684,6 +728,11 @@ function JobScreen({
    * that asked for the step is remounted with the workspace.
    */
   const [trackFocus, setTrackFocus] = useState<TrackFocus | null>(null);
+  // The rail's open popover and the frame's information card, here and not in the
+  // workspace for the reason the track focus is: a step to another frame remounts
+  // the workspace, and walking a track from its own popover must not close it.
+  const [popover, setPopover] = useState<RailPopover | null>(null);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
   /**
@@ -793,6 +842,10 @@ function JobScreen({
       onNavigate={setChosen}
       trackFocus={trackFocus}
       onTrackFocus={setTrackFocus}
+      popover={popover}
+      onPopover={setPopover}
+      infoOpen={infoOpen}
+      onInfoOpen={setInfoOpen}
       trackOutcome={trackOutcome}
       onTrackOutcome={setTrackOutcome}
       trackArrival={trackArrival}
@@ -894,6 +947,11 @@ interface WorkspaceProps {
   readonly onNavigate: (index: number) => void;
   /** `JobScreen`'s, so a step along a track survives the remount it causes. */
   readonly trackFocus: TrackFocus | null;
+  /** `JobScreen`'s, for the same reason: the open popover and the info card outlive a step. */
+  readonly popover: RailPopover | null;
+  readonly onPopover: Dispatch<SetStateAction<RailPopover | null>>;
+  readonly infoOpen: boolean;
+  readonly onInfoOpen: Dispatch<SetStateAction<boolean>>;
   readonly onTrackFocus: (focus: TrackFocus | null) => void;
   readonly trackOutcome: TrackOutcome | null;
   readonly onTrackOutcome: (outcome: TrackOutcome | null) => void;
@@ -954,6 +1012,10 @@ function Workspace({
   onNavigate,
   trackFocus,
   onTrackFocus,
+  popover,
+  onPopover: setPopover,
+  infoOpen,
+  onInfoOpen: setInfoOpen,
   trackOutcome,
   onTrackOutcome,
   trackArrival,
@@ -1043,12 +1105,17 @@ function Workspace({
     },
     [armClass],
   );
+  /** Whether the frame dock's panel of the job's frames is open. Choosing a frame closes it. */
   const [galleryOpen, setGalleryOpen] = useState(false);
+  /** The job's review — every frame, the undecided first, and Finish job. */
+  const [reviewOpen, setReviewOpen] = useState(false);
+  /** The frame's tags, opened from the rail (or `t`): where on screen the panel sits, or `null`. */
+
   /**
    * Which shape's class picker is open, if any.
    *
    * An id rather than a boolean, so the state cannot outlive its subject — see
-   * `CanvasReassign`. Held here rather than inside that component because the
+   * `CanvasObjectBar`. Held here rather than inside that component because the
    * *canvas* opens it too: a right-click is reported by the adapter, and the
    * component that draws the trigger is not the one the report arrives at.
    */
@@ -1076,20 +1143,31 @@ function Workspace({
    */
   const classFilterRef = useRef<HTMLInputElement | null>(null);
   /** Whether the pin badge's popover is open — and therefore whether it fetches. */
-  const [pinOpen, setPinOpen] = useState(false);
   const viewRef = useRef<AnnotatorView | null>(null);
   const scanViewRef = useRef<PointCloudView | null>(null);
   const returnFocus = (): void => (isScan ? scanViewRef : viewRef).current?.focus();
+  /**
+   * Arriving on a frame hands the keyboard to its view, once it can take it — the
+   * workspace is keyed by the frame, so the previous view (and its focus) is gone,
+   * and without this the second `→` of a walk reaches nothing. Only when nothing
+   * else holds the focus: a field or a dialog somebody is in keeps it.
+   */
+  const viewReady = isScan ? true : view !== null;
+  useEffect(() => {
+    if (!viewReady) return;
+    const holder = document.activeElement;
+    if (holder === null || holder === document.body) (isScan ? scanViewRef : viewRef).current?.focus();
+  }, [viewReady, isScan]);
   /**
    * The stage, for fullscreen. The *stage*, never the document: taking the whole
    * page fullscreen would take the browser chrome with it and leave the tool
    * strip and the zoom widget floating over an otherwise unreachable app.
    */
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
-  /** The bottom row's right cell, where a scan's view controls sit beside the island. */
-  const [scanControls, setScanControls] = useState<HTMLDivElement | null>(null);
-  /** The status column's last row, where a scan's summary and edit strip follow the tag and count. */
-  const [scanStatus, setScanStatus] = useState<HTMLDivElement | null>(null);
+  /** The frame pill's end, where a scan's zoom and display menu sit. */
+  const [scanControls, setScanControls] = useState<HTMLSpanElement | null>(null);
+  /** How a scan is shown — its point size, preset, close-ups and camera band — kept across scans. */
+  const scanDisplay = useScanDisplay();
 
   /**
    * The suggest session — **here, and outside the store on purpose.**
@@ -1111,6 +1189,21 @@ function Workspace({
    * It does survive a **class** switch — see the effect below.
    */
   const [session, setSession] = useState<SuggestionState | null>(null);
+  /**
+   * Which of a proposal's candidates the canvas's review bar is on.
+   *
+   * A view of the session and never part of it: accepting writes the chosen set
+   * whichever candidate anybody was looking at, so `SuggestionState` has no focus
+   * and does not grow one. Held against the answer it was set on — a new answer
+   * is a new list, and the focus starts again at its first candidate rather than
+   * pointing into a list it was never about.
+   */
+  const [reviewFocus, setReviewFocus] = useState<{
+    readonly answer: SuggestionState["suggestions"] | null;
+    readonly index: number;
+  }>({ answer: null, index: 0 });
+  /** The object bar's other door into the panel's attributes form. */
+  const attributesHandle = useRef<AttributesHandle | null>(null);
 
   const browserRuntime = useBrowserInferenceRuntime();
   const browserCatalog = browserRuntime?.modelCatalog;
@@ -1151,16 +1244,44 @@ function Workspace({
   const [preferredConnection, setPreferredConnection] = useState<string | null>(() =>
     readPref(preferredConnectionKey(projectId)),
   );
-  const { connection, candidates, blocker: serverBlocker } = usableConnection(
+  const { connection: firstUsable, candidates: pointCandidates, blocker: serverBlocker } = usableConnection(
     connections.data?.items,
     preferredConnection,
   );
-  const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
   const detectClass = store.document.schema.classes.find((declared) => declared.name === session?.labelClass);
+  const sessionKinds = detectClass === undefined ? [] : allowedGeometriesFor(detectClass);
+  /*
+    The bar's list: only what is ready, answers the ask, and draws a shape this
+    class holds (`suggestModels`). A click goes through the remembered model when
+    the list has it, else the list's first — and only where the list is empty
+    (every point model draws something else) does it fall back to the first
+    point model at all, so the tool still answers rather than going dark.
+  */
+  const listing = suggestModels(connections.data?.items, sessionKinds);
+  const candidates = listing.outline.length > 0 ? listing.outline : pointCandidates;
+  const connection =
+    candidates.find((row) => row.id === preferredConnection) ?? candidates[0] ?? firstUsable;
+  const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
+  /**
+   * Which detector Detect all asks, when more than one fits — picked in the same
+   * list as the click's model, one pick per ask, and remembered per project on
+   * the same terms: a preference, never a constraint (`usableDetectConnection`).
+   */
+  const [preferredDetector, setPreferredDetector] = useState<string | null>(() =>
+    readPref(preferredDetectorKey(projectId)),
+  );
   const { connection: detectConnection, blocker: detectBlocker } = usableDetectConnection(
     connections.data?.items,
-    detectClass === undefined ? [] : allowedGeometriesFor(detectClass),
+    sessionKinds,
+    preferredDetector,
   );
+  /**
+   * The installation's catalog, read for the model list's card — only once
+   * somebody has opened that list, so arming the tool costs no extra request.
+   */
+  const [catalogWanted, setCatalogWanted] = useState(false);
+  const providers = useProviders(catalogWanted);
+  const catalog = useMemo(() => (providers.data === undefined ? undefined : entriesOf(providers.data.items)), [providers.data]);
   const serverDetectExecutor = useServerDetectionExecutor(detectConnection?.id ?? null);
 
   const [browserTargetsRefreshKey, setBrowserTargetsRefreshKey] = useState(0);
@@ -1268,6 +1389,11 @@ function Workspace({
   function chooseConnection(connectionId: string): void {
     setPreferredConnection(connectionId);
     writePref(preferredConnectionKey(projectId), connectionId);
+  }
+
+  function chooseDetector(connectionId: string): void {
+    setPreferredDetector(connectionId);
+    writePref(preferredDetectorKey(projectId), connectionId);
   }
 
   /**
@@ -1437,6 +1563,12 @@ function Workspace({
     setSession(cleared(session));
   }
 
+  /** The review bar moves to a candidate: Next, or a click on one. */
+  function focusCandidate(index: number): void {
+    if (session === null) return;
+    setReviewFocus({ answer: session.suggestions, index });
+  }
+
   /** One detection candidate chosen or let go, from the canvas or the bar. */
   function toggleSuggestion(index: number): void {
     if (session === null) return;
@@ -1543,19 +1675,56 @@ function Workspace({
       if (!readOnly) attempt();
       return true;
     }
-    // `↵` — the chord the flow verb shows on its own button, and the same
-    // `go(1)` it calls, so there is one save-first advance and not a keyboard
-    // copy of one. The last frame answers nothing, which is what `go` does with a
-    // move it cannot make; the button is not rendered there either.
-    if (name === SAVE_AND_NEXT) {
-      go(1);
+    // `↵` with nothing being drawn used to be Next. There is no Next any more —
+    // the way on is the stepper and the arrows — so the chord is not claimed and
+    // falls through: an Enter meant to finish a shape still does, through the
+    // adapter's commit, and an idle one does nothing rather than leave the frame.
+    if (name === SAVE_AND_NEXT) return false;
+    // `←` / `→`, the dock stepper's chords and its same save-first `go`. Answered
+    // `false` at either end, so the key falls through where there is nowhere to go.
+    if (name === PREV_FRAME || name === NEXT_FRAME) {
+      const delta = name === PREV_FRAME ? -1 : 1;
+      const next = assetIndex + delta;
+      if (next < 0 || next >= assetCount) return false;
+      go(delta);
       return true;
     }
-    // `x`. Gated on the wire's own declaration rather than on this page's
-    // reading of the progress — the same `declares` the button is disabled by, so
-    // the chord cannot reach a move the button would refuse.
-    if (name === SKIP_FRAME) {
-      if (declares(asset, ASSET_ACTION.skip) && !setProgress.isPending) settle("skipped");
+    // The dock's longer moves — `shift+←` / `shift+→` ten frames, `Home` / `End`
+    // the ends — on the same save-first path, answered `false` where they would
+    // not move, so the key falls through.
+    if (name === LEAP_BACK || name === LEAP_FORWARD || name === FIRST_FRAME || name === LAST_FRAME) {
+      const target =
+        name === FIRST_FRAME
+          ? 0
+          : name === LAST_FRAME
+            ? assetCount - 1
+            : Math.min(Math.max(assetIndex + (name === LEAP_BACK ? -FRAME_LEAP : FRAME_LEAP), 0), assetCount - 1);
+      if (target === assetIndex) return false;
+      goTo(target);
+      return true;
+    }
+    // `g`, the dock's panel of the job's frames. A key opened it, so the frame
+    // on screen takes the focus with its ring.
+    if (name === TOGGLE_FRAMES) {
+      setGalleryOpen((open) => !open);
+      return true;
+    }
+    // `r`, the job's review — where the frames still waiting on a decision are
+    // settled and the job is finished. A viewer may look at it too.
+    if (name === OPEN_REVIEW) {
+      setReviewOpen(true);
+      return true;
+    }
+    // `t`, the frame's tags. Only on a schema that declares a tag class: a key
+    // that opened an empty panel would be a control about nothing.
+    // `i`, the frame's information card on the stage's corner.
+    if (name === TOGGLE_INFO) {
+      setInfoOpen((open) => !open);
+      return true;
+    }
+    if (name === TOGGLE_TAGS) {
+      if (!hasTagClasses) return false;
+      toggleTags();
       return true;
     }
     // `s`. Claimed even where it does nothing — a read-only frame still
@@ -1610,7 +1779,7 @@ function Workspace({
   // say how far behind the pin is. One hook, enabled by either, because two
   // observers of one query key is one request and two spellings of "when may we
   // ask" that could drift.
-  const activeSchema = useActiveSchema(projectId, addingClass || pinOpen);
+  const activeSchema = useActiveSchema(projectId, addingClass);
   /**
    * The dialog's own accumulation — a row on the server, not only this
    * component's state — `annotation`, never `curated`, so a half-finished
@@ -1912,38 +2081,12 @@ function Workspace({
     });
   }
 
-  /**
-   * A tile press: close, then switch.
-   *
-   * Closing **first** is deliberate and is the one place this deviates from the
-   * issue's wording ("switches, then the modal closes"). On the happy path the
-   * two are indistinguishable — the switch remounts the workspace and the overlay
-   * goes with it. They differ only when the save is *refused*, and there the
-   * order decides whether anybody can read the refusal: it renders in the top
-   * bar's save state, which is behind the scrim.
-   */
-  function pickFrame(next: number): void {
-    setGalleryOpen(false);
-    goTo(next);
-  }
-
-  function settle(
-    progress: "annotated" | "skipped" | "accepted" | "review_pending",
-  ): void {
-    attempt(() => {
-      setProgress.mutate(
-        { assetId: asset.id, progress },
-        { onSuccess: () => onNavigate(Math.min(assetIndex + 1, assetCount - 1)) },
-      );
-    });
-  }
 
   /**
    * `skipped → unannotated`, the only edge out.
    *
-   * Deliberately **not** `settle`: settling an asset is finishing with it and
-   * advancing, while reversing a skip is the opposite — the user came back to this
-   * asset to work on it, so moving them off it would undo the point of the click.
+   * It never moves off the frame: reversing a skip is coming back to this asset
+   * to work on it, so moving them off it would undo the point of the click.
    * Work in progress is still committed first, for the same reason navigating is.
    */
   const skipped = asset.progress === "skipped";
@@ -1957,10 +2100,43 @@ function Workspace({
   const objects = annotationsInDrawOrder(snapshot.document).filter(
     (annotation) => !isTagAnnotation(annotation),
   );
-  const drawn = objects.length;
-  /** What the rail's hide-all hides: the drawn objects and the read-only keypoints, never a tag. */
-  const hideable = [...objects.map((one) => one.id), ...keypoints.map((one) => one.id)];
+  /** What the rail's hide-all hides: the drawn objects, a scan's 3D labels and the read-only keypoints, never a tag. */
+  const hideable = [
+    ...objects.map((one) => one.id),
+    ...[...(scan?.snapshot.document.annotations.keys() ?? [])],
+    ...keypoints.map((one) => one.id),
+  ];
   const allObjectsHidden = hideable.length > 0 && hideable.every((id) => hiddenIds.has(id));
+  /** Whether the pinned schema declares a tag class — the rail's tag button and `t` exist only then. */
+  const hasTagClasses = store.document.schema.classes.some(isTaggableClass);
+  /**
+   * Open the tags beside the rail's button, or close them.
+   *
+   * Placed at the button's own height, read when it opens: the rail's order is
+   * the schema's, so a fixed offset would point at a different tool on another
+   * project.
+   */
+  // Escape closes the tags wherever the focus is — the canvas keeps the keyboard
+  // while they are open, so the panel's own `onKeyDown` would not hear it.
+  const popoverOpen = popover !== null;
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const close = (event: KeyboardEvent): void => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setPopover(null);
+    };
+    window.addEventListener("keydown", close, true);
+    return () => window.removeEventListener("keydown", close, true);
+  }, [popoverOpen, setPopover]);
+  /** From the rail's button and the `T` key beside the rail; from the stage's chip row, under that row. */
+  function toggleTags(row?: HTMLElement): void {
+    setPopover((was) => (was?.kind === "tags" ? null : railPopoverAt("tags", row)));
+  }
+  function toggleTracks(): void {
+    setPopover((was) => (was?.kind === "tracks" ? null : railPopoverAt("tracks")));
+  }
   /** How many of the frame's labels a model wrote — what the status tag says beside a pre-label. */
   const fromModel = [...snapshot.document.annotations.values()].filter(
     (annotation) => annotation.provenance === "model",
@@ -1971,9 +2147,6 @@ function Workspace({
     () => (isScan && !scanEditor ? labels3D(loaded) : []),
     [isScan, loaded, scanEditor],
   );
-  // Every object on the frame: the drawn shapes, a scan's cuboids, its 3D labels and the keypoints listed read-only.
-  const objectCount =
-    drawn + (scan?.snapshot.document.annotations.size ?? 0) + scanLabels.length + keypoints.length;
 
 
   /**
@@ -2070,6 +2243,10 @@ function Workspace({
     [frameSession],
   );
   const scanDocument = scan?.snapshot.document ?? null;
+  /** A row's track mark opens the tracks, on the track it names. */
+  const openTracks = useCallback((): void => {
+    setPopover((was) => (was?.kind === "tracks" ? was : railPopoverAt("tracks")));
+  }, [setPopover]);
   const trackMarks = useMemo(() => {
     const marks = new Map<string, TrackMark>();
     if (trackSequences === undefined) return marks;
@@ -2081,11 +2258,12 @@ function Workspace({
         onShow: () => {
           onTrackFocus({ trackId: on.track.id, position: on.observation.position, passed: 0 });
           onTrackArrival({ assetId: asset.id });
+          openTracks();
         },
       });
     }
     return marks;
-  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id]);
+  }, [trackSequences, readTracks, snapshot.document, scanDocument, frame.minted, onTrackFocus, onTrackArrival, asset.id, openTracks]);
   /**
    * The class a track keeps each drawn object to. The tracks read of each
    * source the frame sits in are the fresher word on their own tracks — a
@@ -2221,6 +2399,9 @@ function Workspace({
    * parked is the thing they are there to say.
    */
   const diverting = suggesting !== null && !isParked(suggesting) ? suggesting : null;
+  /** The candidate in focus: the one set on this answer, else its first. */
+  const focusIndex = suggesting !== null && reviewFocus.answer === suggesting.suggestions ? reviewFocus.index : 0;
+  const reviewing = queueShown(suggesting);
 
   /**
    * A gesture in flight on the canvas — a press, a box being dragged out, a
@@ -2356,47 +2537,6 @@ function Workspace({
     (setProgress.isError ? setProgress.error : null) ??
     (finishJob.isError ? finishJob.error : null);
 
-  /**
-   * The frame's review move on the bar: Submit for review, or Accept.
-   *
-   * A bar rendering five buttons — Save, Skip, Submit for review, Return to
-   * annotator, Accept, Finish job — leaves most of them disabled most of the
-   * time, and a person has to read all six to find the one that would do
-   * anything. So the bar holds **one** slot for the frame's review move.
-   *
-   * **Asset actions only, and that is a decision.**
-   * `submit_for_review` and the job's `complete` co-declare on the
-   * commonest path there is — an `annotated` frame in a job whose every frame is
-   * settled — because `SETTLED_PROGRESS` includes `annotated`. A priority that
-   * ranked them against each other would have hidden **Finish job** behind
-   * Submit for review on exactly the frame most jobs end on. So `complete`
-   * keeps its own control (the island's last slot) and this one is about the
-   * *frame*.
-   *
-   * `confirm` is not here: it lives on the frame's status tag, beside the word
-   * that says the labels came from a model, which is where the eye already is
-   * when it decides to keep them. The two that remain are mutually exclusive by
-   * construction — `submit_for_review` is offered from `annotated`, `accept` from
-   * `review_pending` — so the order below can never actually arbitrate; it is a
-   * list because that is what makes the claim checkable (`test_asset_actions`
-   * sweeps the whole progress square).
-   *
-   * **Disabled with its reason when the wire declares neither**, rather than
-   * absent: the review move is meaningful on every frame of an open job, and a
-   * slot that came and went frame by frame would move the save state under the
-   * pointer. Which of the two is shown then is copy, not legality — the frame
-   * waiting on a review shows Accept, every other frame Submit for review — and
-   * whether it can be pressed is `declares` and nothing else.
-   */
-  const barMoves = REVIEW_ACTIONS.filter((candidate) => candidate.action !== ASSET_ACTION.confirm);
-  const reviewAction = barMoves.find((candidate) => declares(asset, candidate.action));
-  const reviewSlot =
-    reviewAction ??
-    barMoves.find((candidate) =>
-      asset.progress === "review_pending" || asset.progress === "accepted"
-        ? candidate.action === ASSET_ACTION.accept
-        : candidate.action === ASSET_ACTION.submitForReview,
-    );
   /** The status tag's one move, and it is there only while the wire offers it. */
   const confirmMove = REVIEW_ACTIONS.find(
     (candidate) => candidate.action === ASSET_ACTION.confirm && declares(asset, candidate.action),
@@ -2443,18 +2583,16 @@ function Workspace({
       ? null
       : (withheld ??
         (unresolved === 0
-          ? `Every ${noun} has to be annotated, skipped or accepted before this job can finish.`
+          ? `Every ${noun} has to be labelled, confirmed or excluded before this job can finish.`
           : unresolved === 1
-            ? `1 ${noun} unresolved — annotate or skip it to finish the job.`
-            : `${unresolved} ${nouns} unresolved — annotate or skip them to finish the job.`));
+            ? `1 ${noun} still needs a decision — label, confirm or exclude it to finish the job.`
+            : `${unresolved} ${nouns} still need a decision — label, confirm or exclude them to finish the job.`));
 
-  const finishInert = jobState === "completed" || withheld !== null;
   /**
    * A viewer has nothing to finish from, so the withheld control is natively
    * disabled there; the reason moves to a focusable wrapper so it is still read.
    */
   const finishReadOnly = readOnly && finishWithheld !== null && jobState !== "completed";
-  const finishDisabled = finishInert || finishReadOnly;
 
   /**
    * Whether the frame's own verbs render at all.
@@ -2501,39 +2639,12 @@ function Workspace({
           ? `${thisAsset} has been accepted, and accepted work is not edited in place — a correction batch is how it changes.`
           : `${thisAsset} is ${progressWord} — its labels are settled and cannot be changed here.`;
 
-  /**
-   * Why the bar's review move cannot be pressed, when the wire does not declare
-   * it — or null when it can.
-   *
-   * Copy picked by the state the wire reports, the way `settledBecause` picks
-   * its sentence: whether the move is possible was `declares`' answer above, and
-   * this only says why in words a person can act on.
-   */
-  const reviewWithheld =
-    reviewAction !== undefined
-      ? null
-      : (workflowBecause ??
-        (asset.progress === "pre_labeled"
-          ? `These labels came from a model — confirm them first, with the check on the ${noun}'s tag.`
-          : asset.progress === "skipped"
-            ? `${thisAsset} is skipped — un-skip it to put it back in play.`
-            : asset.progress === "accepted"
-              ? `${thisAsset} has been accepted — there is nothing left to review.`
-              : asset.progress === "review_pending"
-                ? `${thisAsset} cannot be accepted from here right now.`
-                : `Label this ${noun} first — there is nothing to review yet.`));
-  /** Why Skip cannot be pressed, in the same terms. */
-  const skipWithheld = declares(asset, ASSET_ACTION.skip)
-    ? null
-    : ((readOnly ? settledBecause : null) ?? `${thisAsset} cannot be skipped from where it stands.`);
-
   // The tool the canvas will act with, resolved — never stored (`tool.ts`).
   const tool = toolFor(store.document, activeClass, activeTool);
   const heldDeclared =
     activeClass === null ? undefined : store.document.schema.classes.find((one) => one.name === activeClass);
   const heldClass =
     readOnly || activeClass === null ? null : { name: activeClass, color: classColor(heldDeclared, activeClass) };
-  const hint = isScan ? null : canvasHint({ readOnly, hand: handTool, suggesting: suggesting !== null, tool, selected: snapshot.selection.size > 0 });
   /*
     Box or polygon, for a class the schema declares both for — the same
     preference the strip's tools and the class row's shape chips write, and the
@@ -2555,40 +2666,143 @@ function Workspace({
           onChoose: (kind) => onActivateTool(kind),
         };
 
-  const finishButton = (
-    <Button
-      variant="default"
-      className={cn(
-        "h-9 min-w-28 gap-2 rounded-lg px-3.5 @max-[36rem]:min-w-0",
-        finishWithheld !== null && !finishDisabled && "cursor-not-allowed opacity-40",
+
+
+  /**
+   * The context bar's far end: what is done to the frame as a whole, then the
+   * command log's two steps.
+   *
+   * **Confirm labels** came here from the status tag — the frame's pre-labels are
+   * kept in one press, where the tool's options are, and only while the wire
+   * declares `confirm`. It does not move off the frame: confirming is keeping what
+   * is on screen, and the way on is the stepper.
+   *
+   * **Review job** on the last frame, where the walk through the job ends and the
+   * frames still waiting on a decision are what is left (`r` opens it anywhere).
+   *
+   * Undo and redo keep the frame verbs' lifetime: withheld with the reason on a
+   * settled frame inside an open job, absent once the whole job is closed. On a
+   * scan they are the scan workspace's undo and redo, the ones its keys send.
+   */
+  const contextEnd = (
+    <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end">
+      {confirmMove !== undefined && !readOnly && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1.5"
+              data-testid={confirmMove.testId}
+              disabled={setProgress.isPending}
+              onMouseDown={keepCanvasFocus}
+              onClick={() => attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }))}
+            >
+              <CheckCheck className="size-3.5" aria-hidden="true" />
+              {confirmMove.label}
+              {fromModel > 0 && <span className="tabular-nums text-muted-foreground">{fromModel}</span>}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">{confirmMove.tooltip}</TooltipContent>
+        </Tooltip>
       )}
-      data-testid="finish-job"
-      data-withheld={finishWithheld === null ? "false" : "true"}
-      disabled={finishDisabled || finishJob.isPending}
-      onMouseDown={keepCanvasFocus}
-      onClick={() => {
-        if (finishWithheld !== null || finishJob.isPending) return;
-        // **Said out loud**, because the rest of what this press
-        // does is a subtraction: the tool strip, the classes
-        // region and the frame's own verbs all leave, which is a
-        // screen with less on it and no statement of why. The
-        // banner arrives in the same paint and stays; the toast is
-        // the moment, and this is the add-a-class chain's idiom
-        // (`toast.success`) rather than a second one.
-        //
-        // On the mutation and not in `useJobTransition`, which
-        // also spells `start` — a job starting is a consequence of
-        // opening the page and nobody asked for it.
-        finishJob.mutate(undefined, {
-          onSuccess: () =>
-            toast.success(`Job finished — its ${nouns} are read-only now`),
-        });
-      }}
-    >
-      <CheckCheck className="size-4" />
-      {jobState === "completed" ? "Finished" : "Finish job"}
-    </Button>
+      {lastFrame && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant={unresolved === 0 ? "default" : "outline"}
+              size="sm"
+              className="h-7 gap-1.5"
+              data-testid="open-review"
+              onMouseDown={keepCanvasFocus}
+              onClick={() => attempt(() => setReviewOpen(true))}
+            >
+              Review job
+              {unresolved > 0 && <span className="tabular-nums opacity-70">{unresolved}</span>}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            The last {noun}: settle what is left and finish the job <Kbd>R</Kbd>
+          </TooltipContent>
+        </Tooltip>
+      )}
+      {frameVerbs && (
+        <>
+          {(confirmMove !== undefined && !readOnly) || lastFrame ? (
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-border" />
+          ) : null}
+          {(
+            [
+              { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
+              { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
+            ] as const
+          ).map(({ testId, can, label, empty, keys, run, Icon }) => (
+            <Tooltip key={testId}>
+              <TooltipTrigger asChild>
+                {/* `aria-disabled`, not `disabled`, so the reason stays readable on hover and focus. */}
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  data-testid={testId}
+                  aria-label={can ? label : empty}
+                  aria-disabled={!can || undefined}
+                  className={cn("size-8 rounded-md", !can && "cursor-not-allowed opacity-40")}
+                  onMouseDown={keepCanvasFocus}
+                  onClick={() => {
+                    if (can) run();
+                  }}
+                >
+                  <Icon className="size-4" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {can ? (
+                  <>
+                    {label} <Kbd>{keys}</Kbd>
+                  </>
+                ) : (
+                  empty
+                )}
+              </TooltipContent>
+            </Tooltip>
+          ))}
+        </>
+      )}
+    </div>
   );
+
+  /** The tracks of the sequences this frame sits in, for the tracks popover — null where it is in none. */
+  const tracksBody: ReactNode =
+    trackReadFailed !== null ? (
+      <p className="px-2 text-xs text-destructive" role="alert" data-testid="track-read-failed">
+        {refusalProse(trackReadFailed)}{" "}
+        <button type="button" className="underline underline-offset-2" onClick={retryTrackReads}>
+          Try again
+        </button>
+      </p>
+    ) : trackSequences === undefined || trackSequences.length === 0 ? null : (
+      <TrackRegion
+        jobId={jobId}
+        batchId={batchId}
+        projectId={projectId}
+        assetId={asset.id}
+        sequences={trackSequences}
+        jobAssetIds={jobAssetIds}
+        withheld={readOnly ? "Viewing only" : null}
+        observeWithheld={observeWithheld}
+        selectionCount={trackSelectionCount}
+        candidate={trackCandidate}
+        serverIdOf={serverIdOf}
+        saveThen={attempt}
+        openAsset={openTrackStep}
+        focus={trackFocus}
+        onFocus={onTrackFocus}
+        colorOf={(labelClass) => classColor(classNamed(store.document, labelClass), labelClass)}
+        outcome={trackOutcome}
+        onOutcome={onTrackOutcome}
+        readFailure={regionFailure === null ? null : { error: regionFailure, retry: retryRegionReads }}
+      />
+    );
 
   return (
     // `data-asset` names the frame on screen, the way a rendered shape carries
@@ -2605,8 +2819,7 @@ function Workspace({
     // hand; the right column is the panel — what can be drawn and what is drawn.
     <div
       className={cn(
-        "grid h-screen grid-rows-[3rem_minmax(0,1fr)] bg-background",
-        isScan ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-[3rem_minmax(0,1fr)_auto]",
+        "relative grid h-screen grid-cols-[3rem_minmax(0,1fr)_16rem] grid-rows-[3rem_minmax(0,1fr)] bg-background",
       )}
       data-testid="annotation-page"
       data-asset={asset.id}
@@ -2646,90 +2859,22 @@ function Workspace({
           <span className="shrink-0 font-medium tabular-nums" aria-current="page">
             {`Job · ${assetCount} ${assetNoun(asset.modality, assetCount)}`}
           </span>
-          {/* The batch's pin, not the project's active version. Named here because
-              the pin is movable: "why can I not use the class I just made"
-              is answerable only if the screen says which contract it is judged
-              against — and `PinBadge` answers it. Null exactly while a batch is
-              a draft, which an annotator cannot reach. */}
-          {schemaVersion !== null && (
-            <PinBadge
-              projectId={projectId}
-              pinned={schemaVersion}
-              open={pinOpen}
-              onOpenChange={setPinOpen}
-              active={activeSchema.data ?? null}
-              activeFailed={activeSchema.isError}
-            />
-          )}
         </nav>
 
         {/* --- where the work stands ----------------------------------- */}
-        <div className="flex shrink-0 items-center gap-3 pr-2">
-          {/* The one place the job's progress is shown. */}
-          <JobProgress counts={counts} modality={asset.modality} />
+        {/* The save state before the progress, so the room it keeps while it has
+            nothing to say sits inside the bar rather than between two controls. */}
+        <div className="flex shrink-0 items-center gap-2 pr-3">
           {/* Absent until this visit has something to say: `Saved` claims a save,
               and a frame only looked at has had none. `Workspace` is keyed by the
               asset, so a save's success never carries to another frame. */}
-          {(dirty || save.isPending || save.isSuccess || save.isError) && (
-            <>
-              <span className="h-5 w-px shrink-0 bg-foreground/10" aria-hidden="true" />
-              <SaveStatus
-                state={
-                  save.isPending ? "saving" : !dirty ? "saved" : save.isError ? "failed" : "edited"
-                }
-                held={autosaveHeld}
-              />
-            </>
-          )}
-          {reviewSlot !== undefined && (
-            <ReviewMove
-              move={reviewSlot}
-              withheld={reviewWithheld}
-              pending={setProgress.isPending}
-              onSettle={() => settle(reviewSlot.progress)}
-            />
-          )}
-          {/*
-            Rarities: `Return to annotator` is the reviewer's *less* common answer,
-            and the help sheet is about the session rather than the work.
-          */}
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="shrink-0"
-                aria-label="More actions"
-                data-testid="more-actions"
-              >
-                <MoreHorizontal className="size-4" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {/*
-                Sending it back, which is the reviewer's "no". Named for the act
-                rather than for the edge it rides — `capabilities.py` makes the
-                same call: "back to annotated" describes the table, "return to
-                annotator" describes what is being done.
-              */}
-              {declares(asset, ASSET_ACTION.returnToAnnotator) && (
-                <>
-                  <DropdownMenuItem
-                    data-testid="return-to-annotator"
-                    onSelect={() => settle("annotated")}
-                  >
-                    <Undo2 className="size-4" />
-                    Return to annotator
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                </>
-              )}
-              <DropdownMenuItem data-testid="menu-shortcuts" onSelect={() => setHelpOpen(true)}>
-                <CircleHelp className="size-4" />
-                Keyboard shortcuts
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <SaveStatus
+            state={save.isPending ? "saving" : !dirty ? "saved" : save.isError ? "failed" : "edited"}
+            held={autosaveHeld}
+            quiet={!(dirty || save.isPending || save.isSuccess || save.isError)}
+          />
+          {/* The one place the job's progress is shown. */}
+          <JobProgress counts={counts} modality={asset.modality} />
         </div>
       </header>
 
@@ -2742,7 +2887,25 @@ function Workspace({
         (`core/interaction/tool.ts`). Adding a class is the panel's — its class
         region's `+` — and not the rail's: the rail picks how to draw.
       */}
-      {/* A scan's tools are the stage's own (`PointCloudStage`'s edit strip). */}
+      {/* A scan's rail: the same column, with the scan's tools in its runs. */}
+      {isScan && (
+        <nav aria-label="Tools" className="row-start-2 min-h-0 overflow-y-auto border-r border-border bg-card">
+          {scan !== null && (
+            <ScanToolPalette
+              scan={scan}
+              readOnly={readOnly}
+              onToggleHelp={() => setHelpOpen((open) => !open)}
+              visibility={{
+                allHidden: allObjectsHidden,
+                empty: hideable.length === 0,
+                onToggle: () => setHiddenIds(allObjectsHidden ? new Set() : new Set(hideable)),
+              }}
+              {...(hasTagClasses ? { tags: { open: popover?.kind === "tags", onToggle: () => toggleTags() } } : {})}
+              {...(tracksBody === null ? {} : { tracks: { open: popover?.kind === "tracks", onToggle: toggleTracks } })}
+            />
+          )}
+        </nav>
+      )}
       {!isScan && (
       <nav aria-label="Tools" className="row-start-2 min-h-0 overflow-y-auto border-r border-border bg-card">
         <ToolPalette
@@ -2760,6 +2923,8 @@ function Workspace({
           onActivateClass={activateClass}
           onActivateTool={onActivateTool}
           onToggleHelp={() => setHelpOpen((open) => !open)}
+          {...(hasTagClasses ? { tags: { open: popover?.kind === "tags", onToggle: () => toggleTags() } } : {})}
+          {...(tracksBody === null ? {} : { tracks: { open: popover?.kind === "tracks", onToggle: toggleTracks } })}
           // The strip hides it on a schema no class of which could
           // hold the answer; this page offers it because it has an API
           // behind it, which the showcase does not.
@@ -2788,6 +2953,7 @@ function Workspace({
           hand={handTool}
           suggesting={suggesting !== null}
           heldClass={heldClass}
+          end={contextEnd}
           suggest={(classSlot) =>
             suggesting === null ? null : (
               /*
@@ -2823,7 +2989,14 @@ function Workspace({
                 candidates={candidates}
                 connectionId={connection?.id ?? null}
                 onChooseConnection={chooseConnection}
-                onAccept={acceptSuggestion}
+                // Detect all's own pick, in the same list — only where Detect all is offered at all.
+                {...(detect === undefined
+                  ? {}
+                  : { detectors: listing.detect, detectorId: detectConnection?.id ?? null, onChooseDetector: chooseDetector })}
+                hiddenModels={listing.hidden}
+                {...(catalog === undefined ? {} : { catalog })}
+                onModelsOpen={() => setCatalogWanted(true)}
+                {...(heldClass === null ? {} : { classColor: heldClass.color })}
                 onDiscard={discardSuggestion}
                 onTolerance={applyTolerance}
                 {...(detect === undefined ? {} : { detect })}
@@ -2841,6 +3014,18 @@ function Workspace({
             )
           }
         />
+        )}
+        {/* A scan's bar: the tool in hand, its class and what the next press does, and the same far end. */}
+        {isScan && (
+          <div
+            className="@container flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-card px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            role="toolbar"
+            aria-label="Tool"
+            data-testid="tool-options"
+          >
+            {scan !== null && <ScanToolOptions scan={scan} preset={scanDisplay.preset} />}
+            {contextEnd}
+          </div>
         )}
 
         {/*
@@ -2919,8 +3104,23 @@ function Workspace({
             data-testid="skipped-notice"
           >
             <SkipForward className="size-3.5 shrink-0" aria-hidden="true" />
-            {thisAsset} is skipped, so it will not reach the dataset and its annotations will not
-            count towards the job. Un-skip it to put it back in play.
+            <span className="min-w-0 flex-1">
+              {thisAsset} is excluded, so it will not reach the dataset and its annotations will not
+              count towards the job.
+            </span>
+            {declares(asset, ASSET_ACTION.restore) && (
+              <Button
+                variant="outline"
+                size="xs"
+                className="shrink-0"
+                data-testid="unskip"
+                disabled={setProgress.isPending}
+                onClick={unskip}
+              >
+                <Undo2 className="size-3.5" aria-hidden="true" />
+                Include again
+              </Button>
+            )}
           </p>
         )}
 
@@ -2939,11 +3139,14 @@ function Workspace({
               schema={store.document.schema}
               scan={scan}
               controlsSlot={scanControls}
-              statusSlot={scanStatus}
+              display={scanDisplay}
+              hiddenIds={hiddenIds}
+              onReturnFocus={returnFocus}
               onSave={() => {
                 if (!readOnly) attempt();
               }}
               onToggleHelp={() => setHelpOpen((open) => !open)}
+              onToggleInfo={() => setInfoOpen((open) => !open)}
               viewRef={scanViewRef}
             />
           ) : (
@@ -2963,6 +3166,8 @@ function Workspace({
                   overlay3d={overlay3d.labels}
                   keypoints={keypoints}
                   viewRef={viewRef}
+                  // The frame dock stands on the stage's bottom edge; a fit ends above it.
+                  fitReserveBottom={DOCK_RESERVE_PX}
                   // One per job, from `JobScreen` — the canvas would otherwise make
                   // its own and lose it on every navigation.
                   clipboard={clipboard}
@@ -3017,7 +3222,13 @@ function Workspace({
                   onPreciseDevice={noteTrackpadSeen}
                   suggestion={diverting}
                   onSuggestPoint={suggestAt}
-                  onToggleSuggestion={toggleSuggestion}
+                  // A click on a candidate lets it go or takes it back, and the
+                  // review bar follows it there.
+                  onToggleSuggestion={(index) => {
+                    toggleSuggestion(index);
+                    focusCandidate(index);
+                  }}
+                  focusedSuggestion={reviewing ? focusIndex : null}
                   // Autosave waits for a gesture to end — see `busy`.
                   onGestureChange={setGesturing}
                   // The halo and the busy cursor. Keyed to `diverting` for the same
@@ -3029,18 +3240,56 @@ function Workspace({
           )}
 
           {/*
-            The reassignment picker's canvas anchor — a sibling of the
-            canvas for `ToolPalette`'s reason, since the stage is `relative` and
-            the annotator ships no chrome.
+            The canvas's toolbars — siblings of the canvas for `ToolPalette`'s
+            reason, since the stage is `relative` and the annotator ships no
+            chrome: the selected object's bar, and a proposal's review and queue
+            bars, which hold the decisions the suggest bar no longer repeats.
           */}
           {!isScan && (
-            <CanvasReassign
+            <CanvasObjectBar
               store={store}
               view={view}
               readOnly={readOnly}
               openFor={reclassing}
               onOpenChange={setReclassing}
               classLocks={classLocks}
+              hiddenIds={hiddenIds}
+              onToggleHidden={(id) =>
+                setHiddenIds((hidden) => {
+                  const next = new Set(hidden);
+                  if (next.has(id)) next.delete(id);
+                  else next.add(id);
+                  return next;
+                })
+              }
+              onEditAttributes={(annotation) => attributesHandle.current?.edit(annotation.id)}
+              gesturing={gesturing}
+              queue={reviewing}
+              onReturnFocus={returnFocus}
+            />
+          )}
+          {/* The wait, on the picture: a sweep over what the model is reading, and the words beside it. */}
+          {!isScan && (
+            <CanvasSuggestionWait
+              session={diverting}
+              view={view}
+              asset={store.document.asset}
+              color={classColor(detectClass, diverting?.labelClass ?? "")}
+              escalated={pending.escalated}
+              store={store}
+              hiddenIds={hiddenIds}
+              readOnly={readOnly}
+            />
+          )}
+          {!isScan && (
+            <CanvasSuggestionBars
+              session={diverting}
+              view={view}
+              focus={focusIndex}
+              onFocus={focusCandidate}
+              onAccept={acceptSuggestion}
+              onDiscard={discardSuggestion}
+              onToggle={toggleSuggestion}
             />
           )}
           {!isScan && (
@@ -3063,39 +3312,26 @@ function Workspace({
           <div
             className={cn(
               "pointer-events-none absolute inset-x-3 top-3 z-10 flex flex-col gap-2",
-              // A scan in Edit keeps it to the perspective view, which leaves the top-down view two fifths at this width.
-              scan?.editing === true && "@2xl:max-w-[calc(60%-1.5rem)]",
+              // A scan's camera band takes the stage's top row, and its close-ups the right column.
+              isScan && scanDisplay.cameras && "top-13",
+              isScan && scanDisplay.closeUps && "right-[16.25rem]",
             )}
           >
             <div className="flex max-w-full flex-col items-start gap-2 self-start">
-              <StatusTag
-                hash={asset.content_hash}
-                progress={asset.progress ?? "unannotated"}
+              <FrameTags store={store} open={popover?.kind === "tags"} hidden={infoOpen} onPress={toggleTags} />
+              <FrameInfo
+                projectId={projectId}
+                asset={asset}
+                position={assetIndex + 1}
+                count={assetCount}
+                Noun={Noun}
+                labels={(scan?.snapshot.document ?? snapshot.document).annotations.size}
                 fromModel={fromModel}
-                confirm={
-                  confirmMove === undefined
-                    ? null
-                    : {
-                        label: confirmMove.label,
-                        testId: confirmMove.testId,
-                        pending: setProgress.isPending,
-                        onConfirm: () => settle(confirmMove.progress),
-                      }
-                }
+                pinned={schemaVersion}
+                open={infoOpen}
+                onOpenChange={setInfoOpen}
               />
-              <p className="flex h-8 max-w-full items-center gap-2 truncate rounded-lg bg-background/95 px-3 text-xs text-muted-foreground backdrop-blur-md vs-stage-chip">
-                <span className="shrink-0 tabular-nums" data-testid="object-total">
-                  {objectCount === 1 ? "1 object" : `${objectCount} objects`}
-                </span>
-                {hint !== null && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span className="flex min-w-0 items-center gap-1 truncate" data-testid="canvas-hint">{hint}</span>
-                  </>
-                )}
-              </p>
             </div>
-            {isScan && <div ref={setScanStatus} data-testid="stage-status-slot" />}
           </div>
 
           <EditorNotices>
@@ -3180,276 +3416,55 @@ function Workspace({
           </EditorNotices>
 
           {/*
-            Bottom-right, beside the island and on its baseline. Where the
-            picture is too narrow for both side by side, it rises above the
-            island's top instead — the threshold is the island's widest
-            occupancy plus this widget, so the two never overlap down to the
-            annotator's minimum viewport (`viewportFloor.ts`).
+            The frame dock, bottom centre: the stepper, the job's frames and the
+            zoom in one pill on the picture they are about (`FrameDock.tsx`). The
+            canvas fits the picture above the band it stands in. A scan's view
+            zooms itself (`PointCloudStage`), so its pill carries no zoom.
           */}
-          {/* A scan's view zooms in the stage itself (`PointCloudStage`). */}
-          {!isScan && (
-          <ZoomWidget
-            className="bottom-4 @max-[52rem]:bottom-17"
-            zoom={view?.zoom ?? null}
-            atFloor={view !== null && atZoomFloor(view.zoom)}
-            atCeiling={view !== null && atZoomCeiling(view.zoom)}
-            floorReason={`Minimum zoom — ${Math.round(MIN_ZOOM * 100)}% of the asset`}
-            ceilingReason={`Maximum zoom — ${MAX_ZOOM}× image pixels`}
-            onZoomIn={() => viewRef.current?.zoomBy(ZOOM_STEP)}
-            onZoomOut={() => viewRef.current?.zoomBy(1 / ZOOM_STEP)}
-            onFit={() => viewRef.current?.fit()}
-            fullscreenTarget={stage}
+          <FrameDock
+            projectId={projectId}
+            assets={assets}
+            index={assetIndex}
+            Noun={Noun}
+            noun={noun}
+            nouns={nouns}
+            onStep={go}
+            onGoTo={goTo}
+            framesOpen={galleryOpen}
+            onFramesOpenChange={setGalleryOpen}
+            onReturnFocus={returnFocus}
+            onReview={() => setReviewOpen(true)}
+            zoom={
+              isScan
+                ? null
+                : {
+                    zoom: view?.zoom ?? null,
+                    atFloor: view !== null && atZoomFloor(view.zoom),
+                    atCeiling: view !== null && atZoomCeiling(view.zoom),
+                    floorReason: `Minimum zoom — ${Math.round(MIN_ZOOM * 100)}% of the asset`,
+                    ceilingReason: `Maximum zoom — ${MAX_ZOOM}× image pixels`,
+                    onZoomIn: () => viewRef.current?.zoomBy(ZOOM_STEP),
+                    onZoomOut: () => viewRef.current?.zoomBy(1 / ZOOM_STEP),
+                    onFit: () => viewRef.current?.fit(),
+                    fullscreenTarget: stage,
+                  }
+            }
+            // A scan zooms its own camera: its zoom and display menu are the stage's, put here.
+            {...(isScan ? { extra: <span ref={setScanControls} data-testid="stage-controls-slot" className="flex items-center" /> } : {})}
+            // Centred on the scan's view, clear of the close-ups' column.
+            {...(isScan && scanDisplay.closeUps ? { className: "left-[calc((100%-15.5rem)/2)]" } : {})}
           />
-          )}
-
-          {/*
-            The island: the moves made on every frame, in one place under the
-            hand — take back, put back, skip, back a frame, which frame, next.
-            Forward is the verb and the page's one filled control; back is an
-            icon, because it is the rarer move.
-
-            **Next is the save-first advance**, and deliberately nothing more:
-            `go(1)`, the same path the arrows and the gallery take, so there is one
-            save pipeline and one place principle 10 is enforced. It is never
-            disabled by a save in flight — the advance waits its turn behind it.
-            The settle to `annotated` is not sent from here either —
-            `progress_after_annotating` makes that move in the same transaction as
-            the write.
-
-            It shares one bottom row with a scan's own view controls, which
-            `PointCloudStage` places in the row's right cell, so the two can
-            never cover each other: centred while there is room for both, the
-            island giving way to the left when there is less, and stacked under
-            them where the picture is too narrow for both side by side.
-          */}
-          <div
-            data-testid="stage-bottom-row"
-            className="pointer-events-none absolute inset-x-4 bottom-4 z-10 grid grid-cols-[1fr_auto_1fr] items-end gap-2 @max-[50rem]:grid-cols-1"
-          >
-          <div
-            data-stage-ui
-            role="toolbar"
-            aria-label={Noun}
-            data-testid="frame-island"
-            className="pointer-events-auto col-start-2 flex items-center gap-0.5 rounded-xl bg-background/95 p-1 backdrop-blur-md vs-stage-island @max-[50rem]:col-start-1 @max-[50rem]:row-start-2 @max-[50rem]:justify-self-center"
-          >
-            {/* Undo and redo keep the frame verbs' lifetime, not the mode's: on a
-                settled frame inside an open job they are withheld with the reason,
-                so the island keeps its shape as the job is walked; once the whole
-                job is closed they leave with Skip. On a scan they are the scan
-                workspace's undo and redo, the ones its keys send. */}
-            {frameVerbs && (
-              <>
-                {(
-                  [
-                    { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-                    { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
-                  ] as const
-                ).map(({ testId, can, label, empty, keys, run, Icon }) => (
-                  <Tooltip key={testId}>
-                    <TooltipTrigger asChild>
-                      {/* `aria-disabled`, not `disabled`, so the reason stays readable on hover and focus. */}
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        data-testid={testId}
-                        aria-label={can ? label : empty}
-                        aria-disabled={!can || undefined}
-                        className={cn("size-9 rounded-lg", !can && "cursor-not-allowed opacity-40")}
-                        onMouseDown={keepCanvasFocus}
-                        onClick={() => {
-                          if (can) run();
-                        }}
-                      >
-                        <Icon className="size-4" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent side="top">
-                      {can ? (
-                        <>
-                          {label} <Kbd>{keys}</Kbd>
-                        </>
-                      ) : (
-                        empty
-                      )}
-                    </TooltipContent>
-                  </Tooltip>
-                ))}
-                <IslandSeparator />
-              </>
-            )}
-
-            {/* Skip and Un-skip: the frame's own verbs, on its terms — absent
-                once the whole job is closed (`frameVerbs`), and otherwise gated
-                on the wire's declaration with the reason beside it. */}
-            {frameVerbs && (
-              <>
-                {skipped ? (
-                  <IslandVerb
-                    testId="unskip"
-                    withheld={
-                      declares(asset, ASSET_ACTION.restore)
-                        ? null
-                        : `${thisAsset} cannot be put back in play from here.`
-                    }
-                    pending={setProgress.isPending}
-                    tip={`Puts this ${noun} back in play`}
-                    onPress={unskip}
-                  >
-                    <Undo2 className="size-4" />
-                    Un-skip
-                  </IslandVerb>
-                ) : (
-                  <IslandVerb
-                    testId="skip"
-                    withheld={skipWithheld}
-                    pending={setProgress.isPending}
-                    tip="Nothing to label here — move on"
-                    keys="X"
-                    onPress={() => settle("skipped")}
-                  >
-                    Skip
-                  </IslandVerb>
-                )}
-                <IslandSeparator />
-              </>
-            )}
-
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="size-9 rounded-lg"
-                  aria-label={`Previous ${noun}`}
-                  data-testid="prev-asset"
-                  disabled={assetIndex === 0}
-                  onMouseDown={keepCanvasFocus}
-                  onClick={() => go(-1)}
-                >
-                  <ChevronLeft className="size-4" />
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{`Previous ${noun}`}</TooltipContent>
-            </Tooltip>
-            {/* Which frame, and the way into all of them: the gallery opens as an
-                overlay inside the editor — no route change, nothing torn down. */}
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <Button
-                  variant="ghost"
-                  className="h-9 gap-2 rounded-lg px-2.5 tabular-nums"
-                  aria-label={`${Noun} ${assetIndex + 1} of ${assetCount} — show the job's ${nouns}`}
-                  data-testid="open-gallery"
-                  onMouseDown={keepCanvasFocus}
-                  onClick={() => setGalleryOpen(true)}
-                >
-                  <LayoutGrid className="size-4 text-muted-foreground" aria-hidden="true" />
-                  {/* Read as `3 / 12`; the spaces are margins, so the text is `3/12`. */}
-                  <span className="text-sm" data-testid="asset-position">
-                    <span className="font-medium">{assetIndex + 1}</span>
-                    <span className="text-muted-foreground">
-                      <span className="mx-1">/</span>
-                      {assetCount}
-                    </span>
-                  </span>
-                </Button>
-              </TooltipTrigger>
-              <TooltipContent side="top">{`All ${nouns}`}</TooltipContent>
-            </Tooltip>
-            <IslandSeparator />
-
-            {lastFrame ? (
-              /*
-                **Finish job takes Next's place on the last frame, and renders
-                nowhere else.**
-
-                It used to render on every frame, disabled with nothing attached
-                for as long as one frame was unannotated — a bare greyed control
-                on a fresh job at 0 of 48, which is `DESIGN.md` principle 9's
-                exact prohibition. Two things are true and only together do they
-                fix it: it does not appear until the frame it belongs on, and
-                when it does appear it carries why it cannot be pressed. The slot
-                is `Next` while there is somewhere to advance to and `Finish job`
-                when there is not, so the two are exclusive by arithmetic rather
-                than by a priority anybody maintains. It is not in
-                `REVIEW_ACTIONS` and never was: it is the *job's* action and it
-                co-declares with `submit_for_review` on the frame most jobs end on.
-
-                It does not follow the frame verbs' closed-job rule: a job whose
-                last frame happens to be settled — accepted, say, while other
-                frames are still outstanding — would otherwise have no way to be
-                finished from the workspace at all. Where it is withheld it says
-                why; once the job is completed it reads `Finished`.
-
-                **The reason is a real tooltip.** On an editable page the withheld
-                state is `Withheld`'s `aria-disabled`, so the reason is read on
-                hover and focus (principles 4 and 9), and the handler refuses the
-                press. On a read-only page it is natively `disabled` — there is
-                nothing to finish from a viewer — and the tooltip moves to a
-                focusable wrapper so the reason is still reachable by hover and
-                keyboard. Native `disabled` with no reason is only a `Finished`
-                job, whose label is the explanation, and the in-flight press. Only
-                while withheld does it carry a tooltip: an enabled Finish job
-                explains itself by being pressable.
-              */
-              finishReadOnly ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <span
-                      role="group"
-                      aria-label="Finish job"
-                      tabIndex={0}
-                      className="inline-flex"
-                      data-testid="finish-job-reason"
-                    >
-                      {finishButton}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent side="top" data-testid="finish-withheld">
-                    {finishWithheld}
-                  </TooltipContent>
-                </Tooltip>
-              ) : (
-                <Withheld reason={finishInert ? null : finishWithheld} side="top" contentTestId="finish-withheld">
-                  {finishButton}
-                </Withheld>
-              )
-                        ) : (
-              <Button
-                variant="default"
-                // The key's side carries less padding: its box is mostly air.
-                // Finish job's width, so the last frame does not move the island.
-                className="h-9 min-w-28 gap-2 rounded-lg pl-3.5 pr-2 @max-[36rem]:min-w-0"
-                data-testid="save-and-next"
-                onMouseDown={keepCanvasFocus}
-                onClick={() => go(1)}
-              >
-                Next
-                {/* Inverted for the filled ground — a muted chip there read as a
-                    smudge. Hidden where the picture is narrow, so the island fits. */}
-                <Kbd className="bg-primary-foreground/15 text-primary-foreground @max-[36rem]:hidden">↵</Kbd>
-              </Button>
-            )}
-          </div>
-          {isScan && (
-            <div
-              ref={setScanControls}
-              data-testid="stage-controls-slot"
-              className="pointer-events-auto col-start-3 justify-self-end @max-[50rem]:col-start-1 @max-[50rem]:row-start-1"
-            />
-          )}
-          </div>
         </div>
       </main>
 
       {/*
-        The panel, full height: what can be drawn and what is drawn. 288px, and
-        320px only from `2xl` — the panel's own reasoning about the smallest
-        screen the editor opens on. Moving between frames and settling this one
-        are the island's and the bar's, not this column's.
+        The panel, full height, right of the picture: what can be drawn and what
+        is drawn — and nothing else, at 256px, so the picture keeps the width.
+        Which frame and the way to the others are the frame dock's, on the
+        picture; the tools are the rail's, the tags and tracks open from it,
+        settling a frame is the review's.
       */}
-      <aside className="row-start-2 flex min-h-0 w-72 flex-col border-l border-border bg-card 2xl:w-80" aria-label={Noun}>
+      <aside className="row-start-2 flex min-h-0 w-64 flex-col border-l border-border bg-card" aria-label={Noun}>
         {/*
           The panel arms the drawing class; `activeClass` is still the page's, so
           the canvas, the tool rail, a digit and this list all land on the one
@@ -3458,6 +3473,7 @@ function Workspace({
         */}
         <AnnotatorPanel
           layout="flush"
+          tagsInPanel={false}
           onReturnFocus={returnFocus}
           store={store}
           readOnly={readOnly}
@@ -3469,14 +3485,13 @@ function Workspace({
               : {
                   store: scan.store,
                   onRemove: scan.editBlocked === null ? (id: string) => scan.remove([id]) : null,
+                  classes: scan.editBlocked === null ? { schema: scanSchemaOf(scan.store.document.schema), active: scan.drawClass, onArm: scan.armClass } : null,
                 }
           }
           hiddenIds={hiddenIds}
           onHiddenChange={setHiddenIds}
           activeClass={activeClass}
           onActivateClass={activateClass}
-          activeTool={activeTool}
-          onActivateTool={onActivateTool}
           classFilterRef={classFilterRef}
           // The name comes from whoever asked: the no-match row hands over what
           // was typed (the WS4 prefill), and the header's `+` hands over "" —
@@ -3487,47 +3502,11 @@ function Workspace({
           }}
           trackMarks={trackMarks}
           classLocks={classLocks}
-          {...(trackSequences === undefined || trackSequences.length === 0 || trackReadFailed !== null
-            ? trackReadFailed !== null
-              ? {
-                  tracks: (
-                    <p className="px-2 text-xs text-destructive" role="alert" data-testid="track-read-failed">
-                      {refusalProse(trackReadFailed)}{" "}
-                      <button type="button" className="underline underline-offset-2" onClick={retryTrackReads}>
-                        Try again
-                      </button>
-                    </p>
-                  ),
-                }
-              : {}
-            : {
-                tracks: (
-                  <TrackRegion
-                    jobId={jobId}
-                    batchId={batchId}
-                    projectId={projectId}
-                    assetId={asset.id}
-                    sequences={trackSequences}
-                    jobAssetIds={jobAssetIds}
-                    withheld={readOnly ? "Viewing only" : null}
-                    observeWithheld={observeWithheld}
-                    selectionCount={trackSelectionCount}
-                    candidate={trackCandidate}
-                    serverIdOf={serverIdOf}
-                    saveThen={attempt}
-                    openAsset={openTrackStep}
-                    focus={trackFocus}
-                    onFocus={onTrackFocus}
-                    colorOf={(labelClass) => classColor(classNamed(store.document, labelClass), labelClass)}
-                    outcome={trackOutcome}
-                    onOutcome={onTrackOutcome}
-                    readFailure={regionFailure === null ? null : { error: regionFailure, retry: retryRegionReads }}
-                  />
-                ),
-              })}
+          attributesHandle={attributesHandle}
         />
 
       </aside>
+
 
       <AddClassDialog
         open={addingClass}
@@ -3586,17 +3565,98 @@ function Workspace({
       ) : (
         <ShortcutSheet open={helpOpen} onOpenChange={setHelpOpen} registry={registry} />
       )}
-      <FrameGallery
-        open={galleryOpen}
-        onOpenChange={setGalleryOpen}
+      <JobReview
+        open={reviewOpen}
+        onOpenChange={setReviewOpen}
+        jobId={jobId}
         projectId={projectId}
         assets={assets}
         currentIndex={assetIndex}
-        onPick={pickFrame}
+        noun={noun}
+        nouns={nouns}
+        Noun={Noun}
+        onPick={(index) => {
+          setReviewOpen(false);
+          goTo(index);
+        }}
+        saveThen={attempt}
+        finish={{
+          withheld: finishReadOnly ? (finishWithheld ?? "Viewing only") : finishWithheld,
+          finished: jobState === "completed",
+          pending: finishJob.isPending,
+          onFinish: () =>
+            // Said out loud, because the rest of what this press does is a
+            // subtraction: the rail's drawing half, the classes region and the
+            // frame's verbs all leave. The banner arrives in the same paint.
+            finishJob.mutate(undefined, {
+              onSuccess: () => {
+                setReviewOpen(false);
+                toast.success(`Job finished — its ${nouns} are read-only now`);
+              },
+            }),
+        }}
         onReturnFocus={returnFocus}
       />
+      {/* The frame's tags or the sequence's tracks, beside the button that opened
+          them. A scrim takes the outside press, so the panel closes the way a
+          popover does without Radix taking the canvas's keyboard. */}
+      {popover !== null && (
+        <>
+          <div className="fixed inset-0 z-30" aria-hidden="true" onPointerDown={() => setPopover(null)} />
+          <dialog
+            open
+            aria-label={popover.kind === "tags" ? "Frame tags" : "Tracks"}
+            data-testid={`${popover.kind}-popover`}
+            className={cn(
+              "fixed z-40 m-0 max-w-none overflow-y-auto rounded-xl border border-border bg-popover px-0 py-3 text-popover-foreground shadow-[0_4px_12px_-2px_rgb(0_0_0/0.05),0_16px_32px_-8px_rgb(0_0_0/0.1)] motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-95 motion-safe:duration-150 motion-safe:ease-out",
+              popover.origin === "bar" ? "origin-top-right" : "origin-top-left",
+            )}
+            style={{ top: popover.top, left: popover.left, width: RAIL_POPOVER_WIDTH[popover.kind], maxHeight: `calc(100vh - ${popover.top + 16}px)` }}
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              setPopover(null);
+              returnFocus();
+            }}
+          >
+            {popover.kind === "tags" ? <TagsPanel store={store} readOnly={readOnly} /> : <div className="px-2">{tracksBody}</div>}
+          </dialog>
+        </>
+      )}
     </div>
   );
+}
+
+/**
+ * One of the rail's popovers, open, and where: beside a rail button, under a scan's bar
+ * button, or under the stage's row of tag chips.
+ */
+interface RailPopover {
+  readonly kind: "tags" | "tracks";
+  readonly origin: "rail" | "bar" | "stage";
+  readonly top: number;
+  readonly left: number;
+}
+
+const RAIL_POPOVER_WIDTH: Readonly<Record<RailPopover["kind"], number>> = { tags: 288, tracks: 320 };
+
+/**
+ * Where a popover opens: beside its rail button, at the button's height (the
+ * rail's order is the schema's, so a fixed offset would point at another tool),
+ * or — on a scan, which has no rail — under its button in the bar, its right
+ * edge on the button's. From the stage's tag chips it opens under that row instead.
+ */
+function railPopoverAt(kind: RailPopover["kind"], under?: HTMLElement): RailPopover {
+  if (under !== undefined) {
+    // Under the stage's chip row, its left edge on the row's — kept inside the window.
+    const rect = under.getBoundingClientRect();
+    return { kind, origin: "stage", top: rect.bottom + 6, left: Math.max(8, Math.min(rect.left, window.innerWidth - RAIL_POPOVER_WIDTH[kind] - 8)) };
+  }
+  const rect = document.querySelector<HTMLElement>(`[data-testid="tool-${kind}"]`)?.getBoundingClientRect();
+  if (rect === undefined) return { kind, origin: "rail", top: 56, left: 56 };
+  return rect.left < 64
+    ? { kind, origin: "rail", top: Math.max(56, rect.top), left: rect.right + 8 }
+    : { kind, origin: "bar", top: rect.bottom + 6, left: Math.max(8, rect.right - RAIL_POPOVER_WIDTH[kind]) };
 }
 
 const TOOL_WORD: Readonly<Record<Tool, string>> = {
@@ -3607,41 +3667,6 @@ const TOOL_WORD: Readonly<Record<Tool, string>> = {
   polyline: "Polyline",
 };
 
-/**
- * What the canvas expects next, as one short line — or `null` when the frame
- * cannot be drawn on, which the read-only banner already says. Every chord
- * named here is a live binding (`core/input/bindings.ts`).
- */
-function canvasHint({
-  readOnly,
-  hand,
-  suggesting,
-  tool,
-  selected,
-}: {
-  readonly readOnly: boolean;
-  readonly hand: boolean;
-  readonly suggesting: boolean;
-  readonly tool: Tool;
-  readonly selected: boolean;
-}): ReactNode {
-  if (readOnly) return null;
-  if (hand) return <>Drag to move the picture · <Kbd>H</Kbd> puts the hand down</>;
-  if (suggesting) return <>Click an object to suggest its outline · <Kbd>S</Kbd> turns Suggest off</>;
-  if (tool === "bbox") return "Drag to draw a box";
-  if (tool === "obb") return <>Drag to draw a box · <Kbd>V</Kbd>, then turn it by its handle</>;
-  if (tool === "polygon") return <>Click to place points · <Kbd>↵</Kbd> closes the shape</>;
-  if (tool === "polyline") return <>Click to place points · <Kbd>↵</Kbd> finishes the line</>;
-  return selected ? (
-    <>
-      <Kbd>Delete</Kbd> removes the selection · right-click changes its class
-    </>
-  ) : (
-    <>
-      Click a shape to select it · <Kbd>1</Kbd>–<Kbd>9</Kbd> picks a class to draw
-    </>
-  );
-}
 
 /**
  * The tool's own bar over the picture: which tool the next press uses and the
@@ -3660,6 +3685,7 @@ function ToolOptions({
   suggesting,
   heldClass,
   suggest,
+  end,
 }: {
   readonly tool: Tool;
   readonly hand: boolean;
@@ -3667,6 +3693,8 @@ function ToolOptions({
   readonly heldClass: { readonly name: string; readonly color: string } | null;
   /** The armed suggest tool's options, handed the class chip to place among them. */
   readonly suggest: (classSlot: ReactNode) => ReactNode;
+  /** The bar's far end: frame-wide moves, then undo and redo. */
+  readonly end?: ReactNode;
 }): JSX.Element {
   const word = hand ? "Hand" : suggesting ? "Suggest" : TOOL_WORD[tool];
   const held =
@@ -3696,326 +3724,17 @@ function ToolOptions({
         <span className={suggesting ? "@max-[48rem]:sr-only" : undefined}>{word}</span>
       </span>
       {options ?? held}
+      {end}
     </div>
   );
 }
 
-/**
- * The pin, and what it is behind — a badge that answers instead of only stating.
- *
- * ## The question it exists for
- *
- * `v3` on the bar says *which contract this batch is judged against*, and the pin
- * is movable. What it cannot say on its own is the thing everybody
- * actually asks next: **is that the current one, and if not, what am I missing?**
- * Somebody who added a class from another job, or who is looking at a batch
- * approved a week ago, has no route from the badge to the answer — and the two
- * places that hold it (the project's active version, and the diff between them)
- * are both a navigation away from the editor, which principle 10 forbids as an
- * answer.
- *
- * ## Nothing is fetched until it is opened
- *
- * Both reads are the caller's and both are gated on `open`: `useActiveSchema` by
- * its `enabled`, and the comparison by being handed `null` bounds, which is how
- * `useSchemaComparison` disables itself. That is not a saving — it is the rule
- * `e2e/annotate.spec.ts` pins, that opening a job makes no request to `/schema`
- * at all. A page that read the active version on arrival would be one refactor
- * away from offering classes this batch's pin does not declare.
- *
- * Diffs stay fetched on demand, one surface over, for the same reason.
- *
- * ## A disclosure, not a Popover
- *
- * Radix's Popover owns focus on open and restores it on close, and the
- * annotator reads the keyboard off its own root — so a press that landed
- * anywhere but back on the canvas would leave every chord dead until the user
- * clicked twice. What this needs is a button, a panel, an outside press and
- * Escape.
- */
-function PinBadge({
-  projectId,
-  pinned,
-  open,
-  onOpenChange,
-  active,
-  activeFailed,
-}: {
-  readonly projectId: string;
-  readonly pinned: number;
-  readonly open: boolean;
-  readonly onOpenChange: (open: boolean) => void;
-  /** The project's active version, or `null` until the opening has fetched it. */
-  readonly active: SchemaVersion | null;
-  readonly activeFailed: boolean;
-}): JSX.Element {
-  const root = useRef<HTMLDivElement | null>(null);
-  const behind = active !== null && active.version > pinned;
-  // Bounds only while the panel is open *and* there is a gap: `useSchemaComparison`
-  // reads `null` as "do not ask", so this is the whole of "on demand".
-  const comparison = useSchemaComparison(
-    projectId,
-    open && behind ? pinned : null,
-    open && behind && active !== null ? active.version : null,
-  );
 
-  useEffect(() => {
-    if (!open) return undefined;
-    const dismiss = (event: MouseEvent): void => {
-      if (root.current?.contains(event.target as Node) === true) return;
-      onOpenChange(false);
-    };
-    const escape = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") onOpenChange(false);
-    };
-    document.addEventListener("mousedown", dismiss);
-    document.addEventListener("keydown", escape);
-    return () => {
-      document.removeEventListener("mousedown", dismiss);
-      document.removeEventListener("keydown", escape);
-    };
-  }, [open, onOpenChange]);
 
-  return (
-    <div ref={root} className="relative">
-      <Badge asChild variant="outline" className="font-mono">
-        <button
-          type="button"
-          data-testid="pinned-schema"
-          aria-expanded={open}
-          aria-label={`Schema v${pinned}, pinned by this batch`}
-          className="hover:bg-muted hover:text-foreground"
-          onClick={() => onOpenChange(!open)}
-        >
-          v{pinned}
-          {/* The dot is a *tell*, not the answer — it appears only once the panel
-              has been opened and learned there is a gap, because a badge that
-              fetched on arrival to decide whether to show a dot would be the very
-              request this whole surface is arranged not to make. */}
-          {behind && <span className="ml-1 inline-block size-1.5 rounded-full bg-primary align-middle" aria-hidden="true" />}
-        </button>
-      </Badge>
 
-      {open && (
-        <div
-          className="absolute left-0 top-8 z-50 flex w-80 flex-col gap-2 rounded-md border border-border bg-card p-3 shadow-lg"
-          data-testid="pin-popover"
-        >
-          <p className="text-sm">
-            This batch is judged against{" "}
-            <span className="font-mono font-medium">v{pinned}</span>, the version it pinned when
-            it was approved.
-          </p>
-
-          {activeFailed ? (
-            <p className="text-xs text-muted-foreground" data-testid="pin-active-error">
-              Could not load the project’s current version.
-            </p>
-          ) : active === null ? (
-            <p className="text-xs text-muted-foreground" data-testid="pin-active-pending">
-              Checking the project’s current version…
-            </p>
-          ) : !behind ? (
-            <p className="text-xs text-muted-foreground" data-testid="pin-current">
-              That is the project’s current version, so every class the project declares is
-              available here.
-            </p>
-          ) : (
-            <>
-              {/* **Why this is a rarer sentence than it used to be** (#381). A
-                  version that only widens the contract now takes every open batch
-                  with it, so a batch that is behind has declined something: either
-                  a version narrowed the schema past its own pin, or the batch is
-                  no longer open. Saying *what* rather than offering a remedy is
-                  the honest shape — the remedy is a decision about this batch's
-                  labels, which is what `repin` is for and is not a button here. */}
-              <p className="text-xs text-muted-foreground" data-testid="pin-behind">
-                The project has moved on to{" "}
-                <span className="font-mono">v{active.version}</span>. A version that only adds
-                classes would have brought this batch with it, so something below narrowed the
-                schema past this pin — those changes are not applied here.
-              </p>
-              <PinDiff from={pinned} to={active.version} diff={comparison.data} failed={comparison.isError} />
-            </>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-/**
- * What the pin is missing, in the API's own words.
- *
- * The kernel classifies a change (`domain/schema_diff.py`) and `detail` is the
- * string its own refusals are built from, so a sentence here and a sentence in a
- * 409 are the same sentence. `SchemaEditor`'s `VersionDiff` renders the same
- * payload for the ledger; this one is the short form — no badges, because the
- * annotator does not act on additive-versus-destructive, it just wants to know
- * what it cannot draw.
- */
-function PinDiff({
-  from,
-  to,
-  diff,
-  failed,
-}: {
-  readonly from: number;
-  readonly to: number;
-  readonly diff: SchemaDiff | undefined;
-  readonly failed: boolean;
-}): JSX.Element {
-  if (failed) {
-    return (
-      <p className="text-xs text-muted-foreground" data-testid="pin-diff-error">
-        Could not load what changed between v{from} and v{to}.
-      </p>
-    );
-  }
-  if (diff === undefined) {
-    return (
-      <p className="text-xs text-muted-foreground" data-testid="pin-diff-pending">
-        Comparing v{from} with v{to}…
-      </p>
-    );
-  }
-  if (diff.changes.length === 0) {
-    return (
-      <p className="text-xs text-muted-foreground" data-testid="pin-diff-empty">
-        Nothing changed between them.
-      </p>
-    );
-  }
-  return (
-    <ul className="flex list-disc flex-col gap-1 pl-4" data-testid="pin-diff">
-      {diff.changes.map((change) => (
-        // One change per class, attribute and verdict: the key `SchemaCommitBar` gives the same rows.
-        <li key={`${change.kind}:${change.label_class}:${change.attribute ?? ""}:${change.detail}`} className="text-xs text-muted-foreground">
-          {change.detail}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** A hairline between the island's groups. */
-function IslandSeparator(): JSX.Element {
-  return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-foreground/10" />;
-}
-
-/**
- * Skip or Un-skip in the island: a ghost button whose chord rides inside it,
- * withheld with its reason when the wire does not declare the move.
- *
- * `aria-disabled`, never the native attribute, for Finish job's reason: a
- * disabled `<button>` takes no pointer and no focus, so its reason could not be
- * read. The press is refused in the handler. The chord shows only while the move
- * is live — a keycap on a move that cannot be made teaches a key that does
- * nothing.
- */
-function IslandVerb({
-  testId,
-  withheld,
-  pending,
-  tip,
-  keys,
-  onPress,
-  children,
-}: {
-  readonly testId: string;
-  readonly withheld: string | null;
-  readonly pending: boolean;
-  readonly tip: string;
-  readonly keys?: string;
-  readonly onPress: () => void;
-  readonly children: ReactNode;
-}): JSX.Element {
-  const live = withheld === null;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="ghost"
-          // One width for Skip and Un-skip, so walking onto a skipped frame does
-          // not move the arrows; narrow pictures drop it with the keycaps.
-          className={cn(
-            "h-9 min-w-24 justify-center gap-1.5 rounded-lg px-3 @max-[36rem]:min-w-0",
-            !live && "cursor-not-allowed opacity-40",
-          )}
-          data-testid={testId}
-          aria-disabled={!live || undefined}
-          disabled={pending}
-          onMouseDown={keepCanvasFocus}
-          onClick={() => {
-            if (live) onPress();
-          }}
-        >
-          {children}
-          {live && keys !== undefined && <Kbd className="@max-[36rem]:hidden">{keys}</Kbd>}
-        </Button>
-      </TooltipTrigger>
-      <TooltipContent side="top">{withheld ?? tip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/**
- * The frame's review move on the bar — outline, because the island's Next is the
- * page's one filled control. Live, its tooltip says what the move means; withheld,
- * it says why not, and the press is refused in the handler (`aria-disabled`).
- */
-function ReviewMove({
-  move,
-  withheld,
-  pending,
-  onSettle,
-}: {
-  readonly move: (typeof REVIEW_ACTIONS)[number];
-  readonly withheld: string | null;
-  readonly pending: boolean;
-  readonly onSettle: () => void;
-}): JSX.Element {
-  const live = withheld === null;
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <Button
-          variant="outline"
-          size="sm"
-          className={cn("h-8", !live && "cursor-not-allowed opacity-40")}
-          data-testid={move.testId}
-          data-withheld={live ? "false" : "true"}
-          aria-disabled={!live || undefined}
-          disabled={pending}
-          onClick={() => {
-            if (live) onSettle();
-          }}
-        >
-          {move.label}
-        </Button>
-      </TooltipTrigger>
-      {/*
-        The sentence is careful about what this product does not have: there is
-        no annotator identity, so submitting routes the frame to nobody — it
-        marks a state that the next person to open the job can act on.
-      */}
-      <TooltipContent side="bottom">{withheld ?? move.tooltip}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** The order a job's frames stack in the progress bar: settled first, waiting last. */
-const PROGRESS_ORDER = [
-  "accepted",
-  "annotated",
-  "review_pending",
-  "skipped",
-  "pre_labeled",
-  "unannotated",
-] as const satisfies readonly AssetProgress[];
 
 /** The counts the progress readout needs — the wire's six, and the total. */
-type JobCounts = Readonly<Record<(typeof PROGRESS_ORDER)[number], number>> & { readonly total: number };
+type JobCounts = Readonly<Record<AssetProgress, number>> & { readonly total: number };
 
 /** A count that rolls in when it changes, so progress reads as movement. */
 function RollingNumber({ value }: { readonly value: number }): JSX.Element {
@@ -4029,39 +3748,41 @@ function RollingNumber({ value }: { readonly value: number }): JSX.Element {
   );
 }
 
-/** The job's frames as one bar, a segment per state, each easing to its width. */
-function StackedBar({ counts, className }: { readonly counts: JobCounts; readonly className?: string }): JSX.Element {
+/**
+ * The settled share as a ring — Paper's counter. The arc eases to its length,
+ * and closes in `success`.
+ */
+function SettledRing({ settled, total }: { readonly settled: number; readonly total: number }): JSX.Element {
+  const length = 2 * Math.PI * 8.25;
+  const share = total === 0 ? 0 : settled / total;
   return (
-    <span className={cn("flex overflow-hidden rounded-full bg-muted", className)} aria-hidden="true">
-      {/* `unannotated` is the track itself, `progressCellClass`'s own `bg-muted`. */}
-      {PROGRESS_ORDER.filter((state) => state !== "unannotated").map((state) => (
-        <span
-          key={state}
-          data-progress={state}
-          className={cn(
-            "h-full transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
-            progressCellClass(state),
-          )}
-          style={{ width: counts.total === 0 ? "0%" : `${(counts[state] / counts.total) * 100}%` }}
-        />
-      ))}
-    </span>
+    <svg viewBox="0 0 20 20" className="size-4 shrink-0" aria-hidden="true">
+      <circle cx="10" cy="10" r="8.25" fill="none" className="stroke-border" strokeWidth="2" />
+      <circle
+        cx="10"
+        cy="10"
+        r="8.25"
+        transform="rotate(-90 10 10)"
+        fill="none"
+        className="stroke-success transition-[stroke-dasharray] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray={share === 0 ? `0 ${length}` : `${share * length} ${length}`}
+      />
+    </svg>
   );
 }
 
+
 /**
- * The job's progress — the one place it is shown.
+ * The job's progress — the one place it is shown, as a ring and a count.
  *
  * **Settled is the product's own word**: `SETTLED_PROGRESS` is `{annotated,
  * skipped, accepted}`, and `outstandingWork` is the other three — so settled is
  * the total less that, never a second definition. A readout of `annotated`
  * alone would go backwards when a frame is accepted, which is the one thing a
- * progress readout must never do.
- *
- * Hovering (or focusing) it opens every state counted. The "Tab jumps to the
- * next" clause the design carries is left out: no binding moves to the next
- * frame that needs a person, and a hint naming a key that does nothing is worse
- * than none.
+ * progress readout must never do. A readout and nothing more: the breakdown by
+ * state is the job review's, one key (`R`) away.
  */
 function JobProgress({ counts, modality }: { readonly counts: JobCounts | null; readonly modality: Modality }): JSX.Element {
   if (counts === null) {
@@ -4071,64 +3792,35 @@ function JobProgress({ counts, modality }: { readonly counts: JobCounts | null; 
       </span>
     );
   }
-  const waiting = outstandingWork(counts);
-  const settled = Math.max(0, counts.total - waiting);
+  const settled = Math.max(0, counts.total - outstandingWork(counts));
   return (
-    <HoverCard openDelay={120} closeDelay={80}>
-      <HoverCardTrigger asChild>
-        <button
-          type="button"
-          className="flex h-8 items-center gap-2.5 rounded-md px-2 transition-colors duration-100 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`${settled} of ${counts.total} ${assetNoun(modality, counts.total)} settled`}
-          data-testid="job-progress"
-          data-settled={settled}
-        >
-          <StackedBar counts={counts} className="h-1.5 w-28 @max-[56rem]:hidden" />
-          {/* Read as `12 / 48`; the spaces are margins, so the text is `12/48`. */}
-          <span className="text-sm tabular-nums">
-            <RollingNumber value={settled} />
-            <span className="text-muted-foreground">
-              <span className="mx-1">/</span>
-              {counts.total}
-            </span>
-          </span>
-        </button>
-      </HoverCardTrigger>
-      <HoverCardContent align="end" className="w-auto" data-testid="job-progress-breakdown">
-        <div className="flex w-64 flex-col gap-3">
-          <p className="text-sm">
-            <span className="font-medium tabular-nums">{settled}</span>
-            <span className="text-muted-foreground"> of {counts.total} {assetNoun(modality, counts.total)} settled</span>
-          </p>
-          <StackedBar counts={counts} className="h-1.5" />
-          <dl className="grid grid-cols-[auto_1fr_auto_2.75rem] items-center gap-x-2.5 gap-y-1.5 text-xs">
-            {PROGRESS_ORDER.map((state) => (
-              <div key={state} className="contents" data-testid={`progress-row-${state}`}>
-                <span className={cn("size-2 rounded-full border", progressDotClass(state))} aria-hidden="true" />
-                <dt className="text-muted-foreground">{PROGRESS_LABEL[state]}</dt>
-                <dd className="text-right font-medium tabular-nums">{counts[state]}</dd>
-                <dd className="text-right tabular-nums text-muted-foreground">
-                  {counts.total === 0 ? "0.0" : ((counts[state] / counts.total) * 100).toFixed(1)}%
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {waiting > 0 && (
-            <p className="border-t pt-2.5 text-xs text-muted-foreground">
-              <span className="font-medium tabular-nums text-foreground">{waiting}</span> still need a
-              person
-            </p>
-          )}
-        </div>
-      </HoverCardContent>
-    </HoverCard>
+    <span
+      role="img"
+      className="flex h-7 items-center gap-1.5 rounded-full bg-muted pr-2.5 pl-1.5 text-[13px]"
+      aria-label={`${settled} of ${counts.total} ${assetNoun(modality, counts.total)} settled`}
+      data-testid="job-progress"
+      data-settled={settled}
+    >
+      <SettledRing settled={settled} total={counts.total} />
+      {/* Read as `12 / 48 settled`; the spaces are margins, so the text is `12/48`. */}
+      <span className="tabular-nums" aria-hidden="true">
+        <span className="font-medium">
+          <RollingNumber value={settled} />
+        </span>
+        <span className="text-muted-foreground">
+          <span className="mx-1">/</span>
+          {counts.total}
+          <span className="@max-[56rem]:hidden"> settled</span>
+        </span>
+      </span>
+    </span>
   );
 }
 
 const SAVE_STATES = {
   edited: { word: "Edited", icon: <CloudUpload aria-hidden="true" /> },
   saving: { word: "Saving", icon: <Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> },
-  saved: { word: "Saved", icon: <CloudCheck aria-hidden="true" /> },
+  saved: { word: "All saved", icon: <CloudCheck aria-hidden="true" /> },
   failed: { word: "Not saved", icon: <CloudAlert aria-hidden="true" /> },
 } as const;
 
@@ -4152,10 +3844,13 @@ type SaveStatusState = keyof typeof SAVE_STATES;
 function SaveStatus({
   state,
   held,
+  quiet = false,
 }: {
   readonly state: SaveStatusState;
   /** The autosave's wait is up, and a gesture in progress is holding it. */
   readonly held: boolean;
+  /** Nothing to say yet on this visit: the pill keeps its room and shows nothing. */
+  readonly quiet?: boolean;
 }): JSX.Element {
   const keys = Object.keys(SAVE_STATES) as SaveStatusState[];
   return (
@@ -4163,28 +3858,26 @@ function SaveStatus({
       role="status"
       aria-live="polite"
       className={cn(
-        "flex h-7 items-center gap-1.5 text-xs",
-        state === "failed" ? "text-warning" : "text-muted-foreground",
+        "flex h-5.5 items-center gap-1.5 rounded-full border px-2 text-xs font-medium transition-opacity duration-150",
+        state === "failed" ? "border-warning/40 text-warning" : "border-border text-foreground",
+        quiet && "pointer-events-none opacity-0",
       )}
       data-testid="save-state"
-      data-state={state}
+      data-state={quiet ? "idle" : state}
       data-autosave={held ? "held" : undefined}
+      aria-hidden={quiet || undefined}
     >
-      <span className="relative size-4 shrink-0 [&_svg]:absolute [&_svg]:inset-0 [&_svg]:size-4">
-        {keys.map((key) => (
-          <span
-            key={key}
-            aria-hidden="true"
-            className={cn(
-              "absolute inset-0 transition-[opacity,scale,filter] duration-200 ease-[cubic-bezier(0.2,0,0,1)] motion-reduce:transition-opacity",
-              key === state ? "scale-100 opacity-100 blur-none" : "scale-25 opacity-0 blur-[4px]",
-            )}
-          >
-            {SAVE_STATES[key].icon}
-          </span>
-        ))}
-      </span>
-      {/* A narrow header keeps the icon alone; a refusal keeps its word. */}
+      {/* The dot is the state: muted while edited, pulsing while saving, success once saved. */}
+      <span
+        aria-hidden="true"
+        className={cn(
+          "size-1.5 shrink-0 rounded-full transition-colors duration-200",
+          state === "saved" ? "bg-success" : state === "saving" ? "bg-info motion-safe:animate-pulse" : state === "failed" ? "bg-warning" : "bg-muted-foreground/50",
+        )}
+      />
+      {/* One grid cell for every word, so the width is the widest word's and
+          nothing beside it moves when they swap. A narrow header keeps the dot
+          alone; a refusal keeps its word. */}
       <span className={cn("grid", state !== "failed" && "@max-[56rem]:hidden")} aria-hidden="true">
         {keys.map((key) => (
           <span
@@ -4197,87 +3890,11 @@ function SaveStatus({
           />
         ))}
       </span>
-      <span className="sr-only">{SAVE_STATES[state].word}</span>
+      <span className="sr-only">{quiet ? "" : SAVE_STATES[state].word}</span>
     </span>
   );
 }
 
-/**
- * The frame's state, top-left on the picture: which frame (the hash head — the
- * only identity a client holds, `Asset.uri` being deliberately off the wire), a
- * dot **and its word**, how many of its labels a model wrote, and — while the
- * wire offers `confirm` — the check that keeps them, attached to the word it is
- * about.
- *
- * The word is on screen rather than in a tooltip because a tooltip is a place a
- * word goes to not be read; the dot is the glance and the prose is the answer
- * (**status is never colour alone**, `DESIGN.md`). Words and colours both come
- * from `batchState.ts` (`PROGRESS_LABEL`, `progressDotClass`), so the tag, the
- * gallery and the Overview's strip cannot come to mean different things.
- */
-function StatusTag({
-  hash,
-  progress,
-  fromModel,
-  confirm,
-}: {
-  readonly hash: string;
-  readonly progress: string;
-  readonly fromModel: number;
-  readonly confirm: {
-    readonly label: string;
-    readonly testId: string;
-    readonly pending: boolean;
-    readonly onConfirm: () => void;
-  } | null;
-}): JSX.Element {
-  const state = progress as AssetProgress;
-  return (
-    <div
-      data-stage-ui
-      className="pointer-events-auto flex h-8 max-w-full items-center rounded-lg bg-background/95 text-sm backdrop-blur-md vs-stage-chip"
-      data-testid="status-tag"
-    >
-      <span className="flex min-w-0 items-center gap-2 px-2.5">
-        <span className="truncate font-mono text-xs text-muted-foreground" data-testid="asset-identity">
-          {hash.slice(0, 8)}
-        </span>
-        <span
-          className="flex shrink-0 items-center gap-2"
-          data-testid="asset-progress"
-          data-progress={progress}
-          data-tone={progressTone(state)}
-        >
-          <span className={cn("size-2 shrink-0 rounded-full border", progressDotClass(state))} aria-hidden="true" />
-          <span className="font-medium">{PROGRESS_LABEL[progress] ?? progress}</span>
-        </span>
-        {fromModel > 0 && (
-          <span className="shrink-0 tabular-nums text-muted-foreground" data-testid="from-model">
-            {fromModel} from the model
-          </span>
-        )}
-      </span>
-      {confirm !== null && (
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <button
-              type="button"
-              aria-label={confirm.label}
-              data-testid={confirm.testId}
-              disabled={confirm.pending}
-              onMouseDown={keepCanvasFocus}
-              onClick={confirm.onConfirm}
-              className="flex h-8 w-9 shrink-0 items-center justify-center rounded-r-lg border-l border-foreground/10 text-primary transition-[background-color,scale] duration-150 hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.96] disabled:opacity-50 motion-reduce:transition-none [&_svg]:size-4"
-            >
-              <CheckCheck aria-hidden="true" />
-            </button>
-          </TooltipTrigger>
-          <TooltipContent side="bottom">{confirm.label}</TooltipContent>
-        </Tooltip>
-      )}
-    </div>
-  );
-}
 
 function withheldProse(withheld: Overlay3DWithheld): string {
   switch (withheld.kind) {

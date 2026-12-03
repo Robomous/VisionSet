@@ -42,9 +42,11 @@ test("the panel lists what is drawn, and the selection round-trips", async ({ pa
   const frame = await frameOf(page);
   await drawBbox(page, frame, { x: 300, y: 200 }, { x: 520, y: 340 });
 
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect(page.getByTestId("object-row-0")).toContainText("vehicle");
-  await expect(page.getByTestId("object-row-0")).toContainText("#1");
+  // The number leads the row now, and nothing trails it.
+  await expect(page.getByTestId("object-row-0")).toHaveText(/^1\s*vehicle/);
+  await expect(page.getByTestId("object-row-0")).not.toContainText("#1");
   // Drawn shapes arrive selected, so the row is already highlighted.
   await expect(page.getByTestId("object-row-0")).toHaveAttribute("data-selected", "true");
 
@@ -90,7 +92,7 @@ test("a hidden object neither renders nor hit-tests", async ({ page }) => {
   await expectCounts(page, 1, 0);
 
   // Still an object — hiding is a view decision, and the document did not move.
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 
   // And showing it again restores both halves.
   await page.getByTestId("object-visibility-0").click();
@@ -115,7 +117,7 @@ test("the tags section toggles a whole-asset tag, and the demo's own checkbox ag
   // …and **not** in the object list, which it used to be: a tag was a chip and a
   // numbered row at once, with a hide button that hides nothing and a
   // reassignment menu onto classes that cannot hold it.
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expect(page.getByTestId("objects-empty")).toBeVisible();
 
   await page.getByTestId("tag-chip-daytime").click();

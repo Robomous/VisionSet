@@ -34,6 +34,7 @@ import { AnnotatorPanel } from "./AnnotatorPanel";
 import { KEYPOINTS_READ_ONLY } from "./toolChoices";
 import { TooltipProvider } from "@robomous/ui-core";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
+import { openClassMenu as openClassMenuOf, openRowMenu as openRowMenuOf } from "../testing/rowMenu";
 
 const SCHEMA = {
   project_id: "11111111-1111-4111-8111-111111111111",
@@ -161,6 +162,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const openRowMenu = (index: number): Promise<void> => openRowMenuOf(userEvent, index);
+const openClassMenu = (index: number): Promise<void> => openClassMenuOf(userEvent, index);
+
 describe("a scan's 3D labels (#1061)", () => {
   const cuboid = {
     id: "c1",
@@ -178,13 +182,13 @@ describe("a scan's 3D labels (#1061)", () => {
   it("counts and lists them, which the document does not hold", async () => {
     render(mount(storeWith([]), { labels3D: [cuboid] }));
 
-    expect(screen.getByTestId("object-count").textContent).toBe("1 object");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
     expect(screen.queryByTestId("objects-empty")).toBeNull();
     expect(screen.getByTestId("object-row-0").textContent).toContain("1. vehicle");
     expect(screen.getByTestId("object-row-0").textContent).toContain("3D box");
 
     await userEvent.type(screen.getByTestId("object-filter"), "lane");
-    expect(screen.getByTestId("objects-empty").textContent).toBe("No object matches that filter.");
+    expect(screen.getByTestId("objects-empty").textContent).toBe("No annotation matches that filter.");
   });
   it("offers none of the 2D drawing classes on a scan, which draws from the scan editor's own picker", () => {
     const scanPage = new AnnotatorStore(
@@ -213,20 +217,44 @@ describe("a scan's 3D labels (#1061)", () => {
     const scan = scanStoreOf();
     const onRemove = vi.fn();
     render(mount(storeWith([]), { scan: { store: scan, onRemove } }));
-    expect(screen.getByTestId("object-count").textContent).toBe("1 object");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
     expect(screen.getByTestId("object-row-0").textContent).toContain("1. vehicle");
 
     await userEvent.click(screen.getByTestId("object-select-0"));
     expect([...scan.selection]).toEqual(["c1"]);
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true");
 
+    await openRowMenu(0);
     await userEvent.click(screen.getByTestId("object-delete-0"));
     expect(onRemove).toHaveBeenCalledWith("c1");
   });
 
+  it("lists a scan's own classes, digit by digit, and arms the one pressed", async () => {
+    const onArm = vi.fn();
+    const scanSchema = { ...SCHEMA, classes: [{ name: "car", geometries: ["cuboid_3d"], color: "#38bdf8", attributes: [] }, { name: "curb", geometries: ["polyline_3d"], color: null, attributes: [] }] };
+    const scanPage = new AnnotatorStore(documentFromWire({ asset: { id: "asset-1", width: 0, height: 0, modality: "point_cloud" }, schema: SCHEMA, annotations: [] }));
+    render(mount(scanPage, { scan: { store: scanStoreOf(), onRemove: vi.fn(), classes: { schema: scanSchema as never, active: "car", onArm } } }));
+    const region = screen.getByTestId("class-region");
+    expect(within(region).getByTestId("class-row-car").getAttribute("aria-current")).toBe("true");
+    expect(within(region).getByTestId("class-row-curb").textContent).toContain("2");
+    await userEvent.click(within(region).getByTestId("class-row-curb"));
+    expect(onArm).toHaveBeenCalledWith("curb");
+  });
+
+  it("says what a scan row is on its values line, its extents and heading once selected, and hides it from the view", async () => {
+    const scan = scanStoreOf();
+    const onHiddenChange = vi.fn();
+    render(mount(storeWith([]), { scan: { store: scan, onRemove: vi.fn() }, onHiddenChange }));
+    expect(screen.getByTestId("object-values-0").textContent).toBe("3D box");
+    expect(screen.getByTestId("object-extent-0").textContent).toBe("4.00 × 2.00 × 1.60 m · yaw 17°");
+    await userEvent.click(screen.getByTestId("object-select-0"));
+    await userEvent.click(screen.getByTestId("object-visibility-0"));
+    expect(onHiddenChange).toHaveBeenCalledWith(new Set(["c1"]));
+  });
+
   it("returns focus to the perspective view from the filter field on a scan row click", async () => {
     render(besideScan(scanStoreOf()));
-    await userEvent.type(screen.getByLabelText("Filter objects"), "veh");
+    await userEvent.type(screen.getByLabelText("Filter annotations"), "veh");
     await userEvent.click(screen.getByTestId("object-select-0"));
     expect(document.activeElement).toBe(scanView());
   });
@@ -241,14 +269,17 @@ describe("a scan's 3D labels (#1061)", () => {
   });
 
   it("offers no delete on a scan that cannot be edited, or in the read-only mode", () => {
+    // Absent, not disabled: with no delete and no track, the row has no menu at all.
     const { unmount } = render(mount(storeWith([]), { scan: { store: scanStoreOf(), onRemove: null } }));
-    expect(screen.getByTestId("object-delete-0").hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("object-menu-0")).toBeNull();
+    expect(screen.queryByTestId("object-delete-0")).toBeNull();
     unmount();
     render(mount(storeWith([]), { readOnly: true, scan: { store: scanStoreOf(), onRemove: vi.fn() } }));
-    expect(screen.getByTestId("object-delete-0").hasAttribute("disabled")).toBe(true);
+    expect(screen.queryByTestId("object-menu-0")).toBeNull();
+    expect(screen.queryByTestId("object-delete-0")).toBeNull();
   });
 
-  it("lists a polyline the scan editor holds as a 3D polyline, with its delete", () => {
+  it("lists a polyline the scan editor holds as a 3D polyline, with its delete", async () => {
     const path = { ...cuboid, id: "p1", geometry: { type: "polyline_3d", points: [[0, 0, 0], [1, 0, 0]] } } as const;
     const scan = new AnnotatorStore<ScanDocument>(
       scanDocumentFromWire({
@@ -258,16 +289,17 @@ describe("a scan's 3D labels (#1061)", () => {
       }),
     );
     render(mount(storeWith([]), { scan: { store: scan, onRemove: vi.fn() } }));
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
     expect(screen.getByTestId("object-row-0").textContent).toContain("3D box");
     expect(screen.getByTestId("object-row-1").textContent).toContain("3D polyline");
-    expect(screen.getByTestId("object-delete-1").hasAttribute("disabled")).toBe(false);
+    await openRowMenu(1);
+    expect(screen.getByTestId("object-delete-1").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("numbers the read-only 3D labels after the cuboids", () => {
     const path = { ...cuboid, id: "p1", geometry: { type: "polyline_3d", points: [[0, 0, 0], [1, 0, 0]] } };
     render(mount(storeWith([]), { scan: { store: scanStoreOf(), onRemove: null }, labels3D: [path] }));
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
     expect(screen.getByTestId("object-row-1").textContent).toContain("2. vehicle");
   });
 });
@@ -297,18 +329,19 @@ describe("keypoints, listed read-only (#1158)", () => {
 
     const row = screen.getByTestId("class-row-person");
     expect(row.textContent).toContain("person");
-    expect(row.textContent).toContain("keypoints");
-    expect(row.hasAttribute("disabled")).toBe(true);
-    expect(screen.getByTestId("class-count").textContent).toBe("5 classes");
+    // `aria-disabled`, not `disabled`: the row stays focusable so its reason can
+    // be read on hover and focus.
+    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("class-count").textContent).toBe("5");
 
-    await userEvent.hover(screen.getByTestId("class-row-person-reason"));
+    await userEvent.hover(row);
     expect((await screen.findByRole("tooltip")).textContent).toBe(KEYPOINTS_READ_ONLY);
   });
 
   it("lists the keypoints class on a schema with nothing else to draw", () => {
     render(mount(storeWith([], { ...SCHEMA, classes: [PERSON] }), { keypoints: KEYPOINTS }));
     expect(screen.getByTestId("class-row-person")).toBeDefined();
-    expect(screen.getByTestId("class-count").textContent).toBe("1 class");
+    expect(screen.getByTestId("class-count").textContent).toBe("1");
   });
 
   it("does not arm the keypoints class from the filter's Enter", async () => {
@@ -321,13 +354,13 @@ describe("keypoints, listed read-only (#1158)", () => {
   it("lists and counts each keypoints label after the drawn objects, read-only", async () => {
     render(keypointPanel());
 
-    expect(screen.getByTestId("object-count").textContent).toBe("4 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("4");
     for (const index of [1, 2, 3]) {
       const row = screen.getByTestId(`object-row-${index}`);
       expect(row.dataset["readOnly"]).toBe("true");
       expect(row.textContent).toContain("person");
       expect(row.textContent).toContain("keypoints");
-      expect(row.textContent).toContain(`#${index + 1}`);
+      expect(row.textContent?.startsWith(String(index + 1))).toBe(true);
       expect(within(row).queryByTestId(`object-select-${index}`)).toBeNull();
       expect(within(row).queryByTestId(`object-delete-${index}`)).toBeNull();
     }
@@ -353,7 +386,7 @@ describe("keypoints, listed read-only (#1158)", () => {
     rerender(keypointPanel({ hiddenIds: new Set(["k2"]), onHiddenChange: (next) => changes.push(next) }));
     expect(screen.getByTestId("object-row-2").dataset["hidden"]).toBe("true");
     expect(screen.getByTestId("object-row-1").dataset["hidden"]).toBe("false");
-    expect(screen.getByTestId("object-count").textContent).toBe("4 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("4");
     await userEvent.click(screen.getByTestId("object-visibility-2"));
     expect([...changes[1]]).toEqual([]);
   });
@@ -382,6 +415,18 @@ describe("the three regions the panel is now", () => {
     expect(screen.getByTestId("objects-region")).toBeDefined();
   });
 
+  it("leaves the tags to its host when told they live elsewhere", () => {
+    // The editor opens them from its rail (`tool-tags`); the panel keeps to what is
+    // on the picture. The schema still declares a tag class, so only the prop
+    // explains the absence.
+    render(mount(storeWith([annotation("a", "vehicle", "bbox")]), { tagsInPanel: false }));
+
+    expect(screen.queryByTestId("tag-region")).toBeNull();
+    expect(screen.queryByTestId("panel-split-tags")).toBeNull();
+    expect(screen.getByTestId("class-region")).toBeDefined();
+    expect(screen.getByTestId("objects-region")).toBeDefined();
+  });
+
   it("orders them classes, tags, annotations", () => {
     // The reading order is the argument for the arrangement, so it is pinned:
     // the ontology, then what is true of the whole frame, then what is on it.
@@ -399,9 +444,9 @@ describe("the three regions the panel is now", () => {
     render(mount(store));
 
     expect(screen.getByTestId("annotator-panel").getAttribute("aria-label")).toBe(
-      "Classes, tags and objects",
+      "Classes, tags and annotations",
     );
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
   });
 
   it("renders no classes region when nothing in the schema can be drawn", () => {
@@ -430,10 +475,11 @@ describe("the object list", () => {
     const store = storeWith([annotation("a", "vehicle", "bbox"), annotation("b", "lane", "polygon")]);
     render(mount(store));
 
-    expect(screen.getByTestId("object-reclass-0").textContent).toBe("vehicle");
-    expect(screen.getByTestId("object-row-0").textContent).toContain("#1");
-    expect(screen.getByTestId("object-reclass-1").textContent).toBe("lane");
-    expect(screen.getByTestId("object-row-1").textContent).toContain("#2");
+    expect(screen.getByTestId("object-class-0").textContent).toBe("vehicle");
+    // The number leads the row (the shape's identity on the canvas), bare.
+    expect(screen.getByTestId("object-row-0").textContent).toMatch(/^1vehicle/);
+    expect(screen.getByTestId("object-class-1").textContent).toBe("lane");
+    expect(screen.getByTestId("object-row-1").textContent).toMatch(/^2lane/);
   });
 
   it("names a row's geometry where its class accepts more than one", () => {
@@ -471,15 +517,15 @@ describe("the object list", () => {
     // that cannot hold it. Nothing asserted it, which is how it shipped.
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     const { rerender } = render(mount(store));
-    expect(screen.getByTestId("object-count").textContent).toBe("1 object");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
 
     await userEvent.click(screen.getByTestId("tag-chip-daytime"));
     rerender(mount(store));
 
     // The document holds both; the list holds one.
     expect(store.document.annotations.size).toBe(2);
-    expect(screen.getByTestId("object-count").textContent).toBe("1 object");
-    expect(screen.getByTestId("object-reclass-0").textContent).toBe("vehicle");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
+    expect(screen.getByTestId("object-class-0").textContent).toBe("vehicle");
     expect(screen.queryByTestId("object-row-1")).toBeNull();
   });
 
@@ -490,7 +536,7 @@ describe("the object list", () => {
     await userEvent.click(screen.getByTestId("tag-chip-daytime"));
     rerender(mount(store));
 
-    expect(screen.getByTestId("object-count").textContent).toBe("0 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
     expect(screen.getByTestId("objects-empty").textContent).toBe("Nothing drawn yet.");
   });
 
@@ -515,8 +561,8 @@ describe("the object list", () => {
     ]);
     render(mount(store));
 
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
-    expect(screen.getByTestId("object-reclass-1").textContent).toBe("centerline");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
+    expect(screen.getByTestId("object-class-1").textContent).toBe("centerline");
 
     await userEvent.click(screen.getByTestId("object-select-1"));
     expect([...store.selection]).toEqual(["b"]);
@@ -544,7 +590,7 @@ describe("the object list", () => {
   it("returns focus to the annotator root from the filter field, so Backspace does not edit the filter", async () => {
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(besideImage(store));
-    const filter = screen.getByLabelText("Filter objects") as HTMLInputElement;
+    const filter = screen.getByLabelText("Filter annotations") as HTMLInputElement;
     await userEvent.type(filter, "veh");
     await userEvent.click(screen.getByTestId("object-select-0"));
     expect(document.activeElement).toBe(imageView());
@@ -578,6 +624,7 @@ describe("the object list", () => {
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store));
 
+    await openRowMenu(0);
     await userEvent.click(screen.getByTestId("object-delete-0"));
     expect(store.document.annotations.size).toBe(0);
     expect(store.canUndo).toBe(true);
@@ -606,7 +653,7 @@ describe("the object list", () => {
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store, { hiddenIds: new Set(["a"]) }));
     expect(screen.getByTestId("object-row-0").dataset["hidden"]).toBe("true");
-    expect(screen.getByTestId("object-count").textContent).toBe("1 object");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
   });
 });
 
@@ -631,7 +678,7 @@ describe("the filter", () => {
     // rule would keep neither, and the top bar's own picker matches anywhere too.
     await userEvent.type(screen.getByTestId("object-filter"), "line");
     expect(screen.queryByTestId("object-row-0")).toBeNull();
-    expect(screen.getByTestId("object-reclass-2").textContent).toBe("centerline");
+    expect(screen.getByTestId("object-class-2").textContent).toBe("centerline");
   });
 
   it("keeps each object's number, because the number is its identity on the canvas", async () => {
@@ -639,12 +686,12 @@ describe("the filter", () => {
     render(mount(store));
 
     await userEvent.type(screen.getByTestId("object-filter"), "lane");
-    // Still "#2", not renumbered to "#1" — the panel and the picture must not
+    // Still 2, not renumbered to 1 — the panel and the picture must not
     // disagree about which shape is which.
-    expect(screen.getByTestId("object-row-1").textContent).toContain("#2");
+    expect(screen.getByTestId("object-row-1").textContent).toMatch(/^2lane/);
     expect(screen.queryByTestId("object-row-0")).toBeNull();
     // And the count is still the whole document, not the visible slice.
-    expect(screen.getByTestId("object-count").textContent).toBe("2 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("2");
   });
 
   it("says a filter matched nothing, rather than saying nothing is drawn", async () => {
@@ -652,7 +699,7 @@ describe("the filter", () => {
     render(mount(store));
 
     await userEvent.type(screen.getByTestId("object-filter"), "zzz");
-    expect(screen.getByTestId("objects-empty").textContent).toBe("No object matches that filter.");
+    expect(screen.getByTestId("objects-empty").textContent).toBe("No annotation matches that filter.");
   });
 });
 
@@ -708,7 +755,7 @@ describe("the classification-tag section", () => {
     expect(screen.getByTestId("tag-chip-raining").dataset["active"]).toBe("true");
     expect(screen.getByTestId("tag-count").textContent).toBe("2 assigned");
     // And neither of them is an object.
-    expect(screen.getByTestId("object-count").textContent).toBe("0 objects");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
   });
 
   it("shows the digit each tag answers to, from the same table the keyboard reads", () => {
@@ -746,25 +793,33 @@ describe("the classification-tag section", () => {
 });
 
 describe("reassigning a class from a row", () => {
-  async function openMenu(index: number): Promise<void> {
-    await userEvent.click(screen.getByTestId(`object-reclass-${index}`));
-  }
+  const openMenu = openClassMenu;
 
-  it("is opened from the class name itself, not from an icon beside it", () => {
+  it("is offered under Class in the row's ⋯ menu, the one the right-click opens", async () => {
+    // A calm row keeps the class as quiet text; the change is a menu entry, and the
+    // ⋯ and a right-click on the row open the same menu.
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store));
 
-    const trigger = screen.getByTestId("object-reclass-0");
-    // The name is the control: its visible text is the class, and the accessible
-    // name starts with what is on screen.
-    expect(trigger.textContent).toBe("vehicle");
-    expect(trigger.getAttribute("aria-label")).toBe("vehicle, change class of object 1");
+    const trigger = screen.getByTestId("object-menu-0");
+    expect(trigger.getAttribute("aria-label")).toBe("Actions for object 1");
     expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    await openRowMenu(0);
+    expect(screen.getByTestId("object-reclass-0").textContent).toContain("Class");
+  });
+
+  it("opens from a right-click on the row, which selects what it lands on", async () => {
+    const store = storeWith([annotation("a", "vehicle", "bbox")]);
+    render(mount(store));
+
+    await userEvent.pointer({ keys: "[MouseRight]", target: screen.getByTestId("object-select-0") });
+    expect(await screen.findByTestId("object-reclass-0")).not.toBeNull();
+    expect([...store.selection]).toEqual(["a"]);
   });
 
   it("opens the menu without also selecting the row", async () => {
-    // The row is one surface and the name sits on it — a press on the name is a
-    // question about the class, not a selection.
+    // The ⋯ sits above the row's select surface as a sibling — a press on it is a
+    // question about the object, not a selection.
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store));
 
@@ -934,17 +989,18 @@ describe("what the panel offers when the document cannot be written", () => {
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store, { readOnly: true }));
 
-    expect(screen.getByTestId("object-delete-0")).toHaveProperty("disabled", true);
-    await userEvent.click(screen.getByTestId("object-delete-0"));
-    // Not merely disabled-looking: nothing reached the store, so there is nothing
-    // in the history either.
+    // Absent from the row's menu, not greyed in it: the mode is stated once, where
+    // it is seen. Nothing reached the store, so there is nothing in the history.
+    await openRowMenu(0);
+    expect(screen.queryByTestId("object-delete-0")).toBeNull();
     expect(store.getSnapshot().document.annotations.size).toBe(1);
     expect(store.getSnapshot().undoLabel).toBeNull();
   });
 
-  it("offers no class reassignment, because reassigning is a write", () => {
+  it("offers no class reassignment, because reassigning is a write", async () => {
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store, { readOnly: true }));
+    await openRowMenu(0);
 
     // The control is gone rather than disabled: every item on the menu exists to
     // change the class, so a disabled one is an empty promise with a dropdown.
@@ -980,13 +1036,14 @@ describe("what the panel offers when the document cannot be written", () => {
     expect(screen.getByTestId("objects-empty")).not.toBeNull();
   });
 
-  it("offers all of it when the document can be written", () => {
+  it("offers all of it when the document can be written", async () => {
     // The control: every assertion above is about `readOnly` and not about the
     // fixture happening to render nothing.
     const store = storeWith([annotation("a", "vehicle", "bbox")]);
     render(mount(store));
+    await openRowMenu(0);
 
-    expect(screen.getByTestId("object-delete-0")).toHaveProperty("disabled", false);
+    expect(screen.getByTestId("object-delete-0").getAttribute("aria-disabled")).toBeNull();
     expect(screen.queryByTestId("object-reclass-0")).not.toBeNull();
     expect(screen.getByTestId("tag-chip-daytime")).toHaveProperty("disabled", false);
   });

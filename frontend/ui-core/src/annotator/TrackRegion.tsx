@@ -155,12 +155,14 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-2" data-testid="track-region">
-      <div className="flex items-center justify-between gap-2 px-2">
-        <span className="text-sm font-medium">Tracks</span>
-        <span className="ml-auto text-xs text-muted-foreground" data-testid="track-count">
+    <div className="flex shrink-0 flex-col gap-1 pb-2" data-testid="track-region">
+      {/* The same section head as Classes and Objects: the word and its count, quiet, then the one tool. */}
+      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-2 pl-4">
+        <span className="text-xs font-medium text-muted-foreground">Tracks</span>
+        <span className="text-xs tabular-nums text-muted-foreground opacity-70" data-testid="track-count">
           {tracks.length}
         </span>
+        <span className="flex-1" />
         <PositionPicker
           positions={here}
           sourceName={sourceName}

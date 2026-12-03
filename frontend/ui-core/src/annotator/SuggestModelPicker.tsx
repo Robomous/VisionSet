@@ -1,0 +1,353 @@
+/**
+ * Which model answers, as a searchable list with a card beside it — the
+ * suggest bar's model picker.
+ *
+ * ## Names in the list, the detail beside it
+ *
+ * `DESIGN.md`'s *Detail cards in a list*: the options are slim — where the
+ * weights come from (`OriginLogo`), the name people gave the connection, the
+ * device it runs on, and what it is asked as a glyph — and the highlighted
+ * option's facts are a card beside the list. Here the card is part of the panel
+ * rather than a tooltip, because comparing models *is* the reason the panel is
+ * open: it follows the highlight from the first frame, for ↑/↓ and the pointer
+ * alike, and a screen reader hears the same facts inside each option.
+ *
+ * ## One pick per ask
+ *
+ * A click and Detect all ask different models — a segmenter outlines the thing
+ * clicked, a detector finds every one of a class — so the list is grouped by
+ * ask, and a pick in a group is that ask's: choosing a detector does not change
+ * what a click goes through, and the other way round. Each chosen row carries
+ * the check. The detector group is drawn only where the host can honour a
+ * choice there (`onChooseDetector`).
+ *
+ * ## Only what can answer
+ *
+ * The rows are `suggestModels`' — ready, askable, and drawing a shape the held
+ * class holds. The rest are a count with an ⓘ that says why, and *Manage
+ * models* goes where they are set up, when the host has somewhere to send
+ * somebody (`onManageModels`).
+ *
+ * ## The keyboard
+ *
+ * The list is the foundation's `Command`: typing filters, ↑/↓ move, Enter
+ * chooses, Escape closes and hands focus back. Arrow keys stop at the panel, so
+ * they never reach the editor's frame shortcuts. Opened with the pointer, the
+ * panel gives the canvas its keyboard back when it closes; opened from the
+ * keyboard, focus returns to the trigger, where it came from.
+ */
+
+import { ChevronsUpDown, MousePointerClick, ScanSearch } from "lucide-react";
+import { useState, type JSX } from "react";
+
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  cn,
+} from "@robomous/ui-core";
+import type { Connection, CuratedEntry } from "../data/inferenceQueries";
+import { entryFor } from "../screens/inferenceCatalog";
+import { capabilityProse, familyLabel, originLabel, sentence } from "../screens/modelCopy";
+import { OriginLogo } from "../screens/OriginLogo";
+import { InfoTip } from "../patterns/InfoTip";
+import { GeometryIcon } from "./GeometryIcon";
+import { keepArrows } from "./keepArrows";
+import { useReturnFocusOnClose } from "./useReturnFocusOnClose";
+import {
+  hiddenCount,
+  hiddenLines,
+  runsLine,
+  shortRevision,
+  whereItRuns,
+  type HiddenModels,
+} from "./suggestModels";
+
+export interface SuggestModelPickerProps {
+  /** Models a click can go through. */
+  readonly outline: readonly Connection[];
+  readonly outlineId: string | null;
+  readonly onChooseOutline: (connectionId: string) => void;
+  /** Models Detect all can go through. Listed only when a pick there can be honoured. */
+  readonly detect: readonly Connection[];
+  readonly detectId: string | null;
+  readonly onChooseDetector?: (connectionId: string) => void;
+  readonly hidden: HiddenModels;
+  /** The held class, which the "not listed" reasons name. */
+  readonly className: string | null;
+  readonly onManageModels?: () => void;
+  readonly onReturnFocus?: () => void;
+  /**
+   * What the installation's catalog says of the models it offers — a family and a
+   * line — which the card shows for a connection onto one of them. The host
+   * reads it, and only once the list has been opened (`onOpen`): a job nobody
+   * chooses a model on makes no catalog request.
+   */
+  readonly catalog?: readonly CuratedEntry[];
+  readonly onOpen?: () => void;
+}
+
+type Ask = "outline" | "detect";
+
+const NO_CATALOG: readonly CuratedEntry[] = [];
+
+const ASK_HEADING: Readonly<Record<Ask, string>> = { outline: "Click to outline", detect: "Detect all" };
+
+export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element | null {
+  const { outline, outlineId } = props;
+  const active = outline.find((one) => one.id === outlineId) ?? outline[0];
+  const [open, setOpen] = useState(false);
+  const [highlight, setHighlight] = useState("");
+  const focus = useReturnFocusOnClose(props.onReturnFocus);
+  if (active === undefined) return null;
+
+  function toggle(next: boolean): void {
+    if (next) {
+      setHighlight(active?.id ?? "");
+      props.onOpen?.();
+    }
+    setOpen(next);
+  }
+
+  return (
+    <Popover open={open} onOpenChange={toggle}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label={`Model: ${active.name}`}
+          title={active.model_id}
+          data-testid="suggest-connection-select"
+          className={cn(
+            "inline-flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
+            "transition-[background-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
+          )}
+          {...focus.trigger}
+        >
+          <OriginLogo origin={active.origin} className="size-3.5" decorative />
+          <span className="truncate">{active.name}</span>
+          <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        sideOffset={6}
+        aria-label="Choose a model"
+        data-testid="suggest-model-list"
+        onKeyDown={keepArrows}
+        onCloseAutoFocus={focus.onCloseAutoFocus}
+        className="w-[34rem] max-w-[calc(100vw-2rem)] flex-row gap-1.5 rounded-xl p-1.5 [--tw-ease:cubic-bezier(0.23,1,0.32,1)]"
+      >
+        {open && <PickerBody {...props} highlight={highlight} onHighlight={setHighlight} onClose={() => setOpen(false)} />}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The list and its card, mounted only while the panel is open.
+ */
+function PickerBody({
+  outline,
+  outlineId,
+  onChooseOutline,
+  detect,
+  detectId,
+  onChooseDetector,
+  hidden,
+  className,
+  onManageModels,
+  catalog = NO_CATALOG,
+  highlight,
+  onHighlight,
+  onClose,
+}: SuggestModelPickerProps & {
+  readonly highlight: string;
+  readonly onHighlight: (value: string) => void;
+  readonly onClose: () => void;
+}): JSX.Element {
+  const entries = catalog;
+  const detectors = onChooseDetector === undefined ? [] : detect;
+  const chosen = new Set([outlineId ?? outline[0]?.id, detectId ?? detectors[0]?.id]);
+  const all = [...outline, ...detectors];
+  const shown = all.find((one) => one.id === highlight) ?? all[0];
+  const unlisted = hiddenCount(hidden);
+
+  function choose(ask: Ask, connection: Connection): void {
+    if (ask === "outline") onChooseOutline(connection.id);
+    else onChooseDetector?.(connection.id);
+    onClose();
+  }
+
+  const groups: readonly (readonly [Ask, readonly Connection[]])[] = [
+    ["outline", outline],
+    ["detect", detectors],
+  ];
+
+  return (
+    <>
+      <Command value={highlight} onValueChange={onHighlight} loop className="w-56 shrink-0 rounded-md bg-transparent p-0">
+        <CommandInput placeholder="Search models" aria-label="Search models" />
+        <CommandList className="max-h-80">
+          <CommandEmpty>No ready model matches.</CommandEmpty>
+          {groups.map(([ask, models]) =>
+            models.length === 0 ? null : (
+              <CommandGroup key={ask} heading={ASK_HEADING[ask]}>
+                {models.map((connection) => {
+                  const about = describe(connection, entries);
+                  return (
+                    <CommandItem
+                      key={connection.id}
+                      value={connection.id}
+                      keywords={[connection.name, connection.model_id, about.family ?? ""]}
+                      data-checked={chosen.has(connection.id)}
+                      data-testid={`suggest-model-${connection.id}`}
+                      onSelect={() => choose(ask, connection)}
+                      className="h-8 gap-2"
+                    >
+                      <OriginLogo origin={connection.origin} className="size-3.5" decorative />
+                      <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                        <span className="truncate">{connection.name}</span>
+                        <span className="shrink-0 text-[11px] text-muted-foreground">{whereItRuns(connection)}</span>
+                      </span>
+                      {/* The card is visual; a screen reader hears the same facts in the option. */}
+                      <span className="sr-only">
+                        {` ${about.lead}. ${about.more ?? ""} ${runsLine(connection)}. ${connection.model_id}.`}
+                      </span>
+                      <AskGlyph ask={ask} />
+                    </CommandItem>
+                  );
+                })}
+              </CommandGroup>
+            ),
+          )}
+        </CommandList>
+        {(unlisted > 0 || onManageModels !== undefined) && (
+          <div className="flex items-center gap-0.5 border-t border-border pt-1">
+            {unlisted > 0 && (
+              <>
+                <span className="pl-2 text-xs text-muted-foreground tabular-nums" data-testid="suggest-models-unlisted">
+                  {unlisted} not listed
+                </span>
+                <InfoTip label="Why some models are not listed" title="Only ready models the editor can ask" describe testId="suggest-models-unlisted-info">
+                  {hiddenLines(hidden, className).join(" ")}
+                </InfoTip>
+              </>
+            )}
+            {onManageModels !== undefined && (
+              <button
+                type="button"
+                className={cn(
+                  "ml-auto inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
+                  "transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
+                )}
+                data-testid="suggest-manage-models"
+                onClick={onManageModels}
+              >
+                Manage models
+              </button>
+            )}
+          </div>
+        )}
+      </Command>
+      {shown !== undefined && <ModelCard connection={shown} entries={entries} chosen={chosen.has(shown.id)} />}
+    </>
+  );
+}
+
+/** What a model is, for its card and its option: the catalog's words where it offers this one. */
+interface About {
+  /** The ask it answers, as product prose: `Suggests from clicks`. */
+  readonly lead: string;
+  /** The catalog's family, where this connection is one of its offers. */
+  readonly family: string | null;
+  /** The catalog's line about it, as a sentence. */
+  readonly more: string | null;
+}
+
+function describe(connection: Connection, entries: readonly CuratedEntry[]): About {
+  const entry = entryFor(entries, connection.model_id, connection.model_revision);
+  const lead = connection.capabilities.map(capabilityProse).join(" · ");
+  return {
+    lead,
+    family: entry === undefined ? null : familyLabel(entry.family),
+    more: entry === undefined || entry.hint === "" ? null : sentence(entry.hint.charAt(0).toUpperCase() + entry.hint.slice(1)),
+  };
+}
+
+/** The highlighted model's facts: who made the weights and what they do, then what it draws, where it runs, which weights. */
+function ModelCard({
+  connection,
+  entries,
+  chosen,
+}: {
+  readonly connection: Connection;
+  readonly entries: readonly CuratedEntry[];
+  readonly chosen: boolean;
+}): JSX.Element {
+  const about = describe(connection, entries);
+  const runs = runsLine(connection);
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-md bg-muted/60 p-3" aria-hidden="true" data-testid="suggest-model-card">
+      <div className="flex items-center gap-2">
+        <OriginLogo origin={connection.origin} className="size-4" decorative />
+        <span className="min-w-0 truncate text-sm font-medium text-foreground">{connection.name}</span>
+        {chosen && <span className="ml-auto shrink-0 text-[11px] font-medium text-muted-foreground">In use</span>}
+      </div>
+      <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
+        <span className="text-foreground">{about.lead}.</span>
+        {about.more !== null && ` ${about.more}`}
+      </p>
+      <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 border-t border-border pt-2.5 text-xs tabular-nums">
+        {about.family !== null && (
+          <>
+            <dt className="text-muted-foreground">Family</dt>
+            <dd className="truncate text-foreground">{about.family}</dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">Draws</dt>
+        <dd className="flex flex-wrap items-center gap-1">
+          {connection.produces.map((kind) => (
+            <span
+              key={kind}
+              className="inline-flex h-5 items-center gap-1 rounded-[5px] px-1 text-[11px] text-muted-foreground ring-1 ring-border ring-inset"
+            >
+              <GeometryIcon tool={kind} size={12} />
+              {SHAPE_WORD[kind] ?? kind}
+            </span>
+          ))}
+        </dd>
+        {runs !== "" && (
+          <>
+            <dt className="text-muted-foreground">Runs</dt>
+            <dd className="truncate text-foreground">{runs}</dd>
+          </>
+        )}
+        <dt className="text-muted-foreground">Weights</dt>
+        <dd className="font-mono text-[11px] leading-snug break-all text-foreground" title={`${connection.model_id}@${connection.model_revision}`}>
+          {connection.model_id}
+          <span className="text-muted-foreground">@{shortRevision(connection.model_revision)}</span>
+        </dd>
+        <dt className="text-muted-foreground">From</dt>
+        <dd className="truncate text-foreground">{originLabel(connection.origin)}</dd>
+      </dl>
+    </div>
+  );
+}
+
+const SHAPE_WORD: Readonly<Record<string, string>> = {
+  bbox: "Box",
+  obb: "Rotated box",
+  polygon: "Polygon",
+  polyline: "Polyline",
+};
+
+function AskGlyph({ ask }: { readonly ask: Ask }): JSX.Element {
+  const Icon = ask === "outline" ? MousePointerClick : ScanSearch;
+  return <Icon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />;
+}

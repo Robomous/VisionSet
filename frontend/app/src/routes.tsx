@@ -67,6 +67,7 @@ import { ShowcaseFrame } from "./demo/ShowcaseFrame";
 import { AppShell, FullBleedPane, ListPane, PaddedPane, ProjectPane } from "./shell/AppShell";
 import { Gated } from "./shell/Gated";
 import { NotFound } from "./shell/NotFound";
+import { useSettingsAccess } from "./shell/useSettingsAccess";
 import { Styleguide } from "./styleguide/Styleguide";
 
 export function AppRoutes(): JSX.Element {
@@ -387,6 +388,8 @@ function Project(): JSX.Element {
  * unknown one is a 404, for the project sections' reason: nothing linked to it.
  * `replace` on the write, because a section is a view of the same page. The
  * theme choice is this host's, kept by `startTheme` and `setThemePreference`.
+ * Access is the session's to describe (`useSettingsAccess`): which credential
+ * this browser uses, and the verified way to adopt another.
  *
  * The Project group lists the projects open as tabs. Deleting one from its page
  * closes its tab and lands on the project list.
@@ -396,6 +399,7 @@ function Settings(): JSX.Element {
   const navigate = useNavigate();
   const base = useBasePrefix();
   const theme = useThemePreference();
+  const access = useSettingsAccess();
   if (!isSettingsSection(section)) return <NotFound />;
   return (
     <SettingsScreen
@@ -407,6 +411,7 @@ function Settings(): JSX.Element {
       onThemeChange={setThemePreference}
       modelsHref={base + PARENT.models}
       onOpenModels={() => void navigate(PARENT.models)}
+      {...(access === undefined ? {} : { access })}
     />
   );
 }

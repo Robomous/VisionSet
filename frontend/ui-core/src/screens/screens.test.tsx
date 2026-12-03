@@ -567,52 +567,8 @@ describe("the project list", () => {
     expect(document.activeElement).toBe(screen.getByTestId("open-p25"));
   });
 
-  it("lands inside the project it just created, not back on the list", async () => {
-    on("GET", /^\/projects$/, { status: 200, body: { items: [], total: 0 } });
-    on("POST", /^\/projects$/, {
-      status: 201,
-      body: {
-        id: PROJECT,
-        name: "highway",
-        description: null,
-        thumbnail_asset_id: null,
-        thumbnail_hash: null,
-        created_at: null,
-      },
-    });
-    const opened = vi.fn();
-
-    renderWithData(<ProjectsScreen onOpenProject={opened} />);
-    await userEvent.click(await screen.findByTestId("new-project"));
-    await userEvent.type(screen.getByTestId("project-name"), "highway");
-    await userEvent.click(screen.getByTestId("create-submit"));
-
-    // Every project is created in order to do something with it, so the list is
-    // never the destination.
-    await waitFor(() => expect(opened).toHaveBeenCalledWith(PROJECT));
-    expect(screen.queryByTestId("create-project-dialog")).toBeNull();
-  });
-
-  it("renders a name collision as the server's sentence, which names the name in the way", async () => {
-    on("GET", /^\/projects$/, { status: 200, body: { items: [], total: 0 } });
-    on("POST", /^\/projects$/, {
-      status: 409,
-      body: { code: "PROJECT_NAME_TAKEN", message: "a project named 'Highway' already exists" },
-    });
-    const opened = vi.fn();
-
-    renderWithData(<ProjectsScreen onOpenProject={opened} />);
-    await userEvent.click(await screen.findByTestId("new-project"));
-    await userEvent.type(screen.getByTestId("project-name"), "highway");
-    await userEvent.click(screen.getByTestId("create-submit"));
-
-    const error = await screen.findByTestId("create-error");
-    expect(error.textContent).toContain("a project named 'Highway' already exists");
-    expect(error.textContent).not.toContain("PROJECT_NAME_TAKEN");
-    expect(screen.queryByTestId("create-project-dialog")).not.toBeNull();
-    expect(screen.getByTestId("project-name")).toHaveProperty("value", "highway");
-    expect(opened).not.toHaveBeenCalled();
-  });
+  // Creating — every step, the writes in order, a refusal and a retry — is
+  // `newProject/newProject.test.tsx`'s.
 
   it("renames from the row menu, without opening the project", async () => {
     list(project(PROJECT, "highway", null));

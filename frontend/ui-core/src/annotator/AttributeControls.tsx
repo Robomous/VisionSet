@@ -1,5 +1,6 @@
 /**
- * The attributes a class declares, as controls for one annotation.
+ * The attributes a class declares, as controls for one annotation — the body of the
+ * attributes form (`AttributesForm`).
  *
  * ## What it decides, and what it does not
  *
@@ -7,6 +8,15 @@
  * *one attribute, one value* — or `null`, which removes the key. It never writes: the
  * panel turns each change into `replaceAnnotationCommand`, so an edit is one history
  * entry and undo takes it back exactly as it takes back a class reassignment.
+ *
+ * ## One field per line, a label column and a control
+ *
+ * The form is wide enough for a 6.5rem label column and a control that shows the longest
+ * option whole, so no field is squeezed beside its label. A select is a dropdown — or
+ * segments, when there are at most three options each of at most eight characters
+ * (`segmentable`) and so each reads whole; a boolean is a switch that says *Yes*, *No* or
+ * *Not set*; a number is an input; a string is a textarea that grows to show all of itself.
+ * Once a select, a number or a string has a value, a clear button beside it removes it.
  *
  * **Required is information, not a gate.** A required attribute with no value carries a
  * small warning dot beside its name, and nothing is disabled or refused because of it —
@@ -17,31 +27,33 @@
  * ## Absent and false
  *
  * The kernel's required rule is key *presence*, and `draft.ts` seeds a declared
- * default — `false` included — as a key. So `false` is a value here too: a toggle chip
- * switched off writes `false`, never removes the key, and a required boolean somebody
- * switched off has been answered. Only a select, a number or a string can be cleared,
- * and clearing removes the key, because the wire's `AttributeValue` has no null and an
- * empty string is not "no answer".
+ * default — `false` included — as a key. So `false` is a value here too: a switch turned
+ * off writes `false`, never removes the key, and a required boolean somebody
+ * switched off has been answered. *Not set* is only what an absent key says. Only a select,
+ * a number or a string can be cleared, and clearing removes the key, because the wire's
+ * `AttributeValue` has no null and an empty string is not "no answer".
  *
  * ## The keyboard
  *
- * The canvas reads its shortcuts off its own focus root, which this panel is outside of,
+ * The canvas reads its shortcuts off its own focus root, which this form is outside of,
  * and `isTextEntry` would claim an input's keystrokes even inside it. So typing `1` here
- * types a 1. Escape in a text field reverts the field and stops there.
+ * types a 1. Escape in a field with a draft reverts the field and stops there; otherwise it
+ * closes the form (`AttributesForm`).
  */
 
 import type { Annotation, Attribute, AttributeValue, LabelClass } from "@visionset/annotator";
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent } from "react";
 
 import {
-  Button,
   Input,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Switch,
+  Textarea,
   ToggleGroup,
   ToggleGroupItem,
   Tooltip,
@@ -50,10 +62,7 @@ import {
   cn,
 } from "@robomous/ui-core";
 
-import type { AttributeChange } from "./attributes";
-
-/** Options at or under this many read as one segmented control; more become a select. */
-const SEGMENTED_MAX = 4;
+import { booleanWord, segmentable, type AttributeChange } from "./attributes";
 
 export interface AttributeControlsProps {
   readonly annotation: Annotation;
@@ -72,25 +81,30 @@ export interface AttributeControlsProps {
 /**
  * The 6px warning dot a required-but-empty attribute carries. A tooltip for the
  * pointer, an accessible name for everyone else; never colour alone, since it has both.
+ * On a row it names what is missing.
  */
 export function NeedsValueDot({
   testId,
   className,
+  names,
 }: {
   readonly testId?: string;
   readonly className?: string;
+  /** The attributes that need a value, said in the tooltip. */
+  readonly names?: readonly string[];
 }): JSX.Element {
+  const label = names !== undefined && names.length > 0 ? `Needs a value: ${names.join(", ")}` : "Needs a value";
   return (
     <Tooltip>
       <TooltipTrigger asChild>
         <span
           role="img"
-          aria-label="Needs a value"
+          aria-label={label}
           data-testid={testId}
           className={cn("size-1.5 shrink-0 rounded-full bg-warning", className)}
         />
       </TooltipTrigger>
-      <TooltipContent>Needs a value</TooltipContent>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -103,12 +117,10 @@ export function AttributeControls({
   className,
 }: AttributeControlsProps): JSX.Element | null {
   if (declared.attributes.length === 0) return null;
-  const valued = declared.attributes.filter((attribute) => attribute.kind !== "boolean");
-  const flags = declared.attributes.filter((attribute) => attribute.kind === "boolean");
   return (
-    <div className={cn("flex flex-col gap-2", className)} data-testid={idPrefix}>
-      {valued.map((attribute) => (
-        <ValuedRow
+    <div className={cn("flex flex-col gap-2.5", className)}>
+      {declared.attributes.map((attribute) => (
+        <Field
           key={attribute.name}
           attribute={attribute}
           value={annotation.attributes[attribute.name]}
@@ -116,20 +128,6 @@ export function AttributeControls({
           testId={`${idPrefix}-${attribute.name}`}
         />
       ))}
-      {flags.length > 0 && (
-        // On the control column, so the chips start where every other control does.
-        <div className="flex flex-wrap gap-1.5 pl-[4.75rem]">
-          {flags.map((attribute) => (
-            <FlagChip
-              key={attribute.name}
-              attribute={attribute}
-              value={annotation.attributes[attribute.name]}
-              onChange={onChange}
-              testId={`${idPrefix}-${attribute.name}`}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 }
@@ -141,48 +139,94 @@ interface ControlProps {
   readonly testId: string;
 }
 
-/** A label column and the control: one line per select, number or string. */
-function ValuedRow({ attribute, value, onChange, testId }: ControlProps): JSX.Element {
-  // A span named by `aria-labelledby` rather than a `<label for>`: a radiogroup is
-  // not a labelable element, and one naming scheme for all three controls is one to
-  // keep true.
+/** What a disabled control keeps: full contrast. A read-only value is still a value somebody reads. */
+const READ_ONLY = "disabled:cursor-default disabled:opacity-100";
+
+/** The label column and what sits beside it. A span named by `aria-labelledby`, since a radiogroup has no `<label for>`. */
+function Field({ attribute, value, onChange, testId }: ControlProps): JSX.Element {
   const labelId = useId();
   const missing = attribute.required && value === undefined;
-  return (
-    <div className="flex min-w-0 items-center gap-3">
-      <span className="flex w-16 shrink-0 items-center gap-1 text-xs text-muted-foreground">
-        <span id={labelId} className="truncate" title={attribute.name}>
-          {attribute.name}
-        </span>
-        {missing && <NeedsValueDot testId={`${testId}-missing`} />}
+  const label = (
+    <span className="flex h-7 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+      <span id={labelId} className="truncate" title={attribute.name}>
+        {attribute.name}
       </span>
-      <div className="flex min-w-0 flex-1 items-center">
-        {attribute.kind === "select" ? (
-          <ChoiceControl
-            attribute={attribute}
-            value={value}
-            onChange={onChange}
-            testId={testId}
-            labelId={labelId}
-          />
-        ) : (
-          <TextControl
-            attribute={attribute}
-            value={value}
-            onChange={onChange}
-            testId={testId}
-            labelId={labelId}
-          />
-        )}
+      {missing && <NeedsValueDot testId={`${testId}-missing`} />}
+    </span>
+  );
+  if (attribute.kind === "boolean") {
+    return (
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-3">
+        {label}
+        <SwitchControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
+      </div>
+    );
+  }
+  const control =
+    attribute.kind === "select" ? (
+      <ChoiceControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
+    ) : (
+      <TextControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
+    );
+  return (
+    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-3">
+      {label}
+      <div className="flex min-w-0 items-start gap-1">
+        <div className="min-w-0 flex-1">{control}</div>
+        {/* A slot of its own, so a control never changes width as a value arrives. */}
+        <span className="grid size-7 shrink-0 place-items-center">
+          {onChange !== undefined && value !== undefined && (
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label={`Clear ${attribute.name}`}
+                  data-testid={`${testId}-clear`}
+                  onClick={() => onChange(attribute.name, null)}
+                  className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none transition-[color,background-color,scale] duration-100 ease-out hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.97] motion-reduce:transition-none"
+                >
+                  <X className="size-3" aria-hidden="true" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent>Clear</TooltipContent>
+            </Tooltip>
+          )}
+        </span>
       </div>
     </div>
   );
 }
 
 /**
- * A select attribute. Four options or fewer are a segmented radiogroup — every choice
- * on screen, one press — and pressing the chosen one again clears it (Radix's single
- * toggle group). More are a select, with a clear button beside it once it has a value.
+ * A boolean: the switch and its state in words. Off is a value (*No*); an absent key is not
+ * one (*Not set*) — see the module docstring.
+ */
+function SwitchControl({ attribute, value, onChange, testId, labelId }: ControlProps & { readonly labelId: string }): JSX.Element {
+  return (
+    <span className="flex h-7 items-center gap-2">
+      <Switch
+        checked={value === true}
+        onCheckedChange={(next) => onChange?.(attribute.name, next)}
+        disabled={onChange === undefined}
+        aria-labelledby={labelId}
+        data-testid={testId}
+        className="data-disabled:cursor-default data-disabled:opacity-100"
+      />
+      <span className={cn("text-xs tabular-nums", value === undefined ? "text-muted-foreground" : "text-foreground")}>
+        {booleanWord(value)}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * A select attribute. Segments — a radiogroup, every choice on screen, one press — only
+ * when each option fits whole (`segmentable`), and pressing the chosen one again clears it
+ * (Radix's single toggle group). Anything else is a full-width dropdown.
+ *
+ * Each segment starts from its own word's width (`flex-auto`) and shares out what is left, so
+ * three options of up to eight characters read whole beside the 6.5rem label column — equal
+ * thirds cut the longest ("standing" beside "sitting") while the shortest had room to spare.
  */
 function ChoiceControl({
   attribute,
@@ -195,7 +239,7 @@ function ChoiceControl({
   const chosen = typeof value === "string" ? value : "";
   const disabled = onChange === undefined;
 
-  if (options.length <= SEGMENTED_MAX) {
+  if (segmentable(options)) {
     return (
       <ToggleGroup
         type="single"
@@ -205,7 +249,7 @@ function ChoiceControl({
         aria-labelledby={labelId}
         data-testid={testId}
         spacing={0.5}
-        className="h-7 max-w-full min-w-0 rounded-md bg-muted p-0.5"
+        className="h-7 w-full min-w-0 rounded-md bg-muted p-0.5"
       >
         {options.map((option) => (
           <ToggleGroupItem
@@ -213,7 +257,11 @@ function ChoiceControl({
             value={option}
             data-testid={`${testId}-${option}`}
             title={option}
-            className="h-6 min-w-0 shrink rounded-[5px] px-2 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-foreground/10"
+            className={cn(
+              "h-6 min-w-0 flex-auto rounded-[5px] px-1 text-xs text-muted-foreground hover:bg-transparent hover:text-foreground data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-xs data-[state=on]:ring-1 data-[state=on]:ring-foreground/10",
+              READ_ONLY,
+              disabled && "data-[state=off]:opacity-60",
+            )}
           >
             <span className="truncate">{option}</span>
           </ToggleGroupItem>
@@ -223,41 +271,27 @@ function ChoiceControl({
   }
 
   return (
-    <span className="group/choice flex min-w-0 items-center gap-1">
-      <Select
-        value={chosen}
-        onValueChange={(next) => onChange?.(attribute.name, next === "" ? null : next)}
-        disabled={disabled}
+    <Select
+      value={chosen}
+      onValueChange={(next) => onChange?.(attribute.name, next === "" ? null : next)}
+      disabled={disabled}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-labelledby={labelId}
+        data-testid={testId}
+        className={cn("h-7 w-full text-xs", READ_ONLY, chosen === "" && "text-muted-foreground")}
       >
-        <SelectTrigger
-          size="sm"
-          aria-labelledby={labelId}
-          data-testid={testId}
-          className={cn("h-7 w-auto min-w-24 gap-1.5 text-xs", chosen === "" && "text-muted-foreground")}
-        >
-          <SelectValue placeholder="Choose" />
-        </SelectTrigger>
-        <SelectContent>
-          {options.map((option) => (
-            <SelectItem key={option} value={option} className="text-xs" data-testid={`${testId}-${option}`}>
-              {option}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      {!disabled && chosen !== "" && (
-        <Button
-          variant="ghost"
-          size="icon-xs"
-          aria-label={`Clear ${attribute.name}`}
-          data-testid={`${testId}-clear`}
-          className="text-muted-foreground"
-          onClick={() => onChange(attribute.name, null)}
-        >
-          <X className="size-3" aria-hidden="true" />
-        </Button>
-      )}
-    </span>
+        <SelectValue placeholder="Choose" />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((option) => (
+          <SelectItem key={option} value={option} className="text-xs" data-testid={`${testId}-${option}`}>
+            {option}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -270,8 +304,11 @@ function ChoiceControl({
  * not a legality rule: the wire's number is a number, and the kernel still judges it.
  *
  * A draft also commits when the field unmounts mid-edit. The canvas selects on
- * pointer-down, which can close this row before the field ever sees its blur; a value
- * typed and then lost to a click on the next shape would be a silent discard.
+ * pointer-down, which can move this form to another object before the field ever sees its
+ * blur; a value typed and then lost to a click on the next shape would be a silent discard.
+ *
+ * A string is a textarea that grows to show all of itself, so a long value is read whole
+ * rather than scrolled inside one line; Enter still commits it, it never adds a line.
  */
 function TextControl({
   attribute,
@@ -307,13 +344,13 @@ function TextControl({
     if (onChange !== undefined) commitValue(attribute, draft, onChange);
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLInputElement>): void {
+  function onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void {
     if (event.key === "Enter") {
       event.preventDefault();
       commit();
-    } else if (event.key === "Escape") {
+    } else if (event.key === "Escape" && draft !== null) {
       // Claimed: an Escape that reverts a field has done its job, and must not go on
-      // to close whatever this panel sits in.
+      // to close the form this field sits in.
       event.preventDefault();
       event.stopPropagation();
       setDraft(null);
@@ -321,22 +358,26 @@ function TextControl({
     }
   }
 
-  return (
-    <Input
-      aria-labelledby={labelId}
-      data-testid={testId}
-      value={shown}
-      inputMode={numeric ? "decimal" : undefined}
-      placeholder={numeric ? "0" : "Value"}
-      autoComplete="off"
-      spellCheck={false}
-      disabled={onChange === undefined}
-      aria-invalid={invalid || undefined}
-      onChange={(event) => setDraft(event.target.value)}
-      onBlur={commit}
-      onKeyDown={onKeyDown}
-      className={cn("h-7 text-xs", numeric && "w-24 tabular-nums")}
-    />
+  const common = {
+    "aria-labelledby": labelId,
+    "data-testid": testId,
+    // The form's Escape reads this: a field mid-edit reverts, it does not close the form.
+    "data-draft": draft !== null ? "true" : undefined,
+    value: shown,
+    placeholder: numeric ? "0" : "Value",
+    autoComplete: "off",
+    spellCheck: false,
+    disabled: onChange === undefined,
+    "aria-invalid": invalid || undefined,
+    onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setDraft(event.target.value),
+    onBlur: commit,
+    onKeyDown,
+  } as const;
+
+  return numeric ? (
+    <Input {...common} inputMode="decimal" className={cn("h-7 w-full text-xs tabular-nums", READ_ONLY)} />
+  ) : (
+    <Textarea {...common} rows={1} className={cn("min-h-7 py-1.5 text-xs leading-4", READ_ONLY)} />
   );
 }
 
@@ -354,35 +395,4 @@ function commitValue(attribute: Attribute, draft: string, onChange: AttributeCha
     return;
   }
   onChange(attribute.name, text);
-}
-
-/**
- * A boolean: a chip that says its own name. Off is dashed and muted, on is a subtle
- * surface step. Off writes `false` — see the module docstring for why that is a value.
- */
-function FlagChip({ attribute, value, onChange, testId }: ControlProps): JSX.Element {
-  const on = value === true;
-  const missing = attribute.required && value === undefined;
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      data-testid={testId}
-      disabled={onChange === undefined}
-      onClick={() => onChange?.(attribute.name, !on)}
-      className={cn(
-        "flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-[background-color,border-color,color,scale] duration-150 ease-out outline-none focus-visible:ring-2 focus-visible:ring-ring/30 enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
-        on
-          ? "border-foreground/20 bg-foreground/5 text-foreground"
-          : "border-dashed text-muted-foreground enabled:hover:text-foreground",
-      )}
-    >
-      <span
-        aria-hidden="true"
-        className={cn("size-1.5 shrink-0 rounded-full transition-colors", on ? "bg-foreground" : "bg-muted-foreground/40")}
-      />
-      <span className="truncate">{attribute.name}</span>
-      {missing && <NeedsValueDot testId={`${testId}-missing`} className="ml-0.5" />}
-    </button>
-  );
 }

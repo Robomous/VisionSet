@@ -84,25 +84,15 @@ export interface ToolChoice {
  * order, which is the same order `classHotkeys` binds the digit row in. Nothing
  * here dedupes by class: two bbox classes are one bbox tool.
  *
- * **`activeClass` narrows it.** With a class selected the strip offers only that
- * class's own geometries, because those are the only shapes a gesture could
- * produce — a bbox button that armed a different class the moment it was pressed
- * would answer "what can I draw here?" with something about somewhere else. With
- * none selected it is the union, which is what the strip has always shown and is
- * still the right answer to "what does this project label?".
- *
- * A class is only narrowed *to* when it can be drawn: selecting a pure tag class
- * leaves the full union rather than emptying the strip, since the tag lives in a
- * panel and the strip would otherwise vanish for a reason nothing on it explains.
+ * **The same tools whatever is held.** The strip once narrowed to the held
+ * class's own shapes, so arming a box for one class hid the polygon another class
+ * draws, and arming the polygon hid the box: the strip changed under the hand and
+ * a tool seemed to vanish. It is the project's whole set now, always; pressing a
+ * shape the held class cannot produce arms the class that can (`ToolPalette`),
+ * so nothing is lost by offering it.
  */
-export function toolChoices(
-  schema: AnnotationSchema,
-  activeClass: string | null = null,
-): readonly ToolChoice[] {
-  const selected = schema.classes.find((declared) => declared.name === activeClass);
-  const narrowed =
-    selected !== undefined && drawableGeometries(selected).length > 0 ? selected : undefined;
-  const offered = narrowed === undefined ? schema.classes : [narrowed];
+export function toolChoices(schema: AnnotationSchema): readonly ToolChoice[] {
+  const offered = schema.classes;
 
   const choices: ToolChoice[] = [
     { tool: "select", label: "Select", labelClass: null, hotkey: "V", unavailable: null },
@@ -123,9 +113,7 @@ export function toolChoices(
   // "what you can do", and a disabled control in the middle of that list reads as
   // a broken one rather than as a coming one.
   //
-  // Read off `schema.classes` rather than `offered`, deliberately: a geometry with
-  // no tool is a fact about the *project*, and hiding it while a class is selected
-  // would make the explanation come and go with the selection.
+  // A geometry with no tool is a fact about the *project*, listed after the usable ones.
   for (const declared of schema.classes) {
     for (const geometry of declared.geometries) {
       const pending = PENDING_TOOLS[geometry];

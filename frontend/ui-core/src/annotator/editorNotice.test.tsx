@@ -43,6 +43,8 @@ const SCHEMA = {
 
 /** The batch's state, which decides whether the page offers to start it. */
 let batchState: "approved" | "in_annotation" = "in_annotation";
+/** The frame's progress on the wire; `skipped` is what offers `Include again`. */
+let progress: "unannotated" | "skipped" = "unannotated";
 /** The code every write is refused with, or `null` for a wire that accepts. */
 let refuseWith: string | null = null;
 
@@ -102,8 +104,8 @@ function answer(path: string): unknown {
           source_id: null,
           ingested_at: null,
           job_id: JOB,
-          progress: "unannotated",
-          allowed_actions: assetActions("unannotated", { batchState }),
+          progress,
+          allowed_actions: assetActions(progress, { batchState }),
           annotation_count: 0,
           min_confidence: null,
           bulk_confirmed: false,
@@ -120,6 +122,7 @@ function answer(path: string): unknown {
 beforeEach(() => {
   batchState = "in_annotation";
   refuseWith = null;
+  progress = "unannotated";
   // The tool strip this file clicks through is a row of Tooltip triggers, and it
   // is where this absence was first reported. See `testing/resizeObserver.ts`.
   stubResizeObserver();
@@ -180,13 +183,14 @@ describe("the notice column", () => {
   });
 
   it("is where a refused progress move lands, not a strip under the header", async () => {
-    // `Skip` against a refusal. It used to be a full-bleed `<p>` between the
-    // header and the workspace — a fourth placement for the same class of
-    // message.
+    // `Include again` on an excluded frame, against a refusal. It used to be a
+    // full-bleed `<p>` between the header and the workspace — a fourth placement
+    // for the same class of message.
+    progress = "skipped";
     refuseWith = "ASSET_NOT_WRITABLE";
     await open();
 
-    await userEvent.click(screen.getByTestId("skip"));
+    await userEvent.click(await screen.findByTestId("unskip"));
 
     const said = await screen.findByTestId("action-refusal");
     expect(screen.getByTestId("editor-notices").contains(said)).toBe(true);
@@ -233,7 +237,12 @@ describe("the notice column", () => {
     await open();
 
     await screen.findByTestId("asset-progress");
-    expect(screen.queryByTestId("save-state")).toBeNull();
+    // The pill is always mounted, and says nothing until there is work: idle and
+    // hidden from the accessibility tree, with no word announced.
+    const pill = screen.getByTestId("save-state");
+    expect(pill.getAttribute("data-state")).toBe("idle");
+    expect(pill.getAttribute("aria-hidden")).toBe("true");
+    expect(pill.textContent).toBe("");
     // And there is nowhere else on the bar a refusal could still be hiding.
     const header = screen.getByTestId("annotation-page").querySelector("header");
     expect(header?.querySelector("[data-testid='opening-refusal']")).toBeNull();

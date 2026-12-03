@@ -7,13 +7,13 @@
 import { screenOf, type AnnotationSchema, type OrbitCamera } from "@visionset/annotator";
 import type { PointCloudView, ScanPointerEvent, ScanView } from "@visionset/annotator/react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { userEvent } from "@testing-library/user-event";
 import { useImperativeHandle, useRef, type JSX, type RefObject } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
 import { PointCloudStage, type PointCloudStageProps } from "./PointCloudStage";
+import { ScanToolOptions } from "./ScanBar";
 import { useScanWorkspace, type ScanWorkspace } from "./scanWorkspace";
 
 type Pointer = (event: ScanPointerEvent, view: ScanView) => void;
@@ -30,7 +30,7 @@ vi.mock("@visionset/annotator/react", async (importOriginal) => {
     }): JSX.Element {
       if (props.pinned !== true && props.onScanPointer !== undefined) pointers.perspective = props.onScanPointer;
       const canvas = useRef<HTMLCanvasElement>(null);
-      useImperativeHandle(props.viewRef, () => ({ focus: () => canvas.current?.focus() }), []);
+      useImperativeHandle(props.viewRef, () => ({ focus: () => canvas.current?.focus(), setCamera: () => {}, camera: () => null, zoomBy: () => {} }), []);
       return (
         <div data-scan-view={props.pinned === true ? "top-down" : "perspective"}>
           <canvas ref={canvas} tabIndex={0} data-testid={props.pinned === true ? "top-gl" : "perspective-gl"} />
@@ -115,7 +115,10 @@ async function editingCuboids(): Promise<() => ScanWorkspace> {
     });
     latest = scan;
     return (
-      <PointCloudStage projectId={PROJECT} asset={ASSET} loaded={NOTHING_LOADED} schema={SCHEMA as AnnotationSchema} scan={scan} />
+      <>
+        {scan !== null && <ScanToolOptions scan={scan} preset="perspective" />}
+        <PointCloudStage projectId={PROJECT} asset={ASSET} loaded={NOTHING_LOADED} schema={SCHEMA as AnnotationSchema} scan={scan} />
+      </>
     );
   }
   renderWithData(
@@ -123,10 +126,9 @@ async function editingCuboids(): Promise<() => ScanWorkspace> {
       <Page />
     </TooltipProvider>,
   );
-  const toggle = await screen.findByTestId("scan-edit-toggle");
-  await waitFor(() => expect(toggle.hasAttribute("aria-disabled")).toBe(false));
-  await userEvent.click(toggle);
-  await userEvent.click(await screen.findByTestId("scan-tool-cuboid"));
+  await waitFor(() => expect(latest?.editBlocked).toBeNull());
+  await screen.findByTestId("perspective-gl");
+  act(() => latest?.setToolKind("cuboid"));
   await screen.findByTestId("scan-cuboid-class");
   return () => {
     if (latest === null) throw new Error("no workspace");
@@ -159,14 +161,16 @@ describe("keyboard focus in the scan editor", () => {
     expect(scan().editor.state.type).toBe("idle");
   });
 
-  it("leaves focus on the top-down view when the footprint was drawn there", async () => {
+  it("arms the rail's tools by their keys, and the scan's classes by the digit row", async () => {
     const scan = await editingCuboids();
-    const top = screen.getByTestId("top-gl");
-    top.focus();
-
-    footprint();
-    expect(scan().editor.state.type).toBe("drawing-width");
-    expect(document.activeElement).toBe(top);
+    const view = screen.getByTestId("perspective-gl");
+    fireEvent.keyDown(view, { key: "h", code: "KeyH" });
+    expect(scan().toolKind).toBe("orbit");
+    fireEvent.keyDown(view, { key: "v", code: "KeyV" });
+    expect(scan().toolKind).toBe("select");
+    fireEvent.keyDown(view, { key: "1", code: "Digit1" });
+    expect(scan().toolKind).toBe("cuboid");
+    expect(scan().drawClass).toBe("vehicle");
   });
 
   it("commits nothing on Enter in the class dropdown before any footprint", async () => {
@@ -188,8 +192,6 @@ describe("keyboard focus in the scan editor", () => {
     expect(screen.queryByTestId("scan-height-hint")).toBeNull();
     fireEvent.keyDown(screen.getByTestId("perspective-gl"), { key: "Enter" });
     expect(screen.queryByTestId("scan-width-hint")).toBeNull();
-    expect(screen.getByTestId("scan-height-hint").textContent).toBe(
-      "Move the pointer in the perspective view to set the height. Enter or a click in either view finishes it.",
-    );
+    expect(screen.getByTestId("scan-height-hint").textContent).toBe("Move the pointer to raise the height. Enter or a click finishes it.");
   });
 });

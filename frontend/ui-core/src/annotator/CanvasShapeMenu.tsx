@@ -6,13 +6,13 @@
  *
  * | entry | the same as | offered when |
  * | --- | --- | --- |
- * | **Class ▸** | the class picker (`reassignChoices`), tag button and panel row | the frame is writable |
+ * | **Class ▸** | the class picker (`reassignChoices`), the object bar's class button and the panel row | the frame is writable |
  * | **Copy** | `mod+c` — the annotator's clipboard, never the system's | always (reading is allowed) |
  * | **Hide** | the eye on the shape's panel row | always (a view, not a write) |
  * | **Delete** | `Delete`, and the panel row's ✕ | the frame is writable |
  *
  * A write that the frame does not permit is **absent**, not disabled, the rule
- * the class picker's tag button already follows: read-only is a mode the page
+ * the object bar (`CanvasObjectBar`) already follows: read-only is a mode the page
  * states once, where the person can see it, and a menu full of greyed verbs
  * would only repeat it.
  *

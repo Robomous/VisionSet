@@ -1,6 +1,6 @@
 /**
- * Tracks in the annotation workspace, in a real browser: the Tracks region, an
- * observed object's badge, stepping along a track across a frame the job does
+ * Tracks in the annotation workspace, in a real browser: the Tracks popover (opened
+ * from the rail, or from an observed object's badge), that badge, stepping along a track across a frame the job does
  * not carry, the two writes, and copy and paste staying independent of tracks.
  *
  * The job carries asset-1 and asset-2 of one sequence source. Position 2 decoded
@@ -11,7 +11,7 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 
 import type { Wire } from "./_wire";
-import { focusCanvas, saveNow } from "./_frame";
+import { closeTracks, focusCanvas, openTracks, saveNow } from "./_frame";
 import { openJob, type TrackWorld } from "./_wireApiStub";
 
 const SOURCE = "source-1";
@@ -64,7 +64,10 @@ function world(): TrackWorld {
 async function open(page: Page, tracks: TrackWorld = world()): Promise<Request[]> {
   const sent: Request[] = [];
   await openJob(page, sent, undefined, undefined, undefined, SEEDED, undefined, undefined, tracks);
-  await expect(page.getByTestId("track-region")).toBeVisible();
+  // The region lives in a popover opened from the rail's button, so it is not on
+  // screen until a scenario opens it (`openTracks`).
+  await expect(page.getByTestId("tool-tracks")).toBeVisible();
+  await expect(page.getByTestId("track-region")).toHaveCount(0);
   return sent;
 }
 
@@ -74,25 +77,57 @@ function trackWrites(sent: readonly Request[]): string[] {
     .map((one) => `${one.method()} ${new URL(one.url()).pathname.replace(/^\/api/, "")}`);
 }
 
+test("the tracks open from the rail, and close on Escape and on a press outside", async ({ page }) => {
+  await open(page);
+  const rail = page.getByTestId("tool-palette");
+  await expect(rail.getByTestId("tool-tracks")).toBeVisible();
+  // Nothing of the region is in the panel: it is the popover's alone.
+  await expect(page.getByTestId("annotator-panel").getByTestId("track-region")).toHaveCount(0);
+
+  await openTracks(page);
+  const popover = page.getByTestId("tracks-popover");
+  await expect(popover.getByTestId("track-region")).toBeVisible();
+  await expect(popover.getByTestId("track-row-track-1")).toContainText("vehicle 7");
+  // Beside the rail's button, not over the picture's left edge.
+  const button = (await page.getByTestId("tool-tracks").boundingBox())!;
+  const box = (await popover.boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(button.x + button.width);
+
+  await closeTracks(page);
+  await expect(page.getByTestId("track-region")).toHaveCount(0);
+
+  // The scrim takes the outside press.
+  await openTracks(page);
+  await page.mouse.click(box.x + box.width + 40, box.y + box.height + 40);
+  await expect(page.getByTestId("tracks-popover")).toHaveCount(0);
+});
+
 test("reads a track, badges its object, and steps over the frame outside the job", async ({ page }) => {
   await open(page);
 
-  await expect(page.getByTestId("track-row-track-1")).toContainText("vehicle 7");
-  await expect(page.getByTestId("track-row-track-1")).toContainText("3 frames");
   await expect(page.getByTestId("object-track-0")).toBeVisible();
   await expect(page.getByTestId("object-track-1")).toHaveCount(0);
+  await openTracks(page);
+  await expect(page.getByTestId("track-row-track-1")).toContainText("vehicle 7");
+  await expect(page.getByTestId("track-row-track-1")).toContainText("3 frames");
+  await closeTracks(page);
 
+  // The badge on the object's row opens the tracks on its own track.
   await page.getByTestId("object-track-0").click();
+  await expect(page.getByTestId("tracks-popover")).toBeVisible();
+  await expect(page.getByTestId("track-row-track-1")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
   await expect(page.getByTestId("track-status")).toHaveText("1 of 2 settled in this batch · 1 outside it");
 
   await page.getByTestId("track-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  await openTracks(page);
   await expect(page.getByTestId("track-passed")).toHaveText("Passed over 1 frame outside this job.");
   await expect(page.getByTestId("track-where")).toHaveText("On this frame at 3");
 
   await page.getByTestId("track-previous").click();
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+  await openTracks(page);
   await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
 });
 
@@ -100,6 +135,7 @@ test("adds the selected object at the repeated frame's other position, then take
   const sent = await open(page);
 
   await page.getByTestId("object-select-1").click();
+  await openTracks(page);
   await page.getByTestId("track-row-track-1").click();
   await page.getByTestId("track-observe").click();
   await expect(page.getByTestId("track-done")).toHaveText("Added at frame 4");
@@ -109,7 +145,7 @@ test("adds the selected object at the repeated frame's other position, then take
   await page.getByTestId("track-unobserve-4").click();
   await expect(page.getByTestId("track-done")).toContainText("the object stays");
   await expect(page.getByTestId("object-track-1")).toHaveCount(0);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
   expect(trackWrites(sent)).toEqual([
     "POST /jobs/33333333-3333-4333-8333-333333333333/tracks/track-1/observations",
@@ -119,8 +155,8 @@ test("adds the selected object at the repeated frame's other position, then take
 
 test("a newly drawn object is saved first, then starts a track", async ({ page }) => {
   const sent = await open(page);
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
 
   const canvas = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await focusCanvas(page);
@@ -129,9 +165,10 @@ test("a newly drawn object is saved first, then starts a track", async ({ page }
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width * 0.7, canvas.y + canvas.height * 0.7, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
   await page.getByTestId("object-select-1").click();
+  await openTracks(page);
   await page.getByTestId("track-start").click();
   await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 3");
   await expect(page.getByTestId("track-row-track-2")).toHaveAttribute("aria-pressed", "true");
@@ -149,19 +186,22 @@ test("a newly drawn object is saved first, then starts a track", async ({ page }
 test("a pasted copy of an observed object is on no track", async ({ page }) => {
   const sent = await open(page);
 
-  await page.getByTestId("object-select-0").click();
+  // The observed row carries a track badge over the middle of the row's select
+  // surface, which is a press of its own; the surface's left edge is the row's.
+  await page.getByTestId("object-select-0").click({ position: { x: 4, y: 4 } });
   await focusCanvas(page);
   await page.keyboard.press("ControlOrMeta+c");
   await page.keyboard.press("ControlOrMeta+v");
-  await expect(page.getByTestId("object-count")).toHaveText("3 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("3");
 
   await expect(page.getByTestId("object-track-0")).toBeVisible();
   await expect(page.locator("[data-testid^='object-track-']")).toHaveCount(1);
 
   await saveNow(page);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
   await expect(page.locator("[data-testid^='object-track-']")).toHaveCount(1);
   expect(trackWrites(sent).filter((one) => one.includes("/tracks"))).toEqual([]);
+  await openTracks(page);
   await expect(page.getByTestId("track-row-track-1")).toContainText("3 frames");
 });
 
@@ -169,6 +209,7 @@ test("the kernel's refusal of an observe is said in words", async ({ page }) => 
   await open(page, { ...world(), refuseObserve: { code: "ASSET_NOT_JUDGED", message: "the kernel's own wording" } });
 
   await page.getByTestId("object-select-1").click();
+  await openTracks(page);
   await page.getByTestId("track-row-track-1").click();
   await page.getByTestId("track-observe").click();
   await expect(page.getByTestId("track-refusal")).toContainText("have not been judged yet");

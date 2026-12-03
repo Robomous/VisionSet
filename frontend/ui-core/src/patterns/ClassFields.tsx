@@ -20,14 +20,16 @@
  */
 
 import { ChevronRight, Plus, Trash2, X } from "lucide-react";
-import { useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import { geometryLabel, groupGeometries, orderGeometries } from "../data/geometryCategory";
 import { refusalProse } from "../data/refusals";
-import { Badge, Button, Collapsible, CollapsibleContent, CollapsibleTrigger, FieldDescription, Input, InputGroup, InputGroupAddon, InputGroupInput, Kbd, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, ToggleGroup, ToggleGroupItem, cn } from "@robomous/ui-core";
+import { Badge, Button, Collapsible, Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, CollapsibleContent, CollapsibleTrigger, FieldDescription, Input, Kbd, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, ToggleGroup, ToggleGroupItem, cn, useComboboxAnchor } from "@robomous/ui-core";
 import type { AttributeBody, GeometryType, LabelClassBody, OfferedGeometries } from "../screens/queries";
 import { ErrorState } from "./AsyncStates";
+import { ColourChooser } from "./ColourPicker";
 import { CLASS_PALETTE, describeGeometries, hexOf, swatchOf, withGeometries } from "./classFieldsRules";
+import { GeometryChips } from "./GeometryChips";
 import { KeypointSpecFields } from "./KeypointSpec";
 import { PropertyRow } from "./PropertyRow";
 import { ShapeGlyph } from "./ShapeGlyph";
@@ -426,6 +428,133 @@ function GeometryGroup({
   );
 }
 
+/** Why the last shape stays, said where it is pressed and where it is read. */
+const LAST_SHAPE_REASON = "A class needs at least one shape";
+
+/**
+ * The inspector's **Drawn as**: the design system's multi-select combobox, the
+ * shapes the class is drawn with as chips and the shapes the server offers as
+ * a searchable list under them. A class may be drawn as several; picking one
+ * adds it, and a chip's × (or Backspace in the field) takes it off.
+ *
+ * Every rule of the toggle row it replaced holds, here, where the value is
+ * computed:
+ *
+ * - **Only what is offered.** The list is `pickable` — the server's set once it
+ *   is `ready`, what the class already declares until then, locked, with a retry
+ *   when the read failed. A shape the class declares and the server no longer
+ *   offers still shows as a chip, so the class says what it is.
+ * - **The last shape stands.** A change that would leave nothing is ignored in
+ *   `onValueChange`; cancelling a click would not cancel the change. The last
+ *   chip has no ×, and says why in its title. Its row in the list carries the
+ *   reason as a line of text and `aria-disabled` rather than the real attribute,
+ *   which would drop the row out of the keyboard's reach and the explanation
+ *   with it. A bare disabled control would be principle 9's forbidden shape.
+ * - **Added and removed**, as before: the shapes it keeps keep their order, the
+ *   ones just picked follow in the order they were picked.
+ * - **Read-only is the caller's `disabled`**: no field to type in, no × on a
+ *   chip, nothing picked.
+ *
+ * The root carries `class-geometry-${slot}`; a chip `…-chip-${geometry}`, a row
+ * of the list `…-${geometry}`, and the field `…-input`. The popup is portalled,
+ * so it is not inside the root. No illustrations: the names are the content.
+ */
+export function DrawnAsField({
+  declared,
+  offered,
+  slot,
+  disabled,
+  onChange,
+}: {
+  readonly declared: LabelClassBody;
+  readonly offered: OfferedGeometries;
+  readonly slot: string;
+  readonly disabled: boolean;
+  readonly onChange: (next: LabelClassBody) => void;
+}): JSX.Element {
+  const anchor = useComboboxAnchor();
+  const shapes = pickable(offered, declared);
+  const inert = disabled || offered.state !== "ready";
+  const only = declared.geometries.length === 1;
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <Combobox
+        multiple
+        autoHighlight
+        items={shapes}
+        value={[...declared.geometries]}
+        disabled={inert}
+        itemToStringLabel={(geometry: GeometryType) => capitalised(geometryLabel(geometry))}
+        onValueChange={(picked: GeometryType[]) => {
+          // The last shape standing does not come off.
+          if (picked.length === 0) return;
+          const chosen = new Set<string>(picked);
+          const kept = declared.geometries.filter((one) => chosen.has(one));
+          const held = new Set(kept);
+          const added = picked.filter((one) => !held.has(one));
+          onChange(withGeometries(declared, [...kept, ...added]));
+        }}
+      >
+        <ComboboxChips
+          ref={anchor}
+          data-testid={`class-geometry-${slot}`}
+          aria-busy={offered.state === "loading" || undefined}
+          className={cn("w-full", inert && "opacity-60")}
+        >
+          {declared.geometries.map((geometry) => (
+            <ComboboxChip
+              key={geometry}
+              data-testid={`class-geometry-${slot}-chip-${geometry}`}
+              showRemove={!only}
+              title={only ? LAST_SHAPE_REASON : undefined}
+              className="has-disabled:opacity-100"
+            >
+              {capitalised(geometryLabel(geometry))}
+            </ComboboxChip>
+          ))}
+          <ComboboxChipsInput
+            id={`class-geometry-${slot}-input`}
+            data-testid={`class-geometry-${slot}-input`}
+            placeholder="Add shape"
+            autoComplete="off"
+            spellCheck={false}
+            className="min-w-20 bg-transparent placeholder:text-muted-foreground disabled:cursor-not-allowed"
+          />
+        </ComboboxChips>
+        <ComboboxContent
+          anchor={anchor}
+          // The list is portalled to the body. Inside a modal dialog (New project, Add a
+          // label class) the body is `pointer-events: none`, which the list would inherit
+          // and every pick would land on the dialog beneath it instead.
+          style={{ pointerEvents: "auto" }}
+        >
+          <ComboboxEmpty>No shape by that name</ComboboxEmpty>
+          <ComboboxList>
+            {(geometry: GeometryType) => {
+              const last = only && declared.geometries.includes(geometry);
+              return (
+                <ComboboxItem
+                  key={geometry}
+                  value={geometry}
+                  data-testid={`class-geometry-${slot}-${geometry}`}
+                  aria-disabled={last || undefined}
+                  className="items-start pr-7 aria-disabled:cursor-not-allowed"
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span>{capitalised(geometryLabel(geometry))}</span>
+                    <span className="text-muted-foreground">{last ? LAST_SHAPE_REASON : GEOMETRY_HINT[geometry]}</span>
+                  </span>
+                </ComboboxItem>
+              );
+            }}
+          </ComboboxList>
+        </ComboboxContent>
+      </Combobox>
+      <OfferFailure offered={offered} slot={slot} />
+    </span>
+  );
+}
+
 /** What each shape asks of the person drawing it, said under its name. */
 const GEOMETRY_HINT: Record<GeometryType, string> = {
   bbox: "Two corners",
@@ -482,8 +611,6 @@ function InspectorFields({
   nameInvalid = false,
   nameDescribedBy,
 }: ClassFieldsProps): JSX.Element {
-  const shapes = orderGeometries(declared.geometries).map((geometry) => capitalised(geometryLabel(geometry)));
-  const drawnAs = new Set(declared.geometries);
   return (
     <div className="flex flex-col">
       <div className="flex flex-col py-2">
@@ -505,59 +632,8 @@ function InspectorFields({
           <ColourField declared={declared} slot={slot} swatch={swatch} disabled={disabled} onChange={onChange} />
         </PropertyRow>
         {shortcut !== undefined && <PropertyRow label="Shortcut" htmlFor={`class-position-${slot}`}>{shortcut}</PropertyRow>}
-        {/* The label meets the control's centre, not the names under it: 2px
-            more than a 28px control asks for, since this one is 36px. */}
-        <PropertyRow label={<span className="block pt-0.5">Drawn as</span>} labelId={`draw-as-${slot}`} align="start">
-          <span className="flex min-w-0 flex-col items-start gap-1">
-            {/* A segmented row of the shapes as the canvas draws them; their
-                names are said under it, so the icons never have to be read —
-                under, not beside, so six names fit a narrow sheet. */}
-            <ToggleGroup
-              type="multiple"
-              aria-labelledby={`draw-as-${slot}`}
-              aria-busy={offered.state === "loading" || undefined}
-              disabled={disabled || offered.state !== "ready"}
-              value={[...declared.geometries]}
-              onValueChange={(picked) => {
-                // The last shape standing does not come off — see `GeometryGroup`.
-                if (picked.length === 0) return;
-                const chosen = new Set<string>(picked);
-                const kept = declared.geometries.filter((one) => chosen.has(one));
-                const held = new Set(kept);
-                const added = (picked as GeometryType[]).filter((one) => !held.has(one));
-                onChange(withGeometries(declared, [...kept, ...added]));
-              }}
-              data-testid={`class-geometry-${slot}`}
-              // 8px outside, 5px inside a 3px gutter: the corners share a centre.
-              className="shrink-0 gap-0.5 rounded-lg border border-input bg-input/20 p-[3px] dark:bg-input/30"
-            >
-              {pickable(offered, declared).map((geometry) => {
-                const on = drawnAs.has(geometry);
-                const last = on && declared.geometries.length === 1;
-                const label = capitalised(geometryLabel(geometry));
-                return (
-                  <ToggleGroupItem
-                    key={geometry}
-                    value={geometry}
-                    aria-label={label}
-                    data-testid={`class-geometry-${slot}-${geometry}`}
-                    aria-disabled={last || undefined}
-                    title={last ? "A class needs at least one shape" : `${label} · ${GEOMETRY_HINT[geometry]}`}
-                    // 36×28, so the glyph sits at the size it is drawn for; the
-                    // hit area reaches 40px above and below, and a press gives
-                    // a little — unless it is the last shape, which stays.
-                    className="relative h-7 w-9 min-w-0 rounded-[5px] px-0 text-muted-foreground transition-[color,box-shadow,scale] duration-150 ease-out after:absolute after:inset-x-0 after:-inset-y-1.5 hover:text-foreground not-aria-disabled:active:scale-[0.96] data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-[0_0_0_1px_var(--border),0_1px_2px_oklch(0_0_0/0.06)] motion-reduce:transition-none"
-                  >
-                    <ShapeGlyph geometry={geometry} color={on ? swatch : "currentColor"} className="size-auto h-5 w-7" />
-                  </ToggleGroupItem>
-                );
-              })}
-            </ToggleGroup>
-            <span className="max-w-full truncate text-xs text-muted-foreground" aria-hidden="true">
-              {shapes.join(", ")}
-            </span>
-            <OfferFailure offered={offered} slot={slot} />
-          </span>
+        <PropertyRow label="Drawn as" htmlFor={`class-geometry-${slot}-input`} labelId={`draw-as-${slot}`} align="start">
+          <DrawnAsField declared={declared} offered={offered} slot={slot} disabled={disabled} onChange={onChange} />
         </PropertyRow>
         <KeypointSpecFields declared={declared} slot={slot} layout="rows" />
         {note !== undefined && (
@@ -583,68 +659,61 @@ function InspectorFields({
  * palette — twelve tiles, the chosen one ringed in its own colour — and under
  * it the custom picker.
  */
-function ColourField({
+export function ColourField({
   declared,
   slot,
   swatch,
   disabled,
   onChange,
+  label,
 }: {
   readonly declared: LabelClassBody;
   readonly slot: string;
   readonly swatch: string;
   readonly disabled: boolean;
   readonly onChange: (next: LabelClassBody) => void;
+  /**
+   * Draw the trigger as the swatch alone, named by this label — for a row that
+   * already says which class it is (the new-project dialog's class rows). The
+   * popover is the same palette and the same custom picker.
+   */
+  readonly label?: string;
 }): JSX.Element {
   const declaredColor = declared.color ?? null;
   const picked = CLASS_PALETTE.find((color) => color === declaredColor?.toUpperCase()) ?? "";
+  const described = declaredColor === null ? "From the name" : declaredColor;
   return (
     <Popover>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled}
-          aria-labelledby={`class-colour-${slot}`}
-          aria-description={declaredColor === null ? "From the name" : declaredColor}
-          data-testid={`class-color-trigger-${slot}`}
-          className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30"
-        >
-          <span aria-hidden="true" className="vs-swatch size-3.5 shrink-0" style={{ background: swatch }} />
-          <span className="font-mono tabular-nums uppercase">{hexOf(swatch)}</span>
-          <span className="ml-auto text-muted-foreground">{declaredColor === null ? "from the name" : picked === "" ? "custom" : null}</span>
-        </button>
+        {label === undefined ? (
+          <button
+            type="button"
+            disabled={disabled}
+            aria-labelledby={`class-colour-${slot}`}
+            aria-description={described}
+            data-testid={`class-color-trigger-${slot}`}
+            className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30"
+          >
+            <span aria-hidden="true" className="vs-swatch size-3.5 shrink-0" style={{ background: swatch }} />
+            <span className="font-mono tabular-nums uppercase">{hexOf(swatch)}</span>
+            <span className="ml-auto text-muted-foreground">{declaredColor === null ? "from the name" : picked === "" ? "custom" : null}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            disabled={disabled}
+            aria-label={label}
+            aria-description={described}
+            data-testid={`class-color-trigger-${slot}`}
+            className="grid size-8 shrink-0 place-items-center rounded-md outline-none transition-[background-color,scale] duration-100 ease-out hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96] disabled:opacity-50 data-[state=open]:bg-muted motion-reduce:transition-none"
+          >
+            <span aria-hidden="true" className="vs-swatch size-4" style={{ background: swatch }} />
+          </button>
+        )}
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-60 gap-2 p-2">
-        <ToggleGroup
-          type="single"
-          aria-label="Class palette"
-          value={picked}
-          onValueChange={(color) => {
-            if (color !== "") onChange({ ...declared, color });
-          }}
-          className="grid w-full grid-cols-6 gap-1"
-          data-testid={`class-palette-${slot}`}
-        >
-          {CLASS_PALETTE.map((color) => (
-            <ToggleGroupItem
-              key={color}
-              value={color}
-              aria-label={color}
-              data-testid={`class-palette-${slot}-${color.slice(1)}`}
-              className="grid size-8 min-w-0 place-items-center rounded-md p-0 hover:bg-muted data-[state=on]:bg-transparent"
-            >
-              <span
-                aria-hidden="true"
-                className="vs-swatch size-4"
-                data-ringed={picked === color ? "" : undefined}
-                style={{ background: color, ["--vs-swatch-color" as string]: color }}
-              />
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <div className="border-t pt-2">
-          <CustomColour declared={declared} slot={slot} swatch={swatch} onChange={onChange} />
-        </div>
+      {/* The palette, then — behind its rainbow — the picker (`ColourPicker.tsx`). */}
+      <PopoverContent align="start" className="w-64 gap-0 p-0">
+        <ColourChooser declared={declared} slot={slot} swatch={swatch} onChange={onChange} />
       </PopoverContent>
     </Popover>
   );
@@ -656,7 +725,7 @@ function ColourField({
  * grid: Name, Kind, Choices or Default, Required, and its removal. A group
  * the active version does not have, or a choice it does not, is marked *new*.
  */
-function AttributeGroups({
+export function AttributeGroups({
   attributes,
   previous,
   slot,
@@ -918,15 +987,8 @@ export function ClassReadout({ declared, index }: { readonly declared: LabelClas
           </span>
         </PropertyRow>
         <PropertyRow label="Shortcut">{index < 9 ? <Kbd>{index + 1}</Kbd> : <span className="text-muted-foreground">No key</span>}</PropertyRow>
-        <PropertyRow label="Drawn as">
-          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {declared.geometries.map((geometry) => (
-              <span key={geometry} className="flex items-center gap-1">
-                <ShapeGlyph geometry={geometry} color={swatch} className="size-auto h-5 w-7" />
-                {capitalised(geometryLabel(geometry))}
-              </span>
-            ))}
-          </span>
+        <PropertyRow label="Drawn as" align="start">
+          <GeometryChips geometries={declared.geometries} label="Drawn as" className="pt-1" />
         </PropertyRow>
         <KeypointSpecFields declared={declared} slot={`past-${index}`} layout="rows" />
       </div>
@@ -1057,200 +1119,6 @@ function ChoiceChips({
         className="h-6 min-w-24 flex-1 rounded-md bg-transparent px-1 outline-none placeholder:text-muted-foreground/70 focus-visible:bg-muted/50"
       />
     </>
-  );
-}
-
-type Hsv = { readonly h: number; readonly s: number; readonly v: number };
-
-function hexToHsv(hex: string): Hsv {
-  const value = Number.parseInt(hex.slice(1), 16);
-  const r = ((value >> 16) & 255) / 255;
-  const g = ((value >> 8) & 255) / 255;
-  const b = (value & 255) / 255;
-  const max = Math.max(r, g, b);
-  const delta = max - Math.min(r, g, b);
-  let h = 0;
-  if (delta !== 0) {
-    if (max === r) h = ((g - b) / delta) % 6;
-    else if (max === g) h = (b - r) / delta + 2;
-    else h = (r - g) / delta + 4;
-  }
-  return { h: (h * 60 + 360) % 360, s: max === 0 ? 0 : (delta / max) * 100, v: max * 100 };
-}
-
-function hsvToHex({ h, s, v }: Hsv): string {
-  const f = (n: number): string => {
-    const k = (n + h / 60) % 6;
-    const channel = (v / 100) * (1 - (s / 100) * Math.max(0, Math.min(k, 4 - k, 1)));
-    return Math.round(channel * 255).toString(16).padStart(2, "0");
-  };
-  return `#${f(5)}${f(3)}${f(1)}`.toUpperCase();
-}
-
-const clamp = (value: number, low: number, high: number): number => Math.min(high, Math.max(low, value));
-
-/**
- * Pointer drag over a box, as fractions of it: captured on press so the drag
- * survives leaving the box, and the first frame lands where the press did.
- */
-function dragHandlers(onFraction: (x: number, y: number) => void): {
-  onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void;
-  onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void;
-} {
-  const report = (event: ReactPointerEvent<HTMLElement>): void => {
-    const box = event.currentTarget.getBoundingClientRect();
-    onFraction(clamp((event.clientX - box.left) / box.width, 0, 1), clamp((event.clientY - box.top) / box.height, 0, 1));
-  };
-  return {
-    onPointerDown: (event) => {
-      if (event.button !== 0) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      event.currentTarget.focus();
-      report(event);
-    },
-    onPointerMove: (event) => {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) report(event);
-    },
-  };
-}
-
-/**
- * The custom colour: saturation and brightness on a field, hue on a strip, and
- * the hex it comes to — typed or pasted, and only written once it is a whole
- * six-digit colour, so a half-typed `2C6` never reaches the class. Both
- * sliders take the arrow keys, Shift for tens. **Use the name's colour** puts
- * the derived colour back.
- *
- * The hue is held here rather than read back off the hex: a grey has no hue,
- * and reading one back would snap the strip to red whenever the field is
- * dragged to its edge.
- */
-function CustomColour({
-  declared,
-  slot,
-  swatch,
-  onChange,
-}: {
-  readonly declared: LabelClassBody;
-  readonly slot: string;
-  readonly swatch: string;
-  readonly onChange: (next: LabelClassBody) => void;
-}): JSX.Element {
-  const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(hexOf(swatch)));
-  const [typed, setTyped] = useState<string | null>(null);
-  // A colour that arrives from outside the picker — the name's colour put
-  // back — moves the field and strip to it. One the picker made itself already
-  // matches, so a grey keeps the hue it was dragged on.
-  const [seen, setSeen] = useState(swatch);
-  if (swatch !== seen) {
-    setSeen(swatch);
-    if (hexOf(swatch) !== hsvToHex(hsv)) setHsv(hexToHsv(hexOf(swatch)));
-  }
-  const hex = hsvToHex(hsv);
-  function pick(next: Hsv): void {
-    setHsv(next);
-    setTyped(null);
-    onChange({ ...declared, color: hsvToHex(next) });
-  }
-  function nudge(event: ReactKeyboardEvent, axis: "sv" | "h"): void {
-    const step = event.shiftKey ? 10 : 1;
-    const dx = event.key === "ArrowRight" ? step : event.key === "ArrowLeft" ? -step : 0;
-    const dy = event.key === "ArrowUp" ? step : event.key === "ArrowDown" ? -step : 0;
-    if (dx === 0 && dy === 0) return;
-    event.preventDefault();
-    if (axis === "h") pick({ ...hsv, h: clamp(hsv.h + dx + dy, 0, 359) });
-    else pick({ ...hsv, s: clamp(hsv.s + dx, 0, 100), v: clamp(hsv.v + dy, 0, 100) });
-  }
-  const field = dragHandlers((x, y) => pick({ ...hsv, s: x * 100, v: (1 - y) * 100 }));
-  const strip = dragHandlers((x) => pick({ ...hsv, h: Math.min(359, x * 360) }));
-  const thumb = "pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full";
-  // White ring, dark hairline outside it: legible on every colour under it.
-  const thumbRing = { boxShadow: "0 0 0 2px #fff, 0 0 0 3px oklch(0 0 0 / 0.25)" };
-  return (
-    <div className="flex flex-col gap-3">
-      <div
-        role="slider"
-        tabIndex={0}
-        aria-label="Saturation and brightness"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(hsv.s)}
-        aria-valuetext={`Saturation ${Math.round(hsv.s)}%, brightness ${Math.round(hsv.v)}%`}
-        data-testid={`class-color-field-${slot}`}
-        className="relative h-30 cursor-crosshair touch-none rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        style={{
-          background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.h} 100% 50%))`,
-        }}
-        onKeyDown={(event) => nudge(event, "sv")}
-        {...field}
-      >
-        <span className="pointer-events-none absolute inset-0 rounded-md shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)]" />
-        <span className={thumb} style={{ left: `${hsv.s}%`, top: `${100 - hsv.v}%`, background: hex, ...thumbRing }} />
-      </div>
-      <div
-        role="slider"
-        tabIndex={0}
-        aria-label="Hue"
-        aria-valuemin={0}
-        aria-valuemax={359}
-        aria-valuenow={Math.round(hsv.h)}
-        data-testid={`class-color-hue-${slot}`}
-        className="relative mx-1.5 h-3 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-        style={{ background: "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
-        onKeyDown={(event) => nudge(event, "h")}
-        {...strip}
-      >
-        <span className={cn(thumb, "top-1/2")} style={{ left: `${(hsv.h / 360) * 100}%`, background: `hsl(${hsv.h} 100% 50%)`, ...thumbRing }} />
-      </div>
-      <div className="flex items-center gap-2">
-        <span aria-hidden="true" className="size-7 shrink-0 rounded-md shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)]" style={{ background: swatch }} />
-        <InputGroup className="flex-1">
-          <InputGroupAddon>#</InputGroupAddon>
-          <InputGroupInput
-            id={`class-color-hex-${slot}`}
-            data-testid={`class-color-hex-${slot}`}
-            aria-label="Hex colour"
-            inputMode="text"
-            autoComplete="off"
-            spellCheck={false}
-            maxLength={7}
-            value={typed ?? hex.slice(1)}
-            onChange={(event) => {
-              // A pasted `#2c68f6` is welcome: the `#` and anything not hex go.
-              const digits = event.target.value.replace(/[^0-9a-f]/gi, "").slice(0, 6).toUpperCase();
-              setTyped(digits);
-              if (digits.length === 6) {
-                setHsv(hexToHsv(`#${digits}`));
-                onChange({ ...declared, color: `#${digits}` });
-              }
-            }}
-            onBlur={() => setTyped(null)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") event.currentTarget.blur();
-            }}
-            className="font-mono tabular-nums uppercase"
-          />
-        </InputGroup>
-      </div>
-      <div className="flex items-center justify-between gap-2 border-t pt-2">
-        <span className="text-xs text-muted-foreground">
-          {declared.color == null ? "Derived from the name" : "Set on the class"}
-        </span>
-        {declared.color != null && (
-          <Button
-            variant="ghost"
-            size="xs"
-            data-testid={`clear-color-${slot}`}
-            onClick={() => {
-              setTyped(null);
-              onChange({ ...declared, color: null });
-            }}
-          >
-            Use the name’s colour
-          </Button>
-        )}
-      </div>
-    </div>
   );
 }
 

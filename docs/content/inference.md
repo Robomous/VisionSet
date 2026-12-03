@@ -1368,11 +1368,11 @@ asks next.
 
 A workspace with none says so and offers one thing - the toolbar's **New** (named *New
 model*), which opens the *New model* dialog. It opens on the models this installation can run,
-because the model is the decision: where it runs is a switch in the dialog's header - **Local**,
-weights this machine downloads and runs, or **Remote**, an endpoint that answers VisionSet's
-inference contract (the `http` kind) - and creating starts on **Local**. Flipping it changes the
-form in place, keeping the name and the dialog open. Editing opens on the same form without the
-switch, because the kind is not editable. What a field means beyond its label is in an info card
+because the model is the decision. The browser creates **local** connections only - weights this
+machine downloads and runs - so there is no switch to where it runs. A **remote** connection (the
+`http` kind, an endpoint that answers VisionSet's inference contract) is still made through the
+API and the CLI, and one that exists is still edited in this dialog, on its endpoint form. The kind
+is not editable, so no form offers to change it. What a field means beyond its label is in an info card
 beside the label rather than in a line under the field, and where the meaning depends on the
 value - the model, the device, the precision - the card says the current one.
 
@@ -1403,11 +1403,11 @@ value - the model, the device, the precision - the card says the current one.
   `local-inference` extra the size cannot be read, and the form says so, in the server's own
   words, with the install command. **It stays usable**: creating a connection downloads nothing,
   so not knowing the size is information rather than a barrier.
-- **Remote** asks for the endpoint URL, the model id and revision the endpoint runs and,
+- **Remote**, when an existing one is edited, asks for the endpoint URL, the model id and revision the endpoint runs and,
   optionally, the **Credential variable** - the name of an environment variable holding the
   endpoint's credential, never the secret itself, which the field's info card says. The model id
   is typed rather than chosen: the list is what this machine can load, and an endpoint runs
-  whatever somebody else's server runs. Once created, **Test endpoint** in the row's menu asks
+  whatever somebody else's server runs. **Test endpoint** in the row's menu asks
   the endpoint what it answers, and the row's labels say what came back.
 
 **The name follows the model.** A new connection is named after the chosen model id's last

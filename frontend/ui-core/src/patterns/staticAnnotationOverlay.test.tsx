@@ -156,8 +156,9 @@ describe("StaticAnnotationOverlay", () => {
       <StaticAnnotationOverlay width={1600} height={900} src="blob:picture" alt="wide" annotations={[BOX]} />,
     );
     // The stage's shapes read `--vs-stroke`; without a zoom the value is a
-    // fraction of the width, so a 4K frame does not draw hairline boxes.
-    expect(screen.getByTestId("preview-overlay").style.getPropertyValue("--vs-stroke")).toBe("4px");
+    // fraction of the width, so a 4K frame does not draw hairline boxes: the
+    // stage's 1.5px at 800 wide, 3px at 1600.
+    expect(screen.getByTestId("preview-overlay").style.getPropertyValue("--vs-stroke")).toBe("3px");
   });
 
   it("dashes the occluded stretch of a lane and draws the rest solid", () => {

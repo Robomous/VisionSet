@@ -13,27 +13,32 @@
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { Wire } from "./_wire";
 import {
-  closeOverflow,
+  closeInfo,
+  closeReview,
   expectNothingToSave,
   expectProgress,
-  openOverflow,
+  openInfo,
+  openReview,
+  openReviewAll,
+  reviewMove,
+  reviewTile,
   saveNow,
   zoomWheel,
 } from "./_frame";
-import { BATCH, JOB, openedWorld, openJob, PROJECT, progressStore, READY_SAM, serveApi } from "./_wireApiStub";
+import { BATCH, JOB, openedWorld, openJob, progressStore, READY_SAM, serveApi } from "./_wireApiStub";
 
 test("the page loads the job's assets, its pinned schema and its progress", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
 
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
   // One of the two frames is settled — the fixture's second one is `annotated`.
   // This asserted `0 / 2` against a **frozen** progress stub that described a job
   // nobody had touched; the stub is derived from the same map the PUTs move now,
   // so the number is the one a server would have sent. Read as `1 / 2`; the
   // spaces are margins.
   await expect(page.getByTestId("job-progress")).toHaveAttribute("data-settled", "1");
-  await expect(page.getByTestId("job-progress")).toHaveText("1/2");
+  await expect(page.getByTestId("job-progress")).toContainText("1/2");
 
   // The **pinned** version, not the project's active schema. A batch pins at
   // approval and never moves, so asking for the active one is asking a different
@@ -82,7 +87,8 @@ test("opening a frame completes exactly one download of its bytes", async ({ pag
 });
 
 /**
- * The flow verb's whole claim: it **saves first, then advances**.
+ * The dock's `›` (and `→`) claim: they **save first, then advance**. There is no Next
+ * button in the editor any more; stepping forward is the one way on.
  *
  * This is the assertion jsdom structurally cannot make. Making a document dirty
  * means drawing, drawing means a canvas with a real size, and jsdom's
@@ -94,7 +100,7 @@ test("opening a frame completes exactly one download of its bytes", async ({ pag
  * "the boxes are still there on frame 2" is what a *lost* save also looks like
  * until the next reload.
  */
-test("Next stores the frame before it moves off it", async ({ page }) => {
+test("stepping forward stores the frame before it moves off it", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
 
@@ -108,11 +114,12 @@ test("Next stores the frame before it moves off it", async ({ page }) => {
   await page.mouse.up();
   await expect(page.getByTestId("save-state")).toContainText("Edited");
   // Pressed before the autosave's wait is up, so the save it waits for is its own.
-  await expect(page.getByTestId("save-and-next")).toHaveText("Next↵");
+  // There is no Next button: the dock's `›` is the one way forward, and it saves first.
+  await expect(page.getByTestId("next-asset")).not.toHaveAttribute("aria-disabled", "true");
 
-  await page.getByTestId("save-and-next").click();
+  await page.getByTestId("next-asset").click();
 
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   const post = sent.find((r) => r.method() === "POST" && r.url().endsWith("/annotations"));
   expect(post).toBeDefined();
   const body = JSON.parse(post?.postData() ?? "[]") as Record<string, unknown>[];
@@ -124,14 +131,14 @@ test("Next stores the frame before it moves off it", async ({ page }) => {
 });
 
 /**
- * `enter` is two meanings that never overlap, and this is the one the table does
- * not hold: with nothing being drawn, the ring close is dead and the adapter
- * reads the press as the flow verb.
+ * `enter` closes a ring while one is open, and is inert when none is: the editor
+ * has no Next, so a stray Enter no longer walks off the frame. `→` is the key that
+ * steps, and it saves first, like the dock's `›`.
  *
- * Both halves in one scenario on purpose — a test of the substitution alone would
+ * Both halves in one scenario on purpose — a test of the inert Enter alone would
  * pass over an implementation that had stopped closing polygons.
  */
-test("Enter closes a ring while one is open, and finishes the frame when none is", async ({
+test("Enter closes a ring while one is open and does nothing when none is; → steps on", async ({
   page,
 }) => {
   const sent: Request[] = [];
@@ -156,84 +163,119 @@ test("Enter closes a ring while one is open, and finishes the frame when none is
 
   // Still on frame 1: the ring took the press.
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 
-  // Nothing in progress now, so the same key means the button beside it.
+  // Nothing in progress now. Enter used to mean Next; it means nothing here.
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
+
+  // The stepping key saves first, then moves.
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  const post = sent.find((r) => r.method() === "POST" && r.url().endsWith("/annotations"));
+  expect(post).toBeDefined();
+  expect((JSON.parse(post?.postData() ?? "[]") as Record<string, unknown>[])[0]["asset_id"]).toBe("asset-1");
+  // And `←` walks back, from the focused view the arrival left focus on.
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 });
 
 /**
- * The island's geometry.
+ * The panel's and the context bar's geometry.
  *
  * **In chromium and nowhere else.** jsdom's `getBoundingClientRect` returns all
- * zeros, so every claim below — over the picture, centred, unmoved, clear of the
- * zoom widget — is one a component test would report as passing over a page laid
- * out any way at all. The island's *membership* and order are asserted in
- * `topBar.test.tsx`, which is what jsdom can see.
+ * zeros, so every claim below — the panel beside the picture, its head on top, the
+ * bar's far end unmoved — is one a component test would report as passing over a
+ * page laid out any way at all. The panel's and the bar's *membership* and order are
+ * asserted in `topBar.test.tsx`, which is what jsdom can see.
  */
-test("the island floats at the foot of the picture and stays put whatever the bar carries", async ({ page }) => {
+test("the panel stands right of the picture at 256px, and nothing moves whatever the bar carries", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
 
   const stage = (await page.getByTestId("canvas-stage").boundingBox())!;
-  const island = (await page.getByTestId("frame-island").boundingBox())!;
-  // Over the picture, centred on it, at its foot.
-  expect(island.x).toBeGreaterThanOrEqual(stage.x);
-  expect(island.x + island.width).toBeLessThanOrEqual(stage.x + stage.width);
-  expect(Math.abs(island.x + island.width / 2 - (stage.x + stage.width / 2))).toBeLessThan(1);
-  expect(stage.y + stage.height - (island.y + island.height)).toBeCloseTo(16, 0);
-  // Nothing of it in the panel's column.
-  const panel = (await page.locator('aside[aria-label="Frame"]').boundingBox())!;
-  expect(island.x + island.width).toBeLessThanOrEqual(panel.x);
+  const column = (await page.locator('aside[aria-label="Frame"]').boundingBox())!;
+  const pill = (await page.getByTestId("frame-dock").boundingBox())!;
+  const panel = (await page.getByTestId("annotator-panel").boundingBox())!;
+  // On the right, 256px wide, wholly after the picture, and the panel is its top.
+  expect(Math.round(column.width)).toBe(256);
+  expect(column.x).toBeGreaterThanOrEqual(stage.x + stage.width - 0.5);
+  expect(panel.y).toBeCloseTo(column.y, 0);
+  // The frame dock floats on the picture, centred on its bottom edge, in one row.
+  expect(pill.x).toBeGreaterThanOrEqual(stage.x);
+  expect(pill.x + pill.width).toBeLessThanOrEqual(stage.x + stage.width + 0.5);
+  expect(Math.abs(pill.x + pill.width / 2 - (stage.x + stage.width / 2))).toBeLessThanOrEqual(1);
+  expect(pill.y + pill.height).toBeLessThanOrEqual(stage.y + stage.height);
+  for (const testId of ["prev-asset", "asset-position", "next-asset", "open-gallery", "zoom-in", "fit"]) {
+    const control = (await page.getByTestId(testId).boundingBox())!;
+    expect(control.y, testId).toBeGreaterThanOrEqual(pill.y);
+    expect(control.y + control.height, testId).toBeLessThanOrEqual(pill.y + pill.height + 0.5);
+  }
+  // Nothing of the frame's controls is in the picture's column any more.
+  await expect(page.getByTestId("frame-island")).toHaveCount(0);
+  await expect(page.getByTestId("save-and-next")).toHaveCount(0);
+  await expect(page.getByTestId("skip")).toHaveCount(0);
 
-  const before = (await page.getByTestId("save-and-next").boundingBox())!;
-  // Make the bar's readouts far longer than they ever are. The bar is a different
-  // row from the stage, so nothing in the island may move — and the breadcrumb must
-  // give way rather than push the session's readouts off.
+  // The bar over the picture ends in `context-end`, flush with the stage's edge.
+  const bar = (await page.getByTestId("tool-options").boundingBox())!;
+  const end = (await page.getByTestId("context-end").boundingBox())!;
+  expect(end.x + end.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+  expect(end.y).toBeGreaterThanOrEqual(bar.y);
+  expect(end.y + end.height).toBeLessThanOrEqual(bar.y + bar.height + 0.5);
+
+  const before = (await page.getByTestId("next-asset").boundingBox())!;
+  const endBefore = (await page.getByTestId("context-end").boundingBox())!;
+  // Make the header's readouts far longer than they ever are. The header is a
+  // different row from the dock and the stage, so nothing in them may move — and the
+  // breadcrumb must give way rather than push the session's readouts off.
   await page.evaluate(() => {
     document.querySelector('[data-testid="batch-name"]')!.textContent =
       `${"a-very-long-batch-name-".repeat(8)}end`;
   });
-  const after = (await page.getByTestId("save-and-next").boundingBox())!;
+  const after = (await page.getByTestId("next-asset").boundingBox())!;
   expect(after.x).toBeCloseTo(before.x, 1);
   expect(after.y).toBeCloseTo(before.y, 1);
+  const endAfter = (await page.getByTestId("context-end").boundingBox())!;
+  expect(endAfter.x).toBeCloseTo(endBefore.x, 1);
+  expect(endAfter.y).toBeCloseTo(endBefore.y, 1);
 
+  // The header ends in the save state and the progress pill: the breadcrumb gives
+  // way to them, and the pill stays inside the viewport.
   const name = (await page.getByTestId("batch-name").boundingBox())!;
   const progress = (await page.getByTestId("job-progress").boundingBox())!;
   expect(name.x + name.width).toBeLessThanOrEqual(progress.x);
   const viewport = page.viewportSize()!;
-  const overflow = (await page.getByTestId("more-actions").boundingBox())!;
-  expect(overflow.x + overflow.width).toBeLessThanOrEqual(viewport.width);
+  expect(progress.x + progress.width).toBeLessThanOrEqual(viewport.width);
 });
 
 /**
- * Nothing the frame offers is reabsorbed: the review move is a button on the bar
- * at every width, there is no Save to put anywhere, and the overflow's trigger
- * keeps its own size.
+ * Nothing the frame offers is on the header: the review moves are the job
+ * review's tiles, there is no Save to put anywhere, and there is no overflow menu.
  */
-test("the review move is always a button on the bar, and there is no Save button anywhere", async ({ page }) => {
+test("the header holds no review move, no menu and no Save button", async ({ page }) => {
   const sent: Request[] = [];
   // An `annotated` frame, because that is the state that declares
   // `submit_for_review`.
   await openJob(page, sent, progressStore({ "asset-1": "annotated", "asset-2": "annotated" }));
 
-  await expect(page.locator("header").getByTestId("submit-for-review")).toBeVisible();
-  await expect(page.getByTestId("save-and-stay")).toHaveCount(0);
-  await expect(page.getByTestId("menu-save")).toHaveCount(0);
-
-  // The floor is the foundation's `icon` size, `size-7` — 28px since 0.6.0 — and
-  // it is a floor rather than an equality because what is being caught is a
-  // control compressed below its own declared box.
-  const overflow = (await page.getByTestId("more-actions").boundingBox())!;
-  expect(overflow.width).toBeGreaterThanOrEqual(28);
+  for (const gone of ["submit-for-review", "accept", "return-to-annotator", "more-actions", "menu-shortcuts", "save-and-stay", "menu-save", "pinned-schema", "pin-popover"]) {
+    await expect(page.getByTestId(gone), gone).toHaveCount(0);
+  }
+  // What is left on it is the session's two readouts, the save state then the progress pill.
+  const header = page.locator("header");
+  await expect(header.getByTestId("save-state")).toHaveCount(1);
+  await expect(header.getByTestId("job-progress")).toBeVisible();
+  const save = (await header.getByTestId("save-state").boundingBox())!;
+  const progress = (await header.getByTestId("job-progress").boundingBox())!;
+  expect(save.x + save.width).toBeLessThanOrEqual(progress.x + 0.5);
 });
 
-test("the island does not move when the frame's resolution verb changes", async ({ page }) => {
-  // `Skip` and `Un-skip` are different words, and a skipped frame is a viewer —
-  // so walking onto one must leave the arrows, and Next, exactly where they were:
-  // the two verbs share one width and undo/redo stay, withheld.
+test("the frame dock and the bar's far end do not move when the frame becomes a skipped one", async ({ page }) => {
+  // A skipped frame is a viewer — so walking onto one swaps the bar's contents (the
+  // notice, the withheld undo/redo) and must leave the stepper, and the right edge
+  // of `context-end`, exactly where they were.
   const sent: Request[] = [];
   await openJob(
     page,
@@ -242,15 +284,25 @@ test("the island does not move when the frame's resolution verb changes", async 
   );
 
   const prevBefore = (await page.getByTestId("prev-asset").boundingBox())!;
-  const islandBefore = (await page.getByTestId("frame-island").boundingBox())!;
+  const nextBefore = (await page.getByTestId("next-asset").boundingBox())!;
+  const headBefore = (await page.getByTestId("frame-dock").boundingBox())!;
+  const endBefore = (await page.getByTestId("context-end").boundingBox())!;
 
-  await page.getByTestId("save-and-next").click();
+  await page.getByTestId("next-asset").click();
   await expect(page.getByTestId("unskip")).toBeVisible();
 
   const prevAfter = (await page.getByTestId("prev-asset").boundingBox())!;
-  const islandAfter = (await page.getByTestId("frame-island").boundingBox())!;
+  const nextAfter = (await page.getByTestId("next-asset").boundingBox())!;
+  const headAfter = (await page.getByTestId("frame-dock").boundingBox())!;
+  const endAfter = (await page.getByTestId("context-end").boundingBox())!;
   expect(prevAfter.x).toBeCloseTo(prevBefore.x, 1);
-  expect(islandAfter.width).toBeCloseTo(islandBefore.width, 1);
+  expect(nextAfter.x).toBeCloseTo(nextBefore.x, 1);
+  expect(headAfter.width).toBeCloseTo(headBefore.width, 1);
+  expect(headAfter.y).toBeCloseTo(headBefore.y, 1);
+  // The bar's far end is right-aligned: its right edge is what has to hold. (Its
+  // width may change, since `Review job` appears on the last frame.)
+  expect(endAfter.x + endAfter.width).toBeCloseTo(endBefore.x + endBefore.width, 1);
+  expect(endAfter.y).toBeCloseTo(endBefore.y, 1);
 });
 
 /**
@@ -290,7 +342,7 @@ test("the panel stacks a sized classes region over an objects region that takes 
 
 test("the two regions scroll independently, neither pushing the other", async ({ page }) => {
   const sent: Request[] = [];
-  // Twelve classes is past the eight-row cap, so the classes list has surplus to
+  // Twelve classes is past the six-row cap, so the classes list has surplus to
   // scroll; the objects list has its own scroller whatever is drawn in it.
   await openJob(page, sent, undefined, undefined, { classes: 12 });
 
@@ -314,11 +366,50 @@ test("the two regions scroll independently, neither pushing the other", async ({
   await expect(page.getByTestId("class-count")).toBeVisible();
 });
 
-test("the island never wraps, drops a control or meets the zoom widget, down to the narrowest supported width", async ({
+test("the frame's information is an ⓘ on the stage's corner that opens on a press or I, and closes on Escape or a press outside", async ({ page }) => {
+  const sent: Request[] = [];
+  await openJob(page, sent, progressStore({ "asset-1": "annotated", "asset-2": "annotated" }));
+
+  const trigger = page.getByTestId("frame-info-trigger");
+  const stage = (await page.getByTestId("canvas-stage").boundingBox())!;
+  const closed = (await trigger.boundingBox())!;
+  // The stage's top-left, 32px, and nothing else is there while it is shut.
+  expect(closed.x).toBeLessThan(stage.x + 64);
+  expect(closed.width).toBeLessThanOrEqual(32);
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  // Folded away rather than unmounted: the card's row is clipped to nothing, so its facts
+  // are on the page but nowhere on screen (and inert, out of reach of focus).
+  await expect(page.getByTestId("asset-identity")).not.toBeInViewport();
+
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("asset-progress")).toContainText(/annotated/i);
+  await expect(page.getByTestId("asset-progress").locator("xpath=..")).toContainText("Frame 1 of 2");
+  await expect(page.getByTestId("asset-identity")).toBeInViewport();
+  await expect(page.getByTestId("frame-info-schema")).toContainText("pinned");
+  // Opening it moved nothing: the corner placeholder keeps its size.
+  expect((await page.getByTestId("frame-info").boundingBox())!.width).toBeCloseTo(closed.width, 0);
+
+  await page.keyboard.press("Escape");
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+  // `I` from the canvas, the same toggle.
+  await page.getByTestId("annotator-root").focus();
+  await page.keyboard.press("i");
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  // A press outside it, on the header's non-interactive progress pill.
+  await page.getByTestId("job-progress").click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+});
+
+test("the frame dock and the bar never wrap, drop a control or leave the stage, down to the narrowest supported width", async ({
   page,
 }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
+  // The last frame, where the bar carries the most: `Review job` joins undo and redo.
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
 
   // 768 is `ANNOTATOR_MIN_VIEWPORT_PX` — one pixel below it the page renders the
   // too-narrow explanation instead, so this is the tightest the stage is ever
@@ -327,24 +418,45 @@ test("the island never wraps, drops a control or meets the zoom widget, down to 
   await expect(page.getByTestId("annotation-page")).toBeVisible();
 
   const stage = (await page.getByTestId("canvas-stage").boundingBox())!;
-  const island = (await page.getByTestId("frame-island").boundingBox())!;
-  // One row: 36px controls in a 4px inset.
-  expect(island.height).toBeLessThanOrEqual(46);
-  expect(island.x).toBeGreaterThanOrEqual(stage.x);
-  expect(island.x + island.width).toBeLessThanOrEqual(stage.x + stage.width);
+  const dock = (await page.locator('aside[aria-label="Frame"]').boundingBox())!;
+  const pill = (await page.getByTestId("frame-dock").boundingBox())!;
+  const bar = (await page.getByTestId("tool-options").boundingBox())!;
+  const end = (await page.getByTestId("context-end").boundingBox())!;
+  expect(Math.round(dock.width)).toBe(256);
+  // One row each: the frame dock is a 36px pill and the bar's controls sit in one line.
+  expect(pill.height).toBeLessThanOrEqual(36.5);
+  expect(bar.height).toBeLessThanOrEqual(48);
+  expect(end.height).toBeLessThanOrEqual(bar.height);
+  expect(end.x).toBeGreaterThanOrEqual(bar.x);
+  expect(end.x + end.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+  expect(bar.x + bar.width).toBeLessThanOrEqual(stage.x + stage.width + 0.5);
 
-  for (const testId of ["tool-undo", "tool-redo", "skip", "prev-asset", "open-gallery", "asset-position", "save-and-next"]) {
+  for (const testId of ["tool-undo", "tool-redo", "open-review", "prev-asset", "open-gallery", "asset-position", "next-asset", "zoom-in", "fit"]) {
     await expect(page.getByTestId(testId), testId).toBeVisible();
   }
+  // Every one of the bar's far-end controls is inside it, and none sits over another.
+  const farEnd = [];
+  for (const testId of ["open-review", "tool-undo", "tool-redo"]) {
+    farEnd.push((await page.getByTestId(testId).boundingBox())!);
+  }
+  for (const control of farEnd) {
+    expect(control.x).toBeGreaterThanOrEqual(end.x - 0.5);
+    expect(control.x + control.width).toBeLessThanOrEqual(end.x + end.width + 0.5);
+  }
+  for (let i = 1; i < farEnd.length; i += 1) {
+    expect(farEnd[i - 1]!.x + farEnd[i - 1]!.width).toBeLessThanOrEqual(farEnd[i]!.x + 0.5);
+  }
 
-  // The zoom widget rose above the island rather than sitting on top of it.
+  // The frame dock sits at the picture's foot, clear of the bar and the stage's
+  // top-left ⓘ, and wholly inside the stage — the zoom in it too.
   const zoom = (await page.getByTestId("zoom-widget").boundingBox())!;
-  const apart =
-    zoom.y + zoom.height <= island.y ||
-    island.x + island.width <= zoom.x ||
-    zoom.x + zoom.width <= island.x;
-  expect(apart).toBe(true);
-  expect(zoom.x + zoom.width).toBeLessThanOrEqual(stage.x + stage.width);
+  const tag = (await page.getByTestId("frame-info").boundingBox())!;
+  expect(pill.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(pill.y).toBeGreaterThanOrEqual(tag.y + tag.height);
+  expect(pill.x).toBeGreaterThanOrEqual(stage.x);
+  expect(pill.x + pill.width).toBeLessThanOrEqual(stage.x + stage.width);
+  expect(pill.y + pill.height).toBeLessThanOrEqual(stage.y + stage.height);
+  expect(zoom.x + zoom.width).toBeLessThanOrEqual(pill.x + pill.width + 0.5);
 });
 
 test("Save is inert until something changes, then sends exactly the new annotation", async ({
@@ -354,7 +466,8 @@ test("Save is inert until something changes, then sends exactly the new annotati
   await openJob(page, sent);
 
   await expectNothingToSave(page);
-  await expect(page.getByTestId("save-state")).toHaveCount(0);
+  // Always mounted now, and silent while there is nothing to say.
+  await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "idle");
 
   // Draw one box: digit 1 is `vehicle`, the pinned schema's first class.
   const canvas = page.getByTestId("annotator-canvas");
@@ -367,7 +480,7 @@ test("Save is inert until something changes, then sends exactly the new annotati
   await page.mouse.up();
 
   await expect(page.getByTestId("save-state")).toContainText("Edited");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 
   await saveNow(page);
   await expect.poll(() => sent.filter((r) => r.method() === "POST").length).toBeGreaterThan(0);
@@ -428,7 +541,7 @@ test("an approved batch opens read-only, and Start annotating starts the batch, 
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
   await saveNow(page);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
 });
 
 test("a refused Start annotating is sent once, never looped, and stays read-only", async ({
@@ -496,7 +609,7 @@ test("a save reports its own outcome, not an opening move's refusal", async ({ p
 
   // The save landed, so the save says so. This is the assertion the cycle suite
   // was making at `cycle.spec.ts:321` when it failed.
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
 });
 
 /**
@@ -570,7 +683,7 @@ test("an opening refusal stays on the bar without claiming the next save failed"
   await page.mouse.up();
   await saveNow(page);
 
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
   // …and the opening failure did not disappear either. It is a fact about this
   // page, not about the last press.
   await expect(page.getByTestId("opening-refusal")).toContainText(/not open for annotation/i);
@@ -682,19 +795,27 @@ test("the zoom stops at 8x, and the control says so rather than going quiet", as
   await expect(zoomIn).toHaveAttribute("data-at-bound", "false");
 });
 
-test("Skip settles the asset and advances", async ({ page }) => {
+test("excluding a frame in the review settles it, and stays on it", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
 
-  await page.getByTestId("skip").click();
+  // There is no Skip beside the picture: a frame is excluded from the job's review,
+  // opened here with `r`, and the move names the tile it is on.
+  await expect(page.getByTestId("skip")).toHaveCount(0);
+  await openReview(page);
+  await reviewTile(page, "asset-1").getByTestId("review-skip").click();
   await expect.poll(() => sent.filter((r) => r.method() === "PUT").length).toBeGreaterThan(0);
 
   const put = sent.find((r) => r.method() === "PUT");
   expect(JSON.parse(put?.postData() ?? "{}")).toEqual({ progress: "skipped" });
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
-  // Settling a frame advances, and the address follows that too — the
-  // auto-advance goes through the same `onNavigate` the buttons do.
-  await expect(page).toHaveURL(/asset=asset-2/);
+  expect(put?.url()).toContain("/asset-1/progress");
+  await closeReview(page);
+  // Settling a frame no longer advances: the review is a place to decide, not a
+  // flow verb, and the frame on screen simply says what became of it.
+  await expectProgress(page, "skipped");
+  await expect(page.getByTestId("skipped-notice")).toBeVisible();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+  await expect(page).toHaveURL(/asset=asset-1/);
 });
 
 /**
@@ -728,12 +849,12 @@ test("the address names the frame on screen, and keeps naming it as the job is w
   await expect(page).toHaveURL(/asset=asset-1/);
   expect(await frameOnScreen(page)).toEqual({ url: "asset-1", screen: "asset-1" });
 
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   expect(await frameOnScreen(page)).toEqual({ url: "asset-2", screen: "asset-2" });
 
   await page.getByTestId("prev-asset").click();
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
   expect(await frameOnScreen(page)).toEqual({ url: "asset-1", screen: "asset-1" });
 });
 
@@ -753,8 +874,8 @@ test("the address follows the walk even when the link named a frame to start on"
   await expect(page.getByTestId("annotation-page")).toBeVisible();
   expect(await frameOnScreen(page)).toEqual({ url: "asset-1", screen: "asset-1" });
 
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   expect(await frameOnScreen(page)).toEqual({ url: "asset-2", screen: "asset-2" });
 });
 
@@ -768,7 +889,7 @@ test("walking the job leaves the history alone, so Back still means leave", asyn
   // — the browser's own button turned into an undo nobody asked for, two keys away
   // from the real one.
   const before = await page.evaluate(() => history.length);
-  await page.getByTestId("save-and-next").click();
+  await page.getByTestId("next-asset").click();
   await expect(page).toHaveURL(/asset=asset-2/);
   expect(await page.evaluate(() => history.length)).toBe(before);
 });
@@ -777,12 +898,12 @@ test("a reload lands on the frame the address names, not back at the start", asy
   const sent: Request[] = [];
   await openJob(page, sent);
 
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
 
   await page.reload();
   await expect(page.getByTestId("annotation-page")).toBeVisible();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   expect(await frameOnScreen(page)).toEqual({ url: "asset-2", screen: "asset-2" });
 });
 
@@ -804,8 +925,10 @@ test("a skipped asset says so, and the page offers the kernel's one way out", as
   // 1. It says so — visibly, not by the absence of something.
   await expectProgress(page, "skipped");
 
-  // 2. …and the way back is offered where the decision was made, in place of Skip.
-  await expect(page.getByTestId("skip")).toHaveCount(0);
+  // 2. …and the way back is offered on the notice that says so, labelled for what it
+  //    does.
+  await expect(page.getByTestId("skipped-notice")).toContainText(/excluded/i);
+  await expect(page.getByTestId("unskip")).toHaveText("Include again");
   await page.getByTestId("unskip").click();
 
   await expect.poll(() => sent.filter((r) => r.method() === "PUT").length).toBeGreaterThan(0);
@@ -816,14 +939,18 @@ test("a skipped asset says so, and the page offers the kernel's one way out", as
 
   // 3. Reversing a decision is about *this* asset, so it does not advance the way
   //    settling one does — the user came back here to work on it.
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 
-  // 4. …and the page reflects what actually changed: Skip is offered again, and
-  //    `Accept` stays disabled because `unannotated` is not where that move is
-  //    legal. The gate is the kernel's and is not loosened to paper over this.
+  // 4. …and the page reflects what actually changed: the notice is gone, the frame
+  //    can be excluded again from the review, and `Accept` stays absent from its
+  //    tile because `unannotated` is not where that move is legal. The gate is the
+  //    kernel's and is not loosened to paper over this.
   await expectProgress(page, "unannotated");
-  await expect(page.getByTestId("skip")).toBeVisible();
-  await expect(page.getByTestId("accept")).toHaveCount(0);
+  await expect(page.getByTestId("skipped-notice")).toHaveCount(0);
+  await openReview(page);
+  await expect(reviewTile(page, "asset-1").getByTestId("review-skip")).toBeVisible();
+  await expect(reviewTile(page, "asset-1").getByTestId("review-accept")).toHaveCount(0);
+  await closeReview(page);
 });
 
 test("a skipped asset cannot be drawn on at all, and the page says how to get it back", async ({
@@ -850,7 +977,7 @@ test("a skipped asset cannot be drawn on at all, and the page says how to get it
   // Nothing was drawn, so there is nothing to save and no request to send. That
   // is the guarantee `readOnly` on the canvas exists for: a host that only greyed
   // out the Save would still have a box on the screen and no way to keep it.
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expectNothingToSave(page);
   expect(sent.filter((r) => r.method() === "POST" && r.url().includes("/annotations"))).toEqual([]);
 
@@ -881,12 +1008,16 @@ test("a completed batch opens as a viewer, and says so", async ({ page }) => {
   await expect(banner).toContainText(/viewing only/i);
   await expect(banner).toContainText(/correction batch/i);
 
-  // Every control that writes is out. `skip` is absent rather than disabled: the
-  // pair keeps its slot inside a working job and loses it once the job is
-  // closed, which a completed batch's is.
+  // Every control that writes is out, absent rather than disabled: the frame's
+  // verbs leave once the job is closed, which a completed batch's is.
   await expectNothingToSave(page);
-  await expect(page.getByTestId("skip")).toHaveCount(0);
-  await expect(page.getByTestId("accept")).toHaveCount(0);
+  await expect(page.getByTestId("confirm")).toHaveCount(0);
+  // …and the review's tiles offer none of their moves either.
+  await openReviewAll(page);
+  for (const action of ["confirm", "skip", "restore", "submit_for_review", "accept", "return_to_annotator"] as const) {
+    await expect(reviewMove(page, "asset-1", action), action).toHaveCount(0);
+  }
+  await closeReview(page);
 
   // The strip is present and carries navigation only (#576). It used to be
   // absent entirely, and the reason was sound while every control on it picked a
@@ -917,7 +1048,7 @@ test("a completed batch's canvas cannot be drawn on, however hard it is asked", 
   // The claim, and the reason `readOnly` is a prop on the engine rather than a
   // convention in the host: pointer input goes straight into the machine, so a
   // greyed-out toolbar would not have stopped this.
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expectNothingToSave(page);
   expect(sent.filter((r) => r.method() === "POST" && r.url().includes("/annotations"))).toEqual([]);
 });
@@ -1036,11 +1167,13 @@ test("selecting on the canvas scrolls the object's row into view", async ({ page
   // Seeded, not drawn: 20 real drags under a loaded ten-worker gate both
   // starve the 20s test-timeout budget and can swallow a gesture entirely
   // (#550) — the claim this scenario makes is selection→scroll, and drawing
-  // was only ever setup for it. Two rows of 10 non-overlapping boxes, well
+  // was only ever setup for it. Four rows of 10 non-overlapping boxes, well
   // inside the stub's 640×480 asset frame (`asset()` above — not the demo
   // page's 1280×720 `ASSET` in `_frame.ts`, a different fixture entirely) and
-  // at least 20px from every edge and every neighbour.
-  const seededCount = 20;
+  // at least 20px from every edge and every neighbour. Forty, because the
+  // panel's one-line rows fit twenty in the list at this viewport, and the row
+  // has to start outside the scroller for the claim to mean anything.
+  const seededCount = 40;
   const seeded = Array.from({ length: seededCount }, (_, index): Wire["AnnotationOut"] => ({
     id: `seeded-${String(index + 1).padStart(2, "0")}`,
     asset_id: "asset-1",
@@ -1049,7 +1182,7 @@ test("selecting on the canvas scrolls the object's row into view", async ({ page
     geometry: {
       type: "bbox",
       x: 20 + (index % 10) * 60,
-      y: index < 10 ? 40 : 300,
+      y: 40 + Math.floor(index / 10) * 105,
       width: 40,
       height: 60,
     },
@@ -1064,14 +1197,16 @@ test("selecting on the canvas scrolls the object's row into view", async ({ page
   // The render settle: with the objects seeded rather than drawn, this is no
   // longer a wait for the last gesture to land — it is the checkpoint that
   // the page finished mounting all 20 rows before anything is clicked.
-  await expect(page.getByTestId("object-total")).toHaveText(`${seededCount} objects`);
+  await expect(page.getByTestId("object-count")).toHaveText(`${seededCount}`);
 
   // The page opens in the select tool already (the suite's own "the palette
   // is on the page as it opens, with select" scenario), so no arming press is
   // needed. Select the *last* shape first — its row is the one the panel
   // starts scrolled away from, so selecting it is what scrolls the list to
   // the bottom and pushes row 0 out through the top.
-  const last = page.locator("[data-annotation-id]").last();
+  // On the canvas: the panel's rows carry `data-annotation-id` too.
+  const shapes = page.getByTestId("annotation-layer").locator("[data-annotation-id]");
+  const last = shapes.last();
   const lastTarget = (await last.boundingBox())!;
   await page.mouse.click(lastTarget.x + lastTarget.width / 2, lastTarget.y + lastTarget.height / 2);
 
@@ -1091,7 +1226,7 @@ test("selecting on the canvas scrolls the object's row into view", async ({ page
 
   // Select the *first* box on the canvas while the list sits scrolled to the
   // bottom. Its row must come back into the scroller.
-  const first = page.locator("[data-annotation-id]").first();
+  const first = shapes.first();
   const target = (await first.boundingBox())!;
   await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2);
 
@@ -1148,21 +1283,28 @@ test("finishing the job turns the workspace into a viewer in place, on every fra
     [storedBox("asset-2")],
   );
 
-  // Frame 2 of 2 — where Finish job renders, and only there.
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toHaveText("2/2");
+  // Frame 2 of 2 — where the bar offers `Review job`, the review being where Finish
+  // job lives now.
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
 
   // The editor, before: the state the defect left behind afterwards.
   await expect(page.getByTestId("tool-palette")).toBeVisible();
   await expect(page.getByTestId("class-region")).toBeVisible();
   await expect(page.getByTestId("readonly-banner")).toHaveCount(0);
-  const finish = page.getByTestId("finish-job");
+  // Finish job is not on any frame: it is in the review, and filled once nothing
+  // is outstanding.
+  await expect(page.getByTestId("finish-job")).toHaveCount(0);
+  await page.getByTestId("open-review").click();
+  const finish = page.getByTestId("job-review").getByTestId("finish-job");
   await expect(finish).toHaveAttribute("data-withheld", "false");
 
   await page.evaluate(() => {
     (window as unknown as { __sameDocument?: number }).__sameDocument = 439;
   });
   await finish.click();
+  // The review closes on success: the viewer is what the person came to see.
+  await expect(page.getByTestId("job-review")).toHaveCount(0);
 
   // The mode flipped, and the banner names the cause the batch cannot: this
   // batch is still `in_annotation`, so there is no correction route to offer and
@@ -1188,12 +1330,15 @@ test("finishing the job turns the workspace into a viewer in place, on every fra
   await expect(page.getByTestId("tool-hand")).toHaveCount(1);
   await expect(page.getByTestId("class-region")).toHaveCount(0);
   await expect(page.getByTestId("panel-split")).toHaveCount(0);
-  await expect(page.getByTestId("skip")).toHaveCount(0);
-  await expect(page.getByTestId("save-and-next")).toHaveCount(0);
+  await expect(page.getByTestId("confirm")).toHaveCount(0);
   await expectNothingToSave(page);
-  // The job's own control keeps its slot and states the outcome.
-  await expect(finish).toHaveText(/finished/i);
-  await expect(finish).toBeDisabled();
+  // The job's own control is in the review still, and states the outcome. A viewer
+  // may look at the review too, so it opens by key.
+  await openReview(page);
+  const finished = page.getByTestId("job-review").getByTestId("finish-job");
+  await expect(finished).toHaveText(/finished/i);
+  await expect(finished).toBeDisabled();
+  await closeReview(page);
 
   // The objects region takes the whole panel, measured after the flip
   // rather than assumed from the completed-batch scenario.
@@ -1214,7 +1359,7 @@ test("finishing the job turns the workspace into a viewer in place, on every fra
   // **Every frame, not only the one Finish was pressed on.** Navigation is what
   // proves it, and navigation still working is half the decision.
   await page.getByTestId("prev-asset").click();
-  await expect(page.getByTestId("asset-position")).toHaveText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
   await expect(page.getByTestId("readonly-banner")).toBeVisible();
   await expect(page.getByTestId("tool-select")).toHaveCount(0);
   await expect(page.getByTestId("tool-hand")).toHaveCount(1);
@@ -1314,12 +1459,10 @@ test("no drag lifts the picture, and the tool's own gesture survives the attempt
   await page.mouse.up();
   expect(await nativeDrags(page)).toBe(0);
   await page.keyboard.press("Escape");
-  // Waited for, not fired and forgotten. Nova's overlay animates out over
-  // `duration-100`, so Radix holds the gallery mounted for a beat after `Escape`
-  // and hands focus back to `open-gallery` when it finally goes — which, without
-  // this, lands *after* the `focus()` below and steals it, so the digit arms
-  // nothing and the drag draws nothing. Every other `Escape` in this file is
-  // already followed by the same kind of assertion; this one was the exception.
+  // Waited for, not fired and forgotten: the frame dock's panel hands the
+  // keyboard back to the canvas as it goes, and a `focus()` racing it would leave
+  // the digit arming nothing and the drag drawing nothing. Every other `Escape`
+  // in this file is followed by the same kind of assertion.
   await expect(page.getByTestId("frame-gallery")).toHaveCount(0);
 
   // The interaction state came through the attempts untouched: the next
@@ -1330,7 +1473,7 @@ test("no drag lifts the picture, and the tool's own gesture survives the attempt
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
 test("the read-only mode is no more draggable than the editor", async ({ page }) => {
@@ -1369,24 +1512,24 @@ test("a copied annotation can be pasted onto the next frame", async ({ page }) =
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 
   await page.keyboard.press("ControlOrMeta+c");
 
   // Navigating commits first, so frame 1 is saved on the way out — which is also
   // why the stub answers annotations per asset.
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
 
   await page.getByTestId("annotator-root").focus();
   await page.keyboard.press("ControlOrMeta+v");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect(page.getByTestId("save-state")).toContainText("Edited");
 
   // And it is written against **this** frame, not the one it was copied from.
   await saveNow(page);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
   const posted = sent.filter((r) => r.method() === "POST" && r.url().endsWith("/annotations"));
   const body = JSON.parse(posted.at(-1)?.postData() ?? "[]") as Record<string, unknown>[];
   expect(body).toHaveLength(1);
@@ -1416,7 +1559,7 @@ test("a viewer may copy but not paste, and the page already says why", async ({ 
   await page.keyboard.press("ControlOrMeta+c");
   await page.keyboard.press("ControlOrMeta+v");
 
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await expectNothingToSave(page);
   expect(sent.filter((r) => r.method() === "POST" && r.url().includes("/annotations"))).toEqual([]);
   // The explanation was there before the keystroke and is still the only one.
@@ -1429,13 +1572,13 @@ test("a viewer can still navigate between frames, because a read-only mode you c
   const sent: Request[] = [];
   await openJob(page, sent, undefined, { batch: "completed", job: "completed" });
 
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
-  await page.getByTestId("save-and-next").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+  await page.getByTestId("next-asset").click();
   // Never blocked: nothing can be dirty, so `go()`'s commit-first is a no-op
   // rather than a save that rejects and swallows the navigation with it.
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   await page.getByTestId("prev-asset").click();
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 });
 
 /**
@@ -1451,11 +1594,12 @@ test("the versioning controls are absent, not disabled", async ({ page }) => {
   // The bar did not lose anything real with them: the controls either side are
   // still there, so this is a removal rather than a header that failed to render.
   await expect(page.getByTestId("open-gallery")).toBeVisible();
-  // There is no Save button, so the witness that the bar rendered is
-  // the frame's progress — and the overflow, which took its press.
+  // There is no Save button, so the witness that the page rendered is the frame's
+  // progress, said in the information card the ⓘ opens.
   await expect(page.getByTestId("save")).toHaveCount(0);
+  await openInfo(page);
   await expect(page.getByTestId("asset-progress")).toBeVisible();
-  await expect(page.getByTestId("more-actions")).toBeVisible();
+  await closeInfo(page);
 });
 
 /**
@@ -1512,9 +1656,10 @@ test("nothing on the annotation page scrolls the document", async ({ page }) => 
   }));
   expect(scrolls).toEqual({ vertical: false, horizontal: false });
 
-  // The badge pinned to the bottom-left of the canvas pane is on screen, which is
-  // the symptom a user actually reported.
-  const badge = await page.getByTestId("object-total").boundingBox();
+  // The zoom widget pinned to the foot of the canvas pane is on screen, which is the
+  // symptom a user actually reported (the count badge that used to sit there left
+  // with the stage's tag).
+  const badge = await page.getByTestId("zoom-widget").boundingBox();
   expect(badge).not.toBeNull();
   expect(badge!.y + badge!.height).toBeLessThanOrEqual(900);
 });
@@ -1528,7 +1673,6 @@ test("the annotation page has no main rail, and the rail's chord leaves it alone
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
   await expect(page.getByTestId("rail-projects")).toHaveCount(0);
   await expect(page.getByTestId("rail-models")).toHaveCount(0);
-  await expect(page.getByTestId("rail-sign-out")).toHaveCount(0);
 
   // ⌘B is the rail's chord, and the rail is not mounted: pressing it must move
   // nothing and break nothing, so the page keeps the box it had.
@@ -1648,7 +1792,7 @@ test("the sheet lists the engine's own bindings, and the schema's class hotkeys"
 
   // Engine rows, addressed by the chord they were registered under — which is
   // what makes this a claim about the registry rather than about this markup.
-  for (const chord of ["escape", "enter", "delete", "backspace", "mod+z", "mod+shift+z", "mod+a", "mod+c", "mod+v", "mod+0", "?", "v"]) {
+  for (const chord of ["escape", "enter", "delete", "backspace", "mod+z", "mod+shift+z", "mod+a", "mod+c", "mod+v", "mod+0", "?", "v", "i", "r"]) {
     await expect(sheet.locator(`[data-chord="${chord}"]`)).toHaveCount(1);
   }
 
@@ -1740,7 +1884,7 @@ test("the hand turns a plain drag into a pan, from the key and from the button",
   await page.mouse.down();
   await page.mouse.move(draw.x + 90, draw.y + 70, { steps: 6 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-total")).toContainText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
 /**
@@ -1856,7 +2000,7 @@ test("the surround is distinguishable from the page and from a white image edge"
 /**
  * The third acceptance criterion, and also a guard rather than a regression test:
  * a dark surround passed it too. It fails if a later change makes the stage equal
- * to `muted`, which is what the badge is filled with.
+ * to `background`, which is what the stage's info chip is filled with.
  */
 test("what is drawn on the surround stays legible against it", async ({ page }) => {
   const sent: Request[] = [];
@@ -1866,60 +2010,13 @@ test("what is drawn on the surround stays legible against it", async ({ page }) 
     .getByTestId("canvas-stage")
     .evaluate((node) => getComputedStyle(node).backgroundColor);
   const badge = await page
-    .getByTestId("object-total")
+    .getByTestId("frame-info")
+    .locator("> div")
     .evaluate((node) => getComputedStyle(node).backgroundColor);
 
-  // The `0 objects` badge is pinned to the pane's bottom-left and sits directly
-  // on the surround — the one piece of chrome that does.
+  // The info chip is pinned to the pane's top-left and sits directly on the
+  // surround — chrome that does, with the zoom widget.
   expect(badge).not.toBe(stage);
-});
-
-/**
- * The space between a tab bar and its content must not be applied twice.
- *
- * A `flex flex-col gap-3` around a `TabsContent` that carried its own margin
- * adds — so the tabs float 24px above the content they switch, about twice what
- * the rhythm asks for.
- *
- * The rule is still that **the primitive owns it**, and it is now the `Tabs`
- * root's own `gap-2` — Nova's 8px — instead of a margin on the panel: the
- * container spaces its children once, which is a declaration that cannot be
- * doubled by a second one two elements away. A consumer adds no gap of its own
- * either way, and cannot forget something it never had to know.
- *
- * The annotator's panel has no tabs, so what is left to
- * measure is the project view — the same doubling is possible wherever a `Tabs`
- * sits in a gapped flex column, and the styleguide holds the specimen's own copy.
- */
-
-/** The measured distance between the tab bar and the panel below it, in pixels. */
-async function tabGap(page: Page, root: string): Promise<number> {
-  const scope = page.getByTestId(root);
-  const list = await scope.locator('[role="tablist"]').boundingBox();
-  // The active one: Radix keeps every panel mounted and hides the rest, so an
-  // unscoped selector resolves to all of them.
-  const panel = await scope.locator('[role="tabpanel"][data-state="active"]').boundingBox();
-  if (list === null || panel === null) throw new Error(`no tablist/tabpanel under ${root}`);
-  return panel.y - (list.y + list.height);
-}
-
-test("the project view's tabs use the same one rule", async ({ page }) => {
-  const sent: Request[] = [];
-  await serveApi(page, sent);
-  // The project's sections are a tab strip only below `lg`; at the suite's
-  // default width they are a navigation column with no tab bar at all.
-  await page.setViewportSize({ width: 900, height: 800 });
-  await page.goto(`/projects/${PROJECT}`);
-  await page.getByTestId("token-input").fill("a-token");
-  await page.getByTestId("token-submit").click();
-
-  // This one was already right, and asserting it is what stops a later layout
-  // tidy-up from adding a gap here and rediscovering the doubling on a different
-  // screen.
-  await expect(page.getByTestId("project-tabs")).toBeVisible();
-  // The project's strip is a `line` bar — navigation over the page's content —
-  // so its gap is the layout unit, 16px, where the segmented switch keeps Nova's 8.
-  expect(await tabGap(page, "project-tabs")).toBeCloseTo(16, 0);
 });
 
 /**
@@ -1962,7 +2059,7 @@ test("pressing the box tool and dragging draws an object, from the page as it op
 
   // Nothing drawn, and — the part that was broken — no class chosen by anything
   // other than the palette below.
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
 
   await page.getByTestId("tool-bbox").click();
   // A palette press reaches the machine through `AnnotatorCanvas`'s `tool-changed`
@@ -1976,9 +2073,8 @@ test("pressing the box tool and dragging draws an object, from the page as it op
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
 
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   // And it is in the Objects panel, carrying the class the box tool activated.
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
   await expect(page.getByTestId("annotator-panel")).toContainText("vehicle");
 });
 
@@ -2001,7 +2097,7 @@ test("pressing the polygon tool and clicking draws a polygon", async ({ page }) 
   // `drawTriangle` uses in the showcase suite.
   await page.keyboard.press("Enter");
 
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect(page.getByTestId("annotator-panel")).toContainText("lane");
 });
 
@@ -2020,11 +2116,10 @@ test("the palette reports the tool whatever moved the class", async ({ page }) =
 
   await page.getByTestId("class-row-vehicle-name").click();
   await expect(page.getByTestId("tool-bbox")).toHaveAttribute("data-active", "true");
-  // **Gone, not inactive** (#584). With a boxes-only class held, a polygon is not
-  // something that could be drawn here, and a button offering one would answer
-  // "what can I draw?" with a lie. The route to a polygon is the class list,
-  // which is where choosing a different class belongs.
-  await expect(page.getByTestId("tool-polygon")).toHaveCount(0);
+  // **Present, not lit.** The rail is the project's whole set whatever class is held
+  // (pressing a shape the held class cannot produce arms the class that can), so the
+  // polygon does not vanish when a boxes-only class is chosen.
+  await expect(page.getByTestId("tool-polygon")).toHaveAttribute("data-active", "false");
 });
 
 test("pressing a tool leaves the keyboard alive", async ({ page }) => {
@@ -2069,16 +2164,17 @@ test("a refused Skip says why, instead of looking like an ignored click", async 
     refuseProgress: "ASSET_NOT_WRITABLE",
   });
 
-  await page.getByTestId("skip").click();
+  await openReview(page);
+  await reviewTile(page, "asset-1").getByTestId("review-skip").click();
 
-  const said = page.getByTestId("action-refusal");
+  // The review has its own alert, since the dialog sits over the bar's notices.
+  const said = page.getByTestId("review-refusal");
   await expect(said).toBeVisible();
-  // Prose, and the kernel's identifier kept where a bug report can find it
-  // rather than where a person has to read it (F16).
+  // Prose, never the kernel's identifier (F16).
   await expect(said).toContainText(/labeling is settled/i);
   await expect(said).not.toContainText("ASSET_NOT_WRITABLE");
-  await expect(said).toHaveAttribute("title", "ASSET_NOT_WRITABLE");
   // And the page did not pretend the move landed.
+  await closeReview(page);
   await expectProgress(page, "unannotated");
 });
 
@@ -2105,9 +2201,10 @@ test("a refused Accept says why", async ({ page }) => {
     { batch: "in_annotation", job: "in_progress", refuseProgress: "INVALID_TRANSITION" },
   );
 
-  await page.getByTestId("accept").click();
+  await openReview(page);
+  await reviewMove(page, "asset-1", "accept").click();
 
-  await expect(page.getByTestId("action-refusal")).toContainText(/already moved on/i);
+  await expect(page.getByTestId("review-refusal")).toContainText(/already moved on/i);
 });
 
 /**
@@ -2125,18 +2222,20 @@ test("a withheld Finish job explains itself on focus, with the count", async ({ 
     jobSettled: false,
   });
 
-  // The last frame, the only one Finish job renders on. Frame 1 stays
-  // unannotated behind us — the one unresolved frame the sentence counts.
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  // The review, where Finish job lives. Frame 1 stays unannotated — the one
+  // undecided frame the sentence counts — and the bar's `Review job` says so too.
+  await page.getByTestId("next-asset").click();
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  await expect(page.getByTestId("open-review")).toContainText("1");
+  await page.getByTestId("open-review").click();
 
-  const finish = page.getByTestId("finish-job");
+  const finish = page.getByTestId("job-review").getByTestId("finish-job");
   await expect(finish).toHaveAttribute("aria-disabled", "true");
 
   // Keyboard first: the reason is reachable without a pointer.
   await finish.focus();
   await expect(page.getByTestId("finish-withheld")).toContainText(
-    "1 frame unresolved — annotate or skip it to finish the job.",
+    "1 frame still needs a decision — label, confirm or exclude it to finish the job.",
   );
 
   // The press is refused in the handler, so nothing reaches the wire — the
@@ -2158,16 +2257,15 @@ test("a refused Finish job says why, rather than re-enabling in silence", async 
     refuseJobComplete: "JOB_NOT_COMPLETE",
   });
 
-  // The last frame, because that is the only one Finish job renders on.
-  await page.getByTestId("save-and-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await openReview(page);
+  await page.getByTestId("job-review").getByTestId("finish-job").click();
 
-  await page.getByTestId("finish-job").click();
-
+  // The refusal is on the page, over the dialog it left open: a refused finish does
+  // not close the review, which is still where the person is deciding.
   await expect(page.getByTestId("action-refusal")).toContainText(/still need annotating/i);
   // Not "Finished": the job did not move, and a label that said it had would be
   // the page asserting something the server refused.
-  await expect(page.getByTestId("finish-job")).toHaveText(/Finish job/);
+  await expect(page.getByTestId("job-review").getByTestId("finish-job")).toHaveText(/Finish job/);
 });
 
 test("a refusal on the bar is a sentence now, not a kernel identifier", async ({ page }) => {
@@ -2215,63 +2313,59 @@ test("a frame goes out for review, comes back, and is accepted the second time",
   const sent: Request[] = [];
   await openJob(page, sent, progressStore({ "asset-1": "annotated", "asset-2": "annotated" }));
 
-  /** Back to the first frame — settling advances, so every step returns here. */
-  const first = async (): Promise<void> => {
-    await page.getByTestId("prev-asset").click();
-    await expect(page.getByTestId("asset-position")).toContainText("1/2");
-  };
+  // The reviewer's moves are the job review's tiles; the dialog stays open under
+  // them and nothing navigates, so every step below happens on the first frame.
+  const move = (action: "submit_for_review" | "accept" | "return_to_annotator") => reviewMove(page, "asset-1", action);
 
-  // 1. An annotated frame offers the way in, and nothing else in the review half.
-  await expect(page.getByTestId("submit-for-review")).toBeVisible();
-  await expect(page.getByTestId("accept")).toHaveCount(0);
-  // In the overflow now, and absent from it: an annotated frame has nothing to
-  // send back, so the menu must not offer the reviewer's "no".
-  await openOverflow(page);
-  await expect(page.getByTestId("return-to-annotator")).toHaveCount(0);
-  await closeOverflow(page);
+  // 1. An annotated frame offers the way in, and nothing else in the review half:
+  //    nothing to send back until somebody has sent it.
+  await openReviewAll(page);
+  await expect(move("submit_for_review")).toBeVisible();
+  await expect(move("accept")).toHaveCount(0);
+  await expect(move("return_to_annotator")).toHaveCount(0);
 
-  await page.getByTestId("submit-for-review").click();
-  // Settling advances, because the person is finished with this frame.
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await move("submit_for_review").click();
+  // Pressing it does not move off the frame: the person decides from the tile.
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "review_pending");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
 
   // 2. Seen as a reviewer: the two decisions, and no way to draw. Same screen
   //    wearing the state it is looking at — this product has no annotator
   //    identity to assign work to, so "reviewer" is a thing somebody is doing.
-  await first();
+  await expect(move("return_to_annotator")).toBeVisible();
+  await expect(move("accept")).toBeVisible();
+  await expect(move("submit_for_review")).toHaveCount(0);
+  await closeReview(page);
   await expectProgress(page, "review_pending");
-  await openOverflow(page);
-  await expect(page.getByTestId("return-to-annotator")).toBeVisible();
-  await closeOverflow(page);
-  await expect(page.getByTestId("accept")).toBeVisible();
-  await expect(page.getByTestId("submit-for-review")).toHaveCount(0);
   // `review_pending` is not in `WRITABLE_PROGRESS`, so the frame is read-only —
-  // and the banner names the control that undoes that, which is on this toolbar.
+  // and the banner names the control that undoes that, which is on the review's tile.
   await expect(page.getByTestId("readonly-banner")).toContainText(/return it to the annotator/i);
 
   // 3. Sent back. The claim that matters: the annotator can pick it up again.
-  await openOverflow(page);
-  await page.getByTestId("return-to-annotator").click();
-  await first();
+  await openReviewAll(page);
+  await move("return_to_annotator").click();
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "annotated");
+  await closeReview(page);
   await expectProgress(page, "annotated");
   await expect(page.getByTestId("readonly-banner")).toHaveCount(0);
   await expect(page.getByTestId("tool-palette")).toBeVisible();
-  await expect(page.getByTestId("submit-for-review")).toBeVisible();
 
   // 4. Round two, and this time the reviewer says yes.
-  await page.getByTestId("submit-for-review").click();
-  await first();
-  await page.getByTestId("accept").click();
-  await first();
+  await openReviewAll(page);
+  await expect(move("submit_for_review")).toBeVisible();
+  await move("submit_for_review").click();
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "review_pending");
+  await move("accept").click();
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "accepted");
 
   // 5. `accepted` has no exit at all, which is why correcting accepted work needs
-  //    a new batch rather than a progress move — and the banner says so.
+  //    a new batch rather than a progress move — and the banner says so. The tile
+  //    offers none of the three: the wire declares nothing here.
+  for (const action of ["submit_for_review", "accept", "return_to_annotator"] as const) {
+    await expect(move(action), action).toHaveCount(0);
+  }
+  await closeReview(page);
   await expectProgress(page, "accepted");
-  // The bar's review slot stays, withheld: the wire declares nothing here.
-  await expect(page.getByTestId("accept")).toHaveAttribute("aria-disabled", "true");
-  await expect(page.getByTestId("submit-for-review")).toHaveCount(0);
-  await openOverflow(page);
-  await expect(page.getByTestId("return-to-annotator")).toHaveCount(0);
-  await closeOverflow(page);
   await expect(page.getByTestId("readonly-banner")).toContainText(/correction batch/i);
 });
 
@@ -2280,18 +2374,15 @@ test("an unannotated frame is not offered to a reviewer at all", async ({ page }
   await openJob(page, sent, progressStore({ "asset-1": "unannotated", "asset-2": "annotated" }));
 
   // `annotated` is the only origin of `review_pending`: there is nothing to
-  // review until somebody has labelled it. The slot stays on the bar, withheld
-  // with that reason — a press would be offering a refusal, so it sends nothing.
-  const move = page.getByTestId("submit-for-review");
-  await expect(move).toHaveAttribute("aria-disabled", "true");
-  await move.focus();
-  await expect(page.getByRole("tooltip")).toContainText(/nothing to review yet/i);
-  await move.click({ force: true });
+  // review until somebody has labelled it, so its tile carries none of the review
+  // moves — the wire declares none and names no refusal, so they are absent
+  // rather than grey. Nothing is sent.
+  await openReview(page);
+  await expect(reviewTile(page, "asset-1")).toBeVisible();
+  for (const action of ["submit_for_review", "accept", "return_to_annotator"] as const) {
+    await expect(reviewMove(page, "asset-1", action), action).toHaveCount(0);
+  }
   expect(sent.filter((r) => r.method() === "PUT")).toEqual([]);
-  await expect(page.getByTestId("accept")).toHaveCount(0);
-  await openOverflow(page);
-  await expect(page.getByTestId("return-to-annotator")).toHaveCount(0);
-  await closeOverflow(page);
 });
 
 test("a refused review move says why, like every other one", async ({ page }) => {
@@ -2302,9 +2393,12 @@ test("a refused review move says why, like every other one", async ({ page }) =>
     refuseProgress: "INVALID_TRANSITION",
   });
 
-  await page.getByTestId("submit-for-review").click();
+  await openReviewAll(page);
+  await reviewMove(page, "asset-1", "submit_for_review").click();
 
-  await expect(page.getByTestId("action-refusal")).toContainText(/already moved on/i);
+  await expect(page.getByTestId("review-refusal")).toContainText(/already moved on/i);
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "annotated");
+  await closeReview(page);
   await expectProgress(page, "annotated");
 });
 
@@ -2319,26 +2413,25 @@ test("the job's progress counts settled frames, and accepting never takes it bac
   // `outstandingWork`, the same count Finish job's reason names.
   const progress = page.getByTestId("job-progress");
   await expect(progress).toHaveAttribute("data-settled", "2");
-  await expect(progress).toHaveText("2/2");
+  await expect(progress).toContainText("2/2");
 
   // Sending a frame out for review is handing it work it is owed, so it leaves
   // the settled count until somebody accepts it…
-  await page.getByTestId("submit-for-review").click();
+  await openReviewAll(page);
+  await reviewMove(page, "asset-1", "submit_for_review").click();
   await expect(progress).toHaveAttribute("data-settled", "1");
 
-  await page.getByTestId("prev-asset").click();
-  await expectProgress(page, "review_pending");
-  await page.getByTestId("accept").click();
+  await reviewMove(page, "asset-1", "accept").click();
 
   // …and accepting it brings it back: `accepted` is settled, so the readout that
   // used to drop here climbs.
-  await page.getByTestId("prev-asset").click();
-  await expectProgress(page, "accepted");
+  await expect(reviewTile(page, "asset-1")).toHaveAttribute("data-progress", "accepted");
   await expect(progress).toHaveAttribute("data-settled", "2");
-  await expect(progress).toHaveText("2/2");
+  await expect(progress).toContainText("2/2");
 });
 
 /**
+ * Principle 10: the annotation workspace is self-sufficient/**
  * Principle 10: the annotation workspace is self-sufficient — no flow may
  * force navigation out of the editor, and **no exit may lose work**.
  *
@@ -2407,7 +2500,7 @@ test("choosing a frame from the gallery saves first, then switches (#390)", asyn
       sent.filter((r) => r.method() === "POST" && r.url().endsWith("/annotations")).length,
     )
     .toBe(1);
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   await expect(page.getByTestId("frame-gallery")).toHaveCount(0);
 });
 
@@ -2434,7 +2527,7 @@ async function drawSelectedBox(
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.6, { steps: 8 });
   await page.mouse.up();
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   return box;
 }
 
@@ -2480,30 +2573,41 @@ test("a shape's menu deletes it, and the stage keeps the keys afterwards", async
   await page.mouse.click(box.x + box.width * 0.45, box.y + box.height * 0.45, { button: "right" });
   await page.getByTestId("shape-menu-delete").click();
 
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
-  // Focus went back to the stage, so undo answers without a click first.
+  await expect(page.getByTestId("object-count")).toHaveText("0");
+  // Focus went back to the stage, so undo answers without a click first. The menu
+  // hands it back as it leaves, so the barrier is the menu's going and the stage
+  // holding the focus — pressed any earlier, the chord reaches a menu that is on its
+  // way out.
+  await expect(page.getByTestId("shape-menu")).toHaveCount(0);
+  await expect(page.getByTestId("annotator-root")).toBeFocused();
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
-test("the picker's button rides the shape, above the corner its resize grip owns", async ({
+test("the object bar rides the shape: centred over it, clear of its tag and its grips", async ({
   page,
 }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
-  const box = await drawSelectedBox(page);
+  await drawSelectedBox(page);
+  // The bar pops in (a short scale), and a box read mid-entrance is a scaled one.
+  await page.getByTestId("canvas-object-bar").evaluate((node) => Promise.all(node.getAnimations().map((one) => one.finished)));
 
-  const trigger = (await page.getByTestId("canvas-reclass").boundingBox())!;
-  const corner = { x: box.x + box.width * 0.6, y: box.y + box.height * 0.3 };
+  const bar = (await page.getByTestId("canvas-object-bar").boundingBox())!;
+  const tag = (await page.getByTestId("tag-layer").getByTestId("shape-tag").first().boundingBox())!;
+  const shape = (await page.getByTestId("annotation-layer").locator("rect").first().boundingBox())!;
 
-  // Clear of the corner on both axes: to the right of it, and above it. A button
-  // centred on the corner would sit on the grip and make the shape unresizable.
-  expect(trigger.x).toBeGreaterThan(corner.x);
-  expect(trigger.y + trigger.height).toBeLessThanOrEqual(corner.y + 1);
-  // …and near it, which is what "anchored to the shape" means: a button that
-  // merely floated somewhere on the stage would pass the two assertions above.
-  expect(trigger.x - corner.x).toBeLessThan(24);
-  expect(corner.y - (trigger.y + trigger.height)).toBeLessThan(24);
+  // Above the shape, and above the tag that hangs on its corner: a bar on the
+  // tag would hide the name of the thing it acts on, and one on the top edge
+  // would sit on the grips that resize it.
+  expect(bar.y + bar.height).toBeLessThanOrEqual(tag.y + 1);
+  expect(bar.y + bar.height).toBeLessThan(shape.y);
+  // …centred over it, and near it, which is what "riding the shape" means: a
+  // bar that merely floated somewhere on the stage would pass the two above.
+  expect(Math.abs(bar.x + bar.width / 2 - (shape.x + shape.width / 2))).toBeLessThan(2);
+  expect(shape.y - (bar.y + bar.height)).toBeLessThan(40);
+  // Icon buttons, 28px, in a 32px bar.
+  expect(Math.round(bar.height)).toBe(32);
 });
 
 test("a right-click on empty canvas opens nothing, because the hit test is real", async ({
@@ -2698,10 +2802,10 @@ test("a drawn box saves on its own once the canvas is still, with nothing presse
   await expect
     .poll(() => sent.filter((r) => r.method() === "POST" && r.url().endsWith("/annotations")).length)
     .toBe(1);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
   // Still on the frame it was drawn on, and the shape is still there.
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
 test("a polygon whose points are still being placed holds the save until it closes", async ({ page }) => {
@@ -2726,14 +2830,14 @@ test("a polygon whose points are still being placed holds the save until it clos
 
   await page.mouse.click(box.x + box.width * 0.78, box.y + box.height * 0.4);
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
   await expect.poll(posts).toBe(1);
   const body = JSON.parse(
     sent.find((r) => r.method() === "POST" && r.url().endsWith("/annotations"))?.postData() ?? "[]",
   ) as Record<string, unknown>[];
   expect(body).toHaveLength(2);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
 });
 
 /**
@@ -2774,10 +2878,10 @@ test("saving leaves the viewport exactly where it was", async ({ page }) => {
   // rebuilds nothing, so a clean frame could not reproduce this at all.
   await drawOneUnsavedBox(page);
   await saveNow(page);
-  await expect(page.getByTestId("save-state")).toContainText("Saved");
+  await expect(page.getByTestId("save-state")).toContainText("All saved");
   // A save no longer rebuilds the document at all; wait for the settled state
   // anyway, so the assertion below runs after everything the save set off.
-  await expect(page.getByTestId("object-total")).toContainText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 
   expect(await page.getByTestId("zoom-readout").textContent()).toBe(zoomBefore);
   const frameAfter = (await canvas.boundingBox())!;
@@ -2917,6 +3021,8 @@ test("a box class is offered no adjustments at all", async ({ page }) => {
   await openJob(page, sent, undefined, undefined, undefined, undefined, true);
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
@@ -2924,7 +3030,7 @@ test("a box class is offered no adjustments at all", async ({ page }) => {
   // The stub declares `[]`, which is what the kernel declares for a box — and the
   // editor renders exactly that. No condition in the app mentions a box at all.
   await expect(page.getByTestId("suggest-adjustments")).toHaveCount(0);
-  await expect(page.getByTestId("suggest-detail")).toHaveCount(0);
+  await expect(page.getByTestId("suggest-detail-chip")).toHaveCount(0);
 });
 
 /** A traced ring big enough that the tolerances genuinely differ. */
@@ -2963,6 +3069,8 @@ test("a polygon class steps its tolerance from the keyboard, with no request", a
   await servePolygonSuggestion(page);
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
@@ -2992,12 +3100,12 @@ test("a polygon class steps its tolerance from the keyboard, with no request", a
   await page.keyboard.press("[");
   await page.keyboard.press("[");
 
-  // The slider in the bar followed every press, with nothing opened.
-  await expect(page.getByTestId("suggest-detail-label")).toHaveText(`2.0 px · ${coarse} pts`);
-  await expect(page.getByTestId("suggest-detail")).toHaveValue("1");
+  // The Detail chip on the bar followed every press, with nothing opened.
+  await expect(page.getByTestId("suggest-detail-count")).toHaveText(`${coarse} pts`);
+  await expect(page.getByTestId("suggest-detail-chip")).toHaveAttribute("aria-label", `Detail: ${coarse} points, 2.0 px`);
 
   await page.keyboard.press("]");
-  await expect(page.getByTestId("suggest-detail")).toHaveValue("0");
+  await expect(page.getByTestId("suggest-detail-chip")).toHaveAttribute("aria-label", /, 1\.0 px$/);
 
   // Escape is two layers now — there is no section to close first — so one
   // press takes the proposal back.
@@ -3012,6 +3120,8 @@ test("the preview draws its vertices, and a committed shape does not", async ({ 
   await servePolygonSuggestion(page);
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
 
@@ -3020,7 +3130,8 @@ test("the preview draws its vertices, and a committed shape does not", async ({ 
 
   // Dashed, and carrying one dot per vertex. Without the dots the tolerance control
   // moves a number and nothing anybody can see.
-  await expect(preview.locator("polygon")).toHaveAttribute("stroke-dasharray", "10 6");
+  // `SUGGESTION_DASH_PX`, in screen pixels: at 100% the attribute is the constant.
+  await expect(preview.locator("polygon")).toHaveAttribute("stroke-dasharray", "5 3");
   const drawn = await drawnVertices(page);
   expect(drawn).toBeGreaterThan(3);
   await expect(preview.locator("circle")).toHaveCount(drawn);
@@ -3036,7 +3147,8 @@ test("the preview draws its vertices, and a committed shape does not", async ({ 
   await expect(page.getByTestId("suggestion-preview")).toHaveCount(0);
   const committed = page.getByTestId("annotator-canvas").locator("g[data-annotation-id]");
   await expect(committed).toHaveCount(1);
-  await expect(committed.locator("polygon")).not.toHaveAttribute("stroke-dasharray", "10 6");
+  // The shape itself, not the white halo an accepted (and so selected) shape wears.
+  await expect(committed.locator("polygon:not([data-selection-halo])")).not.toHaveAttribute("stroke-dasharray", /.+/);
 });
 
 test("the detail slider moves under the pointer, and hands the keyboard back", async ({
@@ -3047,45 +3159,50 @@ test("the detail slider moves under the pointer, and hands the keyboard back", a
   await servePolygonSuggestion(page);
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
 
-  const slider = page.getByTestId("suggest-detail");
-  await expect(slider).toHaveValue("0");
+  // Detail is a chip on the bar; its card holds the slider.
+  await page.getByTestId("suggest-detail-chip").click();
+  const slider = page.getByTestId("suggest-detail").getByRole("slider");
+  // Seven stops on the doubling ladder, coarse (0, 16 px) to fine (6, 0.25 px); 1 px is the fifth.
+  await expect(slider).toHaveAttribute("aria-valuenow", "4");
   const before = asks(sent);
 
-  // A real drag: press the thumb, travel, release. `fill()` and `click()` both
-  // set the value without ever exercising the default action, which is exactly
-  // the gap that let a slider ship unmovable — `preventDefault` on the press
-  // cancelled the drag and every jsdom assertion still passed (#563).
-  const track = (await slider.boundingBox())!;
-  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
+  // A real drag: press the thumb, travel, release. Coarse is on the left.
+  const track = (await page.getByTestId("suggest-detail").boundingBox())!;
+  const thumb = (await slider.boundingBox())!;
+  await page.mouse.move(thumb.x + thumb.width / 2, thumb.y + thumb.height / 2);
   await page.mouse.down();
-  await page.mouse.move(track.x + track.width - 1, track.y + track.height / 2, { steps: 8 });
+  await page.mouse.move(track.x + 1, track.y + track.height / 2, { steps: 8 });
   await page.mouse.up();
 
-  await expect(slider).toHaveValue("4");
+  await expect(slider).toHaveAttribute("aria-valuenow", "0");
   await expect(page.getByTestId("suggest-detail-label")).toContainText("16.0 px");
   const coarse = await drawnVertices(page);
   // Still no round trip: the drag is arithmetic, like the brackets.
   expect(asks(sent)).toBe(before);
 
-  // Dragging the other way, to the finest stop. Two *client* simplifications
-  // compared against each other — the answer's own geometry arrives already
-  // reduced by the server and is not at either end of the track.
-  await page.mouse.move(track.x + track.width / 2, track.y + track.height / 2);
+  // Dragging the other way, to the finest stop.
+  const moved = (await slider.boundingBox())!;
+  await page.mouse.move(moved.x + moved.width / 2, moved.y + moved.height / 2);
   await page.mouse.down();
-  await page.mouse.move(track.x + 1, track.y + track.height / 2, { steps: 8 });
+  await page.mouse.move(track.x + track.width - 1, track.y + track.height / 2, { steps: 8 });
   await page.mouse.up();
-  await expect(slider).toHaveValue("-2");
+  await expect(slider).toHaveAttribute("aria-valuenow", "6");
   await expect(page.getByTestId("suggest-detail-label")).toContainText("0.25 px");
   expect(await drawnVertices(page)).toBeGreaterThan(coarse);
 
-  // And the canvas has its keyboard back the moment the drag ended — without
-  // this the brackets, Esc and Enter are all dead and nothing says why.
+  // And the canvas has its keyboard back once the card closes — without this
+  // the brackets, Esc and Enter are all dead and nothing says why.
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("suggest-detail-card")).toHaveCount(0);
+  await expect(page.getByTestId("annotator-root")).toBeFocused();
   await page.keyboard.press("[");
-  await expect(slider).toHaveValue("-1");
+  await expect(page.getByTestId("suggest-detail-chip")).toHaveAttribute("aria-label", /, 0\.5 px$/);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
 });
@@ -3138,6 +3255,8 @@ test("detect all proposes every instance, and accepting two of five is one undo 
   });
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   await page.getByTestId("suggest-detect").click();
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(5);
   await expect(page.getByTestId("suggest-status")).toHaveText("5 of 5 chosen");
@@ -3149,16 +3268,21 @@ test("detect all proposes every instance, and accepting two of five is one undo 
   }
   await expect(page.getByTestId("suggest-status")).toHaveText("2 of 5 chosen");
   await expect(page.getByTestId("suggestion-preview").nth(1)).toHaveAttribute("data-chosen", "false");
-  await expect(page.getByTestId("suggest-accept")).toContainText("Accept 2");
+  // The set's decision is the queue bar's, which names how many it will write.
+  await expect(page.getByTestId("suggest-queue-bar").getByTestId("suggest-accept")).toHaveAttribute(
+    "aria-label",
+    "Accept 2 chosen",
+  );
+  await expect(page.getByTestId("suggest-queue-count")).toHaveAttribute("aria-label", "2 of 5 candidates chosen");
 
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
 
   await page.getByTestId("tool-undo").click();
-  await expect(page.getByTestId("object-total")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await page.getByTestId("tool-redo").click();
-  await expect(page.getByTestId("object-total")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 });
 
 test("a press in the suggest bar never reaches the picture", async ({ page }) => {
@@ -3167,6 +3291,8 @@ test("a press in the suggest bar never reaches the picture", async ({ page }) =>
   await servePolygonSuggestion(page);
 
   await page.getByTestId("tool-suggest").click();
+  // Armed on the page before the press is aimed: the click lands on a tool that has taken.
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
   const picture = (await page.getByTestId("annotator-canvas").boundingBox())!;
   await page.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 2);
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
@@ -3180,10 +3306,12 @@ test("a press in the suggest bar never reaches the picture", async ({ page }) =>
   await expect(page.getByTestId("suggest-adjustments")).toBeVisible();
   await page.getByTestId("suggest-info").hover();
 
+  await page.getByTestId("suggest-detail-chip").click();
   const slider = page.getByTestId("suggest-detail");
   const box = (await slider.boundingBox())!;
   await page.mouse.click(box.x + 2, box.y + box.height / 2);
-  await slider.click();
+  await slider.getByRole("slider").click();
+  await page.keyboard.press("Escape");
 
   expect(asks(sent)).toBe(before);
   await expect(page.getByTestId("prompt-points").locator("circle")).toHaveCount(seeded);
@@ -3205,27 +3333,33 @@ test("a press in the suggest bar never reaches the picture", async ({ page }) =>
  * both failed against `duration-100` on the way out, the first in four runs of
  * five and the second in five.
  *
- * Neither uses `closeOverflow`. Its wait is what a suite does to stay honest about
- * a surface that is still leaving; the product's contract is that there is nothing
- * to wait for.
+ * Neither waits for the menu to leave. Waiting is what a suite does to stay honest
+ * about a surface that is still leaving; the product's contract is that there is
+ * nothing to wait for. They ran against the header's overflow menu until it left;
+ * the object row's ⋯ menu is a Radix dropdown that takes the same presses.
  */
-test("the overflow reopens on a press straight after Escape", async ({ page }) => {
+test("a menu reopens on a press straight after Escape", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
+  await drawSelectedBox(page);
 
-  await openOverflow(page);
+  // The object row's ⋯ menu, the page's one dropdown now the header has none.
+  await page.getByTestId("object-menu-0").click();
+  await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByTestId("more-actions").click();
+  await page.getByTestId("object-menu-0").click();
   await expect(page.getByRole("menu")).toBeVisible();
 });
 
-test("the overflow reopens on a press straight after a second Escape", async ({ page }) => {
+test("a menu reopens on a press straight after a second Escape", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent);
+  await drawSelectedBox(page);
 
-  await openOverflow(page);
+  await page.getByTestId("object-menu-0").click();
+  await expect(page.getByRole("menu")).toBeVisible();
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
-  await page.getByTestId("more-actions").click();
+  await page.getByTestId("object-menu-0").click();
   await expect(page.getByRole("menu")).toBeVisible();
 });

@@ -3,11 +3,12 @@
  * to a budget, and the open job's 3D labels on it, in the frame the scan's
  * source declares. No calibration takes part.
  *
- * Given the page's scan workspace, it also hosts the 3D label editor: the Edit
- * toggle, the tool and class pick, the editor's keys, and the
- * handles over the selected box or polyline. In Edit a top-down view sits beside the
- * perspective one, driving the same editor and store through its own camera, so
- * a drag in either moves the box in both. Without one it is the read-only viewer.
+ * Given the page's scan workspace, it also hosts the 3D label editor: the
+ * editor's keys (the rail's tools, the digit row's classes), the selected label's
+ * outline and handles, and its floating bar. Its display — the view preset, the
+ * colour, the point size, and the two optional regions, the box close-ups and the
+ * camera band — is the page's `ScanDisplay`, changed from the display menu the
+ * stage puts in the frame pill. Without a workspace it is the read-only viewer.
  *
  * The points are fetched with the credential for the same reason `AssetImage`
  * fetches the picture. A browser with no WebGL2 gets the scan's metadata and
@@ -17,50 +18,49 @@
 import {
   EMPTY_SELECTION,
   PointBufferError,
-  colorModeAvailable,
-  cuboidSegments,
   decodePoints,
   defaultColorMode,
+  framedOn,
+  framingDistance,
   groundHeight,
+  hitTest3D,
+  isCuboidScanAnnotation,
   isScanAnnotation,
   isScanFrame,
+  isToggleModifier,
   parseAnnotations,
-  polylineSegments,
+  presetCamera,
   scanKeyIntent,
   scanLabels,
+  selectAlso,
+  selectOnly,
+  toggleSelection,
   type AnnotationSchema,
   type ColorMode,
   type Point3D,
   type PointSample,
   type ScanFrame,
+  type ScanKeyIntent,
+  type ScanViewPreset,
 } from "@visionset/annotator";
 import {
   PointCloudCanvas,
+  ScanTags,
   classColor,
+  digitFromCode,
+  type PlacedTag,
+  type ScanPressModifiers,
+  type ScanTagLabel,
+  type ScanTagsHandle,
   type PointCloudLabel,
   type PointCloudView,
   type PointCloudStatus,
   type ScanView as ScanCamera,
 } from "@visionset/annotator/react";
-import { Box, Cuboid, MousePointer2, Pencil, RotateCcw, Waypoints } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { Cuboid } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 
-import {
-  Button,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  Toggle,
-  ToggleGroup,
-  ToggleGroupItem,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-  cn,
-} from "@robomous/ui-core";
 import type { components } from "../generated/api.js";
 import { asApiError } from "../data/errors";
 import { useTheme } from "../lib/theme";
@@ -70,12 +70,27 @@ import { ErrorState } from "../patterns/AsyncStates";
 import { AssetThumbnail } from "../screens/AssetThumbnail";
 import { useSource } from "../screens/queries";
 import type { WireAnnotation } from "./jobQueries";
-import { keepCanvasFocus } from "./keepCanvasFocus";
+import { ScanCameraBand } from "./ScanCameraBand";
+import { ScanCloseUps } from "./ScanCloseUps";
+import { POINT_PX, useScanDisplay, type ScanDisplay } from "./scanDisplay";
+import { ScanDisplayMenu } from "./ScanDisplayMenu";
 import { ScanHandles } from "./ScanHandles";
-import { Withheld } from "./Withheld";
-import type { ScanDrawKind, ScanWorkspace } from "./scanWorkspace";
+import { looksAlongGround } from "./scanHints";
+import { ScanObjectBar } from "./ScanObjectBar";
+import { scanSchemaOf, type ScanWorkspace } from "./scanWorkspace";
 
 type PointCloudMetadata = components["schemas"]["PointCloudMetadataOut"];
+
+const NO_TAGS: readonly PlacedTag[] = [];
+
+/** Whether two placements put the same chips in the same places, to the pixel. */
+function sameTags(a: readonly PlacedTag[], b: readonly PlacedTag[]): boolean {
+  if (a.length !== b.length) return false;
+  return a.every((one, index) => {
+    const other = b[index]!;
+    return one.id === other.id && Math.round(one.chip.x) === Math.round(other.chip.x) && Math.round(one.chip.y) === Math.round(other.chip.y) && one.chip.w === other.chip.w && one.leader.h === other.leader.h;
+  });
+}
 
 export interface PointCloudStageProps {
   readonly projectId: string;
@@ -93,27 +108,22 @@ export interface PointCloudStageProps {
   readonly onSave?: () => void;
   /** `?` from the view: the scan's shortcut list. */
   readonly onToggleHelp?: () => void;
+  /** `i`: the scan's information card, on the stage's corner. */
+  readonly onToggleInfo?: () => void;
   /**
-   * Where the host wants the view's controls (colour by, labels, reset view): a
-   * cell of the stage's bottom row it shares with its own bottom chrome. Absent,
-   * they float bottom-right of the perspective view.
+   * Where the host wants the view's own controls — the zoom and the display menu:
+   * the frame pill's end. Absent, they float bottom-right of the view.
    */
   readonly controlsSlot?: HTMLElement | null;
-  /**
-   * Where the host wants the view's status row (point count and frame, the edit
-   * strip, a source failure): the foot of its own top-left status column. Absent,
-   * the row lies along the top of the perspective view.
-   */
-  readonly statusSlot?: HTMLElement | null;
+  /** How the scan is shown; absent, the stage keeps its own. */
+  readonly display?: ScanDisplay;
+  /** Labels hidden from the view, the panel's eyes and the rail's alike. */
+  readonly hiddenIds?: ReadonlySet<string>;
+  /** Hand the keyboard back to the view, after a press on chrome. */
+  readonly onReturnFocus?: () => void;
   /** The perspective view's handle, for a host that hands the keyboard back to it. */
   readonly viewRef?: RefObject<PointCloudView | null>;
 }
-
-const MODES: readonly { readonly mode: ColorMode; readonly label: string; readonly absent: string }[] = [
-  { mode: "height", label: "Height", absent: "" },
-  { mode: "intensity", label: "Intensity", absent: "This scan records no intensity" },
-  { mode: "rgb", label: "RGB", absent: "This scan records no colour" },
-];
 
 const VIEW_LABEL =
   "Point cloud. Drag to orbit, right-drag or shift-drag to pan, scroll to zoom. " +
@@ -123,12 +133,6 @@ const EDIT_LABEL =
   "Point cloud, editing 3D labels. Drag to draw or adjust a cuboid, click to place a polyline's vertices, " +
   "right-drag to orbit, middle-drag or shift and right-drag to pan, scroll to zoom. Delete removes the selected label, " +
   "Escape cancels, and Enter finishes a polyline, or a cuboid's height, which a click in either view also finishes.";
-
-const TOP_DOWN_LABEL =
-  "Top-down view of the point cloud, following the perspective view's centre. Drag to draw a footprint, " +
-  "move a cuboid, pull a side face or turn the yaw handle, or click to place a polyline's vertices; " +
-  "right-drag or middle-drag to pan, scroll to zoom. " +
-  "A cuboid's height is set in the perspective view, and Enter or a click in either view finishes it.";
 
 interface SourceFailure {
   readonly error: unknown;
@@ -197,11 +201,15 @@ export function PointCloudStage({
   scan,
   onSave,
   onToggleHelp,
+  onToggleInfo,
   controlsSlot,
-  statusSlot,
   viewRef,
+  display,
+  hiddenIds,
+  onReturnFocus,
 }: PointCloudStageProps): JSX.Element {
   const fetched = usePointSample(projectId, asset.id);
+  const own = useScanDisplay();
   const { frame, settled: frameKnown, failure: sourceFailure } = useScanSource(asset.source_id);
 
   if (fetched.kind === "failed") {
@@ -230,9 +238,12 @@ export function PointCloudStage({
       scan={scan ?? null}
       sourceFailure={sourceFailure}
       controlsSlot={controlsSlot ?? null}
-      statusSlot={statusSlot ?? null}
+      display={display ?? own}
+      hiddenIds={hiddenIds ?? NO_HIDDEN}
+      {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
       {...(onSave === undefined ? {} : { onSave })}
       {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
+      {...(onToggleInfo === undefined ? {} : { onToggleInfo })}
       {...(viewRef === undefined ? {} : { viewRef })}
     />
   );
@@ -248,25 +259,28 @@ function ScanView({
   scan,
   onSave,
   onToggleHelp,
+  onToggleInfo,
   controlsSlot,
-  statusSlot,
   sourceFailure,
   viewRef,
-}: Omit<PointCloudStageProps, "asset" | "scan" | "controlsSlot" | "statusSlot"> & {
+  display,
+  hiddenIds,
+  onReturnFocus,
+}: Omit<PointCloudStageProps, "asset" | "scan" | "controlsSlot" | "display" | "hiddenIds"> & {
   readonly sourceFailure: SourceFailure | null;
   readonly asset: PointCloudStageProps["asset"];
   readonly sample: PointSample;
   readonly frame: ScanFrame | null;
   readonly scan: ScanWorkspace | null;
   readonly controlsSlot: HTMLElement | null;
-  readonly statusSlot: HTMLElement | null;
+  readonly display: ScanDisplay;
+  readonly hiddenIds: ReadonlySet<string>;
 }): JSX.Element {
   const [colorMode, setColorMode] = useState<ColorMode>(() => defaultColorMode(sample));
   const theme = useTheme();
-  const [showLabels, setShowLabels] = useState(true);
   const [resetSignal, setResetSignal] = useState(0);
   const [status, setStatus] = useState<PointCloudStatus | null>(null);
-  const [topView, setTopView] = useState<ScanCamera | null>(null);
+  const [mainView, setMainView] = useState<ScanCamera | null>(null);
 
   const setGround = scan?.setGroundHeight;
   const setPoints = scan?.setPoints;
@@ -280,57 +294,61 @@ function ScanView({
   }, [setPoints, sample]);
 
   const editing = scan?.editing === true;
-  useEffect(() => {
-    if (!editing) setTopView(null);
-  }, [editing]);
+  const drawing = scan?.toolKind === "cuboid" || scan?.toolKind === "polyline";
+  // A footprint is drawn on the ground, which front and side views look along.
+  const presses = editing && !(drawing && looksAlongGround(display.preset));
   const rendered = scan?.snapshot.rendered ?? null;
   const selection = scan?.snapshot.selection ?? EMPTY_SELECTION;
   const draft = scan?.editor.draft ?? null;
   const polylineDraft = scan?.editor.polylineDraft ?? null;
   const placed = scan?.editor.state.type === "drawing-polyline" ? scan.editor.state.points : NO_POINTS;
-  const drawingClass = (scan?.toolKind === "polyline" ? scan.polylineClass : scan?.cuboidClass) ?? null;
+  const drawingClass = scan?.drawClass ?? null;
 
+  const colorOf = useMemo(() => {
+    const classes = new Map(schema.classes.map((declared) => [declared.name, declared]));
+    return (labelClass: string): string => classColor(classes.get(labelClass), labelClass);
+  }, [schema]);
+
+  // The points draw every label but the one in hand, which the overlay draws in
+  // its class colour on a white under-stroke, over the points and the others.
   const labels = useMemo<readonly PointCloudLabel[]>(() => {
     if (frame === null) return [];
-    const classes = new Map(schema.classes.map((declared) => [declared.name, declared]));
-    const colorOf = (labelClass: string): string => classColor(classes.get(labelClass), labelClass);
     const parsed = parseAnnotations(loaded);
     const carried = rendered === null ? parsed : parsed.filter((one) => !isScanAnnotation(one));
-    const out: PointCloudLabel[] = scanLabels(carried, frame).map((label) => ({
-      id: label.id,
-      color: colorOf(label.labelClass),
-      segments: label.segments,
-    }));
+    const shown = (id: string): boolean => !hiddenIds.has(id) && !selection.has(id);
+    const out: PointCloudLabel[] = scanLabels(carried, frame)
+      .filter((label) => !hiddenIds.has(label.id))
+      .map((label) => ({ id: label.id, color: colorOf(label.labelClass), segments: label.segments }));
     for (const label of scanLabels([...(rendered?.annotations.values() ?? [])], frame)) {
-      out.push({
-        id: label.id,
-        color: colorOf(label.labelClass),
-        segments: label.segments,
-        ...(selection.has(label.id) ? { emphasis: "selected" as const } : {}),
-      });
-    }
-    if (draft !== null) {
-      out.push({
-        id: "draft",
-        color: colorOf(drawingClass ?? ""),
-        segments: cuboidSegments(draft, frame),
-        emphasis: "draft",
-      });
-    }
-    if (polylineDraft !== null && polylineDraft.points.length >= 2) {
-      out.push({
-        id: "draft",
-        color: colorOf(drawingClass ?? ""),
-        segments: polylineSegments(polylineDraft.points),
-        emphasis: "draft",
-      });
+      if (shown(label.id)) out.push({ id: label.id, color: colorOf(label.labelClass), segments: label.segments });
     }
     return out;
-  }, [frame, loaded, schema, rendered, selection, draft, polylineDraft, drawingClass]);
-  const labelCount = labels.filter((label) => label.emphasis !== "draft").length;
-  const labelsPressed = (showLabels || editing) && labelCount > 0;
+  }, [frame, loaded, rendered, selection, hiddenIds, colorOf]);
 
-  const total = asset.point_cloud?.point_count ?? sample.count;
+  // Every visible label's tag, numbered as the panel numbers it. A label being
+  // dragged is left out until it lands, as on a picture; the one being drawn is
+  // in no document yet, so it has none.
+  const dragged = scan?.snapshot.preview !== null && scan?.snapshot.preview !== undefined;
+  const tagLabels = useMemo<readonly ScanTagLabel[]>(() => {
+    if (rendered === null) return [];
+    const out: ScanTagLabel[] = [];
+    let number = 0;
+    for (const annotation of rendered.annotations.values()) {
+      number += 1;
+      if (hiddenIds.has(annotation.id) || (dragged && selection.has(annotation.id))) continue;
+      out.push({ id: annotation.id, labelClass: annotation.label_class, color: colorOf(annotation.label_class), number, geometry: annotation.geometry });
+    }
+    return out;
+  }, [rendered, hiddenIds, dragged, selection, colorOf]);
+  const tags = useRef<ScanTagsHandle | null>(null);
+  // The label whose chip is under the pointer: hovering a chip is hovering its label.
+  const [chipHot, setChipHot] = useState<string | null>(null);
+  // Every chip the tags last placed, for the selected box's bar to keep clear of —
+  // kept only when it changed, so an orbit that moves nothing renders nothing more.
+  const [placedChips, setPlacedChips] = useState<readonly PlacedTag[]>(NO_TAGS);
+  const onPlaced = useCallback((next: readonly PlacedTag[]) => {
+    setPlacedChips((before) => (sameTags(before, next) ? before : next));
+  }, []);
 
   const ownView = useRef<PointCloudView | null>(null);
   const perspective = viewRef ?? ownView;
@@ -340,200 +358,254 @@ function ScanView({
     perspective.current?.focus();
   }, [pastFootprint, perspective]);
 
+  const selectedId = selection.size === 1 ? [...selection][0]! : null;
+  const selected = selectedId === null || rendered === null ? undefined : rendered.annotations.get(selectedId);
+
+  const applyPreset = (preset: ScanViewPreset): void => {
+    const camera = perspective.current?.camera();
+    if (camera === null || camera === undefined) return;
+    display.setPreset(preset);
+    if (selected !== undefined && isCuboidScanAnnotation(selected)) {
+      const { center, size, yaw } = selected.geometry;
+      perspective.current?.setCamera(presetCamera(preset, center, framingDistance(Math.max(...size)), preset === "perspective" ? 0 : yaw));
+      return;
+    }
+    perspective.current?.setCamera(presetCamera(preset, camera.target, camera.distance));
+  };
+  const frameSelection = (): void => {
+    const camera = perspective.current?.camera();
+    if (camera === null || camera === undefined || selected === undefined) return;
+    if (isCuboidScanAnnotation(selected)) {
+      perspective.current?.setCamera(framedOn(camera, selected.geometry.center, Math.max(...selected.geometry.size)));
+      return;
+    }
+    const points = selected.geometry.points;
+    const middle = points[Math.floor(points.length / 2)];
+    if (middle !== undefined) perspective.current?.setCamera(framedOn(camera, middle, 12));
+  };
+  const reset = (): void => {
+    display.setPreset("perspective");
+    setResetSignal((signal) => signal + 1);
+  };
+
   if (status === "unsupported") {
     return <NoWebGl projectId={projectId} asset={asset} frame={frame} sourceFailed={sourceFailure !== null} />;
   }
 
+  /**
+   * The label whose chip is under a point of the main view, when a press there
+   * selects it: whenever the editor is idle — in any tool, Orbit included, and on
+   * a read-only scan — and never over the selected label's own grips, which win
+   * (the layout keeps chips off them, and where it could not, the grip still
+   * edits). Mid-draw or mid-drag every press is the view's.
+   */
+  function chipUnder(point: readonly [number, number], view: ScanCamera): string | null {
+    if (scan === null || frame === null || scan.editor.state.type !== "idle") return null;
+    const id = tags.current?.chipAt(point) ?? null;
+    if (id === null || !presses) return id;
+    const hit = hitTest3D(
+      {
+        document: scan.store.document,
+        selection: scan.store.selection,
+        frame,
+        camera: view.camera,
+        viewport: view.viewport,
+        ...(view.kind === undefined ? {} : { view: view.kind }),
+      },
+      [point[0], point[1]],
+    );
+    return hit !== null && (hit.kind === "face" || hit.kind === "yaw-ring" || hit.kind === "vertex") ? null : id;
+  }
+
+  /** A press on a chip: its label, picked with the modifiers a press on a label honours. */
+  function pressChip(point: readonly [number, number], modifiers: ScanPressModifiers, view: ScanCamera): boolean {
+    const id = chipUnder(point, view);
+    if (id === null || scan === null) return false;
+    const current = scan.store.selection;
+    if (isToggleModifier(modifiers)) scan.store.select(toggleSelection(current, id));
+    else if (modifiers.shift) scan.store.select(selectAlso(current, id));
+    else scan.store.select(selectOnly(id));
+    return true;
+  }
+
+  function hoverChip(point: readonly [number, number] | null, view: ScanCamera | null): boolean {
+    const id = point === null || view === null ? null : chipUnder(point, view);
+    setChipHot(id);
+    return id !== null;
+  }
+
   function onDoubleClick(event: MouseEvent<HTMLDivElement>): void {
-    if (scan === null || !editing || !inScanView(event.target)) return;
+    if (scan === null || !presses || !inScanView(event.target)) return;
+    // Both presses were a chip's, so the double-click is too.
+    if (event.target instanceof Element && mainView !== null) {
+      const rect = event.target.getBoundingClientRect();
+      if (chipUnder([event.clientX - rect.left, event.clientY - rect.top], mainView) !== null) return;
+    }
     scan.editor.onDoubleClick();
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
-    if (scan === null || !inScanView(event.target)) return;
-    const intent = scanKeyIntent({
-      key: event.key,
-      shift: event.shiftKey,
-      ctrl: event.ctrlKey,
-      meta: event.metaKey,
-      alt: event.altKey,
-    });
+    if (!inScanView(event.target)) return;
+    if (event.key === "0" && !event.ctrlKey && !event.metaKey && !event.altKey) display.setPreset("perspective");
+    if (scan === null) return;
+    // The digit row arms the scan's classes, as it arms a picture's.
+    const digit = event.ctrlKey || event.metaKey || event.altKey ? null : digitFromCode(event.code);
+    if (digit !== null) {
+      const declared = scanSchemaOf(schema).classes[Number(digit) - 1];
+      if (declared !== undefined && scan.editBlocked === null) scan.armClass(declared.name);
+      if (declared !== undefined) event.preventDefault();
+      return;
+    }
+    const intent = scanKeyIntent({ key: event.key, shift: event.shiftKey, ctrl: event.ctrlKey, meta: event.metaKey, alt: event.altKey });
     if (intent === null) return;
+    if (!runIntent(intent)) return;
+    event.preventDefault();
+  }
+
+  /** One key's intent; `false` where it does nothing here, so the key falls through. */
+  function runIntent(intent: ScanKeyIntent): boolean {
+    if (scan === null) return false;
     const writable = scan.editBlocked === null;
     switch (intent) {
       case "undo":
       case "redo":
-        if (!writable) return;
+        if (!writable) return false;
         if (intent === "undo") scan.undo();
         else scan.redo();
-        break;
+        return true;
       case "save":
         onSave?.();
-        break;
+        return true;
       case "help":
         onToggleHelp?.();
-        break;
+        return true;
+      case "info":
+        onToggleInfo?.();
+        return true;
+      case "select-tool":
+        if (!writable) return false;
+        scan.setToolKind("select");
+        return true;
+      case "orbit-tool":
+        scan.setToolKind("orbit");
+        return true;
+      case "frame-selection":
+        frameSelection();
+        return true;
       case "delete":
-        if (!editing) return;
+        if (!editing) return false;
         scan.editor.send({ type: "delete-selected" });
-        break;
+        return true;
       case "commit":
-        if (!editing) return;
+        if (!editing) return false;
         scan.editor.send({ type: "commit" });
-        break;
+        return true;
       case "cancel":
-        if (!editing) return;
         if (scan.editor.state.type === "idle" && scan.store.selection.size > 0) scan.store.select(EMPTY_SELECTION);
-        else scan.editor.send({ type: "cancel" });
-        break;
+        else if (editing) scan.editor.send({ type: "cancel" });
+        else return false;
+        return true;
     }
-    event.preventDefault();
   }
 
-  const view = scan?.editor.view ?? null;
-
-  const topDown = editing && scan !== null && frame !== null;
-
   const controls = (
-    <div
-      data-testid="point-cloud-controls"
-      className={cn(
-        "flex items-center gap-1 rounded-xl border border-border bg-muted p-1 shadow-lg",
-        controlsSlot === null && "absolute bottom-3 right-3",
-      )}
-    >
-      <ToggleGroup
-        type="single"
-        size="sm"
-        value={colorMode}
-        aria-label="Colour points by"
-        onValueChange={(value) => {
-          if ((value === "height" || value === "intensity" || value === "rgb") && colorModeAvailable(sample, value)) {
-            setColorMode(value);
-          }
-        }}
-      >
-        {MODES.map(({ mode, label, absent }) => (
-          <Withheld key={mode} reason={colorModeAvailable(sample, mode) ? null : absent} pressed={colorMode === mode}>
-            <ToggleGroupItem
-              value={mode}
-              data-testid={`color-by-${mode}`}
-              onMouseDown={keepCanvasFocus}
-              className="px-2 text-xs"
-            >
-              {label}
-            </ToggleGroupItem>
-          </Withheld>
-        ))}
-      </ToggleGroup>
-
-      <span className="mx-0.5 h-5 w-px bg-border" />
-
-      <Withheld
-        reason={labelCount === 0 ? "No 3D labels on this scan" : editing ? "3D labels stay on while editing" : null}
-        tip={`${showLabels ? "Hide" : "Show"} ${labelCount} 3D label${labelCount === 1 ? "" : "s"}`}
-        pressed={labelsPressed}
-      >
-        <Toggle
-          size="sm"
-          pressed={labelsPressed}
-          onPressedChange={(pressed) => {
-            if (labelCount > 0 && !editing) setShowLabels(pressed);
-          }}
-          aria-label={showLabels ? "Hide 3D labels" : "Show 3D labels"}
-          data-testid="toggle-scan-labels"
-          onMouseDown={keepCanvasFocus}
-        >
-          <Box className="size-4" />
-        </Toggle>
-      </Withheld>
-
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="Reset view"
-            data-testid="reset-scan-view"
-            onMouseDown={keepCanvasFocus}
-            onClick={() => setResetSignal((signal) => signal + 1)}
-          >
-            <RotateCcw className="size-4" />
-          </Button>
-        </TooltipTrigger>
-        <TooltipContent>Reset view (0)</TooltipContent>
-      </Tooltip>
-    </div>
+    <ScanDisplayMenu
+      sample={sample}
+      colorMode={colorMode}
+      onColorMode={setColorMode}
+      display={display}
+      onPreset={applyPreset}
+      onReset={reset}
+      onZoom={(factor) => perspective.current?.zoomBy(factor)}
+      {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
+    />
   );
-
-  const statusRow = (
-    <div
-      className={cn(
-        "pointer-events-none flex flex-wrap items-start gap-2",
-        statusSlot === null && "absolute inset-x-2 top-2",
-      )}
-    >
-      <p
-        data-testid="point-cloud-summary"
-        className="rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground"
-      >
-        {sample.count === total
-          ? `${total.toLocaleString()} points`
-          : `${sample.count.toLocaleString()} of ${total.toLocaleString()} points`}
-        {" · "}
-        {frame ?? (sourceFailure === null ? "no declared frame, shown with z up" : "frame unknown, shown with z up")}
-      </p>
-
-      {scan !== null && <ScanStrip scan={scan} />}
-
-      {sourceFailure !== null && (
-        <div className="pointer-events-auto basis-full" data-testid="scan-source-error">
-          <ErrorState
-            className="max-w-md"
-            code={asApiError(sourceFailure.error).code}
-            message={`This scan's source could not be read, so its frame is unknown. ${refusalProse(sourceFailure.error)}`}
-            onRetry={sourceFailure.retry}
-          />
-        </div>
-      )}
-    </div>
-  );
+  const writable = scan !== null && scan.editBlocked === null;
+  const pointSize = POINT_PX[display.pointSize];
+  const total = asset.point_cloud?.point_count ?? sample.count;
 
   return (
-    <div
-      className="@container relative size-full"
-      data-testid="point-cloud-stage"
-      onKeyDown={onKeyDown}
-      onDoubleClick={onDoubleClick}
-    >
-      <div className="flex size-full flex-col @2xl:flex-row">
-        <div className="relative min-h-0 min-w-0 flex-1" data-testid="scan-perspective">
+    <div className="@container relative flex size-full flex-col" data-testid="point-cloud-stage" onKeyDown={onKeyDown} onDoubleClick={onDoubleClick}>
+      {display.cameras && <ScanCameraBand />}
+      <div className="flex min-h-0 flex-1">
+        <div className="@container/view relative min-h-0 min-w-0 flex-1" data-testid="scan-perspective">
           <PointCloudCanvas
             sample={sample}
             frame={frame ?? "lidar_flu"}
             colorMode={colorMode}
             labels={labels}
-            showLabels={showLabels || editing}
+            showLabels
             resetSignal={resetSignal}
             onStatusChange={setStatus}
             ariaLabel={editing ? EDIT_LABEL : VIEW_LABEL}
-            editing={editing}
-            highlightColor="var(--foreground)"
+            editing={presses}
             theme={theme}
+            pointSize={pointSize}
             viewRef={perspective}
-            {...(scan === null
-              ? {}
-              : { onScanPointer: scan.editor.onScanPointer, onCameraChange: scan.editor.onCameraChange })}
+            onCameraChange={(view) => {
+              // The tags follow in this same frame, written straight to their elements.
+              tags.current?.update(view);
+              setMainView(view);
+              scan?.editor.onCameraChange(view);
+            }}
+            {...(scan === null ? {} : { onScanPointer: scan.editor.onScanPointer })}
+            onChipPress={pressChip}
+            onChipHover={hoverChip}
           />
 
-          {editing && rendered !== null && view !== null && frame !== null && (
+          {frame !== null && (
+            <ScanTags labels={tagLabels} frame={frame} selection={selection} handle={tags} hotId={chipHot} document={rendered} onPlaced={onPlaced} />
+          )}
+
+          {rendered !== null && mainView !== null && frame !== null && (
             <ScanHandles
-              scene={{ document: rendered, selection, frame, camera: view.camera, viewport: view.viewport }}
+              scene={{ document: rendered, selection, frame, camera: mainView.camera, viewport: mainView.viewport, view: mainView.kind ?? "perspective" }}
+              colorOf={colorOf}
               draft={placed}
+              draftBox={draft}
+              draftLine={polylineDraft?.points ?? NO_POINTS}
+              draftClass={drawingClass}
+              outlineOnly={!editing}
             />
           )}
 
-          {statusSlot === null && statusRow}
+          {scan !== null && mainView !== null && frame !== null && selected !== undefined && isCuboidScanAnnotation(selected) && !hiddenIds.has(selected.id) && scan.editor.state.type === "idle" && (
+            <ScanObjectBar
+              scene={{ camera: mainView.camera, frame, viewport: mainView.viewport }}
+              subject={selected}
+              classes={scan.cuboidClasses}
+              colorOf={colorOf}
+              onFrame={frameSelection}
+              tags={placedChips}
+              {...(onReturnFocus === undefined ? {} : { onReturnFocus })}
+              {...(writable ? { onReassign: (labelClass: string) => scan.reassign(selected.id, labelClass), onDelete: () => scan.remove([selected.id]) } : {})}
+            />
+          )}
+
+          {sourceFailure !== null && (
+            <div className="absolute inset-x-3 bottom-16 flex justify-center" data-testid="scan-source-error">
+              <ErrorState
+                className="max-w-md"
+                code={asApiError(sourceFailure.error).code}
+                message={`This scan's source could not be read, so its frame is unknown. ${refusalProse(sourceFailure.error)}`}
+                onRetry={sourceFailure.retry}
+              />
+            </div>
+          )}
+
+          {/* What the view holds, quietly: how many points of the scan's, and its frame. Left of the
+              pill, and gone where the view is too narrow for both (the ⓘ card has the count). */}
+          <p data-testid="point-cloud-summary" className="pointer-events-none absolute bottom-5 left-3 text-xs text-muted-foreground tabular-nums @max-[56rem]/view:hidden">
+            {sample.count === total ? `${total.toLocaleString("en-US")} points` : `${sample.count.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} points`}
+            {" · "}
+            {frame ?? (sourceFailure === null ? "no declared frame, shown with z up" : "frame unknown, shown with z up")}
+          </p>
+
+          {sample.count === 0 && (
+            <p data-testid="point-cloud-empty" className="pointer-events-none absolute inset-x-0 top-1/2 mx-auto w-fit -translate-y-1/2 text-xs text-muted-foreground">
+              This scan holds no points.
+            </p>
+          )}
 
           {status === "lost" && (
             <p
@@ -544,185 +616,23 @@ function ScanView({
             </p>
           )}
 
-          {controlsSlot === null && controls}
+          {controlsSlot === null && <div className="absolute right-3 bottom-3 flex items-center rounded-[10px] bg-popover p-0.5 vs-float">{controls}</div>}
         </div>
 
-        {topDown && (
-          <section
-            data-testid="scan-top-down"
-            aria-label="Top-down view"
-            className={cn(
-              "relative min-h-0 min-w-0 basis-2/5 border-t border-border @2xl:border-l @2xl:border-t-0",
-              // The stage's bottom row (the island and these controls) lies over this view's foot;
-              // its height, kept clear so nothing under it is out of reach: one row, or two once
-              // the row stacks below a 50rem stage (`AnnotationPage`'s bottom row).
-              controlsSlot !== null && "pb-18 @max-[50rem]:pb-28",
-            )}
-          >
-            <div className="relative size-full">
-              <PointCloudCanvas
-                sample={sample}
-                frame={frame}
-                colorMode={colorMode}
-                labels={labels}
-                showLabels
-                resetSignal={resetSignal}
-                ariaLabel={TOP_DOWN_LABEL}
-                editing
-                pinned
-                highlightColor="var(--foreground)"
-                theme={theme}
-                testIds={{ view: "scan-top-down-canvas", canvas: "scan-top-down-gl" }}
-                onScanPointer={scan.editor.onScanPointer}
-                onCameraChange={setTopView}
-                {...(view === null ? {} : { followTarget: view.camera.target })}
-              />
-              {rendered !== null && topView !== null && (
-                <ScanHandles
-                  testIdPrefix="scan-top"
-                  draft={placed}
-                  scene={{
-                    document: rendered,
-                    selection,
-                    frame,
-                    camera: topView.camera,
-                    viewport: topView.viewport,
-                    view: "top-down",
-                  }}
-                />
-              )}
-              <p className="pointer-events-none absolute left-2 top-2 rounded-full border border-border bg-muted px-2 py-0.5 text-xs text-muted-foreground">
-                Top-down
-              </p>
-            </div>
-          </section>
+        {display.closeUps && scan !== null && frame !== null && (
+          <ScanCloseUps sample={sample} frame={frame} colorMode={colorMode} theme={theme} pointSize={pointSize} scan={scan} colorOf={colorOf} />
         )}
       </div>
       {controlsSlot !== null && createPortal(controls, controlsSlot)}
-      {statusSlot !== null && createPortal(statusRow, statusSlot)}
     </div>
   );
 }
 
 const NO_POINTS: readonly Point3D[] = [];
+const NO_HIDDEN: ReadonlySet<string> = new Set();
 
 function inScanView(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest("[data-scan-view]") !== null;
-}
-
-/**
- * The editor's strip: Edit, then — while editing — the tools, the class the
- * picked drawing tool draws as. Undo and redo are the island's. Edit and each drawing tool
- * stay on screen when they cannot be used, disabled with the reason.
- */
-const POLYLINE_HINT = "Click along the line. Enter or double-click finishes it.";
-const WIDTH_HINT = "Move the pointer to set the width. Enter or a click sets it.";
-const HEIGHT_HINT = "Move the pointer in the perspective view to set the height. Enter or a click in either view finishes it.";
-
-export function ScanStrip({ scan }: { readonly scan: ScanWorkspace }): JSX.Element {
-  const { editing, editBlocked, toolBlocked } = scan;
-  const editToggle = (
-    <Toggle
-      size="sm"
-      pressed={editing}
-      onPressedChange={(pressed) => {
-        if (editBlocked === null) scan.setEditing(pressed);
-      }}
-      aria-label={editing ? "Stop editing 3D labels" : "Edit 3D labels"}
-      data-testid="scan-edit-toggle"
-      onMouseDown={keepCanvasFocus}
-      className="gap-1 px-2 text-xs"
-    >
-      <Pencil className="size-4" />
-      Edit
-    </Toggle>
-  );
-  const drawTool = (kind: ScanDrawKind, label: string, icon: ReactNode): JSX.Element => {
-    return (
-      <Withheld reason={toolBlocked[kind]} pressed={scan.toolKind === kind}>
-        <ToggleGroupItem
-          value={kind}
-          aria-label={label}
-          data-testid={`scan-tool-${kind}`}
-          onMouseDown={keepCanvasFocus}
-        >
-          {icon}
-        </ToggleGroupItem>
-      </Withheld>
-    );
-  };
-  const classPick =
-    scan.toolKind === "cuboid"
-      ? { kind: "cuboid", value: scan.cuboidClass, classes: scan.cuboidClasses, set: scan.setCuboidClass, label: "Cuboid class" }
-      : scan.toolKind === "polyline"
-        ? { kind: "polyline", value: scan.polylineClass, classes: scan.polylineClasses, set: scan.setPolylineClass, label: "Polyline class" }
-        : null;
-
-  return (
-    <div
-      data-testid="scan-edit-strip"
-      className="pointer-events-auto ml-auto flex flex-wrap items-center gap-1 rounded-xl border border-border bg-muted p-1 shadow-lg"
-    >
-      <Withheld reason={editBlocked} pressed={editing}>
-        {editToggle}
-      </Withheld>
-
-      {editing && (
-        <>
-          <span className="mx-0.5 h-5 w-px bg-border" />
-          <ToggleGroup
-            type="single"
-            size="sm"
-            value={scan.toolKind}
-            aria-label="Scan tool"
-            onValueChange={(value) => {
-              if (value === "select" || ((value === "cuboid" || value === "polyline") && toolBlocked[value] === null)) {
-                scan.setToolKind(value);
-              }
-            }}
-          >
-            <ToggleGroupItem value="select" aria-label="Select and adjust"
-              data-testid="scan-tool-select"
-              onMouseDown={keepCanvasFocus}
-            >
-              <MousePointer2 className="size-4" />
-            </ToggleGroupItem>
-            {drawTool("cuboid", "Draw a cuboid", <Cuboid className="size-4" />)}
-            {drawTool("polyline", "Draw a polyline", <Waypoints className="size-4" />)}
-          </ToggleGroup>
-          {classPick !== null && classPick.value !== null && (
-            <Select key={classPick.kind} value={classPick.value} onValueChange={classPick.set}>
-              <SelectTrigger size="sm" className="text-xs" aria-label={classPick.label} data-testid={`scan-${classPick.kind}-class`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {classPick.classes.map((declared) => (
-                  <SelectItem
-                    key={declared.name}
-                    value={declared.name}
-                    data-testid={`scan-${classPick.kind}-class-${declared.name}`}
-                  >
-                    {declared.name}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {scan.toolKind === "polyline" && <StripHint testId="scan-polyline-hint" text={POLYLINE_HINT} />}
-          {scan.editor.state.type === "drawing-width" && <StripHint testId="scan-width-hint" text={WIDTH_HINT} />}
-          {scan.editor.state.type === "drawing-height" && <StripHint testId="scan-height-hint" text={HEIGHT_HINT} />}
-        </>
-      )}
-    </div>
-  );
-}
-
-function StripHint({ testId, text }: { readonly testId: string; readonly text: string }): JSX.Element {
-  return (
-    <span data-testid={testId} title={text} className="order-last basis-full truncate px-1 text-xs text-muted-foreground">
-      {text}
-    </span>
-  );
 }
 
 function NoWebGl({

@@ -16,6 +16,7 @@
  *     content   translate(pan) scale(zoom)  the only transform
  *       img     asset.width × asset.height  the pixels
  *       svg     viewBox 0 0 w h             SVG user units ARE asset pixels
+ *       tags    HTML, inert, aria-hidden    each shape's chip (`ShapeTags`), hit-tested by the pane
  * ```
  *
  * A pointer position is made relative to **`pane`**, not to `content` and not to
@@ -161,9 +162,10 @@ import { affordanceAt, viewerAffordanceAt } from "../../core/interaction/afforda
 import { transition } from "../../core/interaction/machine";
 import { runEffects } from "../../core/interaction/runEffects";
 import { IDLE } from "../../core/interaction/state";
-import type { InteractionEvent } from "../../core/interaction/events";
+import { isToggleModifier } from "../../core/interaction/events";
+import type { InteractionEvent, Modifiers } from "../../core/interaction/events";
 import type { InteractionState, InteractionStateType } from "../../core/interaction/state";
-import { NO_TARGET } from "../../core/interaction/target";
+import { NO_TARGET, resolveTarget } from "../../core/interaction/target";
 import { toolFor } from "../../core/interaction/tool";
 import type { Tool } from "../../core/interaction/tool";
 import {
@@ -172,6 +174,8 @@ import {
   READ_ONLY_KINDS,
   RESET_ZOOM,
   SAVE_AND_NEXT,
+  ZOOM_IN,
+  ZOOM_OUT,
   defaultRegistry,
   keystrokeOf,
   modifiersOf,
@@ -188,7 +192,7 @@ import type { Clipboard } from "../../core/interaction/clipboard";
 import type { IdFactory } from "../../core/ids";
 import { annotationsInDrawOrder } from "../../core/state/document";
 import type { AnnotationDocument } from "../../core/state/document";
-import { clearSelection, selectOnly } from "../../core/state/selection";
+import { clearSelection, selectAlso, selectOnly, toggleSelection } from "../../core/state/selection";
 import type { Selection } from "../../core/state/selection";
 import type { AnnotatorStore } from "../../core/state/store";
 import type { Point } from "../../core/types";
@@ -206,6 +210,7 @@ import {
   screenToImage,
   wheelZoomFactor,
   zoomAbout,
+  ZOOM_STEP,
 } from "../viewport";
 import type { Viewport } from "../viewport";
 import { AnnotationLayer } from "./AnnotationLayer";
@@ -217,6 +222,9 @@ import { digitFromCode, isComposing, isTextEntry } from "./keyboard";
 import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintSuggestions } from "./paint";
 import type { PaintedSuggestion } from "./paint";
 import { stageScreenSizes } from "./Shapes";
+import { ShapeTags } from "./ShapeTags";
+import { chipAt, tagPlan, type TagFacts } from "./tagFacts";
+import { layoutZoom } from "./tagLayout";
 import { keypointsWithoutHidden, withoutHidden } from "./visibility";
 import { TransientLayer } from "./TransientLayer";
 
@@ -418,6 +426,13 @@ export interface AnnotatorCanvasProps {
    */
   readonly viewRef?: RefObject<AnnotatorView | null>;
   /**
+   * A band along the stage's bottom edge, in screen pixels, that a fit keeps
+   * clear: a host floating chrome there (the annotator's frame dock) has the
+   * fitted picture end above it rather than under it. Panning and zooming may
+   * still carry the picture beneath it. `0`, the default, fits the whole pane.
+   */
+  readonly fitReserveBottom?: number;
+  /**
    * Look, do not touch: the document is displayed and cannot be changed.
    *
    * **Why the engine owns this and not the host.** A host can hide a toolbar and
@@ -493,6 +508,15 @@ export interface AnnotatorCanvasProps {
    * no candidate places no point either: a detection is not refined by clicking.
    */
   readonly onToggleSuggestion?: (index: number) => void;
+  /**
+   * Which proposal the host's review bar is on, when it is reviewing several.
+   *
+   * A view of the session the host keeps, never part of it — `SuggestionState`
+   * has no focus and must not grow one, since accepting writes the chosen set
+   * whichever candidate anybody was looking at. The canvas draws that candidate
+   * stronger and lets its tag claim its corner first. `null` or absent: none.
+   */
+  readonly focusedSuggestion?: number | null;
   /**
    * The hand: while it is on, a **primary** drag pans instead of drawing.
    *
@@ -574,10 +598,12 @@ export function AnnotatorCanvas({
   mint = randomUuid,
   className,
   viewRef,
+  fitReserveBottom = 0,
   readOnly = false,
   suggestion = null,
   onSuggestPoint,
   onToggleSuggestion,
+  focusedSuggestion = null,
   panTool = false,
   preciseDeviceSeen = false,
   onPreciseDevice,
@@ -627,6 +653,12 @@ export function AnnotatorCanvas({
   const [view, setView] = useState<Viewport>(IDENTITY_VIEWPORT);
   const [interaction, setInteraction] = useState<InteractionState>(IDLE);
   const [hover, setHover] = useState<Point | null>(null);
+  /**
+   * The object whose chip is under the pointer, if any: hovering a chip is
+   * hovering its shape. Set from the pointer-move only when it changes, so a move
+   * across the picture costs no render it did not already cost.
+   */
+  const [chipHotId, setChipHotId] = useState<string | null>(null);
 
   const viewNow = useRef(view);
   const interactionNow = useRef(interaction);
@@ -773,24 +805,33 @@ export function AnnotatorCanvas({
         rect.width,
         rect.height,
         FIT_PADDING_PX,
+        fitReserveBottom,
       ),
     );
-  }, [assetId, assetWidth, assetHeight, applyViewport]);
+  }, [assetId, assetWidth, assetHeight, fitReserveBottom, applyViewport]);
 
   // Before the first paint, so the asset does not flash at native scale first.
   useLayoutEffect(fit, [fit]);
 
+  /**
+   * Multiply the zoom about the pane's centre, which is what a button — or `=`
+   * and `-` — means by "zoom in". The wheel zooms about the pointer because that
+   * is what a wheel means.
+   */
+  const zoomByCentre = useCallback(
+    (factor: number) => {
+      const pane = paneRef.current;
+      if (pane === null) return;
+      const rect = pane.getBoundingClientRect();
+      applyViewport(zoomAbout(viewNow.current, factor, rect.width / 2, rect.height / 2));
+    },
+    [applyViewport],
+  );
+
   useImperativeHandle(
     viewRef,
     () => ({
-      zoomBy: (factor) => {
-        const pane = paneRef.current;
-        if (pane === null) return;
-        const rect = pane.getBoundingClientRect();
-        // About the pane's centre, which is what a button means by "zoom in".
-        // The wheel zooms about the pointer because that is what a wheel means.
-        applyViewport(zoomAbout(viewNow.current, factor, rect.width / 2, rect.height / 2));
-      },
+      zoomBy: zoomByCentre,
       fit,
       focus: () => {
         const root = rootRef.current;
@@ -798,7 +839,7 @@ export function AnnotatorCanvas({
         root.focus();
       },
     }),
-    [applyViewport, fit],
+    [zoomByCentre, fit],
   );
 
   /**
@@ -973,6 +1014,12 @@ export function AnnotatorCanvas({
     run: (name) => {
       if (name === RESET_ZOOM) {
         fit();
+        return true;
+      }
+      // `=` / `-`: the same steps the host's zoom buttons take, answered here
+      // because the zoom is this component's.
+      if (name === ZOOM_IN || name === ZOOM_OUT) {
+        zoomByCentre(name === ZOOM_IN ? ZOOM_STEP : 1 / ZOOM_STEP);
         return true;
       }
       return onHostAction?.(name) ?? false;
@@ -1156,6 +1203,54 @@ export function AnnotatorCanvas({
     event.currentTarget.setPointerCapture(event.pointerId);
   }
 
+  /**
+   * Whether a press on a chip selects its object right now.
+   *
+   * Whenever the machine is idle, whatever tool is armed and in read-only too:
+   * a chip names one object, and pressing a name means that object. Not while
+   * the hand is up (the press pans), not mid-draw (a polygon's next vertex may
+   * land where a chip floats, and the vertex wins), and not while a suggest
+   * session is open (a press there is a prompt point).
+   */
+  function chipsLive(): boolean {
+    return !handNow() && interactionNow.current.type === "idle" && suggestion === null;
+  }
+
+  /**
+   * The object chip under a client position, from the plan the tag layer draws —
+   * so what is hit is exactly what is shown, with no element ever being the
+   * press's target (the focus rule at the top of this file).
+   */
+  function chipUnder(event: { readonly clientX: number; readonly clientY: number }): TagFacts | null {
+    const pane = paneRef.current;
+    if (pane === null) return null;
+    const rect = pane.getBoundingClientRect();
+    const view = viewNow.current;
+    const chip = chipAt(plan, view.zoom, event.clientX - rect.left - view.panX, event.clientY - rect.top - view.panY);
+    if (chip === null || readOnly) return chip;
+    // A selected shape's grip, vertex or edge wins over any chip: the layout keeps
+    // chips off them, and where it could not, the press still edits the shape.
+    const point = imagePoint(event);
+    if (point === null) return chip;
+    const target = resolveTarget(
+      {
+        document: withoutHidden(store.document, hiddenNow.current),
+        selection: store.selection,
+        tolerances: assetTolerances(view.zoom),
+      },
+      point,
+    );
+    return target.kind === "body" || target.kind === "empty" ? chip : null;
+  }
+
+  /** A press on a chip: its object, picked with the modifiers a press on its body honours. */
+  function selectByChip(id: string, modifiers: Modifiers): void {
+    const current = store.selection;
+    if (isToggleModifier(modifiers)) store.select(toggleSelection(current, id));
+    else if (modifiers.shift) store.select(selectAlso(current, id));
+    else store.select(selectOnly(id));
+  }
+
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
     // (7) Named or nothing: a side button forwards no event at all.
     const button = pointerButton(event.button);
@@ -1210,6 +1305,19 @@ export function AnnotatorCanvas({
     if (button !== "primary" || handNow()) {
       beginPan(event);
       return;
+    }
+
+    // A chip: its object is selected and the press ends here. The machine never
+    // hears it, so no draw, move or resize can start from a chip, and nothing is
+    // captured; the pane stays the target, so no commit can take the focus away.
+    // `preventDefault` keeps the browser's own mousedown focus fixup out of it.
+    if (chipsLive()) {
+      const chip = chipUnder(event);
+      if (chip !== null) {
+        event.preventDefault();
+        selectByChip(chip.request.id, modifiersOf(event));
+        return;
+      }
     }
 
     // Read-only: a primary press *selects* and does nothing else. It
@@ -1347,6 +1455,7 @@ export function AnnotatorCanvas({
     const point = imagePoint(event);
     if (point === null) return;
     setHover(point);
+    setChipHotId(chipsLive() ? (chipUnder(event)?.request.id ?? null) : null);
     dispatch({ type: "pointer-move", point });
   }
 
@@ -1405,6 +1514,12 @@ export function AnnotatorCanvas({
     // A secondary-button drag pans; without this it also opens the browser's menu.
     event.preventDefault();
     if (onAnnotationMenu === undefined) return;
+    // A chip names its object: its menu is that object's.
+    const chip = chipUnder(event);
+    if (chip !== null) {
+      onAnnotationMenu(chip.request.id, { clientX: event.clientX, clientY: event.clientY });
+      return;
+    }
     const point = imagePoint(event);
     if (point === null) return;
     // The same document the machine is given — hidden shapes filtered out — and
@@ -1419,6 +1534,9 @@ export function AnnotatorCanvas({
   }
 
   function handleDoubleClick(event: ReactMouseEvent<HTMLDivElement>): void {
+    // Both presses were a chip's, so the double-click is too: it inserts no
+    // vertex into an edge that happens to run under the chip.
+    if (chipsLive() && chipUnder(event) !== null) return;
     const point = imagePoint(event);
     if (point === null) return;
     // The browser's own double-click window. `events.ts`: core owns no timer, and
@@ -1464,10 +1582,14 @@ export function AnnotatorCanvas({
    * needed to wake them.
    */
   const pointing = hand ? null : hover;
+  // A chip under the pointer is its shape's body, and says it can be pressed.
+  const chipHot = pointing !== null && interaction.type === "idle" && suggestion === null ? chipHotId : null;
 
   const affordance =
     pointing === null
       ? { cursor: "default" as const, hot: NO_TARGET }
+      : chipHot !== null
+        ? { cursor: "pointer" as const, hot: { kind: "body" as const, id: chipHot } }
       : readOnly
         ? // The viewer's answer: `default` everywhere — no cursor may
           // promise a move that cannot happen — with the hot body kept, because
@@ -1502,13 +1624,47 @@ export function AnnotatorCanvas({
   // session captured its class at arming time, the way `drawing-bbox` captures
   // its `labelClass` at the press, and the preview must be labelled with what it
   // will actually be written as.
-  const painted =
-    suggestion === null
-      ? EMPTY_SUGGESTIONS
-      : paintSuggestions(
-          suggestion,
-          schema.classes.find((row) => row.name === suggestion.labelClass),
-        );
+  //
+  // Memoized, unlike the rest of this render's projections, because the tag
+  // layer takes it and is `memo`'d: a fresh list on every pointer-move would
+  // re-run the tags' layout on every pointer-move. The session moves only when
+  // the host's state does, so this holds still through a hover and a drag.
+  const painted = useMemo(
+    () =>
+      suggestion === null
+        ? EMPTY_SUGGESTIONS
+        : paintSuggestions(
+            suggestion,
+            schema.classes.find((row) => row.name === suggestion.labelClass),
+            focusedSuggestion,
+          ),
+    [suggestion, schema, focusedSuggestion],
+  );
+  // Where every chip goes, decided once at the stepped zoom: the tag layer draws
+  // it and the pane hit-tests it, so a chip is pressed exactly where it is shown.
+  // Memoized over what the tag layer's `memo` was over, so a pointer-move — and a
+  // wheel notch inside a step — makes no new plan.
+  const steppedZoom = layoutZoom(view.zoom);
+  const plan = useMemo(
+    () =>
+      tagPlan(
+        {
+          document: snapshot.document,
+          selection: snapshot.selection,
+          hiddenIds,
+          skipId,
+          suggestions: painted,
+          overlay: overlay3d,
+        },
+        steppedZoom,
+      ),
+    [snapshot.document, snapshot.selection, hiddenIds, skipId, painted, overlay3d, steppedZoom],
+  );
+  // The hot grip's or vertex's own shape, so the promise is ringed in its
+  // class colour. Only for a target that is a part of a shape.
+  const hotShapeId = affordance.hot.kind === "empty" || affordance.hot.kind === "body" ? null : affordance.hot.id;
+  const hotColor =
+    hotShapeId === null ? undefined : paintAnnotation(visibleRendered, snapshot.selection, hotShapeId, null)?.color;
 
   return (
     <div
@@ -1572,7 +1728,10 @@ export function AnnotatorCanvas({
         // The pane's edge, not the picture's: leaving the image is still hovering
         // the stage, and the crosshair should follow the pointer out into the
         // margin rather than vanish at the boundary.
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={() => {
+          setHover(null);
+          setChipHotId(null);
+        }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
       >
@@ -1674,6 +1833,7 @@ export function AnnotatorCanvas({
               edited={edited}
               state={interaction}
               hot={affordance.hot}
+              {...(hotColor === undefined ? {} : { hotColor })}
               drawColor={drawColor}
               zoom={view.zoom}
               closeRing={tolerances.closePolygon}
@@ -1684,6 +1844,23 @@ export function AnnotatorCanvas({
               {...(suggestion === null ? {} : { promptPoints: suggestion.points })}
             />
           </svg>
+          {/* The tags — HTML beside the picture, inert and screen-sized through
+              `--vs-tag-scale`. Fed the committed document like the layer that
+              must sit still through a drag, and for the same reason, and the
+              plan the pane hit-tests, so the two cannot disagree. */}
+          <ShapeTags
+            document={snapshot.document}
+            selection={snapshot.selection}
+            hiddenIds={hiddenIds}
+            skipId={skipId}
+            // Stepped, so a notch inside a step leaves the layer's props — and
+            // its `memo` — alone. `layoutZoom` says what that was measured at.
+            zoom={steppedZoom}
+            suggestions={painted}
+            overlay={overlay3d}
+            hotId={hotBodyId}
+            plan={plan}
+          />
         </div>
       </div>
     </div>

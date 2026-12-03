@@ -4,7 +4,7 @@
  * ## Why this file exists
  *
  * The picker is anchored to an object row in `AnnotatorPanel` and to the shape
- * itself on the canvas — its tag button, and the **Class** submenu of the shape's
+ * itself on the canvas — the class button on its toolbar, and the **Class** submenu of the shape's
  * right-click menu — and the whole point is that it is the *same* picker. So the
  * part that decides anything lives in `reassignChoices.ts` and every mount draws
  * it: the class list, the legality rendering, the hotkey, and the call that
@@ -87,14 +87,24 @@ export interface ReassignMenuProps {
    */
   readonly onClose: () => void;
   readonly align?: "start" | "center" | "end";
+  /** Which side of its trigger it opens on; the canvas's bar opens it away from the shape. */
+  readonly side?: "top" | "bottom";
   /** The track that observes this object, if one does: only its class is offered. */
   readonly lock?: ClassLock | undefined;
+  /** Where the focus goes as the menu closes — the canvas's bar hands it back to the stage. */
+  readonly onCloseAutoFocus?: (event: Event) => void;
 }
 
-export function ReassignMenu({ annotation, schema, idPrefix, onReassign, onClose, align = "end", lock }: ReassignMenuProps): JSX.Element {
+export function ReassignMenu({ annotation, schema, idPrefix, onReassign, onClose, align = "end", side, lock, onCloseAutoFocus }: ReassignMenuProps): JSX.Element {
   const { choices, onKeyDown } = reassignChoices({ annotation, schema, idPrefix, lock, onReassign, onClose });
   return (
-    <DropdownMenuContent align={align} className="min-w-52 max-w-64" onKeyDown={onKeyDown}>
+    <DropdownMenuContent
+      align={align}
+      {...(side === undefined ? {} : { side })}
+      className="min-w-52 max-w-64"
+      onKeyDown={onKeyDown}
+      {...(onCloseAutoFocus === undefined ? {} : { onCloseAutoFocus })}
+    >
       <ItemMenuBody as="dropdown" groups={[choices]} />
     </DropdownMenuContent>
   );

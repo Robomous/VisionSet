@@ -58,7 +58,7 @@ import {
   BENCH_ANNOTATIONS,
   BENCH_ASSET,
   BENCH_PAGE,
-  benchBoxCentre,
+  benchBoxGrip,
   layerCounts,
   watchLayers,
 } from "./_bench";
@@ -109,11 +109,10 @@ test("the benchmark scene is 220 annotations, and the committed layer is one gro
   // per shape, a label drawn twice — shows up here rather than in a frame time
   // nobody ran.
   //
-  // **No labels, because nothing is selected.** The class label is part of what
-  // selection looks like, so a frame nobody has picked a shape on draws two
-  // elements per annotation rather than three: 660 → 440, measured. That is a
-  // legibility decision that happens to pay here — the `<text>` was the most
-  // expensive of the three, carrying a stroke, a paint order and a translate.
+  // **No SVG text at all.** A shape's name is its tag, which is HTML in the tag
+  // layer beside the `<svg>` (`ShapeTags`), so this layer draws two elements per
+  // annotation — the group and the shape — and a selection adds only its white
+  // under-stroke and its grips.
   expect(nodes).toEqual({
     all: 440,
     groups: BENCH_ANNOTATIONS,
@@ -126,14 +125,15 @@ test("the benchmark scene is 220 annotations, and the committed layer is one gro
 test("a drag costs the committed layer nothing per move, at four moves or at sixty", async ({
   page,
 }) => {
-  const centre = benchBoxCentre(TARGET_BOX);
   const totals: number[] = [];
 
   for (const steps of [4, 60]) {
     await page.reload();
     const frame = await frameOf(page, BENCH_ASSET);
-    const from = frame.at(centre.x, centre.y);
-    const to = frame.at(centre.x + 240, centre.y + 160);
+    // On the box, clear of every tag: a press on a tag selects and never drags.
+    const grip = await benchBoxGrip(page, frame, TARGET_BOX);
+    const from = frame.at(grip.x, grip.y);
+    const to = frame.at(grip.x + 240, grip.y + 160);
 
     // The pointer is put on the target **before** the counters start. Approaching a
     // shape sets `hover`, which flips one `fill-opacity` in the committed layer, and
@@ -168,11 +168,12 @@ test("a drag costs the committed layer nothing per move, at four moves or at six
     totals.push(released.committed);
   }
 
-  // Three records for the whole gesture, whatever its length: the removal as the
-  // preview takes the shape over, the re-insertion on release, and the hover fill
-  // that follows it, because the pointer is now over the shape in its new place.
-  // Equality between the two runs is the invariance stated rather than inferred.
-  expect(totals).toEqual([3, 3]);
+  // Four records for the whole gesture, whatever its length: the removal as the
+  // preview takes the shape over, the re-insertion on release, and the hover that
+  // follows it — its fill and its heavier stroke, two attributes — because the
+  // pointer is now over the shape in its new place. Equality between the two runs
+  // is the invariance stated rather than inferred.
+  expect(totals).toEqual([4, 4]);
 });
 
 test("a pan writes the stage transform and touches neither render layer", async ({ page }) => {
@@ -233,15 +234,16 @@ test("one wheel notch writes the stage and touches no annotation at all", async 
   // make an exact count flaky.
   expect(counts.committed).toBe(0);
   expect(counts.transient).toBe(0);
-  // Six records on the stage, and the whole trade is in this line: React writes
+  // Four records on the stage, and the whole trade is in this line: React writes
   // style properties one at a time, so a notch touches the `transform` plus the
-  // five variables and each lands as its own record. The stage cost went 1 → 6
-  // and the document cost went 880 → 0, and — the part that matters — six is a
+  // three variables (the two strokes and `--vs-tag-scale`, which draws every tag
+  // at screen size) and each lands as its own record. The stage cost went 1 → 4
+  // and the document cost went 880 → 0, and — the part that matters — four is a
   // constant, where 880 was `4 × the number of annotations`.
-  expect(counts.stage).toBe(6);
+  expect(counts.stage).toBe(4);
 });
 
-test("a zoom still leaves a stroke two screen pixels wide, which is what it was for", async ({
+test("a zoom still leaves a stroke one and a half screen pixels wide, which is what it was for", async ({
   page,
 }) => {
   // The other half, and the reason the count above is allowed to be zero:
@@ -260,7 +262,7 @@ test("a zoom still leaves a stroke two screen pixels wide, which is what it was 
     return width * (box.width / BENCH_ASSET.width);
   };
 
-  expect(await strokeAtThisZoom()).toBeCloseTo(2, 1);
+  expect(await strokeAtThisZoom()).toBeCloseTo(1.5, 1);
 
   const at = frame.at(1920, 1080);
   await zoomWheel(page, at, -600);
@@ -268,7 +270,7 @@ test("a zoom still leaves a stroke two screen pixels wide, which is what it was 
     .poll(async () => (await page.getByTestId("annotator-canvas").boundingBox())?.width ?? 0)
     .toBeGreaterThan(frame.zoom * BENCH_ASSET.width * 1.5);
 
-  expect(await strokeAtThisZoom()).toBeCloseTo(2, 1);
+  expect(await strokeAtThisZoom()).toBeCloseTo(1.5, 1);
 });
 
 test("drawing a box leaves the committed layer alone until the gesture ends", async ({ page }) => {

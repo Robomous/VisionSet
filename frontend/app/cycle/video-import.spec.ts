@@ -72,6 +72,7 @@ import path from "node:path";
 import { FRAME_CHUNK_SIZE, expectedFrames } from "@visionset/media";
 
 import { emptyWorkspace } from "./_workspace";
+import { openSection } from "../e2e/_sections";
 
 const CYCLE_DIR = process.env["VISIONSET_CYCLE_DIR"] ?? "";
 
@@ -417,16 +418,18 @@ async function progressNow(page: Page): Promise<number> {
 
 test("a clip is inspected, cut and imported here, and never uploaded", async ({ page, request }) => {
   const log = await watch(page);
+  // Made through the API: New project asks for classes and files up front, and this
+  // walk is about Add images on a project that has neither.
+  const created = await request.post("/projects", { headers: bearer(), data: { name: "browser-video-import" } });
+  expect(created.ok(), `POST /projects answered ${created.status()}`).toBe(true);
 
   await page.goto("./");
   await expect(page.getByTestId("app-rail")).toBeVisible();
 
-  await test.step("create a project and reach Add images, by clicking", async () => {
+  await test.step("open the project and reach Add images, by clicking", async () => {
     // From the project list, which is where `/` lands: there is no Home page.
     await expect(page.getByTestId("projects-screen")).toBeVisible();
-    await page.getByTestId("new-project").click();
-    await page.getByTestId("project-name").fill("browser-video-import");
-    await page.getByTestId("create-submit").click();
+    await page.getByTestId("open-browser-video-import").click();
     await expect(page.getByTestId("project-screen")).toBeVisible();
     // A project with no assets carries Add images in its Overview's invitation,
     // which is the road a person actually takes here.
@@ -469,10 +472,9 @@ test("a clip is inspected, cut and imported here, and never uploaded", async ({ 
     );
 
     await page.getByTestId("batch-name").fill("clip-batch");
-    await expect(page.getByTestId("selection-readout")).toHaveText("Whole clip");
     // The screen's own estimate, against the grid arithmetic it shares with the
-    // kernel — read here before anything has been decoded.
-    await expect(page.getByTestId("frames-estimate")).toHaveText(String(WALK_FRAMES));
+    // kernel — read off the step's action before anything has been decoded.
+    await expect(page.getByTestId("start-video-import")).toHaveText(`Import ${WALK_FRAMES} frames`);
   });
 
   await test.step("import, and watch the count climb to the end", async () => {
@@ -527,7 +529,7 @@ test("a clip is inspected, cut and imported here, and never uploaded", async ({ 
     // The panel is modal, so it is put away before the page behind it is used.
     await page.getByTestId("batch-close").click();
     await expect(page.getByTestId("batch-sheet")).toHaveCount(0);
-    await page.getByTestId("nav-images").click();
+    await openSection(page, "images");
     const line = page.getByTestId("images-source-line");
     await expect(line).toContainText("vp8.webm");
     await expect(line).toContainText(`${WALK_FRAMES} frames`);
@@ -729,7 +731,7 @@ test("an extraction larger than the server's ceiling arrives in bounded chunks",
   await expect(page.getByTestId("clip-decodable")).toHaveText("can decode it");
   await page.getByTestId("cut-clip").click();
   await page.getByTestId("extraction-fps").fill(String(CHUNKED_RATE));
-  await expect(page.getByTestId("frames-estimate")).toHaveText(String(CHUNKED_FRAMES));
+  await expect(page.getByTestId("start-video-import")).toHaveText(`Import ${CHUNKED_FRAMES.toLocaleString()} frames`);
 
   await watchProgress(page);
   await page.getByTestId("start-video-import").click();

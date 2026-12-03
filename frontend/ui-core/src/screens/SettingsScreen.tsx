@@ -9,6 +9,11 @@
  * *This browser*, kept here only; *Workspace*, read-only — and what a scope
  * means is said once, behind the info button beside its name in the index.
  *
+ * Access, under *This browser*, says which credential this browser uses and lets a
+ * person connect with a different token or, on a token, sign out. The credential
+ * is the host's: it is offered through `access`, and the section is left out when
+ * a host offers none.
+ *
  * Every section has an address (`/settings/<section>`), as before; it is now a
  * place on the page rather than a page of its own. `ui-core` imports no
  * router, so the host spells each address (`hrefFor`) and hears the section
@@ -22,9 +27,15 @@
  * read-only facts from `GET /settings`, which carries booleans and
  * enumerations, never a secret: nothing here accepts a value, and each fact
  * names the variable that sets it.
+ *
+ * Nothing below a fact moves when its answer lands: while `GET /settings`
+ * and the rest are in flight, each fact stands in as the very rows it will
+ * become — the label, the icon and the variable's name are known before the
+ * answer, so only the value is a skeleton — and a line whose text is the
+ * answer (the connection count) keeps its line.
  */
 
-import { Alert, AlertDescription, AlertTitle, Button, cn, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
+import { Alert, AlertDescription, AlertTitle, Button, cn, Skeleton, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
 import {
   Activity,
   ArrowUpRight,
@@ -35,6 +46,7 @@ import {
   Info,
   KeyRound,
   Lightbulb,
+  LockKeyhole,
   Monitor,
   Moon,
   Package,
@@ -51,19 +63,20 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
-import { useState, type JSX, type MouseEvent } from "react";
+import { useState, type JSX, type MouseEvent, type ReactNode } from "react";
 
-import { Async } from "../data/Async";
+import { Async, type AsyncQuery } from "../data/Async";
 import { useConnections } from "../data/inferenceQueries";
 import { resetDismissedTips, resetPanelWidths } from "../data/prefs";
 import { formatCount } from "../lib/format";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import { PAGE_INSET } from "../patterns/ListPage";
 import { InfoTip } from "../patterns/InfoTip";
+import { Access, type SettingsAccess } from "./settings/AccessSection";
 import { Code, CopyName, FieldRow, ROW_PRESS, SectionBand, SectionBody, StateChip } from "./settings/SettingsSheet";
 import { useReadingSection } from "./settings/useReadingSection";
 import { useHealth, useWorkspaceSettings, type ExecutorVariable, type TrackingStatus } from "./settingsQueries";
-import { SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS, type SettingsScope, type SettingsSection } from "./settingsSections";
+import { SETTINGS_NAV_GROUPS, type SettingsScope, type SettingsSection } from "./settingsSections";
 
 /** The tracking guide, in the repository, since the documentation site has no fixed address yet. */
 export const TRACKING_DOCS_URL = "https://github.com/Robomous/VisionSet/blob/main/docs/content/tracking.md";
@@ -81,11 +94,17 @@ export interface SettingsScreenProps {
   /** The Models page's URL, spelled by the host. Absent renders the link as a button. */
   readonly modelsHref?: string;
   readonly onOpenModels: () => void;
+  /**
+   * Which credential this browser uses, and how to change it, as the host holds it. Absent leaves
+   * the Access section out, for a host whose credential is not something a person manages here.
+   */
+  readonly access?: SettingsAccess;
 }
 
 const SECTION_LABEL: Record<SettingsSection, string> = {
   appearance: "Appearance",
   browser: "Layout and tips",
+  access: "Access",
   integrations: "Integrations",
   server: "Server",
   about: "About",
@@ -94,6 +113,7 @@ const SECTION_LABEL: Record<SettingsSection, string> = {
 const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
   appearance: Palette,
   browser: PanelsTopLeft,
+  access: LockKeyhole,
   integrations: Plug,
   server: Cog,
   about: Info,
@@ -101,12 +121,14 @@ const SECTION_ICON: Record<SettingsSection, LucideIcon> = {
 
 /** What each scope means, said once, behind the info button beside its name in the index. */
 const SCOPE_INFO: Record<SettingsScope, { readonly title: string; readonly body: string }> = {
-  browser: { title: "Kept in this browser only", body: "Nothing here reaches the server, and other people keep their own." },
+  browser: { title: "Kept in this browser only", body: "Nothing here is saved on the server, and other people keep their own." },
   workspace: { title: "Read-only", body: "Set where the server starts; a change takes a restart. A secret is never shown here." },
 };
 
-export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThemeChange, modelsHref, onOpenModels }: SettingsScreenProps): JSX.Element {
-  const read = useReadingSection(SETTINGS_SECTIONS, section, onSectionChange);
+export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThemeChange, modelsHref, onOpenModels, access }: SettingsScreenProps): JSX.Element {
+  // A section without content is not in the index: Access is the host's to offer.
+  const groups = access === undefined ? SETTINGS_NAV_GROUPS.map((group) => ({ ...group, sections: group.sections.filter((one) => one !== "access") })) : SETTINGS_NAV_GROUPS;
+  const read = useReadingSection(groups.flatMap((group) => group.sections), section, onSectionChange);
   return (
     <div data-testid="settings-screen" className="flex min-h-full min-w-0 flex-1 flex-col">
       <header className={cn("flex h-12 shrink-0 items-center gap-2.5 border-b", PAGE_INSET)}>
@@ -116,7 +138,7 @@ export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThe
       <div className="flex flex-1">
         <aside className="hidden w-60 shrink-0 border-r md:block">
           <nav aria-label="Settings sections" data-testid="settings-nav" className="sticky top-(--page-inset-top,0px) flex flex-col py-2">
-            {SETTINGS_NAV_GROUPS.map((group) => (
+            {groups.map((group) => (
               <div key={group.scope} role="group" aria-label={group.label} className="flex flex-col pb-2">
                 <div className="flex items-center gap-0.5 pt-1 pr-4 pl-6">
                   <span aria-hidden="true" className="text-xs font-medium text-muted-foreground">
@@ -147,7 +169,7 @@ export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThe
           </nav>
         </aside>
         <div className="min-w-0 flex-1 pb-16">
-          {SETTINGS_NAV_GROUPS.map((group) => (
+          {groups.map((group) => (
             <div key={group.scope} role="group" aria-label={group.label}>
               {group.sections.map((one) => (
                 <section
@@ -161,6 +183,7 @@ export function SettingsScreen({ section, hrefFor, onSectionChange, theme, onThe
                   <SectionBody>
                     {one === "appearance" && <Appearance theme={theme} onThemeChange={onThemeChange} />}
                     {one === "browser" && <ThisBrowser />}
+                    {one === "access" && access !== undefined && <Access access={access} />}
                     {one === "integrations" && <Integrations modelsHref={modelsHref} onOpenModels={onOpenModels} />}
                     {one === "server" && <Server />}
                     {one === "about" && <About />}
@@ -334,14 +357,90 @@ const AUTH_LABEL: Record<NonNullable<TrackingStatus["auth"]>, string> = {
 
 const TRACKING_VARIABLE = "VISIONSET_MLFLOW_ENABLED";
 
+/**
+ * A query's answer where the screen's loading state is the answer's own rows
+ * (`loading`) rather than the generic skeleton bars of `Async`, which are
+ * taller and fewer than the rows they stand in for. A failure is still `Async`'s.
+ */
+function Fact<T>({
+  query,
+  loading,
+  children,
+}: {
+  readonly query: AsyncQuery<T>;
+  readonly loading: ReactNode;
+  readonly children: (data: T) => ReactNode;
+}): JSX.Element {
+  if (!query.isError && (query.isPending || query.data === undefined)) {
+    return (
+      <div aria-busy="true" className="flex flex-col">
+        <span className="sr-only">Loading</span>
+        {loading}
+      </div>
+    );
+  }
+  return <Async query={query}>{children}</Async>;
+}
+
+/** What a skeleton stands in for in a row's value: one 20px line, the height of the text it becomes. */
+function ValueBar({ className }: { readonly className: string }): JSX.Element {
+  return <Skeleton aria-hidden="true" className={cn("h-5", className)} />;
+}
+
+/** The line shown while tracking is off; the loading state reserves exactly its box, since off is the usual answer. */
+function TrackingOffHint({ testId }: { readonly testId?: string }): JSX.Element {
+  return (
+    <span data-testid={testId}>
+      Runs and exports are not logged. Tracking turns on with <Code>{TRACKING_VARIABLE}</Code>.
+    </span>
+  );
+}
+
+function TrackingGuideLink(): JSX.Element {
+  return (
+    <Button variant="ghost" size="sm" className={ROW_PRESS} asChild>
+      <a href={TRACKING_DOCS_URL} target="_blank" rel="noreferrer" data-testid="settings-tracking-docs">
+        Setup guide
+        <ArrowUpRight aria-hidden="true" strokeWidth={1.5} />
+      </a>
+    </Button>
+  );
+}
+
+/** The tracking facts before the answer: the rows a disabled tracking shows, with a skeleton for each value. */
+function TrackingPending(): JSX.Element {
+  return (
+    <>
+      <FieldRow
+        icon={Activity}
+        label="MLflow tracking"
+        hint={
+          <span aria-hidden="true" className="relative block">
+            <span className="invisible">
+              <TrackingOffHint />
+            </span>
+            <Skeleton className="absolute inset-x-0 inset-y-0.5" />
+          </span>
+        }
+        action={<TrackingGuideLink />}
+      >
+        <Skeleton aria-hidden="true" className="h-5 w-16 rounded-full" />
+      </FieldRow>
+      <FieldRow icon={Package} label="MLflow client">
+        <ValueBar className="w-20" />
+      </FieldRow>
+    </>
+  );
+}
+
 function Integrations({ modelsHref, onOpenModels }: { readonly modelsHref: string | undefined; readonly onOpenModels: () => void }): JSX.Element {
   const settings = useWorkspaceSettings();
   return (
     <>
       <div data-testid="settings-tracking" className="flex flex-col">
-        <Async query={settings} loadingRows={2}>
+        <Fact query={settings} loading={<TrackingPending />}>
           {(answer) => <TrackingFacts tracking={answer.tracking} />}
-        </Async>
+        </Fact>
       </div>
       <ModelsRow modelsHref={modelsHref} onOpenModels={onOpenModels} />
     </>
@@ -363,20 +462,9 @@ function TrackingFacts({ tracking }: { readonly tracking: TrackingStatus }): JSX
         label="MLflow tracking"
         testId="settings-tracking-row"
         hint={
-          tracking.enabled ? undefined : (
-            <span data-testid="settings-tracking-off">
-              Runs and exports are not logged. Tracking turns on with <Code>{TRACKING_VARIABLE}</Code>.
-            </span>
-          )
+          tracking.enabled ? undefined : <TrackingOffHint testId="settings-tracking-off" />
         }
-        action={
-          <Button variant="ghost" size="sm" className={ROW_PRESS} asChild>
-            <a href={TRACKING_DOCS_URL} target="_blank" rel="noreferrer" data-testid="settings-tracking-docs">
-              Setup guide
-              <ArrowUpRight aria-hidden="true" strokeWidth={1.5} />
-            </a>
-          </Button>
-        }
+        action={<TrackingGuideLink />}
       >
         <StateChip on={tracking.enabled} testId="settings-tracking-state" />
       </FieldRow>
@@ -447,16 +535,24 @@ function ModelsRow({ modelsHref, onOpenModels }: { readonly modelsHref: string |
         )
       }
     >
-      <span data-testid="settings-models-count" className="tabular-nums">
+      {/* On a line of its own, at the line's height, before and after the count: the hint beside it
+          wraps differently with a count and without one, and the row would change height. On a
+          phone the column beside the action is too narrow for both halves, so there it is always
+          two lines — the total, then what needs setup — and the place held is the place taken. */}
+      <span data-testid="settings-models-count" aria-busy={page === undefined && !connections.isError} className="block min-h-5 w-full tabular-nums max-sm:min-h-10">
         {page === undefined ? (
-          "Model connections"
+          connections.isError ? (
+            <span className="text-muted-foreground">Not available</span>
+          ) : (
+            <Skeleton aria-hidden="true" className="inline-block h-5 w-40 align-top" />
+          )
         ) : (
           <>
             {formatCount(page.total)} {page.total === 1 ? "connection" : "connections"}
             {notReady > 0 && (
-              <span className="text-warning">
-                {" "}
-                · {formatCount(notReady)} {notReady === 1 ? "needs" : "need"} setup
+              <span className="text-warning max-sm:block">
+                <span className="max-sm:hidden"> · </span>
+                {formatCount(notReady)} {notReady === 1 ? "needs" : "need"} setup
               </span>
             )}
           </>
@@ -476,7 +572,7 @@ const EXECUTOR: Readonly<Record<string, { readonly label: string; readonly icon:
 function Server(): JSX.Element {
   const settings = useWorkspaceSettings();
   return (
-    <Async query={settings} loadingRows={3}>
+    <Fact query={settings} loading={<ServerPending />}>
       {({ executor }) => (
         <div data-testid="settings-executor-variables" className="flex flex-col">
           {executor.problem !== null && (
@@ -501,10 +597,29 @@ function Server(): JSX.Element {
               </FieldRow>
             );
           })}
-          <p className="pt-2 text-xs text-muted-foreground">One worker is the default because the workspace store has a single writer.</p>
+          <WorkerNote />
         </div>
       )}
-    </Async>
+    </Fact>
+  );
+}
+
+function WorkerNote(): JSX.Element {
+  return <p className="pt-2 text-xs text-muted-foreground">One worker is the default because the workspace store has a single writer.</p>;
+}
+
+/** The executor's rows before the answer: the variables the server reports are these, so each is its own row, its value a skeleton. */
+function ServerPending(): JSX.Element {
+  return (
+    <>
+      {Object.entries(EXECUTOR).map(([name, known]) => (
+        <FieldRow key={name} icon={known.icon} label={known.label} action={<CopyName name={name} />}>
+          <ValueBar className="w-20" />
+          <Code>{name}</Code>
+        </FieldRow>
+      ))}
+      <WorkerNote />
+    </>
   );
 }
 
@@ -519,18 +634,27 @@ function ExecutorValue({ variable }: { readonly variable: ExecutorVariable }): J
   );
 }
 
+const VERSION_HINT = "The VisionSet server this browser is connected to.";
+
 function About(): JSX.Element {
   const health = useHealth();
   return (
-    <Async query={health} loadingRows={1}>
+    <Fact
+      query={health}
+      loading={
+        <FieldRow icon={Tag} label="Version" hint={VERSION_HINT}>
+          <ValueBar className="w-16" />
+        </FieldRow>
+      }
+    >
       {(answer) => (
-        <FieldRow icon={Tag} label="Version" hint="The VisionSet server this browser is connected to.">
+        <FieldRow icon={Tag} label="Version" hint={VERSION_HINT}>
           <span data-testid="settings-version" className="font-mono tabular-nums">
             {answer["version"] ?? "Not reported"}
           </span>
         </FieldRow>
       )}
-    </Async>
+    </Fact>
   );
 }
 

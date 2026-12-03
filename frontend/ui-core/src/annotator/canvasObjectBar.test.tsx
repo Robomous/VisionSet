@@ -1,13 +1,13 @@
 /**
- * The reassignment picker's canvas anchor, driven against a real store.
+ * The selected object's toolbar on the canvas, driven against a real store.
  *
- * The same shape `panel.test.tsx` has: no `fetch`, no provider, no mock. What is
- * asserted here is *wiring* — that the affordance appears for the right subject,
- * that it applies through the command, and that a digit is claimed. The two claims
- * that need a real browser (a right-click reaching the machine, and the button
- * landing on the shape's corner) are in `frontend/app/e2e/annotate.spec.ts`:
- * jsdom's `getBoundingClientRect` answers all zeros, so a layout
- * assertion here would pass whatever the transform did.
+ * The same shape `panel.test.tsx` has: no `fetch`, no mock store. What is
+ * asserted here is *wiring* — that the bar appears for the right subject with the
+ * right buttons, that each button lands through the path its other door takes,
+ * and that a read-only frame keeps only what reads. The claims that need a real
+ * browser (the bar landing over the shape, clear of its tag) are in
+ * `frontend/app/e2e/annotate.spec.ts`: jsdom's `getBoundingClientRect` answers
+ * all zeros, so a layout assertion here would pass whatever the transform did.
  */
 
 import {
@@ -17,19 +17,35 @@ import {
   selectOnly,
   selectionOf,
 } from "@visionset/annotator";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 
-import { CanvasReassign } from "./CanvasReassign";
+import { TooltipProvider } from "@robomous/ui-core";
+import { stubResizeObserver } from "../testing/resizeObserver.js";
+import { CanvasObjectBar } from "./CanvasObjectBar";
+
+// Every button is a tooltip trigger. See `testing/resizeObserver.ts`.
+beforeEach(() => {
+  stubResizeObserver();
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 const SCHEMA = {
   project_id: "11111111-1111-4111-8111-111111111111",
   version: 1,
   classes: [
     { name: "vehicle", geometries: ["bbox"], color: "#38bdf8", attributes: [] },
-    { name: "pedestrian", geometries: ["bbox"], color: null, attributes: [] },
+    {
+      name: "pedestrian",
+      geometries: ["bbox"],
+      color: null,
+      attributes: [{ name: "occluded", kind: "boolean", required: false, options: null, default: false }],
+    },
     { name: "lane", geometries: ["polygon"], color: "#f97316", attributes: [] },
     { name: "daytime", geometries: ["classification_tag"], color: "#a3e635", attributes: [] },
   ],
@@ -71,39 +87,60 @@ function storeWith(annotations: readonly unknown[]): AnnotatorStore {
 
 function mount(
   store: AnnotatorStore,
-  overrides: Partial<Parameters<typeof CanvasReassign>[0]> = {},
+  overrides: Partial<Parameters<typeof CanvasObjectBar>[0]> = {},
 ): JSX.Element {
   return (
-    <CanvasReassign
-      store={store}
-      view={IDENTITY_VIEWPORT}
-      openFor={null}
-      onOpenChange={vi.fn()}
-      {...overrides}
-    />
+    <TooltipProvider>
+      <CanvasObjectBar
+        store={store}
+        view={IDENTITY_VIEWPORT}
+        openFor={null}
+        onOpenChange={vi.fn()}
+        hiddenIds={new Set()}
+        onToggleHidden={vi.fn()}
+        onEditAttributes={vi.fn()}
+        {...overrides}
+      />
+    </TooltipProvider>
   );
 }
 
 /** One bbox, selected — the ordinary case every assertion below varies from. */
-function selectedBox(): AnnotatorStore {
-  const store = storeWith([annotation("a", "vehicle", "bbox")]);
+function selectedBox(labelClass = "vehicle"): AnnotatorStore {
+  const store = storeWith([annotation("a", labelClass, "bbox")]);
   store.select(selectOnly("a"));
   return store;
 }
 
-describe("when the picker is offered at all", () => {
-  it("rides the one selected shape, and names what it will reassign", () => {
-    render(mount(selectedBox()));
+/** The bar's buttons, by accessible name, in order. */
+function buttons(): readonly string[] {
+  return [...screen.getByTestId("canvas-object-bar").querySelectorAll("button")].map(
+    (one) => one.getAttribute("aria-label") ?? "",
+  );
+}
 
-    expect(screen.getByTestId("canvas-reclass").getAttribute("aria-label")).toBe(
-      "Reassign the selected vehicle",
-    );
+describe("when the bar is up at all", () => {
+  it("rides the one selected shape as a toolbar of icon buttons, each named", () => {
+    render(mount(selectedBox("pedestrian")));
+
+    expect(screen.getByRole("toolbar", { name: "Object: pedestrian" })).toBeTruthy();
+    expect(buttons()).toEqual(["Change class: pedestrian", "Attributes", "Hide", "Delete"]);
+    // Icons only: no button carries words of its own.
+    for (const button of screen.getByTestId("canvas-object-bar").querySelectorAll("button")) {
+      expect(button.textContent).toBe("");
+    }
+  });
+
+  it("offers no attributes button for a class that declares none", () => {
+    render(mount(selectedBox("vehicle")));
+
+    expect(buttons()).toEqual(["Change class: vehicle", "Hide", "Delete"]);
   });
 
   it("is absent with nothing selected, because it has no subject", () => {
     render(mount(storeWith([annotation("a", "vehicle", "bbox")])));
 
-    expect(screen.queryByTestId("canvas-reclass")).toBeNull();
+    expect(screen.queryByTestId("canvas-object-bar")).toBeNull();
   });
 
   it("is absent with two selected, rather than silently acting on the first", () => {
@@ -114,7 +151,7 @@ describe("when the picker is offered at all", () => {
     store.select(selectionOf(["a", "b"]));
     render(mount(store));
 
-    expect(screen.queryByTestId("canvas-reclass")).toBeNull();
+    expect(screen.queryByTestId("canvas-object-bar")).toBeNull();
   });
 
   it("is absent for a classification tag, which the canvas draws nowhere", () => {
@@ -125,25 +162,75 @@ describe("when the picker is offered at all", () => {
     store.select(selectOnly("a"));
     render(mount(store));
 
-    expect(screen.queryByTestId("canvas-reclass")).toBeNull();
+    expect(screen.queryByTestId("canvas-object-bar")).toBeNull();
   });
 
   it("is absent before the stage has been measured, rather than anchored at an invented origin", () => {
     render(mount(selectedBox(), { view: null }));
 
-    expect(screen.queryByTestId("canvas-reclass")).toBeNull();
+    expect(screen.queryByTestId("canvas-object-bar")).toBeNull();
   });
 
-  it("is absent entirely when the document cannot be written", () => {
-    // Gone rather than disabled: every item on it is a write, so a disabled one
-    // is an empty promise with a dropdown — the panel's own call.
-    render(mount(selectedBox(), { readOnly: true }));
+  it("steps aside while a gesture is in flight", () => {
+    render(mount(selectedBox(), { gesturing: true }));
 
+    expect(screen.queryByTestId("canvas-object-bar")).toBeNull();
+  });
+
+  it("keeps only what reads on a frame that cannot be written, and says it is locked", () => {
+    // Class and Delete are gone rather than disabled: each is a write, and a
+    // disabled one is an empty promise — the panel's own call.
+    render(mount(selectedBox("pedestrian"), { readOnly: true }));
+
+    expect(buttons()).toEqual(["Attributes", "Hide"]);
     expect(screen.queryByTestId("canvas-reclass")).toBeNull();
+    expect(screen.getByRole("img", { name: "Read-only" })).toBeTruthy();
   });
 });
 
-describe("what the picker does", () => {
+describe("what the bar's buttons do", () => {
+  it("deletes through the command, so undo brings the object back", async () => {
+    const store = selectedBox();
+    render(mount(store));
+
+    await userEvent.click(screen.getByTestId("canvas-delete"));
+
+    expect(store.document.annotations.has("a")).toBe(false);
+    store.undo();
+    expect(store.document.annotations.has("a")).toBe(true);
+  });
+
+  it("hides the object as the panel's eye does, and offers to show a hidden one", async () => {
+    const onToggleHidden = vi.fn();
+    const { unmount } = render(mount(selectedBox(), { onToggleHidden }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide" }));
+    expect(onToggleHidden).toHaveBeenCalledWith("a");
+    unmount();
+
+    render(mount(selectedBox(), { hiddenIds: new Set(["a"]) }));
+    expect(screen.getByRole("button", { name: "Show" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("opens the object's attributes form through the panel's own door", async () => {
+    const onEditAttributes = vi.fn();
+    const store = selectedBox("pedestrian");
+    render(mount(store, { onEditAttributes }));
+
+    await userEvent.click(screen.getByTestId("canvas-attributes"));
+
+    expect(onEditAttributes).toHaveBeenCalledWith(store.document.annotations.get("a"));
+  });
+
+  it("leaves the keyboard where it was: a press cancels its own focus move", () => {
+    render(mount(selectedBox()));
+
+    // `fireEvent` answers whether the default survived: `false` is a cancelled press.
+    expect(fireEvent.mouseDown(screen.getByTestId("canvas-delete"))).toBe(false);
+  });
+});
+
+describe("what the class menu does", () => {
   it("applies through the command, so undo takes the class back", async () => {
     const store = selectedBox();
     const onOpenChange = vi.fn();

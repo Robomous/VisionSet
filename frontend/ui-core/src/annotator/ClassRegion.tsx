@@ -19,7 +19,7 @@
  *
  * ## The height rule, and why it is stated in rows
  *
- * Three rows' worth of height minimum, one row per class after that, eight rows
+ * One row's worth of height minimum, one 28px row per class after that, six rows
  * maximum — then the region is fixed and the list scrolls inside it. Small
  * schemas get a region proportional to what they hold instead of a fixed box with
  * five empty rows in it, and large ones cannot push the objects region off the
@@ -53,20 +53,15 @@
  */
 
 import {
-  drawableGeometries,
   hotkeyForClass,
-  toolForClass,
   type AnnotationSchema,
   type LabelClass,
-  type Tool,
 } from "@visionset/annotator";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { useState, type JSX, type RefObject } from "react";
 
-import { formatGeometries, geometryLabel } from "../data/geometryCategory";
 import { classColor } from "../palette";
-import { Button, Input, Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
-import { ClassListRow } from "../patterns/DataDisplay";
+import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { MAX_CLASS_ROWS, MIN_CLASS_ROWS, classListHeight } from "./classRegionLayout";
 import { listedInPanel, readOnlyClassReason } from "./toolChoices";
 
@@ -75,19 +70,6 @@ export interface ClassRegionProps {
   /** The drawing class, or `null` for select mode — the tool palette's `V`. */
   readonly activeClass: string | null;
   readonly onActivateClass: (labelClass: string) => void;
-  /**
-   * Which of the armed class's shapes the next drag produces, and how to change
-   * it — the same pair `ToolPalette` takes, held once by the page.
-   *
-   * Here because arming a class stopped answering it. A class accepting a set has
-   * no single implied tool, and until this the only place that answer lived was
-   * the strip at the **far left** of the canvas while the class was chosen on the
-   * right: one decision split across the width of the picture, in a loop repeated
-   * hundreds of times a job. Optional, so a host with no tool state renders the
-   * region as a pure list.
-   */
-  readonly activeTool?: Tool | null;
-  readonly onActivateTool?: (tool: Tool) => void;
   /**
    * Focus target for `c`, held by the page because the keystroke arrives at the
    * canvas's own keyboard root and not at anything in this tree.
@@ -103,16 +85,27 @@ export interface ClassRegionProps {
    * carrying the last opening's name into it would be a prefill nobody asked for.
    */
   readonly onAddClass?: (name: string) => void;
+  /**
+   * How many of each class are on this frame, by class name — what a row ends in.
+   * Absent where the region is shown with no frame behind it, and the rows then
+   * end in their name.
+   */
+  readonly counts?: ReadonlyMap<string, number>;
+  /**
+   * Which of the schema's classes the region lists; absent, the classes a picture
+   * can draw and the keypoints ones. A scan hands over its own — the 3D classes.
+   */
+  readonly listed?: (declared: LabelClass) => boolean;
 }
 
 export function ClassRegion({
   schema,
   activeClass,
   onActivateClass,
-  activeTool = null,
-  onActivateTool,
   filterRef,
   onAddClass,
+  counts,
+  listed = listedInPanel,
 }: ClassRegionProps): JSX.Element {
   const [filter, setFilter] = useState("");
 
@@ -125,7 +118,7 @@ export function ClassRegion({
    * the region either. `hotkeyForClass` is deliberately not derived from it —
    * digits are schema positions and the tag chips show the same ones.
    */
-  const listedClasses = schema.classes.filter(listedInPanel);
+  const listedClasses = schema.classes.filter(listed);
 
   const query = filter.trim().toLowerCase();
   const shown = listedClasses.filter((declared) =>
@@ -167,57 +160,62 @@ export function ClassRegion({
   }
 
   return (
-    <div className="flex shrink-0 flex-col gap-2" data-testid="class-region">
-      <div className="flex items-center justify-between px-2">
-        <span className="text-sm font-medium">Classes</span>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted-foreground" data-testid="class-count">
-            {listedClasses.length} class{listedClasses.length === 1 ? "" : "es"}
-          </span>
-          {/* The same dialog the tool strip's `+` opens, with the same session
-              semantics — one session publishes one version, and the
-              save→publish→repin chain is the page's. Reached from here now
-              because this is where somebody looking at the ontology notices it
-              is missing something. */}
-          <Button
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Add a class"
-            data-testid="class-add"
-            disabled={onAddClass === undefined}
-            onClick={() => onAddClass?.("")}
-          >
-            <Plus className="size-4" />
-          </Button>
-        </div>
+    <div className="flex shrink-0 flex-col pb-1" data-testid="class-region">
+      {/* Paper's section head: the word and its count, quiet, then the one tool. */}
+      <div className="flex h-9 shrink-0 items-center gap-1.5 pr-2 pl-4">
+        <span className="text-xs font-medium text-muted-foreground">Classes</span>
+        <span className="text-xs tabular-nums text-muted-foreground opacity-70" data-testid="class-count">
+          {listedClasses.length}
+        </span>
+        <span className="flex-1" />
+        {/* The dialog every way of adding a class opens, with the same session
+            semantics — one session publishes one version, and the
+            save→publish→repin chain is the page's. */}
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              className="size-7 text-muted-foreground"
+              aria-label="Add a class"
+              data-testid="class-add"
+              disabled={onAddClass === undefined}
+              onClick={() => onAddClass?.("")}
+            >
+              <Plus className="size-3.5" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Add a class</TooltipContent>
+        </Tooltip>
       </div>
 
-      {/* The objects filter's pattern, one region up. Client-side and instant:
-          the schema is already in hand, so a round trip would be a spinner in
-          front of an answer the page is holding. */}
-      <Input
-        ref={filterRef}
-        value={filter}
-        onChange={(event) => setFilter(event.target.value)}
-        onKeyDown={onKeyDown}
-        placeholder="Filter classes…"
-        aria-label="Filter classes"
-        data-testid="class-filter"
-        className="h-8"
-      />
+      {/* Client-side and instant: the schema is already in hand. */}
+      <div className="px-2 pb-1">
+        <label className="flex h-7 items-center gap-1.5 rounded-md border border-input bg-input/20 pr-1 pl-2 focus-within:ring-2 focus-within:ring-ring/40">
+          <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input
+            ref={filterRef}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            onKeyDown={onKeyDown}
+            placeholder="Filter classes"
+            aria-label="Filter classes"
+            data-testid="class-filter"
+            className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-muted-foreground"
+          />
+          <Kbd className="h-5 min-w-5 text-[10px]">C</Kbd>
+        </label>
+      </div>
 
       {listedClasses.length === 0 ? (
         // An invitation rather than an empty list: a project with no classes yet
         // cannot draw anything, and a list showing nothing explains none of that.
-        <p
-          className="px-1 py-4 text-center text-xs text-muted-foreground"
-          data-testid="classes-empty"
-        >
+        <p className="px-4 py-4 text-center text-xs text-muted-foreground" data-testid="classes-empty">
           No classes yet — add one to start drawing.
         </p>
       ) : (
         <div
-          className="overflow-y-auto"
+          className="overflow-y-auto px-2"
           // The one inline dimension in this file, and it is arithmetic rather
           // than a token: the rule is *rows*, and no utility names a multiple of
           // a row height. `classListHeight` is the single spelling of it.
@@ -226,10 +224,7 @@ export function ClassRegion({
           data-rows={Math.min(Math.max(listedClasses.length, MIN_CLASS_ROWS), MAX_CLASS_ROWS)}
         >
           {shown.length === 0 && creatable === null ? (
-            <p
-              className="px-1 py-4 text-center text-xs text-muted-foreground"
-              data-testid="classes-no-match"
-            >
+            <p className="px-2 py-4 text-center text-xs text-muted-foreground" data-testid="classes-no-match">
               No class matches that filter.
             </p>
           ) : (
@@ -239,9 +234,8 @@ export function ClassRegion({
                 declared={declared}
                 schema={schema}
                 selected={declared.name === activeClass}
+                count={counts === undefined ? undefined : (counts.get(declared.name) ?? 0)}
                 onSelect={() => onActivateClass(declared.name)}
-                activeTool={activeTool}
-                {...(onActivateTool === undefined ? {} : { onActivateTool })}
               />
             ))
           )}
@@ -249,10 +243,10 @@ export function ClassRegion({
             <button
               type="button"
               data-testid="class-create"
-              className="flex h-9 w-full shrink-0 items-center gap-2 border-t border-border px-3 text-left text-sm text-muted-foreground hover:bg-muted"
+              className="flex h-7 w-full shrink-0 items-center gap-2 rounded-md px-2 text-left text-[13px] text-muted-foreground outline-none hover:bg-foreground/[0.03] focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => onAddClass?.(creatable)}
             >
-              <Plus className="size-3.5 shrink-0" aria-hidden="true" />
+              <Plus className="size-3 shrink-0" aria-hidden="true" />
               <span className="truncate">Create class “{creatable}”</span>
             </button>
           )}
@@ -262,96 +256,75 @@ export function ClassRegion({
   );
 }
 
+/**
+ * One class, as a calm row: the digit that arms it as plain muted text, an 8px dot
+ * in its colour, its name, and how many of it are on this frame — a zero faint,
+ * since it is the common case and not news. Nothing else trails it: which shape
+ * the class is drawn as is the rail's, one column over; the row only picks the
+ * class. Its colour is the dot alone — the name is never painted with it.
+ */
 function ClassRow({
   declared,
   schema,
   selected,
+  count,
   onSelect,
-  activeTool,
-  onActivateTool,
 }: {
   readonly declared: LabelClass;
   readonly schema: AnnotationSchema;
   readonly selected: boolean;
+  readonly count: number | undefined;
   readonly onSelect: () => void;
-  readonly activeTool: Tool | null;
-  readonly onActivateTool?: (tool: Tool) => void;
 }): JSX.Element {
-  /**
-   * The shapes this row offers, each one a press target.
-   *
-   * Every row, not only the armed one: a chip that also arms its class turns
-   * "this class, then that shape" into one press. The only condition left is a
-   * host that takes the answer, since a picker nothing listens to is worse than
-   * none.
-   *
-   * `drawableGeometries` rather than `geometries` — a tag has no canvas gesture,
-   * and the Tags section is where it is assigned.
-   */
-  const drawable = drawableGeometries(declared);
   const refusal = readOnlyClassReason(declared);
-  if (refusal !== null) {
-    // The disabled row takes no pointer events, so the wrapper holds the hover
-    // and the reason opens on it, as the tool strip's disabled button does.
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <div className="cursor-not-allowed" data-testid={`class-row-${declared.name}-reason`}>
-            <ClassListRow
-              testId={`class-row-${declared.name}`}
-              name={declared.name}
-              geometry={geometryLabel("keypoints")}
-              color={classColor(declared, declared.name)}
-              refusal={refusal}
-              className="pointer-events-none pl-1.5 pr-2"
-            />
-          </div>
-        </TooltipTrigger>
-        <TooltipContent side="left">{refusal}</TooltipContent>
-      </Tooltip>
-    );
-  }
-  const picker =
-    onActivateTool === undefined
-      ? undefined
-      : drawable.map((tool) => ({
-          value: tool,
-          // The word, not a glyph. A square, a spline and a waypoint node are not
-          // self-describing at this size on the one row whose job is telling
-          // shapes apart; the strip can afford them because it is five controls
-          // learned once. The display word, never the wire value.
-          label: geometryLabel(tool),
-          // Lit only on the armed row — a chip drawn as chosen on a class nothing
-          // is armed to would claim a state the canvas is not in. Through
-          // `toolForClass`, because the held tool may be one this class forbids
-          // and the lit chip must be the shape that would actually be drawn.
-          active: selected && toolForClass(declared, activeTool) === tool,
-          onPick: () => {
-            // Arm and choose in one press. The guard keeps them separable:
-            // changing the shape must never move the class, and a rule enforced
-            // by a no-op is a rule no test can watch fail.
-            if (!selected) onSelect();
-            onActivateTool(tool);
-          },
-        }));
+  const hotkey = hotkeyForClass(schema, declared.name);
+  const row = (
+    <button
+      type="button"
+      data-testid={`class-row-${declared.name}`}
+      aria-current={selected ? "true" : undefined}
+      data-selected={selected ? "true" : undefined}
+      aria-disabled={refusal !== null || undefined}
+      onClick={() => {
+        if (refusal === null) onSelect();
+      }}
+      className={cn(
+        "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "transition-[background-color] duration-100 ease-out motion-reduce:transition-none",
+        selected ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
+        refusal !== null && "cursor-not-allowed opacity-50",
+      )}
+    >
+      <span className="w-3 shrink-0 text-center text-[11px] tabular-nums text-muted-foreground">{hotkey ?? ""}</span>
+      {/* The schema's colour, which no utility could name — the one sanctioned inline colour. */}
+      <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ background: classColor(declared, declared.name) }} />
+      {/* The `-name` handle every class row has carried: the one target a caller
+          that wants to *choose this class* presses. */}
+      <span
+        className={cn("min-w-0 flex-1 truncate text-[13px]", selected ? "font-medium text-foreground" : "text-foreground/90")}
+        title={declared.name}
+        data-testid={`class-row-${declared.name}-name`}
+      >
+        {declared.name}
+      </span>
+      {count !== undefined && (
+        <span
+          className={cn("shrink-0 text-xs tabular-nums", count === 0 ? "text-muted-foreground/40" : "text-muted-foreground")}
+          data-testid={`class-row-${declared.name}-count`}
+        >
+          <span className="sr-only">, </span>
+          {count}
+          <span className="sr-only"> on this frame</span>
+        </span>
+      )}
+    </button>
+  );
+  if (refusal === null) return row;
+  // The reason opens on hover and focus; the press is refused in the handler.
   return (
-    <ClassListRow
-        testId={`class-row-${declared.name}`}
-        name={declared.name}
-        // The fallback for a host with no tool state, so it renders a plain list.
-        // Drawable only, like the chips.
-        geometry={formatGeometries(drawable)}
-        {...(picker === undefined || picker.length === 0 ? {} : { shapes: picker })}
-        // `classColor` — schema colour first, else a hash of the name — is the
-        // single spelling, shared with the canvas, so a swatch here and a box out
-        // there are the same colour by construction rather than by two formulas
-        // agreeing.
-        color={classColor(declared, declared.name)}
-        hotkey={hotkeyForClass(schema, declared.name)}
-        selected={selected}
-        onSelect={onSelect}
-        // On the panel's one inset: the swatch starts where the headings do.
-        className="pl-1.5 pr-2"
-      />
+    <Tooltip>
+      <TooltipTrigger asChild>{row}</TooltipTrigger>
+      <TooltipContent side="left">{refusal}</TooltipContent>
+    </Tooltip>
   );
 }

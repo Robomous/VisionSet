@@ -271,13 +271,13 @@ blocks because the review has not.
 
 Review is optional. An `annotated` asset counts toward job completion. If you submit it for
 review, it must move back to `annotated` or forward to `accepted` before the job can complete.
-In the browser, the annotation page offers **Submit for review** or **Accept** when the asset
-allows the action.
+In the browser, the job review's tile for a frame offers **Submit for review** or **Accept** when the
+asset allows the action.
 
 **A reviewer's "no" is `return_to_annotator`**, the `review_pending → annotated` edge. It keeps
 every label and makes the frame writable again; while the frame waits in `review_pending`, every
 label write is refused with `ASSET_NOT_WRITABLE`. The browser offers it as **Return to annotator**
-in the page's *More actions* menu, on a frame that declares it.
+on the job review's tile for a frame that declares it.
 
 **A pre-label has no reject verb.** `pre_labeled` declares `annotate`, `skip` and `confirm` and
 nothing that discards: rejecting a model's labels means deleting them, and deleting the last one

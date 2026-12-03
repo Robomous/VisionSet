@@ -1,7 +1,7 @@
 /**
  * The point-cloud view (#1048), in a real browser: a scan drawn with WebGL2 in its
  * source's declared frame, its cuboid drawn over it, an orbit that moves the
- * picture and a labels toggle that takes the cuboid away.
+ * picture and the rail's hide-all tool that takes the cuboid away.
  *
  * The browser has to offer WebGL2, so the first thing each test does is ask it.
  * Without one the test is skipped with the reason attached, and
@@ -13,6 +13,7 @@
 import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 
 import { assetActions, type Wire } from "./_wire";
+import { closeTracks, openTracks } from "./_frame";
 import { BATCH, JOB, PROJECT, openedWorld, progressStore, serveApi, type Lifecycle, type TrackWorld } from "./_wireApiStub";
 
 const REQUIRE_ENV = "VISIONSET_REQUIRE_WEBGL";
@@ -239,6 +240,51 @@ async function handleAt(page: Page, face: string, prefix = "scan"): Promise<read
   return [x, y];
 }
 
+/** Open the frame pill's display menu, if it is not open. */
+async function openDisplay(page: Page): Promise<void> {
+  const menu = page.getByTestId("scan-display-menu");
+  if ((await menu.count()) === 0) await page.getByTestId("scan-display").click();
+  await expect(menu).toBeVisible();
+}
+
+async function closeDisplay(page: Page): Promise<void> {
+  if ((await page.getByTestId("scan-display-menu").count()) > 0) await page.keyboard.press("Escape");
+  await expect(page.getByTestId("scan-display-menu")).toHaveCount(0);
+}
+
+/** Pick a view preset from the display menu, and leave the menu. */
+async function pickView(page: Page, preset: "perspective" | "top" | "front" | "side"): Promise<void> {
+  await openDisplay(page);
+  await page.getByTestId(`scan-view-preset-${preset}`).click();
+  await closeDisplay(page);
+}
+
+/** Switch a display-menu switch on, whichever way it stands, and leave the menu. */
+async function switchOn(page: Page, testId: "scan-close-ups-toggle" | "scan-cameras-toggle"): Promise<void> {
+  await openDisplay(page);
+  const toggle = page.getByTestId(testId);
+  if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await closeDisplay(page);
+}
+
+/** A reading, once two reads in a row agree: a close-up's camera settles after a change. */
+async function settled<T>(read: () => Promise<T>): Promise<T> {
+  let last = JSON.stringify(await read());
+  await expect
+    .poll(
+      async () => {
+        const now = JSON.stringify(await read());
+        const same = now === last;
+        last = now;
+        return same;
+      },
+      { intervals: [100] },
+    )
+    .toBe(true);
+  return read();
+}
+
 /** A point on the selected box's body, halfway between its top and back handles, which the opening view always sees. */
 async function bodyPoint(page: Page): Promise<readonly [number, number]> {
   const top = await handleAt(page, "top");
@@ -312,8 +358,7 @@ test("a scan draws its points and its cuboid, and never asks for a calibration",
   await expect(view).toHaveAttribute("data-status", "ready");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
   await expect(view).toHaveAttribute("data-label-count", "1");
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
-  await expect(page.getByTestId("object-total")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect(page.getByTestId("point-cloud-summary")).toContainText(`${SCAN.count.toLocaleString("en-US")} points`);
   await expect(page.getByTestId("point-cloud-summary")).toContainText("lidar_flu");
   await expect(page.getByRole("navigation", { name: "Breadcrumb" }).locator('[aria-current="page"]')).toHaveText("Job · 1 scan");
@@ -345,22 +390,27 @@ test("an orbit drag and the arrow keys change the picture", async ({ page }) => 
   const keyed = await shotAfter(view, () => page.keyboard.press("ArrowLeft"));
   expect(keyed.equals(orbited)).toBe(false);
 
-  await shotAfter(view, () => page.getByTestId("reset-scan-view").click());
+  await shotAfter(view, async () => {
+    await openDisplay(page);
+    await page.getByTestId("reset-scan-view").click();
+  });
 });
 
-test("the labels toggle takes the cuboid away and brings it back", async ({ page }) => {
+test("the rail's hide-all tool takes the cuboid away and brings it back", async ({ page }) => {
   await openScan(page);
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  const toggle = page.getByTestId("toggle-scan-labels");
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  const toggle = page.getByTestId("tool-visibility");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
 
   const hidden = await shotAfter(view, () => toggle.click());
-  await expect(view).toHaveAttribute("data-labels", "off");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(view).toHaveAttribute("data-label-count", "0");
   expect((await census(page, hidden)).label).toBe(0);
 
   const shown = await shotAfter(view, () => toggle.click());
-  await expect(view).toHaveAttribute("data-labels", "on");
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(view).toHaveAttribute("data-label-count", "1");
   expect((await census(page, shown)).label).toBeGreaterThan(20);
 });
 
@@ -368,7 +418,11 @@ test("colour by intensity is offered, colour by rgb is not on a scan without col
   await openScan(page);
   const view = page.getByTestId("point-cloud-canvas");
   await expect(view).toHaveAttribute("data-color-mode", "height");
-  await expect(page.getByTestId("color-by-rgb")).toBeDisabled();
+  await openDisplay(page);
+  await page.getByTestId("color-by").click();
+  const rgb = page.getByTestId("color-by-rgb");
+  await expect(rgb).toHaveAttribute("aria-disabled", "true");
+  await expect(rgb).toContainText("records no colour");
   await page.getByTestId("color-by-intensity").click();
   await expect(view).toHaveAttribute("data-color-mode", "intensity");
 });
@@ -386,36 +440,46 @@ test("looking at a scan in an approved batch starts nothing, and Start annotatin
   await expect(banner).not.toContainText(/image|frame/i);
   expect(starts()).toEqual([]);
 
-  await expect(page.getByTestId("scan-edit-toggle")).toBeDisabled();
-  await expect(page.getByTestId("scan-edit-strip").locator("[data-reason]")).toHaveAttribute(
-    "data-reason",
-    /viewing only/,
-  );
+  // A viewer keeps Orbit and the foot of the rail: the editing tools are not offered, and the bar says why.
+  await expect(page.getByTestId("tool-orbit")).toBeVisible();
+  await expect(page.getByTestId("tool-select")).toHaveCount(0);
+  await expect(page.getByTestId("tool-cuboid")).toHaveCount(0);
+  await expect(page.getByTestId("scan-edit-blocked")).toContainText(/viewing only/);
 
   await page.getByTestId("banner-start-batch").click();
   await expect.poll(starts).toEqual([`/batches/${BATCH}/start`, `/jobs/${JOB}/start`]);
   await expect(banner).toHaveCount(0);
-  await expect(page.getByTestId("skip")).toBeEnabled();
+  // The editor is live: the Select tool that was withheld a moment ago answers.
+  await expect(page.getByTestId("scan-edit-blocked")).toHaveCount(0);
+  await expect(page.getByTestId("tool-select")).not.toHaveAttribute("aria-disabled", "true");
+  await page.getByTestId("tool-select").click();
+  await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-editing", "on");
 });
 
-test("in Edit, a drawn cuboid moves, the move undoes, and the save sends the box as drawn", async ({ page }) => {
+test("with Select and Cuboid armed, a drawn cuboid moves, the move undoes, and the save sends the box as drawn", async ({ page }) => {
   const sent = await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
+  await expect(view).toHaveAttribute("data-editing", "off");
+  await expect(page.getByTestId("active-tool")).toHaveText("Orbit");
 
-  await page.getByTestId("scan-edit-toggle").click();
+  await page.getByTestId("tool-select").click();
   await expect(view).toHaveAttribute("data-editing", "on");
-  await page.getByTestId("scan-tool-cuboid").click();
+  await expect(page.getByTestId("active-tool")).toHaveText("Select");
+  await page.getByTestId("tool-cuboid").click();
+  await expect(page.getByTestId("active-tool")).toHaveText("Cuboid");
   await expect(page.getByTestId("scan-cuboid-class")).toContainText("vehicle");
+  await expect(page.getByTestId("scan-cuboid-hint")).toBeVisible();
 
   await drawCuboid(page, view);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
-  await expect(view).toHaveAttribute("data-label-count", "2");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
+  // The box just drawn is the selected one: the overlay draws it, so the points carry the car alone.
+  await expect(view).toHaveAttribute("data-label-count", "1");
   await expect(page.getByTestId("scan-handles")).toBeVisible();
   const drawn = await handleAt(page, "top");
 
   // A press on the body away from every handle moves the box along the ground.
-  await page.getByTestId("scan-tool-select").click();
+  await page.getByTestId("tool-select").click();
   const [bx, by] = await bodyPoint(page);
   await dragIn(page, view, [bx, by], [bx + 90, by - 10]);
   const moved = await handleAt(page, "top");
@@ -449,19 +513,18 @@ test("in Edit, a drawn cuboid moves, the move undoes, and the save sends the box
     await token.fill("a-token");
     await page.getByTestId("token-submit").click();
   }
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-label-count", "2");
 });
 
-test("in Edit, pulling the back face out lengthens the box, the far faces offer no handle, and the toolbar leaves the keys on the view", async ({ page }) => {
+test("with Select armed, pulling the back face out lengthens the box, the far faces offer no handle, and the toolbar leaves the keys on the view", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  await page.getByTestId("scan-tool-cuboid").click();
+  await page.getByTestId("tool-cuboid").click();
   await drawCuboid(page, view);
   await expect(page.getByTestId("scan-handles")).toBeVisible();
-  await page.getByTestId("scan-tool-select").click();
+  await page.getByTestId("tool-select").click();
   // Seen from behind and above, the box's front and bottom faces are turned away and offer no handle.
   await expect(page.getByTestId("scan-handle-back")).toBeVisible();
   await expect(page.getByTestId("scan-handle-top")).toBeVisible();
@@ -486,11 +549,12 @@ test("in Edit, pulling the back face out lengthens the box, the far faces offer 
   await expect.poll(() => handleAt(page, "back")).toEqual(pulled);
 });
 
-test("in Edit, a right drag orbits and a left drag on open ground draws nothing with the select tool", async ({ page }) => {
+test("with Select armed, a right drag orbits and a left drag on open ground draws nothing", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
+  await page.getByTestId("tool-select").click();
+  await expect(view).toHaveAttribute("data-editing", "on");
   const box = await view.boundingBox();
   if (box === null) throw new Error("the view has no box");
   const start = await view.screenshot();
@@ -504,38 +568,44 @@ test("in Edit, a right drag orbits and a left drag on open ground draws nothing 
   expect(orbited.equals(start)).toBe(false);
 
   await dragIn(page, view, [box.width / 2 - 200, box.height - 80], [box.width / 2 - 100, box.height - 40]);
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
-  // Nothing was drawn, so there is nothing to save and no save to report.
-  await expect(page.getByTestId("save-state")).toHaveCount(0);
+  await expect(page.getByTestId("object-count")).toHaveText("1");
+  // Nothing was drawn, so there is nothing to save and no save to report: the pill
+  // is mounted and says nothing.
+  await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "idle");
 });
 
 test("a scan whose source declares no frame cannot be edited, and says why", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA, frame: null });
   await expect(page.getByTestId("point-cloud-summary")).toContainText("no declared frame");
-  const toggle = page.getByTestId("scan-edit-toggle");
-  await expect(toggle).toBeDisabled();
-  const reason = page.getByTestId("scan-edit-strip").locator("[data-reason]");
-  await expect(reason).toHaveAttribute("data-reason", /declares no frame/);
-  await reason.hover();
+  const select = page.getByTestId("tool-select");
+  await expect(select).toHaveAttribute("aria-disabled", "true");
+  await expect(select).toHaveAttribute("aria-label", /declares no frame/);
+  await expect(page.getByTestId("scan-edit-blocked")).toContainText("declares no frame");
+  // `aria-disabled` rather than `disabled`, so it still takes the pointer and its
+  // tooltip can say why — read before the press, which puts a tooltip away.
+  await select.hover();
   await expect(page.getByRole("tooltip")).toContainText("declares no frame");
+  // Playwright will not press a control it reads as disabled on its own, so the
+  // press that must change nothing is forced.
+  await select.click({ force: true });
+  await expect(page.getByTestId("active-tool")).toHaveText("Orbit");
   await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-editing", "off");
 });
 
-test("in Edit, the keys delete, undo, and let go of the selection", async ({ page }) => {
+test("with a tool armed, the keys delete, undo, and let go of the selection", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  await page.getByTestId("scan-tool-cuboid").click();
+  await page.getByTestId("tool-cuboid").click();
   await drawCuboid(page, view);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect(page.getByTestId("scan-handles")).toBeVisible();
 
   await page.keyboard.press("Delete");
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   // A row click leaves focus on the view, so its keys act on the row's label.
   await page.getByTestId("object-select-1").click();
   await expect(page.getByTestId("scan-handles")).toBeVisible();
@@ -543,19 +613,18 @@ test("in Edit, the keys delete, undo, and let go of the selection", async ({ pag
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("scan-handles")).toHaveCount(0);
   // The undone delete is work again, and the bar says so.
-  await expect(page.getByTestId("save-state")).toBeVisible();
+  await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "edited");
 
   await page.getByTestId("object-select-1").click();
   await page.keyboard.press("Delete");
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
-test("in Edit, a footprint drawn after picking the class sets its width and finishes its height with Enter", async ({ page }) => {
+test("with Cuboid armed, a footprint drawn after picking the class sets its width and finishes its height with Enter", async ({ page }) => {
   const sent = await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  await page.getByTestId("scan-tool-cuboid").click();
+  await page.getByTestId("tool-cuboid").click();
   await page.getByTestId("scan-cuboid-class").focus();
 
   const box = await view.boundingBox();
@@ -569,7 +638,7 @@ test("in Edit, a footprint drawn after picking the class sets its width and fini
   await expect(page.getByTestId("scan-height-hint")).toBeVisible();
   await page.mouse.move(box.x + cx - 160, box.y + cy + 40, { steps: 6 });
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect(page.getByTestId("scan-height-hint")).toHaveCount(0);
 
   await expect(page.getByTestId("point-cloud-gl")).toBeFocused();
@@ -580,14 +649,20 @@ test("in Edit, a footprint drawn after picking the class sets its width and fini
   expect(geometry.size[2]).toBeGreaterThan(0.05);
 });
 
-test("a selected cuboid is drawn in the highlight colour instead of its class colour", async ({ page }) => {
+test("a selected cuboid leaves the points' label list and is drawn by the overlay in its class colour", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
+  await expect(view).toHaveAttribute("data-label-count", "1");
+  await expect(page.getByTestId("scan-handles")).toHaveCount(0);
   expect((await census(page, await view.screenshot())).label).toBeGreaterThan(20);
 
   const selected = await shotAfter(view, () => page.getByTestId("object-select-0").click());
-  expect((await census(page, selected)).label).toBe(0);
+  await expect(view).toHaveAttribute("data-label-count", "0");
+  await expect(page.getByTestId("scan-handles")).toBeVisible();
+  await expect(page.getByTestId("scan-outline")).toHaveCount(1);
+  await expect(page.getByTestId("scan-object-bar")).toBeVisible();
+  expect((await census(page, selected)).label).toBeGreaterThan(20);
 });
 
 /** The centre of a handle of the selected box, in its overlay's pixels. */
@@ -601,60 +676,52 @@ async function yawHandle(page: Page): Promise<readonly [number, number]> {
   return [Number(await knob.getAttribute("cx")), Number(await knob.getAttribute("cy"))];
 }
 
-test("in Edit, the top-down view pulls a face and turns the yaw, the perspective view follows, and the save sends both", async ({ page }) => {
+test("with the close-ups on and a box selected, the top pane pulls a face and turns the yaw, the perspective view follows, and the save sends both", async ({ page }) => {
   const sent = await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
   await expect(page.getByTestId("scan-top-down")).toHaveCount(0);
 
-  await page.getByTestId("scan-edit-toggle").click();
+  await switchOn(page, "scan-close-ups-toggle");
+  await expect(page.getByTestId("scan-close-ups-empty")).toBeVisible();
+  await expect(page.getByTestId("scan-top-down")).toHaveCount(0);
+
+  await page.getByTestId("object-select-0").click();
+  await expect(page.getByTestId("scan-close-ups-empty")).toHaveCount(0);
+  await page.getByTestId("tool-select").click();
   const top = page.getByTestId("scan-top-down-canvas");
   await expect(top).toHaveAttribute("data-editing", "on");
   await expect(top).toHaveAttribute("data-scan-view", "top-down");
   await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
-  await expect(top).toHaveAttribute("data-label-count", "1");
-  const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
-  const [cx, cy] = [box.width / 2, box.height / 2];
-
-  // A footprint on open ground left of the scan's centre, wider than it is long: its length
-  // dragged forward up the screen, its width set to the right, then Enter for the width and the height.
-  await page.getByTestId("scan-tool-cuboid").click();
-  await dragIn(page, top, [cx - 140, cy + 60], [cx - 140, cy + 20]);
-  await page.mouse.move(box.x + cx - 60, box.y + cy + 40, { steps: 4 });
-  await page.keyboard.press("Enter");
-  await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
-  await expect(view).toHaveAttribute("data-label-count", "2");
-  await expect(top).toHaveAttribute("data-label-count", "2");
   await expect(page.getByTestId("scan-top-handles")).toBeVisible();
   await expect(page.getByTestId("scan-top-handle-top")).toHaveCount(0);
-  await expect(page.getByTestId("scan-handles")).toBeVisible();
-  await page.getByTestId("scan-tool-select").click();
+  const length = page.getByTestId("scan-fit-length");
+  const yaw = page.getByTestId("scan-fit-yaw");
+  await expect(length).toHaveValue("4.00");
+  await expect(yaw).toHaveValue("17");
+  const box = await top.boundingBox();
+  if (box === null) throw new Error("the top pane has no box");
 
-  // The front face pulled further forward, which the top-down view draws up the screen.
-  const front = await handleCentre(page, "front", "scan-top");
-  const back = await handleCentre(page, "back", "scan-top");
+  // The pane is turned with the box's heading, so its front face is the one up the pane.
+  const front = await settled(() => handleCentre(page, "front", "scan-top"));
+  const back = await settled(() => handleCentre(page, "back", "scan-top"));
   expect(front[1]).toBeLessThan(back[1]);
-  // The perspective view sees the box from behind: its top handle shows the pull.
   const perspectiveTop = await handleAt(page, "top", "scan");
   await page.mouse.move(box.x + front[0], box.y + front[1]);
   await page.mouse.down();
-  await page.mouse.move(box.x + front[0], box.y + front[1] - 80, { steps: 8 });
-  // Mid-drag, before anything is committed, the perspective view's handle has moved with it.
+  await page.mouse.move(box.x + front[0], box.y + front[1] - 30, { steps: 8 });
+  await page.mouse.up();
+  await expect.poll(async () => Number(await length.inputValue())).toBeGreaterThan(4.3);
+  // The perspective view draws the same box: its top handle moved with the pull.
   await expect.poll(async () => {
     const [x, y] = await handleAt(page, "top", "scan");
     return Math.hypot(x - perspectiveTop[0], y - perspectiveTop[1]);
-  }).toBeGreaterThan(5);
-  await page.mouse.up();
-  const pulled = await handleCentre(page, "front", "scan-top");
-  expect(front[1] - pulled[1]).toBeGreaterThan(60);
-  expect(await handleCentre(page, "back", "scan-top")).toEqual(back);
+  }).toBeGreaterThan(1);
 
-  // The yaw handle swept a quarter turn counter-clockwise about the footprint's centre.
-  const knob = await yawHandle(page);
-  const left = await handleCentre(page, "left", "scan-top");
-  const right = await handleCentre(page, "right", "scan-top");
+  // The pane re-centres on the box after the change; the yaw handle then sweeps a quarter turn counter-clockwise.
+  const knob = await settled(() => yawHandle(page));
+  const left = await settled(() => handleCentre(page, "left", "scan-top"));
+  const right = await settled(() => handleCentre(page, "right", "scan-top"));
   const centre = [(left[0] + right[0]) / 2, (left[1] + right[1]) / 2] as const;
   const [dx, dy] = [knob[0] - centre[0], knob[1] - centre[1]];
   await page.mouse.move(box.x + knob[0], box.y + knob[1]);
@@ -666,57 +733,44 @@ test("in Edit, the top-down view pulls a face and turns the yaw, the perspective
     await page.mouse.move(box.x + centre[0] + rx, box.y + centre[1] + ry);
   }
   await page.mouse.up();
-  const turned = await yawHandle(page);
-  expect(turned[0]).toBeLessThan(centre[0] - 10);
+  await expect(yaw).toHaveValue("107");
 
   await page.getByTestId("tool-undo").click();
-  await expect.poll(() => yawHandle(page)).toEqual(knob);
+  await expect(yaw).toHaveValue("17");
   await page.getByTestId("tool-redo").click();
-  await expect.poll(() => yawHandle(page)).toEqual(turned);
+  await expect(yaw).toHaveValue("107");
 
   // Autosave may already have stored part of the work; mod+s sends the rest now.
   await page.getByTestId("point-cloud-gl").focus();
   await page.keyboard.press("ControlOrMeta+s");
   await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "saved");
-  const posts = sent.filter((request) => request.method() === "POST" && request.url().endsWith(`/jobs/${JOB}/annotations`));
-  expect(posts).toHaveLength(1);
   const geometry = lastCuboidSent(sent);
   expect(geometry.type).toBe("cuboid_3d");
-  expect(geometry.yaw).toBeCloseTo(Math.PI / 2, 1);
-  // Forward was pulled out: the box is longer along its heading than across it, as drawn it was not.
+  expect(geometry.yaw).toBeCloseTo(0.3 + Math.PI / 2, 1);
+  // The front face was pulled out: the box is longer than the 4 m it began with.
+  expect(geometry.size[0]).toBeGreaterThan(4.3);
   expect(geometry.size[0]).toBeGreaterThan(geometry.size[1]);
-  expect(geometry.center[1]).toBeGreaterThan(0);
-
-  await page.reload();
-  const token = page.getByTestId("token-input");
-  if (await token.isVisible().catch(() => false)) {
-    await token.fill("a-token");
-    await page.getByTestId("token-submit").click();
-  }
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
 });
 
-test("in Edit, a cuboid drawn by a drag at an angle starts at the drag's yaw", async ({ page }) => {
+test("with the Top view picked, a cuboid drawn by a drag at an angle starts at the drag's yaw", async ({ page }) => {
   const sent = await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  const top = page.getByTestId("scan-top-down-canvas");
-  await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
-  const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
+  await pickView(page, "top");
+  await page.getByTestId("tool-cuboid").click();
+  const box = await view.boundingBox();
+  if (box === null) throw new Error("the view has no box");
   const [cx, cy] = [box.width / 2, box.height / 2];
 
-  // Forward runs up the top-down screen and left to the left: 30 degrees from forward towards left.
+  // Forward runs up the Top view's screen and left to the left: 30 degrees from forward towards left.
   const angle = Math.PI / 6;
   const from = [cx - 100, cy + 60] as const;
   const to = [from[0] - 70 * Math.sin(angle), from[1] - 70 * Math.cos(angle)] as const;
-  await page.getByTestId("scan-tool-cuboid").click();
-  await dragIn(page, top, from, to);
+  await dragIn(page, view, from, to);
   await page.mouse.move(box.x + to[0] + 40 * Math.cos(angle), box.y + to[1] - 40 * Math.sin(angle), { steps: 4 });
   await page.keyboard.press("Enter");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
   await page.getByTestId("point-cloud-gl").focus();
   await page.keyboard.press("ControlOrMeta+s");
@@ -726,7 +780,7 @@ test("in Edit, a cuboid drawn by a drag at an angle starts at the drag's yaw", a
   expect(geometry.size[0]).toBeGreaterThan(geometry.size[1]);
 });
 
-async function vertexAt(page: Page, index: number, prefix = "scan-top"): Promise<readonly [number, number]> {
+async function vertexAt(page: Page, index: number, prefix = "scan"): Promise<readonly [number, number]> {
   const vertex = page.getByTestId(`${prefix}-vertex-${index}`);
   return [Number(await vertex.getAttribute("cx")), Number(await vertex.getAttribute("cy"))];
 }
@@ -739,32 +793,29 @@ async function signInAgain(page: Page): Promise<void> {
   }
 }
 
-test("in Edit, a polyline drawn on the ground saves, and a dragged vertex saves only that label", async ({ page }) => {
+test("with the Top view picked, a polyline drawn on the ground saves, and a dragged vertex saves only that label", async ({ page }) => {
   const sent = await openScan(page, { schema: POLYLINE_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
 
-  await page.getByTestId("scan-edit-toggle").click();
-  const top = page.getByTestId("scan-top-down-canvas");
-  await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
-  await page.getByTestId("scan-tool-polyline").click();
+  await pickView(page, "top");
+  await page.getByTestId("tool-polyline").click();
   await expect(page.getByTestId("scan-polyline-class")).toContainText("lane");
   await expect(page.getByTestId("scan-polyline-hint")).toBeVisible();
   // The hint keeps to one line of its own instead of squeezing the tools beside it.
   expect((await page.getByTestId("scan-polyline-hint").boundingBox())?.height).toBeLessThan(24);
 
-  const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
+  const box = await view.boundingBox();
+  if (box === null) throw new Error("the view has no box");
   const [cx, cy] = [box.width / 2, box.height / 2];
   // Behind the car, on open ground, three clicks and Enter.
   for (const [x, y] of [[cx - 160, cy + 60], [cx - 100, cy + 80], [cx - 40, cy + 60]] as const) {
     await page.mouse.click(box.x + x, box.y + y);
   }
-  await expect(page.getByTestId("scan-top-draft-vertex-2")).toBeVisible();
+  await expect(page.getByTestId("scan-draft-vertex-2")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
-  await expect(top).toHaveAttribute("data-label-count", "2");
-  await expect(page.getByTestId("scan-top-vertex-2")).toBeVisible();
+  await expect(page.getByTestId("object-count")).toHaveText("2");
+  await expect(page.getByTestId("scan-vertex-2")).toBeVisible();
 
   await page.getByTestId("point-cloud-gl").focus();
   await page.keyboard.press("ControlOrMeta+s");
@@ -781,15 +832,16 @@ test("in Edit, a polyline drawn on the ground saves, and a dragged vertex saves 
 
   await page.reload();
   await signInAgain(page);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
-  await page.getByTestId("scan-edit-toggle").click();
-  await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
+  await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
+  await pickView(page, "top");
+  await page.getByTestId("tool-select").click();
   await page.getByTestId("object-select-1").click();
-  await expect(page.getByTestId("scan-top-vertex-2")).toBeVisible();
-  const first = await vertexAt(page, 0);
-  const before = await vertexAt(page, 2);
-  await dragIn(page, top, before, [before[0] + 60, before[1] - 40]);
+  await expect(page.getByTestId("scan-vertex-2")).toBeVisible();
+  const first = await settled(() => vertexAt(page, 0));
+  const before = await settled(() => vertexAt(page, 2));
+  await dragIn(page, view, before, [before[0] + 60, before[1] - 40]);
   const moved = await vertexAt(page, 2);
   expect(Math.hypot(moved[0] - before[0], moved[1] - before[1])).toBeGreaterThan(40);
   expect(await vertexAt(page, 0)).toEqual(first);
@@ -813,24 +865,27 @@ test("in Edit, a polyline drawn on the ground saves, and a dragged vertex saves 
 
   await page.reload();
   await signInAgain(page);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
-  await page.getByTestId("scan-edit-toggle").click();
+  await expect(page.getByTestId("object-count")).toHaveText("2");
+  await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
+  await pickView(page, "top");
+  await page.getByTestId("tool-select").click();
   await page.getByTestId("object-select-1").click();
   await expect.poll(() => vertexAt(page, 2)).toEqual(moved);
 });
 
-test("in Edit, the wheel zooms the top-down view about the point under the pointer", async ({ page }) => {
+test("with the close-ups on, the wheel zooms the top pane about the point under the pointer", async ({ page }) => {
   await openScan(page, { schema: CUBOID_SCHEMA });
-  await page.getByTestId("scan-edit-toggle").click();
+  await switchOn(page, "scan-close-ups-toggle");
+  await page.getByTestId("object-select-0").click();
+  await page.getByTestId("tool-select").click();
   const top = page.getByTestId("scan-top-down-canvas");
   await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
-  await page.getByTestId("object-select-0").click();
   await expect(page.getByTestId("scan-top-handle-front")).toBeVisible();
   const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
+  if (box === null) throw new Error("the top pane has no box");
 
-  // The car sits off the view's centre, so a zoom about the centre would carry it away.
-  const front = await handleCentre(page, "front", "scan-top");
+  // The pane is centred on the box, whose front face sits off the centre, so a zoom about the centre would carry it away.
+  const front = await settled(() => handleCentre(page, "front", "scan-top"));
   expect(Math.hypot(front[0] - box.width / 2, front[1] - box.height / 2)).toBeGreaterThan(30);
   const cursor = [Math.round(front[0]), Math.round(front[1])] as const;
   const span = async (): Promise<number> => {
@@ -855,23 +910,25 @@ test("in Edit, the wheel zooms the top-down view about the point under the point
   expect(await offCourse()).toBeLessThan(1.5);
 });
 
-test("at the 768 px floor, the status tag and object count cover none of the scan's own chrome", async ({ page }) => {
+test("at the 768 px floor, the frame info's ⓘ covers none of the scan's own chrome", async ({ page }) => {
   await page.setViewportSize({ width: 768, height: 1024 });
   await openScan(page, { schema: CUBOID_SCHEMA });
-  await page.getByTestId("scan-edit-toggle").click();
-  await expect.poll(() => drawCount(page.getByTestId("scan-top-down-canvas"))).toBeGreaterThan(0);
-  // The cuboid tool widens the strip with its class pick, so it wraps onto a row of its own.
-  await page.getByTestId("scan-tool-cuboid").click();
+  await expect.poll(() => drawCount(page.getByTestId("point-cloud-canvas"))).toBeGreaterThan(0);
+  await switchOn(page, "scan-close-ups-toggle");
+  await switchOn(page, "scan-cameras-toggle");
+  // The cuboid tool widens the bar with its class pick.
+  await page.getByTestId("tool-cuboid").click();
 
-  const status = page.getByTestId("object-total").locator("xpath=../..");
-  for (const id of ["point-cloud-summary", "scan-edit-strip", "scan-top-down"]) {
+  // The stage's top-left is the ⓘ alone while the card is shut (it grows over the stage when asked).
+  const status = page.getByTestId("frame-info");
+  for (const id of ["scan-camera-band", "scan-close-ups", "tool-options"]) {
     const [a, b] = [await status.boundingBox(), await page.getByTestId(id).boundingBox()];
     if (a === null || b === null) throw new Error(`no box for ${id}`);
     const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-    expect(overlaps, `the status column overlaps ${id}`).toBe(false);
+    expect(overlaps, `the frame info overlaps ${id}`).toBe(false);
   }
 
-  // Wide enough for the views side by side, the column keeps to the perspective one.
+  // Wide enough for the close-ups beside it, the ⓘ keeps to the perspective view.
   await page.setViewportSize({ width: 1024, height: 768 });
   await expect.poll(async () => {
     const [a, b] = [await status.boundingBox(), await page.getByTestId("scan-perspective").boundingBox()];
@@ -879,25 +936,23 @@ test("at the 768 px floor, the status tag and object count cover none of the sca
   }).toBe(true);
 });
 
-test("in Edit, polyline vertices drawn across a ramp take the ramp's height, and the flat part's", async ({ page }) => {
+test("with the Top view picked, polyline vertices drawn across a ramp take the ramp's height, and the flat part's", async ({ page }) => {
   const sent = await openScan(page, { schema: POLYLINE_SCHEMA, scan: rampBuffer() });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  const top = page.getByTestId("scan-top-down-canvas");
-  await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
-  await page.getByTestId("scan-tool-polyline").click();
+  await pickView(page, "top");
+  await page.getByTestId("tool-polyline").click();
 
-  const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
+  const box = await view.boundingBox();
+  if (box === null) throw new Error("the view has no box");
   const [cx, cy] = [box.width / 2, box.height / 2];
   // Forward reads up the screen: one vertex on the flat part, two up the ramp.
   for (const [x, y] of [[cx, cy + 80], [cx + 10, cy - 40], [cx + 20, cy - 120]] as const) {
     await page.mouse.click(box.x + x, box.y + y);
   }
-  await expect(page.getByTestId("scan-top-draft-vertex-2")).toBeVisible();
+  await expect(page.getByTestId("scan-draft-vertex-2")).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
 
   await page.getByTestId("point-cloud-gl").focus();
   await page.keyboard.press("ControlOrMeta+s");
@@ -912,70 +967,70 @@ test("in Edit, polyline vertices drawn across a ramp take the ramp's height, and
   expect(points[2]?.[2]).toBeGreaterThan(-0.3);
 });
 
-test("in Edit, undo while a polyline is drawn steps back its last vertex, from the keys and the island alike, and leaves the history alone", async ({ page }) => {
+test("with the Top view picked, undo while a polyline is drawn steps back its last vertex, from the keys and the bar alike, and leaves the history alone", async ({ page }) => {
   await openScan(page, { schema: POLYLINE_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
-  const top = page.getByTestId("scan-top-down-canvas");
-  await expect.poll(() => drawCount(top)).toBeGreaterThan(0);
+  await pickView(page, "top");
+  await page.getByTestId("tool-select").click();
 
   // An earlier edit in the history, which an undo of a vertex must not reach.
   await page.getByTestId("object-select-0").click();
   await page.keyboard.press("Delete");
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
 
-  await page.getByTestId("scan-tool-polyline").click();
-  const box = await top.boundingBox();
-  if (box === null) throw new Error("the top-down view has no box");
+  await page.getByTestId("tool-polyline").click();
+  const box = await view.boundingBox();
+  if (box === null) throw new Error("the view has no box");
   const [cx, cy] = [box.width / 2, box.height / 2];
   for (const [x, y] of [[cx - 160, cy + 60], [cx - 100, cy + 80], [cx - 40, cy + 60]] as const) {
     await page.mouse.click(box.x + x, box.y + y);
   }
-  await expect(page.getByTestId("scan-top-draft-vertex-2")).toBeVisible();
+  await expect(page.getByTestId("scan-draft-vertex-2")).toBeVisible();
 
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("scan-top-draft-vertex-2")).toHaveCount(0);
-  await expect(page.getByTestId("scan-top-draft-vertex-1")).toBeVisible();
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("scan-draft-vertex-2")).toHaveCount(0);
+  await expect(page.getByTestId("scan-draft-vertex-1")).toBeVisible();
+  await expect(page.getByTestId("object-count")).toHaveText("0");
 
   await page.getByTestId("tool-undo").click();
-  await expect(page.getByTestId("scan-top-draft-vertex-1")).toHaveCount(0);
-  await expect(page.getByTestId("scan-top-draft-vertex-0")).toBeVisible();
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("scan-draft-vertex-1")).toHaveCount(0);
+  await expect(page.getByTestId("scan-draft-vertex-0")).toBeVisible();
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   // A redo has no draft step to put back, and never reaches the history mid-draw.
   await expect(page.getByTestId("tool-redo")).toHaveAttribute("aria-disabled", "true");
 
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("scan-top-draft-vertex-0")).toHaveCount(0);
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("scan-draft-vertex-0")).toHaveCount(0);
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   await page.keyboard.press("ControlOrMeta+z");
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
 });
 
-test("in Edit, every edit to the scan is saved on its own, and a box being drawn holds the save", async ({ page }) => {
+test("with Cuboid armed, every edit to the scan is saved on its own, and a box being drawn holds the save", async ({ page }) => {
   const sent = await openScan(page, { schema: CUBOID_SCHEMA });
   const writes = (method: string): number =>
     sent.filter((request) => request.method() === method && request.url().includes(`/jobs/${JOB}/annotations`)).length;
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await page.getByTestId("scan-edit-toggle").click();
 
-  await page.getByTestId("scan-tool-cuboid").click();
+  await page.getByTestId("tool-cuboid").click();
   await drawCuboid(page, view);
-  await expect(page.getByTestId("object-count")).toHaveText("2 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect.poll(() => writes("POST")).toBe(1);
   await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "saved");
 
   // The second edit on the frame, with no mod+s.
+  await page.getByTestId("object-menu-0").click();
   await page.getByTestId("object-delete-0").click();
-  await expect(page.getByTestId("object-count")).toHaveText("1 object");
+  await expect(page.getByTestId("object-count")).toHaveText("1");
   await expect.poll(() => writes("DELETE")).toBe(1);
   await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "saved");
 
   // A third, then a footprint left at its width step: the save waits for the box.
+  await page.getByTestId("object-menu-0").click();
   await page.getByTestId("object-delete-0").click();
-  await expect(page.getByTestId("object-count")).toHaveText("0 objects");
+  await expect(page.getByTestId("object-count")).toHaveText("0");
   const box = await view.boundingBox();
   if (box === null) throw new Error("the view has no box");
   const [cx, cy] = [box.width / 2, box.height / 2];
@@ -989,8 +1044,11 @@ test("in Edit, every edit to the scan is saved on its own, and a box being drawn
   await expect(page.getByTestId("save-state")).toHaveAttribute("data-state", "saved");
 });
 
-const SCAN_CONTROLS = ["color-by-height", "color-by-intensity", "toggle-scan-labels", "reset-scan-view"] as const;
-const ISLAND_CONTROLS = ["tool-undo", "tool-redo", "skip", "prev-asset", "open-gallery", "finish-job"] as const;
+// The view's own controls in the frame pill, and the rail's tools.
+const SCAN_CONTROLS = ["scan-zoom-out", "scan-zoom-in", "scan-display", "tool-orbit", "tool-select", "tool-visibility"] as const;
+// The panel's stepper and the context bar's far end. A single scan is the last scan,
+// so `Review job` is on the bar.
+const FRAME_CONTROLS = ["tool-undo", "tool-redo", "open-review", "prev-asset", "next-asset", "open-gallery"] as const;
 
 /** The ids among `ids` whose own centre is covered by something that is not part of them. */
 async function covered(page: Page, ids: readonly string[]): Promise<string[]> {
@@ -1013,55 +1071,54 @@ async function covered(page: Page, ids: readonly string[]): Promise<string[]> {
   }, ids);
 }
 
-/** Which of the island and the scan's controls lie over the top-down view's canvas, where its handles are pressed. */
-async function overTopDown(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const view = document.querySelector('[data-testid="scan-top-down-canvas"]')?.getBoundingClientRect();
-    if (view === undefined) return ["no top-down view"];
-    return ["frame-island", "point-cloud-controls"].filter((id) => {
-      const r = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
-      return r !== undefined && r.x < view.right && view.x < r.right && r.y < view.bottom && view.y < r.bottom;
-    });
-  });
-}
-
 const WIDTHS = [768, 820, 880, 940, 1000, 1024, 1080, 1180, 1240, 1300, 1360] as const;
 
-test("at every width from 768 to 1360 px, the island and the scan's controls cover neither each other nor the top-down view", async ({ page }) => {
+test("at every width from 768 to 1360 px, the rail, the panel, the context bar and the frame pill's scan controls cover none of each other", async ({ page }) => {
   test.setTimeout(60_000);
   await page.setViewportSize({ width: WIDTHS[0], height: 900 });
   await openScan(page, { schema: CUBOID_SCHEMA });
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await expect(page.getByTestId("point-cloud-controls")).toBeVisible();
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => covered(page, [...SCAN_CONTROLS, ...ISLAND_CONTROLS]), { message: `View at ${width}` }).toEqual([]);
+    await expect.poll(() => covered(page, [...SCAN_CONTROLS, ...FRAME_CONTROLS]), { message: `Orbit at ${width}` }).toEqual([]);
   }
 
-  await page.getByTestId("scan-edit-toggle").click();
-  await expect.poll(() => drawCount(page.getByTestId("scan-top-down-canvas"))).toBeGreaterThan(0);
+  // The cuboid tool widens the bar with its class pick.
+  await page.getByTestId("tool-cuboid").click();
+  await expect(page.getByTestId("scan-cuboid-class")).toBeVisible();
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 900 });
-    await expect.poll(() => covered(page, [...SCAN_CONTROLS, ...ISLAND_CONTROLS]), { message: `Edit at ${width}` }).toEqual([]);
-    await expect.poll(() => overTopDown(page), { message: `Edit at ${width}` }).toEqual([]);
+    await expect.poll(() => covered(page, [...SCAN_CONTROLS, ...FRAME_CONTROLS, "scan-cuboid-class"]), { message: `Cuboid at ${width}` }).toEqual([]);
   }
 });
 
-test("a scan's page carries no 2D tool chrome, and ? on the view opens the scan's own shortcuts", async ({ page }) => {
+test("a scan's page carries its own tool rail and bar and no 2D tool chrome, and ? on the view opens the scan's own shortcuts", async ({ page }) => {
   await openScan(page);
   const view = page.getByTestId("point-cloud-canvas");
   await expect.poll(() => drawCount(view)).toBeGreaterThan(0);
-  await expect(page.getByTestId("tool-options")).toHaveCount(0);
-  await expect(page.getByRole("navigation", { name: "Tools" })).toHaveCount(0);
+  // The rail is the picture's, with the scan's tools in it, and a scan opens on Orbit.
+  const rail = page.getByRole("navigation", { name: "Tools" });
+  await expect(rail).toHaveCount(1);
+  await expect(rail.getByTestId("tool-orbit")).toHaveAttribute("aria-pressed", "true");
+  await expect(rail.getByTestId("tool-select")).toBeVisible();
+  await expect(rail.getByTestId("tool-visibility")).toBeVisible();
+  await expect(rail.getByTestId("tool-help")).toBeVisible();
+  // The context bar names the tool in hand and says what a drag does: a scan has no 2D tools to name.
+  await expect(page.getByTestId("tool-options")).toHaveCount(1);
+  await expect(page.getByTestId("active-tool")).toHaveText("Orbit");
+  await expect(page.getByTestId("scan-orbit-hint")).toBeVisible();
   await expect(page.getByTestId("annotation-page")).not.toContainText("picks a class");
-  await expect(page.getByTestId("prev-asset")).toHaveAttribute("aria-label", "Previous scan");
+  // Both ends of a one-scan job, in the scan's own noun.
+  await expect(page.getByTestId("prev-asset")).toHaveAttribute("aria-label", "This is the first scan");
+  await expect(page.getByTestId("next-asset")).toHaveAttribute("aria-label", "This is the last scan");
+  await expect(page.getByTestId("asset-position")).toContainText("Scan 1 of 1");
 
   await page.getByTestId("point-cloud-gl").focus();
   await page.keyboard.press("?");
   const sheet = page.getByTestId("shortcut-sheet");
   await expect(sheet).toHaveAttribute("data-sheet", "scan");
-  await expect(sheet.locator("[data-chord]")).toHaveCount(9);
+  await expect(sheet.locator("[data-chord]")).toHaveCount(13);
   await expect(sheet).not.toContainText(/frame/i);
   await page.keyboard.press("?");
   await expect(sheet).toHaveCount(0);
@@ -1075,13 +1132,17 @@ test("a scan whose source request fails says so with a retry, and never that it 
   await expect(failure).toContainText("The workspace is busy");
   await expect(page.getByTestId("point-cloud-summary")).toContainText("frame unknown");
   await expect(page.getByTestId("point-cloud-summary")).not.toContainText("no declared frame");
-  await expect(page.getByTestId("scan-edit-strip").locator("[data-reason]")).toHaveAttribute("data-reason", /could not be read/);
+  const select = page.getByTestId("tool-select");
+  await expect(select).toHaveAttribute("aria-disabled", "true");
+  await expect(select).toHaveAttribute("aria-label", /could not be read/);
+  await expect(page.getByTestId("scan-edit-blocked")).toContainText("could not be read");
 
   source.failing = false;
   await failure.getByRole("button", { name: "Try again" }).click();
   await expect(failure).toHaveCount(0);
   await expect(page.getByTestId("point-cloud-summary")).toContainText("lidar_flu");
-  await page.getByTestId("scan-edit-toggle").click();
+  await expect(select).not.toHaveAttribute("aria-disabled", "true");
+  await select.click();
   await expect(page.getByTestId("point-cloud-canvas")).toHaveAttribute("data-editing", "on");
 });
 
@@ -1123,16 +1184,21 @@ test("a scan of a sequence lists its tracks, steps to the next scan on its cuboi
   await requireWebGl2(page);
   const sent = await serveScan(page, openedWorld(), { schema: CUBOID_SCHEMA, tracks: scanTracks(), seeded: [CAR, OTHER_CAR, PARKED_LATER, CAR_LATER] });
 
-  await expect(page.getByTestId("track-region")).toBeVisible();
-  await expect(page.getByTestId("track-row-track-1")).toContainText("vehicle scene-1-car");
-  await expect(page.getByTestId("track-row-track-1")).toContainText("2 frames");
+  // Its tracks (and tags) open from the rail's own buttons.
+  await expect(page.getByRole("navigation", { name: "Tools" }).getByTestId("tool-tracks")).toBeVisible();
+  await expect(page.getByTestId("track-region")).toHaveCount(0);
   await expect(page.getByTestId("object-track-0")).toBeVisible();
   await expect(page.getByTestId("object-track-1")).toHaveCount(0);
+  await openTracks(page);
+  await expect(page.getByTestId("track-row-track-1")).toContainText("vehicle scene-1-car");
+  await expect(page.getByTestId("track-row-track-1")).toContainText("2 frames");
+  await closeTracks(page);
 
   await page.getByTestId("object-track-0").click();
   await expect(page.getByTestId("track-where")).toHaveText("On this frame at 1");
   await page.getByTestId("track-next").click();
-  await expect(page.getByTestId("asset-position")).toContainText("2/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Scan 2 of 2");
+  await openTracks(page);
   await expect(page.getByTestId("track-where")).toHaveText("On this frame at 2");
   await expect(page.getByTestId("object-row-1")).toHaveAttribute("data-selected", "true");
   await expect(page.getByTestId("object-row-0")).toHaveAttribute("data-selected", "false");
@@ -1142,8 +1208,10 @@ test("a scan of a sequence lists its tracks, steps to the next scan on its cuboi
   await expect(page.getByTestId("object-track-1")).toHaveCount(0);
 
   await page.getByTestId("track-previous").click();
-  await expect(page.getByTestId("asset-position")).toContainText("1/2");
+  await expect(page.getByTestId("asset-position")).toContainText("Scan 1 of 2");
+  await closeTracks(page);
   await page.getByTestId("object-select-1").click();
+  await openTracks(page);
   await expect(page.getByTestId("track-observe")).toHaveAttribute("data-reason", "The track already follows an object on this frame");
   await page.getByTestId("track-start").click();
   await expect(page.getByTestId("track-done")).toHaveText("Started a track at frame 1");

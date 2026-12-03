@@ -10,124 +10,154 @@ See [The browser client](../ui.md) for its API and save flow,
 ## The workspace is self-sufficient
 
 The editor saves before navigating back or moving between assets. Create missing classes from
-the class list. Use the frame button to open the job's gallery over the editor and return to
-the same frame or open another one.
+the class list. Use the frame dock's grid button to open the job's frames over the editor and
+return to the same frame or open another one.
 
 ## The layout
 
-**Three fixed zones under one bar, and one island on the picture.** A 48px bar runs the full
-width; under it, the tool rail on the left, the stage in the middle, and the panel on the
-right, full height. The moves made on every frame float over the stage in one island under
-the hand. Nothing in a zone changes position from frame to frame.
+**A bar, then three fixed columns: the rail, the picture and the panel.** A 48px bar runs the
+full width; under it, the tool rail at the left edge, the stage taking the room between, and the
+panel at the right edge, all full height. The reading order is the work's: the tools that draw,
+the picture drawn on — with which frame, the way to the others and the zoom floating on it in one
+pill — then the panel that holds what can be drawn and what is drawn. Nothing changes position
+from frame to frame.
 
 | Zone | Contents |
 | --- | --- |
-| Bar | back (heading the rail's column) · the batch's name `›` `Job · n frames` (`Job · n scans` for a job of scans) · pinned `v{n}` badge — then, at the far end, the job's progress · a hairline · the save state · the frame's review move · overflow `⋯` |
-| Rail | the tools, the hand; at the foot, hide/show all objects, then help. Absent on a scan, whose column the stage takes |
-| Stage | the tool's own bar (the active tool and the class it draws; while Suggest is armed, its options and its state) over the picture, on an image only; on the picture, the status tag and under it the object count and hint top-left, notices top-right, the island bottom-centre, zoom bottom-right |
-| Panel | Classes, Tags, and Objects. Tracks also appears for assets with sequence occurrences. |
+| Bar | back (heading the rail's column) · the batch's name `›` `Job · n frames` (`Job · n scans` for a job of scans) — then, at the far end, the save state and the job's progress |
+| Rail | four runs: Select and the hand; the shapes, then Suggest, then the shapes not drawable yet; the frame's tags (on a schema with a tag class) and the sequence's Tracks (on a frame of a sequence); at the foot, hide/show all objects, then the shortcut sheet. On a scan the same runs hold the scan's tools: Select and Orbit; Cuboid and 3D polyline; the scan's tags and tracks; the same foot |
+| Stage | the tool's bar over the picture (the active tool and the class it draws; while Suggest is armed, its options and its state; at its far end, *Confirm labels*, *Review job* on the last frame, then undo and redo). On a scan the same bar names the scan's tool, the class it draws and what the next press does, with the same far end. On the picture: the frame's information ⓘ top-left, with the frame's tag chips beside it on a schema with a tag class, notices top-right, and the frame dock bottom centre — `‹ Frame n of m ›`, the job's frames, the zoom; on a scan, the scan's zoom and its display menu |
+| Panel | 256px, after the stage: Classes and Annotations, from its top |
+
+**There is no Next and no Skip.** Walking a job is navigation: the dock's `‹` / `›` and the
+arrow keys `←` / `→` save first and move — the same save-first path the frames panel, going to
+a number, `shift+←` / `shift+→` (ten frames), `Home` / `End` and back take,
+so there is one pipeline and one place the no-lost-work rule is enforced. A frame with labels
+is settled by the kernel as the labels are written (`progress_after_annotating`), so nothing has
+to be pressed to finish it. What is left at the end is decided in **the job's review**, where
+every frame that still needs a decision is in view at once — below.
 
 **The bar says where you are and where the work stands, and nothing on it moves between
 frames.** The breadcrumb truncates before anything on the right gives way. Below a 56rem bar
-(the 768 px viewport floor) the progress drops its bar and keeps `settled / total`, and the save
-state keeps its icon and drops its word, except `Not saved`; both stay full in the
+(the 768 px viewport floor) the progress drops its word and keeps `settled / total`, and the
+save state keeps its dot and drops its word, except `Not saved`; both stay full in the
 accessible name.
 
-- **The job's progress is shown here and nowhere else**: a slim bar split by frame state —
-  one segment per state, in the same tokens as the Overview's timeline cells
-  (`progressCellClass`), easing to their new widths — beside `settled / total` in tabular
-  figures. *Settled* is the product's own word, `SETTLED_PROGRESS` (annotated, skipped,
-  accepted): the total less `outstandingWork`, so it never goes backwards when a frame is
-  accepted. The settled number rolls in from below when it changes (220ms; a fade under
-  reduced motion). Hovering or focusing it opens every state counted — dot, word, count and
-  share — with a mini bar and how many frames still need a person. There is no key that jumps
-  to the next such frame, so the card names none.
-- **The save state says where the work is, without a tooltip** — `Edited`, `Saving`, `Saved`,
-  or, after a refusal, `Not saved` in the `warning` tone. A cloud that fills in as the change
-  lands: the four icons are all mounted and crossfade (opacity, scale from 0.25, blur from
-  4px; 200ms on the strong ease-in-out), and the four words share one grid cell, so its width
-  never changes. It is a live `status`. *Why* a save was refused is a sentence in the notice
-  column, never here. The page saves on its own — see [`ui.md`](../ui.md#saving) — so there
-  is no Save button; `⌘S` saves at once.
-- **The review move is one outline control**, chosen from the frame's own `allowed_actions`:
-  `submit_for_review`, else `accept` — mutually exclusive by construction. When the wire
-  declares neither it stays, **disabled with its reason** (`Label this frame first`, `confirm
-  them first, with the check on the frame's tag`, the closed batch's sentence), because a slot
-  that came and went frame by frame would move the save state under the pointer; which of the
-  two words it shows then is copy, and whether it can be pressed is `declares` alone.
-  `complete` is deliberately not ranked against them: it is the *job's* action, and it
-  co-declares with `submit_for_review` on the commonest path, so ranking them would hide
-  Finish job exactly where most jobs end. Submitting carries a tooltip saying what it means,
-  because this product has no annotator identity — a submitted frame is marked for a review
-  pass, not routed to a person. `Confirm labels` is not on the bar: it is on the status tag.
-  The reviewer's send-back, `Return to annotator`, is a rarer answer and lives in the *More actions*
-  menu, offered only on a frame that declares `return_to_annotator`; it keeps the frame's labels and
-  makes it editable again.
+- **The job's progress is shown here and nowhere else**: a muted pill with a ring — the settled
+  share, closing in `success` — beside `settled / total settled` in tabular figures. It is an
+  image-role label (`n of m frames settled`), not a control: it opens nothing. *Settled* is
+  the product's own word, `SETTLED_PROGRESS` (annotated, skipped, accepted): the total less
+  `outstandingWork`, so it never goes backwards when a frame is accepted. The settled number
+  rolls in from below when it changes (220ms; a fade under reduced motion), and the ring's arc
+  eases to its new length. What is still waiting, state by state, is the job's review's — below.
+- **The save state says where the work is, without a tooltip** — `Edited`, `Saving`,
+  `All saved`, or, after a refusal, `Not saved` in the `warning` tone. A pill with a hairline: a
+  dot that is the state (muted while edited, pulsing while saving, `success` once saved,
+  `warning` after a refusal) and the word, the four words sharing one grid cell so its width
+  never changes. It is a live `status`, and it comes first, before the progress. **It claims a
+  save only after one**: on a frame that has only been looked at it is mounted but empty and
+  hidden (`data-state="idle"`), so its room is kept and nothing beside it moves when the first
+  edit arrives. *Why* a save was refused is a sentence in the notice column, never here. The page
+  saves on its own — see [`ui.md`](../ui.md#saving) — so there is no Save button; `⌘S` saves at once.
+- **There is no review move on the bar and no overflow menu.** Submit for review, Accept and
+  Return to annotator are moves on a frame's tile in the job's review, offered by the same rule
+  as every other move there. The keyboard shortcuts are the rail's help button, or `?`.
 
-**The island holds the moves made on every frame**, bottom-centre over the picture:
-`[undo] [redo] | [Skip X] | [‹] [⊞ n / m] | [Next ↵]`. It is one `toolbar`, `rounded-xl` on
-`background` at 95% with a blur and a layered hairline-and-shadow lift, its controls 36px and
-`rounded-lg` inside a 4px inset. Like the rail's buttons, none of them takes the focus on
-press, so the canvas keeps the keyboard.
+**The frame dock is which frame, the way to the others, and the zoom — one pill on the
+picture.** At the stage's bottom centre: `‹`, `Frame n of m` in tabular figures, `›`; the grid
+button (`⊞`, or `g`) that opens the job's frames; then `− 86% +`, fit (`mod+0`) and fullscreen.
+It is built as the canvas bars are, one size up — 32px buttons in a 36px pill on `popover`,
+lifted with `vs-float`, each naming its action and its key in a tooltip. The position is as wide
+as the job's widest number, so walking a job does not shuffle the arrows under a cursor that has
+not moved, and a press on it turns it into a field: type a number, Enter goes there (through the
+same save-first path), Escape puts it back. At either end an arrow stays, withheld with its reason
+(`This is the last frame`), so the pill keeps its shape. None of its buttons takes the focus on
+press, so the canvas keeps the keyboard; arriving on a frame hands the keyboard to its view, so a
+walk of `→` presses reaches every frame. The picture is fitted above the band the pill stands
+in, so at fit the pill covers none of it; zoomed or panned, the picture may pass under it.
 
-- **`Next` is the page's one filled control**, and it always reads `Next`. It is the
-  save-first advance — the same path `‹`, the gallery and back take — so there is one save
-  pipeline and one place the no-lost-work rule is enforced; it waits behind a save already out
-  rather than being disabled by it. It carries its key, `↵`, drawn in the fill's own foreground
-  at 15% — a muted chip inverts into a smudge on a filled ground. There is no `›`: Next is the
-  forward move, and back is only an icon because it is the rarer one.
-- **On the last frame `Finish job` takes Next's slot**, in place, and is not rendered anywhere
-  else. Where it renders and cannot be pressed on an editable page, it carries why
-  (`aria-disabled` and a tooltip). On a read-only page it is natively `disabled`, and the same
-  tooltip moves to a focusable wrapper around it, so the reason is still read on hover and on
-  keyboard focus. `complete` is reachable from the last frame only.
-- **`⊞ n / m` is which frame, and the way into all of them**: it opens the frame gallery, in
-  tabular figures so walking a job does not shuffle the arrows under a cursor that has not
-  moved.
-- **Skip** (`X`) — **Un-skip** in its place on a skipped frame — is gated on the wire's
-  declaration and, where the wire withholds it, disabled *with the reason*; its keycap shows
-  only while the move is live. Skip and Un-skip keep the frame verbs' lifetime rather than the
-  mode's: a closed batch or a finished job has nothing to skip on any frame, so they leave.
-- **Undo and redo** are disabled with the reason (`Nothing to undo`) rather than hidden,
-  because an empty history is a state a person is in constantly. They keep the frame verbs'
-  lifetime: on a settled frame inside an open job they stay, withheld (`Viewing only`), so the
-  island keeps its shape as the job is walked — Skip and Un-skip share one width, and so do
-  Next and Finish job, for the same reason — and once the whole job is closed they leave with
-  Skip.
+**The tool bar's far end is what is done to the frame as a whole, then the command log.**
+
+- **`Confirm labels`**, while the wire declares `confirm` — the frame's model-written labels
+  kept in one press, with their count. It does not move off the frame: confirming is keeping
+  what is on screen, and the way on is the stepper.
+- **`Review job`** on the last frame, where the walk through the job ends — with the count of
+  frames still needing a decision, filled once that count is zero. `r` opens the review from
+  any frame, and so does the frames panel's *Review job*.
+- **Undo and redo**, disabled with the reason (`Nothing to undo`) rather than hidden, because an
+  empty history is a state a person is in constantly. They keep the frame verbs' lifetime: on a
+  settled frame inside an open job they stay, withheld (`Viewing only`), so the bar keeps its
+  shape as the job is walked; once the whole job is closed they leave.
 - **Autosave says when a gesture is holding it**: once the wait is up while a drag, an open
   polygon or a pending suggestion is in progress, the save state carries
   `data-autosave="held"`, and the save goes the moment the gesture ends. A scan's labels are
   autosaved the same way: the frame keeps both documents, the wait restarts on a change to
   either, one plan carries both, and a box or polyline being drawn or a drag in the scan's
   editor holds the save as a drag on the picture does.
-- **The save state claims a save only after one**: it is absent on a frame that has only been
-  looked at, and appears once this visit has unsaved work or has saved.
-- **Where the picture is too narrow for the island and the zoom widget side by side** (a
-  52rem stage), the zoom widget rises above the island instead, and below 36rem the island
-  drops its keycaps — so the two never overlap down to the editor's minimum viewport.
-- **On a scan the view's own controls** (colour by, labels, reset view) take the zoom widget's
-  place, in one bottom row with the island: the island centred, the controls in the row's
-  right-hand cell, the island moving left of centre before the two would touch, and below a
-  50rem stage the controls stacked above the island at the right. Neither is drawn over the
-  other in View or in Edit, and in Edit the top-down view keeps its foot clear for that row
-  (one row's height, two below 50rem), so no handle there sits under either.
+- **On a scan** the bar holds the scan's tool, the class a drawing tool draws as (a select of
+  the classes that hold that shape) and one muted line on what the next press does — or why the
+  editing tools cannot be used — where a picture's tool options are, with the same far end. A
+  scan's view zooms its own camera, so the frame dock's end holds the scan's zoom (− and +) and
+  its display menu instead of a picture's zoom. How many of the scan's points the view holds,
+  and its frame, is a muted line at the view's bottom left, gone on a view too narrow for it and
+  the dock both.
 
-**The status tag says which frame and where it stands**, top-left on the picture: the
-content-hash head (there is no filename on the wire), the progress word beside its dot —
-**status is never colour alone** — and, when a model wrote any of the frame's labels, `N from
-the model`. While the wire declares `confirm`, the tag carries the move that keeps them: an
-attached check (`CheckCheck` in `primary`, behind a hairline) named `Confirm labels`, beside
-the word that says where the labels came from. Under the tag, the object count and **the
-hint**, which says what the next press does with the active tool — `Drag to draw a box`,
-`Click an object to suggest its outline` — and names only live bindings, each as a keycap. A
-viewer gets no hint; the banner is that frame's one explanation.
+**The job's review settles what is left and finishes the job** — a dialog over the editor with
+every frame of the job as a tile, the ones still needing a decision first (`Needs a decision`,
+then `In review`, `Pre-labeled`, `Not labeled`, `Excluded`, `All`). Each tile offers the moves the frame's
+own `allowed_actions` declare: **Confirm labels** (`confirm`), **Exclude** (`skip`),
+**Include again** (`restore`) and the review pass's own three — **Submit for review**
+(`submit_for_review`, to `review_pending`), **Accept** (`accept`) and **Return to annotator**
+(`return_to_annotator`, back to `annotated`, keeping the labels and making the frame editable
+again) — and **Open**, which saves and opens the frame. Submitting is marking a frame for a review
+pass, not routing it to a person: this product has no annotator identity. Where the kernel names
+a refusal for a move (`withheld_actions`), the move is drawn disabled with that sentence;
+otherwise it is absent — nothing here reads a progress and decides a move is legal. There is no
+*No objects*: recording a reviewed empty frame has no declared action, so an empty frame is
+excluded or labelled (see [Annotations](../annotations.md)). Every move saves the open frame
+first and stays in the review — none of them navigates; a refused one says so above the tiles. **`Finish job`** is at the
+review's head: the job's own action, `complete`, withheld with its reason and its count — `3
+frames still need a decision — label, confirm or exclude them to finish the job` — until every
+frame is settled.
 
-**A key is drawn one way, as a `Kbd` keycap** — on Skip (`X`), on the tag chips and in the
-hint; the hotkey goes on ghost and outline controls, from `core/input/bindings.ts` — and Next
-carries `↵` in its own colours. `enter` is the one key with two meanings: the polygon ring
-close while a shape is in progress, and *next frame* otherwise. Both are in the shortcut
-sheet, which derives its rows from the live binding registry. There is no binding for `←` /
-`→` between frames.
+**An excluded frame says so, with its remedy**: the notice over the picture (`… is excluded,
+so it will not reach the dataset …`) carries **Include again** while the wire declares
+`restore`.
+
+**The frame's information is an ⓘ, top-left on the picture.** Shut, it is only the icon (32px).
+Pressed, or on `i`, it grows in place into a card — over the picture, moving nothing — whose
+first line is `Frame n of m ·` and the progress word beside its dot (**status is never colour
+alone**). Under it: the content-hash head, there being no filename on the wire, with a button
+that copies the full hash; the labels, and, when a model wrote any of them, `N from the model`;
+the picture's facts, or the scan's (size and format, point count, the source's name, the position
+in a video, when it was added) — only those the wire has; and a footer naming the schema version
+the batch is pinned to (`v1 pinned`), with `· v2 is active` when the project's active version is
+newer. The pin is the contract the batch is judged against and it is movable, so it is said
+here; the source's name and the active version are read only while the card is open. Opening it
+does not take the keyboard from the canvas; Escape or a press outside closes it. Its words stay
+in the page while it is shut but are inert and hidden.
+
+**The frame's tags are chips beside the ⓘ**, on a schema that declares a tag class. A tag is a
+label of the whole picture, so it has no row in the objects list; the row of chips says which
+ones the frame has, in place, without opening anything: each chip is the class's swatch and its
+name (the word is always there — a state is never colour alone), in the schema's order, as many
+as four and then `+n`. A frame with none says `No tags`, quietly; a schema with no tag class
+shows nothing at all, since a row saying *No tags* where none can exist would claim something
+is missing. One press on the row opens the frame's tags popover under it — the same popover the
+rail's tag button and `t` open, and where the tags are edited (below) — and the chips follow a
+tag as it is toggled there. The row is laid over the stage beside the ⓘ's 32px corner, so
+nothing moves when a tag arrives or goes; while the ⓘ card is open the card grows over it and
+the row fades out and leaves the tab order. On a frame that cannot be written the chips are
+shown and the popover's own are disabled. A tag class has no group and no required tag: the
+chips are flat, and the row never warns.
+
+**A key is drawn one way, as a `Kbd` keycap** — on the tag chips, the class rows and in
+tooltips; the hotkey goes on ghost and outline controls, from `core/input/bindings.ts`. `enter`
+closes a polygon ring, finishes a line and accepts a suggestion, and does nothing with nothing in
+progress; `←` / `→` step between frames, `shift+←` / `shift+→` ten at a time and `Home` / `End`
+to the ends, `g` opens the job's frames, `-` / `=` zoom, `r` opens the review, `t` the frame's
+tags and `i` the frame's information. All are in
+the shortcut sheet, which derives its rows from the live binding registry.
 
 ## In-editor messages, and waits
 
@@ -137,10 +167,9 @@ stage's top and right edges: a refused save, a refused progress move, and a batc
 that could not be opened. **The suggest tool is not in that column**: what it is doing,
 why it cannot, and its options are the tool's own, so they are said in the tool's bar
 above the picture (*The tool strip*, below) and never over the thing being outlined. Top-right is the corner nothing else occupies:
-the status tag and the hint are top-left, the island bottom-centre, the zoom cluster
-bottom-right. The tag, the hint and the zoom cluster are one chrome — `background` at 95%
-with a blur, lifted by a hairline and a small shadow (pure black; in dark, a pure white
-hairline), never an outline — and the island takes the same lift a step deeper.
+the information ⓘ is top-left and the frame dock bottom centre. The ⓘ is Paper's chip — a
+`background` surface with a hairline border, `rounded-[10px]` — and the frame dock is lifted
+as the canvas bars are, with `vs-float`.
 The column is a stack, most-blocking first, because more than one of those can be true at
 once. Its body wraps mid-token — a model reference is one unbroken string and no fixed
 width guarantees the next one fits, so wrapping is the invariant and the width is comfort.
@@ -150,22 +179,37 @@ Work that has begun and shows nothing is the state in which *working* and *broke
 alike, so the trigger is the request leaving. The floor is the asymmetry: appearing is
 free, and disappearing after two frames is the glitch. Where a wait has a second threshold
 worth crossing, what appears is **prose**, never a second indicator. The worked example is
-the suggest tool: its bar says `Looking at that…` from the moment the request is
-dispatched, and past 1.5s an ⓘ appears beside it whose card says that the first click on a
-frame is the slow one.
+the suggest tool: from the moment the request is dispatched a sweep crosses the region the
+model is reading and a chip beside it says `Looking at that…`; past 1.5s the chip says
+`Still looking…` with a second line saying that the first click on a frame is the slow one,
+and an ⓘ appears in the bar whose card says the same.
 
-**A wait is reported in one place, and never at the cursor.** An indicator sitting on the
-picture, next to the pointer, reads as the machine having *seized* rather than as work in
-progress — it is in the way of the thing being looked at, and it moves with the hand. The
-tool's bar is out of the way, says the same thing in words, and is where every other answer
-about the tool already appears. **An indicator is never brand-coloured**: quiet neutrals, at low
-opacity, at the place the person is already looking.
+**A wait is shown over what is being read, and never at the cursor.** A ring or a spinner
+beside the pointer reads as the machine having *seized* rather than as work in progress — it
+moves with the hand and sits on the thing being looked at. The suggest tool's wait is a
+*region*, not a mark at the click: a band of white light with a class-colour front sweeping a
+screen-sized neighbourhood of the click (clipped to the picture), the held proposal's box on a
+refine, or the whole frame for Detect all, over a tenth of the class colour with a class-colour
+edge (`CanvasSuggestionWait`, a stage overlay beside the canvas bars, inert to the pointer).
+Its words are a floating chip beside the region on the popover's surface with `vs-float`, so
+they read over a bright floor and a dark one alike — below it, else above, right or left (for
+Detect all, inside the frame along its top, then its bottom), at the first spot that covers no
+shape's tag and no canvas bar. The tags' places come from the tag layer's own pure layout
+(`shapeTagRects`), never from the DOM, and are worked out only while a request is out. The
+bar keeps a small spinner and the answering model's name; the phrase is still its live
+`status`, read by a screen reader and hidden from the eye, and the chip is hidden from
+assistive technology, so the wait is announced once. Transform and opacity only; under reduced
+motion the band holds still as a white wash and the words stay. There is no busy cursor.
+**An indicator is never brand-coloured**: class colour and white on the picture, quiet
+neutrals in the bar.
 
 ## The classes region
 
-Class selection is a **list** in the side panel's upper region — what is being chosen
+Class selection is a **list** in the panel's upper region — what is being chosen
 between is the ontology, and a list keeps all of it one click away, so *what can I draw
-here* is always on screen. Rows carry swatch · name · geometry chips · hotkey badge, in the
+here* is always on screen. Rows are calm, 28px: the hotkey digit as muted text · an 8px dot in
+the class's colour · the name · how many of the class are on this frame (a zero faint, since it
+is the common case and not news), nothing else, in the
 **schema's authored order and only that**: a persistent list that reordered itself by
 recency would move rows under the cursor, and the digits are schema positions. `c` focuses
 its filter, Enter takes the first match, digits 1–9 activate directly, and the derived tool
@@ -182,48 +226,34 @@ asset, because somebody labelling one class across a clip picks it once, and it 
 re-pin. It stops at the job's edge, the same scope the clipboard has and for the same
 reason — a paste and a drawing class both belong to one pinned schema.
 
-**Every row's shapes are chips, and every chip is a press target.** A class accepts a *set*
-of geometries, so arming a class does not pick the shape by itself. One chip per
-**drawable** geometry, labelled with the geometry **word** — glyphs are not
-self-describing at chip size on the one row whose job is telling shapes apart. What a press
-does depends on the row, and the two readings are one rule — *this class, this shape*:
-
-- On the **armed** row the active chip is lit and pressing another switches the tool and
-  **never the class** — changing shape must not move somebody's labels to a class they did
-  not choose.
-- On an **unarmed** row no chip is lit, and pressing one arms the class *with that shape*,
-  in one press.
-- Pressing the **name** arms the class with its first drawable shape.
-
-The cost is that a row carrying chips is a `role="group"` with an inner name button rather
-than one row-wide `<button>` — HTML forbids interactive descendants inside a button. A row
-carrying a **refusal** never picks: it falls back to the plain button, the only one that
-can be `disabled`, so the rule stays *explained and inert*.
+**A row picks the class, and the rail picks the shape.** A class accepts a *set* of
+geometries; pressing a row arms the class with its first drawable shape, and which of its
+shapes is drawn is the rail's — the rail lists the project's whole set of shapes whatever class
+is armed, lighting the armed class's own, and pressing a shape the armed class cannot produce arms
+the class that can. The rows used to carry a chip per shape; the rail is the one control for
+that decision, so the chips went. Each row is one button. A row carrying a
+**refusal** is that button `aria-disabled`, with the reason as its tooltip — *explained and
+inert*.
 
 Geometry words are **display labels, never wire values** — `box`, not `bbox`; `tag`, not
-`classification_tag`. One map, `GEOMETRY_LABELS`, shared with the tool strip; lowercase,
-because the same word is read as a chip in a row and inside a sentence.
-
-**What gives way, stated: the row's height.** The chips wrap beneath the name and stay
-right-aligned in the same column every unwrapped row's chips sit in, so a long name gets
-the whole first line and the list keeps the one vertical edge it is scanned down.
-Truncating a control is worse than truncating a label, and every chip is a control.
+`classification_tag`. One map, `GEOMETRY_LABELS`, shared with the tool strip.
 
 **A class that declares only `classification_tag` is not in this list at all.** It has no
-canvas gesture; the Tags region is where it is assigned. It is also excluded from the count
+canvas gesture; the frame's tags — opened from the rail — are where it is assigned. It is also excluded from the count
 the region's height rule reads.
 
 ## The side panel
 
-The whole of the right column, full height, which is 288px (320px from 1536px — headroom for a class
-naming three shapes, withheld below that on purpose: the minimum supported viewport must
-not be charged for a width chosen on a large monitor). Flush with the column on `card`;
-moving between frames and settling one are the island's and the bar's, not this column's. **Three stacked
-regions, no tabs and no splitter** — Classes, Tags, Annotations. A tab is a claim that
-things are alternatives, and these are three answers about one frame, read top to bottom:
-*what may I draw*, *what is true of the whole picture*, *what have I drawn*. All three are
-on screen at once. On a frame of a sequence source a fourth, Tracks, sits under them: it answers a
-question about the sequence rather than the frame, *what follows this object from frame to frame*.
+The panel, after the picture at the right edge, full height and 256px, with a hairline on its
+left. Flush with the column on `card`; its head moves between frames (above), and settling a
+frame is the job review's, not this column's. **Two stacked regions, no tabs and no splitter** — Classes, Annotations. A tab
+is a claim that things are alternatives, and these are two answers about one frame, read top to
+bottom: *what may I draw*, *what have I drawn*. Both are on screen at once. The frame's tags —
+*what is true of the whole picture* — are said on the stage by a row of chips and open from the
+rail's tag button (or `t`) beside it, or from that row, because they are set once per frame rather
+than read on every press; the panel still renders them as a region for a host that has no rail. On a frame of a sequence source, Tracks answers a question
+about the sequence rather than the frame, *what follows this object from frame to frame*; it is
+not in the panel either, but in a popover opened from the rail (below).
 
 **A region with nothing to show is not rendered**, and its divider goes with it: no class
 anything can be drawn with and no keypoints class, or no class declaring a tag. A heading over an empty box is a
@@ -232,16 +262,18 @@ frame is the normal state of a fresh one, and it says so in words.
 
 **Classes (upper).** Header — the word `Classes`, the class count in muted meta, and a `+`
 opening the add-a-class dialog; then a `Filter classes…` input; then the rows described
-above. Its height is **content-driven and stated in rows**: a floor of 3 rows' worth, one
-row per class after that, a ceiling of 8, after which the region is fixed and the list
-scrolls inside it. The count it is computed from is the **schema's listed classes** — the
+above. Its height is **content-driven and stated in rows**: a floor of one 28px row, one
+row per class after that, a ceiling of 6 (168px), after which the region is fixed and the list
+scrolls inside it — eight 32px rows left a 700px window about three objects below. The count it is computed from is the **schema's listed classes** — the
 drawable ones and any keypoints class — never the filtered ones — a height that tracked the filter would reflow the region below it
 on every keystroke. The header and the filter are not rows and do not scroll away. A
-keypoints class nothing can draw is listed and counted as a disabled row reading `keypoints`;
-hovering it shows the Keypoints tool's reason, it has no hotkey chip, and a filter's Enter
+keypoints class nothing can draw is listed and counted as a disabled row;
+hovering it shows the Keypoints tool's reason, it has no digit, and a filter's Enter
 skips it.
 
-**Tags (middle).** Rendered only when the pinned schema declares a `classification_tag`
+**Tags (from the rail or the stage).** In the editor they open beside the rail's tag button (`t`) — on a
+scan too — or under the stage's row of tag chips — as a popover that Escape or an outside press closes; a host with no rail renders them as the panel's
+middle region. Offered only when the pinned schema declares a `classification_tag`
 class. Header — the word `Tags` and the assigned count — then one line of meta prose,
 `Tags apply to the whole image.`, which is the whole difference between this region and the
 two around it. Then the chips: rounded-full, swatch, name, and either the hotkey digit or a
@@ -251,52 +283,85 @@ classes as the schema declares, which is the kernel's own rule, so the chips enf
 nothing the kernel would contradict. The region has its own capped scroller, so thirty tag
 classes cannot push the objects region off the panel. **No filter** — the lists rule is
 about rows, and these are chips in a wrapping cloud, read at a glance; a third filter input
-inside a 288px panel that already has two would cost more attention than it saves. Revisit
+inside a panel that already has two would cost more attention than it saves. Revisit
 if a real schema arrives with enough tag classes to disprove it.
 
 **Annotations (lower).** Takes all remaining height and scrolls independently, and holds
 **drawn shapes only** — a tag has no coordinates, renders in neither canvas layer, and is
 assigned in the region above; counting it here would give a tagged-but-undrawn frame
 `1 object` and a hide button that hides nothing. Top to bottom: header (the word
-`Objects` and the object count — hiding every object is the rail's hide/show-all button at
+`Annotations` and the count, `k of N` while a filter narrows the list — hiding every object is the rail's hide/show-all button at
 its foot, which writes the same hidden set the rows' eyes do, so there is one such control
 and nothing to keep in step); the filter — *always*
 rendered, because a control that appears once a list is long enough is a control nobody
-finds; then the object rows. A row reads `[swatch class ⌄] [values] [•] [✦] … #N [eye] [trash]`:
-the class name at the class rows' size, then a muted, truncating summary of the object's
-values (a select's, number's or string's value; a boolean by its name when it is true; the
-shape's name too, where the class accepts more than one geometry and so the class alone does
-not tell two rows apart), then a small warning dot when a required attribute has no value,
-then the model mark, and the object's number at the end. A keypoints label is listed after
-the drawn shapes, numbered and counted with them, as `[swatch class keypoints] … #N [eye]`: it
-cannot be selected or deleted, hovering it shows the Keypoints tool's reason, and its eye hides
-it from the canvas like any other row. Selected = accent border + tint,
-hidden = 50% opacity. The whole row is the select target; the class name, the mark and the
-two icons sit on it as controls of their own. Selecting from a row does not take keyboard focus:
-the press leaves focus where it was, and if it was outside the canvas it moves to the canvas,
-which reads its chords off its own root, so Delete and the other keys act on the selection. Eye and trash show on hover, on keyboard focus
-inside the row and on the selected row — a column of icons per object was the loudest thing
-in the list — and always where there is no hover; a hidden object's eye never hides, since it
-is the only sign the object is there. Every row, heading and swatch in the panel starts on
-one inset.
+finds; then the rows — **calm rows**, one quiet 28px line each, the detail on demand.
 
-**The selected row opens its attributes.** When the selected object's class declares
-attributes, their controls open beneath the row — a label column and the control, one line
-each, with the booleans as a wrap of chips on the control column — rising in over 200 ms
-(none under reduced motion; closing is a selection change and never waits on it). A select
-with four options or fewer is a segmented radiogroup, and pressing the chosen option again
-clears it; with more it is a select reading *Choose*, with a clear button beside it once it
-holds a value. A number or a string is a compact field that commits on blur or Enter and
-reverts on Escape — a number that does not parse is shown invalid and never written, and an
-emptied field clears the attribute. A boolean is a chip that says its own name: on writes
-`true`, off writes `false`, because the kernel reads *required* as a key being present and a
-boolean somebody switched off has been answered. Clearing removes the key. Every change is
-`replaceAnnotationCommand` with the new attributes — one change, one undo step, exactly like a
-reassignment — and a field's draft is committed even when a press on the canvas closes the row
-before the field could blur. Read-only renders the same controls, disabled.
+| | A row shows |
+| --- | --- |
+| At rest | `#N` · an 8px dot in the class's colour · the class · its values as **one muted line** (truncated; the row's title says all of it) · **one status glyph** |
+| Hover, keyboard focus in the row | the same, with edit attributes, hide and `⋯` faded in (150ms) over the line's end on a ground that fades in from the left — laid over the line, never laid out in it, so nothing moves |
+| Selected | a tint (`foreground` at 5%), the actions kept, and a second line opening (≤200ms, interruptible) with the values as quiet chips and each missing required value as an outlined chip with the warning dot — display only |
 
-**Required is information.** The dot beside a row and beside an attribute's name (*Needs a
-value* on hover, and as its accessible name) says a required attribute is empty. Nothing is
+The status glyph is the most urgent of: a required value with none (the warning dot), hidden,
+a model's work (the sparkle), a track — and its tooltip and accessible name say every one of
+them, with a small corner dot when there is more than the glyph shows. A person's complete,
+visible, untracked shape carries none: absence is the human case. The values line says, in
+declared order, a select's value, a true boolean's name, a number's or a string's name then its
+value — the shape's name first where the class accepts more than one geometry — and a boolean
+that is false, or absent, says nothing. **Colour is the class's dot and nothing else**: no
+class-coloured text, chips on a muted surface (`muted-foreground` at 8%) in muted ink, the
+warning colour on the missing dot alone.
+
+The `⋯` — and a right-click on the row, which selects it — opens the row's menu: *Edit
+attributes*, **Class ▸** (the same `reassignChoices` rows the canvas's right-click and object bar
+draw, digits included, a refused class disabled with its reason), *Show track* when a track
+follows the object, *Hide*, and *Delete* last. A write the frame does not permit is absent from
+it. A keypoints label is listed after the drawn shapes, numbered and counted with them, reading
+`keypoints · view only`: it cannot be selected or deleted, hovering that shows the Keypoints
+tool's reason, and its hide action hides it from the canvas like any other row. A scan's cuboid
+or 3D polyline reads `3D box` or `3D polyline` and its true attributes on the values line
+(`3D box · parked`), and, selected, its extents and heading on a second line (`4.60 × 1.90 ×
+1.55 m · yaw 0°`; a polyline's vertex count); it selects from its row, its eye hides it from
+the scan view, and its track and its delete are in its menu. Hidden = the row's words at 45%. The whole row is the select target —
+an invisible button filling it — and the row's own controls sit above it as siblings, never
+inside it. Selecting from a row does not take keyboard focus: the press leaves focus where it
+was, and if it was outside the canvas it moves to the canvas, which reads its chords off its
+own root, so Delete and the other keys act on the selection. ↑/↓ move between rows for a
+keyboard already in the list, and Enter on the selected row opens its attributes. The actions
+always show where there is no hover. Every row, heading and dot in the panel starts on one
+inset.
+
+**An object's attributes open in a form beside the panel.** A row whose class declares
+attributes carries an edit button (`Edit attributes of object N`) — on hover, on keyboard focus
+inside the row and on the selected row, like hide and `⋯` — and Enter on the selected row and the
+canvas bar's *Attributes* open the same form. It opens a non-modal dialog
+anchored to that row, to the **left** of the panel and over the stage: 344px wide, with a 6.5rem
+label column and a control per attribute in the class's declared order, and a head naming the
+class and the number, how many values are needed, and a `×`. It never covers the panel, and
+nothing in the list moves when it opens. It follows the selection — selecting another object
+moves it to that row (to one whose class has nothing to edit, or to no object, closes it) — and
+it is not dismissed by a press elsewhere, since choosing a value and drawing are one working
+session. Escape or the `×` closes it. Focus follows the WAI-ARIA pattern for a non-modal
+dialog: the edit button moves focus to the first control, and closing from inside returns it to
+the button; a form that only followed the selection does not take the keyboard. Escape in a
+field with a draft reverts the field first.
+
+A select is a full-width dropdown reading *Choose*, or segments when it has at most three options
+that are each at most eight characters, so every option reads whole; pressing the chosen
+segment again clears it, and a clear `×` sits beside any select, number or string that has a
+value. A boolean is a switch that says **Yes**, **No** or **Not set**: off writes `false` — the
+kernel reads *required* as a key being present, so a boolean somebody switched off has been
+answered — and *Not set* is only what an absent key says. A number is an input that commits on
+blur or Enter and reverts on Escape; one that does not parse is shown invalid and never
+written. A string is a textarea that grows to show all of itself and commits the same way;
+Enter commits it and never adds a line. An emptied field clears the attribute, and clearing
+removes the key. Every change is `replaceAnnotationCommand` with the new attributes — one
+change, one undo step, exactly like a reassignment — and a field's draft is committed even
+when a press on the canvas moves the form before the field could blur. Read-only renders the
+same controls, disabled, with a line saying why and no clear buttons.
+
+**Required is information.** The dot in a row's status and beside an attribute's name (*Needs a
+value* on hover — on the row it names the attributes — and as its accessible name) says a required attribute is empty. Nothing is
 disabled or refused because of it, and a required value can be cleared like any other — the
 rule is the kernel's (`MissingRequiredAttribute`, on save), and a client that enforced it would
 be a second spelling of it.
@@ -319,7 +384,7 @@ toggle **rings that vertex on the canvas and writes its number beside it** — t
 `highlightedVertex`, beside the selection and outside the history — which is how "vertex 23"
 is found on a lane. Only the pointed-at vertex is numbered: forty numbers over the picture
 would hide the lane they label. Ctrl/⌘+Z and Shift+Ctrl/⌘+Z on a focused toggle undo and
-redo; see the keyboard note under the pinned version badge.
+redo; see the keyboard note under the pinned version.
 
 In the read-only mode the toggles stay, **disabled rather than hidden** — `aria-disabled`,
 so they keep the tab stop, the arrows and the canvas highlight — and the hint goes, because
@@ -338,8 +403,13 @@ points: a moved lane or vertex keeps it, an inserted vertex takes the state of t
 before it — so a vertex added inside an occluded run stays occluded — and a deleted vertex
 takes its own state with it.
 
-**Tracks (bottom), on a frame of a sequence source.** A [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
-follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source, so the
+**Tracks (a popover), on a frame of a sequence source.** A [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
+follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source. The
+rail's Tracks button (`tool-tracks`, the tracks glyph) toggles a popover beside it holding the region, on a scan as on a
+picture. An object row's track
+glyph (when the track is what its status shows) and its menu's *Show track* open the popover too, on that track. Escape or a press outside closes it and the canvas keeps the keyboard; only one
+popover, Tags or Tracks, is open at a time, and moving to another frame shuts it. The button is there when the frame sits in a
+sequence whose tracks were read, and also when that read failed, so the failure has somewhere to be said. The
 region reads the frame's occurrences in every source (`GET
 /projects/{id}/assets/{id}/occurrences`) and renders only when it has some; a folder's frame and an
 upload in no sequence have none. A scan of a point-cloud sequence has the same region, the same
@@ -364,7 +434,7 @@ The followed track opens beneath the list: its standing in this batch in a line
 (`3 of 4 settled in this batch · 2 outside it`, from `GET /tracks/{id}/status`, derived on every
 read), `‹` and `›` either side of where it is on this frame (`On this frame at 12`), then the writes.
 **A step opens the asset of the track's previous or next observation, through the same save-first
-path as Next**, and only an asset this job carries: observations on assets another job holds — the
+path as the stepper**, and only an asset this job carries: observations on assets another job holds — the
 rest of a sequence a correction batch did not take — are passed over, and the frame it lands on says
 `Passed over 2 frames outside this job.` Where nothing in the job lies that way the arrow stays,
 disabled with its reason (`No later frame on this track`, or `Every later frame of this track is
@@ -402,7 +472,7 @@ track's class and deleting a track are not offered in the editor.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and
-position on hover (`On track car 7 at frame 12`), and a press follows that track. The badge is keyed
+position on hover (`On track car 7 at frame 12`), and a press opens the tracks popover on that track. The badge is keyed
 by the annotation the kernel stored, so **a pasted copy is on no track** — paste mints a fresh id,
 which no observation names — and copy and paste are otherwise untouched by tracking. **The
 reassignment menu offers an observed object only its track's class**: from the row and from the
@@ -448,13 +518,27 @@ and for a select one of the new options — every other declared attribute takes
 class's default, and keys the new class does not declare are dropped, because the kernel
 refuses them on save (`UnknownAttribute`).
 
-**Class picker, second anchor**: the same menu, on the shape. With exactly one shape
-selected a small tag button rides above its top-right corner — above rather than on it,
-because that corner belongs to the resize grip. Same rows (`reassignChoices`), so the class
-list, the disabled-with-reason rendering, the hotkeys and the apply are one spelling and cannot
-drift between the anchors. It is **absent**, not disabled, when the frame is read-only, when
-nothing or more than one thing is selected, and for a classification tag, which the canvas
-draws nowhere.
+**The object bar: the selected shape's actions, on the shape.** With exactly one shape
+selected a small toolbar (`role="toolbar"`, `CanvasObjectBar`) rides above it, centred and clear
+of the chip floating over its corner (34px above the shape: the leader, the chip and 6px of
+air; higher when its chip had to climb) — and clear of **every other drawn chip and leader**
+(`placeObjectBar`, from the tag layer's own placement): where a chip is in the way above, it
+goes under the shape, then to its right, then to its left, and only with nowhere free does it
+take the spot covering the fewest names. It is kept inside the stage on every side and never
+goes up into the row a detection's queue bar holds. Icon buttons only, 28px in a 32px bar,
+each named and with a tooltip naming its key: **Class** (the class swatch and a chevron, opening
+the class picker's rows again — `reassignChoices`, so the class list, the disabled-with-reason
+rendering, the hotkeys and the apply are one spelling across the three anchors), **Attributes**
+(the same form the row's edit button opens, beside the panel; absent for a class that declares
+none), then **Hide/Show** (the row's eye) and **Delete** (`Delete`, the row's ✕). Each lands
+through the path its other door takes. On a read-only frame Class and Delete are **absent**,
+not disabled, and a lock says so; Attributes (read-only there) and Hide stay. The bar is absent
+when nothing or more than one thing is selected, for a classification tag (drawn nowhere),
+and while a gesture is in flight. It pops in once per selected shape (140ms, 0.97 → 1 and a
+fade from the side it hangs on; a fade only under reduced motion) and never replays on a pan,
+a zoom or a move; a press scales its button to 0.96. None of its buttons takes the focus on
+press, so the canvas keeps the keyboard. It carries the stage chrome's elevation (`vs-float`)
+— the only shadow over the picture; nothing drawn on it has one.
 
 **A right-click on a shape** selects it and opens its menu at the pointer
 ([`DESIGN.md`](../../../DESIGN.md#context-menus)): **Class ▸** (the class picker's rows again,
@@ -469,11 +553,10 @@ working.
 
 ## The pinned version, and adding a class
 
-**Pinned version badge.** `v{n}` in the left zone names the version *this batch is judged
-against* — not the project's active one, since the pin is movable. Pressing it opens a
-small panel that says whether that is still the current version and, when it is not, what
-arrived since, in the kernel's own words for the change. Nothing about the active version
-is fetched until it is opened: the editor is judged against the pin, and a page that read
+**The pinned version is in the frame's information card.** Its footer, `v{n} pinned`, names the
+version *this batch is judged against* — not the project's active one, since the pin is movable —
+and says when the project has moved on (`· v{m} is active`). Nothing about the active version
+is read until the card is opened: the editor is judged against the pin, and a page that read
 the active version on arrival would be one refactor from offering classes the API then
 refuses. A hand-built disclosure rather than a popover, because the annotator reads the
 keyboard off its own root and focus has to come back to the canvas. The one forwarding
@@ -512,31 +595,57 @@ sitting it came from.
 
 ## The tool strip
 
-The rail — a fixed 48px column on `card` beside the stage, under the back arrow; 36px icon
-buttons; **active tool = a surface step** (`muted` with a hairline ring), inactive = ghost —
-never a fill, because the island's Next is the page's one filled control. The showcase
-still floats the same strip over its canvas (`layout="floating"`). Tooltips open right with
-the shortcut: `V` for Select and the digit of the class that reaches the tool ("Box (1)"), since
-the tool is derived from the class and the letters `B` and `P` are not bound. Only tools the schema's geometries
-allow — and, **with a class selected, only that class's own**: offering a polygon button
-under a boxes-only class would answer *what can I draw here* with a lie. With no class
-selected it is the schema's union. A `mask` class can be declared, and the strip lists a disabled
+The rail — a fixed 48px column on `card` beside the stage, under the back arrow. **Four runs,
+told apart by space, with a hairline only between runs**:
+
+1. **Moving about** — Select (`V`) and the hand (`H`).
+2. **Drawing** — the schema's shapes, then Suggest (`S`), then the shapes this build cannot draw
+   yet, dimmed. Spaced apart within the run, never interleaved.
+3. **The whole frame** — Frame tags (`T`) and Tracks, each opening a popover beside the rail.
+4. **Looking**, at the foot — hide/show all objects, then the shortcut sheet (`?`).
+
+Buttons are 36px inside a 40px hit area with an 18px glyph. **The tool in hand is lit twice**: a
+surface step (`muted` with a hairline ring) — never a fill, because a filled control on the page
+is a decision and drawing is not one — and a 3px ink bar on the rail's leading edge, so which tool
+is on is a shape and not only a tint. The bar marks what the next press on the picture does, so
+exactly one button carries it: a popover's button and the eye light with the surface step alone,
+and while Suggest is armed the bar is Suggest's and the shape it asks for keeps the tint. Hover is instant; a press scales to
+0.96 in 100ms, none under reduced motion. The showcase still floats the same strip over its canvas
+(`layout="floating"`).
+
+Tooltips open to the right — never over the picture — after 400ms for the first one, then at
+once while the pointer reads down the rail. Each names the control and its key: `V` for Select and,
+for a shape, the digit of the class that reaches it, since the tool is derived from the class and
+the letters `B` and `P` are not bound; a shape's tooltip adds the class a press draws with
+(*Draws person*). A disabled control's tooltip is its reason instead of its name.
+
+**The glyphs are the shapes the canvas hands you** (`GeometryIcon`): a box with its corner grips,
+the same box turned for a rotated box, a closed path and an open path with their vertices, a
+figure's skeleton for keypoints, a painted region for a mask; Tracks is one box with its earlier
+frames stacked behind it, and the shortcut sheet is a keyboard. They are drawn on lucide's 24-unit
+grid at one 1.5px line at every size, and every surface that names a shape by an icon — the rail,
+the tool bar, the suggest bar's shape choice, the model picker and a scan's rail and tool bar — draws
+it from there.
+
+The rail lists the project's whole set of tools whatever class is held: arming a box never hides
+the polygon another class draws, and pressing a shape the held class cannot produce arms the first
+class that can. A `mask` class can be declared, and the strip lists a disabled
 Mask button carrying the reason, because the annotator has no tool to draw or edit one - masks are import- and SDK-only for 1.0,
 and that is the stable support - and stored masks are kept as they are. A `keypoints` class gets a disabled Keypoints button likewise: the annotator
 draws its labels read-only and has no tool to place or move their points - keypoints are
 import- and SDK-only for 1.0, and that is the stable support. A visible keypoint is
 a filled dot in the class colour, an occluded one a hollow dot whose outline is six even dashes,
 and an unlabeled one is not drawn; the class's skeleton edges join drawn points at full opacity,
-dashed where an end is occluded, and no edge reaches an unlabeled point. Every point and edge sits
-on the dark halo a shape's label carries, so it reads at any zoom on any picture. Keypoints are
+dashed where an end is occluded, and no edge reaches an unlabeled point. A visible dot is ringed
+in white, so it reads on a dark or a busy picture with no dark edge anywhere. Keypoints are
 listed in the panel and hidden there or by the rail like any object, but never selected, and a
 save never sends them. Switching to a class that forbids the active tool never
-strands it — the derived tool resolves to the class's first allowed shape — and the route to
-a different class's geometry is the class list, which is where choosing a class belongs.
+strands it — the derived tool resolves to the class's first allowed shape — and choosing
+*which* class among several that draw the same shape is the class list's.
 **The rail picks how to draw; it does not add classes** — a class is added from the panel's
 class region (its `+`, or the create row a filter with no match offers).
 
-**Last of the tools, the hand** (`H`) — the one button the schema does not gate, because it
+**Beside Select, the hand** (`H`) — the one button the schema does not gate, because it
 answers a question about the *device* rather than the project: a trackpad, a tablet and a
 pen have no second button to offer for panning. Cursor `grab`, `grabbing` while a drag is
 under way. **The hand and the derived tool are one lit button, not two**: while the hand is
@@ -547,58 +656,116 @@ keeps its own state. While the hand is on there is no crosshair and no highlight
 because both would be offers the canvas cannot keep.
 
 **While Suggest is armed, the tool's bar carries its options and its state**, in one row:
-where the click runs (`Backend | Browser`, a radio group, shown only once a browser runtime is
-wired), the model answering (its name, or a picker once there are two; Browser's model with
-Download and its size, `Downloading…`, `Loading…` or `Ready`, and Remove in a small menu on
-its name), the state in a few words — `Click the thing you want`, `Looking at that…`,
-`Proposed shape`, `Nothing to suggest there`, `Suggestion refused`, `No model connection`,
-`“lane” cannot hold a suggestion`, and for a detection `Detecting…`, `Nothing detected` or
-`N of M chosen` (a button that opens the list of candidates) — with an ⓘ whose card holds the full explanation word for
-word (a server refusal quoted exactly, because it carries the remedy) and is also the
-button's description, the way out where there is one (`Set up`, `Put the tool away`), then
-*Detect all* on Backend while nothing is pending (disabled, with its reason as its
-description, where no ready text-detection connection draws a shape the class holds; absent
-on Browser), `Box | Polygon` for a class that admits both, Detail once the answer declares it,
-and the class; Accept `↵` (`Accept N` over a detection, disabled with none chosen) and
-Discard `Esc` sit at the bar's far end while a proposal is shown (below 48rem Discard keeps
-only its `X`).
+
+- **Where the click runs** — an icon that opens a short list (Backend or Browser, each
+  option saying in a line what it means), shown only once a browser runtime is wired. It and
+  the shape's list (`BarSelect`) open on the page's own surface, light or dark, like the model
+  list — a listbox opened on the chosen option, ↑/↓ and Enter to choose, Escape to close.
+- **The model answering.** One usable model is its name as plain text. Two or more — counting
+  the detectors *Detect all* can be pointed at — is the **model list** (`SuggestModelPicker`):
+  a searchable list on the page's own surface, light or dark, grouped by what each model is
+  asked (*Click to outline*, *Detect all*), each option its origin's mark, its name, the device
+  it runs on and the ask as a glyph, the chosen one in each group checked — **one pick per
+  ask**, so choosing a detector never changes what a click goes through. The highlighted
+  option's card sits beside the list and follows ↑/↓ and the pointer alike: name, what it is
+  asked for and the catalog's line about it, family, what it draws, where it runs (precision ·
+  device · size where the last download knows it, or HTTP and the host), the weights and their
+  revision, and where they come from. Only ready models that answer an ask and draw a shape the
+  held class holds are listed; the footer says *N not listed* with an ⓘ giving each reason
+  (not set up, answers a question the editor cannot ask, draws only shapes the class cannot
+  hold) and *Manage models*, which goes to the Models page. A model's family is named as people
+  write it (`SAM 2`, `Grounding DINO`; `familyLabel`, beside the Models page's other copy),
+  never as the catalog's raw id. Typing filters, Enter chooses,
+  Escape closes, and arrow keys never reach the frame shortcuts. The browser model is its name
+  with Download and its size, `Downloading…`, `Loading…` or `Ready`, and Remove in a small menu
+  on its name.
+- **The state in a few words** — `Click the thing you want`, `Proposed shape`, `Nothing to
+  suggest there`, `Suggestion refused`, `No model connection`, `“lane” cannot hold a
+  suggestion`, and for a detection `Nothing detected` or `N of M chosen` (a button that opens
+  the list of candidates). While a model is asked the bar shows only a small spinner beside the
+  answering model's name, and the phrase (`Looking at that…`, `Detecting…`) stays in the live
+  `status` for a screen reader; the picture carries the wait (above). An ⓘ whose card holds the
+  full explanation word for word (a server refusal quoted exactly, because it carries the
+  remedy) is also the button's description; the way out follows where there is one (`Set up`,
+  `Put the tool away`).
+- ***Detect all*** on Backend while nothing is pending, asking the detector picked in the model
+  list. Disabled where no ready text-detection connection draws a shape the class holds, with
+  the reason in a few words beside it (`No detector for this shape`) and in full as its
+  description; absent in the browser.
+- **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
+  *Detail* in [`ui.md`](../ui.md).
+- **The class**, then **the shape** — a Box / Polygon list after it, for a class that admits
+  both.
+
+While something is pending with nothing on the canvas to decide about (still asking, found
+nothing, refused), *Clear* `Esc` sits at the bar's far end (below 48rem it keeps only its
+`X`).
+
+**The decisions about a proposal ride the proposal** (`CanvasSuggestionBars`), and are not
+repeated in the bar. They map onto what the session can do and nothing more — choose or let
+go one candidate, accept the chosen set (one command, one undo step), discard the session:
+
+| bar | holds |
+| --- | --- |
+| **Review bar**, on a lone proposal | its confidence, then Accept (`↵`) and Discard (`Esc`) |
+| **Review bar**, on the candidate in focus of several | its confidence, Include / Leave out (a detection's candidates only), and Next |
+| **Queue bar**, at the stage's top while several wait | ✦ and `chosen/total` (the sentence `N of M candidates chosen` is its name and tooltip), Accept the chosen (`↵`), Discard all (`Esc`) |
+
+Icon buttons only, as on the object bar; the confidence — whole percent, coloured by tier
+(80% and over `success`, 50% and over `warning`, below `destructive`) — is the only text, and
+it is a state. Which candidate is in focus is the page's view, not part of the session: it
+starts on the first, Next moves it, and a click on a candidate lets it go or takes it back
+and moves the focus there; accepting writes the chosen set whichever one is in focus. The
+review bar has no entrance animation (it moves with every `↵` and every click). While a
+refine is out the held proposal and its bars stay, and Accept refuses its press with
+*Waiting for the model…*, as `↵` writes nothing then; with none chosen it says *Nothing chosen
+to accept*. The keyboard is unchanged: `↵` accepts and `Esc` discards from anywhere on the
+canvas, and Next has no chord.
 Where the click runs, the model and the shape are drawn only while nothing is pending. The
 bar is a size container: below 48rem of bar its words drop and its icons stay (each control
 keeps its name), and what still does not fit scrolls inside the row with no scrollbar — it
 never wraps and never widens the page. None of its buttons takes the focus on press, so the
-canvas keeps the keyboard.
+canvas keeps the keyboard; a panel it opens (where it runs, the model list, the shape,
+Detail) gives the canvas the keyboard back when it closes after a pointer opened it, and
+returns focus to its trigger when the keyboard did.
 
 **At the rail's foot, the two controls about looking rather than drawing**: hide/show all
 objects (`Eye` / `EyeOff`, pressed while everything is hidden), which writes the same hidden
 set as the panel's per-row eyes — all hidden ↔ none hidden, keypoints included — and is
-disabled with its reason on a frame with no objects; then help. It has no key.
+disabled with its reason on a frame with no objects; then the shortcut sheet (a keyboard
+glyph, `?`). Hide/show all has no key.
 
-**Undo and redo** are in the island, with the other moves made on every frame — see *The
+**Undo and redo** are at the tool bar's far end, after the frame-wide moves — see *The
 layout*.
 
 The geometries with no tool behind them, `aria-disabled` rather than `disabled`, and the
 suggest tool's whole flow are in [`docs/content/ui.md`](../ui.md).
 
-## The frame gallery
+## The frames panel
 
-The island's frame button (`⊞ n / m`) opens the job's frames as a thumbnail overlay over the workspace — square
-tiles with the photo-icon fallback, each carrying its frame number and its status dot, with
-the **word** in the tile's accessible name and tooltip because a tile has no room for
-prose. The current frame is marked and takes the focus on open, which is also what scrolls
-it into view. Above the grid, a four-segment filter
-(`All / Unannotated / In review / Done`), counted over *this job's* frames. **One press
-opens a frame** — no select-then-open — through the same save-first path `‹` and Next use, so
-a refused save keeps the work and the frame. Escape or the scrim returns to exactly the
-frame, zoom, pan and armed class that were there. **No batch actions of any kind**: no
+The frame dock's grid button (`⊞`, or `g`) raises the job's frames from the button itself, over
+the picture (0.96 → 1 in 200ms on the strong ease-out; a fade alone under reduced motion), and
+it leaves at once. Each frame is its picture with the image outline, and under it — not on it —
+its number and its state as a **soft dot and the word** (*A frame's progress is a soft dot* in
+[DESIGN.md](../../../DESIGN.md)). The frame on screen is a soft ring and a tinted tile, and takes
+the focus on open, which is also what scrolls a long job to it; the arrow keys move between
+tiles and never reach the frame keys. Above the grid, the job's settled count and a muted
+segmented filter — `All / To do / Model-labeled / In review / Done`, counted over *this job's*
+frames; the chosen segment is a raised surface and a heavier weight, never an inverted fill.
+**One press opens a frame** — no select-then-open — through the same save-first path `‹` and
+`›` use, so a refused save keeps the work and the frame. Escape or a press outside returns to
+exactly the frame, zoom, pan and armed class that were there. Its head carries **Review job**,
+which closes the panel and opens the job's review. **No batch actions of any kind**: no
 approve, no promote, no selection, no bulk bar. It is a switcher; the batch's panel on the
-Overview is the home of batch operations.
+Overview is the home of batch operations. It is mounted only while open, so stepping through a
+job never fetches its thumbnails.
 
 ## Zoom, pan, and the device model
 
-**Zoom widget**: floating bottom-right of the stage, on the island's baseline — rising above
-it where the picture is too narrow for both — with the stage's own chip chrome — `− / readout / + / fit / fullscreen`. Zoom changes how the work is looked at,
-not the work, which is why it is not on the bar. Fullscreen is requested on the
-**stage** element rather than the document, so the picture and the widget go with it,
+**Zoom** is the frame dock's end — `− / readout / + / fit / fullscreen`, with `-` and `=` (or
+`+`) for the steps and `mod+0` to fit. Zoom changes how the work is looked at, not the work,
+which is why it is not on the bar but on the picture with the stepper. Fullscreen is requested
+on the **stage** element rather than the document, so the picture and the dock go with it,
 and it is **absent rather than disabled** where the browser has no Fullscreen API — there
 is no state a person could change to get it. **5%–800%**: an 8K frame does not fit a laptop
 pane above about 18%, so a higher floor makes "zoom out until you can see the whole thing"
@@ -648,38 +815,38 @@ What a viewer is:
 - **One explanation surface.** The banner over the stage says `Viewing only.` with the
   cause, and — when the wire declares `create_correction` — the route onward:
   `Correct this batch`. It renders on every frame of a closed batch or a finished job,
-  including skipped ones, where the skipped notice would otherwise promise an Un-skip the
+  including excluded ones, where the excluded notice would otherwise promise an Include again the
   wire withholds. Three causes, three sentences, ranked: a closed batch carries the
   correction route; a finished job names itself and offers nothing, because the job model
   has no way back and the batch is still open; a settled frame in an open batch points at
-  the control on this very toolbar.
-- **No classes region.** The panel is the objects region alone, at full height — the
+  the review's tile, where it can be returned.
+- **No classes region.** The panel is the Annotations region alone, at full height — the
   region, its filter, its quick-create and its hotkey badges are absent, not disabled, and
   `C` and the digits do nothing. *What may I draw* is not a question a viewer can ask.
 - **Selection highlights; it does not advertise.** A selected shape renders the selected
-  treatment — stroke 3, the label — with no grips and no vertex dots, and the cursor is the
+  treatment — stroke 2.5 on its white under-stroke — with no grips and no vertex dots, and the cursor is the
   default arrow everywhere: no resize keywords, because no such gesture exists. A polyline
   is the exception for dots: its vertices carry recorded visibility, so a selected lane
   draws them, the hollow occluded marker included, as something to read rather than drag.
 - **The rail renders, carrying navigation and nothing else.** The hand is not a
   drawing tool — it is what a person reaches for when the picture is in the wrong place —
   and navigating a batch nobody may edit is most of what a viewer does, so the rail keeps
-  the hand, hide/show all objects and the shortcut sheet and loses every other button. The
-  island withholds undo and redo on a settled frame and drops them once the job is closed.
+  the hand, hide/show all objects, the frame's tags (to read them) and the shortcut sheet and
+  loses every other button. The tool bar withholds undo and redo on a settled frame and drops
+  them once the job is closed.
 - **Selection is one state, reflected everywhere.** A press on a shape selects it, and the
   objects panel's row highlights and scrolls into view. DOM focus stays with the canvas,
   which reads its chords off its own root.
 - **Once the job is closed, the frame's own verbs go with it — and the job's does not.**
-  `Skip` / `Un-skip` stop rendering on every frame of a completed batch or a finished job. **The gate is the job, never the frame**, and both
-  halves are load-bearing: a merely *settled* frame inside a working job keeps them, greyed —
-  `Un-skip` is the one way back out of a skipped frame — while a closed job withholds every
-  move on every frame alike, so walking it changes nothing in the island. `Finish job` stays
-  on the last frame: `complete` is the *job's* declaration, and a job whose last frame
-  happens to be `accepted` would otherwise have no way to be finished. Once finished it
-  reads `Finished`, the page's standing statement that the work is over.
-- **Navigation stays whole.** `‹`, Next, the counter, the frame gallery and a track's steps all
+  Undo and redo, *Confirm labels* and the excluded notice's *Include again* stop rendering on
+  every frame of a completed batch or a finished job. **The gate is the job, never the frame**:
+  a merely *settled* frame inside a working job keeps undo and redo, greyed, while a closed job
+  withholds every move on every frame alike, so walking it changes nothing in the bar. The
+  review stays reachable: `complete` is the *job's* declaration, and once finished its button
+  reads `Finished`, the standing statement that the work is over.
+- **Navigation stays whole.** `‹`, `›`, the arrows, the frame gallery and a track's steps all
   work, and no save-first guard engages — there is nothing to save, and nothing ever autosaves.
-  The Tracks region stays, with every write withheld as `Viewing only`.
+  The Tracks popover stays, with every write withheld as `Viewing only`.
 - **Reads stay live.** Zoom, pan, fullscreen, visibility toggles, the object filter, and
   copy — the road a box takes into a correction batch — all work; paste and every other
   write is refused at the engine (`readOnly` on the canvas, `READ_ONLY_KINDS` for the
@@ -687,10 +854,13 @@ What a viewer is:
 
 ## Editing cuboids and polylines on a scan
 
-A scan's cuboids and polylines are edited in an explicit **Edit** mode, switched on from the strip at the top
-right of the scan view, below the status tag and object count, so orbiting never competes with drawing. In Edit a left drag edits, a
-right drag orbits, and a middle drag - or shift + right drag, for a trackpad - pans; the wheel
-still zooms. Outside Edit the view keeps its own mapping: a left drag orbits.
+A scan's cuboids and polylines are edited with the rail's tools, so orbiting never competes with
+drawing. **Orbit** (`h`) is the view mode a scan opens in: a left drag orbits, a right or shift drag pans.
+**Select** (`v`), **Cuboid** and **3D polyline** edit: a left drag edits, a right drag orbits, and a
+middle drag - or shift + right drag, for a trackpad - pans; the wheel still zooms. A drawing tool is
+armed by its rail button or by its class: the Classes list, or the digit row — digit N arms the
+Nth class the scan can draw (those that declare `cuboid_3d` or `polyline_3d`), with or without
+shift, as on a picture.
 
 - **Draw.** With the cuboid tool and a class picked, drag one edge of the footprint on the
   ground (the scan's low robust height along the declared up): the drag is the box's length,
@@ -699,10 +869,11 @@ still zooms. Outside Edit the view keeps its own mapping: a left drag orbits.
   smallest extent (5 cm) has no direction and draws nothing. Then move the pointer to either
   side of that edge to set the width, across the heading, and click or press Enter; then move
   the pointer to raise the height, and click or press Enter to finish. While the width or the
-  height is being set the strip says so, and how to go on, on a line of its own, and when the
-  footprint drag ends with focus outside both views, focus moves to the perspective view, so
-  Enter goes on from the keyboard. The class pick lists only classes that declare `cuboid_3d`;
-  with none, the tool is disabled with that reason.
+  height is being set the tool bar's hint says so, and how to go on, and when the footprint drag
+  ends with focus outside the view, focus moves to it, so Enter goes on from the keyboard. The
+  class pick lists only classes that declare `cuboid_3d`; with none, the tool is disabled with
+  that reason. A front or side view looks along the ground, where no footprint can be drawn:
+  there a drawing tool's press does nothing and the hint says to switch the view.
 - **Draw a polyline.** With the polyline tool and a class picked, click along the line; each
   click places a vertex under the pointer, and the last segment follows the pointer. A vertex
   takes the height of the scan point under the pointer: the point nearest the pointer on
@@ -715,7 +886,7 @@ still zooms. Outside Edit the view keeps its own mapping: a left drag orbits.
   cancels it. A line needs at least two vertices that are not all in one place; finishing one
   that has fewer is refused and the drawing carries on. The class pick lists only classes that
   declare `polyline_3d`; with none, the tool is disabled with that reason. While the tool is
-  active the strip says how to finish, on a line of its own.
+  armed the hint says how to finish.
 - **Adjust.** With the select tool, a press on a box selects it and drags it along the ground;
   the selected box shows a handle on each face turned towards the camera, which pushes that
   face, and a dashed ring at its base, which turns its yaw about the declared up. A face on the
@@ -724,7 +895,9 @@ still zooms. Outside Edit the view keeps its own mapping: a left drag orbits.
   test is the box's own faces against the eye: a handle in front of the box but behind other
   points or another box is still drawn and grabbed, as nothing tests depth against the cloud or
   other labels. Handles and ring are an overlay placed by the same projection the editor picks
-  with, and the overlay and the hit test share one test for which faces are offered.
+  with, and the overlay and the hit test share one test for which faces are offered. The
+  selected box carries the picture's floating object bar: its class (the classes that hold a
+  cuboid, one undo step), *Frame it* (`f`, the camera brought onto it), and *Delete*.
 - **Adjust a polyline.** A click on a polyline's segment selects it, and the selected polyline
   shows a handle on each vertex. Dragging a handle moves that vertex under the pointer, at the
   height of the scan point there by the same rule as drawing, and at the vertex's own height
@@ -735,55 +908,90 @@ still zooms. Outside Edit the view keeps its own mapping: a left drag orbits.
   refused. Delete removes the whole label. Per-vertex visibility is not editable on a scan: a
   new polyline leaves it out, so it stays unknown, and an imported polyline keeps its declared
   visibility, with an inserted vertex recorded as unlabeled (`0`).
-- **Top-down.** In Edit a second view sits beside the perspective one - below it on a narrow
-  stage - looking straight down the declared up axis, forward up the screen. It is
-  orthographic, so a box's top lies over its footprint at any zoom, and it follows the
-  perspective view's centre: a pan there moves it too. It never orbits; a right or middle drag
-  pans it and the wheel zooms it about the pointer, keeping the ground under it in place.
-  While it sits beside the perspective view, the object count and hint keep to the perspective
-  one. It drives the same editor, store and selection, so a drag in
-  either view moves the box in both while it is under way. Over the selected box it draws the
-  footprint, a handle on each of the four side faces, and the yaw ring with a handle where the
-  heading crosses it; the top and bottom faces sit on the box's centre there, so a press on the
-  centre moves the box. A footprint can be drawn there too, but a height is never read from
-  it: raise the height in the perspective view, or finish with a click or Enter and pull the top
-  face up later.
+- **The view.** The display menu, off the frame dock's end, holds the view preset —
+  Perspective, Top (orthographic, straight down, forward up the screen), Front and Side
+  (orthographic, along the ground) — each centred on the selected box and turned with its heading
+  when one is selected; what the points are coloured by, a select where a mode the scan does not
+  record is disabled with its reason; the point size; *Reset view* (`0`); and two regions the
+  stage adds, each switched on or off at any time and remembered for the viewer: the box
+  close-ups and the camera band. A view in the Top preset reads presses as the top-down view
+  does — only the four side faces are offered and no height is read.
+- **Box close-ups.** A column at the stage's right of three orthographic views on the selected
+  box — from above, from behind it and from its left — each near enough to fit it and keeping
+  only the points round it, under its extents and heading as four typed fields (Enter or leaving
+  a field commits it as one undo step, Escape puts it back; the height grows from the ground).
+  With no box selected the column says *Select a box to see it up close*. The view from above is
+  the editor's own top-down view: with Select armed it moves the box, pushes its side faces and
+  turns its yaw handle on the same machine and store. Seen from behind or from the side the
+  side faces are edge-on, where the machine offers no handle, so those two views push a face or
+  slide the box with their own drag, staged on the same store and committed on release as one
+  undo step. Each close-up follows the box as committed, never a drag under way.
+- **Cameras.** The camera band, when on, takes the stage's top row. No scan has linked cameras
+  in this release — synchronized multisensor data is outside it (*Scope freezes and
+  deferrals* in [the support matrix](../support-matrix.md)) — so the band says *No cameras
+  linked to this scan*, with the reason behind its ⓘ.
 - **Keys.** With the view focused: Delete removes the selection, Escape cancels a gesture or
   lets go of the selection, Enter finishes a height or a polyline, `mod+z` / `mod+shift+z` undo and redo,
-  `mod+s` saves, and `?` opens or closes the scan's shortcut list. The keys are one table,
+  `mod+s` saves, `v` arms Select, `h` Orbit, `f` frames the selection, `i` opens the
+  scan's information, and `?` opens or closes the scan's shortcut list. The keys are one table,
   `SCAN_KEY_BINDINGS`: the handler resolves a press against it and the list (Keyboard shortcuts in the
-  `⋯` menu, or `?`) renders its rows, so the two cannot drift; the 2D sheet is never shown on a scan.
-  Enter and `X` do not advance or skip on a scan: Enter is the editor's commit, and a key that
-  moved to the next scan mid-edit would be a lost gesture, so Next and Skip are the island's alone.
-  Undo and redo are the island's: one pair, which the keys send too.
+  rail's help button where there is one, or `?`) renders its rows, so the two cannot drift; the 2D sheet is never shown on a scan.
+  Enter does not advance on a scan, and neither do the arrows: Enter is the editor's commit, and a
+  key that moved to the next scan mid-edit would be a lost gesture, so stepping between scans is
+  the panel head's alone. Undo and redo are the tool bar's: one pair, which the keys send too.
   While a label is being drawn, undo steps the draft back — the last vertex of a polyline,
   a box's height back to its width, its width to nothing — and leaves the history alone, and
   redo does nothing; during a drag both drop the drag first and then undo or redo. A box's
   width and height are read from where the click that sets them lands, so a tap with no
   hover before it draws what it points at. As in the 2D editor, a click on the
-  strip, the view's controls or a panel row leaves focus on the view: a row's press does not take
-  focus, and if focus was not in the perspective view it goes there, so Delete acts on
+  rail, the tool bar, the view's controls or a panel row leaves focus on the view: a row's press
+  does not take focus, and if focus was not in the view it goes there, so Delete acts on
   the row just selected.
 
-The selected box and the box being drawn are drawn in the foreground token over the class
-colours. Labels stay on while editing. The Annotations panel lists each cuboid and polyline; its row
-selects the label and deletes it through the same history as the keyboard. The panel shows no
-Classes region on a scan: its classes arm the 2D tools, and a scan label's class is picked in
-the strip.
+The selected label and the one being drawn are drawn in their class colour on a white
+under-stroke, over the points and the other labels, which the points draw thinner in theirs; the
+edges a box's own body hides are dashed. Nothing on the scan is drawn black. Every visible
+cuboid and 3D polyline wears the picture's tag — the neutral chip with the class's dot, its name
+and the panel's number, on a leader — laid out by the picture's own rule, so crowded chips
+compact to their number, climb their leader or go under the label. A box's leader meets the
+top-left corner of its extent on screen, which moves smoothly as the view orbits (one of its own corners would jump), and a
+polyline's on its vertex nearest the top-left. A label behind the eye or off the view, a hidden
+one, one being dragged (its tag waits for the drop) and the one being drawn have none; the
+selected box keeps its tag, and its bar keeps clear of every chip and leader on the view by the
+picture's rule (above, below, right, left; the least-covering spot when none is free). The close-ups carry no tags: each pane's chip
+names what it shows. Tags follow the camera in the frame it draws in, their positions written
+straight to them; the page re-renders a tag only when what it says, which side it hangs on or
+how far up its leader it sits changes. **A chip selects its label**, as on a picture: a primary
+press on it selects the label whenever the editor is idle — with any tool, Orbit included (the
+press selects rather than orbits), and on a read-only scan — Shift adding it and the toggle chord
+toggling it. The press ends there: no orbit, pan, draw, move or face push starts from a chip, the
+tool in hand stays armed, and the view keeps the keyboard. Hovering a chip draws it whole and
+turns the cursor to the pointer (a scan's labels have no hover state of their own); a double-click
+on a chip finishes nothing; a right-click pans, as anywhere on the view, since a scan's labels have
+no menu. The selected label's grips — face handles, the heading grip, a polyline's vertices — are
+kept clear of every chip by the layout, and a press on a grip edits whatever floats near it. Mid-draw
+or mid-drag every press is the view's. The chips are still drawn inert: the stage asks the tag
+layer which chip its last placement put under the press (`ScanTagsHandle.chipAt`, the rectangles
+it wrote that frame, never the DOM) before the view hears it, so the view's canvas stays the
+press's target. The close-ups have no chips. The Annotations panel
+lists each cuboid and polyline; its row selects the label, hides it from the view and deletes it
+through the same history as the keyboard. The panel's Classes region on a scan lists the classes a
+scan can draw, digit by digit, and a press arms the class's drawing tool; the rail's hide-all hides
+every 3D label at once.
 
 A scan's edits share the page's one save plan and dirty state with the image document: the
-autosave, `Next`, `mod+s` and the unsaved-changes guard all cover them, a cuboid created on the
+autosave, every step between scans, `mod+s` and the unsaved-changes guard all cover them, a cuboid created on the
 page and already stored is saved again under the server's id, and an edited import keeps
-its provenance. On a scan the island's undo and redo walk the scan labels' history, by the
-rule under *Keys*, and the tool rail, the tool's own bar, the 2D hint and the zoom widget are
-absent: the strip and the view carry those. Every sentence on a scan's page names a scan — the
-island, the job's progress, the review move, Skip and Un-skip, Finish job, the banners and the
-skipped notice — and the only "frame" left is the coordinate frame. Edit is disabled, with the
-reason on the control, while the scan's source is being read, when its source declares no
+its provenance. On a scan the tool bar's undo and redo walk the scan labels' history, by the
+rule under *Keys*. Every sentence on a scan's page names a scan —
+the panel head, the job's progress, the review and its moves and Finish job, the banners and
+the excluded notice — and the only "frame" left is the coordinate frame. Select and the drawing
+tools are disabled, with the reason on each and in the tool bar's hint, while the scan's source is being read, when its source declares no
 frame (the server refuses every 3D write there), when the request for the source fails, or
 when the scan is open for viewing only. A failed source request is said as one: the stage
 shows the refusal with a retry and the summary reads `frame unknown`, never that the source
-declares none; a scan that turns read-only mid-edit leaves Edit on the same render.
+declares none; a scan that turns read-only mid-edit falls back to Orbit on the same render. A
+viewer's rail holds Orbit and the ways of looking only.
 
 ## The stage
 
@@ -804,7 +1012,7 @@ VisionSet-specific semantic token and is recorded as such in [`DESIGN.md`](../..
 
 ## The rotated box
 
-A class declaring `obb` gets the **rotated box** tool (lucide `RotateCwSquare`), derived from the
+A class declaring `obb` gets the **rotated box** tool (the box glyph, turned), derived from the
 class like every other tool. A drag draws an axis-aligned rectangle, stored at angle 0 in its
 canonical spelling - a tall drag is stored as the wide box turned a quarter, `width >= height` at
 `-pi/2` (see [annotations](../annotations.md#a-rotated-box-is-a-centre-a-size-and-an-angle)); a
@@ -839,26 +1047,80 @@ badges elsewhere in the app: `classColor` in `frontend/annotator/src/adapters/re
   `frontend/ui-core/src/palette.ts` changes the notation and nothing else; it returns
   `null` for a CSS spelling it cannot convert, and the caller shows a neutral for that case
   alone.
-- Shape metrics: stroke width 2, selected 3; vertices render while selected or while the
-  shape is a suggestion preview, radius 5 (7 when the vertex itself is selected), with a
-  2px white outline; the class label renders only while selected, 11px / 700, anchored at
-  the first vertex, never a pointer target.
+- Shape metrics, all in screen pixels: stroke 1.5, 2 under the pointer (its shape or its
+  chip), 3 selected — selection is a weight, never a second hue — round joins; the interior is
+  the class colour at 14%, 20% under the pointer, 22% selected; a path's line is the class
+  colour at 85%, whole when hot or selected. A selected shape stands on a thin white under-stroke
+  (1.5 either side, 90%). **Nothing drawn on the picture is black** — no dark under-stroke,
+  halo, outline or shadow on a shape, a grip, a tag or a prompt point. Grips are round: white
+  dots of 9 ringed 1.75 in the class colour, at exactly the eight positions the hit test
+  measures, plus the rotation grip on its stem for a rotated box; vertices render while
+  selected or while the shape is a suggestion preview, radius 3.5, the same white dot and
+  ring. The grip or vertex under the pointer grows, ringed in the shape's own colour.
+- **Every drawn object wears a name tag** (`ShapeTags` — a label on the canvas, not a frame's
+  classification tags): a neutral chip that floats above the shape, tied to its top-left
+  corner (the vertex nearest it, for anything with vertices) by a leader. The chip is the
+  popover's surface and ink, so it reads the same on a dark photograph and a bright one in
+  either theme: 20px high, fully round, 11px / 500, a class-colour dot (8px), the class, and
+  the object's number in muted tabular figures — the panel's own number, draw order over the
+  whole frame, so hiding a shape renumbers nothing. Its 1px border is the class colour at
+  55%, whole while the object is hovered or selected. The leader is 1px of the class colour
+  at 80% (whole when hovered or selected), at least 8px long, rising straight into the dot,
+  and ends at the corner in a 7px class-colour dot ringed in white. No shadow, no dark edge,
+  and nothing on it moves: hover and selection change a colour at once. Where chips would
+  collide the later one collapses to its number on the same spot, then climbs its leader one
+  chip-row at a time (up to three rows; a leader runs behind any chip it passes, since every
+  leader is drawn under every chip), and only then hangs under the shape from its
+  bottom-left corner — and only where that spot covers **no other shape**: a chip on a
+  neighbour's box reads as the neighbour's name. With nowhere free it takes its corner
+  collapsed, over another chip, rather than leave a shape unnamed. Near the frame's top edge
+  it goes under the shape; it is kept inside the frame's right edge while its leader still
+  meets the corner. The selected shape and the focused proposal claim their spots first. A
+  projected 3D label's chip says `3D` and carries a lock, with no number (the panel lists
+  none for it).
+- **A chip selects its object** (`chipAt`). A press on it is a press on its shape's name: it
+  selects the object — shift adds it, the toggle chord toggles it, as on the body — and goes
+  no further, so no draw, move or resize ever starts from a chip, whatever tool is armed, and
+  a read-only frame selects too. Hovering a chip is hovering its shape (the shape lights, the
+  chip draws whole, the cursor is the pointer), a right-click opens the shape's menu, and a
+  double-click on a chip inserts no vertex into an edge under it. Chips are see-through while
+  the hand is up, mid-draw (a polygon's next vertex may land where a chip floats, and the
+  vertex wins) and while a suggest session is open (a press is a prompt point); a proposal's
+  and a projected 3D label's chips select nothing. **The chip is still drawn inert** —
+  `pointer-events: none`, `aria-hidden`, no control: the pane hit-tests the chips from the same
+  pure plan the tag layer draws (`tagPlan`), so the press's target is the pane, which no commit
+  removes, and the focus rule the inert layers exist for holds unchanged. The keyboard never
+  lands on a chip; the panel's rows say the same things with their controls.
+- **What a tag costs.** Tags are HTML placed at asset coordinates inside the stage's
+  transform and drawn at screen size by `--vs-tag-scale` (the inverse zoom the stage
+  publishes with its strokes), so a tag's props never mention the zoom; the layout is run at
+  the zoom rounded down to a step of √2 (`layoutZoom`), so a wheel notch inside a step costs
+  the tags nothing and a step crossed re-lays them out once, rewriting only the tags whose
+  decision changed. The canvas makes that plan once and both draws and hit-tests from it, so
+  a pointer-move makes no layout; hover rewrites only the two chips it moves between. A
+  dragged shape's tag waits for the drop.
+- **A projected 3D box** draws the edges its own body hides from the camera dashed, the
+  occluded-run pattern, and the rest solid.
 
 **The suggestion preview is a third visual state, not a shape marked selected.** Selection
 carries the panel row, the delete key and the keyboard rules a proposal must not have. Its
 vertices are up the whole time it is on screen, undecimated at every tolerance change, because
 where precision was gained or lost *is* what the tolerance control is about. Its outline is
-dashed and an accepted annotation's is solid, which is what tells proposed from committed
-at a glance. A detection candidate left out of the accept is drawn as excluded rather than
-merely fainter: a dotted outline, a black-and-white hatch in place of its fill (so it reads
-over a photograph whose colour matches the class, in either theme), vertices muted further,
-and `left out` after its label.
+dashed (5 on, 3 off) over a faint fill (6%, 14% for the candidate in focus) and an accepted
+annotation's is solid, which is what tells proposed from committed at a glance; its chip is
+an object's chip with ✦ for the dot, the class and the confidence coloured by tier, its
+border and leader dashed — solid for the candidate in focus. A weak proposal (below 50%) reads weaker before its number is read: a shorter dash
+at a lighter stroke, and a fainter tag. A detection candidate left out of the accept is drawn
+as excluded rather than merely fainter — four signals, because opacity alone read nearly as
+solid over a photograph: a dotted outline, a hatch of white and class-colour stripes in
+place of its fill (so it reads over a dark or a bright photograph, with no black), the whole
+shape at half strength with its vertices muted further, and `left out` on its tag.
 
 **An occluded stretch of a polyline is dashed, with a pattern of its own.** A segment is
 occluded when either of its vertices is recorded occluded, so the line reads hidden from the
 hidden vertex onward; consecutive occluded segments draw as one run, and the solid and dashed
-runs share their joining vertex. The dash is short and widely spaced — 2 on, 6 off, in screen
-pixels — so it is told apart from the drawing preview's `6 4` and a suggestion's `10 6`. An
+runs share their joining vertex. The dash is short and widely spaced — one stroke on, three
+off (1.5 and 4.5, in screen pixels) — so it is told apart from the drawing preview's `6 4` and a suggestion's `5 3`. An
 `unlabeled` vertex draws like a visible one. While the lane is selected an occluded vertex is
 hollow, its outline dashed. A polyline with nothing occluded is one solid line, exactly as
 before.
@@ -870,20 +1132,21 @@ take is the hover **highlight**, not the cursor. The four-arrow `move` appears o
 drag is actually in flight, and the directional resize keywords only on a selected box's
 grips, where they name an axis the arrow cannot.
 
-**The canvas label is part of what selection looks like.** A frame carrying forty boxes
-must not draw forty class names over the picture — that hides the asset behind the
-annotations of it. The panel is the full inventory; the canvas answers *what is this one*
-for the shape somebody picked, and an unselected shape is its box alone.
+**The tag names; it does not hide the picture.** Every object wears one so a frame can be
+read without the panel, and the layout is what keeps forty of them from hiding the asset:
+a crowded chip gives way to its number, then climbs its leader, and goes under its shape
+only where that covers no other shape, rather than covering a neighbour's subject.
 
-**A model's work is marked; a person's is not.** `provenance: "model"` earns a sparkles
-glyph on the side-panel row, whose accessible name carries the claim in words and whose
-tooltip carries the full `model_ref`. That glyph is the *only* provenance signal in the
+**A model's work is marked; a person's is not.** `provenance: "model"` earns the sparkles
+glyph in the side-panel row's status — shown there unless a more urgent mark (a missing value,
+hidden) takes the one slot — and the status's accessible name and tooltip always carry the claim
+in words with the full `model_ref`. That glyph is the *only* provenance signal in the
 editor. Never colour alone — class colour is already user data and cannot also mean
 provenance. **Absence is the human case**: no "manual" badge, no mark on the common path,
 because the row a reviewer sees a thousand times is the one that must stay quiet. `import`
 provenance is unmarked until there is an importer whose mark would mean something.
 
-**Confidence renders on the live suggestion preview and nowhere else in the editor.** The
+**Confidence renders on the live suggestion preview — its tag and its review bar — and nowhere else in the editor.** The
 number tells somebody whether to accept a proposal; once accepted, the shape is a label
 like any other and the score is decoration on every subsequent reading of it. It is not
 discarded — `confidence` and `model_ref` are stored unchanged — and its home is the review of model

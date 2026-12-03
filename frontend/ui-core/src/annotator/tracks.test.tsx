@@ -1,5 +1,5 @@
 /**
- * Tracks in the annotation workspace: the Tracks region, the badge on an observed
+ * Tracks in the annotation workspace: the Tracks popover, the badge on an observed
  * object's row, stepping along a track, and the two writes the page makes.
  *
  * Driven through `AnnotationPage`, because every claim here is about wiring:
@@ -22,6 +22,7 @@ import { REFUSAL_PROSE } from "../data/refusals";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, assetWithheld, batchActions, jobActions } from "../testing/wire.fixtures.js";
+import { deleteRow, openClassMenu } from "../testing/rowMenu";
 
 const PROJECT = "11111111-1111-4111-8111-111111111111";
 const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -138,6 +139,8 @@ interface World {
   occurrences: (typeof OCCURRENCES)[number][];
   tracks: { id: string; source_id: string; label_class: string; external_id: string | null; geometry_kind?: string | null; observations: ReturnType<typeof observation>[] }[];
   readOnly: boolean;
+  /** The schema also declares a frame tag class, so the tags popover has a button. */
+  tagClass: boolean;
   /** The first frame holds a model's labels nobody has judged. */
   preLabeled: boolean;
   refuseObserve: { code: string; message: string } | null;
@@ -184,6 +187,7 @@ function freshWorld(): World {
       { id: "track-2", source_id: SOURCE, label_class: "pedestrian", external_id: null, observations: [] },
     ],
     readOnly: false,
+    tagClass: false,
     preLabeled: false,
     refuseObserve: null,
     preLabeledOnRefusal: false,
@@ -237,7 +241,11 @@ function answer(method: string, path: string, body: unknown): Response {
       progress: { unannotated: 1, pre_labeled: 0, annotated: 1, skipped: 0, review_pending: 0, accepted: 0, total: 2 },
     });
   }
-  if (path.endsWith("/schema/versions/1")) return json(world.scans ? SCAN_SCHEMA : SCHEMA);
+  if (path.endsWith("/schema/versions/1")) {
+    const schema = world.scans ? SCAN_SCHEMA : SCHEMA;
+    const tag = { name: "daytime", geometries: ["classification_tag"], color: "#a3e635", attributes: [] };
+    return json(world.tagClass ? { ...schema, classes: [...schema.classes, tag] } : schema);
+  }
   if (path.endsWith("/points")) return new Response(pointBuffer(3), { status: 200 });
   if (path === `/batches/${BATCH}/assets`) {
     const progressOf = (index: number) => (index === 0 ? (world.preLabeled ? "pre_labeled" : "unannotated") : "annotated");
@@ -400,11 +408,21 @@ async function open(): Promise<void> {
   await screen.findByTestId("annotation-page");
 }
 
+/** Open the Tracks popover from the rail (or a scan's bar), unless it is already open. */
+async function openTracks(): Promise<HTMLElement> {
+  const open = screen.queryByTestId("tracks-popover");
+  if (open !== null) return open;
+  await userEvent.click(await screen.findByTestId("tool-tracks"));
+  return screen.findByTestId("tracks-popover");
+}
+
 async function region(): Promise<HTMLElement> {
+  await openTracks();
   return screen.findByTestId("track-region");
 }
 
 async function focusTrack(id: string): Promise<HTMLElement> {
+  await openTracks();
   await userEvent.click(await screen.findByTestId(`track-row-${id}`));
   return screen.findByTestId("track-focus");
 }
@@ -431,12 +449,14 @@ describe("reading tracks", () => {
     expect(screen.queryByTestId("object-track-2")).toBeNull();
   });
 
-  it("opens the observing track from the badge", async () => {
+  it("opens the tracks on the observing track from the badge, with the popover closed", async () => {
     await open();
-    await region();
+    await screen.findByTestId("tool-tracks");
+    expect(screen.queryByTestId("tracks-popover")).toBeNull();
     await userEvent.click(await screen.findByTestId("object-track-0"));
-    expect(screen.getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
-    expect((await screen.findByTestId("track-where")).textContent).toBe("On this frame at 1");
+    const popover = await screen.findByTestId("tracks-popover");
+    expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
+    expect((await within(popover).findByTestId("track-where")).textContent).toBe("On this frame at 1");
   });
 
   it("states the batch's work on the focused track, counting what lies outside it", async () => {
@@ -464,7 +484,8 @@ describe("reading tracks", () => {
   it("says a failed read in the region's place, and reads again on request", async () => {
     world.failOccurrences = 1;
     await open();
-    const failed = await screen.findByTestId("track-read-failed", {}, { timeout: 5000 });
+    await userEvent.click(await screen.findByTestId("tool-tracks", {}, { timeout: 5000 }));
+    const failed = await screen.findByTestId("track-read-failed");
     expect(failed.getAttribute("role")).toBe("alert");
     await userEvent.click(within(failed).getByRole("button", { name: "Try again" }));
     await region();
@@ -477,6 +498,108 @@ describe("reading tracks", () => {
     await screen.findByTestId("object-row-0");
     expect(sent.some((one) => one.path.startsWith("/sources/"))).toBe(false);
     expect(screen.queryByTestId("track-region")).toBeNull();
+  });
+});
+
+describe("the Tracks popover", () => {
+  it("opens from the rail's button and holds the region, and the button toggles it shut", async () => {
+    await open();
+    const button = await screen.findByTestId("tool-tracks");
+    expect(within(screen.getByTestId("tool-palette")).getByTestId("tool-tracks")).toBe(button);
+    expect(button.getAttribute("aria-pressed")).toBe("false");
+    // The panel no longer carries the region: it exists only once the popover is open.
+    expect(screen.queryByTestId("track-region")).toBeNull();
+    expect(screen.queryByTestId("tracks-popover")).toBeNull();
+
+    await userEvent.click(button);
+    const popover = await screen.findByTestId("tracks-popover");
+    expect(popover.getAttribute("aria-label")).toBe("Tracks");
+    expect(within(popover).getByTestId("track-region")).toBeDefined();
+    expect(within(screen.getByTestId("annotator-panel")).queryByTestId("track-region")).toBeNull();
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+
+    await userEvent.click(button);
+    expect(screen.queryByTestId("tracks-popover")).toBeNull();
+  });
+
+  it("closes on Escape, wherever the focus is", async () => {
+    await open();
+    await userEvent.click(await screen.findByTestId("tool-tracks"));
+    await screen.findByTestId("tracks-popover");
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+    expect(screen.getByTestId("tool-tracks").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("closes on a press outside it", async () => {
+    await open();
+    await userEvent.click(await screen.findByTestId("tool-tracks"));
+    const popover = await screen.findByTestId("tracks-popover");
+    // The scrim is the popover's sibling, covering the page.
+    const scrim = popover.previousElementSibling as HTMLElement;
+    fireEvent.pointerDown(scrim);
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+  });
+
+  it("says a failed read inside the popover, and the button is still on the rail", async () => {
+    world.failTracks = true;
+    await open();
+    const button = await screen.findByTestId("tool-tracks", {}, { timeout: 5000 });
+    expect(screen.queryByTestId("track-read-failed")).toBeNull();
+    await userEvent.click(button);
+    const failed = await screen.findByTestId("track-read-failed");
+    expect(within(screen.getByTestId("tracks-popover")).getByTestId("track-read-failed")).toBe(failed);
+  });
+
+  it("has no button for a frame in no sequence", async () => {
+    world.sourceId = null;
+    await open();
+    await screen.findByTestId("object-row-0");
+    await waitFor(() => expect(sent.some((one) => one.path.endsWith("/occurrences"))).toBe(true));
+    expect(screen.queryByTestId("tool-tracks")).toBeNull();
+  });
+
+  it("opens one popover at a time: the scan's rail holds both buttons, and Tags give way to Tracks", async () => {
+    world.scans = true;
+    world.tagClass = true;
+    await open();
+    const rail = await screen.findByRole("navigation", { name: "Tools" });
+    const tracksButton = await within(rail).findByTestId("tool-tracks");
+    const tagsButton = within(rail).getByTestId("tool-tags");
+    expect(within(screen.getByTestId("tool-options")).queryByTestId("tool-tracks")).toBeNull();
+
+    await userEvent.click(tagsButton);
+    const tags = await screen.findByTestId("tags-popover");
+    expect(tags.getAttribute("aria-label")).toBe("Frame tags");
+    expect(within(tags).getByTestId("tag-region")).toBeDefined();
+    expect(tagsButton.getAttribute("aria-pressed")).toBe("true");
+
+    await userEvent.click(tracksButton);
+    const tracks = await screen.findByTestId("tracks-popover");
+    expect(screen.queryByTestId("tags-popover")).toBeNull();
+    expect(within(tracks).getByTestId("track-region")).toBeDefined();
+    expect(tagsButton.getAttribute("aria-pressed")).toBe("false");
+    expect(tracksButton.getAttribute("aria-pressed")).toBe("true");
+
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("tracks-popover")).toBeNull());
+  });
+
+  it("leaves the scan's rail without a tags button when the schema has no tag class", async () => {
+    world.scans = true;
+    await open();
+    const rail = await screen.findByRole("navigation", { name: "Tools" });
+    await within(rail).findByTestId("tool-tracks");
+    expect(within(rail).queryByTestId("tool-tags")).toBeNull();
+  });
+
+  it("opens from a scan's object row mark, on that track", async () => {
+    world.scans = true;
+    await open();
+    await userEvent.click(await screen.findByTestId("object-track-0"));
+    const popover = await screen.findByTestId("tracks-popover");
+    expect(within(popover).getByTestId("track-row-track-1").getAttribute("aria-pressed")).toBe("true");
   });
 });
 
@@ -596,7 +719,7 @@ describe("a frame in two sequences", () => {
     await waitFor(() =>
       expect(screen.getByTestId("object-track-2").getAttribute("aria-label")).toBe("On track pedestrian #1 in drive-b at frame 0"),
     );
-    await userEvent.click(screen.getByTestId("object-reclass-2"));
+    await openClassMenu(userEvent, 2);
     const other = await screen.findByTestId("reclass-2-vehicle");
     expect(other.getAttribute("aria-disabled")).toBe("true");
     expect(other.textContent).toContain("on track pedestrian #1 in drive-b");
@@ -615,7 +738,7 @@ describe("a frame in two sequences", () => {
       expect(screen.getByTestId("track-done").textContent).toBe("Removed from the track at frame 0 in drive-b — the object stays"),
     );
     expect(writes()).toEqual([{ method: "DELETE", path: `/jobs/${JOB}/tracks/track-b1/observations/occ-b0`, body: null }]);
-    await userEvent.click(screen.getByTestId("object-reclass-2"));
+    await openClassMenu(userEvent, 2);
     await waitFor(async () => expect((await screen.findByTestId("reclass-2-vehicle")).getAttribute("aria-disabled")).not.toBe("true"));
   });
 });
@@ -625,7 +748,7 @@ describe("reassigning an observed object", () => {
     await open();
     await region();
     await waitFor(() => expect(screen.getByTestId("object-track-0")).not.toBeNull());
-    await userEvent.click(screen.getByTestId("object-reclass-0"));
+    await openClassMenu(userEvent, 0);
     const other = await screen.findByTestId("reclass-0-pedestrian");
     expect(other.getAttribute("aria-disabled")).toBe("true");
     expect(other.textContent).toContain("on track vehicle 17");
@@ -638,9 +761,9 @@ describe("reassigning an observed object", () => {
     world.refuseSave = { code: "TRACK_CLASS_MISMATCH", message: "kernel wording" };
     await open();
     await region();
-    await userEvent.click(await screen.findByTestId("object-reclass-2"));
+    await openClassMenu(userEvent, 2);
     await userEvent.click(await screen.findByTestId("reclass-2-vehicle"));
-    expect(screen.getByTestId("object-reclass-2").textContent).toContain("vehicle");
+    expect(screen.getByTestId("object-class-2").textContent).toContain("vehicle");
     screen.getByTestId("annotator-root").focus();
     await userEvent.keyboard("{Control>}s{/Control}");
     const refusal = await screen.findByTestId("save-refusal");
@@ -653,7 +776,7 @@ describe("reassigning an observed object", () => {
     await open();
     await region();
     await waitFor(() => expect(screen.getByTestId("object-track-1")).not.toBeNull());
-    await userEvent.click(screen.getByTestId("object-reclass-1"));
+    await openClassMenu(userEvent, 1);
     const own = await screen.findByTestId("reclass-1-vehicle");
     expect(own.getAttribute("aria-disabled")).toBe("true");
     expect(own.textContent).toContain("on track pedestrian #2");
@@ -664,7 +787,7 @@ describe("reassigning an observed object", () => {
     world.foreign = [{ annotation_id: "ann-3", track_id: "elsewhere-1", label_class: "pedestrian" }];
     await open();
     await region();
-    await userEvent.click(await screen.findByTestId("object-reclass-2"));
+    await openClassMenu(userEvent, 2);
     const other = await screen.findByTestId("reclass-2-vehicle");
     expect(other.getAttribute("aria-disabled")).toBe("true");
     expect(other.textContent).toContain("on a track of “pedestrian”");
@@ -673,8 +796,9 @@ describe("reassigning an observed object", () => {
   it("keeps the lock while the source's tracks cannot be read", async () => {
     world.failTracks = true;
     await open();
-    await screen.findByTestId("track-read-failed", {}, { timeout: 5000 });
-    await userEvent.click(await screen.findByTestId("object-reclass-0"));
+    await userEvent.click(await screen.findByTestId("tool-tracks", {}, { timeout: 5000 }));
+    await screen.findByTestId("track-read-failed");
+    await openClassMenu(userEvent, 0);
     const other = await screen.findByTestId("reclass-0-pedestrian");
     expect(other.getAttribute("aria-disabled")).toBe("true");
     expect(other.textContent).toContain("on a track of “vehicle”");
@@ -683,9 +807,9 @@ describe("reassigning an observed object", () => {
   it("does not undo or redo an object off the class of the track that now observes it", async () => {
     await open();
     await region();
-    await userEvent.click(await screen.findByTestId("object-reclass-1"));
+    await openClassMenu(userEvent, 1);
     await userEvent.click(await screen.findByTestId("reclass-1-pedestrian"));
-    await userEvent.click(await screen.findByTestId("object-reclass-1"));
+    await openClassMenu(userEvent, 1);
     await userEvent.click(await screen.findByTestId("reclass-1-vehicle"));
     expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBeNull();
 
@@ -698,21 +822,21 @@ describe("reassigning an observed object", () => {
     expect(screen.getByTestId("tool-undo").getAttribute("aria-label")).toBe("Undo would move an object off its track's class");
     screen.getByTestId("annotator-root").focus();
     await userEvent.keyboard("{Control>}z{/Control}");
-    expect(screen.getByTestId("object-reclass-1").textContent).toContain("vehicle");
+    expect(screen.getByTestId("object-class-1").textContent).toContain("vehicle");
   });
 
   it("trusts this source's fresher read of its own track over a stale declaration", async () => {
     world.staleObserved = [{ annotation_id: "ann-2", track_id: "track-1", label_class: "vehicle" }];
     await open();
     await region();
-    await userEvent.click(await screen.findByTestId("object-reclass-1"));
+    await openClassMenu(userEvent, 1);
     expect((await screen.findByTestId("reclass-1-pedestrian")).getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("leaves an object no track observes free to take any class that fits", async () => {
     await open();
     await region();
-    await userEvent.click(await screen.findByTestId("object-reclass-2"));
+    await openClassMenu(userEvent, 2);
     expect((await screen.findByTestId("reclass-2-vehicle")).getAttribute("aria-disabled")).not.toBe("true");
   });
 });
@@ -723,7 +847,10 @@ describe("stepping along a track", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-next"));
 
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    // The popover the step was pressed in is still open on the new frame: walking a
+    // track is pressing Next again, not reopening the tracks every time.
+    expect(screen.queryByTestId("tracks-popover")).not.toBeNull();
     expect((await screen.findByTestId("track-passed")).textContent).toBe("Passed over 1 frame outside this job.");
     expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
   });
@@ -843,8 +970,9 @@ describe("writing", () => {
     await waitFor(() => expect(writes()).toHaveLength(1));
 
     await userEvent.click(screen.getByTestId("track-next"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
     release();
+    await openTracks();
     expect((await screen.findByTestId("track-refusal")).textContent).toMatch(/have not been judged yet/);
   });
 
@@ -1028,7 +1156,8 @@ describe("tracks on a scan", () => {
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-next"));
 
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
+    await openTracks();
     expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
     await waitFor(() => expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("true"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
@@ -1041,9 +1170,10 @@ describe("tracks on a scan", () => {
     await waitFor(() => expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("true"));
 
     await userEvent.click(screen.getByTestId("prev-asset"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("1/2"));
-    await userEvent.click(screen.getByTestId("save-and-next"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 1 of 2"));
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
+    await openTracks();
     await screen.findByTestId("track-focus");
     await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
@@ -1058,10 +1188,11 @@ describe("tracks on a scan", () => {
     await open();
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-next"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     await userEvent.click(await screen.findByTestId("object-select-0"));
     release();
 
+    await openTracks();
     await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("true");
     expect(screen.getByTestId("object-row-1").getAttribute("data-selected")).toBe("false");
@@ -1081,11 +1212,11 @@ describe("tracks on a scan", () => {
   it("saves a pending cuboid delete as the step's own save, before it moves", async () => {
     await open();
     await focusTrack("track-1");
-    await userEvent.click(await screen.findByTestId("object-delete-1"));
+    await deleteRow(userEvent, 1);
     const pressed = performance.now();
     await userEvent.click(screen.getByTestId("track-next"));
 
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Scan 2 of 2"));
     const saves = sent.filter((one) => one.method !== "GET" && one.path.endsWith("/annotations"));
     expect(saves.map((one) => [one.method, new URLSearchParams(one.query).getAll("id")])).toEqual([["DELETE", ["ann-2"]]]);
     expect(saves[0]!.at - pressed).toBeLessThan(AUTOSAVE_MS);
@@ -1095,12 +1226,12 @@ describe("tracks on a scan", () => {
     world.refuseSave = { code: "INVALID_ANNOTATION", message: "the kernel's own account of the label" };
     await open();
     await focusTrack("track-1");
-    await userEvent.click(await screen.findByTestId("object-delete-1"));
+    await deleteRow(userEvent, 1);
     await userEvent.click(screen.getByTestId("track-next"));
 
     expect((await screen.findByTestId("save-refusal")).textContent).toContain("the kernel's own account of the label");
     expect(screen.getByTestId("save-refusal").textContent).not.toContain(TRACK_INVALID_ANNOTATION_PROSE);
-    expect(screen.getByTestId("asset-position").textContent).toContain("1/2");
+    expect(screen.getByTestId("asset-position").textContent).toBe("Scan 1 of 2");
   });
 });
 
@@ -1109,7 +1240,8 @@ describe("tracks on an image", () => {
     await open();
     await focusTrack("track-1");
     await userEvent.click(screen.getByTestId("track-next"));
-    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2/2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    await openTracks();
     await waitFor(() => expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5"));
     expect(screen.getByTestId("object-row-0").getAttribute("data-selected")).toBe("false");
   });

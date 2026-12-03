@@ -8,29 +8,36 @@
 import { useId, type JSX } from "react";
 import type { VideoInspection, VideoRefusal } from "@visionset/media";
 
-import { Alert, AlertDescription, AlertTitle, Badge, Input, Label } from "@robomous/ui-core";
+import { Alert, AlertDescription, AlertTitle, Input, Label, cn } from "@robomous/ui-core";
+import { InfoTip } from "../../patterns/InfoTip";
 
 /**
  * What the decoder found, before anything is decided — the facts the container
  * carries. "Can this browser decode it" is a property of the pair, never of
  * the suffix.
+ *
+ * Two parts, drawn where the preview caption wants them: `facts` continues the
+ * caption's line (` · MP4 · avc · 25.00 fps`), and `verdict` is its own line —
+ * a dot and words, and why decoding here matters in the info card.
  */
-export function ClipFacts({ inspection }: { readonly inspection: VideoInspection }): JSX.Element {
-  const facts = [
-    inspection.container === "" ? "container unreadable" : inspection.container,
-    inspection.codec === "" ? "codec unreadable" : inspection.codec,
-    inspection.sourceFps === null ? "variable rate" : `${inspection.sourceFps.toFixed(2)} fps`,
-    ...(inspection.rotation === 0 ? [] : [`rotated ${inspection.rotation}°`]),
-  ];
+export function ClipFacts({ inspection, part }: { readonly inspection: VideoInspection; readonly part: "facts" | "verdict" }): JSX.Element {
+  if (part === "facts") {
+    const facts = [
+      inspection.container === "" ? "container unreadable" : inspection.container,
+      inspection.codec === "" ? "codec unreadable" : inspection.codec,
+      inspection.sourceFps === null ? "variable rate" : `${inspection.sourceFps.toFixed(2)} fps`,
+      ...(inspection.rotation === 0 ? [] : [`rotated ${inspection.rotation}°`]),
+    ];
+    return <span data-testid="clip-report">{` · ${facts.join(" · ")}`}</span>;
+  }
+  const ok = inspection.decodable;
   return (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="clip-report">
-      <span className="text-muted-foreground tabular-nums">{facts.join(" · ")}</span>
-      <span className="flex items-center gap-1.5">
-        <span className="text-muted-foreground">This browser</span>
-        <Badge variant={inspection.decodable ? "success" : "destructive"} data-testid="clip-decodable">
-          {inspection.decodable ? "can decode it" : "cannot decode it"}
-        </Badge>
+    <span className="flex items-center gap-1.5 text-xs">
+      <span aria-hidden="true" className={cn("size-1.5 rounded-full", ok ? "bg-success" : "bg-destructive")} />
+      <span className={ok ? "text-foreground" : "text-destructive"}>
+        This browser <span data-testid="clip-decodable">{ok ? "can decode it" : "cannot decode it"}</span>
       </span>
+      <InfoTip label="About decoding">The clip is decoded here, in this browser, and never uploaded — only the frames it is cut into are.</InfoTip>
     </span>
   );
 }

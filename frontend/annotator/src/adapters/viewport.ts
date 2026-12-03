@@ -212,6 +212,12 @@ export function panBy(viewport: Viewport, dx: number, dy: number): Viewport {
 /**
  * The whole asset, centred in a viewport of this size. What `mod+0` answers.
  *
+ * `reserveBottom` is a band along the viewport's bottom edge that the fit keeps
+ * clear — where a host floats chrome over the picture (the annotator's frame
+ * dock). The asset is fitted and centred in what is left above it; a pan or a
+ * zoom afterwards may still carry it under the band, which is only kept clear
+ * at fit.
+ *
  * **Never enlarges** — a 64×48 asset in a 1400-pixel pane stays at 1 rather than
  * jumping to 16×. That is the kernel `ImageProcessor.thumbnail`'s rule
  * ("never enlarged") applied to the other end of the same pipeline, and it is
@@ -225,16 +231,18 @@ export function fitToViewport(
   viewportWidth: number,
   viewportHeight: number,
   padding = 0,
+  reserveBottom = 0,
 ): Viewport {
+  const reserve = Number.isFinite(reserveBottom) && reserveBottom > 0 ? reserveBottom : 0;
   const width = viewportWidth - padding * 2;
-  const height = viewportHeight - padding * 2;
+  const height = viewportHeight - reserve - padding * 2;
   if (!(width > 0) || !(height > 0)) return IDENTITY_VIEWPORT;
   if (!(asset.width > 0) || !(asset.height > 0)) return IDENTITY_VIEWPORT;
   const zoom = clampZoom(Math.min(1, Math.min(width / asset.width, height / asset.height)));
   return {
     zoom,
     panX: (viewportWidth - asset.width * zoom) / 2,
-    panY: (viewportHeight - asset.height * zoom) / 2,
+    panY: (viewportHeight - reserve - asset.height * zoom) / 2,
   };
 }
 

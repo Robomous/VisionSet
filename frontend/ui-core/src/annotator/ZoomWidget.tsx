@@ -1,5 +1,7 @@
 /**
- * The stage's own zoom controls, floating bottom-right.
+ * A stage's zoom controls, floating bottom-right — the showcase's. The
+ * annotator's own zoom lives in its frame dock (`FrameDock.tsx`), at the stage's
+ * bottom centre beside the frame navigation; the rules below hold for both.
  *
  * Not in the top bar, which would say something false about them: a workflow
  * action changes the *work*, while zoom changes only how the work is being looked
@@ -26,9 +28,11 @@
  */
 
 import { Maximize2, Minimize2, Minus, Plus, Scan } from "lucide-react";
-import { useEffect, useState, type JSX } from "react";
+import type { JSX } from "react";
 
 import { Button, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
+
+import { useFullscreen } from "./useFullscreen";
 
 export interface ZoomWidgetProps {
   /** The live scale, or `null` before the stage has measured itself. */
@@ -123,42 +127,6 @@ export function ZoomWidget({
       )}
     </div>
   );
-}
-
-/**
- * The browser's fullscreen state for one element, or `null` where there is none.
- *
- * `null` rather than a disabled control: see the module docstring. The listener is
- * on `document` because that is where the event fires — including when the user
- * leaves with Escape, which no click of ours would tell us about.
- */
-function useFullscreen(
-  target: HTMLElement | null,
-): { readonly active: boolean; readonly toggle: () => void } | null {
-  const [active, setActive] = useState(false);
-
-  useEffect(() => {
-    const sync = (): void => setActive(document.fullscreenElement !== null);
-    sync();
-    document.addEventListener("fullscreenchange", sync);
-    return () => document.removeEventListener("fullscreenchange", sync);
-  }, []);
-
-  if (target === null || typeof target.requestFullscreen !== "function") return null;
-
-  return {
-    active,
-    toggle: () => {
-      // Both directions reject rather than throw, and a refusal is nothing a
-      // person can act on — the browser has already decided. Swallowed here
-      // rather than left as an unhandled rejection, which is the F7 pattern.
-      if (document.fullscreenElement === null) {
-        void target.requestFullscreen().catch(() => {});
-      } else {
-        void document.exitFullscreen().catch(() => {});
-      }
-    },
-  };
 }
 
 /**

@@ -8,11 +8,19 @@
  * `editing` hands the primary button to the host through `onScanPointer`, with
  * the camera and the CSS-pixel viewport the press was made against; orbit moves
  * to the right button and pan to the middle one (or shift + right). The view
- * edits nothing itself.
+ * edits nothing itself. Before either, a primary press is offered to
+ * `onChipPress`: a press the host takes (a label's chip) starts nothing here.
  *
  * `pinned` makes it the top-down view: an orthographic camera straight down the
  * up axis (`topDownCamera`) that follows `followTarget` and never orbits; the
  * orbit drag pans it and the wheel zooms it.
+ *
+ * A host can move the camera (`viewRef.setCamera`, a view preset; animated over
+ * 200ms on the strong ease-out, at once under reduced motion), zoom it, keep the
+ * points to a clip box (a close-up of one label), set the point size, and name
+ * the camera the view starts from and resets to (`home`). The kind of view a press
+ * is read through follows the camera: a straight-down orthographic one is the
+ * top-down view, wherever it came from.
  *
  * The canvas is created inside the effect rather than rendered, so every mount
  * owns a fresh context it can release on unmount: a context once lost through
@@ -34,16 +42,18 @@ import {
   zoomAt,
   type OrbitCamera,
 } from "../../core/pointcloud/camera";
+import { wrapAngle } from "../../core/pointcloud/angle";
 import { boundsOf, type PointBounds, type PointSample } from "../../core/pointcloud/decode";
 import { scanPointerRole, type ScanPointerRole } from "../../core/pointcloud/edit/input";
 import type { ScanEvent } from "../../core/pointcloud/edit/machine";
 import type { ScanViewKind } from "../../core/pointcloud/edit/scene";
+import { scanViewKindOf, type ClipBox } from "../../core/pointcloud/views";
 import type { ScanFrame } from "../../core/pointcloud/frame";
 import { segmentsRelativeTo } from "../../core/pointcloud/labels";
 import { pointColors, type ColorMode, type RampTheme } from "../../core/pointcloud/ramp";
 import { screenToNdc, type ScanViewport } from "../../core/pointcloud/ray";
-import type { Point3D } from "../../core/types";
-import { PointCloudRenderer, cssColorToRgb, resolveCssColor } from "./pointCloudGl";
+import type { Point, Point3D } from "../../core/types";
+import { PointCloudRenderer, cssColorToRgb, resolveCssColor, type GlClip } from "./pointCloudGl";
 
 export interface PointCloudLabel {
   readonly id: string;
@@ -61,6 +71,14 @@ export interface ScanView {
   readonly viewport: ScanViewport;
   /** Absent means `perspective`. */
   readonly kind?: ScanViewKind;
+}
+
+/** The modifiers a press carried. */
+export interface ScanPressModifiers {
+  readonly shift: boolean;
+  readonly ctrl: boolean;
+  readonly meta: boolean;
+  readonly alt: boolean;
 }
 
 export type ScanPointerEvent = Extract<
@@ -84,6 +102,18 @@ export interface PointCloudCanvasProps {
   /** Primary presses go to `onScanPointer` instead of orbiting. */
   readonly editing?: boolean;
   readonly onScanPointer?: (event: ScanPointerEvent, view: ScanView) => void;
+  /**
+   * A primary press, asked first: `true` when the host took it — a press on a
+   * label's chip, which selects the label — and the view then starts nothing,
+   * no orbit, no pan, no edit, and keeps the keyboard. The point is in the view's
+   * CSS pixels, as `onScanPointer`'s are.
+   */
+  readonly onChipPress?: (point: Point, modifiers: ScanPressModifiers, view: ScanView) => boolean;
+  /**
+   * The pointer over the view while no drag is held (`null` when it leaves):
+   * `true` when it is over a chip, and the view's cursor says it can be pressed.
+   */
+  readonly onChipHover?: (point: Point | null, view: ScanView | null) => boolean;
   /** After every camera move or resize, and once the view first has a size. */
   readonly onCameraChange?: (view: ScanView) => void;
   /** Any CSS colour, `var()` included; the colour of an emphasised label. */
@@ -95,12 +125,24 @@ export interface PointCloudCanvasProps {
   readonly followTarget?: Point3D;
   readonly testIds?: { readonly view: string; readonly canvas: string };
   readonly viewRef?: RefObject<PointCloudView | null>;
+  /** CSS pixels a point is drawn across; absent means 2. */
+  readonly pointSize?: number;
+  /** Draw only the points inside this box, in the scan's frame. */
+  readonly clip?: ClipBox | null;
+  /** The camera the view starts from and a reset returns to, in place of the one framing the scan. */
+  readonly home?: OrbitCamera;
 }
 
 /** What a host can do to the view. */
 export interface PointCloudView {
   /** Hand the keyboard to the view, unless focus is already somewhere inside it. */
   focus(): void;
+  /** Move the camera there: over 200ms on the strong ease-out, or at once under reduced motion or `animate: false`. */
+  setCamera(camera: OrbitCamera, animate?: boolean): void;
+  /** Where the camera is now; `null` before the view has one. */
+  camera(): OrbitCamera | null;
+  /** Zoom by `factor` about the target: below 1 moves closer. */
+  zoomBy(factor: number): void;
 }
 
 const ROTATE_PER_PX = 0.008;
@@ -109,6 +151,7 @@ const KEY_ZOOM = 1.2;
 const WHEEL_ZOOM_PER_PX = 0.0015;
 const LINE_PX = 16;
 const POINT_PX = 2;
+const FLY_MS = 200;
 const UNIT_BOUNDS: PointBounds = { minimum: [-1, -1, -1], maximum: [1, 1, 1] };
 
 interface Live {
@@ -127,6 +170,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
   const sceneRef = useRef<Scene>(UNIT_SCENE);
   const frameRequest = useRef<number | null>(null);
   const draws = useRef(0);
+  const flight = useRef<number | null>(null);
 
   useImperativeHandle(
     props.viewRef,
@@ -136,6 +180,34 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
         if (host === null || host.contains(document.activeElement)) return;
         liveRef.current?.canvas.focus();
       },
+      setCamera: (target, animate = true) => {
+        if (flight.current !== null) cancelAnimationFrame(flight.current);
+        flight.current = null;
+        const from = cameraRef.current;
+        if (from === null || !animate || prefersReducedMotion()) {
+          cameraRef.current = target;
+          requestDrawRef.current();
+          notifyRef.current();
+          return;
+        }
+        const start = performance.now();
+        const turn = wrapAngle(target.yaw - from.yaw);
+        const step = (now: number): void => {
+          const t = Math.min(1, (now - start) / FLY_MS);
+          cameraRef.current = t >= 1 ? target : between(from, target, turn, easeOutStrong(t));
+          drawNowRef.current();
+          notifyRef.current();
+          flight.current = t >= 1 ? null : requestAnimationFrame(step);
+        };
+        flight.current = requestAnimationFrame(step);
+      },
+      camera: () => cameraRef.current,
+      zoomBy: (factor) => {
+        if (cameraRef.current === null) return;
+        cameraRef.current = zoom(cameraRef.current, factor, sceneRef.current.zoomRadius);
+        requestDrawRef.current();
+        notifyRef.current();
+      },
     }),
     [],
   );
@@ -143,6 +215,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
   const homeOf = useCallback((): OrbitCamera => {
     const { home } = sceneRef.current;
     const current = propsRef.current;
+    if (current.home !== undefined) return current.home;
     return current.pinned === true ? topDownCamera(current.followTarget ?? home.target, home.distance) : home;
   }, []);
 
@@ -162,7 +235,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
     );
     const aspect = canvas.width / Math.max(1, canvas.height);
     const matrix = viewProjection(camera, current.frame, aspect, depthRadius + panned, current.sample.origin);
-    live.renderer.draw(matrix, canvas.width, canvas.height, POINT_PX * pixelRatio(), current.showLabels);
+    live.renderer.draw(matrix, canvas.width, canvas.height, (current.pointSize ?? POINT_PX) * pixelRatio(), current.showLabels, glClip(current.clip ?? null, current.sample.origin));
     draws.current += 1;
     host.dataset["draws"] = String(draws.current);
   }, []);
@@ -170,6 +243,8 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
   const requestDraw = useCallback((): void => {
     if (frameRequest.current === null) frameRequest.current = requestAnimationFrame(drawNow);
   }, [drawNow]);
+  const drawNowRef = useRef(drawNow);
+  const requestDrawRef = useRef(requestDraw);
 
   const uploadPositions = useCallback((renderer: PointCloudRenderer): void => {
     renderer.setPositions(propsRef.current.sample.positions);
@@ -204,9 +279,10 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
     propsRef.current.onCameraChange?.({
       camera,
       viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
-      kind: propsRef.current.pinned === true ? "top-down" : "perspective",
+      kind: kindOf(camera, propsRef.current.pinned === true),
     });
   }, []);
+  const notifyRef = useRef(notifyCamera);
 
   useEffect(() => {
     const host = hostRef.current;
@@ -275,6 +351,9 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
 
     const camera = (next: (current: OrbitCamera) => OrbitCamera): void => {
       if (cameraRef.current === null) return;
+      // A hand on the view takes the camera back from a preset still flying.
+      if (flight.current !== null) cancelAnimationFrame(flight.current);
+      flight.current = null;
       cameraRef.current = next(cameraRef.current);
       requestDraw();
       notifyCamera();
@@ -286,7 +365,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
       return {
         camera: current,
         viewport: { width: canvas.clientWidth, height: canvas.clientHeight },
-        kind: propsRef.current.pinned === true ? "top-down" : "perspective",
+        kind: kindOf(current, propsRef.current.pinned === true),
       };
     };
     const tell = (event: ScanPointerEvent): void => {
@@ -316,6 +395,17 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
     const onPointerDown = (event: PointerEvent): void => {
       if (drag !== null && drag.id === event.pointerId) abandon();
       if (drag !== null) return;
+      // A chip first: the host selects its label and the press ends here — no
+      // capture, no drag, nothing told to the editor. The canvas stays the target,
+      // and the default is kept from moving the focus.
+      if (event.button === 0) {
+        const view = scanView();
+        if (view !== null && propsRef.current.onChipPress?.(pointOf(event), modifiersOf(event), view) === true) {
+          event.preventDefault();
+          canvas.focus();
+          return;
+        }
+      }
       canvas.focus();
       canvas.setPointerCapture(event.pointerId);
       const editing = propsRef.current.editing === true && propsRef.current.onScanPointer !== undefined;
@@ -325,8 +415,17 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
         tell({ type: "pointer-down", point: pointOf(event), button: "primary", modifiers: modifiersOf(event) });
       }
     };
+    // Whether the cursor is the chip's pointer, so it is written only when that changes.
+    let overChip = false;
+    const chipCursor = (over: boolean): void => {
+      if (over === overChip) return;
+      overChip = over;
+      canvas.style.cursor = over ? "pointer" : propsRef.current.editing === true ? "crosshair" : "";
+    };
     const onPointerMove = (event: PointerEvent): void => {
       if (drag === null) {
+        const view = scanView();
+        chipCursor(view !== null && propsRef.current.onChipHover?.(pointOf(event), view) === true);
         if (propsRef.current.editing === true) tell({ type: "pointer-move", point: pointOf(event) });
         return;
       }
@@ -406,6 +505,11 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
       event.preventDefault();
     };
     const onContextMenu = (event: Event): void => event.preventDefault();
+    const onPointerLeave = (): void => {
+      if (drag !== null) return;
+      propsRef.current.onChipHover?.(null, null);
+      chipCursor(false);
+    };
 
     canvas.addEventListener("webglcontextlost", onLost);
     canvas.addEventListener("webglcontextrestored", onRestored);
@@ -417,6 +521,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
     canvas.addEventListener("wheel", onWheel, { passive: false });
     canvas.addEventListener("keydown", onKeyDown);
     canvas.addEventListener("contextmenu", onContextMenu);
+    canvas.addEventListener("pointerleave", onPointerLeave);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(resize);
     observer?.observe(canvas);
 
@@ -439,8 +544,11 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
       canvas.removeEventListener("wheel", onWheel);
       canvas.removeEventListener("keydown", onKeyDown);
       canvas.removeEventListener("contextmenu", onContextMenu);
+      canvas.removeEventListener("pointerleave", onPointerLeave);
       if (frameRequest.current !== null) cancelAnimationFrame(frameRequest.current);
       frameRequest.current = null;
+      if (flight.current !== null) cancelAnimationFrame(flight.current);
+      flight.current = null;
       live.renderer?.dispose();
       live.renderer = null;
       gl.getExtension("WEBGL_lose_context")?.loseContext();
@@ -472,7 +580,7 @@ export function PointCloudCanvas(props: PointCloudCanvasProps): JSX.Element {
 
   useEffect(() => {
     requestDraw();
-  }, [showLabels, requestDraw]);
+  }, [showLabels, props.pointSize, props.clip, requestDraw]);
 
   const firstReset = useRef(true);
   useEffect(() => {
@@ -531,6 +639,53 @@ function sceneOf(sample: PointSample): Scene {
     home: homeCamera(framed),
     zoomRadius: sceneRadius(framed),
     depthRadius: sceneRadius(boundsOf(sample.positions, sample.origin) ?? UNIT_BOUNDS),
+  };
+}
+
+function kindOf(camera: OrbitCamera, pinned: boolean): ScanViewKind {
+  return pinned ? "top-down" : scanViewKindOf(camera);
+}
+
+function glClip(clip: ClipBox | null, origin: readonly [number, number, number]): GlClip | null {
+  if (clip === null) return null;
+  return {
+    center: [clip.center[0] - origin[0], clip.center[1] - origin[1], clip.center[2] - origin[2]],
+    axes: clip.axes,
+    half: clip.half,
+  };
+}
+
+function prefersReducedMotion(): boolean {
+  return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+/** `cubic-bezier(0.23, 1, 0.32, 1)` at `x`, solved on the curve's own parameter. */
+function easeOutStrong(x: number): number {
+  const at = (t: number, a: number, b: number): number => 3 * (1 - t) * (1 - t) * t * a + 3 * (1 - t) * t * t * b + t * t * t;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 24; i += 1) {
+    const mid = (lo + hi) / 2;
+    if (at(mid, 0.23, 0.32) < x) lo = mid;
+    else hi = mid;
+  }
+  return at((lo + hi) / 2, 1, 1);
+}
+
+/**
+ * A camera part of the way from `from` to `to`, `turn` being the shorter yaw
+ * between them. In flight it is perspective unless both ends are orthographic; an
+ * orthographic end takes over on arrival, where it shows the span a perspective
+ * camera at the same distance shows at its target.
+ */
+function between(from: OrbitCamera, to: OrbitCamera, turn: number, k: number): OrbitCamera {
+  const mix = (a: number, b: number): number => a + (b - a) * k;
+  return {
+    yaw: from.yaw + turn * k,
+    pitch: mix(from.pitch, to.pitch),
+    distance: mix(from.distance, to.distance),
+    target: [mix(from.target[0], to.target[0]), mix(from.target[1], to.target[1]), mix(from.target[2], to.target[2])],
+    projection: from.projection === "orthographic" && to.projection === "orthographic" ? "orthographic" : "perspective",
   };
 }
 

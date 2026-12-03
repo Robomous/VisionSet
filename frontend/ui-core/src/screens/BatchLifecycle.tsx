@@ -188,8 +188,8 @@ export function ApproveFields({
         >
           <div className="min-h-0 overflow-hidden">
             <div className="flex flex-col gap-2 px-3 pb-3">
-              {/* A segmented control as the class editor's *Drawn as* draws one:
-                  the chosen segment lifts onto the surface, the other stays muted. */}
+              {/* A segmented control: the chosen segment lifts onto the surface,
+                  the other stays muted. */}
               <ToggleGroup
                 type="single"
                 size="sm"

@@ -26,10 +26,15 @@ import type { InteractionState } from "../../core/interaction/state";
 import type { PromptPoint } from "../../core/interaction/suggestion";
 import type { AssetDescriptor, Point } from "../../core/types";
 import {
-  SUGGESTION_DASH,
-  SUGGESTION_OPACITY,
-  UNCHOSEN_SUGGESTION_DASH,
+  FOCUSED_SUGGESTION_FILL_OPACITY,
+  SUGGESTION_DASH_PX,
+  SUGGESTION_FILL_OPACITY,
+  UNCHOSEN_SUGGESTION_DASH_PX,
   UNCHOSEN_SUGGESTION_OPACITY,
+  WEAK_SUGGESTION_DASH_PX,
+  WEAK_SUGGESTION_OPACITY,
+  confidenceTier,
+  dashAt,
   pendingPolygon,
   rubberBand,
   screenPx,
@@ -37,8 +42,8 @@ import {
 import type { PaintedAnnotation, PaintedSuggestion, PaintedVertex } from "./paint";
 import {
   AnnotationShape,
+  GRIP_STROKE_PX,
   HANDLE_PX,
-  LABEL_HALO_PX,
   LABEL_PX,
   STROKE_PX,
   VERTEX_PX,
@@ -51,6 +56,11 @@ export interface TransientLayerProps {
   readonly state: InteractionState;
   /** What a press would act on. `NO_TARGET` when the pointer is over nothing. */
   readonly hot: Target;
+  /**
+   * The class colour of the shape the hot grip, vertex or edge belongs to, so
+   * the promise is ringed in the shape's own colour rather than in a dark one.
+   */
+  readonly hotColor?: string;
   /** The active class's colour — what a shape being drawn will become. */
   readonly drawColor: string;
   readonly zoom: number;
@@ -90,6 +100,10 @@ export interface TransientLayerProps {
 
 const DASH = "6 4";
 
+/** A positive prompt point's fill and a negative one's ring: green for "this", red for "not this". */
+const POSITIVE_POINT = "#22c55e";
+const NEGATIVE_POINT = "#ef4444";
+
 /**
  * One frozen empty list, so a render with nothing to propose hands `memo` the
  * same reference every time. A fresh `[]` per render is #49's `skipId` finding
@@ -102,6 +116,7 @@ export function TransientLayer({
   edited,
   state,
   hot,
+  hotColor = "#ffffff",
   drawColor,
   zoom,
   closeRing,
@@ -167,7 +182,7 @@ export function TransientLayer({
         <PromptPoints points={promptPoints} zoom={zoom} />
       )}
 
-      <HotTarget hot={hot} zoom={zoom} />
+      <HotTarget hot={hot} color={hotColor} zoom={zoom} />
 
       {highlightedVertex !== null && <HighlightedVertex vertex={highlightedVertex} zoom={zoom} />}
     </g>
@@ -175,18 +190,16 @@ export function TransientLayer({
 }
 
 /**
- * A proposal, drawn as a proposal: reduced opacity, a dashed outline, and its
- * class and confidence beside it.
+ * A proposal, drawn as a proposal: a dashed outline in its class colour over a
+ * faint fill — fainter than a stored shape's, stronger when it is the candidate
+ * in focus — with its class and confidence on its tag (`ShapeTags`).
  *
- * Both signals together, and `paint.ts` states why neither is enough alone. The
- * label carries the confidence because that is the one fact a person needs to
- * decide whether to look closely before pressing Enter, and it has nowhere else
- * to be — the panel lists annotations, and this is not one yet.
- *
- * The stroke is one step **wider** than a committed shape's, which sounds
- * backwards for something drawn faintly and is not: opacity takes contrast away,
- * and a hairline at 0.6 alpha over a photograph disappears. The two adjustments
- * are one decision.
+ * A **weak** one, by `confidenceTier`, reads weaker before anybody reads its
+ * number: a shorter dash at a lighter stroke. A **let-go** one keeps four
+ * signals, for `paint.ts`'s reason: dots instead of dashes, a hatch over it, the
+ * whole shape at half strength, and "left out" on its tag. Nothing here is
+ * black — the hatch is white and the class colour, so it holds on a dark and a
+ * bright photograph alike.
  */
 function SuggestedShape({
   suggestion,
@@ -195,52 +208,21 @@ function SuggestedShape({
   readonly suggestion: PaintedSuggestion;
   readonly zoom: number;
 }): JSX.Element {
-  const { geometry, color, label, chosen } = suggestion;
+  const { geometry, color, chosen } = suggestion;
   const hatchId = `vs-left-out-${useId().replace(/[^\w-]/g, "")}`;
-  const stroke = screenPx(STROKE_PX + 1, zoom);
-  const fill = chosen ? color : `url(#${hatchId})`;
-  const fillOpacity = chosen ? 0.14 : 1;
-  const dash = chosen ? SUGGESTION_DASH : UNCHOSEN_SUGGESTION_DASH;
-  const anchor: Point =
-    geometry.type === "bbox"
-      ? [geometry.x, geometry.y]
-      : (geometry.points.reduce<Point>(
-          (best, point) => (point[1] < best[1] ? point : best),
-          geometry.points[0] ?? [0, 0],
-        ));
+  const outline = suggestionOutline(suggestion, zoom, hatchId);
   return (
     <g
       data-testid="suggestion-preview"
       data-chosen={chosen}
-      opacity={chosen ? SUGGESTION_OPACITY : UNCHOSEN_SUGGESTION_OPACITY}
+      data-focused={suggestion.focused ? "true" : undefined}
+      opacity={chosen ? 1 : UNCHOSEN_SUGGESTION_OPACITY}
     >
-      {!chosen && <ExcludedHatch id={hatchId} zoom={zoom} />}
+      {!chosen && <ExcludedHatch id={hatchId} color={color} zoom={zoom} />}
       {geometry.type === "bbox" ? (
-        <rect
-          data-testid="suggestion-shape"
-          x={geometry.x}
-          y={geometry.y}
-          width={geometry.width}
-          height={geometry.height}
-          fill={fill}
-          fillOpacity={fillOpacity}
-          stroke={color}
-          strokeWidth={stroke}
-          strokeDasharray={dash}
-          strokeLinecap={chosen ? undefined : "round"}
-        />
+        <rect x={geometry.x} y={geometry.y} width={geometry.width} height={geometry.height} {...outline} />
       ) : (
-        <polygon
-          data-testid="suggestion-shape"
-          points={geometry.points.map((point) => `${point[0]},${point[1]}`).join(" ")}
-          fill={fill}
-          fillOpacity={fillOpacity}
-          stroke={color}
-          strokeWidth={stroke}
-          strokeDasharray={dash}
-          strokeLinecap={chosen ? undefined : "round"}
-          strokeLinejoin="round"
-        />
+        <polygon points={geometry.points.map((point) => `${point[0]},${point[1]}`).join(" ")} {...outline} />
       )}
       {/*
         A preview is a **third visual state**, not a shape marked selected.
@@ -260,38 +242,53 @@ function SuggestedShape({
           <Vertices points={geometry.points} color={color} zoom={zoom} hotIndex={null} />
         </g>
       )}
-      {/* `ShapeLabel`'s treatment, at the meta size — the halo is what keeps it
-          readable over a photograph, and the lift rides the CSS custom property
-          the stage publishes so this element carries no zoom of its own. */}
-      <text
-        data-testid="suggestion-label"
-        x={anchor[0]}
-        y={anchor[1]}
-        fill={color}
-        fontFamily="system-ui, sans-serif"
-        paintOrder="stroke"
-        stroke="#000000"
-        strokeOpacity={0.45}
-        style={{
-          fontSize: "var(--vs-label-size)",
-          strokeWidth: "var(--vs-label-halo)",
-          translate: "0 var(--vs-label-lift)",
-        }}
-      >
-        {label}
-      </text>
     </g>
   );
 }
 
 /**
- * The let-go shape's hatch: a black and a white stroke side by side, because the
- * class colour can be the colour of the very thing under it and either theme can
- * frame the picture. Spaced in screen pixels, like every other stroke here.
+ * A proposal's outline and interior, by its three readings: let go (dots over a
+ * hatch), weak and not in focus (a short, lighter dash), or ordinary (the dash).
  */
-function ExcludedHatch({ id, zoom }: { readonly id: string; readonly zoom: number }): JSX.Element {
-  const step = screenPx(8, zoom);
-  const line = screenPx(1.5, zoom);
+function suggestionOutline(suggestion: PaintedSuggestion, zoom: number, hatchId: string) {
+  const { color, chosen, focused } = suggestion;
+  if (!chosen) {
+    return {
+      "data-testid": "suggestion-shape",
+      fill: `url(#${hatchId})`,
+      fillOpacity: 1,
+      stroke: color,
+      strokeOpacity: 1,
+      strokeWidth: screenPx(STROKE_PX, zoom),
+      strokeDasharray: dashAt(UNCHOSEN_SUGGESTION_DASH_PX, zoom),
+      strokeLinecap: "round" as const,
+      strokeLinejoin: "round" as const,
+    };
+  }
+  const receding = !focused && confidenceTier(suggestion.confidence) === "low";
+  return {
+    "data-testid": "suggestion-shape",
+    fill: color,
+    fillOpacity: focused ? FOCUSED_SUGGESTION_FILL_OPACITY : SUGGESTION_FILL_OPACITY,
+    stroke: color,
+    strokeOpacity: receding ? WEAK_SUGGESTION_OPACITY : 1,
+    strokeWidth: screenPx(focused ? STROKE_PX : STROKE_PX - 0.5, zoom),
+    strokeDasharray: dashAt(receding ? WEAK_SUGGESTION_DASH_PX : SUGGESTION_DASH_PX, zoom),
+    strokeLinecap: undefined,
+    strokeLinejoin: "round" as const,
+  };
+}
+
+/**
+ * The let-go shape's hatch: a white stroke and a class-colour stroke side by
+ * side. The class colour can be the colour of the very thing under it, so the
+ * white is what holds on a dark photograph and the class colour what holds on a
+ * bright one — and neither is black, which no drawn shape is. Spaced in screen
+ * pixels, like every other stroke here.
+ */
+function ExcludedHatch({ id, color, zoom }: { readonly id: string; readonly color: string; readonly zoom: number }): JSX.Element {
+  const step = screenPx(7, zoom);
+  const line = screenPx(1.25, zoom);
   return (
     <defs>
       <pattern
@@ -302,8 +299,8 @@ function ExcludedHatch({ id, zoom }: { readonly id: string; readonly zoom: numbe
         height={step}
         patternTransform="rotate(45)"
       >
-        <rect x={0} y={0} width={line} height={step} fill="#000000" fillOpacity={0.55} />
-        <rect x={line} y={0} width={line} height={step} fill="#ffffff" fillOpacity={0.75} />
+        <rect x={0} y={0} width={line} height={step} fill={color} fillOpacity={0.8} />
+        <rect x={line} y={0} width={line} height={step} fill="#ffffff" fillOpacity={0.7} />
       </pattern>
     </defs>
   );
@@ -316,7 +313,8 @@ function ExcludedHatch({ id, zoom }: { readonly id: string; readonly zoom: numbe
  * colour difference rather than instead of it: "this is the thing" and "this is
  * not the thing" are opposite instructions, and a person who cannot tell green
  * from red must still be able to see which of their four clicks was the
- * subtraction.
+ * subtraction. A positive dot is ringed in white, the ring a grip has, so it
+ * holds over a green field; nothing here is drawn in black.
  */
 function PromptPoints({
   points,
@@ -336,9 +334,9 @@ function PromptPoints({
           cx={placed.point[0]}
           cy={placed.point[1]}
           r={radius}
-          fill={placed.polarity === "positive" ? "#3ddc84" : "none"}
-          stroke={placed.polarity === "positive" ? "#0b3d20" : "#ff6b6b"}
-          strokeWidth={screenPx(2, zoom)}
+          fill={placed.polarity === "positive" ? POSITIVE_POINT : "none"}
+          stroke={placed.polarity === "positive" ? "#ffffff" : NEGATIVE_POINT}
+          strokeWidth={screenPx(placed.polarity === "positive" ? 2 : 2.5, zoom)}
         />
       ))}
     </g>
@@ -461,11 +459,11 @@ function HighlightedVertex({
         fill="#ffffff"
         fontFamily="system-ui, sans-serif"
         fontWeight={700}
-        fontSize={screenPx(LABEL_PX, zoom)}
+        fontSize={screenPx(LABEL_PX + 1, zoom)}
         paintOrder="stroke"
-        stroke="#000000"
-        strokeOpacity={0.7}
-        strokeWidth={screenPx(LABEL_HALO_PX, zoom)}
+        stroke={vertex.color}
+        strokeWidth={screenPx(3, zoom)}
+        strokeLinejoin="round"
       >
         {vertex.index + 1}
       </text>
@@ -474,26 +472,34 @@ function HighlightedVertex({
 }
 
 /**
- * The grip, vertex or insertion point under the pointer, drawn hot.
+ * The grip, vertex or insertion point under the pointer, drawn hot: the shape's
+ * own white dot, grown, and ringed in its class colour — the same dot the grip
+ * is at rest, so the promise reads as that grip, nearer, and never as a dark
+ * stranger laid over it.
  *
  * `body` and `empty` draw nothing: a hot body is the committed layer's to fill,
  * and empty canvas has nothing to promise. An `edge` shows where a double-click
  * would insert a vertex — the one affordance with no shape of its own, and since
  * #567 no cursor of its own either, so this is the whole of the hint.
  */
-function HotTarget({ hot, zoom }: { readonly hot: Target; readonly zoom: number }): JSX.Element | null {
+function HotTarget({
+  hot,
+  color,
+  zoom,
+}: {
+  readonly hot: Target;
+  readonly color: string;
+  readonly zoom: number;
+}): JSX.Element | null {
+  const ring = { fill: "#ffffff", stroke: color, strokeWidth: screenPx(GRIP_STROKE_PX + 0.5, zoom) };
   if (hot.kind === "handle") {
-    const side = screenPx(HANDLE_PX * 1.3, zoom);
     return (
-      <rect
+      <circle
         data-testid="hot-handle"
-        x={hot.point[0] - side / 2}
-        y={hot.point[1] - side / 2}
-        width={side}
-        height={side}
-        fill="#ffffff"
-        stroke="#111111"
-        strokeWidth={screenPx(1.5, zoom)}
+        cx={hot.point[0]}
+        cy={hot.point[1]}
+        r={screenPx((HANDLE_PX / 2) * 1.35, zoom)}
+        {...ring}
       />
     );
   }
@@ -504,9 +510,7 @@ function HotTarget({ hot, zoom }: { readonly hot: Target; readonly zoom: number 
         cx={hot.point[0]}
         cy={hot.point[1]}
         r={screenPx(HANDLE_PX * 0.75, zoom)}
-        fill="#ffffff"
-        stroke="#111111"
-        strokeWidth={screenPx(1.5, zoom)}
+        {...ring}
       />
     );
   }
@@ -516,10 +520,8 @@ function HotTarget({ hot, zoom }: { readonly hot: Target; readonly zoom: number 
         data-testid="hot-vertex"
         cx={hot.point[0]}
         cy={hot.point[1]}
-        r={screenPx(VERTEX_PX * 1.4, zoom)}
-        fill="#ffffff"
-        stroke="#111111"
-        strokeWidth={screenPx(1.5, zoom)}
+        r={screenPx(VERTEX_PX * 1.5, zoom)}
+        {...ring}
       />
     );
   }
@@ -529,9 +531,9 @@ function HotTarget({ hot, zoom }: { readonly hot: Target; readonly zoom: number 
         data-testid="hot-edge"
         cx={hot.point[0]}
         cy={hot.point[1]}
-        r={screenPx(VERTEX_PX, zoom)}
+        r={screenPx(VERTEX_PX + 1, zoom)}
         fill="none"
-        stroke="#ffffff"
+        stroke={color}
         strokeWidth={screenPx(1.5, zoom)}
         strokeDasharray={DASH}
       />

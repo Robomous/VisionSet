@@ -35,15 +35,17 @@
 /*
  * The standalone shell's own layout values.
  *
- * The rail's two widths: collapsed, one 40px-wide control per row inside a 4px
- * inset; expanded, the full logo with the collapse button at its right, and a
- * short label beside each icon — no wider than the longest label needs. They live here
+ * The rail's two widths: collapsed, one 40px-wide control per row inside an 8px
+ * inset on both sides; expanded, the full logo with the collapse button at its
+ * right, a label beside each icon, and the open project's name and its sections
+ * hung 12px in off a guide — room for a name of about twenty characters before it
+ * truncates. They live here
  * rather than in `@visionset/ui-core` because nothing reusable reads them: a host
  * mounting VisionSet's screens brings its own global navigation, and inheriting
  * the width of a rail it does not draw would be inheriting this application's
  * shape.
  */
 @theme inline {
-  --spacing-rail: 48px;
-  --spacing-rail-expanded: 208px;
+  --spacing-rail: 56px;
+  --spacing-rail-expanded: 240px;
 }

@@ -16,8 +16,8 @@ export interface Target {
 export const NEW_TARGET: Target = { choice: NEW_BATCH, name: "" };
 
 /** The project's drafts, and which of them may take more — the wire's answer, not the state's. */
-export function useDraftTargets(projectId: string): readonly { readonly batch: Batch; readonly open: boolean }[] {
-  const batches = useBatches(projectId);
+export function useDraftTargets(projectId: string, enabled = true): readonly { readonly batch: Batch; readonly open: boolean }[] {
+  const batches = useBatches(projectId, enabled);
   return (batches.data?.items ?? [])
     .filter((batch) => batch.state === "draft" || declares(batch, BATCH_ACTION.editMembership))
     .map((batch) => ({ batch, open: declares(batch, BATCH_ACTION.editMembership) }));

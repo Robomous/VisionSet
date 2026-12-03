@@ -14,10 +14,16 @@
  * over the picture — a card sat on the thing being outlined, and the options it
  * carried are options of the *tool*, which is what the bar is for.
  *
- * Read left to right it is: where the click runs (`Backend | Browser`), the model
- * answering, the state in a few words with an ⓘ holding the rest, the shape it
- * returns, its Detail, the class it becomes — and, once something is outlined,
- * Accept and Discard at the bar's far end. Messages that are not the tool's — a
+ * Read left to right it is: where the click runs (an icon select, Backend or
+ * Browser), the model answering (a list with a card beside it,
+ * `SuggestModelPicker`), the state in a few words with an ⓘ holding the rest,
+ * Detect all, Detail (a chip opening a card, `SuggestDetail`), the class it
+ * becomes, and then the shape it returns. Once something is outlined, the
+ * decisions about it — Accept, Discard, and for a detection each candidate's
+ * include or leave out — are on the canvas, on the proposal itself
+ * (`CanvasSuggestionBars`), and not here a second time; what stays here at the
+ * far end is *Clear*, for a session with something pending and nothing on the
+ * canvas to decide about (still asking, found nothing, refused). Messages that are not the tool's — a
  * refused save, a refused progress move, a refused opening — stay in the notice
  * column (`EditorNotice`); this file has no say over that column any more.
  *
@@ -53,29 +59,36 @@
  * nothing in the bar explains. Gated on `hasPending` rather than on which branch
  * renders, so the rule is stated where it is enforced.
  *
- * With a single model there is no picker, only its name; with two or more, a
- * picker. `Browser` appears only once a browser runtime is wired at all; a
- * server-side blocker is then a fact about `Backend` alone and never hides
- * `Browser`'s own Download. Box or polygon is offered only for a class the schema
- * declares both for — the same preference the strip's tools and the class row's
- * shape chips write (`suggestGeometriesFor`), never one this file invents.
+ * With a single model there is no picker, only its name; with two or more —
+ * counting the detectors Detect all can be pointed at — a picker, grouped by
+ * what each is asked, one pick per ask. While a request is out the choice gives
+ * way to the answering model's name, beside a small spinner: the wait itself is
+ * drawn on the picture (`CanvasSuggestionWait`), and the phrase stays here for a
+ * screen reader, in the one live region. `Browser` is offered only once a
+ * browser runtime is wired at all; a server-side blocker is then a fact about
+ * `Backend` alone and never hides the browser model's own Download. Box or
+ * polygon is a select, after the class it is for, and offered only for a class
+ * the schema declares both for — the same preference the strip's tools and the
+ * class row's shape chips write (`suggestGeometriesFor`), never one this file
+ * invents.
  *
- * Detail is inline, and appears only where the server's answer declared the
- * tolerance (`session.parameters`); nothing here knows that a box has none.
+ * Detail appears only where the server's answer declared the tolerance
+ * (`session.parameters`); nothing here knows that a box has none.
  *
  * ## Detect all, and a detection is a choice
  *
  * *Detect all* asks a text-detection model, on Backend, for every instance of the
  * held class. It is drawn only where `detect` is passed — a host on Browser passes
  * none, because no browser detector exists and the ask is never sent to the
- * server in Browser's place — and disabled with its reason while no ready
- * detection model draws a shape the class holds.
+ * server in Browser's place — and disabled while no ready detection model draws
+ * a shape the class holds, with that reason in a few words beside it (principle
+ * 9) and in full as its description.
  *
  * Each candidate starts chosen; the bar's phrase becomes the count, `N of M
- * chosen`, and opens the list that — like a click on the candidate itself — lets
- * one go or takes it back. Accept names how many it will write. With none chosen
- * there is nothing to accept, so Accept is disabled and the phrase in the count's
- * place is its reason.
+ * chosen`, and opens the list that — like a click on the candidate itself, or
+ * its review bar's toggle — lets one go or takes it back. With none chosen
+ * there is nothing to accept, so the canvas's Accept refuses its press and the
+ * phrase in the count's place is its reason.
  *
  * ## The action is a callback, and its absence renders nothing
  *
@@ -91,24 +104,23 @@
  * Every chord the editor answers is a `keydown` on the annotator's own root, so
  * a press here that took focus would switch `[`, `]`, `Esc` and `↵` off with
  * nothing on screen to say why. The bar's buttons cancel the press's default
- * focus move; the slider cannot — its drag *is* that default — so it hands focus
- * back when the drag ends.
+ * focus move; the panels it opens (the environment, the model list, the shape,
+ * Detail) hand the canvas its keyboard back when they close after a pointer
+ * opened them, and return focus to their trigger when the keyboard did
+ * (`useReturnFocusOnClose`).
  */
 
 import {
-  MAXIMUM_TOLERANCE,
-  MINIMUM_TOLERANCE,
   chosenCount,
   hasPending,
   isDetection,
   isParked,
   isProposed,
-  vertexCount,
   type SuggestibleGeometryType,
   type SuggestionState,
 } from "@visionset/annotator";
 import { Check, ChevronDown, Laptop, Loader2, ScanSearch, Server, TriangleAlert, X } from "lucide-react";
-import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type JSX, type ReactNode } from "react";
 
 import {
   Button,
@@ -120,14 +132,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Kbd,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
   cn,
 } from "@robomous/ui-core";
-import type { Connection, DetectBlocker, SuggestBlocker } from "../data/inferenceQueries";
+import type { Connection, CuratedEntry, DetectBlocker, SuggestBlocker } from "../data/inferenceQueries";
 import type {
   ActiveSuggestionTarget,
   BrowserModelAcquisition,
@@ -135,8 +142,14 @@ import type {
   BrowserSuggestionTarget,
 } from "../inference/browserPort.js";
 import { InfoTip } from "../patterns/InfoTip";
+import { OriginLogo } from "../screens/OriginLogo";
+import { proposalOnCanvas } from "./suggestReview";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
+import { BarSelect } from "./BarSelect";
+import { SuggestDetail } from "./SuggestDetail";
+import { SuggestModelPicker } from "./SuggestModelPicker";
+import type { HiddenModels } from "./suggestModels";
 
 /** The shapes a class admits that a segmenter can return, and which one a click asks for. */
 export interface SuggestShapeChoice {
@@ -188,6 +201,22 @@ export interface SuggestBarProps {
   readonly connectionId?: string | null;
   /** Absent leaves the choice unrendered, on `onConfigure`'s rule. */
   readonly onChooseConnection?: (connectionId: string) => void;
+  /**
+   * The detectors Detect all could ask for this class, listed beside the
+   * outline models — one pick per ask. Listed only with `onChooseDetector`.
+   */
+  readonly detectors?: readonly Connection[];
+  /** Which of them Detect all goes through now. */
+  readonly detectorId?: string | null;
+  readonly onChooseDetector?: (connectionId: string) => void;
+  /** The connections the list leaves out, by reason — its "N not listed". */
+  readonly hiddenModels?: HiddenModels;
+  /** The held class's colour, which Detail's preview draws the outline in. */
+  readonly classColor?: string;
+  /** The installation's catalog, for the model card's family and line. See `SuggestModelPicker`. */
+  readonly catalog?: readonly CuratedEntry[];
+  /** The model list was opened — the host's cue to read the catalog. */
+  readonly onModelsOpen?: () => void;
   /** Where a person goes to make or finish a connection, if the host has one. */
   readonly onConfigure?: () => void;
   /** Browser targets ready right now. `undefined` when no browser runtime is wired at all. */
@@ -202,7 +231,7 @@ export interface SuggestBarProps {
   readonly onChooseTarget?: (target: ActiveSuggestionTarget) => void;
   /** Called once an `acquire()` this bar started resolves, so the host can re-read `listTargets()`. */
   readonly onAcquired?: () => void;
-  readonly onAccept: () => void;
+  /** Clear what is pending, or put a parked tool away. Accept is the canvas's (`CanvasSuggestionBars`). */
   readonly onDiscard: () => void;
   /** A tolerance, applied without a request. */
   readonly onTolerance?: (tolerance: number) => void;
@@ -301,6 +330,15 @@ const DETECT_BLOCKER_COPY: Readonly<Record<DetectBlocker, string>> = {
   "no-shape": "No ready detection model draws a shape this class can hold.",
 };
 
+/** The same reasons in a few words, said beside the disabled button. */
+const DETECT_BLOCKER_SHORT: Readonly<Record<DetectBlocker, string>> = {
+  checking: "Checking…",
+  "no-connections": "No detector set up",
+  "not-ready": "Detector not downloaded",
+  "not-capable": "No detector here",
+  "no-shape": "No detector for this shape",
+};
+
 const DETECT_REASON_ID = "suggest-detect-reason";
 
 const REFINEMENT_GUIDANCE = "Click again to refine it — alt-click to take a part away.";
@@ -338,6 +376,7 @@ export function SuggestBar(props: SuggestBarProps): JSX.Element {
   return (
     <div className="flex min-w-max flex-1 items-center gap-2" data-testid="suggest-bar">
       {facts.choosing && <Choices facts={facts} local={local} />}
+      {facts.pending && !facts.parked && <Answering facts={facts} />}
       <StatusPhrase status={status} chooser={chooserFor(facts)} />
       {tip.length > 0 && (
         <InfoTip label="About Suggest" describe testId="suggest-info" contentTestId="suggest-tip-card" descriptionTestId="suggest-tip">
@@ -350,13 +389,14 @@ export function SuggestBar(props: SuggestBarProps): JSX.Element {
       )}
       <StatusAction facts={facts} status={status} />
       <DetectAll facts={facts} />
-      <Adjust facts={facts} />
+      <Detail facts={facts} />
       {props.classSlot !== undefined && (
         <>
           <Divider />
           {props.classSlot}
         </>
       )}
+      <ShapeChoice facts={facts} afterClass={props.classSlot !== undefined} />
       <Decisions facts={facts} status={status} />
     </div>
   );
@@ -542,7 +582,9 @@ function detectTip(facts: Facts): readonly TipLine[] {
   const detect = facts.props.detect;
   if (detect === undefined || facts.parked || facts.pending) return [];
   if (detect.blocker !== null) return [["detect", DETECT_BLOCKER_COPY[detect.blocker]]];
-  return [["detect", `Detect all asks the server's detection model for every “${facts.session.labelClass ?? ""}” on this image.`]];
+  const detector = activeDetector(facts.props);
+  const who = detector === undefined ? "the server's detection model" : detector.name;
+  return [["detect", `Detect all asks ${who} for every “${facts.session.labelClass ?? ""}” on this image.`]];
 }
 
 /**
@@ -705,24 +747,8 @@ function Choices({ facts, local }: { readonly facts: Facts; readonly local: Loca
 
   return (
     <>
-      {runtimeWired && (
-        <Segmented
-          label="Where it runs"
-          value={target}
-          onChange={chooseTarget}
-          options={[
-            { value: "server", label: "Backend", icon: <Server aria-hidden="true" />, testId: "suggest-target-server" },
-            { value: "browser", label: "Browser", icon: <Laptop aria-hidden="true" />, testId: "suggest-target-browser" },
-          ]}
-        />
-      )}
-      {target === "server" && facts.blocker === null && (
-        <Through
-          candidates={props.candidates ?? []}
-          connectionId={props.connectionId ?? null}
-          {...(props.onChooseConnection === undefined ? {} : { onChoose: props.onChooseConnection })}
-        />
-      )}
+      {runtimeWired && <EnvironmentSelect target={target} onChange={chooseTarget} onReturnFocus={props.onReturnFocus} />}
+      {target === "server" && facts.blocker === null && <Through props={props} />}
       {/*
         Never gated on `blocker` — a server-side "not-ready"/"no-connections" is a
         fact about `Backend` and says nothing about whether this browser can run
@@ -754,6 +780,7 @@ function StatusPhrase({
   readonly status: Status | null;
   readonly chooser: ((phrase: ReactNode) => ReactNode) | null;
 }): JSX.Element {
+  const onCanvas = status?.testId === "suggest-asking";
   return (
     <span
       role="status"
@@ -767,8 +794,24 @@ function StatusPhrase({
       {status !== null && (
         <span className="flex items-center gap-1.5" data-testid={status.testId}>
           {status.tone === "warn" && <TriangleAlert className="size-4 shrink-0 text-warning" aria-hidden="true" />}
-          {status.tone === "busy" && <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden="true" />}
-          {chooser === null ? <PhraseText status={status} /> : chooser(<PhraseText status={status} />)}
+          {status.tone === "busy" && (
+            <Loader2
+              className={cn("shrink-0 animate-spin motion-reduce:animate-none", onCanvas ? "size-3.5" : "size-4")}
+              aria-hidden="true"
+            />
+          )}
+          {/*
+            While a model is asked the picture carries the wait (`CanvasSuggestionWait`),
+            so the words leave the eye here and stay for a screen reader: one live
+            region, one announcement.
+          */}
+          {chooser === null ? (
+            <span className={onCanvas ? "sr-only" : undefined}>
+              <PhraseText status={status} />
+            </span>
+          ) : (
+            chooser(<PhraseText status={status} />)
+          )}
         </span>
       )}
     </span>
@@ -828,32 +871,62 @@ function StatusAction({ facts, status }: { readonly facts: Facts; readonly statu
   );
 }
 
-/** The shape it returns, its Detail and its pieces — each only where it applies. */
-function Adjust({ facts }: { readonly facts: Facts }): JSX.Element | null {
+/** Detail, once an answer on screen declared it and the host can apply it. */
+function Detail({ facts }: { readonly facts: Facts }): JSX.Element | null {
   const { session, props } = facts;
-  const shape = facts.choosing && props.shape !== undefined && props.shape.kinds.length >= 2 ? props.shape : null;
   const onTolerance =
     (session.status === "shown" || session.status === "none") && hasAdjustments(session) ? props.onTolerance : undefined;
-  if (shape === null && onTolerance === undefined) return null;
+  if (onTolerance === undefined) return null;
   return (
     <>
       <Divider />
-      {shape !== null && (
-        <Segmented
-          label="Shape"
-          value={shape.value}
-          onChange={shape.onChoose}
-          options={shape.kinds.map((kind) => ({
-            value: kind,
-            label: kind === "bbox" ? "Box" : "Polygon",
-            icon: <GeometryIcon tool={kind} className="size-3.5" />,
-            testId: `suggest-shape-${kind}`,
-          }))}
-        />
-      )}
-      {onTolerance !== undefined && (
-        <Detail session={session} onTolerance={onTolerance} onReturnFocus={props.onReturnFocus} />
-      )}
+      <SuggestDetail
+        session={session}
+        color={props.classColor ?? "currentColor"}
+        onTolerance={onTolerance}
+        onReturnFocus={props.onReturnFocus}
+      />
+    </>
+  );
+}
+
+const SHAPE_LABEL: Readonly<Record<SuggestibleGeometryType, string>> = { bbox: "Box", polygon: "Polygon" };
+
+/**
+ * Box or polygon, after the class it is for: a select, offered only while
+ * choosing and only for a class the schema declares both for.
+ */
+function ShapeChoice({ facts, afterClass }: { readonly facts: Facts; readonly afterClass: boolean }): JSX.Element | null {
+  const { props } = facts;
+  const shape = facts.choosing && props.shape !== undefined && props.shape.kinds.length >= 2 ? props.shape : null;
+  if (shape === null) return null;
+  return (
+    <>
+      {!afterClass && <Divider />}
+      <BarSelect
+        value={shape.value}
+        options={shape.kinds.map((kind) => ({
+          value: kind,
+          label: SHAPE_LABEL[kind],
+          icon: <GeometryIcon tool={kind} size={14} />,
+          testId: `suggest-shape-${kind}`,
+        }))}
+        onChange={shape.onChoose}
+        label="Shape"
+        display={
+          shape.value === null ? (
+            <span className="text-muted-foreground">Shape</span>
+          ) : (
+            <>
+              <GeometryIcon tool={shape.value} size={14} />
+              <span className="@max-[48rem]:sr-only">{SHAPE_LABEL[shape.value]}</span>
+            </>
+          )
+        }
+        testId="suggest-shape"
+        width="w-36"
+        onReturnFocus={props.onReturnFocus}
+      />
     </>
   );
 }
@@ -882,9 +955,18 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
         <ScanSearch aria-hidden="true" />
         Detect all
       </Button>
+      {/*
+        Principle 9: a disabled control says why beside it. A few words on the
+        bar, and the whole sentence as the button's description.
+      */}
       {detect.blocker !== null && (
-        <span id={DETECT_REASON_ID} className="sr-only" data-testid="suggest-detect-reason">
-          {DETECT_BLOCKER_COPY[detect.blocker]}
+        <span
+          id={DETECT_REASON_ID}
+          className="shrink-0 text-xs whitespace-nowrap text-muted-foreground"
+          data-testid="suggest-detect-reason"
+        >
+          <span aria-hidden="true">{DETECT_BLOCKER_SHORT[detect.blocker]}</span>
+          <span className="sr-only">{DETECT_BLOCKER_COPY[detect.blocker]}</span>
         </span>
       )}
     </>
@@ -979,37 +1061,21 @@ function candidateLabel(one: SuggestionState["suggestions"][number], index: numb
   return one.confidence === null ? name : `${name} · ${Math.round(one.confidence * 100)}%`;
 }
 
-/** The bar's far end: accept or discard a proposal, or clear what is pending. */
+/**
+ * The bar's far end: *Clear*, where something is pending and nothing is on the
+ * canvas to decide about — still asking, found nothing, refused. Where a
+ * proposal is on the canvas its own bars carry Accept and Discard, so this
+ * renders nothing rather than a second copy of them.
+ */
 function Decisions({ facts, status }: { readonly facts: Facts; readonly status: Status | null }): JSX.Element {
-  const { onAccept, onDiscard } = facts.props;
-  // Only the shown reading can be accepted — a blocker over a shown session has
-  // nothing to report about a request it never made, and offers no Accept.
-  const acceptable = status?.testId === "suggest-shown";
-  const detection = isDetection(facts.session);
-  const count = chosenCount(facts.session);
+  const clearable =
+    !facts.parked && facts.pending && !proposalOnCanvas(facts.session) && status?.blocker === undefined;
   return (
     <span className="ml-auto flex shrink-0 items-center gap-1.5 pl-2">
-      {acceptable && (
-        <Button
-          size="sm"
-          className="h-8"
-          data-testid="suggest-accept"
-          disabled={count === 0}
-          aria-describedby={count === 0 ? ACCEPT_REASON_ID : undefined}
-          onMouseDown={keepCanvasFocus}
-          onClick={onAccept}
-        >
-          <Check aria-hidden="true" />
-          {detection && count > 0 ? `Accept ${count}` : "Accept"}
-          <Kbd className="bg-primary-foreground/15 text-primary-foreground @max-[48rem]:hidden">↵</Kbd>
-        </Button>
-      )}
-      {/* The take-back where something is pending: Discard beside Accept, or Clear
-          where nothing can be accepted — found nothing, refused, or still asking. */}
-      {!facts.parked && facts.pending && (acceptable || status?.blocker === undefined) && (
-        <Button variant="ghost" size="sm" className="h-8" data-testid="suggest-discard" onMouseDown={keepCanvasFocus} onClick={onDiscard}>
+      {clearable && (
+        <Button variant="ghost" size="sm" className="h-8" data-testid="suggest-discard" onMouseDown={keepCanvasFocus} onClick={facts.props.onDiscard}>
           <X aria-hidden="true" />
-          <span className="@max-[48rem]:sr-only">{acceptable ? "Discard" : "Clear"}</span>
+          <span className="@max-[48rem]:sr-only">Clear</span>
           <Kbd className="@max-[48rem]:hidden">Esc</Kbd>
         </Button>
       )}
@@ -1021,132 +1087,132 @@ function Divider(): JSX.Element {
   return <span aria-hidden="true" className="mx-0.5 h-5 w-px shrink-0 bg-border" />;
 }
 
+const ENVIRONMENT: Readonly<
+  Record<"server" | "browser", { readonly label: string; readonly description: string; readonly Icon: typeof Server }>
+> = {
+  server: { label: "Backend", description: "Runs on the VisionSet server, on its CPU or GPU.", Icon: Server },
+  browser: { label: "Browser", description: "Runs in this tab. The picture and the clicks stay here.", Icon: Laptop },
+};
+
 /**
- * A two-way choice drawn as one control: a `radiogroup` whose arrow keys move
- * the choice, with one tab stop. Below 48rem of bar the words drop and the icons
- * stay, and each radio keeps its word as its name.
+ * Where the click runs, as a list under an icon on the bar (`BarSelect`, on the
+ * page's own surface like the model list), each option saying in a line what it
+ * means. Drawn only once a browser runtime is wired — with
+ * nothing else to run on, Backend is not a choice.
  */
-function Segmented<T extends string>({
-  label,
-  value,
+function EnvironmentSelect({
+  target,
   onChange,
-  options,
+  onReturnFocus,
 }: {
-  readonly label: string;
-  readonly value: T | null;
-  readonly onChange: (value: T) => void;
-  readonly options: readonly {
-    readonly value: T;
-    readonly label: string;
-    readonly icon: ReactNode;
-    readonly testId: string;
-  }[];
+  readonly target: "server" | "browser";
+  readonly onChange: (target: "server" | "browser") => void;
+  readonly onReturnFocus: (() => void) | undefined;
 }): JSX.Element {
-  const group = useRef<HTMLDivElement | null>(null);
-
-  function step(event: KeyboardEvent<HTMLButtonElement>, index: number): void {
-    const by = event.key === "ArrowRight" || event.key === "ArrowDown" ? 1 : event.key === "ArrowLeft" || event.key === "ArrowUp" ? -1 : 0;
-    if (by === 0) return;
-    event.preventDefault();
-    const next = options[(index + by + options.length) % options.length];
-    if (next === undefined) return;
-    onChange(next.value);
-    group.current?.querySelector<HTMLButtonElement>(`[data-value="${next.value}"]`)?.focus();
-  }
-
-  const focusable = options.some((one) => one.value === value) ? value : options[0]?.value;
+  const { Icon, label } = ENVIRONMENT[target];
   return (
-    <div ref={group} role="radiogroup" aria-label={label} className="flex h-8 shrink-0 items-center rounded-md bg-muted p-0.5">
-      {options.map((option, index) => {
-        const on = option.value === value;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            role="radio"
-            aria-checked={on}
-            aria-label={option.label}
-            tabIndex={option.value === focusable ? 0 : -1}
-            data-value={option.value}
-            data-testid={option.testId}
-            onMouseDown={keepCanvasFocus}
-            onClick={() => onChange(option.value)}
-            onKeyDown={(event) => step(event, index)}
-            className={cn(
-              "flex h-7 items-center gap-1.5 rounded-[5px] px-2 text-xs font-medium whitespace-nowrap transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none [&_svg]:size-3.5",
-              on ? "bg-background text-foreground shadow-xs ring-1 ring-foreground/10" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {option.icon}
-            <span aria-hidden="true" className="@max-[48rem]:hidden">
-              {option.label}
-            </span>
-          </button>
-        );
+    <BarSelect
+      value={target}
+      options={(["server", "browser"] as const).map((one) => {
+        const Option = ENVIRONMENT[one].Icon;
+        return {
+          value: one,
+          label: ENVIRONMENT[one].label,
+          description: ENVIRONMENT[one].description,
+          icon: <Option aria-hidden="true" />,
+          testId: `suggest-target-${one}`,
+        };
       })}
-    </div>
+      onChange={onChange}
+      label={`Runs on: ${label}`}
+      display={<Icon aria-hidden="true" />}
+      testId="suggest-target"
+      variant="ghost"
+      data={{ "data-target": target }}
+      width="w-64"
+      onReturnFocus={onReturnFocus}
+    />
   );
 }
 
+/** The detector Detect all goes through: the chosen one, else the first. */
+function activeDetector(props: SuggestBarProps): Connection | undefined {
+  const detectors = props.detectors ?? [];
+  return detectors.find((one) => one.id === props.detectorId) ?? detectors[0];
+}
+
 /**
- * Which connection a click goes through: its name, or a picker where there is a choice.
+ * Which connection a click goes through: its name, or the model list where there is a choice.
  *
- * **One candidate renders no control**, which is the common case and the whole
- * of the friction argument: a select over a single option is a decision nobody
- * has, and it would sit in the editor asking to be read on every job. What stays
- * is the name, because a person who is about to spend clicks on a suggestion
- * should be able to see what is answering them.
+ * **One model renders no control**, which is the common case and the whole of
+ * the friction argument: a picker over a single option is a decision nobody
+ * has, and it would sit in the editor asking to be read on every job. What
+ * stays is the name, because a person who is about to spend clicks on a
+ * suggestion should be able to see what is answering them. The detectors Detect
+ * all could be pointed at count towards the choice, since they are picked in
+ * the same list.
  *
- * A host with no `onChoose` gets the name too, on the bar's standing rule: an
- * explanation with no control beats a control that does nothing.
+ * A host with no `onChooseConnection` gets the name too, on the bar's standing
+ * rule: an explanation with no control beats a control that does nothing.
  */
-function Through({
-  candidates,
-  connectionId,
-  onChoose,
-}: {
-  readonly candidates: readonly Connection[];
-  readonly connectionId: string | null;
-  readonly onChoose?: (connectionId: string) => void;
-}): JSX.Element | null {
-  const active = candidates.find((one) => one.id === connectionId) ?? candidates[0];
+function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | null {
+  const candidates = props.candidates ?? [];
+  const active = candidates.find((one) => one.id === props.connectionId) ?? candidates[0];
   if (active === undefined) return null;
-  if (candidates.length === 1 || onChoose === undefined) {
+  const detectors = props.onChooseDetector === undefined ? [] : (props.detectors ?? []);
+  if (candidates.length + detectors.length < 2 || props.onChooseConnection === undefined) {
     return (
       <span
-        className="max-w-48 shrink-0 truncate text-sm text-muted-foreground"
+        className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
         title={active.model_id}
         data-testid="suggest-connection"
       >
-        {active.name}
+        <OriginLogo origin={active.origin} className="size-3.5" decorative />
+        <span className="truncate">{active.name}</span>
       </span>
     );
   }
   return (
-    <Select value={active.id} onValueChange={onChoose}>
-      <SelectTrigger
-        size="sm"
-        className="h-8 w-auto max-w-56 shrink-0 gap-2 text-xs"
-        data-testid="suggest-connection-select"
-        aria-label="Model"
-      >
-        {/* The name alone on the bar; the list says which weights each one is. */}
-        <SelectValue>{active.name}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        {candidates.map((one) => (
-          // The two-line option: the name people gave it, then the model it
-          // actually names. Two connections onto the same weights at different
-          // precisions are otherwise told apart by nothing on screen.
-          <SelectItem key={one.id} value={one.id}>
-            <span className="flex flex-col items-start">
-              <span>{one.name}</span>
-              <span className="text-xs text-muted-foreground">{one.model_id}</span>
-            </span>
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <SuggestModelPicker
+      outline={candidates}
+      outlineId={active.id}
+      onChooseOutline={props.onChooseConnection}
+      detect={detectors}
+      detectId={activeDetector(props)?.id ?? null}
+      {...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector })}
+      hidden={props.hiddenModels ?? { notSetUp: 0, notAskable: 0, wrongShape: [] }}
+      className={props.heldClass}
+      {...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure })}
+      {...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus })}
+      {...(props.catalog === undefined ? {} : { catalog: props.catalog })}
+      {...(props.onModelsOpen === undefined ? {} : { onOpen: props.onModelsOpen })}
+    />
+  );
+}
+
+/**
+ * Who is answering, while a request is out or its answer is on screen: the
+ * model's name as plain text, since the choice is not safe to make then.
+ */
+function Answering({ facts }: { readonly facts: Facts }): JSX.Element | null {
+  const { props } = facts;
+  const server =
+    isDetection(facts.session)
+      ? activeDetector(props)
+      : facts.target === "server"
+        ? ((props.candidates ?? []).find((one) => one.id === props.connectionId) ?? props.candidates?.[0])
+        : undefined;
+  const name = server?.name ?? (facts.target === "browser" ? (facts.catalogModel?.label ?? facts.readyTarget?.label) : undefined);
+  if (name === undefined) return null;
+  return (
+    <span
+      className="flex max-w-48 shrink-0 items-center gap-1.5 text-sm font-medium"
+      title={server?.model_id}
+      data-testid="suggest-answering"
+    >
+      {server !== undefined && <OriginLogo origin={server.origin} className="size-3.5" decorative />}
+      <span className="truncate">{name}</span>
+    </span>
   );
 }
 
@@ -1376,74 +1442,4 @@ function Ready({ children, testId }: { readonly children: ReactNode; readonly te
  */
 function hasAdjustments(session: SuggestionState): boolean {
   return session.parameters.includes("tolerance");
-}
-
-/**
- * Detail, inline in the bar.
- *
- * **What renders is what the server declared, and nothing is worked out here.**
- * `session.parameters` comes off the answer; a box class declares nothing at all
- * and so gets no slider, because that is what the kernel's table says applies to
- * a box, not because this file knows anything about boxes. Adding a second
- * setting is a kernel change, a control here, and that setting's name in
- * {@link hasAdjustments}.
- *
- * Inline rather than behind a toggle: the bar has room for one slider, and a
- * disclosure over it would only be a click between somebody and the setting.
- */
-function Detail({
-  session,
-  onTolerance,
-  onReturnFocus,
-}: {
-  readonly session: SuggestionState;
-  readonly onTolerance: (tolerance: number) => void;
-  readonly onReturnFocus: (() => void) | undefined;
-}): JSX.Element {
-  const { tolerance } = session.adjustments;
-  return (
-    <div role="group" aria-label="Shape detail" className="flex shrink-0 items-center gap-2" data-testid="suggest-adjustments">
-      <span aria-hidden="true" className="text-xs text-muted-foreground @max-[48rem]:hidden">
-        Detail
-      </span>
-      {/*
-        A doubling track: the thumb's position is log2 of the tolerance, so each
-        halving takes the same distance and the fine end of the range is not
-        squeezed into one pixel of travel. Quarter steps of the exponent give a
-        continuous feel; the brackets walk whole doublings.
-
-        A native `input[type=range]` and not a primitive: it comes keyboard-operable
-        and `focus-visible` for nothing, and its drag is the default action the
-        bar's focus guard deliberately leaves alone.
-      */}
-      <input
-        type="range"
-        className="w-24 accent-primary"
-        min={Math.log2(MINIMUM_TOLERANCE)}
-        max={Math.log2(MAXIMUM_TOLERANCE)}
-        step={0.25}
-        value={Math.log2(tolerance)}
-        aria-label="Detail"
-        aria-valuetext={`${px(tolerance)} px, ${vertexCount(session)} points`}
-        data-testid="suggest-detail"
-        onMouseUp={onReturnFocus}
-        onTouchEnd={onReturnFocus}
-        onChange={(event) => onTolerance(Math.round(2 ** Number(event.target.value) * 100) / 100)}
-      />
-      {/*
-        Tolerance and count in one label, because they are one fact: what this
-        position costs. Tabular figures so the number does not shift the row as it
-        changes under a held key.
-      */}
-      <span className="shrink-0 tabular-nums text-xs text-muted-foreground" data-testid="suggest-detail-label">
-        {px(tolerance)} px · {vertexCount(session)} pts
-      </span>
-      <Kbd className="@max-[48rem]:hidden">[ ]</Kbd>
-    </div>
-  );
-}
-
-/** `1.0`, `0.5`, `0.25` — one decimal for whole pixels, the exact fraction below. */
-function px(tolerance: number): string {
-  return Number.isInteger(tolerance) ? tolerance.toFixed(1) : String(tolerance);
 }

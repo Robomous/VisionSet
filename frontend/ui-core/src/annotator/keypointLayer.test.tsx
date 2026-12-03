@@ -1,10 +1,11 @@
 /**
- * How legible the read-only keypoints are: full-opacity strokes on a dark halo,
- * sized in screen pixels at every zoom.
+ * How legible the read-only keypoints are: full-opacity class-colour strokes and
+ * white-ringed dots, with nothing dark under them, sized in screen pixels at
+ * every zoom.
  */
 
 import { keypointLabels, type LabelClass } from "@visionset/annotator";
-import { KeypointLayer, STROKE_PX, VERTEX_PX } from "@visionset/annotator/react";
+import { KEYPOINT_PX, KeypointLayer, STROKE_PX } from "@visionset/annotator/react";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -51,32 +52,29 @@ describe.each([1, 3.05])("at zoom %s", (zoom) => {
     }
   });
 
-  it("puts a dark halo under every edge and point, wider than what it backs", () => {
+  it("draws nothing dark under them: no halo, and a visible dot is ringed in white", () => {
     const group = layer(zoom);
-    const halo = group.querySelector("[data-keypoint-halo]");
-    if (halo === null) throw new Error("no halo");
-    expect(halo.getAttribute("stroke")).toBe("#000000");
-    expect(Number(halo.getAttribute("stroke-opacity"))).toBeGreaterThanOrEqual(0.45);
-    expect(halo.compareDocumentPosition(group.querySelector("[data-keypoint-edge]")!)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
+    expect(group.querySelector("[data-keypoint-halo]")).toBeNull();
+    for (const element of group.querySelectorAll("line, circle")) {
+      expect(element.getAttribute("stroke")).not.toBe("#000000");
+    }
+    const visible = [...group.querySelectorAll("circle[data-keypoint]")].filter(
+      (dot) => dot.getAttribute("data-occluded") !== "true",
     );
-
-    const haloLines = [...halo.querySelectorAll("line")];
-    const haloDots = [...halo.querySelectorAll("circle")];
-    expect(haloLines).toHaveLength(2);
-    expect(haloDots).toHaveLength(3);
-    for (const line of haloLines) expect(width(line) * zoom).toBeCloseTo(STROKE_PX + 3);
-    for (const dot of haloDots) expect(width(dot) * zoom).toBeCloseTo(2 + 3);
+    expect(visible).toHaveLength(2);
+    for (const dot of visible) {
+      expect(dot.getAttribute("fill")).toBe("#2f7fd1");
+      expect(dot.getAttribute("stroke")).toBe("#ffffff");
+    }
   });
 
-  it("outlines a dot more heavily than a polyline vertex, and rings an occluded one in even dashes", () => {
+  it("sizes every dot in screen pixels, and rings an occluded one in even class-colour dashes", () => {
     const dots = [...layer(zoom).querySelectorAll("circle[data-keypoint]")];
-    for (const dot of dots) {
-      expect(Number(dot.getAttribute("r")) * zoom).toBeCloseTo(VERTEX_PX);
-      expect(width(dot) * zoom).toBeCloseTo(2);
-    }
+    for (const dot of dots) expect(Number(dot.getAttribute("r")) * zoom).toBeCloseTo(KEYPOINT_PX);
     const occluded = dots.filter((dot) => dot.getAttribute("data-occluded") === "true");
     expect(occluded).toHaveLength(1);
+    expect(occluded[0].getAttribute("stroke")).toBe("#2f7fd1");
+    expect(width(occluded[0]) * zoom).toBeCloseTo(2);
     const dash = Number(occluded[0].getAttribute("stroke-dasharray"));
     expect(dash * 12).toBeCloseTo(2 * Math.PI * Number(occluded[0].getAttribute("r")));
     expect(occluded[0].getAttribute("fill")).toBe("none");

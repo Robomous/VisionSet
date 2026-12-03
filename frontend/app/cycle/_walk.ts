@@ -7,6 +7,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { inflateRawSync } from "node:zlib";
 
+import { openSection } from "../e2e/_sections";
+
 const CYCLE_DIR = process.env["VISIONSET_CYCLE_DIR"] ?? "";
 
 
@@ -61,7 +63,7 @@ export async function openProject(
   await expect(page.getByTestId(`open-${project}`)).toBeVisible();
   await page.getByTestId(`open-${project}`).click();
   await expect(page.getByTestId("project-screen")).toBeVisible();
-  await page.getByTestId(`nav-${section}`).click();
+  await openSection(page, section);
 }
 
 /**
@@ -126,12 +128,28 @@ export async function publishInUi(page: Page, project: string, tag: string): Pro
  * it is.
  */
 export async function activate(page: Page, name: string): Promise<void> {
-  // The **name**, not the row. Once a class accepts more than one shape its armed
-  // row carries a shape picker, and a click on the row's centre lands on whichever
-  // control happens to be there — which for a long enough name is a shape segment,
-  // switching the tool while `data-selected` below still reads true.
+  // The name handle, which is the one target a caller that wants to *choose this
+  // class* presses (the row is one button, with nothing else in it any more).
   await page.getByTestId(`class-row-${name}-name`).click();
   await expect(page.getByTestId(`class-row-${name}`)).toHaveAttribute("data-selected", "true");
+}
+
+/**
+ * Open the frame's tags: the rail's `tool-tags` button opens `tags-popover`, which
+ * holds the chip strip (`tag-chip-*`) and `tag-count`. The tags left the panel for it.
+ *
+ * It is a popover over a scrim that takes the outside press, so a step that goes on to
+ * click anything else closes it first (`closeTags`).
+ */
+export async function openTags(page: Page): Promise<void> {
+  await page.getByTestId("tool-tags").click();
+  await expect(page.getByTestId("tags-popover")).toBeVisible();
+}
+
+/** Escape out of the tags popover, and assert it has left. */
+export async function closeTags(page: Page): Promise<void> {
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("tags-popover")).toHaveCount(0);
 }
 
 /** Where an entry's bytes are in a zip, and how they were written. */

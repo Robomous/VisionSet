@@ -23,7 +23,23 @@ function freeRole(button: number, shift: boolean, editing: boolean): ScanPointer
   return shift ? "pan" : "orbit";
 }
 
-export type ScanKeyIntent = "undo" | "redo" | "delete" | "cancel" | "commit" | "save" | "help";
+/**
+ * What a key asks of the scan editor. `select-tool` and `orbit-tool` are the
+ * rail's two ways of moving about — Orbit is the view mode, where a left drag
+ * orbits; `frame-selection` brings the selected label into view.
+ */
+export type ScanKeyIntent =
+  | "undo"
+  | "redo"
+  | "delete"
+  | "cancel"
+  | "commit"
+  | "save"
+  | "help"
+  | "info"
+  | "select-tool"
+  | "orbit-tool"
+  | "frame-selection";
 
 export interface ScanKeyPress {
   readonly key: string;
@@ -50,6 +66,10 @@ export const SCAN_KEY_BINDINGS: readonly ScanKeyBinding[] = [
   { chord: "Escape", intent: "cancel" },
   { chord: "Enter", intent: "commit" },
   { chord: "?", intent: "help" },
+  { chord: "i", intent: "info" },
+  { chord: "v", intent: "select-tool" },
+  { chord: "h", intent: "orbit-tool" },
+  { chord: "f", intent: "frame-selection" },
 ];
 
 const BY_CHORD: ReadonlyMap<string, ScanKeyIntent> = new Map(

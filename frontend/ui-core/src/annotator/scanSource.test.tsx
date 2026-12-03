@@ -15,7 +15,8 @@ import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { PointCloudStage, type PointCloudStageProps } from "./PointCloudStage";
-import { SOURCE_FAILED_REASON, useScanWorkspace } from "./scanWorkspace";
+import { ScanToolOptions } from "./ScanBar";
+import { FRAME_UNDECLARED_REASON, SOURCE_FAILED_REASON, useScanWorkspace } from "./scanWorkspace";
 
 vi.mock("@visionset/annotator/react", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@visionset/annotator/react")>();
@@ -96,6 +97,8 @@ function mount(onToggleHelp?: () => void): void {
       readOnly: false,
     });
     return (
+      <>
+      {scan !== null && <ScanToolOptions scan={scan} preset="perspective" />}
       <PointCloudStage
         projectId={PROJECT}
         asset={ASSET}
@@ -104,6 +107,7 @@ function mount(onToggleHelp?: () => void): void {
         scan={scan}
         {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
       />
+      </>
     );
   }
   renderWithData(
@@ -120,17 +124,15 @@ describe("a scan whose source cannot be read", () => {
     const failure = await screen.findByTestId("scan-source-error");
     expect(failure.textContent).toContain("could not be read");
     expect(failure.textContent).toContain("Sign in again.");
-    expect(screen.getByTestId("point-cloud-summary").textContent).toContain("frame unknown");
-    expect(screen.getByTestId("point-cloud-summary").textContent).not.toContain("no declared frame");
-    const edit = screen.getByTestId("scan-edit-toggle");
-    expect(edit.getAttribute("aria-disabled")).toBe("true");
-    expect(edit.getAttribute("data-reason")).toBe(SOURCE_FAILED_REASON);
+    const reason = screen.getByTestId("scan-edit-blocked");
+    expect(reason.textContent).toBe(SOURCE_FAILED_REASON);
+    expect(reason.textContent).not.toBe(FRAME_UNDECLARED_REASON);
 
     sourceFails = false;
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(screen.queryByTestId("scan-source-error")).toBeNull());
-    expect(screen.getByTestId("point-cloud-summary").textContent).toContain("lidar_flu");
-    await waitFor(() => expect(screen.getByTestId("scan-edit-toggle").hasAttribute("aria-disabled")).toBe(false));
+    await waitFor(() => expect(screen.queryByTestId("scan-edit-blocked")).toBeNull());
+    expect(screen.getByTestId("scan-orbit-hint")).toBeDefined();
   });
 });
 

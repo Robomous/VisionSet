@@ -311,6 +311,17 @@ describe("the Images section", () => {
     expect(screen.getByTestId("image-focus-toggle").getAttribute("aria-label")).toBe("Focus on image");
   });
 
+  it("below lg opens the detail's sheet only for an image somebody picked, never on its own as the images land", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: false, media: query, addEventListener: () => undefined, removeEventListener: () => undefined }));
+    twoSources();
+    renderImages();
+
+    await waitFor(() => expect(screen.queryByTestId("image-f1")).not.toBeNull());
+    expect(screen.queryByTestId("image-detail-title")).toBeNull();
+    await userEvent.click(screen.getByTestId("image-f1"));
+    expect((await screen.findByTestId("image-detail-title")).textContent).toBe("Frame 1 · 0:01");
+  });
+
   it("selects an image on a right-click and offers its menu: focus, narrow to its source, copy its hash", async () => {
     const writeText = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });

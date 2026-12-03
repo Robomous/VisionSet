@@ -23,6 +23,7 @@ export function IntoField({
   onTarget,
   suggestion,
   noun,
+  newOnly = false,
 }: {
   readonly projectId: string;
   readonly target: Target;
@@ -31,11 +32,36 @@ export function IntoField({
   readonly suggestion: string;
   /** What lands, for the field's description: `images`, `frames`, `scans`. */
   readonly noun: string;
+  /**
+   * Offer only a new batch: the project is being created with these files, so
+   * it has no drafts to offer and none is read — the field is the name alone.
+   */
+  readonly newOnly?: boolean;
 }): JSX.Element {
-  const drafts = useDraftTargets(projectId);
+  const drafts = useDraftTargets(projectId, !newOnly);
   const selectId = useId();
   const nameId = useId();
   const isNew = target.choice === NEW_BATCH;
+  if (newOnly) {
+    return (
+      <div className="flex max-w-sm flex-col gap-1.5">
+        <Label htmlFor={nameId}>Batch name</Label>
+        <Input
+          id={nameId}
+          data-testid="batch-name"
+          value={target.name}
+          placeholder={suggestion}
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby={`${nameId}-hint`}
+          onChange={(event) => onTarget({ choice: NEW_BATCH, name: event.target.value })}
+        />
+        <p id={`${nameId}-hint`} className="text-xs text-pretty text-muted-foreground">
+          {suggestion === "" ? "Name it so you'll recognise it later." : `Left blank, it's called “${suggestion}”.`}
+        </p>
+      </div>
+    );
+  }
   return (
     <section className="flex flex-col gap-2" aria-labelledby={selectId + "-label"}>
       <div className="grid gap-3 sm:grid-cols-2">

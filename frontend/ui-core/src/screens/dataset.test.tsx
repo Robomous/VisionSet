@@ -472,7 +472,9 @@ describe("the dataset view's words", () => {
     // The releases are their own region at the column's foot, after the facts, so the facts'
     // height — which differs from one version to the next — never sets where the list is.
     expect(within(dock).getByTestId("section-releases").textContent).toContain("Releases");
-    expect(within(dock).getByTestId("version-working")).not.toBeNull();
+    // The entries stand in as placeholders, in the dock, until the releases are read.
+    expect(await within(dock).findByTestId("version-working")).not.toBeNull();
+    expect(within(dock).queryByTestId("releases-loading")).toBeNull();
     expect(within(dock).queryByTestId("version-facts")).toBeNull();
     expect(screen.getByTestId("version-facts").compareDocumentPosition(dock) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

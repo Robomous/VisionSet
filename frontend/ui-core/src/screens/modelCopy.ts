@@ -77,6 +77,38 @@ export function capabilityProse(capability: string): string {
   return knownCapability(capability)?.prose ?? capability;
 }
 
+// --- family: which architecture the catalog says it is ------------------------------
+
+/**
+ * The model families the catalog names, as people write them. The catalog's
+ * `family` is the checkpoint's own `model_type` — `sam2_video`, `grounding-dino` —
+ * an identifier, not a name: SAM 2.1 checkpoints declare `sam2_video`. Open, like
+ * the capabilities: a family a newer driver serves reads through
+ * {@link familyLabel}'s fallback rather than as its raw id.
+ */
+const FAMILY_LABELS: Readonly<Record<string, string>> = {
+  sam: "SAM",
+  sam2: "SAM 2",
+  sam2_video: "SAM 2",
+  sam3_video: "SAM 3",
+  "grounding-dino": "Grounding DINO",
+  "mm-grounding-dino": "MM Grounding DINO",
+};
+
+/**
+ * A catalog family as a name: this build's spelling where it has one, and
+ * otherwise the id made readable — separators to spaces, each word capitalised
+ * (`depth_anything` → `Depth Anything`).
+ */
+export function familyLabel(family: string): string {
+  if (Object.hasOwn(FAMILY_LABELS, family)) return FAMILY_LABELS[family] ?? family;
+  return family
+    .split(/[-_\s]+/)
+    .filter((word) => word !== "")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
+}
+
 // --- kind and state: where it runs, and whether it is ready ------------------------
 
 /** How each place a model can run reads, on the row's source line and in a filter. */

@@ -15,12 +15,12 @@
  *
  * ## Top-right, and the bottom-right corner is why
  *
- * `ZoomWidget` sits at `bottom-3 right-3` and the suggest card cleared it with an
- * explicit `bottom-16` — one component holding a constant about another, and a
- * card that had already been observed *under* the widget, where the widget's
+ * The zoom used to sit at `bottom-3 right-3` and the suggest card cleared it with
+ * an explicit `bottom-16` — one component holding a constant about another, and
+ * a card that had already been observed *under* the widget, where the widget's
  * subtree swallowed the presses meant for the card's own buttons. Top-right is
- * unoccupied: the tool strip is top-left, the object counter bottom-left, the
- * zoom cluster bottom-right.
+ * unoccupied: the frame's chips are top-left, and the frame dock — the stepper,
+ * the frames and the zoom — is bottom centre.
  *
  * The inset is `4` (16px, the `md` step) from the stage's top and right edges.
  * The stage already begins below the 44px top bar, so this is measured against

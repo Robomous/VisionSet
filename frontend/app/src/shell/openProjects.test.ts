@@ -14,6 +14,8 @@ import {
   neighbourOf,
   normalizeOpenProjects,
   readOpenProjects,
+  readTabName,
+  rememberTabName,
   withOpened,
   writeOpenProjects,
 } from "./openProjects";
@@ -114,5 +116,41 @@ describe("folding the tabs that do not fit", () => {
 
   it("folds around a current id that is not open as if there were none", () => {
     expect(foldTabs(ids, widths, 400, "zzz", MORE)).toEqual({ shown: ["a", "b", "c"], folded: ["d", "e"] });
+  });
+});
+
+describe("the names a reload draws tabs with", () => {
+  it("remembers the name a tab was last drawn with", () => {
+    writeOpenProjects(["a"]);
+    rememberTabName("a", "Vineyard");
+    expect(readTabName("a")).toBe("Vineyard");
+  });
+
+  it("keeps names only for tabs that are still open", () => {
+    writeOpenProjects(["a", "b"]);
+    rememberTabName("a", "Vineyard");
+    writeOpenProjects(["b"]);
+    rememberTabName("b", "Orchard");
+    expect(readTabName("a")).toBeUndefined();
+    expect(readTabName("b")).toBe("Orchard");
+  });
+
+  it.each([["not json"], ["[]"], ['{"a":1}'], ["null"]])("reads %s as no names", (raw) => {
+    globalThis.localStorage.setItem("visionset.open-project-names", raw);
+    expect(readTabName("a")).toBeUndefined();
+  });
+
+  it("remembers nothing, and throws nothing, when the browser refuses storage", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: () => {
+        throw new Error("denied");
+      },
+      setItem: () => {
+        throw new Error("denied");
+      },
+      removeItem: () => undefined,
+    });
+    expect(() => rememberTabName("a", "Vineyard")).not.toThrow();
+    expect(readTabName("a")).toBeUndefined();
   });
 });

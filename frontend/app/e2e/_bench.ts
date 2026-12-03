@@ -33,13 +33,46 @@
 
 import type { Page } from "@playwright/test";
 
-import { BENCH_ANNOTATIONS, BENCH_ASSET, benchBoxCentre } from "../src/demo/benchScene";
+import { BENCH_ANNOTATIONS, BENCH_ASSET, benchAnnotations, benchBoxCentre } from "../src/demo/benchScene";
 
 // Re-exported rather than restated. `frameOf` takes anything with a width and a
 // height, so the scene's own descriptor is what a scenario should hand it — a
 // second copy of `3840 x 2160` in the harness is a number free to drift from the
 // page it is supposed to describe.
 export { BENCH_ANNOTATIONS, BENCH_ASSET, benchBoxCentre };
+
+/**
+ * A point on bench box `index`, in asset pixels, that no drawn class tag covers.
+ *
+ * A tag sits above the shapes and a press on it selects its own object, so at the
+ * fitted zoom a neighbour's tag can cover a box's centre — and a drag started there
+ * is a press on that tag. The tags on screen are read rather than predicted, and
+ * the box is searched from its centre outwards on a coarse grid.
+ */
+export async function benchBoxGrip(
+  page: Page,
+  frame: { at(x: number, y: number): { x: number; y: number } },
+  index: number,
+): Promise<{ readonly x: number; readonly y: number }> {
+  const geometry = benchAnnotations()[index]?.geometry;
+  if (geometry?.type !== "bbox") throw new TypeError(`bench annotation ${index} is not a box`);
+  const tags = await page.getByTestId("shape-tag").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom };
+    }),
+  );
+  const covered = (point: { x: number; y: number }): boolean =>
+    tags.some((tag) => point.x >= tag.left - 2 && point.x <= tag.right + 2 && point.y >= tag.top - 2 && point.y <= tag.bottom + 2);
+  const fractions = [0.5, 0.65, 0.35, 0.8, 0.2];
+  for (const fy of fractions) {
+    for (const fx of fractions) {
+      const candidate = { x: geometry.x + geometry.width * fx, y: geometry.y + geometry.height * fy };
+      if (!covered(frame.at(candidate.x, candidate.y))) return candidate;
+    }
+  }
+  throw new Error(`every grid point of bench box ${index} is under a tag`);
+}
 
 /**
  * The bench scene: 200 boxes, 20 polygons of 32 vertices, on a 4K asset.

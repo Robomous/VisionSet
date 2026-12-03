@@ -19,6 +19,7 @@
  */
 
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "./_sections";
 
 import type { Wire } from "./_wire";
 
@@ -139,18 +140,22 @@ test("the browser the server signed in never sees the gate", async ({ page }) =>
   await expect(page.getByTestId("app-rail")).toBeVisible();
   await expect(page.getByTestId("token-input")).toHaveCount(0);
 
-  // The control says what it can actually do. A cookie set by the server is one
-  // no script here can delete, so this stops using it rather than forgetting it.
-  // Read off the accessible name rather than the text: the rail starts collapsed
-  // and a collapsed rail deliberately drops its labels, keeping them in
-  // `aria-label` and `title` so no destination is lost. That is the string a
-  // screen reader and a tooltip both get, which makes it the stronger assertion.
-  const control = page.getByTestId("rail-sign-out");
-  await expect(control).toHaveAttribute("aria-label", "Use a token");
-  await control.click();
-  await expect(page.getByTestId("token-input")).toBeVisible();
+  // The rail has no account control: which credential this browser uses is Settings → Access.
+  await page.getByTestId("rail-settings").click();
+  await page.getByTestId("settings-nav-access").click();
+  await expect(page).toHaveURL(/\/settings\/access$/);
+  await expect(page.getByTestId("settings-access-kind")).toHaveText("Browser session");
+  // A cookie set by the server is one no script here can delete, so "Sign out" is not offered.
+  await expect(page.getByTestId("settings-access-sign-out")).toHaveCount(0);
 
-  // And a reload asks again, which on your own machine is the way back in.
+  // What it does offer is a different token, verified before it is used; then the credential is a token and can be forgotten.
+  await page.getByTestId("settings-access-different-button").click();
+  await page.getByTestId("settings-access-token-input").fill("a-token");
+  await page.getByTestId("settings-access-token-submit").click();
+  await expect(page.getByTestId("settings-access-kind")).toHaveText("Token");
+  await expect(page.getByTestId("settings-access-sign-out")).toBeVisible();
+
+  // The token is kept for the tab, so a reload stays in.
   await page.reload();
   await expect(page.getByTestId("app-rail")).toBeVisible();
 });
@@ -172,10 +177,12 @@ test("the product is behind the token gate and the showcase is not", async ({ pa
   await expect(page.getByTestId("token-input")).toHaveCount(0);
 });
 
-test("a token opens the shell, and signing out closes it again", async ({ page }) => {
+test("a token opens the shell, and signing out from Settings closes it again", async ({ page }) => {
   await signIn(page);
 
-  await page.getByTestId("rail-sign-out").click();
+  await page.goto("/settings/access");
+  await expect(page.getByTestId("settings-access-kind")).toHaveText("Token");
+  await page.getByTestId("settings-access-sign-out").click();
   await expect(page.getByTestId("token-input")).toBeVisible();
   await expect(page.getByTestId("app-rail")).toHaveCount(0);
 
@@ -192,7 +199,7 @@ test("the token survives a reload, because losing it mid-job is the worst moment
   await expect(page.getByTestId("app-rail")).toBeVisible();
 });
 
-/** The rail: the mark (the collapse toggle's row), Projects, Models, Settings and the account control. No more. */
+/** The rail: the mark (the collapse toggle's row), Projects, Models and Settings. No more. */
 test("the rail carries exactly what the design gives it", async ({ page }) => {
   await signIn(page);
 
@@ -207,7 +214,8 @@ test("the rail carries exactly what the design gives it", async ({ page }) => {
   await expect(page.getByTestId("rail-settings")).toBeVisible();
   await expect(page.getByTestId("rail-mark")).toHaveAccessibleName("Robomous VisionSet");
   await expect(page.getByTestId("rail-collapse")).toBeVisible();
-  await expect(page.getByTestId("rail-sign-out")).toBeVisible();
+  // No account control: Settings → Access holds the credential.
+  await expect(page.getByTestId("rail-sign-out")).toHaveCount(0);
   // The theme moved to Settings > Appearance.
   await expect(page.getByTestId("rail-theme")).toHaveCount(0);
 });
@@ -236,10 +244,9 @@ test("the Settings entry opens the page on its first section, and stays current 
   const entry = page.getByTestId("rail-settings");
   await expect(entry).toHaveAttribute("href", "/settings");
   await expect(entry).toHaveAccessibleName("Settings");
-  // Bottom group, above account.
+  // Settings closes the rail's bottom.
   const y = async (testId: string): Promise<number> => (await page.getByTestId(testId).boundingBox())!.y;
   expect(await y("rail-models")).toBeLessThan(await y("rail-settings"));
-  expect(await y("rail-settings")).toBeLessThan(await y("rail-sign-out"));
 
   await entry.click();
   await expect(page).toHaveURL(/\/settings\/appearance$/);
@@ -297,7 +304,7 @@ test("collapsed by default the rail is one icon wide, and every control keeps it
   const rail = page.getByTestId("app-rail");
   await expect(rail).toHaveAttribute("data-collapsed", "true");
   // `w-rail`: the width every pane is laid out beside by default.
-  expect((await rail.boundingBox())?.width).toBe(48);
+  expect((await rail.boundingBox())?.width).toBe(56);
   // Icons only, so the name is the accessible name — what a screen reader and
   // the tooltip both say.
   await expect(page.getByTestId("rail-projects")).toHaveAccessibleName("Projects");
@@ -325,7 +332,7 @@ test("expanding shows the labels without moving a single icon, and ⌘B / Ctrl+B
   expect(toggle.x).toBeGreaterThan(mark.x + mark.width);
   expect(toggle.y + toggle.height / 2).toBeCloseTo(mark.y + mark.height / 2, 0);
   await expect(rail).toHaveAttribute("data-collapsed", "false");
-  expect((await rail.boundingBox())?.width).toBe(208);
+  expect((await rail.boundingBox())?.width).toBe(240);
   await expect(page.getByTestId("rail-projects")).toContainText("Projects");
   await expect(page.getByTestId("rail-collapse")).toHaveAttribute("aria-expanded", "true");
   // The claim the layout is built on: expanding adds labels beside icons that stay put.
@@ -335,10 +342,30 @@ test("expanding shows the labels without moving a single icon, and ⌘B / Ctrl+B
   // whichever modifier this platform uses.
   await page.keyboard.press("ControlOrMeta+b");
   await expect(rail).toHaveAttribute("data-collapsed", "true");
-  expect((await rail.boundingBox())?.width).toBe(48);
-  await expect(page.getByTestId("rail-sign-out")).toBeVisible();
+  expect((await rail.boundingBox())?.width).toBe(56);
+  await expect(page.getByTestId("rail-settings")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+b");
   await expect(rail).toHaveAttribute("data-collapsed", "false");
+});
+
+test("the rail's rows sit on the frame's lines: the first on the page header's, the last clear of the status bar", async ({ page }) => {
+  await signIn(page);
+  const box = async (testId: string): Promise<{ x: number; y: number; width: number; height: number }> =>
+    (await page.getByTestId(testId).boundingBox())!;
+  // The tab strip is 36px and every page opens with a 48px header under it, so
+  // the header's centre line is y = 60 — and the first row's centre is on it.
+  const projects = await box("rail-projects");
+  expect(projects.y + projects.height / 2).toBe(60);
+  // The rows are 40px apart, centre to centre.
+  const models = await box("rail-models");
+  expect(models.y - projects.y).toBe(40);
+  // Settings ends above the status bar's hairline, never across it.
+  const settings = await box("rail-settings");
+  const bar = await box("status-bar");
+  expect(settings.y + settings.height).toBeLessThanOrEqual(bar.y - 6);
+  // An 8px inset on both sides of a 40px control in the 56px rail.
+  expect(projects.x).toBe(8);
+  expect(projects.width).toBe(40);
 });
 
 test("the status bar is on every workbench page and leads to Models", async ({ page }) => {
@@ -499,7 +526,7 @@ test("the project view's section is in the URL, and survives a reload", async ({
   await expect(page.getByTestId("overview-empty")).toHaveCount(0);
 
   // This project holds no images, so its Overview is the first-run invitation.
-  await page.getByTestId("nav-overview").click();
+  await openSection(page, "overview");
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT}/overview$`));
   await expect(page.getByTestId("overview-empty")).toBeVisible();
 

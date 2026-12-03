@@ -21,6 +21,7 @@ import {
   hasJobs,
   progressCellClass,
   progressDot,
+  progressChipClass,
   progressDotClass,
   progressLabel,
   progressTone,
@@ -30,8 +31,6 @@ import {
   segmentOf,
   segmentProgress,
   SEGMENTS,
-  TONE_BORDER,
-  TONE_FILL,
   type Segment,
 } from "./batchState";
 import type { AssetProgress } from "../annotator/jobQueries";
@@ -204,7 +203,7 @@ describe("the status colour vocabulary (#391)", () => {
     // three different ways, so the answer lives here once and they read it.
     expect(STATES.map((state) => progressTone(state))).toEqual([
       "neutral",
-      "accent",
+      "info",
       "success",
       "warning",
       "success",
@@ -221,15 +220,32 @@ describe("the status colour vocabulary (#391)", () => {
     expect(progressCellClass("skipped")).not.toContain("destructive");
   });
 
-  it("paints the dot from the token and shapes it from the state", () => {
+  it("paints the dot softly from the token and shapes it from the state", () => {
     // Two channels, and neither is redundant: the tone is the glance, the shape
-    // survives a monochrome screen.
-    expect(progressDotClass("unannotated")).toBe("border-border bg-transparent");
-    expect(progressDotClass("pre_labeled")).toBe("border-primary bg-transparent");
-    expect(progressDotClass("annotated")).toBe(`${TONE_BORDER.success} ${TONE_FILL.success}`);
-    expect(progressDotClass("review_pending")).toBe(`${TONE_BORDER.warning} bg-transparent`);
-    expect(progressDotClass("accepted")).toBe(`${TONE_BORDER.success} ${TONE_FILL.success}`);
-    expect(progressDotClass("skipped")).toBe("border-border bg-stage");
+    // survives a monochrome screen — hollow, dashed, ringed, filled, muted.
+    expect(progressDotClass("unannotated")).toBe("border-muted-foreground/45 bg-transparent");
+    expect(progressDotClass("pre_labeled")).toBe("border-dashed border-info/70 bg-info-surface");
+    expect(progressDotClass("annotated")).toBe("border-success/55 bg-success/35");
+    expect(progressDotClass("review_pending")).toBe("border-warning/70 bg-warning-surface");
+    expect(progressDotClass("accepted")).toBe(progressDotClass("annotated"));
+    expect(progressDotClass("skipped")).toBe("border-muted-foreground/25 bg-muted-foreground/25");
+  });
+
+  it("never draws a state at its token's full strength, nor in the product's ink", () => {
+    // The soft rule: a tint or a `-surface`, never `bg-success` or `border-primary`.
+    for (const state of STATES) {
+      expect(progressDotClass(state)).not.toMatch(/(^|\s)(bg|border)-(success|warning|info)(\s|$)/);
+      expect(progressDotClass(state)).not.toMatch(/primary/);
+      expect(progressCellClass(state)).not.toMatch(/(^|\s)bg-(success|warning|info|primary)(\s|$)/);
+    }
+  });
+
+  it("sets the word on its tone's soft surface, muted for the quiet states", () => {
+    expect(progressChipClass("annotated")).toBe("bg-success-surface text-success");
+    expect(progressChipClass("review_pending")).toBe("bg-warning-surface text-warning");
+    expect(progressChipClass("pre_labeled")).toBe("bg-info-surface text-info");
+    expect(progressChipClass("unannotated")).toBe("bg-muted text-muted-foreground");
+    expect(progressChipClass("skipped")).toBe("bg-muted text-muted-foreground");
   });
 
   it("uses the same tokens on the timeline, where a cell has no outline", () => {
@@ -237,11 +253,11 @@ describe("the status colour vocabulary (#391)", () => {
     // solid `warning` there. The token is the same; only the shape channel is
     // unavailable.
     expect(progressCellClass("unannotated")).toBe("bg-muted");
-    expect(progressCellClass("pre_labeled")).toBe("bg-primary");
-    expect(progressCellClass("annotated")).toBe(TONE_FILL.success);
-    expect(progressCellClass("review_pending")).toBe(TONE_FILL.warning);
-    expect(progressCellClass("accepted")).toBe(TONE_FILL.success);
-    expect(progressCellClass("skipped")).toBe("bg-stage");
+    expect(progressCellClass("pre_labeled")).toBe("bg-info/40");
+    expect(progressCellClass("annotated")).toBe("bg-success/45");
+    expect(progressCellClass("review_pending")).toBe("bg-warning/50");
+    expect(progressCellClass("accepted")).toBe("bg-success/45");
+    expect(progressCellClass("skipped")).toBe("bg-muted-foreground/30");
   });
 
   it("never spells a colour, only a token", () => {

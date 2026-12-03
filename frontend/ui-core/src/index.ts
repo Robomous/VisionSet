@@ -230,6 +230,7 @@ export {
 export { AddImagesDialog, type AddImagesDialogProps } from "./screens/addImages/AddImagesDialog.js";
 export { HomeScreen, type HomeScreenProps } from "./screens/HomeScreen";
 export { SettingsScreen, type SettingsScreenProps } from "./screens/SettingsScreen.js";
+export { type SettingsAccess } from "./screens/settings/AccessSection.js";
 export {
   DEFAULT_SETTINGS_SECTION,
   isSettingsSection,
@@ -332,7 +333,9 @@ export { ProjectNav, type ProjectNavProps } from "./patterns/ProjectNav.js";
 export {
   DEFAULT_PROJECT_SECTION,
   isProjectSection,
+  PROJECT_SECTION_LABELS,
   PROJECT_SECTIONS,
+  withheldSections,
   type AnnotateTarget,
   type ProjectSection,
 } from "./patterns/projectSections.js";
@@ -345,6 +348,8 @@ export {
 export { SectionHeader, type SectionHeaderProps } from "./patterns/SectionHeader.js";
 export { ProjectEyebrow, type ProjectEyebrowProps } from "./patterns/ProjectEyebrow.js";
 export { ProjectFrame, type ProjectFrameProps } from "./screens/ProjectFrame.js";
+// What each section holds, for whichever navigation lists the sections (the bar's tabs, or a host's own).
+export { PROJECT_COUNTED_SECTIONS, useProjectSectionCounts } from "./screens/sectionCounts.js";
 export { PaddedContent } from "./patterns/PaddedContent.js";
 
 // The floating tool palette. Reports the derived tool; never stores one.
@@ -423,6 +428,7 @@ export {
   useOfferedGeometries,
   useProject,
   useProjects,
+  useProjectStats,
   useSchemaVersions,
   useUpdateProject,
   type AttributeBody,

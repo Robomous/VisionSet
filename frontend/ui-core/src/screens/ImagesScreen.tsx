@@ -373,7 +373,9 @@ function Pane({
   const allTotal = groups.reduce((n, g) => n + g.total, 0);
   // Only once every source has answered: until then the difference is not a fact.
   const unsourced = unsourcedOf({ narrowed: filter !== null || batched, sourceCount: sources.length, settled, projectTotal, allTotal });
-  const many = shown.length > 1;
+  // Headed from the sources, not from what has arrived: a second source landing
+  // must not put headings over the first one's images and push them down.
+  const many = filter === null ? data.expected > 1 : shown.length > 1;
   const at = selected === undefined ? 0 : shown.slice(0, shown.indexOf(selected.group)).reduce((n, g) => n + g.total, 0) + selected.group.images.indexOf(selected.item);
 
   return (
@@ -434,7 +436,11 @@ function Pane({
         </div>
         <DetailPane
           id="images"
-          open={selected !== undefined && closedFor !== selected.item.asset.id}
+          // Beside the grid the first image is shown unasked: the panel's column is
+          // there anyway. Below `lg` the detail is a sheet over the whole page, so it
+          // opens only for an image somebody picked — never on its own the moment
+          // the first page lands, covering the grid they came to see.
+          open={selected !== undefined && closedFor !== selected.item.asset.id && (wide || selectedId !== null)}
           label="Selected image"
           expanded={focus}
           defaultWidth={416}

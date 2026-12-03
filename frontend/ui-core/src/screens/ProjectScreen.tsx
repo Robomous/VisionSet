@@ -172,6 +172,12 @@ export interface ProjectScreenProps {
   readonly onTabChange?: (tab: ProjectTab) => void;
   /** A section's URL, for the navigation's real links. Absent renders them as buttons. */
   readonly hrefFor?: (tab: ProjectTab) => string;
+  /**
+   * The sections as tabs in the project bar (the default, for a host with no
+   * navigation of its own), or `false` for a host that lists them itself — the
+   * standalone app, in its rail — when the bar names the open section instead.
+   */
+  readonly sectionTabs?: boolean;
 }
 
 export function ProjectScreen({
@@ -191,6 +197,7 @@ export function ProjectScreen({
   tab,
   onTabChange,
   hrefFor,
+  sectionTabs = true,
 }: ProjectScreenProps): JSX.Element {
   // Already read by the frame; naming them here too costs nothing (one query
   // key, one request) and is what lets the Overview colour its classes from the
@@ -505,6 +512,7 @@ export function ProjectScreen({
       // is one sheet of cells fitted to the window, and Classes is its table
       // with the draft's commit bar at its foot.
       bleed={current === "images" || current === "overview" || current === "schema" || current === "dataset"}
+      sectionTabs={sectionTabs}
     >
       <Section
         current={current}

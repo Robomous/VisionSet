@@ -1932,13 +1932,42 @@ function ClassPositionSelect({
   );
 }
 
-/** What an edit to an existing class costs, said before the press. */
+/**
+ * What an edit to an existing class costs, said before the press: the fact
+ * plainly — how many labels, on how many frames, or that there are none —
+ * and what follows from it as a note of its own, in the tone of its meaning.
+ *
+ * A class in use is a **warning**, `TriangleAlert` on the warning surface:
+ * removing it, or a shape its labels use, waits until they are cleared, which
+ * holds something back. A class not in use is **info**, `Info` on the info
+ * surface: every change is free. Neither is an error — nothing has failed, and
+ * the server's refusal, when one comes, is said on the status line. The tone is
+ * never the only carrier: the icon is decorative and the sentence says it.
+ *
+ * `class-count-${slot}` is the root, holding both.
+ */
 function ClassUsageNote({ slot, annotations, frames }: { readonly slot: string; readonly annotations: number; readonly frames: number }): JSX.Element {
+  const used = annotations > 0;
+  const Icon = used ? TriangleAlert : Info;
   return (
-    <span className="tabular-nums" data-testid={`class-count-${slot}`}>
-      {annotations === 0
-        ? "Not used yet, so any change here is free."
-        : `${formatCount(annotations)} ${annotations === 1 ? "label" : "labels"} on ${formatCount(frames)} ${frames === 1 ? "frame" : "frames"} — removing the class, or a shape they use, waits until they are cleared.`}
+    <span className="flex flex-col items-start gap-1.5" data-testid={`class-count-${slot}`}>
+      <span className="tabular-nums" data-testid={`class-count-fact-${slot}`}>
+        {used
+          ? `${formatCount(annotations)} ${annotations === 1 ? "label" : "labels"} on ${formatCount(frames)} ${frames === 1 ? "frame" : "frames"}`
+          : "Not used yet"}
+      </span>
+      <span
+        role="note"
+        data-testid={`class-count-note-${slot}`}
+        data-tone={used ? "warning" : "info"}
+        className={cn(
+          "flex items-start gap-1.5 rounded-md px-2 py-1",
+          used ? "bg-warning-surface text-warning" : "bg-info-surface text-info",
+        )}
+      >
+        <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+        <span>{used ? "Removing the class, or a shape its labels use, waits until they are cleared." : "Any change here is free."}</span>
+      </span>
     </span>
   );
 }

@@ -12,15 +12,22 @@ import { createDocument } from "../../core/state/document";
 import { EMPTY_SELECTION, selectionOf } from "../../core/state/selection";
 import type { Annotation } from "../../core/types";
 import {
-  SUGGESTION_DASH,
-  SUGGESTION_OPACITY,
-  UNCHOSEN_SUGGESTION_DASH,
+  DARK_INK,
+  SUGGESTION_DASH_PX,
+  SUGGESTION_FILL_OPACITY,
+  UNCHOSEN_SUGGESTION_DASH_PX,
   UNCHOSEN_SUGGESTION_MARK,
   UNCHOSEN_SUGGESTION_OPACITY,
+  WEAK_SUGGESTION_DASH_PX,
+  WHITE_INK,
   classColor,
   confidenceLabel,
   confidencePercent,
+  confidenceTier,
+  dashAt,
   editedId,
+  inkOn,
+  objectNumbers,
   paintAnnotation,
   paintDocument,
   paintHighlightedVertex,
@@ -295,11 +302,26 @@ describe("a pending suggestion, drawn as a proposal (#424)", () => {
   const SIGN = SCHEMA.classes.find((declared) => declared.name === "sign");
 
 
-  it("carries each shape's choice, so a let-go shape is drawn dimmed", () => {
+  it("carries each shape's choice, so a let-go shape is drawn excluded", () => {
     const state = withChoice(shown(proposal(), proposal()), 1, false);
     expect(paintSuggestions(state, SIGN).map((one) => one.chosen)).toEqual([true, false]);
-    expect(UNCHOSEN_SUGGESTION_OPACITY).toBeLessThan(SUGGESTION_OPACITY);
-    expect(UNCHOSEN_SUGGESTION_DASH).not.toBe(SUGGESTION_DASH);
+    expect(UNCHOSEN_SUGGESTION_OPACITY).toBeLessThan(1);
+    // Dots, not a fainter dash: a different line, which is the signal that
+    // survived where opacity alone did not.
+    expect(UNCHOSEN_SUGGESTION_DASH_PX).not.toEqual(SUGGESTION_DASH_PX);
+    expect(UNCHOSEN_SUGGESTION_DASH_PX[0]).toBeLessThan(1);
+  });
+
+  it("marks the candidate the host is reviewing, and only that one", () => {
+    const state = shown(proposal(), proposal(), proposal());
+    expect(paintSuggestions(state, SIGN, 1).map((one) => one.focused)).toEqual([false, true, false]);
+    expect(paintSuggestions(state, SIGN).map((one) => one.focused)).toEqual([false, false, false]);
+  });
+
+  it("carries the class and the bare confidence for the tag to set apart", () => {
+    const painted = first(shown(proposal(0.42)), SIGN);
+    expect(painted?.labelClass).toBe("sign");
+    expect(painted?.confidence).toBe(0.42);
   });
 
   it("says in the label that a let-go shape is left out, and only that one", () => {
@@ -309,13 +331,20 @@ describe("a pending suggestion, drawn as a proposal (#424)", () => {
     expect(dropped?.label).toBe(`${kept?.label ?? ""} · ${UNCHOSEN_SUGGESTION_MARK}`);
   });
 
-  it("is told apart by two signals, and never by colour alone", () => {
+  it("is told apart by more than colour", () => {
     // The shape draws in its class's own colour — that is the point of it — so
-    // hue cannot be what distinguishes it from a stored annotation. Both of these
-    // are visible to somebody who cannot tell the two hues apart.
-    expect(SUGGESTION_OPACITY).toBeLessThan(1);
-    expect(SUGGESTION_DASH).not.toBe("");
+    // hue cannot be what distinguishes it from a stored annotation. A dash and a
+    // fainter interior are both visible to somebody who cannot tell two hues
+    // apart; the tag's ✦ is the third.
+    expect(SUGGESTION_FILL_OPACITY).toBeLessThan(0.1);
+    expect(SUGGESTION_DASH_PX.length).toBe(2);
+    expect(WEAK_SUGGESTION_DASH_PX[0]).toBeLessThan(SUGGESTION_DASH_PX[0]);
     expect(first(shown(), SIGN)?.color).toBe(classColor(SIGN, "sign"));
+  });
+
+  it("draws its dash in screen pixels, at any zoom", () => {
+    expect(dashAt([5, 3], 2)).toBe("2.5 1.5");
+    expect(dashAt([5, 3], 0.5)).toBe("10 6");
   });
 
   it("carries the geometry, the class and the confidence", () => {
@@ -525,5 +554,46 @@ describe("the vertex the panel points at", () => {
     expect(paintHighlightedVertex(document, { id: BOX_ID, index: 0 })).toBeNull();
     expect(paintHighlightedVertex(document, { id: "gone", index: 0 })).toBeNull();
     expect(paintHighlightedVertex(document, { id: PATH_ID, index: 3 })).toBeNull();
+  });
+});
+
+describe("how sure a model was, in three words", () => {
+  it("splits at 80% and 50%, and says nothing for a model that reported nothing", () => {
+    expect(confidenceTier(0.8)).toBe("high");
+    expect(confidenceTier(0.79)).toBe("medium");
+    expect(confidenceTier(0.5)).toBe("medium");
+    expect(confidenceTier(0.49)).toBe("low");
+    expect(confidenceTier(null)).toBeNull();
+  });
+});
+
+describe("a tag's ink reads on its class colour", () => {
+  it("is dark on a light or saturated-warm colour and white on a deep one", () => {
+    expect(inkOn("#f97316")).toBe(DARK_INK);
+    expect(inkOn("#facc15")).toBe(DARK_INK);
+    expect(inkOn("#8b5cf6")).toBe(WHITE_INK);
+    expect(inkOn("#1d4ed8")).toBe(WHITE_INK);
+  });
+
+  it("reads every spelling the schema may store, and the hue classColor derives", () => {
+    expect(inkOn("#fff")).toBe(DARK_INK);
+    expect(inkOn("rgb(0 0 0)")).toBe(WHITE_INK);
+    expect(inkOn("rgb(250, 204, 21)")).toBe(DARK_INK);
+    expect(inkOn("hsl(60 72% 58%)")).toBe(DARK_INK);
+    expect(inkOn("hsl(240 72% 58%)")).toBe(WHITE_INK);
+  });
+
+  it("falls back to white for a colour it cannot read", () => {
+    expect(inkOn("rebeccapurple")).toBe(WHITE_INK);
+  });
+});
+
+describe("an object's number is the panel's", () => {
+  it("counts the drawn objects in draw order from one, and skips the tags", () => {
+    const document = createDocument(ASSET, SCHEMA, [annotation("a"), tag("t"), annotation("b")]);
+    expect([...objectNumbers(document)]).toEqual([
+      ["a", 1],
+      ["b", 2],
+    ]);
   });
 });

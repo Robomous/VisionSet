@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { ProjectDetailsDialog } from "./ProjectFrame";
 import { SettingsScreen, TRACKING_DOCS_URL } from "./SettingsScreen";
+import type { SettingsAccess } from "./settings/AccessSection";
 import type { Project } from "./queries";
 import type { WorkspaceSettings } from "./settingsQueries";
 import { DEFAULT_SETTINGS_SECTION, isSettingsSection, SETTINGS_NAV_GROUPS, SETTINGS_SECTIONS } from "./settingsSections";
@@ -115,11 +116,13 @@ afterEach(() => {
   clearPrefs();
 });
 
+const ACCESS: SettingsAccess = { credential: "session", adoptToken: async () => null };
+
 const THEME = { theme: "system", onThemeChange: () => {}, onOpenModels: () => {} } as const;
 
 describe("the settings sections", () => {
   it("opens on Appearance, and lists only the sections with content", () => {
-    expect(SETTINGS_SECTIONS).toEqual(["appearance", "browser", "integrations", "server", "about"]);
+    expect(SETTINGS_SECTIONS).toEqual(["appearance", "browser", "access", "integrations", "server", "about"]);
     expect(DEFAULT_SETTINGS_SECTION).toBe("appearance");
   });
 
@@ -132,6 +135,7 @@ describe("the settings sections", () => {
     expect(isSettingsSection("about")).toBe(true);
     expect(isSettingsSection("appearance")).toBe(true);
     expect(isSettingsSection("browser")).toBe(true);
+    expect(isSettingsSection("access")).toBe(true);
     expect(isSettingsSection("integrations")).toBe(true);
     expect(isSettingsSection("server")).toBe(true);
     expect(isSettingsSection("project")).toBe(false);
@@ -161,7 +165,7 @@ describe("SettingsScreen", () => {
   });
 
   it("is one page: every section on it, each under the scope it belongs to, said once", async () => {
-    renderWithData(<SettingsScreen section="about" {...THEME} onSectionChange={() => {}} />);
+    renderWithData(<SettingsScreen section="about" {...THEME} access={ACCESS} onSectionChange={() => {}} />);
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Settings");
     const page = screen.getByTestId("settings-screen");
     for (const section of SETTINGS_SECTIONS) expect(within(page).getByTestId(`settings-section-${section}`)).toBeTruthy();
@@ -170,7 +174,7 @@ describe("SettingsScreen", () => {
     const workspaceInfo = screen.getByRole("button", { name: "About Workspace" });
     expect(screen.getByTestId("settings-scope-description-workspace").textContent).toMatch(/Set where the server starts; a change takes a restart/);
     expect(workspaceInfo.getAttribute("aria-describedby")).toBe(screen.getByTestId("settings-scope-description-workspace").id);
-    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here reaches the server/);
+    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here is saved on the server/);
     // No strip on the page says it a second time.
     expect(within(page).queryByText(/Kept in this browser only/)).toBeNull();
     await screen.findByTestId("settings-version");
@@ -178,19 +182,20 @@ describe("SettingsScreen", () => {
 
   it("draws each section as a link the host spelled, marking the open one", async () => {
     renderWithData(
-      <SettingsScreen section="about" {...THEME} hrefFor={(section) => `/settings/${section}`} onSectionChange={() => {}} />,
+      <SettingsScreen section="about" {...THEME} access={ACCESS} hrefFor={(section) => `/settings/${section}`} onSectionChange={() => {}} />,
     );
     const nav = screen.getByRole("navigation", { name: "Settings sections" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/settings/appearance",
       "/settings/browser",
+      "/settings/access",
       "/settings/integrations",
       "/settings/server",
       "/settings/about",
     ]);
     // The address's section is the place being read until the page scrolls.
-    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([null, null, null, null, "location"]);
+    expect(links.map((link) => link.getAttribute("aria-current"))).toEqual([null, null, null, null, null, "location"]);
     const group = within(nav).getByRole("group", { name: "Workspace" });
     expect(within(group).getAllByRole("link").map((link) => link.textContent)).toEqual(["Integrations", "Server", "About"]);
     await screen.findByTestId("settings-version");
@@ -255,7 +260,7 @@ describe("the Appearance section", () => {
   it("sits under This browser, which says where the choice is kept", () => {
     renderAppearance("system");
     expect(screen.getByRole("region", { name: "Appearance" })).toBeTruthy();
-    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here reaches the server/);
+    expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here is saved on the server/);
     expect(within(screen.getByTestId("settings-theme")).getByText("Follows your operating system.")).toBeTruthy();
   });
 
@@ -271,8 +276,8 @@ describe("the Appearance section", () => {
   it("is operable from the keyboard alone", async () => {
     const user = userEvent.setup();
     const onThemeChange = renderAppearance("system");
-    // Past the index: each scope's info button, then its sections' links.
-    for (let stop = 0; stop <= SETTINGS_SECTIONS.length + SETTINGS_NAV_GROUPS.length; stop += 1) await user.tab();
+    // Past the index (no Access here: this host offers none): each scope's info button, then its sections' links.
+    for (let stop = 0; stop <= SETTINGS_SECTIONS.filter((one) => one !== "access").length + SETTINGS_NAV_GROUPS.length; stop += 1) await user.tab();
     expect(document.activeElement).toBe(screen.getByRole("radio", { name: "System" }));
     // A browser checks on the arrow's focus; jsdom moves focus only, so Space confirms.
     await user.keyboard("{ArrowRight}");
@@ -331,6 +336,106 @@ describe("the This browser section", () => {
     expect(button.getAttribute("aria-describedby")).toBe("settings-reset-layout-description");
     expect(screen.getByTestId("settings-reset-layout-status").getAttribute("role")).toBe("status");
     expect(screen.getByRole("region", { name: "Layout and tips" })).toBeTruthy();
+  });
+});
+
+describe("the Access section", () => {
+  function renderAccess(access: Partial<SettingsAccess> = {}): SettingsAccess {
+    const full: SettingsAccess = { credential: "token", adoptToken: vi.fn(async () => null), onSignOut: vi.fn(), ...access };
+    renderWithData(<SettingsScreen section="access" onSectionChange={() => {}} {...THEME} access={full} />);
+    return full;
+  }
+
+  it("is left out of the page and the index when the host offers no credential", () => {
+    renderWithData(<SettingsScreen section="appearance" onSectionChange={() => {}} {...THEME} />);
+    expect(screen.queryByTestId("settings-section-access")).toBeNull();
+    expect(screen.queryByTestId("settings-nav-access")).toBeNull();
+  });
+
+  it("sits under This browser, after Layout and tips", () => {
+    renderAccess();
+    const group = within(screen.getByTestId("settings-nav")).getByRole("group", { name: "This browser" });
+    expect(within(group).getAllByRole("button", { name: /^(Appearance|Layout and tips|Access)$/ }).map((one) => one.textContent)).toEqual(["Appearance", "Layout and tips", "Access"]);
+    expect(screen.getByRole("region", { name: "Access" })).toBeTruthy();
+  });
+
+  it("on a browser session, says so and offers no sign out", () => {
+    renderAccess({ credential: "session", onSignOut: undefined });
+    expect(screen.getByTestId("settings-access-kind").textContent).toBe("Browser session");
+    expect(within(screen.getByTestId("settings-access-credential")).getByText("Signed in by this server.")).toBeTruthy();
+    expect(screen.queryByTestId("settings-access-sign-out")).toBeNull();
+    expect(screen.getByRole("button", { name: "Use a different token" })).toBeTruthy();
+  });
+
+  it("on a token, says so without showing it, and signs out through the host", async () => {
+    const user = userEvent.setup();
+    const access = renderAccess({ credential: "token" });
+    expect(screen.getByTestId("settings-access-kind").textContent).toBe("Token");
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    expect(access.onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens a masked field on press, focuses it, and does nothing until something is typed", async () => {
+    const user = userEvent.setup();
+    renderAccess();
+    expect(screen.queryByTestId("settings-access-form")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    const input = screen.getByLabelText("API token");
+    expect(input.getAttribute("type")).toBe("password");
+    expect(document.activeElement).toBe(input);
+    expect((screen.getByTestId("settings-access-token-submit") as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByTestId("settings-access-form").textContent).toContain("visionset token create --name <name>");
+  });
+
+  it("hands a trimmed token to the host, and closes and forgets it once adopted", async () => {
+    const user = userEvent.setup();
+    const access = renderAccess();
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    await user.type(screen.getByLabelText("API token"), "  vs_secret  ");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect(access.adoptToken).toHaveBeenCalledWith("vs_secret");
+    await waitFor(() => expect(screen.queryByTestId("settings-access-form")).toBeNull());
+    // Focus returns to the button that opened it, and the secret is not in the page.
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Use a different token" }));
+    expect(document.body.innerHTML).not.toContain("vs_secret");
+  });
+
+  it("shows the host's refusal, keeps what was typed, and stays open", async () => {
+    const user = userEvent.setup();
+    const adoptToken = vi.fn(async () => "That token was refused. It may be mistyped, revoked, or minted for a different workspace.");
+    renderAccess({ adoptToken });
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    await user.type(screen.getByLabelText("API token"), "wrong");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+    expect((await screen.findByTestId("settings-access-token-error")).textContent).toMatch(/^That token was refused/);
+    expect((screen.getByLabelText("API token") as HTMLInputElement).value).toBe("wrong");
+  });
+
+  it("says it is checking, and will not send a second request meanwhile", async () => {
+    const user = userEvent.setup();
+    let answer: (refusal: string | null) => void = () => {};
+    const adoptToken = vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve)));
+    renderAccess({ adoptToken });
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    await user.type(screen.getByLabelText("API token"), "pending{Enter}");
+    expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
+    await user.type(screen.getByLabelText("API token"), "{Enter}");
+    expect(adoptToken).toHaveBeenCalledTimes(1);
+    answer("No answer from the server. Is `visionset server` running?");
+    expect((await screen.findByTestId("settings-access-token-error")).textContent).toMatch(/^No answer from the server/);
+  });
+
+  it("closes on Cancel and on Escape, and drops what was typed", async () => {
+    const user = userEvent.setup();
+    renderAccess();
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    await user.type(screen.getByLabelText("API token"), "abc");
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByTestId("settings-access-form")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Use a different token" }));
+    expect((screen.getByLabelText("API token") as HTMLInputElement).value).toBe("");
+    await user.keyboard("{Escape}");
+    expect(screen.queryByTestId("settings-access-form")).toBeNull();
   });
 });
 
@@ -445,6 +550,23 @@ describe("the Server section", () => {
     const card = screen.getByRole("region", { name: "Server" });
     expect(within(card).getByRole("button", { name: "Copy VISIONSET_JOB_WORKERS" })).toBeTruthy();
     expect(card.querySelector("input")).toBeNull();
+  });
+
+  it("stands in as the rows it will become, so nothing below moves when the answer lands", async () => {
+    renderServer();
+    const section = screen.getByTestId("settings-section-server");
+    // Before the answer: one row per executor variable, its label and name known, only the value a skeleton.
+    expect(section.querySelector('[aria-busy="true"]')).not.toBeNull();
+    const pending = section.querySelectorAll('[aria-busy="true"] > div');
+    expect(pending).toHaveLength(3);
+    expect(Array.from(pending, (row) => row.textContent)).toEqual([
+      "WorkersVISIONSET_JOB_WORKERS",
+      "Idle pollVISIONSET_JOB_POLL_INTERVAL_S",
+      "Progress writesVISIONSET_JOB_PROGRESS_MIN_INTERVAL_S",
+    ]);
+    const loaded = await screen.findByTestId("settings-executor-variables");
+    expect(loaded.querySelectorAll(':scope > [data-testid^="settings-executor-VISIONSET_"]')).toHaveLength(3);
+    expect(section.querySelector('[aria-busy="true"]')).toBeNull();
   });
 
   it("withholds the values and says which one is refused", async () => {

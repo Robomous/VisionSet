@@ -64,6 +64,43 @@
      `PaddedContent` reads it — a reusable VisionSet surface, so the value is
      part of the domain experience rather than the standalone shell. */
   --container-page: 96rem;
+
+  /* The reading face with a fallback cut to its measure (below), so the page
+     painted before Inter arrives already sets every line at Inter's width. */
+  --font-sans: "Inter Variable", "Inter Variable Fallback", sans-serif;
+}
+
+/*
+ * Inter's stand-in while it downloads. The package loads Inter with
+ * `font-display: swap`, so the first paint is set in the platform sans — and
+ * Arial is 6.4% narrower than Inter at 400 (7.3% at 500), so every line, column
+ * and truncated cell re-flowed the moment the font landed: the whole page's
+ * text jumped once on a slow connection. A local Arial scaled to Inter's
+ * advance and held to Inter's ascent and descent sets the same lines in the
+ * same boxes, and the swap only changes the letters' shapes.
+ *
+ * Measured in Chromium over the app's own text (`size-adjust` = Inter's width ÷
+ * the fallback's; the overrides are Inter's 0.97em ascent and 0.24em descent ÷
+ * that). Semibold and up fall back to Arial Bold, which is only 1.8% narrower.
+ * Liberation Sans is Arial's metric twin where Arial is not installed.
+ */
+@font-face {
+  font-family: "Inter Variable Fallback";
+  src: local("Arial"), local("ArialMT"), local("Liberation Sans");
+  font-weight: 100 549;
+  size-adjust: 106.8%;
+  ascent-override: 90.8%;
+  descent-override: 22.5%;
+  line-gap-override: 0%;
+}
+@font-face {
+  font-family: "Inter Variable Fallback";
+  src: local("Arial Bold"), local("Arial-BoldMT"), local("Liberation Sans Bold");
+  font-weight: 550 900;
+  size-adjust: 101.8%;
+  ascent-override: 95.3%;
+  descent-override: 23.6%;
+  line-gap-override: 0%;
 }
 
 /* The ingest preview player is always muted — a vision dataset has no use for
@@ -604,23 +641,10 @@ span.vs-recipe-art-move {
 }
 
 /*
- * The annotator's stage chrome (`AnnotationPage`): the floating island, the
- * zoom widget and the frame's status tag sit on the picture, so they lift off
- * it the way a drawing's card does — a hairline and soft shadows, pure black,
- * and in dark a pure white hairline. The island is the one under the hand, so
- * it carries the deeper drop; the two smaller pieces share the shallow one.
+ * The annotator's stage chrome (`AnnotationPage`): the zoom widget sits on the
+ * picture, so it lifts off it the way a drawing's card does — a hairline and a
+ * soft shadow, pure black, and in dark a pure white hairline.
  */
-.vs-stage-island {
-  box-shadow:
-    0 0 0 1px oklch(0 0 0 / 0.07),
-    0 2px 4px -1px oklch(0 0 0 / 0.06),
-    0 12px 28px -6px oklch(0 0 0 / 0.16);
-}
-.dark .vs-stage-island {
-  box-shadow:
-    0 0 0 1px oklch(1 0 0 / 0.1),
-    0 12px 28px -6px oklch(0 0 0 / 0.5);
-}
 .vs-stage-chip {
   box-shadow:
     0 0 0 1px oklch(0 0 0 / 0.07),
@@ -628,6 +652,128 @@ span.vs-recipe-art-move {
 }
 .dark .vs-stage-chip {
   box-shadow: 0 0 0 1px oklch(1 0 0 / 0.1);
+}
+
+/*
+ * A toolbar floating over the picture (the canvas's object, review and queue
+ * bars): elevation is a layered shadow, never an outline — a hairline and two
+ * soft shadows, pure black, and in dark a pure white hairline over deeper
+ * shadows. The bars alone carry it; what is drawn on the picture carries none.
+ */
+.vs-float {
+  box-shadow:
+    0 0 0 1px oklch(0 0 0 / 0.08),
+    0 4px 12px -2px oklch(0 0 0 / 0.16),
+    0 1px 3px oklch(0 0 0 / 0.1);
+}
+.dark .vs-float {
+  box-shadow:
+    0 0 0 1px oklch(1 0 0 / 0.1),
+    0 4px 12px -2px oklch(0 0 0 / 0.5),
+    0 1px 3px oklch(0 0 0 / 0.3);
+}
+
+/*
+ * A bar appears from where it is anchored: 0.97 → 1 and a fade, 140ms on the
+ * strong ease-out, from the side it hangs on (`transform-origin`, set where it
+ * is placed). Keyed on its subject, so a re-position never replays it. Under
+ * reduced motion it only fades.
+ */
+@keyframes vs-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+@keyframes vs-pop-fade {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vs-pop {
+    animation: vs-pop 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-pop {
+    animation: vs-pop-fade 140ms ease-out;
+  }
+}
+
+/*
+ * The frame dock's panel of the job's frames (`annotator/FrameDock.tsx`): it
+ * rises from the grid button — 0.96 → 1, a 4px lift and a fade, 200ms on the
+ * strong ease-out, from the button's side (`--vs-dock-origin`) — and leaves at
+ * once. Under reduced motion it only fades.
+ */
+@keyframes vs-dock-panel {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+}
+.vs-dock-panel {
+  transform-origin: var(--vs-dock-origin, 50% 100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .vs-dock-panel {
+    animation: vs-dock-panel 200ms cubic-bezier(0.23, 1, 0.32, 1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-dock-panel {
+    animation: vs-pop-fade 150ms ease-out;
+  }
+}
+
+/*
+ * The suggest tool's wait on the picture (`annotator/CanvasSuggestionWait.tsx`):
+ * the region a model is reading, edged in its class colour over a tenth of it,
+ * and a band of white light with a class-colour front crossing it on a loop.
+ * Class colour and white only, no elevation — it is drawn on the picture. The
+ * band moves by transform alone. Under reduced motion it holds still: the band
+ * goes, and the region takes a white wash instead, so the wait is still marked
+ * where it happens and the chip still says it in words.
+ */
+.vs-search {
+  border: 1.5px solid color-mix(in oklab, var(--vs-search-color) 80%, transparent);
+  background: color-mix(in oklab, var(--vs-search-color) 10%, transparent);
+}
+.vs-sweep {
+  position: absolute;
+  inset-block: 0;
+  left: -50%;
+  width: 50%;
+  background: linear-gradient(90deg, oklch(1 0 0 / 0), oklch(1 0 0 / 0.6) 50%, oklch(1 0 0 / 0));
+  animation: vs-sweep 1400ms cubic-bezier(0.45, 0, 0.2, 1) infinite;
+}
+.vs-sweep::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: calc(50% - 1px);
+  width: 2px;
+  background: var(--vs-search-color);
+  opacity: 0.9;
+}
+@keyframes vs-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .vs-sweep {
+    display: none;
+  }
+  .vs-search {
+    background:
+      linear-gradient(oklch(1 0 0 / 0.18), oklch(1 0 0 / 0.18)),
+      color-mix(in oklab, var(--vs-search-color) 10%, transparent);
+  }
 }
 
 /*

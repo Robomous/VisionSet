@@ -7,7 +7,7 @@
  * because the re-read declarations moved, never because it guessed.
  */
 
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -206,8 +206,12 @@ describe.each<Modality>(["image", "point_cloud"])("an approved batch's %s", (kin
     expect(banner.textContent).toContain("Viewing only.");
     expect(banner.textContent).toContain("has not been started yet");
     expect(screen.getByTestId("banner-start-batch").textContent).toBe("Start annotating");
-    expect(screen.queryByTestId("skip")).toBeNull();
-    expect((screen.getByTestId("finish-job") as HTMLButtonElement).disabled).toBe(true);
+    // Nothing in the job's review can move the frame on: the wire declares no
+    // move, so the tile offers none, and Finish job is withheld as viewing only.
+    await userEvent.click(screen.getByTestId("open-review"));
+    const review = await screen.findByTestId("job-review");
+    expect(within(review).queryByTestId("review-skip")).toBeNull();
+    expect(within(review).getByTestId("finish-job").getAttribute("data-withheld")).toBe("true");
     if (kind === "point_cloud") expect(banner.textContent).not.toMatch(/image|frame/i);
   });
 
@@ -220,10 +224,14 @@ describe.each<Modality>(["image", "point_cloud"])("an approved batch's %s", (kin
     await waitFor(() => expect(starts()).toEqual([`/batches/${BATCH}/start`, `/jobs/${JOB}/start`]));
     await waitFor(() => expect(screen.queryByTestId("readonly-banner")).toBeNull());
     expect(screen.queryByTestId("banner-start-batch")).toBeNull();
-    expect((screen.getByTestId("skip") as HTMLButtonElement).disabled).toBe(false);
-    const finish = screen.getByTestId("finish-job") as HTMLButtonElement;
+    // The review now offers the frame's own move, and Finish job is withheld for
+    // the frame still waiting on a decision rather than for viewing only.
+    await userEvent.click(screen.getByTestId("open-review"));
+    const review = await screen.findByTestId("job-review");
+    expect((within(review).getByTestId("review-skip") as HTMLButtonElement).disabled).toBe(false);
+    const finish = within(review).getByTestId("finish-job") as HTMLButtonElement;
     expect(finish.disabled).toBe(false);
-    expect(finish.getAttribute("aria-disabled")).toBe("true");
+    expect(finish.getAttribute("data-withheld")).toBe("true");
     if (kind === "image") expect(screen.getByTestId("class-row-vehicle-name")).toBeDefined();
     expect(screen.queryByTestId("opening-refusal")).toBeNull();
   });

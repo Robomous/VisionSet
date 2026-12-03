@@ -2,7 +2,7 @@
  * @vitest-environment node
  *
  * The shell's half of the layout gate. `@visionset/ui-core` declares what
- * reusable VisionSet surfaces read; the two rail widths are read by `AppShell`
+ * reusable VisionSet surfaces read; the two rail widths are read by the shell's rail (`shell/Rail.tsx`)
  * and nothing else, so they are declared here and asserted here. The count of
  * asserted layout properties across the workspace does not fall because this
  * file picks up exactly what `ui-core/src/tokens.test.ts` puts down.
@@ -48,8 +48,8 @@ const STYLESHEET = readFileSync(fileURLToPath(new URL("./styles.css", import.met
 describe("the shell's layout widths", () => {
   it("declares the rail's two widths, and nothing else", () => {
     const inline = rawDeclarations(blockBody(STYLESHEET, "@theme inline {"));
-    expect(inline.get("--spacing-rail")).toBe("48px");
-    expect(inline.get("--spacing-rail-expanded")).toBe("208px");
+    expect(inline.get("--spacing-rail")).toBe("56px");
+    expect(inline.get("--spacing-rail-expanded")).toBe("240px");
     expect(inline.size).toBe(2);
   });
 

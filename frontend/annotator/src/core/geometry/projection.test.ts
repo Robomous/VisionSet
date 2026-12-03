@@ -5,6 +5,7 @@ import {
   NEAR_PLANE_M,
   calibrationFits,
   cuboidCorners,
+  cuboidHiddenEdges,
   projectCuboid3D,
   projectLabels3D,
   projectPoint,
@@ -286,6 +287,15 @@ describe("projectPolyline3D", () => {
 });
 
 describe("a cuboid", () => {
+  it("hides the edges a box hides from the camera: straight ahead, all but its near face", () => {
+    // Yaw 0: the width runs along +z, so the face with bit 1 clear is the near one.
+    const ahead: Cuboid3DGeometry = { type: "cuboid_3d", center: [0, 0, 10], size: [2, 2, 2], yaw: 0 };
+    const hidden = cuboidHiddenEdges(cuboidCorners(ahead));
+    const near = CUBOID_EDGES.map(([from, to]) => (from & 2) === 0 && (to & 2) === 0);
+    expect(hidden).toEqual(near.map((onNearFace) => !onNearFace));
+    expect(hidden.filter((one) => !one)).toHaveLength(4);
+  });
+
   // Corner i takes +length for bit 0, +width for bit 1 and +height for bit 2.
   const CAR: Cuboid3DGeometry = {
     type: "cuboid_3d",
@@ -347,12 +357,16 @@ describe("a cuboid", () => {
       [DISTORTED, DISTORTED_PIXELS],
     ] as const) {
       const edges = projectCuboid3D(CAR, calibration);
+      const hidden = cuboidHiddenEdges(cuboidCorners(CAR));
       expect(edges).toHaveLength(12);
       edges.forEach((edge, index) => {
         const [from, to] = CUBOID_EDGES[index];
         expectPoint(edge.points[0], pixels[from], 6);
         expectPoint(edge.points[edge.points.length - 1], pixels[to], 6);
-        expect(edge.visibility).toBeUndefined();
+        // The box's own back is drawn as an occluded run: every point of a
+        // hidden edge, the samples included, and none of a visible one.
+        if (hidden[index] === true) expect(new Set(edge.visibility)).toEqual(new Set([OCCLUDED]));
+        else expect(edge.visibility).toBeUndefined();
       });
       const sampled = edges.some((edge) => edge.points.length > 2);
       expect(sampled).toBe(calibration === DISTORTED);

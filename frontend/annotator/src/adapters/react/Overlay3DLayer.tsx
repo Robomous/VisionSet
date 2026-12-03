@@ -3,7 +3,9 @@
  *
  * Nothing here is in the document, so nothing here is hit-tested, selected,
  * undone or saved. Each path draws as an unselected 2D polyline does, occluded
- * runs dashed, so the visibility a 3D label records reads the same way.
+ * runs dashed, so the visibility a 3D label records reads the same way — and a
+ * projected box's own back edges come out of `projectCuboid3D` occluded, so its
+ * front reads solid and its back dashed. Its tag, `3D` and a lock, is `ShapeTags`'.
  */
 
 import { memo } from "react";

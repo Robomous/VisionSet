@@ -20,6 +20,12 @@ export interface ImageGroups {
   readonly groups: readonly ImageGroup[];
   /** True once every run has answered with its total. */
   readonly settled: boolean;
+  /**
+   * How many groups the sheet will draw once every run has answered — known from
+   * the sources before their images arrive, so the sheet heads its sections from
+   * the first one rather than adding headings over a section already drawn.
+   */
+  readonly expected: number;
   /** Ask for the next page of one group, unless it has none or one is on its way. */
   readonly more: (key: string) => void;
   /** Set when the read itself failed — only a batch's read can, the project's runs are counted by the screen above. */
@@ -41,15 +47,22 @@ export function useImageGroups(projectId: string, pageSize: number): ImageGroups
     keys.map((key) => ({ sourceId: key, pages: pages[key ?? "all"] ?? 1 })),
   );
 
-  const groups = useMemo<ImageGroup[]>(
-    () =>
-      keys.flatMap((key, i) => {
-        const run = runs[i];
-        if (run === undefined || run.total === undefined || run.total === 0) return [];
-        return [groupOf(key ?? "all", sources.find((s) => s.id === key), run.items, run.total, run.isFetchingMore)];
-      }),
-    [keys, runs, sources],
-  );
+  // In the sources' order and only ever as a prefix: a run that has not answered
+  // holds back the ones after it, so a source that answers late is never
+  // inserted above a section already on screen.
+  const groups = useMemo<ImageGroup[]>(() => {
+    const drawn: ImageGroup[] = [];
+    const byId = new Map(sources.map((one) => [one.id, one]));
+    for (const [i, key] of keys.entries()) {
+      const run = runs[i];
+      if (run === undefined || run.total === undefined) break;
+      if (run.total === 0) continue;
+      drawn.push(groupOf(key ?? "all", key === null ? undefined : byId.get(key), run.items, run.total, run.isFetchingMore));
+    }
+    return drawn;
+  }, [keys, runs, sources]);
+  // Every run that has not answered empty: one that has not answered yet is still expected.
+  const expected = keys.filter((_, i) => runs[i]?.total !== 0).length;
 
   function more(key: string): void {
     const group = groups.find((g) => g.key === key);
@@ -57,7 +70,7 @@ export function useImageGroups(projectId: string, pageSize: number): ImageGroups
     setPages((was) => ({ ...was, [key]: (was[key] ?? 1) + 1 }));
   }
 
-  return { sources, groups, settled: runs.every((run) => run.total !== undefined), more };
+  return { sources, groups, settled: runs.every((run) => run.total !== undefined), expected, more };
 }
 
 /**
@@ -91,6 +104,8 @@ export function useBatchGroups(projectId: string, batchId: string, enabled = tru
     sources,
     groups,
     settled: isSuccess,
+    // A batch is one run, never headed.
+    expected: 1,
     more,
     ...(isError ? { failure: { error, retry: () => void refetch() } } : {}),
   };
