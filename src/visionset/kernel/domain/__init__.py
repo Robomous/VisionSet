@@ -8,6 +8,7 @@ Convention reminders encoded here:
   an exporter concern.
 """
 
+from visionset.kernel.domain.admission import AdmissionState, AdmissionVerdict
 from visionset.kernel.domain.affine import (
     IDENTITY,
     Affine,
@@ -1162,6 +1163,8 @@ __all__ = [
     "ManifestOccurrence",
     "ManifestSource",
     "ManifestTrack",
+    "AdmissionState",
+    "AdmissionVerdict",
     "ModelCapability",
     "ModelOrigin",
     "ServedFamily",
