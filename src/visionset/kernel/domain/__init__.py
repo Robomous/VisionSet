@@ -120,13 +120,9 @@ from visionset.kernel.domain.capabilities import (
 from visionset.kernel.domain.compatibility import (
     TASK_GEOMETRIES,
     CompatibilityQuestion,
-    CompatibilityReason,
-    CompatibilityReport,
     OfferKey,
-    RuntimeVerdict,
     ServedCapability,
     compatible_offers,
-    resolve_compatibility,
     shapes_of,
 )
 from visionset.kernel.domain.dataset import (
@@ -1227,11 +1223,7 @@ __all__ = [
     "OfferKey",
     "TASK_GEOMETRIES",
     "CompatibilityQuestion",
-    "CompatibilityReason",
-    "CompatibilityReport",
-    "RuntimeVerdict",
     "compatible_offers",
-    "resolve_compatibility",
     "shapes_of",
     "MembershipChange",
     "OrphanGuard",
