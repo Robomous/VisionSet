@@ -60,7 +60,9 @@ a crash between them leaves a ``ready`` row over a snapshot every load refuses.
 
 ## Where the expected digests come from
 
-From the record the download wrote (``visionset.inference.digests``), so a check
+A curated revision's from its artifact manifest (``visionset.inference.manifests``),
+which pins every file it is loaded from by SHA-256. Any other revision's from the
+record the download wrote (``visionset.inference.digests``), so a check
 reads no network and compares against what was published when the files arrived.
 A snapshot with no usable record falls back to the hub's live listing.
 
@@ -91,6 +93,7 @@ from visionset.inference.digests import (
     recorded_digests,
 )
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.manifests import manifest_digests, manifest_for
 from visionset.inference.providers import resident
 from visionset.inference.snapshot_guard import (
     clear_damage,
@@ -232,9 +235,15 @@ def verify_snapshot(
         WeightsUnverifiable: no usable record and the hub's digests could not be read.
     """
     say = on_progress or (lambda _: None)
+    manifest = manifest_for(model_id, revision)
+    published: tuple[PublishedDigest, ...]
+    if manifest is not None:
+        say("reading the digests the artifact manifest pins")
+        published = manifest_digests(manifest)
+        say(f"re-reading {len(published)} files")
+        return read_files(model_id, revision, published, on_file=on_file)
     records = digest_records_dir()
     record = recorded_digests(records, model_id, revision)
-    published: tuple[PublishedDigest, ...]
     if record is not None:
         say("reading the digests recorded when the weights were downloaded")
         published, commit = record.files, record.commit
@@ -435,6 +444,8 @@ def cached_file(model_id: str, filename: str, *, commit: str) -> Path | None:
 
 
 def _commit_for(model_id: str, revision: str) -> str:
+    if manifest_for(model_id, revision) is not None:
+        return revision
     record = recorded_digests(digest_records_dir(), model_id, revision)
     return record.commit if record is not None else revision
 

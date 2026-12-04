@@ -53,6 +53,7 @@ def test_a_field_that_says_nothing_is_refused(field: str, blank: str) -> None:
         pytest.param(COMMIT.upper(), id="upper-case hex"),
         pytest.param("g" * 40, id="forty characters that are not hex"),
         pytest.param(COMMIT + "0", id="forty-one characters"),
+        pytest.param(COMMIT + "\n", id="a trailing newline"),
         pytest.param("", id="nothing at all"),
     ],
 )

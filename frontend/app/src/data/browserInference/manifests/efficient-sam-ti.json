@@ -1,0 +1,223 @@
+{
+  "model_id": "robomous/efficient-sam-ti",
+  "revision": "b19782d049c0-843761ca46f4",
+  "kind": "onnx",
+  "source": {
+    "repository": "https://github.com/yformer/EfficientSAM",
+    "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0"
+  },
+  "files": [
+    {
+      "path": "encoder.onnx",
+      "size": 24799777,
+      "sha256": "b19782d049c09a8f1cc36ccc6029264ca23c8ac35e6379fd9ef9f1bc6d81e7f2"
+    },
+    {
+      "path": "decoder.onnx",
+      "size": 16501901,
+      "sha256": "843761ca46f4aa00b09fdcf0c94271321f76eece092a744296c742d682a86172"
+    }
+  ],
+  "adapter": {
+    "name": "efficient-sam-ti",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "point_suggest"
+    }
+  ],
+  "runtimes": [
+    "browser"
+  ],
+  "constraints": {
+    "max_points": 6,
+    "negative_points": false
+  },
+  "onnx": {
+    "opset": 17,
+    "dtype": "float32",
+    "execution_providers": [
+      "wasm"
+    ],
+    "graphs": [
+      {
+        "file": "encoder.onnx",
+        "inputs": [
+          {
+            "name": "batched_images",
+            "dtype": "float32",
+            "shape": [
+              "dynamic",
+              3,
+              "dynamic",
+              "dynamic"
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "image_embeddings",
+            "dtype": "float32",
+            "shape": [
+              "dynamic",
+              256,
+              "dynamic",
+              "dynamic"
+            ]
+          }
+        ]
+      },
+      {
+        "file": "decoder.onnx",
+        "inputs": [
+          {
+            "name": "image_embeddings",
+            "dtype": "float32",
+            "shape": [
+              "dynamic",
+              256,
+              64,
+              64
+            ]
+          },
+          {
+            "name": "batched_point_coords",
+            "dtype": "float32",
+            "shape": [
+              1,
+              1,
+              6,
+              2
+            ]
+          },
+          {
+            "name": "batched_point_labels",
+            "dtype": "float32",
+            "shape": [
+              1,
+              1,
+              6
+            ]
+          },
+          {
+            "name": "orig_im_size",
+            "dtype": "int64",
+            "shape": [
+              2
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "output_masks",
+            "dtype": "float32",
+            "shape": [
+              1,
+              1,
+              3,
+              "dynamic",
+              "dynamic"
+            ]
+          },
+          {
+            "name": "iou_predictions",
+            "dtype": "float32",
+            "shape": [
+              1,
+              1,
+              3
+            ]
+          }
+        ]
+      }
+    ],
+    "conversion": {
+      "checkpoint_path": "weights/efficient_sam_vitt.pt",
+      "checkpoint_size": 40982470,
+      "checkpoint_sha256": "dff858b19600a46461cbb7de98f796b23a7a888d9f5e34c0b033f7d6eb9e4e6a",
+      "tool": "torch.onnx.export (TorchScript tracer)",
+      "tool_version": "2.14.0",
+      "exporter": "scripts/browser_models/efficientsam/export.py"
+    }
+  },
+  "evidence": {
+    "implementation_license": [
+      {
+        "source": "https://github.com/yformer/EfficientSAM/blob/d525f622e6f640acf5a0fc37c7ca1f243da5bde0/LICENSE",
+        "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
+        "verified_on": "2026-12-03",
+        "verdict": "permitted",
+        "license": "Apache-2.0",
+        "note": "the upstream code the graphs were exported from, and its LICENSE at the tree root"
+      }
+    ],
+    "weights_license": [
+      {
+        "source": "https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
+        "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
+        "verified_on": "2026-12-03",
+        "verdict": "unknown",
+        "note": "no weights licence in the GitHub tree, whose Apache-2.0 LICENSE is the code's and is not read as the weights'. The first author, Yunyang Xiong, publishes the same checkpoint bytes at huggingface.co/yunyangx/EfficientSAM, commit 1cf49585c39567bfc49e991ab8eb31f491ad4877, where efficient_sam_vitt.pt has the size 40982470 and LFS SHA-256 dff858b1... recorded in the conversion, under model-card metadata license: apache-2.0 present since the initial commit 57b22ac7. That evidence would admit the weights, but it is read at another repository and revision than this manifest's source, the commit the exporter fetched, which the registry manifest served from the model host also names and the app checks; re-pointing the source means republishing that manifest"
+      }
+    ],
+    "base_model": [
+      {
+        "source": "https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/README.md",
+        "revision": "dca509fe793f601edb92606367a655c15ac00fdf",
+        "verified_on": "2026-12-03",
+        "verdict": "permitted",
+        "license": "Apache-2.0",
+        "note": "SAMI pre-training reconstructs the features of SAM's ViT-H image encoder (arXiv 2312.00863), and 'The model is licensed under the Apache 2.0 license'"
+      }
+    ],
+    "training_data": [
+      {
+        "source": "https://github.com/yformer/EfficientSAM/blob/d525f622e6f640acf5a0fc37c7ca1f243da5bde0/README.md",
+        "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
+        "verified_on": "2026-12-03",
+        "verdict": "unknown",
+        "note": "SAMI pre-training on ImageNet-1K, whose access terms are for non-commercial research and education, then fine-tuning on SA-1B, whose Dataset Research License grants research use of the images and metadata only, by authors other than either dataset's licensor; neither states anything of trained models, and whether the terms reach the weights is unresolved"
+      }
+    ],
+    "runtime_dependencies": [
+      {
+        "source": "https://www.npmjs.com/package/onnxruntime-web/v/1.29.0",
+        "revision": "1.29.0",
+        "verified_on": "2026-12-03",
+        "verdict": "permitted",
+        "license": "MIT",
+        "note": "the license field of the version frontend/browser-inference/package.json pins; a direct dependency only - its transitive set is not evaluated"
+      }
+    ],
+    "redistribution": [
+      {
+        "source": "frontend/app/src/data/browserInference/manifest.ts",
+        "revision": "b3b47963c63e3b6e6b5ed1a385d6f005065954a8",
+        "verified_on": "2026-12-03",
+        "verdict": "unknown",
+        "note": "the ONNX conversion is served from the project's model host, so redistribution rests on the weights licence, which is not stated"
+      }
+    ],
+    "provenance": [
+      {
+        "source": "scripts/browser_models/efficientsam/README.md",
+        "revision": "54dd653ac7117d2175dbc7794cf15b330ecc7fef",
+        "verified_on": "2026-12-03",
+        "verdict": "permitted",
+        "note": "converted from the pinned upstream commit; the checkpoint's size and SHA-256 are asserted before it is loaded"
+      }
+    ],
+    "integrity": [
+      {
+        "source": "frontend/app/src/data/browserInference/artifactStore.ts",
+        "revision": "6f8a595e3af0f69e7d13b2cf672113f4c6a19173",
+        "verified_on": "2026-12-03",
+        "verdict": "permitted",
+        "note": "each graph's size and SHA-256 are checked after download and against the registry's manifest"
+      }
+    ]
+  },
+  "curated": false
+}

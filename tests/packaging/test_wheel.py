@@ -46,13 +46,14 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: The ceiling the counted part of a wheel may not cross, a guard rather than a
 #: budget. Everything but `ORT_PREFIX` is counted — see `MAX_ORT_BYTES`.
 #:
-#: That counted part is ~2.35 MB compressed today, so the headroom is about 1.07x —
+#: That counted part is ~2.5 MB compressed today (the curated checkpoint manifests and
+#: their licence evidence are about 0.15 MB of it), so the headroom is about 1.04x —
 #: the UI and the format plugins have grown into most of it, and the next person
 #: to read this is likelier to be raising the number than reassured by it.
 #: It still fails loudly the day `node_modules/`, a fixture video or a `.venv`
 #: gets swept in, which is the failure this exists for and the one that is
 #: invisible in a directory listing.
-MAX_WHEEL_BYTES = 2560 * 1024
+MAX_WHEEL_BYTES = 2688 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

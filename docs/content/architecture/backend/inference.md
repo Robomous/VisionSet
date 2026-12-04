@@ -226,13 +226,17 @@ flowchart LR
 `setup_state` is a workspace's record that it set a connection up; it cannot
 also be the answer to *is this usable now*, because the cache under it changes
 without the workspace. That answer is computed in `availability.py`, below every
-surface, from local evidence only: the library's cached listing of the commit
-(`get_cached_repo_tree`, the `trees/<commit>.json` a snapshot download writes),
-else the digests VisionSet recorded, then the presence of each listed file, with
+surface, from local evidence only: a curated revision's artifact manifest
+([backend checkpoint manifests](model-admission.md#backend-checkpoint-manifests)),
+else the library's cached listing of the commit (`get_cached_repo_tree`, the
+`trees/<commit>.json` a snapshot download writes), else the digests VisionSet
+recorded, then the presence of each listed file, with
 a standing damage verdict outranking both. No network, no write, no lock.
 
 ```mermaid
 flowchart LR
+    Manifest[("inference/checkpoint_manifests
+curated artifact manifest")]
     Tree[("trees/&lt;commit&gt;.json
 library listing")]
     Digests[("visionset-meta
@@ -247,6 +251,7 @@ REST · CLI · MCP · browser"]
     Setup["fetch_weights
 pre- and post-condition"]
 
+    Manifest --> Inventory
     Tree --> Inventory
     Digests --> Inventory
     Verdict --> Inventory
@@ -296,7 +301,10 @@ checkpoint and revision before curating it.
 
 **A license is verified per checkpoint, never per family.** Read the LICENSE of
 the checkpoint being curated, and record the license, the revision and the date it
-was verified beside it. Checkpoints inside one family disagree -
+was verified beside it, as the entry's admission evidence: one record per axis -
+code, weights, base model, training data, runtime libraries, redistribution,
+provenance, integrity - under the policy in [model admission](model-admission.md).
+An entry is added only once its evidence admits it. Checkpoints inside one family disagree -
 `OpenGVLab/InternVL3-8B` declares `apache-2.0` while `OpenGVLab/InternVL3-78B`
 declares `other`, so a family-level verdict would have been wrong for one of them
 whichever way it was written. Second-hand summaries disagree with the repositories
@@ -322,7 +330,11 @@ carries the sentence and the page where access is requested, and the form shows
 both before a download is offered. Leaving such a model out does not spare anybody
 its terms; it means the people who want it find the id elsewhere and type it in,
 having read nothing. The default entry must stay one that anybody can fetch, so
-that opening the form is never itself a refusal.
+that opening the form is never itself a refusal. Gating and admission are separate
+facts: gating is how the weights are fetched, admission whether their terms are
+permissive. The default must be admitted as well as ungated, and a test holds it
+to both; a gated entry keeps its own verdict, which for `facebook/sam3` is denied
+(2026-12-03).
 
 **`transformers`-native is strongly preferred**, because it is one integration
 surface. A candidate published only as a raw `.pt` or `.onnx` checkpoint needs its
@@ -341,20 +353,24 @@ requested on. It records **no size**: what a download costs is read live for the
 exact pair while somebody is still deciding, and a number frozen into a list would
 be a second answer to a question already answered accurately.
 
-The license is asserted per entry, in the prose of the module the entries live in,
-because a family-level verdict is wrong for any family whose checkpoints disagree.
-The requirement itself travels as data, in `access_note` and `access_url`, because
-that is the half an interface has to render.
+The license is recorded per entry, as data, because a family-level verdict is wrong
+for any family whose checkpoints disagree: each entry carries its `evidence`, the
+shared parts of which live in `inference/evidence.py`, and its admission is derived
+from that evidence at the entry's own revision. The access requirement travels as
+data too, in `access_note` and `access_url`, because that is the half an interface
+has to render. Entries added before this policy were reviewed against it on
+2026-12-03 and kept, whatever their verdict, so no configured connection changes;
+the verdicts are published in [model admission](model-admission.md).
 
 ### What ships today
 
-| Family (`model_type`) | Capability | Curated checkpoints | License |
-| --- | --- | --- | --- |
-| `sam` | `point_suggest` | `Zigeng/SlimSAM-uniform-77` | Apache-2.0 |
-| `sam2`, `sam2_video` | `point_suggest` | `facebook/sam2.1-hiera-{tiny,small,base-plus,large}` | Apache-2.0 |
-| `sam3_video` | `point_suggest` | `facebook/sam3` | SAM License, access granted by request |
-| `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 |
-| `mm-grounding-dino` | `text_detect` | none | - |
+| Family (`model_type`) | Capability | Curated checkpoints | License | Admission |
+| --- | --- | --- | --- | --- |
+| `sam` | `point_suggest` | `Zigeng/SlimSAM-uniform-77` | Apache-2.0 | admitted |
+| `sam2`, `sam2_video` | `point_suggest` | `facebook/sam2.1-hiera-{tiny,small,base-plus,large}` | Apache-2.0 | admitted |
+| `sam3_video` | `point_suggest` | `facebook/sam3` | SAM License, access granted by request | denied |
+| `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | admitted |
+| `mm-grounding-dino` | `text_detect` | none | - | - |
 
 `mm-grounding-dino` is declared by the shipped text-prompt driver and therefore
 already resolves; what
@@ -522,6 +538,9 @@ and revision that proposed it, and the COCO export carries both in its `visionse
 an `http`-typed connection, so it proves the lifecycle and the provenance fields, not any model.
 
 ## Related
+
+[`model-admission.md`](model-admission.md) is what may be offered: the admission
+policy, the verdict on every curated checkpoint, and the artifact manifest.
 
 [`providers.md`](providers.md) is what a driver declares, how it registers, the
 version pin it must carry, and the conformance suite it has to pass.

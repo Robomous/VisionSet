@@ -220,6 +220,8 @@ const ALLOWED = new Map([
   ["python | tests/browser_models/test_runtime_alignment.py -> package.json", "a tmp_path file the test writes"],
   ["python | tests/inference/test_download_size.py -> README.md", "a fake sibling filename"],
   ["inference-smoke | tests/inference/test_download_size.py -> README.md", "a fake sibling filename"],
+  ["python | tests/inference/test_backend_manifests.py -> README.md", "an unlisted file the test writes into a fake hub cache"],
+  ["inference-smoke | tests/inference/test_backend_manifests.py -> README.md", "an unlisted file the test writes into a fake hub cache"],
   ["python | tests/formats/test_classification_dir.py -> README.md", "a file the test writes into tmp_path"],
 ]);
 

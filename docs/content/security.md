@@ -172,7 +172,11 @@ of an environment variable, read at request time and never stored
 
 - **Controls.** A curated model names a whole 40-character commit hash (`COMMIT_PATTERN`,
   `src/visionset/kernel/domain/inference.py`); a typed connection's revision is passed to the hub
-  as given. The hub client checks each file's size as it arrives. A completed download then
+  as given. The hub client checks each file's size as it arrives. A curated revision ships an
+  artifact manifest pinning every file it loads by size and SHA-256
+  (`src/visionset/inference/checkpoint_manifests/`): the download fetches exactly those files, refuses
+  before fetching when the hub's listing contradicts it, and an integrity check compares against
+  it. For any other revision, a completed download then
   records the per-file digests the hub publishes for that commit in `visionset-meta/` beside the
   Hugging Face Hub cache (never in a workspace), once, and never replaces an existing record (`src/visionset/inference/digests.py`).
   An integrity check re-reads every file against that record without the network

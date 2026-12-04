@@ -41,6 +41,12 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, model_validator
 
+from visionset.kernel.domain.admission import (
+    AdmissionEvidence,
+    AdmissionState,
+    AdmissionVerdict,
+    admission_verdict,
+)
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.domain.vocabulary import OpenVocabulary
@@ -766,6 +772,18 @@ class CuratedModel(BaseModel):
     #: stating before it offers the download.
     access_note: str | None = None
     access_url: str | None = None
+    #: What was read about this exact revision, axis by axis. ``None`` is an
+    #: entry nobody reviewed — a driver installed from elsewhere may declare one —
+    #: and it is listed as unreviewed, never as admitted.
+    evidence: AdmissionEvidence | None = None
+
+    @property
+    def admission(self) -> AdmissionVerdict:
+        if self.evidence is None:
+            return AdmissionVerdict(
+                state=AdmissionState.UNREVIEWED, reason="no admission evidence is recorded"
+            )
+        return admission_verdict(self.evidence, revision=self.model_revision)
 
     @field_validator("model_id", "family", "hint")
     @classmethod
@@ -780,7 +798,7 @@ class CuratedModel(BaseModel):
     def _is_a_commit(cls, value: str) -> str:
         """Blankness is covered here rather than above: an empty revision and a
         branch name are the same mistake, so they get one sentence."""
-        if not COMMIT_PATTERN.match(value):
+        if not COMMIT_PATTERN.fullmatch(value):
             raise ValueError(
                 f"model_revision must be a whole 40-character commit hash, not {value!r}; "
                 "a branch or a tag moves, so an entry pinned to one would describe "

@@ -66,14 +66,21 @@ from visionset.inference.availability import (
 )
 from visionset.inference.cache import BoundedCache
 from visionset.inference.checkpoints import NOT_FETCHED, fetched, require_safetensors
-from visionset.inference.digests import listed_digests, record_digests, recorded_digests
+from visionset.inference.digests import (
+    lfs_sha256,
+    listed_digests,
+    record_digests,
+    recorded_digests,
+)
 from visionset.inference.families import family_of
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.integrity import recheck_standing_damage, repair_snapshot
+from visionset.inference.manifests import manifest_for
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.snapshot_guard import snapshot_lock, standing_damage_message
 from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
 from visionset.kernel.domain import (
+    ArtifactManifest,
     ConnectionSetupState,
     ConnectionType,
     DownloadSize,
@@ -731,9 +738,14 @@ def download(
     are never fetched, and a revision whose listing names no safetensors weights is
     refused before anything is.
 
+    **A curated revision fetches exactly its manifest's files** (``manifests``),
+    once the hub's listing has been checked against the manifest, and records no
+    digests of its own: the manifest is the record.
+
     Raises:
-        LocalInferenceUnavailable: ``huggingface_hub`` is not installed, or the
-            download failed for a reason a caller can act on.
+        LocalInferenceUnavailable: ``huggingface_hub`` is not installed, the
+            download failed for a reason a caller can act on, or the hub publishes
+            a curated revision differently from its manifest.
         InferenceSecurityRestricted: the revision publishes no safetensors weights.
     """
     if connection.connection_type is not ConnectionType.LOCAL:
@@ -746,9 +758,13 @@ def download(
         )
     hub = imported("huggingface_hub")
     cache = hub_cache_dir()
+    manifest = manifest_for(connection.model_id, connection.model_revision)
+    if manifest is not None:
+        _require_published_as_declared(hub, manifest)
     published = _published_files(hub, connection.model_id, connection.model_revision)
     if published is not None:
         require_safetensors(published, connection.model_id, connection.model_revision)
+    exactly = {} if manifest is None else {"allow_patterns": [one.path for one in manifest.files]}
     _logger.info("fetching %s at %s into %s", connection.model_id, connection.model_revision, cache)
     try:
         with _watching_bytes(connection.model_id, cache_dir=cache, on_bytes=on_bytes):
@@ -758,6 +774,7 @@ def download(
                     revision=connection.model_revision,
                     cache_dir=str(cache),
                     ignore_patterns=list(NOT_FETCHED),
+                    **exactly,
                 )
             )
     except Exception as exc:  # noqa: BLE001 — see below
@@ -789,8 +806,46 @@ def download(
             f"could not fetch {connection.model_id} at {connection.model_revision}: {exc}"
         ) from exc
     require_safetensors_snapshot(connection.model_id, connection.model_revision, hub=hub)
-    _record_published_digests(hub, connection)
+    if manifest is None:
+        _record_published_digests(hub, connection)
     return snapshot
+
+
+def _require_published_as_declared(hub: Any, manifest: ArtifactManifest) -> None:
+    """Refuse, before anything is fetched, a manifest the hub's listing contradicts.
+
+    Every listed file must be published at the commit with the manifest's size, and
+    an LFS file with its SHA-256; a small file's bytes are checked against the
+    manifest by the integrity check. Offline, or when the listing cannot be read,
+    the download goes ahead and the integrity check is the one answer.
+
+    Raises:
+        LocalInferenceUnavailable: the hub publishes the revision differently.
+    """
+    if offline(hub):
+        return
+    try:
+        info = hub.model_info(manifest.model_id, revision=manifest.revision, files_metadata=True)
+    except Exception as exc:  # noqa: BLE001 — the download that follows reports the failure
+        _logger.debug("no file listing for %s at %s: %s", manifest.model_id, manifest.revision, exc)
+        return
+    listed = {
+        str(getattr(one, "rfilename", "")): one for one in getattr(info, "siblings", ()) or ()
+    }
+    for declared in manifest.files:
+        found = listed.get(declared.path)
+        size = getattr(found, "size", None)
+        sha256 = lfs_sha256(getattr(found, "lfs", None))
+        if (
+            found is None
+            or (size is not None and size != declared.size)
+            or (sha256 is not None and sha256 != declared.sha256)
+        ):
+            raise LocalInferenceUnavailable(
+                f"the hub does not publish {declared.path} of {manifest.model_id} at "
+                f"{manifest.revision} as its artifact manifest declares it; nothing was fetched. "
+                "The manifest shipped with this VisionSet is wrong: report it"
+            )
 
 
 def _published_files(hub: Any, model_id: str, model_revision: str) -> tuple[str, ...] | None:

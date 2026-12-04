@@ -303,20 +303,34 @@ misdescribes.
 lists in `src/visionset/inference/sam_provider.py` and `transformers_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
+**Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
+evidence recorded separately for the code, the weights, the base model, the training data, the
+runtime libraries, redistribution, provenance and integrity; see
+[model admission](architecture/backend/model-admission.md). It decides what is offered, never
+what may run: a connection to any of these keeps working whatever its verdict.
 
-| Checkpoint | Hub repository | Pinned revision | Publisher | Licence declared | Access |
-| --- | --- | --- | --- | --- | --- |
-| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | A SAM derivative by other authors, under one author's account; not Meta | apache-2.0 | Open |
-| SAM 2.1 tiny | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | Open |
-| SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Open |
-| SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Open |
-| SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open |
-| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open |
-| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open |
-| SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` |
+| Checkpoint | Hub repository | Pinned revision | Publisher | Licence declared | Access | Admission |
+| --- | --- | --- | --- | --- | --- | --- |
+| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | A SAM derivative by other authors, under the first author's account; not Meta | apache-2.0 | Open | Admitted |
+| SAM 2.1 tiny | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | Open | Admitted |
+| SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Open | Admitted |
+| SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Open | Admitted |
+| SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open | Admitted |
+| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Admitted |
+| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Admitted |
+| SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
-licence on the hub covers the weights; the adapter that runs them is VisionSet's own.
+licence on the hub covers the weights; the adapter that runs them is VisionSet's own. The
+admission column is not yet shown in the connection form, which lists every entry above.
+Each is admitted on the licence its publisher declares for the weights: Meta for SAM 2.1,
+IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub repository whose
+release assets the checkpoints were converted from), and SlimSAM's first author for SlimSAM. The
+CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
+Their lineage includes data published for research or academic use only - ImageNet, Objects365,
+Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
+beside each verdict, not as a block. The rule, the caveats and the sources are in
+[model admission](architecture/backend/model-admission.md).
 
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the
@@ -526,6 +540,11 @@ fails rather than reporting success.
 Deleting a connection, a project or a whole workspace never removes shared weights or the
 `visionset-meta/` records (`tests/inference/test_snapshot_guard.py`). Removing cached models is
 done with the Hugging Face tools, for example `hf cache delete`.
+
+**A curated model's digests ship with VisionSet.** Each curated checkpoint has an artifact manifest
+that pins every file it is loaded from by size and SHA-256. A download fetches exactly those files,
+after checking that the hub lists them as the manifest does, and a check compares against the
+manifest without the network or a record. The paragraphs below are about every other model.
 
 **The expected digests are local.** A completed download records the per-file digests the hub
 publishes for that commit in a `visionset-meta/` directory beside the Hub cache (outside every
@@ -1284,13 +1303,17 @@ A blank is a blank: nothing below is inferred from the model's name or its publi
 
 | Registry id | Licence recorded in the repository | Integrity pinned in the repository |
 | --- | --- | --- |
-| `efficient-sam-ti` | Code: Apache-2.0 (`admissionCatalog.ts`). Weights: no separate licence exists upstream, so none is recorded | Yes: size and SHA-256 of the encoder and the decoder, checked after download and against the registry's manifest |
+| `efficient-sam-ti` | Code: Apache-2.0. Weights: no separate licence exists upstream, so none is recorded, and admission is **pending** (`manifests/efficient-sam-ti.json`) | Yes: size and SHA-256 of the encoder and the decoder, checked after download and against the registry's manifest |
 | `mobile-sam` | None | No: a registry entry and a definition, but no admission, so the app has no checksums to verify against |
 | `efficientvit-sam-l0` | None | No: a registry entry and a definition, but no admission |
 | `slimsam-77-uniform`, `sam2.1-hiera-tiny` | None | No: registry entry only |
 
-Only a model with an admission in `frontend/app/src/data/browserInference/admissionCatalog.ts` is
-offered for download in the app, and today that is EfficientSAM-Ti alone. The package itself ships no
+Only a model with an entry in `frontend/app/src/data/browserInference/admissionCatalog.ts` is
+offered for download in the app, and today that is EfficientSAM-Ti alone. Its identity, sizes and
+digests are read from its artifact manifest in `manifests/`, the same shape the Python kernel
+validates, which also records the licence evidence its admission verdict is derived from. That
+verdict is pending, because a repository's code licence is not read as its weights' licence; the
+app's licence label shows the code licence, and does not yet show the verdict. The package itself ships no
 weights (`frontend/browser-inference/THIRD-PARTY-NOTICES.md`), so a model's licence is a question for
 the artifact that carries it. Recording a licence and checksums for another model is part of
 admitting it, not of defining it.

@@ -1,0 +1,52 @@
+{
+  "model_id": "facebook/sam2.1-hiera-tiny",
+  "revision": "de431c4043854a71d8101e17995dfe596bf101a5",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+    "revision": "de431c4043854a71d8101e17995dfe596bf101a5"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5695,
+      "sha256": "860aff9751b139d83a4ad7df1e5535416fded533e0ead02625edbefcb9953cce"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 155908064,
+      "sha256": "48c14467e5cf9e51870511feb72c89688e82dd74523142c0538b663e193ac2a7"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 683,
+      "sha256": "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d"
+    },
+    {
+      "path": "processor_config.json",
+      "size": 95,
+      "sha256": "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d"
+    },
+    {
+      "path": "video_preprocessor_config.json",
+      "size": 705,
+      "sha256": "9fccfe5f464ec38c2f236d0e6a68e95511c80c22132fc2fa4b9f7b65f24fad95"
+    }
+  ],
+  "adapter": {
+    "name": "sam2_video",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "point_suggest"
+    }
+  ],
+  "runtimes": [
+    "cpu",
+    "cuda"
+  ],
+  "constraints": {},
+  "curated": true
+}

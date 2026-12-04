@@ -100,7 +100,7 @@ def listed_digests(info: Any, model_id: str, model_revision: str) -> tuple[Publi
     undigested: list[str] = []
     for one in files:
         name = str(getattr(one, "rfilename", "?"))
-        sha256 = _lfs_sha256(getattr(one, "lfs", None))
+        sha256 = lfs_sha256(getattr(one, "lfs", None))
         oid = getattr(one, "blob_id", None)
         if sha256:
             published.append(PublishedDigest(path=name, digest=Digest.SHA256, value=sha256))
@@ -212,7 +212,7 @@ def from_entry(raw: Any) -> PublishedDigest:
     return PublishedDigest(path=path, digest=kind, value=value)
 
 
-def _lfs_sha256(lfs: Any) -> str | None:
+def lfs_sha256(lfs: Any) -> str | None:
     """The SHA-256 inside a sibling's LFS metadata, as an attribute or a key."""
     if lfs is None:
         return None

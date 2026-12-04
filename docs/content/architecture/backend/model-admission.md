@@ -1,0 +1,335 @@
+# model admission
+
+Whether a checkpoint may be offered in a curated list is decided per exact revision, from
+evidence recorded axis by axis, by one kernel function. What a checkpoint is - its files, its
+digests, the questions it was verified to answer - is one immutable manifest. Both are kernel
+values: [`kernel/domain/admission.py`](../../../../src/visionset/kernel/domain/admission.py) and
+[`kernel/domain/artifact.py`](../../../../src/visionset/kernel/domain/artifact.py).
+
+Admission answers one of the four questions
+[a model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md)
+keeps apart. It is never derived from compatibility, from the runtime or from the weights being
+present, and none of those is derived from it.
+
+## The policy
+
+A checkpoint is **admitted** only when every axis below is permitted. One restricted axis
+**denies** it. Any axis that is unknown, or that has nothing recorded, leaves it **pending**:
+uncertainty is never approval. A checkpoint nobody recorded evidence for - a typed-in model id,
+an existing connection, an entry a driver installed from elsewhere declares without evidence -
+is **unreviewed**.
+
+| Axis | What is read |
+| --- | --- |
+| `implementation_license` | The code that runs the checkpoint |
+| `weights_license` | The checkpoint's own weights, read at the checkpoint's revision |
+| `base_model` | Terms a base model or a distillation teacher passes down |
+| `training_data` | The data the weights were trained on: its terms and lineage |
+| `runtime_dependencies` | The libraries the checkpoint runs on, at the versions pinned |
+| `redistribution` | Whether the artifact may be redistributed in the form it is served |
+| `provenance` | Who published the artifact, and that the pinned revision is theirs |
+| `integrity` | How the artifact's bytes are checked |
+
+Each piece of evidence states its source, the revision of that source that was read, the date
+it was read, a verdict (`permitted`, `restricted` or `unknown`) and, where the source states
+one, the licence. Every axis is a required field and none is filled in from another, so **a
+repository's code licence is never read as its weights' licence**: a permissive implementation
+beside a weights axis with nothing on it is pending.
+
+The recorded verdict is not trusted over the licence it was recorded for. On the three licence
+axes, and on any axis where a licence is recorded, the licence is classified as well and the
+stricter answer wins:
+
+- **Permitted**: Apache-2.0, MIT, MIT-CMU, BSD-1-Clause, BSD-2-Clause, BSD-3-Clause, 0BSD, ISC,
+  BSL-1.0, Zlib, CC0-1.0, and Apache-2.0 WITH LLVM-exception. Before matching, parentheses are dropped, runs of whitespace
+  become one space and the result is case-folded; nothing else is normalised, so `Apache 2.0`
+  or a full-width spelling stays unknown.
+- **Restricted**: strong and weak copyleft (GPL, AGPL, LGPL, EUPL, OSL), business-source and
+  SSPL, non-commercial, share-alike and no-derivatives Creative Commons licences, and
+  use-restricted model licences (OpenRAIL, Llama, Gemma). A custom licence that restricts use,
+  such as the SAM License, is recorded as restricted by the person who read it.
+- **Unknown**: everything else, including the Hub's `other`, a name that is not an SPDX
+  identifier (`Apache 2.0`), and a missing licence.
+- **One category exception**, on the `runtime_dependencies` axis only: an item marked
+  `exception: "nvidia-cuda"` whose licence is `LicenseRef-NVIDIA-Proprietary` is permitted, and
+  the mark is refused unless the item was read from an `nvidia-*` or `cuda-*` package on PyPI. It
+  admits NVIDIA's CUDA wheels as a library a user installs, and nothing else: the same mark on any
+  other axis, or beside any other licence, permits nothing.
+
+An SPDX expression is permitted only when every term is, whichever operator joins them.
+Weights-licence evidence read at a revision other than the checkpoint's is stale and counts as
+unknown, and evidence dated in the future is refused. Dataset terms are not assumed to attach to weights, and are not assumed not to: the
+training-data axis records what was actually read, and the next rule says how it is weighed.
+
+```mermaid
+flowchart TD
+    E["Evidence per axis<br/>source, revision, date, verdict, licence"] --> C{"Licence axis, or a<br/>licence recorded?"}
+    C -->|yes| L["Classify the licence;<br/>the stricter answer wins"]
+    C -->|no| V["Recorded verdict"]
+    L --> A["Axis verdict:<br/>strictest item, unknown if none"]
+    V --> A
+    A --> R{"Any axis restricted?"}
+    R -->|yes| D["denied"]
+    R -->|no| U{"Any axis unknown?"}
+    U -->|yes| P["pending"]
+    U -->|no| AD["admitted"]
+    AD --> CU["May appear in a curated offering,<br/>and may be the form's default"]
+    P --> RUN["Still runs as a connection<br/>somebody configures"]
+    D --> RUN
+```
+
+### The publisher's weights licence settles silent data terms
+
+Admission is judged on the licence of the weights as their publisher releases them in the
+official repository - the publisher's own Hub organisation or account, or its own GitHub
+repository's releases. A permissive licence there (Apache-2.0, MIT, the BSD family, CC0-1.0 and
+the rest of the list above) that the publisher states for the weights settles the terms of
+third-party pre-training and training data **that say nothing about trained models**: ImageNet,
+Objects365, Flickr30k, SA-1B and the like, whose terms govern using the images and annotations.
+Those items are recorded as `permitted`, and their note opens with `data-lineage caveat, not a
+block`, naming the dataset and its terms; each one is listed under
+[maintainer-visible caveats](#maintainer-visible-caveats). They are never silently dropped.
+
+The rule does not reach further than that:
+
+- data terms that **do** speak of trained models - a licence that restricts a model's use or
+  attaches to its outputs - are recorded as `restricted` or `unknown`, and block as before;
+- a licence that governs the weights themselves, as the SAM License does SAM 3's, is the weights
+  licence, not data lineage;
+- the permissive licence has to be the publisher's, for these weights, at the pinned revision; a
+  repository's code licence alone, or a third party's re-upload, is not one.
+
+### A licence of a related artifact is not this artifact's licence
+
+Each axis records the terms that govern the exact artifact. A licence that governs a different
+artifact - the same architecture's separately distributed weights, say - is cited in the note
+where it explains a lineage, and is never transferred to every model that shares the
+architecture or the lineage. Moving it the other way is the same rule: a permissive licence of
+a related artifact is not read as this one's.
+
+SAM 2.1 is the case that needed reading. Its image encoder was initialised from MAE pre-trained
+Hiera (the SAM 2 paper, arXiv 2408.00714v2, appendix). Hiera's repository licenses its code under
+Apache-2.0 and the model-zoo checkpoints it distributes under CC BY-NC 4.0 (`LICENSE.models`), and
+says so of "the model weights" of that repository and nothing wider. Meta, the licensor of both,
+states in the SAM 2 repository that "the SAM 2 model checkpoints ... are licensed under Apache
+2.0", and the Hub repositories of the four SAM 2.1 checkpoints declare `apache-2.0` at their pinned
+commits. Nothing at either source attaches further terms to the SAM 2.1 checkpoints, which
+VisionSet fetches, and VisionSet never fetches a Hiera model-zoo checkpoint. So the four are
+admitted on that evidence, with the Hiera licence cited in the `base_model` note rather than
+recorded as the checkpoints' licence. The MAE pre-training of that Hiera encoder was, by strong
+inference, on ImageNet-1K: the paper names MAE Hiera, and the MAE checkpoints Hiera releases are
+ImageNet-1K ones. That is third-party data lineage like Grounding DINO's, settled the same way, and
+listed among the caveats.
+
+### Runtime dependencies: what executes the checkpoint
+
+Model admission is not VisionSet's software-dependency licensing. The `runtime_dependencies` axis
+covers the libraries a checkpoint is executed with, at the versions `uv.lock` pins: `transformers`,
+`torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO), Pillow
+(MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
+CUDA wheels `torch` installs on Linux. Those wheels (the `cuda-toolkit` meta-package and the
+`nvidia-*` packages, cuBLAS, cuDNN, NCCL, NVSHMEM, cuSPARSELt and the rest) declare
+`LicenseRef-NVIDIA-Proprietary` in their wheel metadata and are permitted under the approved
+category exception. The browser model's axis covers `onnxruntime-web`. Where PyPI states a licence
+as prose or a classifier, the recorded SPDX id is a normalisation of it and the note says so.
+
+**Redistributing CUDA is not covered by the exception**, and VisionSet does not do it today:
+
+- the wheel VisionSet publishes contains no CUDA library; a user's installer fetches them from PyPI;
+- every image under `docker/` is a development image a person builds on their own machine, and
+  CI builds the api image with `load: true` and pushes nothing. `api-gpu.Dockerfile` starts from
+  `pytorch/pytorch:2.15.0-cuda13.2-cudnn9-runtime`, which the builder pulls under NVIDIA's terms,
+  and strips the lock's own `nvidia-*`, `cuda-*` and `triton` wheels so the base image's copy is
+  the only one; `install-runtime.sh cpu` installs CPU torch and leaves those wheels out.
+
+An image or archive VisionSet itself published with CUDA inside would be redistribution, and would
+have to meet NVIDIA's conditions, read on 2026-12-03 in the wheels' own licence files and NVIDIA's
+published texts: the CUDA Toolkit EULA and the cuDNN licence allow distributing only the files they
+list as distributable (Attachment A; cuDNN's runtime libraries), only inside an application with
+material additional functionality, accessed only by that application, under terms at least as
+protective as NVIDIA's and never under an open-source licence; an image derived from NVIDIA's own
+containers falls under the NVIDIA Deep Learning Container License, which treats hosting a container
+for third parties as distribution. NCCL's bundled licence text is BSD-3-Clause style although its
+metadata says `LicenseRef-NVIDIA-Proprietary`.
+
+The rest of VisionSet's installed closure is its own dependency set, not an axis of any model, and
+a maintainer's matter. Read on 2026-12-03 in the installed metadata, it is permissive throughout
+except for three licences the policy does not name: `tqdm` (`MPL-2.0 AND MIT`, a file-level
+copyleft), `typing-extensions` (`PSF-2.0`) and `regex` (`Apache-2.0 AND CNRI-Python`).
+
+## Curating, offering and running are three things
+
+Curated entries are still declared by the driver that runs them, as `CuratedModel` on its
+`curated` member; there is no second registry. Each entry now carries its `evidence`, and its
+`admission` is derived from it at the entry's own revision.
+
+- **Running is never gated by admission.** A connection somebody configured keeps working
+  whatever the verdict on its checkpoint, and a typed-in model id is unreviewed, not refused.
+  Admission decides what VisionSet *offers*, not what a person may run.
+- **A new entry is admitted or not curated.** The one entry that shipped before this policy
+  and is not admitted, SAM 3, is named with its verdict in an exception list in
+  `tests/inference/test_curated_admission.py`; every other curated entry must be admitted, and
+  nothing is added to that list.
+- **An admitted entry has an artifact manifest.** Its `integrity` axis is permitted exactly when
+  a [backend manifest](#backend-checkpoint-manifests) pins its files, and a test holds every
+  curated entry to that, so a checkpoint whose bytes cannot be pinned is never admitted.
+- **The default must be admitted and ungated.** The model the connection form opens on is
+  checked by a test against these verdicts.
+- **A gated model may be curated and may never be the default**, as
+  [the curating rules](inference.md#four-rules-for-curating-one) state. Being gated says how
+  weights are fetched, not whether their terms are permissive: the gated SAM 3 entry is listed,
+  and its admission is recorded as denied.
+- **An entry that is not admitted is listed today and flagged nowhere yet.** The catalog's wire
+  shape does not carry the verdict; until it does, this page is where the verdict is published.
+
+### Verdicts recorded today
+
+Read on 2026-12-03. The evidence itself is in
+[`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
+drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
+sources behind each verdict are in the next table.
+
+| Checkpoint | Revision | Runs in | Admission | What decides it |
+| --- | --- | --- | --- | --- |
+| `facebook/sam2.1-hiera-tiny` | `de431c4043854a71d8101e17995dfe596bf101a5` | server | admitted | Apache-2.0 checkpoints, stated by Meta, the licensor of the base model too; the publisher's own data; every file pinned by a manifest |
+| `facebook/sam2.1-hiera-small` | `ee5bba1d82bb8749febdf90f45e84b687142ba03` | server | admitted | as above |
+| `facebook/sam2.1-hiera-base-plus` | `b7320756a13354e7530a63935656d35b2f91a290` | server | admitted | as above; the form's default |
+| `facebook/sam2.1-hiera-large` | `665f8e2ad61cf5f53d65644ff27c8ee525124610` | server | admitted | as above |
+| `Zigeng/SlimSAM-uniform-77` | `79c09c1ce6b4ae51f00634ed171d9b8e888f6911` | server | admitted | Apache-2.0 declared by the publisher, the paper's first author, in the repository's initial commit; base model SAM-B Apache-2.0; SA-1B lineage a caveat; every file pinned by a manifest |
+| `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | server | denied | weights under the SAM License, which forbids ITAR, military, nuclear and espionage uses; integrity also unknown, as the Hub withholds the gated files' digests |
+| `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | server | admitted | Apache-2.0 in IDEA-Research's own Hub organisation, converted from a release asset of its Apache-2.0 GitHub repository; Swin/ImageNet, Objects365, Flickr30k and Cap4M lineage a caveat; every file pinned by a manifest |
+| `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | server | admitted | as tiny; COCO, OpenImages, ODinW-35 and RefCOCO added to the caveat |
+| `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
+
+### The sources
+
+Each was read on 2026-12-03, at the revision named.
+
+| Checkpoint | Axis | Source | What it says |
+| --- | --- | --- | --- |
+| SAM 2.1 (all four) | weights | Hub model card at each pinned commit | `license: apache-2.0`, in Meta's `facebook` organisation |
+| SAM 2.1 | base model, provenance | [`facebookresearch/sam2@2b90b9f5` README](https://github.com/facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/README.md#license) | "The SAM 2 model checkpoints ... are licensed under Apache 2.0" |
+| SAM 2.1 | base model (context) | [`facebookresearch/hiera@b12b8425` README](https://github.com/facebookresearch/hiera/blob/b12b842542ee5c757fcfec8c41f6b56fcbe89b65/README.md) and `LICENSE.models` | code Apache-2.0; "the model weights are licensed under" CC BY-NC 4.0 - Hiera's own model-zoo checkpoints |
+| SAM 2.1 | training data | [arXiv 2408.00714v2](https://arxiv.org/abs/2408.00714v2) | SA-1B, SA-V (CC BY 4.0) and internally licensed video; encoder initialised from MAE pre-trained Hiera, by strong inference on ImageNet-1K |
+| SlimSAM | weights | [Hub model card at the pinned commit](https://huggingface.co/Zigeng/SlimSAM-uniform-77/blob/79c09c1ce6b4ae51f00634ed171d9b8e888f6911/README.md); [commit history](https://huggingface.co/Zigeng/SlimSAM-uniform-77/commits/main) | `license: apache-2.0`, present since the initial commit `f686aae1`, by the first author, who uploaded the weights; the [GitHub README](https://github.com/czg1225/SlimSAM/blob/2ddb8f7a8400344b4e64ed32f0197af9007a9aa0/README.md) links this repository as SlimSAM-77's and states no weights licence of its own |
+| SlimSAM | base model | [`segment-anything@dca509fe` README](https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/README.md#license) | "The model is licensed under the Apache 2.0 license"; SlimSAM's base is SAM-B |
+| SlimSAM | training data | [arXiv 2312.05284](https://arxiv.org/abs/2312.05284), SA-1B Dataset Research License | 10,000 SA-1B images; the licence grants research use of the images and metadata and says nothing of trained models |
+| SAM 3 | weights | `LICENSE` in the Hub repository at the pinned commit | the SAM License (updated November 19, 2025) covers trained weights and forbids ITAR-regulated and trade-control-prohibited uses, including military, nuclear and espionage |
+| SAM 3 | integrity | Hub tree API at the pinned commit | LFS digests withheld from a reader without access |
+| Grounding DINO | weights | Hub model cards at the pinned commits ([tiny](https://huggingface.co/IDEA-Research/grounding-dino-tiny/blob/a2bb814dd30d776dcf7e30523b00659f4f141c71/README.md), [base](https://huggingface.co/IDEA-Research/grounding-dino-base/blob/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/README.md)) | `license: apache-2.0` in IDEA-Research's own Hub organisation; the cards were written by the contributors who converted the upstream checkpoints |
+| Grounding DINO | weights, provenance | [`GroundingDINO@856dde20` LICENSE](https://github.com/IDEA-Research/GroundingDINO/blob/856dde20aee659246248e20734ef9ba5214f5e44/LICENSE); release assets [`v0.1.0-alpha/groundingdino_swint_ogc.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha) (tiny) and [`v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha2) (base) | the repository is Apache-2.0; the original weights are its release assets, uploaded by the paper's first author and linked from the README's model zoo. [Issue #466](https://github.com/IDEA-Research/GroundingDINO/issues/466), asking which licence covers them, is open and unanswered, and contradicts neither source |
+| Grounding DINO | base model | [`google-research/bert@eedf5716` README](https://github.com/google-research/bert/blob/eedf5716ce1268e56f0a50264a88cafad334ac61/README.md); [`microsoft/Swin-Transformer@f82860bf`](https://github.com/microsoft/Swin-Transformer/tree/f82860bfb5225915aca09c3227159ee9e1df874d) | BERT: "All code and models are released under the Apache 2.0 license"; Swin: MIT code, no licence stated for its ImageNet weights |
+| Grounding DINO | training data | the upstream README's model-zoo table; [objects365.org](https://www.objects365.org/download.html); [Flickr30k Entities](https://github.com/BryanPlummer/flickr30k_entities) | tiny: O365, GoldG, Cap4M. Objects365 "available for the academic purpose only"; Flickr30k for non-commercial research and education; Cap4M never published |
+| EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
+| EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
+| all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
+
+What would move a pending verdict is new evidence on the named axis - for example a weights
+licence the publisher states separately from the code - recorded with its source and revision.
+EfficientSAM-Ti stays pending: its weights evidence is read at the GitHub commit it was converted
+from, where only the repository's code licence stands. The first author, Yunyang Xiong, publishes
+the same checkpoint bytes (size and LFS SHA-256 match the conversion record) in his own Hub
+repository under `apache-2.0`, declared since its initial commit `57b22ac7`, which would admit the
+weights by the rule above. It is another repository and revision than the manifest's `source`,
+and moving the source is not a manifest edit alone: the registry manifest served from the model
+host names the same GitHub commit, and the app refuses a download whose source differs. The
+verdict moves when both are re-pointed together.
+
+### Maintainer-visible caveats
+
+Each row is an item admitted under [the rule above](#the-publishers-weights-licence-settles-silent-data-terms):
+third-party data or pre-training in the lineage, permitted because the publisher's explicit
+permissive weights licence settles terms that say nothing about trained models. None blocks
+admission; each is a fact a maintainer should know before relying on the checkpoint, and each is
+in the item's note in `inference/evidence.py`.
+
+| Checkpoint | Axis | Lineage | Its terms, as read |
+| --- | --- | --- | --- |
+| SAM 2.1 (all four) | training data | ImageNet-1K, through the MAE pre-trained Hiera the encoder is initialised from (strong inference from [arXiv 2408.00714v2](https://arxiv.org/abs/2408.00714v2)) | non-commercial research and education |
+| SlimSAM | training data | 10,000 SA-1B images, used by authors other than SA-1B's licensor | SA-1B Dataset Research License: non-commercial research use of the images and metadata |
+| Grounding DINO tiny and base | base model | Swin-T / Swin-B ImageNet pre-trained backbone, no weights licence stated by Swin | ImageNet: non-commercial research and education |
+| Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
+
+## The artifact manifest
+
+`ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of
+one. It is the narrowing source the tuples decision names: the offers it lists are the only
+ones verified for that exact artifact.
+
+| Field | What it holds | Refused when |
+| --- | --- | --- |
+| `model_id`, `revision` | The identity. A checkpoint's revision is its whole commit; an ONNX artifact's is the first twelve hex digits of each file's SHA-256, joined by `-` - a name, while integrity rests on the full digests in `files` | a branch, a tag, an abbreviated or upper-case hash, a trailing newline; an ONNX revision that does not match its files |
+| `kind` | `checkpoint` or `onnx` | - |
+| `source` | Repository and commit the weights were published at | not a whole commit; for a checkpoint, a commit other than its own |
+| `files` | Every file: relative path (kept in NFC), size, SHA-256 | none listed, a digest missing or malformed, a path that is not its own normal form (`./a`, `a//b`, a trailing `/`), absolute, escaping the root, or carrying `\`, `:` or a control character, or a file whose suffix, in any case, is not `.safetensors`, `.onnx`, `.json`, `.txt` or `.model` |
+| `adapter` | Adapter name and contract version | - |
+| `offers` | The verified `(task, prompt)` pairs, from the kernel's `Task` and `ModelCapability` vocabularies | empty, repeated, outside the vocabularies, or `depth` |
+| `runtimes` | Where the offers were verified on real weights. Empty is a statement that no run was recorded, never read as verification | repeated |
+| `constraints` | Named limits, such as `max_points` | - |
+| `onnx` | Opset, dtype, the execution providers verified, each graph's inputs and outputs (name, dtype, shape), and the conversion: source checkpoint file, tool, tool version and exporter. For EfficientSAM-Ti the tool version comes from the exporter's local build report, which is not committed, so it is recorded but not verifiable from the repository | missing on an ONNX artifact, present on a checkpoint, or a graph for a file that is not listed |
+| `evidence` | The admission evidence above | - |
+| `curated` | A claim that the artifact may appear in a curated offering. Required, no default | `true` while the derived admission is anything but admitted |
+
+A checkpoint manifest lists safetensors weights; nothing that loads code is ever listed, which
+is the same line [the downloader](inference.md#shared-weights-checks-repair-and-coordination)
+draws. The file digests are plain SHA-256 over the file's bytes - what
+`inference/integrity.py` computes for a Hub snapshot - so a manifest adds no cache and no
+second digest scheme. A catalog lists each model identity once, compared without case
+(`require_distinct_identities`): a checkpoint answering several questions is one entry with
+several offers, never one entry per task list.
+
+The browser's manifests live in
+[`frontend/app/src/data/browserInference/manifests/`](../../../../frontend/app/src/data/browserInference/manifests/)
+in this shape and these field names. `admissionCatalog.ts` reads each model's identity, digests,
+sizes, source and opset from its manifest rather than restating them, and the Python suite
+validates every manifest file against the kernel model, refuses one whose derived admission is
+denied, and checks that the TypeScript `ArtifactManifest` interface declares exactly the kernel's
+field names. The app also refuses to offer a model whose manifest records a restricted axis; a
+pending model stays offered for an explicit download.
+
+### Backend checkpoint manifests
+
+A curated server-side checkpoint's manifest is a data file in
+[`src/visionset/inference/checkpoint_manifests/`](../../../../src/visionset/inference/checkpoint_manifests/), named for
+the model id with `/` as `--`, in this shape less `evidence`: what was read about the revision is
+stated once, on the curated entry, and the file states what the revision is, byte for byte.
+`inference/manifests.py` composes the two into the kernel value, and only for a revision an
+installed driver curates; it refuses a file whose identity, Hub repository or adapter (the entry's
+family) is not its entry's, or whose `curated` claim the entry's evidence does not admit.
+
+Each lists exactly the files a load reads: the safetensors weights, `config.json`, the processor
+and preprocessor configs, and the tokenizer files where there are any. An LFS file's SHA-256 and
+size were read from the Hub tree API at the pinned commit; a small file's SHA-256 was computed over
+its bytes, fetched at the commit, after checking them against the commit's git blob id. Nothing is
+inferred: a revision whose digests cannot be read - SAM 3, whose gated files' digests the Hub
+withholds - has no manifest, and its `integrity` axis says why. On 2026-12-03 three manifests were
+also checked against copies already in a local Hub cache - SlimSAM and Grounding DINO base whole,
+Grounding DINO tiny without its weights - and every file matched; the two whole ones loaded
+offline from a cache holding nothing but their manifest's files. SAM 2.1 tiny was downloaded from
+the Hub through `fetch_weights` into an empty cache: the size was quoted from its manifest, exactly
+its five files arrived, the integrity check passed against the manifest and the snapshot read
+`available`, and the model loaded offline from it. The small, base-plus and large manifests were
+not exercised against real bytes.
+
+Every consumer of a curated revision's files reads its manifest, through one function,
+`manifest_for(model_id, revision)`:
+
+| Consumer | What it reads from the manifest |
+| --- | --- |
+| Download planning (`weights.download`) | The hub's listing is checked against the manifest first - each file listed, with the manifest's size and an LFS file's SHA-256 - and a contradiction is refused before anything is fetched. Then exactly the manifest's files are fetched (`allow_patterns`), still under the pickle exclusions, and no digest record is written: the manifest is the record |
+| Size estimation (`weights.measure`, `download_size`) | The listed sizes, with no network |
+| Offline readiness (`availability.snapshot_inventory`, `missing_files`) | The listed files: a cache holding them all is available, whatever else it holds |
+| Integrity checking and repair (`integrity.verify_snapshot`) | The listed SHA-256s, before any record or Hub listing |
+| Execution (`require_safetensors_snapshot`, called by each driver before it loads) | The listed files, as the safetensors evidence |
+
+A revision with no manifest - a typed-in model, another revision of a curated one - keeps the
+Hub-listing path those consumers had before. The manifest adds no cache, no registry and no
+download mechanism, and implements no adapter: `adapter` names the curated entry's family, the
+driver that already runs it, and a future adapter is named the same way with its own contract
+version.
+
+## Related
+
+- [inference](inference.md) - the curating rules and the shared weights checks.
+- [Browser model licences](../../inference.md#licence-and-integrity-of-the-browser-models).
+- [A model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).

@@ -46,7 +46,7 @@ from uuid import UUID
 
 from PIL import Image
 
-from visionset.inference import _device, _fp16, _memory
+from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.cache import DEFAULT_EMBEDDING_CAPACITY, BoundedCache, KeyedLocks
@@ -593,31 +593,46 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
         model_id="Zigeng/SlimSAM-uniform-77",
         model_revision="79c09c1ce6b4ae51f00634ed171d9b8e888f6911",
         family="sam",
-        hint="SlimSAM — about 47 MB, the lightest point model here",
+        hint="SlimSAM — about 39 MB, the lightest point model here",
+        evidence=evidence.slimsam(
+            "Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911"
+        ),
     ),
     CuratedModel(
         model_id="facebook/sam2.1-hiera-tiny",
         model_revision="de431c4043854a71d8101e17995dfe596bf101a5",
         family="sam2_video",
         hint="tiny — fastest, comfortable on a CPU",
+        evidence=evidence.sam2(
+            "facebook/sam2.1-hiera-tiny", "de431c4043854a71d8101e17995dfe596bf101a5"
+        ),
     ),
     CuratedModel(
         model_id="facebook/sam2.1-hiera-small",
         model_revision="ee5bba1d82bb8749febdf90f45e84b687142ba03",
         family="sam2_video",
         hint="small — a little more accurate, still light",
+        evidence=evidence.sam2(
+            "facebook/sam2.1-hiera-small", "ee5bba1d82bb8749febdf90f45e84b687142ba03"
+        ),
     ),
     CuratedModel(
         model_id="facebook/sam2.1-hiera-base-plus",
         model_revision="b7320756a13354e7530a63935656d35b2f91a290",
         family="sam2_video",
         hint="base-plus — the balanced default",
+        evidence=evidence.sam2(
+            "facebook/sam2.1-hiera-base-plus", "b7320756a13354e7530a63935656d35b2f91a290"
+        ),
     ),
     CuratedModel(
         model_id="facebook/sam2.1-hiera-large",
         model_revision="665f8e2ad61cf5f53d65644ff27c8ee525124610",
         family="sam2_video",
         hint="large — the most accurate, wants a GPU",
+        evidence=evidence.sam2(
+            "facebook/sam2.1-hiera-large", "665f8e2ad61cf5f53d65644ff27c8ee525124610"
+        ),
     ),
     CuratedModel(
         model_id="facebook/sam3",
@@ -629,6 +644,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
             "request. Ask for it, then set HF_TOKEN before downloading."
         ),
         access_url="https://huggingface.co/facebook/sam3",
+        evidence=evidence.sam3("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7"),
     ),
 )
 """The point-prompt ladder, complete on purpose.

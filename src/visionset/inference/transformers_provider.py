@@ -33,7 +33,7 @@ from typing import Any, Final
 
 from PIL import Image
 
-from visionset.inference import _device, _fp16, _memory
+from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
@@ -347,12 +347,26 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
         model_revision="a2bb814dd30d776dcf7e30523b00659f4f141c71",
         family="grounding-dino",
         hint="tiny — fastest, comfortable on a CPU",
+        evidence=evidence.grounding_dino(
+            "IDEA-Research/grounding-dino-tiny",
+            "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+            "O365, GoldG and Cap4M",
+            "Swin-T (swin_T_224_1k)",
+            "v0.1.0-alpha/groundingdino_swint_ogc.pth",
+        ),
     ),
     CuratedModel(
         model_id="IDEA-Research/grounding-dino-base",
         model_revision="12bdfa3120f3e7ec7b434d90674b3396eccf88eb",
         family="grounding-dino",
         hint="base — more accurate, wants a GPU",
+        evidence=evidence.grounding_dino(
+            "IDEA-Research/grounding-dino-base",
+            "12bdfa3120f3e7ec7b434d90674b3396eccf88eb",
+            "COCO, O365, GoldG, Cap4M, OpenImage, ODinW-35 and RefCOCO",
+            "Swin-B (swin_B_384_22k)",
+            "v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth",
+        ),
     ),
 )
 
