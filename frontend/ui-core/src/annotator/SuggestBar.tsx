@@ -1192,18 +1192,8 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
   if (active === undefined) return null;
   const detectors = props.onChooseDetector === undefined ? [] : (props.detectors ?? []);
   const unavailable = props.unavailableModels ?? [];
-  if ((candidates.length + detectors.length < 2 && unavailable.length === 0) || props.onChooseConnection === undefined) {
-    return (
-      <span
-        className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
-        title={active.model_id}
-        data-testid="suggest-connection"
-      >
-        <OriginLogo origin={active.origin} className="size-3.5" decorative />
-        <span className="truncate">{active.name}</span>
-      </span>
-    );
-  }
+  const hasChoice = candidates.length + detectors.length >= 2 || unavailable.length > 0;
+  if (!hasChoice || props.onChooseConnection === undefined) return <ThroughName active={active} />;
   return (
     <SuggestModelPicker
       outline={candidates}
@@ -1211,15 +1201,34 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
       onChooseOutline={props.onChooseConnection}
       detect={detectors}
       detectId={activeDetector(props)?.id ?? null}
-      {...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector })}
       unavailable={unavailable}
       className={props.heldClass}
-      {...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure })}
-      {...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus })}
-      {...(props.catalog === undefined ? {} : { catalog: props.catalog })}
-      {...(props.onModelsOpen === undefined ? {} : { onOpen: props.onModelsOpen })}
+      {...pickerHooks(props)}
     />
   );
+}
+
+function ThroughName({ active }: { readonly active: Connection }): JSX.Element {
+  return (
+    <span
+      className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
+      title={active.model_id}
+      data-testid="suggest-connection"
+    >
+      <OriginLogo origin={active.origin} className="size-3.5" decorative />
+      <span className="truncate">{active.name}</span>
+    </span>
+  );
+}
+
+function pickerHooks(props: SuggestBarProps) {
+  return {
+    ...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector }),
+    ...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure }),
+    ...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus }),
+    ...(props.catalog === undefined ? {} : { catalog: props.catalog }),
+    ...(props.onModelsOpen === undefined ? {} : { onOpen: props.onModelsOpen }),
+  };
 }
 
 /**

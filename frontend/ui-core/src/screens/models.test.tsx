@@ -38,7 +38,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { bytes, sourceLine } from "./modelCopy";
-import { abilitiesShown, ConnectionRow, ModelsScreen } from "./ModelsScreen";
+import { abilitiesShown } from "./abilityChips";
+import { ConnectionRow, ModelsScreen } from "./ModelsScreen";
 import { CONNECTION_POLL_MS, type Connection } from "../data/inferenceQueries";
 import { PageStatusOutlet, PageStatusProvider } from "../patterns/PageStatus";
 import { renderWithData } from "../testing/dataHarness";

@@ -160,6 +160,7 @@ import {
   type Dimension,
   type ModelFilters,
 } from "./modelFilters";
+import { abilitiesShown } from "./abilityChips";
 import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
@@ -250,29 +251,14 @@ export function ModelsScreen(): JSX.Element {
       icon={Cpu}
       title="Models"
       toolbar={
-        <>
-          {filtersShown && (
-            // Beside New, at the end of the bar: what shapes the list sits next
-            // to what adds to it, as the band's quiet icons (`BandTools.tsx`) —
-            // search first, so it unfolds into the bar's free space.
-            <BandTools label="Show models by" className="ml-auto" data-testid="model-filters">
-              {items.length > FILTER_ABOVE && (
-                <BandSearch value={needle} onChange={setNeedle} label="Filter models by name" placeholder="Filter by name" className="w-56" data-testid="connection-filter" />
-              )}
-              {dimensions.length > 0 && <BandFilter data-testid="model-filter-menu" dimensions={dimensions.map(filterDimension)} />}
-            </BandTools>
-          )}
-          {/* The page's one action, at the end of the bar, right after the filters —
-              there even before there are models to filter, since it is how the
-              first one is made. "New" on the page that names the noun; its full
-              name for whoever cannot see the page's title. */}
-          <BandAction className={cn(!filtersShown && "ml-auto")}>
-            <Button size="sm" aria-label="New model" data-testid="new-connection" className={BAND_PRESS} onClick={() => setCreating(true)}>
-              <Plus aria-hidden="true" />
-              New
-            </Button>
-          </BandAction>
-        </>
+        <ModelsToolbar
+          filtersShown={filtersShown}
+          showSearch={items.length > FILTER_ABOVE}
+          needle={needle}
+          onNeedle={setNeedle}
+          dimensions={dimensions.map(filterDimension)}
+          onNew={() => setCreating(true)}
+        />
       }
     >
       {/* The list, the whole width: the open model is a sheet over it (`ModelSheet`). */}
@@ -390,6 +376,48 @@ export function ModelsScreen(): JSX.Element {
       />
       <DeleteConnectionDialog connection={doomed} onClose={() => setDoomed(null)} />
     </ListPage>
+  );
+}
+
+function ModelsToolbar({
+  filtersShown,
+  showSearch,
+  needle,
+  onNeedle,
+  dimensions,
+  onNew,
+}: {
+  readonly filtersShown: boolean;
+  readonly showSearch: boolean;
+  readonly needle: string;
+  readonly onNeedle: (next: string) => void;
+  readonly dimensions: readonly FilterDimension[];
+  readonly onNew: () => void;
+}): JSX.Element {
+  return (
+        <>
+          {filtersShown && (
+            // Beside New, at the end of the bar: what shapes the list sits next
+            // to what adds to it, as the band's quiet icons (`BandTools.tsx`) —
+            // search first, so it unfolds into the bar's free space.
+            <BandTools label="Show models by" className="ml-auto" data-testid="model-filters">
+              {showSearch && (
+                <BandSearch value={needle} onChange={onNeedle} label="Filter models by name" placeholder="Filter by name" className="w-56" data-testid="connection-filter" />
+              )}
+              {dimensions.length > 0 && <BandFilter data-testid="model-filter-menu" dimensions={dimensions} />}
+            </BandTools>
+          )}
+          {/* The page's one action, at the end of the bar, right after the filters —
+              there even before there are models to filter, since it is how the
+              first one is made. "New" on the page that names the noun; its full
+              name for whoever cannot see the page's title. */}
+          <BandAction className={cn(!filtersShown && "ml-auto")}>
+            <Button size="sm" aria-label="New model" data-testid="new-connection" className={BAND_PRESS} onClick={onNew}>
+              <Plus aria-hidden="true" />
+              New
+            </Button>
+          </BandAction>
+        </>
   );
 }
 
@@ -567,35 +595,6 @@ export function ConnectionRow({
       </td>
     </tr>
   );
-}
-
-/** The "What it does" column's room for labels: its 18rem less the cell's 12px insets. */
-const ABILITY_ROOM = 264;
-const CHIP_GAP = 6;
-const MORE_WIDTH = 30;
-
-/**
- * A quiet label's width, over-estimated so a label counted as fitting is never
- * clipped: 10px medium type at no more than 5.4px a character, plus its padding
- * and border.
- */
-function chipWidth(label: string): number {
-  return Math.ceil(label.length * 5.4) + 18;
-}
-
-/** How many labels the column shows before "+N" takes the rest; at least one. */
-export function abilitiesShown(labels: readonly string[], room = ABILITY_ROOM): number {
-  const widths = labels.map(chipWidth);
-  const all = widths.reduce((sum, width) => sum + width, 0) + CHIP_GAP * Math.max(0, widths.length - 1);
-  if (all <= room) return labels.length;
-  let used = MORE_WIDTH;
-  let shown = 0;
-  for (const width of widths) {
-    if (used + CHIP_GAP + width > room) break;
-    used += CHIP_GAP + width;
-    shown += 1;
-  }
-  return Math.max(1, shown);
 }
 
 function AbilityChips({ abilities }: { readonly abilities: readonly string[] }): JSX.Element {
