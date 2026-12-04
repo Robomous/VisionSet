@@ -137,6 +137,12 @@ cache.
   input/output descriptions, opset, dtype, execution providers and conversion provenance.
 - A stale, mismatched or restricted manifest cannot be curated; this is checked by a test over
   every entry, so a new entry cannot land without a verdict.
+- *Amended 2026-12-03.* A curated server-side checkpoint's manifest is what its download plan,
+  size, offline readiness, integrity check and load read, and an admitted entry must have one.
+  The runtime-dependency axis covers the libraries that execute a checkpoint; permissive licences
+  (Apache-2.0, MIT, MIT-CMU, BSD variants, CC0-1.0 and equivalents) need no per-dependency
+  decision, and NVIDIA's CUDA wheels are admitted under one category exception that grants no
+  redistribution. Details: [model admission](../backend/model-admission.md).
 
 ## Orchestration and surfaces
 

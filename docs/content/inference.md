@@ -316,16 +316,18 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open | Admitted |
-| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Pending: base model, training data |
-| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Pending: base model, training data |
+| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Pending: weights licence, base model, training data |
+| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Pending: weights licence, base model, training data |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
 licence on the hub covers the weights; the adapter that runs them is VisionSet's own. The
 admission column is not yet shown in the connection form, which lists every entry above.
-SAM 2.1's admission rests on two points a maintainer is to confirm: Meta relicensing a model
-built on its CC BY-NC 4.0 Hiera weights, and a runtime check that covers direct libraries only,
-not the CUDA wheels, Pillow or numpy beneath them.
+SAM 2.1 is admitted on Meta's own statement that the SAM 2 checkpoints are Apache-2.0; the CC BY-NC
+4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these. Grounding
+DINO's card licence was written by the contributors who converted it, and its training data
+includes academic-only and unpublished sets, so no admitted text-detection model exists yet; the
+reasons and sources are in [model admission](architecture/backend/model-admission.md).
 
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the
@@ -535,6 +537,11 @@ fails rather than reporting success.
 Deleting a connection, a project or a whole workspace never removes shared weights or the
 `visionset-meta/` records (`tests/inference/test_snapshot_guard.py`). Removing cached models is
 done with the Hugging Face tools, for example `hf cache delete`.
+
+**A curated model's digests ship with VisionSet.** Each curated checkpoint has an artifact manifest
+that pins every file it is loaded from by size and SHA-256. A download fetches exactly those files,
+after checking that the hub lists them as the manifest does, and a check compares against the
+manifest without the network or a record. The paragraphs below are about every other model.
 
 **The expected digests are local.** A completed download records the per-file digests the hub
 publishes for that commit in a `visionset-meta/` directory beside the Hub cache (outside every

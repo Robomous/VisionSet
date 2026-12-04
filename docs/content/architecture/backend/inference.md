@@ -226,13 +226,17 @@ flowchart LR
 `setup_state` is a workspace's record that it set a connection up; it cannot
 also be the answer to *is this usable now*, because the cache under it changes
 without the workspace. That answer is computed in `availability.py`, below every
-surface, from local evidence only: the library's cached listing of the commit
-(`get_cached_repo_tree`, the `trees/<commit>.json` a snapshot download writes),
-else the digests VisionSet recorded, then the presence of each listed file, with
+surface, from local evidence only: a curated revision's artifact manifest
+([backend checkpoint manifests](model-admission.md#backend-checkpoint-manifests)),
+else the library's cached listing of the commit (`get_cached_repo_tree`, the
+`trees/<commit>.json` a snapshot download writes), else the digests VisionSet
+recorded, then the presence of each listed file, with
 a standing damage verdict outranking both. No network, no write, no lock.
 
 ```mermaid
 flowchart LR
+    Manifest[("inference/checkpoint_manifests
+curated artifact manifest")]
     Tree[("trees/&lt;commit&gt;.json
 library listing")]
     Digests[("visionset-meta
@@ -247,6 +251,7 @@ REST · CLI · MCP · browser"]
     Setup["fetch_weights
 pre- and post-condition"]
 
+    Manifest --> Inventory
     Tree --> Inventory
     Digests --> Inventory
     Verdict --> Inventory
