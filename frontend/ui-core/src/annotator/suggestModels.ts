@@ -76,9 +76,10 @@ export function suggestModels(
   const ready = connections.filter(isUsable);
   const outline = modelsFor(ready, questions.outline);
   const detect = modelsFor(ready, questions.detect);
+  const offered = new Set<Connection>([...outline, ...detect]);
   const unavailable: UnavailableModel[] = [];
   for (const connection of connections) {
-    if (outline.includes(connection) || detect.includes(connection)) continue;
+    if (offered.has(connection)) continue;
     const reason = unavailableFor(connection, [questions.outline, questions.detect], catalog);
     if (reason !== null) unavailable.push({ connection, reason });
   }

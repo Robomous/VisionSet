@@ -42,8 +42,9 @@ export function preLabelModels(
   const questions = questionsFor(geometries);
   const answering = new Set(questions.flatMap((question) => modelsFor(connections, question)));
   const candidates = connections.filter((connection) => answering.has(connection) && isUsable(connection));
+  const chosen = new Set(candidates);
   const unavailable = connections.flatMap((connection) => {
-    if (candidates.includes(connection)) return [];
+    if (chosen.has(connection)) return [];
     const reason = unavailableFor(connection, questions, catalog);
     return reason === null ? [] : [{ connection, reason }];
   });

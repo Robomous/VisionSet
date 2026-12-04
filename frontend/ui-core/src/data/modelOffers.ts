@@ -45,8 +45,9 @@ export function offersOf(model: Offering): readonly Offer[] {
 export function offerAnswers(offer: Offer, question: ModelQuestion): boolean {
   if (question.task !== undefined && offer.task !== question.task) return false;
   if (question.prompt !== undefined && offer.prompt !== question.prompt) return false;
-  const shapes = question.geometries;
-  return shapes === undefined || offer.produces.some((shape) => shapes.includes(shape));
+  if (question.geometries === undefined) return true;
+  const shapes = new Set(question.geometries);
+  return offer.produces.some((shape) => shapes.has(shape));
 }
 
 /** The models with an offer that answers the whole question, in the order given. */
