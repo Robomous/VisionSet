@@ -436,6 +436,8 @@ export interface PreLabelSettingsProps {
   readonly unavailable?: PreLabelModels["unavailable"];
   /** The shapes a run over a model writes. */
   readonly writes: PreLabelModels["writes"];
+  /** Why the models could not be read, said in place of "no model fits". */
+  readonly modelsError?: Error | null;
   readonly activeId: string;
   readonly onConnectionChange: (id: string) => void;
   readonly confidence: string;
@@ -452,6 +454,7 @@ export function PreLabelSettings({
   candidates,
   unavailable = [],
   writes,
+  modelsError = null,
   activeId,
   onConnectionChange,
   confidence,
@@ -466,7 +469,9 @@ export function PreLabelSettings({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-model">Model</Label>
-        {candidates.length === 0 ? (
+        {candidates.length === 0 && modelsError !== null ? (
+          <FieldError data-testid="prelabel-models-error">{refusalProse(modelsError)}</FieldError>
+        ) : candidates.length === 0 ? (
           // An explanation with no control beats a control that does nothing —
           // `SuggestPanel`'s standing rule, applied here: there is nowhere to
           // route "add one" from this dialog without a new nav entry.
@@ -862,6 +867,7 @@ function PreLabelDialog({
                 candidates={candidates}
                 unavailable={unavailable}
                 writes={writes}
+                modelsError={connections.error}
                 activeId={active?.id ?? ""}
                 onConnectionChange={chooseConnection}
                 confidence={confidence}

@@ -175,6 +175,7 @@ export function ProjectPreLabelDialog({
               candidates={candidates}
               unavailable={unavailable}
               writes={writes}
+              modelsError={connections.error}
               activeId={active?.id ?? ""}
               onConnectionChange={chooseConnection}
               confidence={confidence}

@@ -241,6 +241,7 @@ interface Extra {
   };
   readonly preLabel?: Answer;
   readonly plan?: Answer;
+  readonly connectionsAnswer?: Answer;
 }
 
 /** What the gallery's job panel hands the button, read off the wire exactly as it is there. */
@@ -277,7 +278,7 @@ function renderDialog(
           },
   });
   const connections = extra.connections ?? [DETECTOR];
-  on("GET", /\/inference\/connections$/, {
+  on("GET", /\/inference\/connections$/, extra.connectionsAnswer ?? {
     status: 200,
     body: { items: connections, total: connections.length },
   });
@@ -520,6 +521,14 @@ it("says nothing answers text prompts yet, when nothing does", async () => {
   // No dead control beside the explanation: a select with nothing to choose
   // from is worse than no select at all.
   expect(screen.queryByTestId("prelabel-model")).toBeNull();
+});
+
+it("says why the models could not be read, rather than that none fits", async () => {
+  renderDialog({}, { connectionsAnswer: { status: 503, body: { code: "WORKSPACE_BUSY", message: "The workspace is busy." } } });
+  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
+
+  expect((await screen.findByTestId("prelabel-models-error")).textContent).not.toBe("");
+  expect(screen.queryByTestId("prelabel-no-connections")).toBeNull();
 });
 
 it("disables the start press for a prompt affinity outside 0 to 1", async () => {
