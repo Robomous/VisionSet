@@ -77,6 +77,26 @@ def test_rest_answers_the_standard_422_and_stores_nothing(tmp_path: Path, token:
     assert _stored(world) == 0
 
 
+@pytest.mark.parametrize("token", TOKENS)
+def test_rest_refuses_a_non_finite_draft_default_with_a_422(tmp_path: Path, token: str) -> None:
+    world = build(tmp_path / "ws", "open")
+    draft = json.dumps(
+        {"classes": [{"name": "sign", "attributes": [{"name": "score", "default": 0.5}]}]}
+    ).replace("0.5", token)
+
+    with _client(world) as client:
+        put = client.put(
+            f"/projects/{world.project_id}/schema/drafts/curated",
+            content=draft,
+            headers={"content-type": "application/json"},
+        )
+        read = client.get(f"/projects/{world.project_id}/schema/drafts/curated")
+
+    assert put.status_code == 422
+    assert put.json()["code"] == "VALIDATION_ERROR"
+    assert read.status_code == 404
+
+
 def test_mcp_refuses_the_call_and_its_input_models_refuse_the_value(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
