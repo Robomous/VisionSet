@@ -120,10 +120,10 @@ describe("weights and connection kind", () => {
   it("reads a ready row with damaged weights as damaged, pointing at the check only when the wire allows it", () => {
     const damaged = row({ weights_cache: { status: "damaged" }, allowed_actions: ["check_integrity"] });
     expect(unavailableProse(unavailableFor(damaged, [ASK], [])!)).toBe(
-      "Damaged in the shared cache. Check them from Models, which can repair them.",
+      "Its weights are damaged in the shared cache. Check them from Models, which can repair them.",
     );
     expect(unavailableProse(unavailableFor(row({ weights_cache: { status: "missing" } }), [ASK], [])!)).toBe(
-      "Not in the shared cache.",
+      "Its weights are not in the shared cache.",
     );
   });
 
@@ -132,6 +132,13 @@ describe("weights and connection kind", () => {
     expect(localRuntimeRefusal(row({ model_revision: "r2" }), entries)).toBe("No torch.");
     expect(localRuntimeRefusal(row({ connection_type: "http" }), entries)).toBeNull();
     expect(localRuntimeRefusal(row({ model_id: "acme/other" }), entries)).toBeNull();
+  });
+
+  it("names the weights when it points at the download", () => {
+    const missing = row({ weights_cache: { status: "missing" }, allowed_actions: ["download_weights"] });
+    expect(unavailableProse(unavailableFor(missing, [ASK], [])!)).toBe(
+      "Its weights are not in the shared cache. Download them again from Models.",
+    );
   });
 
   it("applies the local runtime refusal to local connections only", () => {

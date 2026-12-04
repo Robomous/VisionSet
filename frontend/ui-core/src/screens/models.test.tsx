@@ -1910,9 +1910,12 @@ it("says in the table and the sheet that this machine cannot run a ready local m
 
 it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
   const served = structuredClone(SERVED) as {
-    items: { curated: { model_id: string; admission: { state: string; reason: string | null } }[] }[];
+    items: { offers?: Record<string, unknown>; curated: { model_id: string; family: string; admission: { state: string; reason: string | null } }[] }[];
   };
   for (const item of served.items) {
+    item.offers = Object.fromEntries(
+      item.curated.map((entry) => [entry.family, [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }]]),
+    );
     for (const entry of item.curated) {
       if (entry.model_id === SAM_BASE_PLUS) entry.admission = { state: "denied", reason: "The weights licence forbids redistribution." };
       if (entry.model_id === SAM3) entry.admission = { state: "pending", reason: "Weight licence not reviewed." };
@@ -1928,6 +1931,10 @@ it("flags a pending entry, disables a denied one with its reason, and never open
   const denied = modelRow(SAM_BASE_PLUS);
   expect(denied.getAttribute("disabled")).not.toBeNull();
   expect(within(denied).getByTestId("model-admission-reason").textContent).toBe("The weights licence forbids redistribution.");
+  // What it would answer is said, never drawn as the chips an offer wears.
+  expect(within(denied).getByTestId("model-tasks").textContent).toBe("Would offer: Segment from a click");
+  expect(within(denied).getByTestId("model-tasks").querySelector("[data-slot=badge]")).toBeNull();
+  expect(within(modelRow(SAM3)).getByTestId("model-tasks").querySelector("[data-slot=badge]")).not.toBeNull();
   const badge = within(modelRow(SAM3)).getByTestId("admission-badge");
   expect(badge.textContent).toBe("Pending review");
   // Said on the row, not in a title only a pointer can open.

@@ -960,7 +960,12 @@ function ModelRow({
       <span className={cn("truncate text-xs text-muted-foreground", dim)} data-testid="model-hint">
         {entry.hint}
       </span>
-      {offersOf(entry).length > 0 && (
+      {offersOf(entry).length > 0 && denied !== null ? (
+        // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
+        <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
+          Would offer: {offersOf(entry).map(offerLabel).join(", ")}
+        </span>
+      ) : offersOf(entry).length > 0 && (
         <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
           {offersOf(entry).map((offer) => (
             <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
