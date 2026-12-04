@@ -1547,20 +1547,17 @@ describe("the schema editor", () => {
     expect(derived).not.toBeNull();
     // One dialog at a time, so each class is asserted from its own.
     await selectClass(1);
-    // The picker lives in the custom tile's popover, so it is opened to be read.
-    await userEvent.click(screen.getByTestId("class-color-trigger-1"));
-    // The picker is behind the palette's rainbow.
+    // The picker lives behind the swatches' "+", so it is opened to be read.
     await userEvent.click(screen.getByTestId("class-color-custom-1"));
     expect(screen.getByTestId("class-color-hex-1")).toHaveProperty("value", derived!.slice(1).toUpperCase());
     // Never the neutral, which is what it used to be for every derived class.
     expect(screen.getByTestId("class-color-hex-1")).not.toHaveProperty("value", "888888");
-    // A derived colour is not a declared one, so there is nothing to put back.
-    expect(screen.queryByTestId("clear-color-1")).toBeNull();
+    // A derived colour is not a declared one: the name's own swatch is the one checked.
+    expect(screen.getByTestId("class-color-name-1").getAttribute("aria-pressed")).toBe("true");
 
     // And a declared colour is still itself.
     await userEvent.keyboard("{Escape}");
     await selectClass(0);
-    await userEvent.click(screen.getByTestId("class-color-trigger-0"));
     await userEvent.click(screen.getByTestId("class-color-custom-0"));
     expect(screen.getByTestId("class-color-hex-0")).toHaveProperty("value", "38BDF8");
   });
@@ -1727,13 +1724,11 @@ describe("the schema editor", () => {
     renderWithData(<ProjectScreen projectId={PROJECT} tab="schema" />);
     await screen.findByTestId("schema-editor");
     await selectClass(0);
-    await userEvent.click(screen.getByTestId("class-color-trigger-0"));
-    await userEvent.click(screen.getByTestId("clear-color-0"));
+    await userEvent.click(screen.getByTestId("class-color-name-0"));
 
-    // Nothing is declared any more, so the way back is gone with it.
-    expect(screen.queryByTestId("clear-color-0")).toBeNull();
-    // The stored value goes back to null, which is what the button is for.
-    await userEvent.keyboard("{Escape}");
+    // Nothing is declared any more: the name's colour is the one checked.
+    expect(screen.getByTestId("class-color-name-0").getAttribute("aria-pressed")).toBe("true");
+    // The stored value goes back to null, which is what the name's swatch is for.
     await closeSheet();
     await userEvent.click(screen.getByTestId("save-schema"));
     // The draft's own write carries the classes now; the publish that follows
@@ -1927,7 +1922,7 @@ describe("the schema editor's class ledger", () => {
     expect(within(detail).getByRole("heading", { name: "Edit lane" })).not.toBeNull();
     // Nothing is drawn with `lane` yet, so the dialog says a change is free.
     expect(screen.getByTestId("class-count-fact-1").textContent).toBe("Not used yet");
-    expect(screen.getByTestId("class-count-note-1").textContent).toBe("Any change here is free.");
+    expect(descriptionOf(screen.getByTestId("class-count-note-1"))).toBe("Any change here is free.");
     expect(screen.getByTestId("class-meta-1").textContent).toContain("Not used yet");
     // One class's form at a time, the other's is not in the page.
     expect(screen.queryByTestId("class-name-0")).toBeNull();
@@ -2182,17 +2177,25 @@ describe("the schema editor's class ledger", () => {
     // `class-00` has 4,372 annotations on 5 frames; `class-01` has none.
     await openCard(0);
     expect(screen.getByTestId("class-count-fact-0").textContent).toBe(`${(4372).toLocaleString(undefined)} labels on 5 frames`);
-    // What follows from it is a note of its own, a warning in tone: removing waits.
-    expect(screen.getByTestId("class-count-note-0").textContent).toBe("Removing the class, or a shape its labels use, waits until they are cleared.");
-    expect(screen.getByTestId("class-count-note-0").getAttribute("data-tone")).toBe("warning");
-    expect(screen.getByTestId("class-count-note-0").getAttribute("role")).toBe("note");
+    // What follows from it is a warning button at the fact's end: its name the title, its description the sentence.
+    const warning = screen.getByTestId("class-count-note-0");
+    expect(warning.getAttribute("aria-label")).toBe("Warning: Removal waits for these labels");
+    expect(descriptionOf(warning)).toBe("Removing the class, or a shape its labels use, waits until they are cleared.");
+    expect(warning.parentElement).toBe(screen.getByTestId("class-count-0"));
 
     await cancelSheet();
     await openCard(1);
     expect(screen.getByTestId("class-count-fact-1").textContent).toBe("Not used yet");
-    expect(screen.getByTestId("class-count-note-1").textContent).toBe("Any change here is free.");
-    expect(screen.getByTestId("class-count-note-1").getAttribute("data-tone")).toBe("info");
+    // Not in use: an info button instead, saying a change is free.
+    expect(screen.getByTestId("class-count-note-1").getAttribute("aria-label")).toBe("About changing this class");
+    expect(descriptionOf(screen.getByTestId("class-count-note-1"))).toBe("Any change here is free.");
   });
+
+  /** What a button's `aria-describedby` points at says, as a screen reader hears it after the name. */
+  function descriptionOf(element: HTMLElement): string | null {
+    const id = element.getAttribute("aria-describedby");
+    return id === null ? null : (document.getElementById(id)?.textContent ?? null);
+  }
 
   /** The classes' names in ledger order, read off the rows' own labels. */
   function ledgerOrder(): (string | null)[] {
@@ -2505,10 +2508,8 @@ describe("the schema editor's class ledger", () => {
     await openCard(2);
     await userEvent.type(screen.getByTestId("class-name-2"), "  extra ");
     await pickShape(2, "polygon");
-    // The palette is behind the swatch; it is put away again before the rest.
-    await userEvent.click(screen.getByTestId("class-color-trigger-2"));
+    // The palette is on the row itself.
     await userEvent.click(screen.getByTestId("class-palette-2-7C3AED"));
-    await userEvent.keyboard("{Escape}");
     await choosePosition(2, 0);
     expect(ledgerOrder()).toEqual(["Edit class-00", "Edit class-01", "Edit class-02"]);
     await userEvent.click(screen.getByTestId("class-sheet-done"));
@@ -2519,7 +2520,7 @@ describe("the schema editor's class ledger", () => {
     await openCard(0);
     expect(screen.getByTestId("class-name-0")).toHaveProperty("value", "class-02  extra");
     expect(drawnAs(0)).toContain("polygon");
-    expect(screen.getByTestId("class-color-trigger-0").getAttribute("aria-description")).toBe("#7C3AED");
+    expect(screen.getByTestId("class-colour-0").getAttribute("aria-description")).toBe("#7C3AED");
     expect(screen.getByTestId("class-position-0").textContent).toBe("1picks it while annotating");
   });
 
@@ -2580,7 +2581,7 @@ describe("the schema editor's class ledger", () => {
     expect(screen.getByTestId("class-name-1")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-geometry-1-input")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-position-1")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-color-trigger-1")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-color-custom-1")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("add-attribute-1")).toHaveProperty("disabled", true);
 
     if (resolvePreview === undefined) throw new Error("Expected the deferred preview request");

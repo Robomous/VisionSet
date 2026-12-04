@@ -114,7 +114,7 @@ describe("New project", () => {
     expect(screen.getByTestId("class-color-trigger-new-0")).not.toBeNull();
     expect(screen.getByTestId("class-geometry-new-0")).not.toBeNull();
     expect(screen.getByTestId("class-attributes-new-0").getAttribute("aria-label")).toBe("Attributes of class 1: none");
-    expect(screen.getByRole("button", { name: "About classes" })).not.toBeNull();
+    expect(screen.getByRole("img", { name: "About classes" })).not.toBeNull();
     expect(reason()).toBe("Add a class to continue.");
     // A step after an unfinished one is not offered.
     expect(within(screen.getByTestId("new-project-step-assets")).getByRole("button")).toHaveProperty("disabled", true);

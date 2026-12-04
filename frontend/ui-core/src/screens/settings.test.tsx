@@ -171,7 +171,7 @@ describe("SettingsScreen", () => {
     for (const section of SETTINGS_SECTIONS) expect(within(page).getByTestId(`settings-section-${section}`)).toBeTruthy();
     expect(screen.getByRole("region", { name: "About" }).closest('[role="group"]')?.getAttribute("aria-label")).toBe("Workspace");
     // Said once, behind the info button beside the scope's name in the index — and reachable as its description.
-    const workspaceInfo = screen.getByRole("button", { name: "About Workspace" });
+    const workspaceInfo = screen.getByRole("img", { name: "About Workspace" });
     expect(screen.getByTestId("settings-scope-description-workspace").textContent).toMatch(/Set where the server starts; a change takes a restart/);
     expect(workspaceInfo.getAttribute("aria-describedby")).toBe(screen.getByTestId("settings-scope-description-workspace").id);
     expect(screen.getByTestId("settings-scope-description-browser").textContent).toMatch(/Nothing here is saved on the server/);

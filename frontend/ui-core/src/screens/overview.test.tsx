@@ -309,7 +309,8 @@ describe("the Overview panel", () => {
     expect(classes.getAttribute("aria-label")).toBe("Classes");
     expect(classes.querySelector("h3")?.textContent).toMatch(/^Classes/);
     expect(classes.textContent).toContain(`68% dog · ${(6431).toLocaleString(undefined)} annotations`);
-    expect(within(classes).queryByRole("img")).toBeNull();
+    // No drawing: the only image is the card's info glyph, which is focusable and names what it explains.
+    expect(within(classes).queryAllByRole("img").filter((image) => !image.hasAttribute("tabindex"))).toEqual([]);
     expect(within(classes).queryByTestId("class-readout")).toBeNull();
     expect(classes.textContent).not.toContain("schema");
   });
@@ -440,7 +441,8 @@ describe("the Overview panel", () => {
     // The Classes card says so in words.
     const classes = screen.getByTestId("kpi-annotations");
     expect(classes.textContent).toContain("No annotations yet");
-    expect(within(classes).queryByRole("img")).toBeNull();
+    // No drawing: the only image is the card's info glyph, which is focusable and names what it explains.
+    expect(within(classes).queryAllByRole("img").filter((image) => !image.hasAttribute("tabindex"))).toEqual([]);
   });
 
   describe("the cards", () => {
@@ -844,8 +846,9 @@ describe("the cards as doors", () => {
 
     const strip = await screen.findByTestId("overview-stats");
     expect(strip.querySelector("[data-door]")).toBeNull();
-    // The one button left is the Classes cell's thin warning, its own target and no door.
-    expect(within(strip).getAllByRole("button").map((button) => button.getAttribute("data-testid"))).toEqual(["classes-thin"]);
+    // No button is left: the Classes cell's thin warning is a glyph that explains, not a target and no door.
+    expect(within(strip).queryAllByRole("button")).toEqual([]);
+    expect(within(strip).getByTestId("classes-thin").getAttribute("role")).toBe("img");
   });
 
   it("labels its four cards by what they count", async () => {

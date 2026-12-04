@@ -580,6 +580,59 @@
 }
 
 /*
+ * A branch of rows hung from the control above it (`.vs-tree`): a 1px trunk
+ * down from the parent and an elbow with a rounded corner to each row, the
+ * trunk stopping at the last. The class sheet's open attribute hangs its
+ * fields from its chevron this way, so what belongs to one attribute reads
+ * from the lines, not from an indent or a tinted band. A list tunes where the
+ * trunk runs (`--vs-tree-x`), how far down each row's first line sits
+ * (`--vs-tree-mid`), how far the elbow reaches (`--vs-tree-w`) and how far
+ * above the list the trunk starts, to meet its parent (`--vs-tree-lead`). The
+ * rows place their own content; the lines are drawn behind them.
+ */
+.vs-tree {
+  --vs-tree-line: color-mix(in oklab, var(--color-muted-foreground) 40%, transparent);
+}
+.vs-tree > li {
+  position: relative;
+}
+.vs-tree > li::before,
+.vs-tree > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: var(--vs-tree-x, 0.75rem);
+  pointer-events: none;
+}
+/* The elbow: from the top of the row down to its first line, then across. */
+.vs-tree > li::before {
+  top: 0;
+  height: var(--vs-tree-mid, 1rem);
+  width: var(--vs-tree-w, 0.5rem);
+  border-inline-start: 1px solid var(--vs-tree-line);
+  border-block-end: 1px solid var(--vs-tree-line);
+  border-end-start-radius: 6px;
+}
+/* The trunk on past this row, to the next. */
+.vs-tree > li:not(:last-child)::after {
+  top: 0;
+  bottom: 0;
+  border-inline-start: 1px solid var(--vs-tree-line);
+}
+/* The first row's lines reach up to meet the parent. */
+.vs-tree > li:first-child::before {
+  top: calc(-1 * var(--vs-tree-lead, 0px));
+  height: calc(var(--vs-tree-mid, 1rem) + var(--vs-tree-lead, 0px));
+}
+.vs-tree > li:first-child:not(:last-child)::after {
+  top: calc(-1 * var(--vs-tree-lead, 0px));
+}
+@media (forced-colors: active) {
+  .vs-tree {
+    --vs-tree-line: GrayText;
+  }
+}
+
+/*
  * The recipe's drawings (`screens/dataset/recipe/art.tsx`). A drawing's moving
  * part is a transition, so a choice changed mid-move turns it around; its
  * cards carry the empty states' elevation (a hairline and soft shadows, pure

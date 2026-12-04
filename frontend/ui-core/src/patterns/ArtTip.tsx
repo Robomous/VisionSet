@@ -21,9 +21,10 @@
 import { Info } from "lucide-react";
 import { useEffect, useId, useRef, useState, type JSX, type ReactNode } from "react";
 
-import { Button, cn, Popover, PopoverAnchor, PopoverContent } from "@robomous/ui-core";
+import { Popover, PopoverAnchor, PopoverContent } from "@robomous/ui-core";
 
-const PRESS = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100";
+import { TipGlyph } from "./TipGlyph";
+
 
 const DELAY_MS = 400;
 const WARM_MS = 300;
@@ -67,21 +68,9 @@ export function ArtTip({ label, title, art, children, testId, contentTestId }: A
   return (
     <Popover open={open !== null} onOpenChange={(next) => !next && hide()}>
       <PopoverAnchor asChild>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label={label}
-          aria-describedby={open === null ? undefined : id}
-          className={cn("shrink-0 text-muted-foreground", PRESS)}
-          data-testid={testId}
-          onPointerEnter={show}
-          onPointerLeave={hide}
-          onFocus={show}
-          onBlur={hide}
-        >
-          <Info aria-hidden="true" className="size-3.5" />
-        </Button>
+        <TipGlyph label={label} aria-describedby={open === null ? undefined : id} data-testid={testId} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide}>
+          <Info aria-hidden="true" />
+        </TipGlyph>
       </PopoverAnchor>
       <PopoverContent
         id={id}
