@@ -294,7 +294,7 @@ def job_cancel_pre_label(
     """Stop the pre-labeling run under way on a job, wherever it was started.
 
     Reaches a run another terminal, an agent, the browser or the API started. A
-    queued run is cancelled outright; a running one stops at its next asset, so
+    queued run is cancelled outright; a running one stops at an asset boundary, so
     the frame in flight lands or rolls back whole and earlier frames keep their
     pre_labeled labels. A job with no live run is left as it is.
     """
@@ -309,7 +309,7 @@ def job_cancel_pre_label(
     if run is None:
         note(f"Job {job} has no pre-labeling run.")
     elif run.state is BackgroundJobState.RUNNING:
-        note(f"Asked pre-labeling run {run.job_id} to stop; it stops at its next asset.")
+        note(f"Asked pre-labeling run {run.job_id} to stop; it stops at an asset boundary.")
     else:
         note(f"Pre-labeling run {run.job_id} on job {job} is {run.state.value}.")
     typer.echo(str(job))

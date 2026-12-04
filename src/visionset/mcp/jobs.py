@@ -223,9 +223,9 @@ def cancel_pre_label(job_id: JobRef) -> JobDetail:
 
     Reaches a run `pre_label_job`, `pre_label_batch` or `pre_label_project` started in
     another call, and one the browser, the REST API or a terminal started. A queued run
-    is cancelled outright; a running one stops at its next asset boundary, so the frame
-    in flight commits or rolls back whole and every earlier frame keeps its
-    `pre_labeled` labels. Nothing is undone: remove or correct those labels as usual.
+    is cancelled outright; a running one stops at an asset boundary within about half a
+    second, so the frame in flight commits or rolls back whole and every earlier frame
+    keeps its `pre_labeled` labels. Nothing is undone: remove or correct those labels as usual.
 
     Answers `get_job`'s shape. `pre_label_run.state` reads `cancelled` once the run has
     stopped (a running one may still read `running` for a moment). A job with no live

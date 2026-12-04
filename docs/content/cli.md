@@ -607,7 +607,7 @@ passed over - naming one job is a decision to run it. With `--json` the outcome 
 
 `cancel-pre-label JOB` stops the pre-labeling run under way on the job, whichever surface started
 it - another terminal, an agent, the browser or the API - through `JobService.cancel_pre_label`. A
-queued run is cancelled outright and a running one stops at its next asset, so the frame in
+queued run is cancelled outright and a running one stops at an asset boundary within about half a second, so the frame in
 flight lands or rolls back whole. A job with no live run is left as it is, and an unknown job is
 `JOB_NOT_FOUND`. `--json` prints the job, the shape `complete --json` prints, with
 `pre_label_run` showing the run. Ctrl-C on a running `pre-label` interrupts the command instead:

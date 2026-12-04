@@ -524,8 +524,8 @@ across the batch's jobs, read from the same queue in one pass by
 `BatchService.pre_label_runs`, and it is what a batch listing shows a `pre-labeling…` mark from.
 
 **Cancelling a run.** A pre-labeling run is the one model operation with something to cancel,
-and every surface reaches the same queue row. `JobService.cancel_pre_label(job_id)` finds the
-job's live `annotation.pre_label` row and calls the queue's `request_cancel` on it: REST cancels
+and every surface reaches the same queue row. `JobService.cancel_pre_label(job_id)` finds every
+live `annotation.pre_label` row of the job and calls the queue's `request_cancel` on each: REST cancels
 the row directly with `POST /background-jobs/{pre_label_run.job_id}/cancel`, the CLI with
 `visionset job cancel-pre-label JOB`, MCP with `cancel_pre_label`. Each reaches a run any surface
 started, whether the dispatcher claimed it or a terminal or an agent is running it inline. What
@@ -534,7 +534,7 @@ follows is the background-job state machine, not a new one:
 | The run is | Cancelling it |
 | --- | --- |
 | `queued` | settles it `cancelled` at once; no asset is touched |
-| `running` | sets `cancel_requested`; the run stops at its next asset boundary and settles `cancelled` |
+| `running` | sets `cancel_requested`; the run stops at an asset boundary and settles `cancelled`. The flag is read at most twice a second, so a fast model may enter a few more frames first, and a run already on its last asset settles `succeeded` |
 | settled, or there is none | changes nothing and answers the job as it is; an unknown job is `JOB_NOT_FOUND` |
 
 A cancelled run never leaves a partial frame. Each asset's labels and its move to `pre_labeled`
