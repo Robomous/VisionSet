@@ -1869,6 +1869,9 @@ it("flags a pending entry, disables a denied one with its reason, and never open
   expect(within(denied).getByTestId("model-admission-reason").textContent).toBe("The weights licence forbids redistribution.");
   const badge = within(modelRow(SAM3)).getByTestId("admission-badge");
   expect(badge.textContent).toBe("Pending review");
+  // Said on the row, not in a title only a pointer can open.
+  expect(within(modelRow(SAM3)).getByTestId("model-admission-reason").textContent).toBe("Weight licence not reviewed.");
+  expect(badge.getAttribute("title")).toBeNull();
   await waitFor(() => expect(modelRow("custom").getAttribute("aria-checked")).toBe("true"));
   expect(modelRow(SAM3).getAttribute("aria-checked")).toBe("false");
   expect(denied.getAttribute("aria-checked")).toBe("false");

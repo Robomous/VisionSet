@@ -78,6 +78,37 @@ export function entryUnavailable(entry: Pick<CuratedEntry, "admission">): Unavai
     : null;
 }
 
+const EVIDENCE_NAMES: Readonly<Record<string, string>> = {
+  implementation_license: "code licence",
+  weights_license: "weights licence",
+  base_model: "base model",
+  training_data: "training data",
+  runtime_dependencies: "runtime libraries",
+  redistribution: "redistribution terms",
+  provenance: "provenance",
+  integrity: "integrity checks",
+};
+
+/** The two shapes `admission_verdict` in `kernel/domain/admission.py` writes a reason in. */
+const KERNEL_REASON = /^(restricted|no permissive evidence for): ([a-z_]+(?:, [a-z_]+)*)$/;
+
+function listed(items: readonly string[]): string {
+  return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
+/** An admission verdict's reason in words; a reason in any other shape reads as itself. */
+export function admissionProse(state: string, reason: string | null): string {
+  const matched = reason === null ? null : KERNEL_REASON.exec(reason);
+  if (matched === null) {
+    if (reason !== null) return reason;
+    return state === "denied" ? "Not admitted to be offered." : "Not reviewed yet.";
+  }
+  const axes = listed(matched[2]!.split(", ").map((axis) => EVIDENCE_NAMES[axis] ?? axis.replaceAll("_", " ")));
+  return matched[1] === "restricted"
+    ? `Not offered: restricted by its ${axes}.`
+    : `Nothing on record yet permits its ${axes}.`;
+}
+
 /** The reason as a sentence a person can act on. */
 export function unavailableProse(reason: Unavailable): string {
   switch (reason.why) {
@@ -96,7 +127,7 @@ export function unavailableProse(reason: Unavailable): string {
             : ""
       }`;
     case "admission":
-      return reason.reason ?? "Not admitted to be offered.";
+      return admissionProse(reason.state, reason.reason);
     case "not-set-up":
       return reason.canDownload
         ? "Not set up yet. Download its weights from Models."
