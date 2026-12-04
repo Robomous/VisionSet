@@ -127,6 +127,15 @@ Calling again resumes with whatever is still untouched (plus, with
 `replace_model_labels`, the frames still `pre_labeled`) rather than starting over or
 double-writing.
 
+Two ways to stop a run, both at the next asset boundary: cancel the request itself
+(the MCP cancellation notification), or call `cancel_pre_label` with the job id -
+which also reaches a run the browser, the REST API or a terminal started. The frame in
+flight commits or rolls back whole, the run's row reads `cancelled` in `get_job`'s
+`pre_label_run`, and no further job of a batch or project run is started. Cancelling a
+job with no live run changes nothing. `propose_annotations` and `accept_proposals` are
+not runs: a proposal writes nothing, and an acceptance is one transaction that lands
+whole or not at all, so neither has anything to cancel.
+
 ## Batch versus job
 
 `pre_label_batch` runs once per open job and reports each as an item in `items`,

@@ -54,6 +54,7 @@ visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
 visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset job cancel-pre-label JOB_ID
 
 visionset annotation list JOB_ID ASSET_ID
 visionset annotation add|update JOB_ID FILE|-
@@ -604,6 +605,15 @@ inline execution, and it is what that command loops. A `completed` job is refuse
 passed over - naming one job is a decision to run it. With `--json` the outcome carries the
 `job_id` beside the counts.
 
+`cancel-pre-label JOB` stops the pre-labeling run under way on the job, whichever surface started
+it - another terminal, an agent, the browser or the API - through `JobService.cancel_pre_label`. A
+queued run is cancelled outright and a running one stops at its next asset, so the frame in
+flight lands or rolls back whole. A job with no live run is left as it is, and an unknown job is
+`JOB_NOT_FOUND`. `--json` prints the job, the shape `complete --json` prints, with
+`pre_label_run` showing the run. Ctrl-C on a running `pre-label` interrupts the command instead:
+the frame in flight rolls back and the run reads `failed`. See
+[batches.md](batches.md#pre-labeling) for what each surface can cancel.
+
 **`--progress annotated` records that somebody labeled an asset and writes no label.** Labels come
 from `pre-label`, `inference accept` or `visionset annotation` below. A release published off a
 batch driven only with these commands reports `annotation_count: 0`, and its manifest says so. See
@@ -637,7 +647,9 @@ under `--json`. `--json` prints `{items, total}`, or `{deleted}` for `delete`.
 Two differences from MCP, both on purpose: a write does not start a `pending` job (the write gate
 accepts one, and the CLI keeps `job start` explicit), so there is no `job_started`; and `delete`
 asks for no confirmation, as the kernel, REST and MCP do not - taking a label off is the edit loop,
-and a batch that is no longer `in_annotation` refuses it.
+and a batch that is no longer `in_annotation` refuses it. `delete` removes only the ids it is
+given; there is no "every annotation on an asset" form. The policy for every destructive operation
+is in [surfaces.md](surfaces.md#destructive-operations).
 
 ### `visionset track`
 

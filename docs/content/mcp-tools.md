@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-95 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+96 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -41,6 +41,7 @@ error envelope, and the three gate words.
 | `pre_label_batch` | `batch_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`?, `task`?, `prompt`? | Ask a model to label every untouched asset in a batch, one run per open job. |
 | `pre_label_project` | `project`, `connection`, `minimum_confidence`?, `batch_ids`?, `geometries`?, `task`?, `prompt`? | Ask a model to label untouched assets across a project's open batches. Blocks until done. |
 | `pre_label_job` | `job_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`?, `task`?, `prompt`? | Ask a model to label every untouched asset in one job. This blocks until it is done. |
+| `cancel_pre_label` | `job_id` | Stop the pre-labeling run under way on a job, wherever it was started. |
 | `propose_annotations` | `job_id`, `asset_id`, `connection`, `task`?, `prompt`?, `geometries`?, `class_geometries`?, `minimum_confidence`? | Ask a model what it would label on one asset of a job. Writes nothing. |
 | `accept_proposals` | `job_id`, `origin`, `proposals`, `intent`? | Store proposals `propose_annotations` returned. All are stored, or none are. |
 | `repin_batch` | `batch_id`, `allow_destructive`? | Move a batch's schema pin onto the project's *current* active version. |

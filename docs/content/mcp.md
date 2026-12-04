@@ -60,6 +60,10 @@ corresponding deletions.
 
 `visionset mcp` prints which posture it started with, on stderr beside the workspace.
 
+`delete_annotations` and `delete_track` are always listed: removing labels by id is the
+annotator's edit loop, guarded by the job's write gates. The whole policy, surface by surface, is
+in [destructive operations](surfaces.md#destructive-operations).
+
 `visionset mcp` sets `VISIONSET_MCP_ALLOW_DESTRUCTIVE` for its server from the flag alone, so a
 `1` already in the client's environment does not offer these tools; the variable arms only the
 module form.
@@ -178,6 +182,7 @@ wants the steps apart.
 | `get_job` | State, counts, the batch and schema it answers to, and its own most recent pre-label run. |
 | `next_pending_assets` | The loop primitive: what is left to annotate. |
 | `pre_label_job` | Ask a model to label every untouched asset of the one job you hold. Blocks until it is done, sending progress notifications. |
+| `cancel_pre_label` | Stop the pre-labeling run under way on a job, whichever surface started it; answers `get_job`'s shape. Cancelling a `pre_label_*` request stops its own run the same way, between whole frames. |
 | `propose_annotations` | Ask a model what it would label on one asset of a job. Writes nothing; geometry in the asset's native pixels. |
 | `accept_proposals` | Store selected proposals, all or none, as `pre_labeled` (default) or, when a person accepts them, `annotated`. Never replaces a stored label. |
 | `list_project_assets` | Every asset in the project, paged - including one removed from every batch. |
@@ -188,7 +193,7 @@ wants the steps apart.
 | `list_asset_annotations` | What is already on an asset, with ids for editing. |
 | `add_annotations` | Write labels. All or none. |
 | `update_annotations` | Replace labels wholesale, by id. All or none. |
-| `delete_annotations` | Remove labels. All or none. No confirmation. |
+| `delete_annotations` | Remove labels, by id only. All or none. No confirmation; see [destructive operations](surfaces.md#destructive-operations). |
 | `set_asset_progress` | Say an asset is `skipped`, or move it otherwise. |
 | `confirm_pre_labeled` | Keep a model's labels on every `pre_labeled` asset of a job, unseen: each becomes `annotated` (never `accepted`) and reads `bulk_confirmed`. Skips human review; only when the person asks. |
 | `complete_job` | Close it, once every asset is settled. |
@@ -487,7 +492,8 @@ incomplete copy*, neither of which destroys anything: the release stays intact, 
 version stays readable, and both refusals are recoverable by resubmitting. They stay advertised.
 
 `delete_annotations` takes **none** of them. Removing a label is the annotator edit loop, and the
-guard is that a batch which is no longer `in_annotation` refuses every write.
+guard is that a batch which is no longer `in_annotation` refuses every write. See
+[destructive operations](surfaces.md#destructive-operations).
 
 ## Stated limits
 
@@ -515,6 +521,9 @@ A cut-off download changed nothing (the connection is only marked ready once eve
 retry resumes the cache rather than starting over; a cut-off pre-labeling call has written only
 the assets it fully entered, one commit per asset, so calling it again resumes with whatever is
 still untouched - plus, where `replace_model_labels` is set, the frames still `pre_labeled`.
+A pre-labeling call cancelled by its client stops at its next asset boundary, starts no further
+job, and its run reads `cancelled` in `get_job`; `cancel_pre_label` stops a run another call or
+another surface started the same way ([batches.md](batches.md#pre-labeling)).
 
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
@@ -629,7 +638,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `POST /inference/suggest` | Model-suggested bounds for the annotator. Not offered. |
 | `POST /inference/detect` | Every instance of one class, proposed for the annotator to choose from. Not offered. |
 | `POST /jobs/{job_id}/start` | Takes a pending job; see [below](#actions-with-no-matching-tool). |
-| `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered. |
+| `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered, except that `cancel_pre_label` cancels a job's pre-labeling run and `get_job` reads it. |
 | `POST /projects/{id}/video-imports`, `/video-imports/{id}/frames`, `/video-imports/{id}/commit`, `GET` and `DELETE /video-imports/{id}` | Browser-side video import; see the dropped `register_video_source` above. |
 | `GET /home` | The landing-page summary for the UI. Not offered. |
 

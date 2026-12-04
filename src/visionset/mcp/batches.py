@@ -80,7 +80,7 @@ from visionset.kernel.services import (
     ProjectService,
     WorkspaceService,
 )
-from visionset.mcp._progress import PreLabelProgress, reporting
+from visionset.mcp._progress import PreLabelProgress, call_cancelled, reporting
 from visionset.mcp._resolve import ConnectionRef, ProjectRef, identifier
 from visionset.mcp._surface import mcp_batch, mcp_job
 from visionset.mcp._workspace import opened_workspace
@@ -513,8 +513,9 @@ def pre_label_batch(
     see which classes will be asked.
 
     The batch's pinned schema is the prompt. Only assets nothing has touched are
-    labeled, and results land at `pre_labeled`, never `annotated`. Interrupting is
-    safe: calling again resumes. `replace_model_labels` also rewrites model labels on
+    labeled, and results land at `pre_labeled`, never `annotated`. Cancelling the
+    request, or `cancel_pre_label` on a job, stops it between whole frames; calling
+    again resumes. `replace_model_labels` also rewrites model labels on
     frames still `pre_labeled`, and cannot be undone. Regions that cannot be written
     are discarded and counted (`regions_discarded`, `regions_out_of_bounds`); read an
     item's `plan` whenever `assets_labeled` is lower than expected.
@@ -534,6 +535,8 @@ def pre_label_batch(
         counted = PreLabelProgress(report, len(jobs))
         observer = pre_label_observer(Surface.MCP)
         for job in jobs:
+            if call_cancelled():
+                break
             outcome = pre_label_recorded(
                 workspace,
                 job_id=job.id,
@@ -545,6 +548,7 @@ def pre_label_batch(
                 prompt=named_prompt(prompt),
                 on_plan=counted.planned,
                 on_progress=counted.asset_done,
+                should_stop=call_cancelled,
                 observer=observer,
             )
             items.append({"job_id": str(job.id), **_pre_label_outcome(outcome, counted.plans[-1])})
@@ -597,7 +601,7 @@ def pre_label_project(
     Assets in no batch are not reached; cut a batch first (`create_batch`,
     `approve_batch`, `start_batch`).
 
-    Interrupting is safe and progress is reported as for `pre_label_batch`.
+    Cancelling and progress work as for `pre_label_batch`.
 
     Details: visionset://pre-labeling
     """
@@ -630,6 +634,7 @@ def pre_label_project(
             prompt=named_prompt(prompt),
             on_plan=lambda _batch, _index, plan: counted.planned(plan),
             on_progress=lambda _batch, done, total: counted.asset_done(done, total),
+            should_stop=call_cancelled,
             observer=pre_label_observer(Surface.MCP),
         )
         counted.finish()

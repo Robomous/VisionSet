@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import os
+import time
 from pathlib import Path
 from typing import Any
+from uuid import UUID, uuid4
 
+import anyio
 import pytest
+from mcp.client import Client
 from tests.mcp._flow import BBOX, call, error, ingested, open_batch, payload, tool_schemas
-from tests.mcp.test_batch_tools import _connection, _predicting
+from tests.mcp.test_batch_tools import _connection, _FakePredictor, _predicting
+
+from visionset.jobs import prelabel
+from visionset.kernel.domain import PRE_LABEL_JOB_TYPE, BackgroundJobSpec
+from visionset.kernel.services import WorkspaceService
+from visionset.mcp.main import server
 
 
 def _add(job_id: str, asset_id: str) -> dict[str, Any]:
@@ -132,6 +142,71 @@ def test_pre_labeling_a_completed_job_is_refused(
     refused = error(call("pre_label_job", job_id=job_id, connection=connection_id))
 
     assert "does not re-open" in refused["message"]
+
+
+def _queued_pre_label(job_id: str, batch_id: str, connection_id: str) -> str:
+    with WorkspaceService.open(Path(os.environ["VISIONSET_WORKSPACE"])) as service:
+        row = service.job_queue.enqueue(
+            BackgroundJobSpec(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=prelabel.payload_for(
+                    UUID(job_id), UUID(batch_id), UUID(connection_id), 0.35
+                ),
+                idempotent=True,
+            )
+        )
+    return str(row.id)
+
+
+def test_cancelling_a_queued_run_answers_get_jobs_shape_and_is_idempotent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
+    assert payload(call("cancel_pre_label", job_id=job_id)) == payload(
+        call("get_job", job_id=job_id)
+    )
+    row = _queued_pre_label(job_id, batch_id, _connection())
+
+    cancelled = payload(call("cancel_pre_label", job_id=job_id))
+
+    assert cancelled == payload(call("get_job", job_id=job_id))
+    assert cancelled["pre_label_run"]["job_id"] == row
+    assert cancelled["pre_label_run"]["state"] == "cancelled"
+    assert cancelled["progress"]["unannotated"] == 2
+    assert payload(call("cancel_pre_label", job_id=job_id)) == cancelled
+    assert error(call("cancel_pre_label", job_id=str(uuid4())))["code"] == "JOB_NOT_FOUND"
+
+
+def test_cancelling_the_call_stops_a_run_between_whole_frames_and_settles_it_cancelled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, _batch_id, job_id = open_batch(monkeypatch, tmp_path, count=6)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+    answer = _FakePredictor.predict
+
+    def slow(self: _FakePredictor, request: object) -> object:
+        time.sleep(0.15)
+        return answer(self, request)
+
+    monkeypatch.setattr(_FakePredictor, "predict", slow)
+
+    async def go() -> None:
+        async with Client(server) as client:
+            with anyio.move_on_after(0.4):
+                await client.call_tool(
+                    "pre_label_job", {"job_id": job_id, "connection": connection_id}
+                )
+
+    anyio.run(go)
+
+    job = payload(call("get_job", job_id=job_id))
+    run = job["pre_label_run"]
+    assert run["state"] == "cancelled"
+    assert run["stopped_early"] is True
+    assert 0 < run["assets_labeled"] < 6
+    assert job["progress"]["pre_labeled"] == run["assets_labeled"]
+    assert job["progress"]["unannotated"] == 6 - run["assets_labeled"]
 
 
 def test_next_pending_returns_only_unannotated_assets_and_shrinks_as_you_work(

@@ -170,7 +170,8 @@ def delete_annotations(
     No confirmation is required, unlike `delete_project`: deleting a label is the
     ordinary edit loop, and the guard is that a batch which is no longer
     `in_annotation` refuses every write. Removing every annotation from an asset
-    moves it back to `unannotated`.
+    moves it back to `unannotated`. Only the ids you list are removed, and nothing
+    undoes it: ask the person before removing labels you did not write in this task.
 
     A repeated id counts once, and the refusal for an unknown one blames the
     position you gave it rather than a deduplicated offset. Like the other two

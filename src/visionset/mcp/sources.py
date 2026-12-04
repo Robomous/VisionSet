@@ -37,7 +37,6 @@ import os
 from pathlib import Path
 from typing import Annotated, Any, Final
 
-import anyio.from_thread
 from mcp.server.mcpserver import Context
 from pydantic import ConfigDict, Field, ValidationError, with_config
 from typing_extensions import TypedDict
@@ -61,7 +60,7 @@ from visionset.kernel.services import (
     VideoIngestService,
 )
 from visionset.mcp._errors import Refusal, refused
-from visionset.mcp._progress import reporting
+from visionset.mcp._progress import call_cancelled, reporting
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.video import default_decoder
@@ -307,7 +306,7 @@ def _ingest_clip(
                 scale_percent=scale,
                 batch_name=batch_name,
                 group_label=group_label,
-                should_stop=_call_cancelled,
+                should_stop=call_cancelled,
                 on_progress=staged,
             )
         except ValidationError as exc:
@@ -315,24 +314,6 @@ def _ingest_clip(
         except ValueError as exc:
             return refused(str(exc))
     return wire.video_ingest(result)
-
-
-def _call_cancelled() -> bool:
-    """Whether the client cancelled this call, asked from the tool's worker thread.
-
-    A cancelled request cancels the task awaiting this thread, which cannot stop
-    the thread itself; anyio lets the thread ask. Outside a worker thread — a body
-    called directly from Python — nothing can cancel it.
-    """
-    try:
-        anyio.from_thread.check_cancelled()
-    except anyio.NoEventLoopError:
-        return False
-    except (KeyboardInterrupt, SystemExit):
-        raise
-    except BaseException:  # noqa: BLE001 - the backend's cancellation exception
-        return True
-    return False
 
 
 def list_sources(project: ProjectRef) -> shapes.Page[shapes.Source]:

@@ -310,6 +310,22 @@ SCENARIOS: Final = (
         refusal="BACKGROUND_JOB_NOT_FOUND",
     ),
     Scenario(
+        "cancel-queued-pre-label-run",
+        "open",
+        "cancel_pre_label",
+        {"which": "open"},
+        ALL,
+        expected={"state": "cancelled"},
+    ),
+    Scenario(
+        "cancel-pre-label-on-an-unknown-job",
+        "open",
+        "cancel_pre_label",
+        {"which": "unknown"},
+        ALL,
+        refusal="JOB_NOT_FOUND",
+    ),
+    Scenario(
         "ingest-fresh-folder",
         "project",
         "ingest",
@@ -498,6 +514,8 @@ def run_scenario(
         world = world_.build(base / "ws", scenario.stage)
         if scenario.verb == "cancel_job":
             world_.queue_job(world)
+        if scenario.verb == "cancel_pre_label":
+            world_.queue_pre_label(world)
         with ExitStack() as stack:
             surface = _surface(name, world, base, stack, monkeypatch)
             outcomes[name] = getattr(surface, scenario.verb)(**scenario.arguments)
@@ -561,16 +579,20 @@ NOT_OFFERED: Final[dict[tuple[str, str], Gap]] = {
         "There is no `batch create`",
     ),
     ("cancel_job", "cli"): Gap(
-        lambda: _cli_has("cancel"),
-        "the CLI has no background-job commands; cancelling is a REST and browser step",
+        lambda: any(
+            "cancel" in segment
+            for path in _cli_paths() - {("job", "cancel-pre-label")}
+            for segment in path
+        ),
+        "the CLI has no background-job commands; it cancels a pre-labeling run by its job only",
         "surfaces.md",
-        "MCP offers no job cancel, and the CLI offers none either.",
+        "The CLI and MCP cancel only pre-labeling runs.",
     ),
     ("cancel_job", "mcp"): Gap(
-        lambda: any("cancel" in name for name in tool_names()),
+        lambda: any("cancel" in name for name in set(tool_names()) - {"cancel_pre_label"}),
         "background jobs are followed and stopped by a browser or a REST client, not a tool call",
         "surfaces.md",
-        "MCP offers no job cancel, and the CLI offers none either.",
+        "The CLI and MCP cancel only pre-labeling runs.",
     ),
     ("import_dataset", "rest"): Gap(
         lambda: any("import" in path and "video-import" not in path for path in _rest_paths()),

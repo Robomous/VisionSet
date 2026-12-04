@@ -166,6 +166,26 @@ class JobService:
                 latest[job_id] = PreLabelRun.of(row)
         return latest
 
+    def cancel_pre_label(self, job_id: UUID) -> PreLabelRun | None:
+        """Ask this job's live pre-labeling run to stop, and answer its latest run.
+
+        The queue's own ``request_cancel``, addressed by annotation job rather
+        than by row, so a surface holding only a job id can reach a run started
+        anywhere — the dispatcher, the CLI or MCP. A ``queued`` run settles
+        ``cancelled`` outright; a ``running`` one is flagged and stops at its
+        next asset boundary, after the frame in flight commits or rolls back
+        whole. With no live run this changes nothing and answers the latest
+        settled one, or ``None``: cancelling twice is not an error.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+        """
+        self.get(job_id)
+        live = self.live_job(job_id, job_type=PRE_LABEL_JOB_TYPE)
+        if live is not None:
+            self._workspace.job_queue.request_cancel(live.id)
+        return self.latest_pre_label_run(job_id)
+
     def next_pending(self, job_id: UUID, count: int) -> list[Asset]:
         """The next assets waiting to be annotated, in the batch's own order.
 
