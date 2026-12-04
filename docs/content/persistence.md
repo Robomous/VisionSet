@@ -213,8 +213,9 @@ MIGRATIONS: list[Migration] = [
     Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
     Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
     Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
+    Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 32
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 33
 ```
 
 **Generation 1 is the baseline, and the thirty-one entries after it are ordinary migrations.** An
@@ -318,6 +319,15 @@ fail validation on every read. No finite value is the one meant, so nothing is r
 annotation whose geometry holds one is deleted, with its track observation; a non-finite attribute
 value is dropped from its annotation; and a non-finite attribute default in a schema version or
 draft becomes no default.
+Migration 33 creates `inference_provenance` whole and appends a nullable `inference_id` to
+`annotation`, naming the row that says how a model made the label - model id, revision, task,
+prompt kind and driver ([annotations.md](annotations.md#provenance-is-the-models-own-rule-not-the-services)).
+A row's id is a UUIDv5 of its content, so writing one is an insert-or-ignore and every label made
+the same way shares it; rows are never deleted. `inference_id` is not a foreign key, for
+`job_id`'s reason. It backfills nothing: an older label recorded `model_ref` and `confidence`
+and nothing else, so NULL, read as not recorded, is the truth for every existing row, and
+`model_ref` is left exactly as it was. Release manifests do not carry the record, so it moves no
+manifest hash and no release verification.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

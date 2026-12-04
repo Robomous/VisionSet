@@ -52,6 +52,7 @@ function cuboid(id: string, center: [number, number, number]): WireAnnotation {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   } as WireAnnotation;
 }
 

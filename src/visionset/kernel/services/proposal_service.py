@@ -20,6 +20,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationOperation,
     Batch,
+    InferenceProvenance,
     Proposal,
     ProposalOrigin,
     proposal_matches,
@@ -62,6 +63,9 @@ class ProposalService:
         content, the batch's pinned schema version, and the connection's model
         and revision. A proposal already stored under its id counts as accepted
         and is not written again, so repeating an acceptance writes nothing.
+
+        Each label records how it was made — the origin's model and revision,
+        prompt kind and runtime, and the proposal's task — in the same write.
 
         ``intent`` says who stands behind it. ``reviewed`` writes through
         ``add`` and the asset lands ``annotated``, beside whatever is already on
@@ -172,4 +176,11 @@ def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
         provenance="model",
         model_ref=origin.model_ref,
         confidence=proposal.confidence,
+        inference=InferenceProvenance(
+            model_id=origin.model_id,
+            model_revision=origin.model_revision,
+            task=proposal.task,
+            prompt=origin.prompt,
+            runtime=origin.runtime,
+        ),
     )

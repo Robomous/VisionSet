@@ -120,6 +120,7 @@ from visionset.kernel.domain import (
     ImportPlan,
     ImportRun,
     InferenceConnection,
+    InferenceProvenance,
     IngestFailure,
     IngestJob,
     IntegrityCheck,
@@ -891,6 +892,18 @@ def annotation(value: Annotation) -> shapes.Annotation:
         "model_ref": value.model_ref,
         "confidence": value.confidence,
         "job_id": None if value.job_id is None else str(value.job_id),
+        "inference": None if value.inference is None else inference_provenance(value.inference),
+    }
+
+
+def inference_provenance(value: InferenceProvenance) -> shapes.InferenceProvenance:
+    """How a model produced a label. A null field was not recorded."""
+    return {
+        "model_id": value.model_id,
+        "model_revision": value.model_revision,
+        "task": None if value.task is None else value.task.value,
+        "prompt": None if value.prompt is None else value.prompt.value,
+        "runtime": value.runtime,
     }
 
 
@@ -907,6 +920,7 @@ def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
         "model_ref": value.model_ref,
         "prompt": value.prompt.value,
         "task": None if value.task is None else value.task.value,
+        "runtime": value.runtime,
     }
 
 
@@ -921,6 +935,7 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
                 "label": one.label,
                 "confidence": one.confidence,
                 "geometry": geometry(one.geometry),
+                "task": None if one.task is None else one.task.value,
             }
             for one in value.proposals
         ],

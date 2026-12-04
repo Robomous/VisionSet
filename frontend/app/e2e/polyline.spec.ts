@@ -435,6 +435,7 @@ function storedLane(visibility: readonly number[]): Wire["AnnotationOut"] {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

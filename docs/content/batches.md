@@ -570,8 +570,10 @@ accept`, `accept_proposals`) takes the proposal set's `origin` and the chosen pr
 unchanged. With `intent: unreviewed`, the default, they enter an untouched asset at
 `pre_labeled`, exactly as a run would; `reviewed` says a person looked and accepts them, and the
 asset lands `annotated`. Either way they carry `provenance: model`, the model's `model_ref` and
-its `confidence`, and a stored label is never replaced. The task and prompt kind are not stored on
-the label.
+its `confidence`, and a stored label is never replaced. Each also records how it was made, as
+`inference`: the connection's model and exact revision, the task whose offer produced its shape,
+the prompt kind and the driver - see [annotations](annotations.md#provenance-is-the-models-own-rule-not-the-services).
+A pre-label run writes the same record. The prompt's contents are not stored.
 
 A proposal is not kept anywhere between the two calls, so acceptance checks it instead. Its id is
 derived from what it was made against and what it says, and becomes the annotation's id: an

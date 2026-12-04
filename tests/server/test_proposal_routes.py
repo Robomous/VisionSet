@@ -14,6 +14,16 @@ from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
 
+#: How the stand-in's box was made, as every surface reports it once accepted. The
+#: stand-in's download records no driver, so the runtime is honestly unknown.
+INFERENCE = {
+    "model_id": STUB_MODEL_ID,
+    "model_revision": STUB_MULTI_REVISION,
+    "task": "detect",
+    "prompt": "class_list",
+    "runtime": None,
+}
+
 CLASSES = [
     {"name": "car", "geometries": ["bbox"]},
     {"name": "weather", "geometries": ["classification_tag"]},
@@ -107,6 +117,8 @@ def test_propose_then_accept_then_accept_again(world: World) -> None:
     assert first.status_code == 200, first.text
     (written,) = first.json()["written"]
     assert (written["id"], written["provenance"]) == (selected[0]["id"], "model")
+    assert (selected[0]["task"], written["inference"]) == ("detect", INFERENCE)
+    assert _stored(world) == [written]
     assert again.json() == {"written": [], "already_accepted": 1}
 
 

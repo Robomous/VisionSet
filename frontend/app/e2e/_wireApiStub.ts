@@ -407,6 +407,7 @@ export async function serveApi(
           model_ref: one.model_ref ?? null,
           confidence: one.confidence ?? null,
           job_id: null,
+          inference: null,
         }),
       );
       stored.push(...written);

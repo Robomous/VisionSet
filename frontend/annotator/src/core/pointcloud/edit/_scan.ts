@@ -60,6 +60,7 @@ export function scanBox(id: string, geometry: Partial<Cuboid3DGeometry> = {}): C
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 
@@ -75,6 +76,7 @@ export function scanLine(id: string, points: readonly Point3D[]): PolylineScanAn
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

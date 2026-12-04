@@ -217,6 +217,7 @@ const ANNOTATIONS = [
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   },
   {
     id: LANE,
@@ -229,6 +230,7 @@ const ANNOTATIONS = [
     model_ref: "detector",
     confidence: 0.8,
     job_id: null,
+    inference: null,
   },
 ];
 

@@ -226,6 +226,7 @@ export function pastedAnnotations(
       // `ClipboardEntry`.
       provenance: "human",
       job_id: null,
+      inference: null,
       model_ref: null,
       confidence: null,
     };

@@ -281,6 +281,7 @@ function annotations(options: VisualOptions): Wire["AnnotationPage"] {
       id: "a0000000-0000-4000-8000-000000000000",
       asset_id: VISUAL.asset,
       job_id: VISUAL.job,
+      inference: null,
       label_class: "vehicle",
       geometry: { type: "cuboid_3d", center: [8, 0, 0.4], size: [4, 2, 1.6], yaw: 0.3 },
       attributes: {},
@@ -299,6 +300,7 @@ function annotations(options: VisualOptions): Wire["AnnotationPage"] {
       id: `a0000000-0000-4000-8000-${tail}`,
       asset_id: VISUAL.asset,
       job_id: VISUAL.job,
+      inference: null,
       label_class: names[index % names.length] as string,
       geometry: {
         type: "bbox",

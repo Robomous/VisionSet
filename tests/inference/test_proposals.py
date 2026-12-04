@@ -13,11 +13,13 @@ from tests.inference.test_prelabel import (
     SIGN,
     FakeProviderPool,
     Fixture,
+    _both_shapes_fixture,
 )
 
 from visionset.inference import (
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
+    ResolvedOffers,
     planned,
     pre_label,
     pre_label_recorded,
@@ -46,6 +48,7 @@ from visionset.kernel.domain import (
     ConnectionType,
     GeometryType,
     InferenceConnection,
+    InferenceProvenance,
     LabelClass,
     ModelCapability,
     PredictedRegion,
@@ -78,6 +81,15 @@ CLOSED_SET = ServedFamily(
     )
 )
 """Boxes for a closed class list, polygons for a point: two questions that never cross."""
+
+CLOSED_SET_BOX = InferenceProvenance(
+    model_id="acme/detector",
+    model_revision="abc123",
+    task=Task.DETECT,
+    prompt=ModelCapability.CLASS_LIST,
+    runtime="http",
+)
+"""How a box accepted from ``CLOSED_SET`` over the fixture's http connection was made."""
 
 
 class OfferedPool(FakeProviderPool):
@@ -379,19 +391,30 @@ def test_an_unreviewed_acceptance_enters_pre_labeled_once(closed_set: Fixture) -
 
     stored = closed_set.annotations_on(closed_set.assets[0])
     assert [one.id for one in first.written] == [one.id for one in proposed.proposals]
-    assert [(one.provenance, one.model_ref) for one in stored] == [
-        ("model", "acme/detector@abc123")
+    assert [(one.provenance, one.model_ref, one.inference) for one in stored] == [
+        ("model", "acme/detector@abc123", CLOSED_SET_BOX)
     ]
     assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.PRE_LABELED
     assert (again.written, again.already_accepted) == ((), 1)
 
 
-def test_a_reviewed_acceptance_lands_annotated(closed_set: Fixture) -> None:
+def test_a_reviewed_acceptance_lands_annotated_and_an_edit_keeps_how_it_was_made(
+    closed_set: Fixture,
+) -> None:
+    asset = closed_set.assets[0]
     proposed = _proposed(closed_set)
     ProposalService(closed_set.workspace).accept(
         closed_set.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
     )
-    assert closed_set.job().progress[closed_set.assets[0]] is AssetProgress.ANNOTATED
+    assert closed_set.job().progress[asset] is AssetProgress.ANNOTATED
+
+    (accepted,) = closed_set.annotations_on(asset)
+    moved = accepted.model_copy(
+        update={"geometry": BboxGeometry(x=2, y=2, width=3, height=4), "inference": None}
+    )
+    AnnotationService(closed_set.workspace).update(closed_set.job_id, [moved])
+    (edited,) = closed_set.annotations_on(asset)
+    assert (edited.geometry, edited.inference) == (moved.geometry, CLOSED_SET_BOX)
 
 
 def test_a_person_s_label_is_never_replaced(closed_set: Fixture) -> None:
@@ -412,10 +435,16 @@ def test_a_person_s_label_is_never_replaced(closed_set: Fixture) -> None:
     assert len(closed_set.annotations_on(asset)) == 2
 
 
-def test_an_edited_proposal_is_not_recognised_and_nothing_is_written(closed_set: Fixture) -> None:
+@pytest.mark.parametrize(
+    "edit",
+    [{"geometry": BboxGeometry(x=9, y=9, width=3, height=4)}, {"task": Task.SEGMENT}],
+)
+def test_an_edited_proposal_is_not_recognised_and_nothing_is_written(
+    closed_set: Fixture, edit: dict[str, object]
+) -> None:
     proposed = _proposed(closed_set)
     (one,) = proposed.proposals
-    moved = one.model_copy(update={"geometry": BboxGeometry(x=9, y=9, width=3, height=4)})
+    moved = one.model_copy(update=edit)
 
     with pytest.raises(ProposalMismatch):
         ProposalService(closed_set.workspace).accept(closed_set.job_id, proposed.origin, [moved])
@@ -588,3 +617,66 @@ def _real_pixels(fixture: Fixture) -> None:
             asset = uow.assets.get(asset_id)
             assert asset is not None
             uow.assets.update(asset.model_copy(update={"content_hash": content_hash}))
+
+
+def test_a_run_records_which_task_made_each_shape_and_how_it_was_asked(tmp_path: Path) -> None:
+    two_tasks = ServedFamily(
+        offers=(
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.TEXT_DETECT,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+            ServedCapability(
+                task=Task.SEGMENT,
+                prompt=ModelCapability.TEXT_DETECT,
+                produces=frozenset({GeometryType.POLYGON}),
+            ),
+        )
+    )
+    fixture = _both_shapes_fixture(tmp_path, "recorded")
+    fixture.pool = OfferedPool(two_tasks, regions=fixture.pool.regions)
+    try:
+        pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            pool=fixture.pool,  # type: ignore[arg-type]
+        )
+        made = {
+            (one.geometry.type, one.inference)
+            for asset in fixture.assets
+            for one in fixture.annotations_on(asset)
+        }
+    finally:
+        fixture.close()
+
+    def asked(task: Task) -> InferenceProvenance:
+        return InferenceProvenance(
+            model_id="acme/detector",
+            model_revision="abc123",
+            task=task,
+            prompt=ModelCapability.TEXT_DETECT,
+            runtime="http",
+        )
+
+    assert made == {
+        (GeometryType.BBOX, asked(Task.DETECT)),
+        (GeometryType.POLYGON, asked(Task.SEGMENT)),
+    }
+
+
+def test_a_shape_two_offered_tasks_produce_is_attributed_to_neither() -> None:
+    masks = ResolvedOffers(
+        prompt=ModelCapability.UNPROMPTED,
+        offers=tuple(
+            ServedCapability(
+                task=task,
+                prompt=ModelCapability.UNPROMPTED,
+                produces=frozenset({GeometryType.MASK}),
+            )
+            for task in (Task.SEGMENT, Task.SEMANTIC)
+        ),
+        produces=frozenset({GeometryType.MASK}),
+    )
+    assert masks.task_of(GeometryType.MASK) is None

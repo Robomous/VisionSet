@@ -67,6 +67,8 @@ class ProposalOrigin(BaseModel):
     prompt: ModelCapability
     #: The task the caller asked for, or ``None`` when it named none.
     task: Task | None = None
+    #: The inference driver that answered, or ``None`` when none was recorded.
+    runtime: str | None = None
 
 
 class Proposal(BaseModel):
@@ -79,12 +81,19 @@ class Proposal(BaseModel):
     confidence: float = Field(ge=0.0, le=1.0)
     #: In the asset's native pixel frame, like every stored geometry.
     geometry: Geometry
+    #: The task whose offer produced this shape, or ``None`` when no single one did.
+    task: Task | None = None
     #: What the model answered with, before mapping. Informational, outside the id.
     label: str | None = None
 
 
 def proposal_id(
-    origin: ProposalOrigin, *, label_class: str, confidence: float, geometry: Geometry
+    origin: ProposalOrigin,
+    *,
+    label_class: str,
+    confidence: float,
+    geometry: Geometry,
+    task: Task | None = None,
 ) -> UUID:
     """The id a proposal with this content, made against this origin, has."""
     canonical = json.dumps(
@@ -93,6 +102,7 @@ def proposal_id(
             "label_class": label_class,
             "confidence": confidence,
             "geometry": geometry.model_dump(mode="json"),
+            "task": None if task is None else task.value,
         },
         sort_keys=True,
         separators=(",", ":"),
@@ -107,4 +117,5 @@ def proposal_matches(origin: ProposalOrigin, proposal: Proposal) -> bool:
         label_class=proposal.label_class,
         confidence=proposal.confidence,
         geometry=proposal.geometry,
+        task=proposal.task,
     )

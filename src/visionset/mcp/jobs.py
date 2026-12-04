@@ -357,6 +357,7 @@ class ProposalOriginInput(BaseModel):
     model_ref: str
     prompt: str
     task: str | None = None
+    runtime: str | None = None
 
     def to_domain(self) -> ProposalOrigin:
         return ProposalOrigin.model_validate(self.model_dump())
@@ -371,16 +372,20 @@ class ProposalInput(BaseModel):
     label_class: str
     confidence: float = Field(ge=0.0, le=1.0)
     geometry: Geometry
+    task: str | None = Field(default=None, description="Echoed back as proposed; checked.")
     label: str | None = Field(
         default=None, description="Echoed back as proposed; not part of what is checked."
     )
 
     def to_domain(self) -> Proposal:
-        return Proposal(
-            id=self.id,
-            label_class=self.label_class,
-            confidence=self.confidence,
-            geometry=self.geometry,
+        return Proposal.model_validate(
+            {
+                "id": self.id,
+                "label_class": self.label_class,
+                "confidence": self.confidence,
+                "geometry": self.geometry,
+                "task": self.task,
+            }
         )
 
 

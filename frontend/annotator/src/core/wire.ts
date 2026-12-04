@@ -80,6 +80,7 @@ import {
   type Calibration,
   type Cuboid3DGeometry,
   type Geometry,
+  type InferenceProvenance,
   type KeypointSpec,
   type KeypointsGeometry,
   type LabelClass,
@@ -116,7 +117,18 @@ const ANNOTATION_KEY_SET: Record<keyof Annotation, true> = {
   model_ref: true,
   confidence: true,
   job_id: true,
+  inference: true,
 };
+
+const INFERENCE_KEY_SET: Record<keyof InferenceProvenance, true> = {
+  model_id: true,
+  model_revision: true,
+  task: true,
+  prompt: true,
+  runtime: true,
+};
+
+const INFERENCE_KEYS = Object.keys(INFERENCE_KEY_SET) as readonly (keyof InferenceProvenance)[];
 
 /** Exactly the keys of `Annotation`, in declaration order. */
 export const ANNOTATION_KEYS = Object.keys(
@@ -539,6 +551,27 @@ export function parseAnnotation(value: unknown): StoredAnnotation {
     confidence:
       confidence === null ? null : requireNumber(confidence, "annotation.confidence"),
     job_id: requireNullableString(value["job_id"], "annotation.job_id"),
+    inference: parseInference(value["inference"]),
+  };
+}
+
+function parseInference(value: unknown): InferenceProvenance | null {
+  if (value === null) {
+    return null;
+  }
+  if (!isRecord(value)) {
+    throw new WireFormatError("annotation.inference must be an object or null");
+  }
+  requireExactKeys(value, INFERENCE_KEYS, "annotation.inference");
+  return {
+    model_id: requireString(value["model_id"], "annotation.inference.model_id"),
+    model_revision: requireString(
+      value["model_revision"],
+      "annotation.inference.model_revision",
+    ),
+    task: requireNullableString(value["task"], "annotation.inference.task"),
+    prompt: requireNullableString(value["prompt"], "annotation.inference.prompt"),
+    runtime: requireNullableString(value["runtime"], "annotation.inference.runtime"),
   };
 }
 

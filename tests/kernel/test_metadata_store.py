@@ -45,12 +45,14 @@ from visionset.kernel.domain import (
     DatasetMember,
     GeometryType,
     InferenceConnection,
+    InferenceProvenance,
     IngestFailure,
     IngestFailureKind,
     IngestJob,
     IngestState,
     LabelClass,
     MaskGeometry,
+    ModelCapability,
     PolygonGeometry,
     PolylineGeometry,
     Project,
@@ -58,6 +60,7 @@ from visionset.kernel.domain import (
     Source,
     SourceKind,
     SplitRecipe,
+    Task,
     TaskGroup,
     Token,
     VideoMetadata,
@@ -296,6 +299,41 @@ def test_every_entity_round_trips_through_a_reopened_store(tmp_path: Path) -> No
         for name, key in seeded:
             assert getattr(uow, name).get(key) == written[key]
     reopened.close()
+
+
+def test_labels_made_the_same_way_share_one_inference_record(tmp_path: Path) -> None:
+    store = _store(tmp_path)
+    boxes = InferenceProvenance(
+        model_id="acme/detector",
+        model_revision="abc123",
+        task=Task.DETECT,
+        prompt=ModelCapability.TEXT_DETECT,
+        runtime="grounding-dino",
+    )
+    tags = boxes.model_copy(update={"task": None, "runtime": None})
+    with store.unit_of_work() as uow:
+        asset_id = _seed(uow)[4][1]
+        written = uow.annotations.add_many(
+            [
+                Annotation(
+                    asset_id=asset_id,
+                    label_class="car",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=float(n), y=2.0, width=10.0, height=20.0),
+                    provenance="model",
+                    model_ref="acme/detector@abc123",
+                    confidence=0.5,
+                    inference=inference,
+                )
+                for n, inference in enumerate((boxes, boxes, tags))
+            ]
+        )
+    with store.unit_of_work() as uow:
+        assert [uow.annotations.get(one.id) for one in written] == written
+    with store.engine.connect() as connection:
+        stored = connection.execute(text("select count(*) from inference_provenance")).scalar()
+    assert stored == 2
+    store.close()
 
 
 def test_annotation_round_trips_every_geometry_variant(tmp_path: Path) -> None:

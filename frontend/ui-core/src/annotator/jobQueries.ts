@@ -113,6 +113,8 @@ export interface WireAnnotation {
    * only if both mirrors move together.
    */
   readonly job_id: string | null;
+  /** How a model made this label, or null. Read and never sent, like `job_id`. */
+  readonly inference: components["schemas"]["InferenceProvenanceOut"] | null;
 }
 export type SchemaVersion = components["schemas"]["SchemaVersionOut"];
 export type AssetCalibration = components["schemas"]["AssetCalibrationOut"];

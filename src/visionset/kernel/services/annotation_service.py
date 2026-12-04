@@ -478,7 +478,7 @@ class AnnotationService:
         replacement carries: moving a label from one asset to another is not an
         edit, it is a delete and an add, and doing it silently would take an
         asset's last annotation away without anything saying so. ``provenance``,
-        ``model_ref`` and ``confidence`` are kept from the stored annotation the
+        ``model_ref``, ``confidence`` and ``inference`` are kept from the stored annotation the
         same way: an edit changes what a label says, never who made it. A
         replacement claiming a different ``provenance`` is refused rather than
         silently corrected, so a caller that meant to re-stamp hears about it.
@@ -573,6 +573,7 @@ class AnnotationService:
                         "provenance": current.provenance,
                         "model_ref": current.model_ref,
                         "confidence": current.confidence,
+                        "inference": current.inference,
                     }
                 )
                 _validate(replacement, schema)

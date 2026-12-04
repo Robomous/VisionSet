@@ -4587,6 +4587,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            inference: components["schemas"]["InferenceProvenanceOut"] | null;
             /** Job Id */
             job_id: string | null;
             /** Label Class */
@@ -6558,6 +6559,22 @@ export interface components {
          */
         ImageFormat: "jpeg" | "png";
         /**
+         * InferenceProvenanceOut
+         * @description How a model produced a label. A null field was not recorded; it never means "none".
+         */
+        InferenceProvenanceOut: {
+            /** Model Id */
+            model_id: string;
+            /** Model Revision */
+            model_revision: string;
+            /** Prompt */
+            prompt: string | null;
+            /** Runtime */
+            runtime: string | null;
+            /** Task */
+            task: string | null;
+        };
+        /**
          * IngestFailureKind
          * @description What became of one item the run could not simply read, split by remedy.
          *
@@ -8092,6 +8109,8 @@ export interface components {
             label?: string | null;
             /** Label Class */
             label_class: string;
+            /** Task */
+            task: string | null;
         };
         /**
          * ProposalOriginBody
@@ -8123,6 +8142,8 @@ export interface components {
             model_revision: string;
             /** Prompt */
             prompt: string;
+            /** Runtime */
+            runtime: string | null;
             /** Schema Version */
             schema_version: number;
             /** Task */
@@ -8146,6 +8167,8 @@ export interface components {
             label: string | null;
             /** Label Class */
             label_class: string;
+            /** Task */
+            task: string | null;
         };
         /**
          * ProposalRequest

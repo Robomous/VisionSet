@@ -37,6 +37,7 @@ function box(id: string, labelClass: string): unknown {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

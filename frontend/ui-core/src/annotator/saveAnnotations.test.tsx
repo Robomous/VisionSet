@@ -21,6 +21,7 @@ const BOX: ScanAnnotation = {
   model_ref: null,
   confidence: null,
   job_id: "job-1",
+  inference: null,
 };
 
 const PLAN: SavePlan<ScanAnnotation> = {

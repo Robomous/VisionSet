@@ -213,6 +213,7 @@ def _at_generation_one(path: Path) -> None:
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE batch DROP COLUMN parent_batch_id"))
+        connection.execute(text("ALTER TABLE annotation DROP COLUMN inference_id"))
         connection.execute(text("ALTER TABLE annotation DROP COLUMN job_id"))
         connection.execute(text("ALTER TABLE annotation_schema DROP COLUMN provenance"))
         connection.execute(text("ALTER TABLE inference_connection DROP COLUMN model_family"))
@@ -852,6 +853,52 @@ def test_a_generation_31_file_sheds_the_non_finite_values_it_can_no_longer_read(
     migrated.close()
 
 
+def test_a_generation_32_model_label_keeps_what_it_said_and_records_no_inference(
+    tmp_path: Path,
+) -> None:
+    """Migration 33: an older model label reads back with its ``model_ref`` and no record."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "a", "n")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation DROP COLUMN inference_id"))
+        connection.execute(text("DROP TABLE inference_provenance"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 32"))
+        for statement in (
+            "insert into workspace (id, name) values (:w, 'ws')",
+            "insert into project (id, workspace_id, name) values (:p, :w, 'rig')",
+            "insert into asset (id, project_id, modality, content_hash, uri)"
+            " values (:a, :p, 'image', 'deadbeef', '/rig/a.png')",
+            "insert into annotation (id, asset_id, label_class, schema_version, geometry,"
+            " provenance, model_ref, confidence)"
+            " values (:n, :a, 'car', 1,"
+            ' \'{"type": "bbox", "x": 1, "y": 2, "width": 3, "height": 4}\','
+            " 'model', 'acme/detector@abc123', 0.8)",
+        ):
+            connection.execute(text(statement), ids)
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[32].name == "annotation_inference"
+    assert _schema(migrated) == expected
+    with migrated.unit_of_work() as uow:
+        (label,) = uow.annotations.list(UUID(ids["a"]))
+    assert (label.provenance, label.model_ref, label.confidence) == (
+        "model",
+        "acme/detector@abc123",
+        0.8,
+    )
+    assert label.inference is None
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 
@@ -974,7 +1021,7 @@ _DECLARED_TAILS = {
     # ``create_all`` path from the migration path — which is exactly what the
     # docstring below says this exists to catch.
     "batch": ["parent_batch_id"],
-    "annotation": ["job_id"],
+    "annotation": ["job_id", "inference_id"],
     "annotation_job_asset": ["touched_at", "began_labeled", "bulk_confirmed"],
     "annotation_job": ["assignee"],
     # Migration 7 then migration 11, in that order — the second appended column
