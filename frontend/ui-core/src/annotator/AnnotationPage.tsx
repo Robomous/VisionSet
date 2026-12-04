@@ -263,7 +263,7 @@ import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
-import { suggestModels } from "./suggestModels";
+import { bySuitability, suggestModels } from "./suggestModels";
 import { useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { DetectionOut, SuggestionOut } from "../data/inferenceQueries";
@@ -1244,7 +1244,8 @@ function Workspace({
   const [preferredConnection, setPreferredConnection] = useState<string | null>(() =>
     readPref(preferredConnectionKey(projectId)),
   );
-  const { blocker: usableBlocker } = usableConnection(connections.data?.items, preferredConnection);
+  const ranked = useMemo(() => (connections.data === undefined ? undefined : bySuitability(connections.data.items)), [connections.data]);
+  const { blocker: usableBlocker } = usableConnection(ranked, preferredConnection);
   /**
    * The installation's catalog, read for the model list's card — only once
    * somebody has opened that list, so arming the tool costs no extra request.
@@ -1275,7 +1276,7 @@ function Workspace({
     readPref(preferredDetectorKey(projectId)),
   );
   const { connection: detectConnection, blocker: detectBlocker } = usableDetectConnection(
-    connections.data?.items,
+    ranked,
     sessionKinds,
     preferredDetector,
   );

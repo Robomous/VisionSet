@@ -261,9 +261,14 @@ describe("fitting the whole asset into the window", () => {
   });
 
   it("centres what it fitted", () => {
-    const fitted = fitToViewport(ASSET, 640, 900);
+    const fitted = fitToViewport(ASSET, 640, 500);
     expect(fitted.panX).toBeCloseTo(0, 10);
-    expect(fitted.panY).toBeCloseTo((900 - 720 * (640 / 1280)) / 2, 10);
+    expect(fitted.panY).toBeCloseTo((500 - 720 * (640 / 1280)) / 2, 10);
+  });
+
+  it("rests on the upper third when the pane is far taller than the picture", () => {
+    const fitted = fitToViewport(ASSET, 640, 900);
+    expect(fitted.panY).toBeCloseTo((900 - 720 * (640 / 1280)) / 3, 10);
   });
 
   it("never enlarges a small asset, the kernel thumbnail rule at the other end", () => {

@@ -47,6 +47,26 @@ export interface SuggestModels {
 
 const NO_CATALOG: readonly OfferedEntry[] = [];
 
+/**
+ * How suitable a ready model is to answer by default, from what the wire already
+ * says: verified weights on disk outrank a connection with no weights to check,
+ * and a named origin outranks `custom`, which is where test doubles and
+ * hand-pointed endpoints land. Only the *default* — an explicit pick wins.
+ */
+function suitability(connection: Connection): number {
+  const cache = connection.weights_cache ?? null;
+  const weights = cache !== null && cache.status === "available" && cache.files_damaged === 0 ? 2 : 0;
+  return weights + (connection.origin === "custom" ? 0 : 1);
+}
+
+/** The list in default order: most suitable first, creation order among equals. */
+export function bySuitability(models: readonly Connection[]): Connection[] {
+  return models
+    .map((model, index) => ({ model, index }))
+    .sort((a, b) => suitability(b.model) - suitability(a.model) || a.index - b.index)
+    .map(({ model }) => model);
+}
+
 /** The questions the editor asks of a model for a class that holds `kinds`. */
 export function suggestQuestions(kinds: readonly SuggestibleGeometryType[]): {
   readonly outline: ModelQuestion;
@@ -74,8 +94,8 @@ export function suggestModels(
   if (connections === undefined) return { outline: [], detect: [], unavailable: [] };
   const questions = suggestQuestions(kinds);
   const ready = connections.filter(isUsable);
-  const outline = modelsFor(ready, questions.outline);
-  const detect = modelsFor(ready, questions.detect);
+  const outline = bySuitability(modelsFor(ready, questions.outline));
+  const detect = bySuitability(modelsFor(ready, questions.detect));
   const offered = new Set<Connection>([...outline, ...detect]);
   const unavailable: UnavailableModel[] = [];
   for (const connection of connections) {

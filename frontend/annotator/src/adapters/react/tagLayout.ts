@@ -85,7 +85,7 @@ export const TAG_GAP_PX = 2;
 export const DOT_X_PX = 10;
 
 /** How many rows a chip climbs before giving up the space above its shape. */
-const MAX_STEP = 3;
+const MAX_STEP = 6;
 
 /** How far one step lifts a chip: its own height and the gap, twice. */
 export function stepPx(height: number): number {

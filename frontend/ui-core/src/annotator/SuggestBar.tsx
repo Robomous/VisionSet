@@ -133,6 +133,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
   Kbd,
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
   cn,
 } from "@robomous/ui-core";
 import type { Connection, CuratedEntry, DetectBlocker, SuggestBlocker } from "../data/inferenceQueries";
@@ -972,19 +975,28 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
   const blocked = detect.blocker !== null;
   return (
     <>
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-8 shrink-0"
-        data-testid="suggest-detect"
-        disabled={blocked}
-        aria-describedby={blocked ? DETECT_REASON_ID : undefined}
-        onMouseDown={keepCanvasFocus}
-        onClick={detect.onDetect}
-      >
-        <ScanSearch aria-hidden="true" />
-        <span className="@max-[48rem]:sr-only">Detect all</span>
-      </Button>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span className="inline-flex shrink-0" tabIndex={blocked ? 0 : undefined}>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 shrink-0"
+              data-testid="suggest-detect"
+              disabled={blocked}
+              aria-describedby={blocked ? DETECT_REASON_ID : undefined}
+              onMouseDown={keepCanvasFocus}
+              onClick={detect.onDetect}
+            >
+              <ScanSearch aria-hidden="true" />
+              <span className="@max-[48rem]:sr-only">Detect all</span>
+            </Button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent side="bottom" collisionPadding={8} data-testid="suggest-detect-prompt">
+          Sends “{facts.session.labelClass ?? ""}” as the prompt — the class name, as written
+        </TooltipContent>
+      </Tooltip>
       {/*
         Principle 9: a disabled control says why beside it. A few words on the
         bar, and the whole sentence as the button's description.

@@ -210,7 +210,8 @@ export function panBy(viewport: Viewport, dx: number, dy: number): Viewport {
 }
 
 /**
- * The whole asset, centred in a viewport of this size. What `mod+0` answers.
+ * The whole asset, centred in a viewport of this size (on the upper third when the
+ * pane is far taller than the picture). What `mod+0` answers.
  *
  * `reserveBottom` is a band along the viewport's bottom edge that the fit keeps
  * clear — where a host floats chrome over the picture (the annotator's frame
@@ -242,8 +243,18 @@ export function fitToViewport(
   return {
     zoom,
     panX: (viewportWidth - asset.width * zoom) / 2,
-    panY: (viewportHeight - reserve - asset.height * zoom) / 2,
+    panY: fitTop(viewportHeight - reserve - asset.height * zoom, asset.height * zoom),
   };
+}
+
+/**
+ * Where a fitted picture's top edge goes in the vertical room left over. Centred,
+ * until the room is taller than the picture itself — a landscape picture in a
+ * portrait pane — where a centred picture floats in the middle of an empty
+ * column: then it rests on the upper third, where the eye starts.
+ */
+function fitTop(slack: number, picture: number): number {
+  return slack > picture ? slack / 3 : slack / 2;
 }
 
 /**

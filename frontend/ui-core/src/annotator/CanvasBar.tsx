@@ -117,7 +117,7 @@ export const BarButton = forwardRef<HTMLButtonElement, BarButtonProps>(function 
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent side="bottom">
+      <TooltipContent side="bottom" collisionPadding={8}>
         {refused ? reason : label}
         {shortcut !== undefined && !refused && <Kbd>{shortcut}</Kbd>}
       </TooltipContent>

@@ -104,6 +104,21 @@ function box(id: string, x: number, y: number): unknown {
   };
 }
 
+describe("a dense scene", () => {
+  it("climbs far enough that sixteen crowded corners each keep a chip of their own", () => {
+    const crowd = Array.from({ length: 16 }, (_unused, i) => request(`c${i}`, 100 + i * 10, 300, 40, 40));
+    const placements = layoutTags(crowd, FRAME);
+    const rects = crowd.map((one) => tagRect(one, placements.get(one.id)!, FRAME));
+    for (let i = 0; i < rects.length; i += 1)
+      for (let j = i + 1; j < rects.length; j += 1) {
+        const a = rects[i]!;
+        const b = rects[j]!;
+        const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+        expect(apart).toBe(true);
+      }
+  });
+});
+
 describe("the chip under a point", () => {
   const document = documentFromWire({ asset: { id: "asset", width: 1000, height: 800 }, schema: SCHEMA, annotations: [box("a", 100, 200), box("b", 600, 400)] });
   const input = { document, selection: EMPTY_SELECTION, hiddenIds: new Set<string>() };

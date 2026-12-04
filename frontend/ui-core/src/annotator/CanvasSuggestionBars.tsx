@@ -257,7 +257,7 @@ function QueueBar({
             </span>
           </span>
         </TooltipTrigger>
-        <TooltipContent side="bottom">{said}</TooltipContent>
+        <TooltipContent side="bottom" collisionPadding={8}>{said}</TooltipContent>
       </Tooltip>
       <BarDivider />
       <BarButton

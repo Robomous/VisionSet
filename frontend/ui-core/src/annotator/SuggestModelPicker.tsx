@@ -141,7 +141,7 @@ export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element 
         data-testid="suggest-model-list"
         onKeyDown={keepArrows}
         onCloseAutoFocus={focus.onCloseAutoFocus}
-        className="w-[34rem] max-w-[calc(100vw-2rem)] flex-row gap-1.5 rounded-xl p-1.5 [--tw-ease:cubic-bezier(0.23,1,0.32,1)]"
+        className="max-h-(--radix-popover-content-available-height) w-[34rem] max-w-[calc(100vw-2rem)] flex-row gap-1.5 rounded-xl p-1.5 [--tw-ease:cubic-bezier(0.23,1,0.32,1)]"
       >
         {open && <PickerBody {...props} highlight={highlight} onHighlight={setHighlight} onClose={() => setOpen(false)} />}
       </PopoverContent>
@@ -174,6 +174,8 @@ function PickerBody({
   const detectors = onChooseDetector === undefined ? [] : detect;
   const chosen = new Set([outlineId ?? outline[0]?.id, detectId ?? detectors[0]?.id]);
   const all = [...outline, ...detectors];
+  const [peek, setPeek] = useState<string | null>(null);
+  const peeked = peek === null ? undefined : unavailable.find((one) => one.connection.id === peek);
   const shown = all.find((one) => one.id === highlight) ?? all[0];
 
   function choose(ask: Ask, connection: Connection): void {
@@ -189,7 +191,14 @@ function PickerBody({
 
   return (
     <>
-      <Command value={highlight} onValueChange={onHighlight} loop className="w-56 shrink-0 rounded-md bg-transparent p-0">
+      <Command
+        value={highlight}
+        onValueChange={(next) => {
+          setPeek(null);
+          onHighlight(next);
+        }}
+        loop className="flex w-56 shrink-0 flex-col rounded-md bg-transparent p-0"
+      >
         <CommandInput
           placeholder="Search models"
           aria-label="Search models"
@@ -200,7 +209,7 @@ function PickerBody({
             {unavailable.map(({ connection, reason }) => `${connection.name} is not available. ${unavailableProse(reason)}`).join(" ")}
           </p>
         )}
-        <CommandList className="max-h-80">
+        <CommandList className="max-h-80 min-h-0 flex-1">
           <CommandEmpty>No ready model matches.</CommandEmpty>
           {groups.map(([ask, models]) =>
             models.length === 0 ? null : (
@@ -242,7 +251,8 @@ function PickerBody({
                   disabled
                   keywords={[connection.name, connection.model_id]}
                   data-testid={`suggest-model-${connection.id}`}
-                  className="h-auto min-h-8 flex-col items-start gap-0 py-1"
+                  onPointerEnter={() => setPeek(connection.id)}
+                  className="h-auto min-h-8 flex-col items-start gap-0 py-1 data-[disabled=true]:pointer-events-auto"
                 >
                   <span className="flex w-full items-center gap-2">
                     <OriginLogo origin={connection.origin} className="size-3.5" decorative />
@@ -257,7 +267,7 @@ function PickerBody({
           )}
         </CommandList>
         {onManageModels !== undefined && (
-          <div className="flex items-center gap-0.5 border-t border-border pt-1">
+          <div className="flex shrink-0 items-center gap-0.5 border-t border-border pt-1">
             <button
               type="button"
               className={cn(
@@ -272,7 +282,11 @@ function PickerBody({
           </div>
         )}
       </Command>
-      {shown !== undefined && <ModelCard connection={shown} entries={entries} chosen={chosen.has(shown.id)} />}
+      {peeked !== undefined ? (
+        <ModelCard connection={peeked.connection} entries={entries} chosen={false} reason={unavailableProse(peeked.reason)} />
+      ) : (
+        shown !== undefined && <ModelCard connection={shown} entries={entries} chosen={chosen.has(shown.id)} />
+      )}
     </>
   );
 }
@@ -301,10 +315,13 @@ function ModelCard({
   connection,
   entries,
   chosen,
+  reason,
 }: {
   readonly connection: Connection;
   readonly entries: readonly CuratedEntry[];
   readonly chosen: boolean;
+  /** Set for a model that cannot answer: why, in place of what it answers. */
+  readonly reason?: string;
 }): JSX.Element {
   const about = describe(connection, entries);
   const runs = runsLine(connection);
@@ -316,8 +333,16 @@ function ModelCard({
         {chosen && <span className="ml-auto shrink-0 text-[11px] font-medium text-muted-foreground">In use</span>}
       </div>
       <p className="text-xs leading-relaxed text-pretty text-muted-foreground">
-        <span className="text-foreground">{about.lead}.</span>
-        {about.more !== null && ` ${about.more}`}
+        {reason === undefined ? (
+          <>
+            <span className="text-foreground">{about.lead}.</span>
+            {about.more !== null && ` ${about.more}`}
+          </>
+        ) : (
+          <>
+            <span className="text-foreground">Not available.</span> {reason}
+          </>
+        )}
       </p>
       <dl className="grid grid-cols-[4rem_minmax(0,1fr)] items-center gap-x-2 gap-y-1.5 border-t border-border pt-2.5 text-xs tabular-nums">
         {about.family !== null && (
