@@ -105,9 +105,13 @@ installed VisionSet server; the plugin holds no model logic.
   `get_schema` says which shapes a class admits. A shape a model cannot produce is not proposed; a scan has no pixels.
 - Tracks and occurrences exist only for sequence sources: `list_tracks`, `start_track` and
   `observe_track` work on annotations already written, and no model proposes a track.
-- There is no cancel for a run here. `pre_label_job` blocks until it ends, and the other
-  surfaces' background-job cancel is not offered by this plugin. Do not promise one: say that
-  a run can only be waited out, so propose on one asset before a whole-batch run.
+- To stop a run, `cancel_pre_label(job_id)` reaches one `pre_label_job`, `pre_label_batch` or
+  `pre_label_project` started in another call, or by the browser, REST or a terminal. A queued
+  run is cancelled outright; a running one stops at an asset boundary, so every asset already
+  labeled keeps its `pre_labeled` labels and nothing is undone: say so, and remove or correct
+  those labels only as the person asks. `pre_label_run.state` reads `cancelled` once it has
+  stopped, and may read `running` for a moment first. Cancelling twice is not an error.
+  `propose_annotations` and `accept_proposals` are not runs and are not cancelled here.
 
 The rules behind these tools are owned by the batches, inference, annotations and MCP guides:
 https://github.com/Robomous/VisionSet/blob/main/docs/content/batches.md#choosing-the-task-and-the-prompt-kind
