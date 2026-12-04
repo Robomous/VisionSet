@@ -38,9 +38,11 @@ annotate, release or export.
    file a release names is still intact.
 7. `list_providers()` for whether this machine can run local inference: the runtime profile
    (platform, architecture, Python, versions) and, per model family and curated model,
-   `supported`, a `code` and a `reason`. `supported` false is a finding to report, not a fault
-   to repair. Asking downloads nothing: weights are fetched only by an explicit download the
-   person agreed to, which the annotate skill covers.
+   `supported`, a `code` and a `reason`, plus the `offers` of each family. `supported` false is
+   a finding to report, not a fault to repair. `list_inference_connections()` shows the
+   connections the workspace holds, their `setup_state` and the exact task, prompt and shapes
+   each offers. Asking downloads nothing: weights are fetched only by an explicit download the
+   person agreed to, which the inference skill covers.
 8. `list_export_targets()` and `list_formats()` for what this installation can write, and
    `check_export(project, tag, format)` for what one format would drop from a release.
 

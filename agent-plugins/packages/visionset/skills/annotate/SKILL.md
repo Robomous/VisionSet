@@ -26,7 +26,9 @@ starts a job by hand; the first write starts it and says so in `job_started`.
   the scan seen from above, `width`, `height` and `scale` come back null, and nothing measured
   on that preview is a coordinate to write.
 - Say who drew a label. Labels you draw carry `provenance` set to `model` and a `model_ref`
-  naming you.
+  naming you. A label from a model connection is also a model's, never a person's: do not call
+  it reviewed, and leave `intent` at its default; only a person authorizes `reviewed`. The
+  inference skill covers asking a model, proposals and which task or prompt to use.
 - A refusal is an answer, not an error to route around. Read its `message`, `code`, `index`
   and `hint`. When `retry_with` names a parameter, explain what it consents to, and follow
   `retry_with` once, only after the person agrees. When it is null, no parameter helps: fix
@@ -46,6 +48,8 @@ starts a job by hand; the first write starts it and says so in `job_started`.
 - Deleting a project, a batch, a model connection or a pre-processing recipe is not offered
   through this plugin. When a task needs one of those deleted, stop and tell the person; the
   setup skill says why.
+- `delete_track` with `with_annotations` also removes every label the track observes; ask
+  first.
 
 ## Steps
 
@@ -66,8 +70,10 @@ starts a job by hand; the first write starts it and says so in `job_started`.
    `set_asset_progress(job_id, asset_id, progress="skipped")` for an image with nothing to
    label. `update_annotations(job_id, annotations)` replaces a label you wrote, by its id, when
    you got its class or shape wrong, and `delete_annotations(job_id, annotation_ids)` removes
-   one you wrote that should not exist. Remove only labels you wrote in this session or that
-   the person points at, and say which.
+   one you wrote that should not exist. Remove only labels you wrote in this session or that the
+   person points at, and say which. Before removing labels anyone else wrote, or more than one
+   asset's labels at once, tell the person how many labels on which assets and wait for their
+   yes: nothing undoes a deletion.
 7. Call `next_pending_assets` again until it returns nothing, then
    `list_batch_assets(batch_id)`: an asset still `pre_labeled` holds a model's guess, never
    appears in the pending list, and blocks completion until somebody looks at it and settles

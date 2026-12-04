@@ -29,7 +29,16 @@ from validate_skills import (
     validate,
 )
 
-SKILL_NAMES = ["annotate", "explore", "export", "ingest", "release", "report", "setup"]
+SKILL_NAMES = [
+    "annotate",
+    "explore",
+    "export",
+    "inference",
+    "ingest",
+    "release",
+    "report",
+    "setup",
+]
 LISTING: list[dict[str, Any]] = [
     {
         "name": "next_pending_assets",
@@ -70,7 +79,7 @@ TOOLS = CONTRACT.tools
 
 
 class CommittedSkillsTest(unittest.TestCase):
-    def test_the_bundle_holds_the_seven_skills(self) -> None:
+    def test_the_bundle_holds_every_skill(self) -> None:
         self.assertEqual(sorted(path.name for path in SKILLS.iterdir()), SKILL_NAMES)
 
     def test_committed_skills_validate(self) -> None:
