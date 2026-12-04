@@ -518,17 +518,9 @@ export function ConnectionRow({
         {abilities.length > 0 ? (
           // What it does and what it writes, as quiet labels: boxed so the eye
           // finds them, colourless so nothing competes with the state. One
-          // line, clipped by a fade rather than a hard edge, so a label cut
-          // short reads as "more this way" — the sheet lists them all.
-          <ul className="flex min-w-0 gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)]" aria-label="What it does" title={abilities.join(" · ")} data-testid="connection-abilities">
-            {abilities.map((label) => (
-              <li key={label} className="shrink-0">
-                <Badge variant="quiet" data-testid="ability-label">
-                  {label}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          // line: the labels that fit, then "+N" for the rest, which a screen
+          // reader hears in full and the sheet lists.
+          <AbilityChips abilities={abilities} />
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
@@ -567,6 +559,58 @@ export function ConnectionRow({
         <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground/60 group-hover:text-foreground" />
       </td>
     </tr>
+  );
+}
+
+/** The "What it does" column's room for labels: its 18rem less the cell's 12px insets. */
+const ABILITY_ROOM = 264;
+const CHIP_GAP = 6;
+const MORE_WIDTH = 30;
+
+/**
+ * A quiet label's width, over-estimated so a label counted as fitting is never
+ * clipped: 10px medium type at no more than 5.4px a character, plus its padding
+ * and border.
+ */
+function chipWidth(label: string): number {
+  return Math.ceil(label.length * 5.4) + 18;
+}
+
+/** How many labels the column shows before "+N" takes the rest; at least one. */
+export function abilitiesShown(labels: readonly string[], room = ABILITY_ROOM): number {
+  const widths = labels.map(chipWidth);
+  const all = widths.reduce((sum, width) => sum + width, 0) + CHIP_GAP * Math.max(0, widths.length - 1);
+  if (all <= room) return labels.length;
+  let used = MORE_WIDTH;
+  let shown = 0;
+  for (const width of widths) {
+    if (used + CHIP_GAP + width > room) break;
+    used += CHIP_GAP + width;
+    shown += 1;
+  }
+  return Math.max(1, shown);
+}
+
+function AbilityChips({ abilities }: { readonly abilities: readonly string[] }): JSX.Element {
+  const shown = abilitiesShown(abilities);
+  const rest = abilities.slice(shown);
+  return (
+    <ul className="flex min-w-0 gap-1.5 overflow-hidden" aria-label="What it does" title={abilities.join(" · ")} data-testid="connection-abilities">
+      {abilities.map((label, index) => (
+        <li key={label} className={index >= shown ? "sr-only" : index === 0 ? "min-w-0" : "shrink-0"}>
+          <Badge variant="quiet" className="max-w-full" data-testid="ability-label">
+            <span className="truncate">{label}</span>
+          </Badge>
+        </li>
+      ))}
+      {rest.length > 0 && (
+        <li aria-hidden="true" className="shrink-0">
+          <Badge variant="quiet" className="tabular-nums" title={rest.join(" · ")} data-testid="ability-more">
+            +{rest.length}
+          </Badge>
+        </li>
+      )}
+    </ul>
   );
 }
 

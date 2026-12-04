@@ -38,7 +38,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { bytes, sourceLine } from "./modelCopy";
-import { ConnectionRow, ModelsScreen } from "./ModelsScreen";
+import { abilitiesShown, ConnectionRow, ModelsScreen } from "./ModelsScreen";
 import { CONNECTION_POLL_MS, type Connection } from "../data/inferenceQueries";
 import { PageStatusOutlet, PageStatusProvider } from "../patterns/PageStatus";
 import { renderWithData } from "../testing/dataHarness";
@@ -677,6 +677,40 @@ it("renders every field a full connection carries, along one row", async () => {
   expect(cells).toHaveLength(6);
   expect(cells[5]?.textContent).toBe("");
   expect(cells[5]?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("shows the abilities that fit and +N for the rest, every one still named for a screen reader", async () => {
+  renderWithData(
+    card(
+      <ConnectionRow
+        connection={connection({
+          setup_state: "ready",
+          allowed_actions: ["update", "delete"],
+          offers: [
+            { task: "classify", prompt: "unprompted", produces: ["classification_tag"], modality: "image" },
+            { task: "detect", prompt: "class_list", produces: ["bbox"], modality: "image" },
+            { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+          ],
+        })}
+        onOpen={() => undefined}
+      />,
+    ),
+  );
+  const shown = await screen.findByTestId("connection-sam2-local");
+  const labels = within(shown).getAllByTestId("ability-label");
+  expect(labels).toHaveLength(3);
+  const hidden = labels.filter((label) => label.closest("li")!.classList.contains("sr-only"));
+  expect(hidden.length).toBeGreaterThan(0);
+  const more = within(shown).getByTestId("ability-more");
+  expect(more.textContent).toBe(`+${hidden.length}`);
+  expect(more.getAttribute("title")).toBe(hidden.map((label) => label.textContent).join(" · "));
+  expect(more.closest("li")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("fits two short abilities whole, with no +N", () => {
+  expect(abilitiesShown(["Detect from a click", "Segment from a click"])).toBe(2);
+  expect(abilitiesShown(["Classify with no prompt", "Detect from its own class list", "Segment from a click"])).toBe(1);
+  expect(abilitiesShown(["A label far too long to fit in the column even on its own, alone"])).toBe(1);
 });
 
 it("omits every line whose datum is null rather than drawing a placeholder", async () => {
