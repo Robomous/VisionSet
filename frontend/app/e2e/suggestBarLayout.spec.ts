@@ -10,8 +10,8 @@
 
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-import { offersFor } from "./_wire";
-import { openJob, READY_SAM } from "./_wireApiStub";
+import { offersFor, type Wire } from "./_wire";
+import { JOB, openJob, READY_SAM, serveApi } from "./_wireApiStub";
 
 /** The annotator's floor (`viewportFloor.ts`), where the stage column is narrowest. */
 const MINIMUM = { width: 768, height: 720 };
@@ -142,4 +142,114 @@ test("at a tablet held upright, Detect all and the class stay in the bar's visib
   await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName("Detect all");
   // The invitation leaves the eye and stays the live region's words.
   await expect(page.getByTestId("suggest-status")).toHaveText("Click the thing you want");
+});
+
+const TABLET = { width: 820, height: 1180 };
+const DESKTOP = { width: 1440, height: 900 };
+
+/** Where the picture sits in the stage: inside it, centred sideways, and clear of the frame dock. */
+async function pictureIsCentred(page: Page): Promise<void> {
+  const stage = (await page.getByTestId("canvas-stage").boundingBox())!;
+  const canvas = (await page.getByTestId("annotator-canvas").boundingBox())!;
+  expect(canvas.x).toBeGreaterThanOrEqual(stage.x - 1);
+  expect(canvas.x + canvas.width).toBeLessThanOrEqual(stage.x + stage.width + 1);
+  expect(Math.abs(canvas.x - stage.x - (stage.x + stage.width - canvas.x - canvas.width))).toBeLessThanOrEqual(2);
+  const dock = (await page.getByTestId("frame-dock").boundingBox())!;
+  expect(canvas.y + canvas.height).toBeLessThanOrEqual(dock.y + 1);
+  expect(canvas.y).toBeGreaterThanOrEqual(stage.y);
+}
+
+for (const [name, size] of [
+  ["tablet portrait", TABLET],
+  ["desktop", DESKTOP],
+] as const) {
+  test(`the picture is fitted and centred in the stage at ${name} width`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await openJob(page, [], undefined, undefined, undefined, undefined, true);
+    await pictureIsCentred(page);
+  });
+}
+
+test("with a crowd of boxes, no two tag chips overlap", async ({ page }) => {
+  await page.setViewportSize(TABLET);
+  const crowd = Array.from({ length: 40 }, (_unused, index): Wire["AnnotationOut"] => ({
+    id: `crowd-${index}`,
+    asset_id: "asset-1",
+    label_class: "vehicle",
+    schema_version: 3,
+    geometry: { type: "bbox", x: 20 + (index % 8) * 70, y: 40 + Math.floor(index / 8) * 40, width: 50, height: 30 },
+    attributes: {},
+    provenance: "human",
+    model_ref: null,
+    confidence: null,
+    job_id: null,
+    inference: null,
+  }));
+  await openJob(page, [], undefined, undefined, undefined, crowd);
+  await expect(page.getByTestId("object-count")).toHaveText("40");
+  const chips = page.getByTestId("tag-layer").getByTestId("shape-tag");
+  const boxes = await chips.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const rect = node.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, w: rect.width, h: rect.height };
+    }),
+  );
+  expect(boxes.length).toBeGreaterThan(0);
+  expect(boxes.length).toBeLessThan(40);
+  for (const [i, a] of boxes.entries()) {
+    for (const b of boxes.slice(i + 1)) {
+      const apart = a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y;
+      expect(apart).toBe(true);
+    }
+  }
+});
+
+const NOT_SET_UP = {
+  ...READY_SAM,
+  setup_state: "not_set_up",
+  capabilities: [],
+  produces: [],
+  offers: [],
+  allowed_actions: ["download_weights"],
+} satisfies Wire["ConnectionOut"];
+
+test("the model picker shows every unavailable reason above its footer, and the card follows the hovered row", async ({ page }) => {
+  await page.setViewportSize(TABLET);
+  const second = { ...READY_SAM, id: "77777777-7777-4777-8777-777777777777", name: "second sam" };
+  const items = [
+    READY_SAM,
+    second,
+    {
+      ...READY_SAM,
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "gdino-tiny",
+      capabilities: ["text_detect"],
+      produces: ["bbox"] as Wire["ConnectionOut"]["produces"],
+      offers: offersFor(["text_detect"], ["bbox"]),
+    },
+    { ...NOT_SET_UP, id: "88888888-8888-4888-8888-888888888888", name: "sam2-base-plus-notfetched" },
+    { ...NOT_SET_UP, id: "99999999-9999-4999-8999-999999999999", name: "slimsam-notfetched" },
+  ];
+  await serveApi(page, [], undefined, undefined, undefined, undefined, true);
+  await page.route("**/inference/connections", (route) =>
+    route.fulfill({ json: { items, total: items.length } satisfies Wire["ConnectionPage"] }),
+  );
+  await page.goto(`/jobs/${JOB}`);
+  await page.getByTestId("token-input").fill("a-token");
+  await page.getByTestId("token-submit").click();
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
+  await page.getByTestId("tool-suggest").click();
+  await page.getByTestId("suggest-connection-select").click();
+  await expect(page.getByTestId("suggest-model-list")).toBeVisible();
+
+  const last = page.getByTestId("suggest-model-reason-99999999-9999-4999-8999-999999999999");
+  const footer = (await page.getByTestId("suggest-manage-models").boundingBox())!;
+  const reason = (await last.boundingBox())!;
+  expect(reason.y + reason.height).toBeLessThanOrEqual(footer.y);
+
+  await page.getByTestId("suggest-model-99999999-9999-4999-8999-999999999999").hover();
+  await expect(page.getByTestId("suggest-model-card")).toContainText("slimsam-notfetched");
+  await expect(page.getByTestId("suggest-model-card-reason")).toContainText("Not set up yet");
+  await page.getByTestId(`suggest-model-${second.id}`).hover();
+  await expect(page.getByTestId("suggest-model-card")).toContainText("second sam");
 });

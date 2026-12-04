@@ -264,7 +264,7 @@ import { runAddClass } from "./addClassRules";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { suggestModels } from "./suggestModels";
-import { useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
+import { defaultModel, useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { DetectionOut, SuggestionOut } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
@@ -1263,7 +1263,7 @@ function Workspace({
   */
   const listing = suggestModels(connections.data?.items, sessionKinds, catalog);
   const candidates = listing.outline;
-  const connection = candidates.find((row) => row.id === preferredConnection) ?? candidates[0];
+  const connection = defaultModel(candidates, preferredConnection);
   const serverBlocker = usableBlocker === null && candidates.length === 0 ? "not-capable" : usableBlocker;
   const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
   /**

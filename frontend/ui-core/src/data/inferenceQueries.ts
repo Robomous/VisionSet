@@ -24,9 +24,8 @@
  *
  * ## Which connection, and the limit that is stated rather than hidden
  *
- * The **first `ready` one, in the list's own order**. There is no picker yet, so
- * this is a deliberate limit rather than a design: a workspace with two ready
- * connections always suggests through the older of them.
+ * The remembered choice if it is still offered, else the first `ready` one
+ * whose weights are really there (`defaultModel`), in the list's own order.
  *
  * It is not a hand-mirrored capability table. `setup_state` is the wire's own
  * field and this reads it; the *legality* of the call is the server's answer, and
@@ -170,6 +169,18 @@ export function isUsable(connection: Connection): boolean {
   if (connection.setup_state !== "ready") return false;
   const cache = connection.weights_cache ?? null;
   return cache === null || cache.status === "available";
+}
+
+/**
+ * The model a tool opens on when nobody has chosen: the first, in the list's own
+ * order, whose weights are actually on this machine or that is reached over the
+ * network; a connection whose cache holds no bytes (a placeholder runtime) only when
+ * nothing else is offered. A remembered choice that is still offered always wins.
+ */
+export function defaultModel(models: readonly Connection[], preferredId?: string | null): Connection | undefined {
+  const preferred = models.find((row) => row.id === preferredId);
+  if (preferred !== undefined) return preferred;
+  return models.find((row) => (row.weights_cache?.bytes_cached ?? 1) > 0) ?? models[0];
 }
 
 /** A download request: plain, or the explicit repair of files a check found damaged. */
@@ -697,8 +708,7 @@ export function usableConnection(
   if (ready.length === 0) return { connection: null, candidates: [], blocker: "not-ready" };
   const candidates = modelsFor(ready, { prompt: capability });
   if (candidates.length === 0) return { connection: null, candidates: [], blocker: "not-capable" };
-  const preferred = candidates.find((row) => row.id === preferredId);
-  return { connection: preferred ?? candidates[0], candidates, blocker: null };
+  return { connection: defaultModel(candidates, preferredId) ?? null, candidates, blocker: null };
 }
 
 /** The capability Detect all needs: a model asked in words that answers every instance. */
@@ -734,7 +744,7 @@ export function usableDetectConnection(
   const usable = usableConnection(connections, null, DETECT_CAPABILITY);
   if (usable.blocker !== null) return { connection: null, blocker: usable.blocker };
   const fitting = modelsFor(usable.candidates, { prompt: DETECT_CAPABILITY, geometries: kinds });
-  const fits = fitting.find((row) => row.id === preferredId) ?? fitting[0];
+  const fits = defaultModel(fitting, preferredId);
   return fits === undefined ? { connection: null, blocker: "no-shape" } : { connection: fits, blocker: null };
 }
 

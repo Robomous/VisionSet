@@ -109,9 +109,9 @@ export function StatusMark({ index, marks, track }: { readonly index: number; re
           </span>
         )}
       </TooltipTrigger>
-      <TooltipContent side="left" className="max-w-64">
+      <TooltipContent side="left" collisionPadding={8} className="max-w-64">
         {marks.map((one) => (
-          <span key={one.kind} className="block">
+          <span key={one.kind} className="block [overflow-wrap:anywhere]">
             {one.words}
           </span>
         ))}

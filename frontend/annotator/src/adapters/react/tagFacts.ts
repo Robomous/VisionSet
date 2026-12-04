@@ -94,7 +94,8 @@ export function tagFacts(
     if (points === null || annotation.id === skipId || hiddenIds?.has(annotation.id) === true) continue;
     const color = classColor(classes.get(annotation.label_class), annotation.label_class);
     const one = facts(annotation.id, "object", points, zoom, color, annotation.label_class, numbers.get(annotation.id) ?? null);
-    (selection.has(annotation.id) ? selected : rest).push(one);
+    if (selection.has(annotation.id)) selected.push(one);
+    else rest.push({ ...one, request: { ...one.request, droppable: true } });
   }
   for (const label of overlay ?? []) {
     if (hiddenIds?.has(label.id) === true) continue;

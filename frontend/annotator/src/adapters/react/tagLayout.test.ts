@@ -79,6 +79,16 @@ describe("chips that would collide", () => {
     expect(layoutTags([...crowd, d], FRAME).get("d")?.side).toBe("below");
   });
 
+  it("leaves out a droppable chip with nowhere free, and keeps a chip that is not droppable", () => {
+    const crowd = [0, 1, 2, 3].map((step) => request(`s${step}`, 100, 100 - step * 24, 10, 10, 200));
+    const e: TagRequest = { ...request("e", 90, 150, 120, 120), anchor: [400, 400] };
+    const dropped = layoutTags([...crowd, e, { ...request("d", 100, 100, 40, 40), droppable: true }], FRAME);
+    expect(dropped.has("d")).toBe(false);
+    expect(dropped.has("s0")).toBe(true);
+    const kept = layoutTags([...crowd, e, request("d", 100, 100, 40, 40)], FRAME);
+    expect(kept.get("d")).toEqual({ side: "above", compact: true, step: 0 });
+  });
+
   it("answers the same decisions at a zoom that moves nothing, so a memo can hold", () => {
     const at = (zoom: number): unknown =>
       [...layoutTags([request("a", 100 * zoom, 100 * zoom), request("b", 400 * zoom, 300 * zoom)], FRAME * zoom)];
@@ -167,5 +177,25 @@ describe("the zoom tags are laid out at", () => {
     expect(layoutZoom(1.5)).toBeCloseTo(Math.SQRT2);
     expect(layoutZoom(0.34)).toBeCloseTo(0.25);
     expect(layoutZoom(0.36)).toBeCloseTo(Math.SQRT1_2 / 2);
+  });
+});
+
+describe("a crowd of shapes", () => {
+  const crowd = Array.from({ length: 60 }, (_unused, index) => box(`n${index}`, 100 + (index % 4) * 6, 100 + (index % 5) * 6));
+  const document = documentFromWire({ asset: { id: "asset", width: 1000, height: 800 }, schema: SCHEMA, annotations: crowd });
+
+  it("draws fewer names than shapes, and a dropped chip answers no press", () => {
+    const plan = tagPlan({ document, selection: EMPTY_SELECTION, hiddenIds: new Set<string>() }, 1);
+    expect(plan.placements.size).toBeLessThan(plan.facts.length);
+    const dropped = plan.facts.find((one) => !plan.placements.has(one.request.id))!;
+    expect(chipRect(plan, dropped, 1)).toBeNull();
+    const anchor = dropped.request.anchor;
+    expect(chipAt(plan, 1, anchor[0], anchor[1] - 18)?.request.id).not.toBe(dropped.request.id);
+  });
+
+  it("always draws a selected shape's name", () => {
+    const selection = new Set(["n59"]);
+    const plan = tagPlan({ document, selection, hiddenIds: new Set<string>() }, 1);
+    expect(plan.placements.has("n59")).toBe(true);
   });
 });

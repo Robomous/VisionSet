@@ -120,22 +120,16 @@ describe("every drawn object wears its tag", () => {
     );
 
     // `b` is hidden, so untagged, and `c` is still 3 — hiding renumbers nothing.
-    // (The three share a box, so the later tags collapse to their numbers.)
-    expect(numbered()).toEqual([
-      ["a", "1"],
-      ["c", "3"],
-    ]);
+    // (The three share a box, so `c` has nowhere free and is left out.)
+    expect(numbered()).toEqual([["a", "1"]]);
   });
 
   it("puts the selection's tag first, so it is the one that keeps its corner", () => {
     render(paint([annotation("a", "vehicle"), annotation("b", "pedestrian")], selectionOf(["b"])));
 
-    expect(numbered()).toEqual([
-      ["b", "2"],
-      ["a", "1"],
-    ]);
-    // The first keeps its name; the one that gave way is its number.
-    expect(tags()).toEqual(["pedestrian2", "1"]);
+    // The first keeps its name; the one that gave way is left out, not piled on it.
+    expect(numbered()).toEqual([["b", "2"]]);
+    expect(tags()).toEqual(["pedestrian2"]);
   });
 
   it("is display only: hidden from assistive technology, and no control", () => {
