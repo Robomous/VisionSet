@@ -16,11 +16,12 @@
 
 import { render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AnnotationSchema } from "@visionset/annotator";
 import type { JSX } from "react";
 
 import { TooltipProvider } from "@robomous/ui-core";
+import { stubResizeObserver } from "../testing/resizeObserver.js";
 
 import { ClassRegion } from "./ClassRegion";
 import {
@@ -29,6 +30,12 @@ import {
   MIN_CLASS_ROWS,
   classListHeight,
 } from "./classRegionLayout";
+
+// The keypoints row is a Tooltip trigger. See `testing/resizeObserver.ts`.
+beforeEach(() => stubResizeObserver());
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 /** A schema of `n` classes, named so the row order is readable in a failure. */
 function schemaOf(n: number): AnnotationSchema {
