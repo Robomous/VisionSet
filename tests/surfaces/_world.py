@@ -12,16 +12,18 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from tests.fixtures.media import write_image, write_unsupported_file
 
 from visionset.kernel.domain import (
+    PRE_LABEL_JOB_TYPE,
     Annotation,
     AssetProgress,
     BackgroundJobSpec,
     BboxGeometry,
     LabelClass,
+    pre_label_job_payload,
 )
 from visionset.kernel.services import (
     AnnotationService,
@@ -187,6 +189,21 @@ def queue_job(world: World) -> None:
     workspace = WorkspaceService.open(world.root)
     try:
         spec = BackgroundJobSpec(type="export.release", payload={})
+        world.queued_job = workspace.job_queue.enqueue(spec).id
+    finally:
+        workspace.close()
+
+
+def queue_pre_label(world: World) -> None:
+    """A pre-labeling run queued on the open job that nothing will claim."""
+    assert world.job_id is not None and world.batch_id is not None
+    workspace = WorkspaceService.open(world.root)
+    try:
+        spec = BackgroundJobSpec(
+            type=PRE_LABEL_JOB_TYPE,
+            payload=pre_label_job_payload(world.job_id, world.batch_id, uuid4(), 0.35),
+            idempotent=True,
+        )
         world.queued_job = workspace.job_queue.enqueue(spec).id
     finally:
         workspace.close()

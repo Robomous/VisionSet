@@ -321,13 +321,19 @@ def test_an_update_replaces_the_whole_value_and_keeps_the_stored_asset(
     )
     assert (refused["code"], refused["index"]) == ("INVALID_ANNOTATION", 0)
 
-    # ...and the model's own reference and score are kept.
-    updated = payload(
+    # ...so is naming another model, rather than being silently ignored...
+    other = error(
         call(
             "update_annotations",
             job_id=job_id,
             annotations=[{**edit, "provenance": "model", "model_ref": "other@2"}],
         )
+    )
+    assert (other["code"], other["index"]) == ("INVALID_ANNOTATION", 0)
+
+    # ...and left out, the model's own reference and score are kept.
+    updated = payload(
+        call("update_annotations", job_id=job_id, annotations=[{**edit, "provenance": "model"}])
     )
     assert updated["items"][0]["geometry"] == moved
     assert updated["items"][0]["provenance"] == "model"

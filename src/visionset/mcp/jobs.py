@@ -56,7 +56,7 @@ from visionset.kernel.services import (
 )
 from visionset.mcp._autostart import autostarted
 from visionset.mcp._errors import from_arguments
-from visionset.mcp._progress import PreLabelProgress, reporting
+from visionset.mcp._progress import PreLabelProgress, call_cancelled, reporting
 from visionset.mcp._resolve import ConnectionRef, identifier
 from visionset.mcp._surface import mcp_job
 from visionset.mcp._workspace import opened_workspace
@@ -184,11 +184,12 @@ def pre_label_job(
 
     One forward pass per untouched asset, so expect minutes (send a `progressToken`
     to receive progress, or set a request timeout for the whole run). Only assets
-    nothing has touched are labeled, at `pre_labeled`. Interrupting is safe: calling
-    again resumes. `replace_model_labels` also rewrites model labels on frames still
-    `pre_labeled`, and cannot be undone. Read `plan` in the result whenever
-    `assets_labeled` is lower than expected; `get_pre_label_plan` answers the same
-    without running.
+    nothing has touched are labeled, at `pre_labeled`. Cancelling the request, or
+    `cancel_pre_label` from another call, stops it between whole frames and the
+    result reads `stopped_early` true; calling again resumes. `replace_model_labels`
+    also rewrites model labels on frames still `pre_labeled`, and cannot be undone.
+    Read `plan` in the result whenever `assets_labeled` is lower than expected;
+    `get_pre_label_plan` answers the same without running.
 
     Also refused: a batch that is not `in_annotation`, a `task` or `prompt` the
     model does not offer, and a deployment without the local runtime.
@@ -210,10 +211,34 @@ def pre_label_job(
             prompt=named_prompt(prompt),
             on_plan=counted.planned,
             on_progress=counted.asset_done,
+            should_stop=call_cancelled,
             observer=pre_label_observer(Surface.MCP),
         )
         counted.finish()
     return {"job_id": str(resolved_job), **_pre_label_outcome(outcome, counted.plans[0])}
+
+
+def cancel_pre_label(job_id: JobRef) -> JobDetail:
+    """Stop the pre-labeling run under way on a job, wherever it was started.
+
+    Reaches a run `pre_label_job`, `pre_label_batch` or `pre_label_project` started in
+    another call, and one the browser, the REST API or a terminal started. A queued run
+    is cancelled outright; a running one stops at an asset boundary within about half a
+    second, so the frame in flight commits or rolls back whole and every earlier frame
+    keeps its `pre_labeled` labels. Nothing is undone: remove or correct those labels as usual.
+
+    Answers `get_job`'s shape. `pre_label_run.state` reads `cancelled` once the run has
+    stopped (a running one may still read `running` for a moment). A job with no live
+    run is answered unchanged, so cancelling twice is not an error.
+
+    Proposals are not runs: `propose_annotations` writes nothing and
+    `accept_proposals` lands whole or not at all, so neither is cancelled here.
+    """
+    with opened_workspace() as workspace:
+        resolved = identifier(job_id, what="job_id")
+        service = JobService(workspace)
+        service.cancel_pre_label(resolved)
+        return _job_payload(service, resolved)
 
 
 def complete_job(job_id: JobRef) -> JobDetailStarted:

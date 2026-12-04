@@ -119,20 +119,7 @@ class SqliteJobQueue:
         handler owns the only safe places to stop, so all this can do is say so.
         """
         with self._store.unit_of_work() as uow:
-            job = self._require(uow.jobs.get(job_id), job_id)
-            if job.settled:
-                return job
-            if job.state is BackgroundJobState.QUEUED:
-                return uow.jobs.update(
-                    job.model_copy(
-                        update={
-                            "state": BackgroundJobState.CANCELLED,
-                            "cancel_requested": True,
-                            "finished_at": datetime.now(UTC),
-                        }
-                    )
-                )
-            return uow.jobs.update(job.model_copy(update={"cancel_requested": True}))
+            return self._require(uow.request_job_cancel(job_id, now=datetime.now(UTC)), job_id)
 
     def sweep_orphans(self, *, reason: str) -> list[BackgroundJob]:
         """Fail every ``running`` row, and re-queue the idempotent ones as new jobs.

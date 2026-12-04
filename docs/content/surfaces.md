@@ -28,12 +28,13 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Build and approve batches | yes | yes | `batch approve` | `create_batch`, `approve_batch` |
 | Work a job: read assets, set progress | yes | yes | `job next`, `job mark` | `next_pending_assets`, `set_asset_progress` |
 | Confirm a job's pre-labeled assets in bulk, unseen | no: **Confirm labels** one frame at a time | `POST /jobs/{id}/confirm-pre-labeled` | `job confirm-pre-labeled` | `confirm_pre_labeled` |
-| Create and edit annotations | yes | yes | **no** | `add_annotations`, `update_annotations`, `delete_annotations` |
+| Create and edit annotations | yes | yes | `annotation add`, `annotation update`, `annotation delete`, `annotation list` (a JSON payload from a file or stdin) | `add_annotations`, `update_annotations`, `delete_annotations` |
 | See the image | yes | yes | no | `get_asset_image` |
 | View a scan | a 3D view | `GET .../points` (thinned points) | no | `get_asset_image` (the top-down thumbnail only) |
 | Tracks across frame occurrences in a sequence | The annotator's Tracks popover | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `*_track`, `*_tracks`, `get_track_status` |
 | Camera calibration of a source or an asset | - | `GET/PUT/DELETE .../calibration` | `calibration show/set/clear` | `get_calibration`, `set_calibration`, `clear_calibration` |
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
+| Cancel a pre-labeling run, wherever it was started | no | `POST /background-jobs/{id}/cancel`, with the id from `pre_label_run.job_id` | `job cancel-pre-label` | `cancel_pre_label`, or cancel the request |
 | Choose the task and prompt kind a run asks with, and read its plan first | no | `task`, `prompt` on the pre-label routes and `GET /batches/{id}/pre-label` | `--task`, `--prompt`; `inference plan` | `task`, `prompt`; `get_pre_label_plan` |
 | Propose labels for one asset without writing, then accept some | no | `POST /jobs/{id}/assets/{asset_id}/proposals`, `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
@@ -70,14 +71,58 @@ Use the following routes when an operation is available through a different surf
 | **No media upload over MCP.** `ingest` reads a directory on the machine the server runs on, top level only. | A stdio tool call carries JSON, not a file; media is a bulk transfer that REST (`multipart` upload, then an ingest job) already does. | Put the media on the server's machine, or upload over REST or the browser. |
 | **No dataset import over REST or in the browser.** `import` and `import_dataset` read a directory on the machine VisionSet runs on. | REST has no route that takes a server-side path, because it would hand every token holder an arbitrary-directory read, and there is no upload variant yet. | Run `visionset import` or the MCP tools on that machine. See [import.md](import.md). |
 | **The browser's quality report is a summary.** The Dataset section shows the `draft` and `release` reports' counts and findings, but no `target` report and no evidence ids. | An asset has no address of its own in the app to link to, and what one model's format loses is already the Export panel's preflight. | Read the evidence or a `target` report over REST, the CLI or MCP. See [quality.md](quality.md). |
-| **The CLI cannot create, edit or delete annotations.** | Drawing a label is an interactive judgement. `job mark` records progress only; annotation is a browser, REST or MCP step, or a model's with `pre-label`. | Use the browser, REST or MCP. |
 | **Dataset curation is not on the CLI or MCP.** Removing an asset and reading the membership log are REST, browser (removal only) and SDK operations; there is no CLI command for either, and no CLI command to open a correction batch. | Removal and the log are left off MCP and the CLI on purpose: removal is a judgement about what a dataset should contain, and the log is an audit record a person reads. The CLI also has no command to open a correction batch. | Use the browser or REST; the log is `GET /datasets/{id}/changes`. A correction batch can be opened over REST, in the browser or with MCP `create_correction_batch`. See [datasets](datasets.md#which-surface-reaches-curation). |
 | **Workspace creation and API tokens are CLI-only.** | They act on the machine's own files and credentials, so there is no remote tool to call. | `visionset init`, `visionset token ...`. |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
-| **MCP offers no job cancel, and the CLI offers none either.** Cancelling a queued or running background job is `POST /background-jobs/{id}/cancel` and the SDK's `job_queue.request_cancel`; no MCP tool and no CLI command reaches it. | Background jobs are long-running work a browser or a REST client follows; the MCP server offers no job tracking at all ([mcp.md](mcp.md#what-is-not-here-and-why)), and the CLI has no command for it. | Cancel over REST or the browser. |
-| **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, class detection, or background-job tracking and cancel. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
-| **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `batch pre-label` and `job pre-label` are the terminal's way to ask a model for labels. | Use the browser or REST, or pre-label. See [inference](inference.md#suggesting-a-shape-from-a-click). |
+| **The CLI and MCP cancel only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row. | Cancel over REST; the browser offers no cancel. |
+| **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, class detection, or background-job tracking and a cancel for anything but a pre-labeling run. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
+| **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `inference propose` and `inference accept` (and `pre-label`) are the terminal's way to ask a model for labels without a click or a class name. | Use the browser or REST, or propose and accept. See [inference](inference.md#suggesting-a-shape-from-a-click). |
 | **MCP asset listings carry no original filename.** | An asset is identified by its id and content hash; the name it arrived under is not part of its identity. | Identify an asset by `asset_id`. |
+
+## Destructive operations
+
+Every surface follows one policy, and the kernel decides it. Destroying a lifecycle entity, a
+project or a batch, takes `confirm=True` and refuses without it (`CONFIRMATION_REQUIRED`); each
+surface asks in its own idiom and passes the answer down. Removing configuration that no stored
+work points at takes no kernel confirmation. MCP adds one gate of its own for an agent: every
+tool that removes a whole entity is left out of the listing unless a person started the server
+with `--allow-destructive`.
+
+| Operation | What it destroys | REST | CLI | MCP |
+| --- | --- | --- | --- | --- |
+| Delete a project | the project, its dataset, batches, jobs, annotations and releases (stored image bytes stay) | `?confirm=true` | - | `delete_project` with `confirm: true`, listed only with `--allow-destructive` |
+| Delete a batch | the batch, its jobs and their progress; its annotations are not deleted, but no job reaches them any more; a `completed` batch is refused whatever `confirm` says | `?confirm=true` | - | `delete_batch` with `confirm: true`, listed only with `--allow-destructive` |
+| Delete an inference connection | its configuration; annotations keep their model provenance | no gate | `inference delete` asks unless `--yes` | `delete_inference_connection`, listed only with `--allow-destructive` |
+| Delete a preprocessing recipe | the recipe; every export kept its own copy | no gate | `recipe delete`, no prompt | `delete_preprocessing_recipe`, listed only with `--allow-destructive` |
+| Delete annotations | the listed annotations, all or none | `DELETE /jobs/{id}/annotations?id=...` | `annotation delete JOB ID...` | `delete_annotations` |
+| Delete a track | the track; its annotations only when the call asks for them | `?with_annotations=` | `track delete --with-annotations` | `delete_track` with `with_annotations` |
+| Rewrite a model's unreviewed labels | the `pre_labeled` labels a new run supersedes | `replace_model_labels` | `--replace-model-labels` | `replace_model_labels` |
+| Delete a published release | no surface deletes one on its own; a release goes only with its project | - | - | - |
+
+**Deleting annotations is the annotator's edit loop, not the destruction of a lifecycle entity**,
+and is the written exception to the `confirm` rule (`ConfirmationRequired` in
+`kernel/errors.py`). The same contract holds on REST, the CLI and MCP, with nothing added by any
+one of them:
+
+- **Explicit ids only.** Every annotation to remove is named by id. No surface deletes "every
+  annotation on an asset", "on a job" or "on a batch". The broadest deletion is the list a caller
+  wrote out, or a track's own annotations when the call says `with_annotations`.
+- **All or none.** One unknown id, or one asset outside the job, refuses the whole call and
+  nothing is removed.
+- **The write gates protect reviewed and released work.** The batch must be `in_annotation`
+  (`BATCH_NOT_IN_ANNOTATION`) and the job not completed (`JOB_FINISHED`). The asset must still be
+  `unannotated`, `annotated` or `pre_labeled` (`ASSET_NOT_WRITABLE`), so an `accepted`,
+  `skipped` or `review_pending` asset refuses. A completed batch is never written again, and a
+  published release is a frozen snapshot that no annotation deletion reaches.
+- **Nothing undoes a deletion.** Re-adding a label creates a new annotation with a new id.
+
+An agent is the one caller for whom a parameter is not a person's consent. MCP therefore leaves
+the `confirm`-gated tools out of its listing unless a person starts the server with
+`--allow-destructive` ([mcp.md](mcp.md#destructive-tools-are-not-offered-unless-you-ask)).
+`delete_annotations` and `delete_track` stay listed because they are the edit loop, so the
+consent for them is the person's instruction, not a flag. An agent should delete only labels it
+wrote in the same task or labels the person asked it to remove, and should ask first, naming the
+count and the assets, before removing labels anyone else wrote.
 
 ## An agent's quickstart
 

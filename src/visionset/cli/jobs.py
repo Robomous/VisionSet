@@ -1,9 +1,10 @@
 # usage: from visionset.cli.jobs import job_app
 """``visionset job`` — the annotator's unit of work, driven from a shell.
 
-Eight commands: ``list``, ``next``, ``progress``, ``start``, ``mark``,
-``confirm-pre-labeled``, ``complete``, and ``pre-label``, which invokes shared
-inference inline because a terminal has no dispatcher — ``batch pre-label``'s pattern, one job down.
+Nine commands: ``list``, ``next``, ``progress``, ``start``, ``mark``,
+``confirm-pre-labeled``, ``complete``, ``pre-label``, which invokes shared
+inference inline because a terminal has no dispatcher — ``batch pre-label``'s pattern,
+one job down — and ``cancel-pre-label``, which stops a run started anywhere.
 
 ``next`` and ``mark`` are what make "the full cycle without touching Python"
 true: a batch cannot be completed until every asset has settled, and nothing else
@@ -12,11 +13,9 @@ outstanding without this module rebuilding the job-to-asset join the API does
 server-side.
 
 **Say the wart out loud.** ``--progress annotated`` records that somebody labeled
-an asset, and the CLI writes no labels — geometry comes from a canvas or a model,
-not from typing. A release published off a batch driven this way carries
-``annotation_count: 0``, and that is what its manifest honestly says. The command
-exists because the *lifecycle* has to be reachable from a script, not because it
-is how labelling is meant to happen.
+an asset and writes no label; labels come from ``pre-label`` or ``visionset
+annotation``. A release published off a batch driven only with ``mark`` carries
+``annotation_count: 0``, and that is what its manifest honestly says.
 
 Ids only, for jobs and assets both: neither has a name, and both ids come off the
 previous command's stdout.
@@ -43,7 +42,7 @@ from visionset.inference import (
     pre_label_recorded,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
-from visionset.kernel.domain import MARK_TRANSITIONS, AssetProgress
+from visionset.kernel.domain import MARK_TRANSITIONS, AssetProgress, BackgroundJobState
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
 
 job_app = typer.Typer(help="Drive annotation jobs.", no_args_is_help=True)
@@ -284,6 +283,36 @@ def job_complete(
         return
     note(f"Job {completed.id} is now {completed.state.value}.")
     typer.echo(str(completed.id))
+
+
+@job_app.command("cancel-pre-label")
+def job_cancel_pre_label(
+    job: JobArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Stop the pre-labeling run under way on a job, wherever it was started.
+
+    Reaches a run another terminal, an agent, the browser or the API started. A
+    queued run is cancelled outright; a running one stops at an asset boundary, so
+    the frame in flight lands or rolls back whole and earlier frames keep their
+    pre_labeled labels. A job with no live run is left as it is.
+    """
+    with opened_workspace(workspace) as service:
+        service_jobs = JobService(service)
+        run = service_jobs.cancel_pre_label(job)
+        found = service_jobs.get(job)
+        batch = service_jobs.batch(job)
+    if json_out:
+        document(wire.job(found, batch_id=batch.id, batch_state=batch.state, pre_labeled=run))
+        return
+    if run is None:
+        note(f"Job {job} has no pre-labeling run.")
+    elif run.state is BackgroundJobState.RUNNING:
+        note(f"Asked pre-labeling run {run.job_id} to stop; it stops at an asset boundary.")
+    else:
+        note(f"Pre-labeling run {run.job_id} on job {job} is {run.state.value}.")
+    typer.echo(str(job))
 
 
 @job_app.command("pre-label")

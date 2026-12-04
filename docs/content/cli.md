@@ -54,7 +54,11 @@ visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
 visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset job cancel-pre-label JOB_ID
 
+visionset annotation list JOB_ID ASSET_ID
+visionset annotation add|update JOB_ID FILE|-
+visionset annotation delete JOB_ID ANNOTATION_ID...
 visionset track occurrences|list --source SOURCE_ID
 visionset track occurrences --asset ASSET_ID
 visionset track show TRACK_ID
@@ -601,12 +605,52 @@ inline execution, and it is what that command loops. A `completed` job is refuse
 passed over - naming one job is a decision to run it. With `--json` the outcome carries the
 `job_id` beside the counts.
 
-**`--progress annotated` records that somebody labeled an asset, and no command here but
-`pre-label` and `inference accept` writes a label** - geometry comes from a canvas or a model, not from typing. A
-release published off a batch driven
-this way reports `annotation_count: 0`, and its manifest says so. These commands exist because the
-lifecycle must be drivable from a script, not because this is how labelling happens. See
+`cancel-pre-label JOB` stops the pre-labeling run under way on the job, whichever surface started
+it - another terminal, an agent, the browser or the API - through `JobService.cancel_pre_label`. A
+queued run is cancelled outright and a running one stops at an asset boundary within about half a second, so the frame in
+flight lands or rolls back whole. A job with no live run is left as it is, and an unknown job is
+`JOB_NOT_FOUND`. `--json` prints the job, the shape `complete --json` prints, with
+`pre_label_run` showing the run. Ctrl-C on a running `pre-label` interrupts the command instead:
+the frame in flight rolls back and the run reads `failed`. See
+[batches.md](batches.md#pre-labeling) for what each surface can cancel.
+
+**`--progress annotated` records that somebody labeled an asset and writes no label.** Labels come
+from `pre-label`, `inference accept` or `visionset annotation` below. A release published off a
+batch driven only with these commands reports `annotation_count: 0`, and its manifest says so. See
 [jobs.md](jobs.md#at-a-terminal).
+
+### `visionset annotation`
+
+`list JOB_ID ASSET_ID` prints the annotations on one asset of a job; read it first, because
+`update` and `delete` address annotations by id. `add JOB_ID FILE` and `update JOB_ID FILE` read a
+UTF-8 JSON array of annotations from a file, or from stdin when `FILE` is `-` (a terminal is
+refused); `NaN` and `Infinity` are refused; the items are the ones
+MCP's `add_annotations` and `update_annotations` take (`asset_id`, `label_class`, `geometry`,
+`attributes`, `provenance`, `model_ref`, `confidence`; an update item is addressed by `id` and
+replaces the annotation whole, except that `provenance` must equal the stored one and `model_ref`
+and `confidence` are kept from it - left out, or sent equal, never changed). `delete JOB_ID ANNOTATION_ID...` removes the ids named.
+
+These call the same `AnnotationService` as REST and MCP, so the rules are the service's: each label
+is judged against the schema version the job's batch pinned (the pinned version comes back as
+`schema_version` on every annotation), a label on an asset that was skipped, submitted or accepted
+is refused as `ASSET_NOT_WRITABLE`, a completed job as `JOB_FINISHED`, and a batch that is not
+`in_annotation` refuses every write. Those are the three write gates: batch state, asset progress
+and job state.
+
+`add` is for a person's or an agent's own deliberate labels. Unattended model output belongs to
+`pre-label`, or to `inference propose` then `inference accept`, which record their own provenance
+and review state.
+Geometry is in the asset's own pixels, never normalized (metres, or the source's frame, for the 3D
+shapes). Each command is one transaction, all or none. A malformed payload is a usage error (exit
+2) naming the item, for example `1.geometry.bbox.width: Input should be greater than 0`; a refusal is exit 1, with the code and detail
+under `--json`. `--json` prints `{items, total}`, or `{deleted}` for `delete`.
+
+Two differences from MCP, both on purpose: a write does not start a `pending` job (the write gate
+accepts one, and the CLI keeps `job start` explicit), so there is no `job_started`; and `delete`
+asks for no confirmation, as the kernel, REST and MCP do not - taking a label off is the edit loop,
+and a batch that is no longer `in_annotation` refuses it. `delete` removes only the ids it is
+given; there is no "every annotation on an asset" form. The policy for every destructive operation
+is in [surfaces.md](surfaces.md#destructive-operations).
 
 ### `visionset track`
 
@@ -883,14 +927,13 @@ Use the comparison below to find which surface offers an operation.
 | Renaming a project | REST |
 | A dataset's change log, and removing an asset from a dataset | REST |
 | A release's manifest and fold assignment (`release split-report` is on the CLI) | REST |
-| Writing, editing or deleting annotations | REST, MCP |
 | Job assignee, project stats, an asset's batches, a trunk asset's annotations | REST |
 | Model-suggested bounds | REST |
 | Ingest jobs, video imports, background jobs, and the home summary | REST |
 | Preprocessing preview | REST |
 
-The CLI does not expose these. Annotation-state commands such as `job mark` move progress and
-write no labels.
+The CLI does not expose these. `job mark` moves progress and writes no labels; labels are
+written by `annotation` and `pre-label`.
 
 ### Not on REST or MCP
 

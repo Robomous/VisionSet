@@ -461,6 +461,15 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def cancel_pre_label(self, which: str) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            target = uuid4() if which == "unknown" else self.world.job_id
+            run = JobService(ws).cancel_pre_label(target)
+            assert run is not None
+            return ok(state=run.state.value)
+
+        return self._try(act)
+
     def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
 
@@ -620,6 +629,18 @@ class Rest(Surface):
             lambda body: ok(state=body["state"], cancel_requested=body["cancel_requested"]),
         )
 
+    def cancel_pre_label(self, which: str) -> Outcome:
+        target = uuid4() if which == "unknown" else self.world.job_id
+        found = self._answer(self.client.get(f"/jobs/{target}"), 200)
+        if "refused" in found:
+            return found
+        run = found["pre_label_run"]["job_id"]
+        self._answer(self.client.post(f"/background-jobs/{run}/cancel"), 200)
+        return self._fold(
+            self._answer(self.client.get(f"/jobs/{target}"), 200),
+            lambda body: ok(state=body["pre_label_run"]["state"]),
+        )
+
     def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
         project_id = uuid4() if project == "unknown" else self.world.project_id
@@ -696,6 +717,31 @@ class Cli(Surface):
         threshold = [] if min_confidence is None else ["--min-confidence", str(min_confidence)]
         code, body = self._run("job", "confirm-pre-labeled", str(self.world.job_id), *threshold)
         return self._fold(code, body, lambda found: _confirmation_fields(found, self.names))
+
+    def cancel_pre_label(self, which: str) -> Outcome:
+        target = uuid4() if which == "unknown" else self.world.job_id
+        code, body = self._run("job", "cancel-pre-label", str(target))
+        return self._fold(code, body, lambda found: ok(state=found["pre_label_run"]["state"]))
+
+    def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
+        document = self.scratch / "annotations.json"
+        document.write_text(
+            json.dumps(
+                [
+                    {
+                        "asset_id": str(self._asset(item["asset"])),
+                        "label_class": item["label_class"],
+                        "geometry": item["geometry"],
+                        "attributes": item["attributes"],
+                        "provenance": "human",
+                    }
+                    for item in items
+                ]
+            ),
+            encoding="utf-8",
+        )
+        code, body = self._run("annotation", "add", str(self.world.job_id), str(document))
+        return self._fold(code, body, lambda found: _annotation_fields(found["items"], self.names))
 
     def release_publish(self, tag: str) -> Outcome:
         code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
@@ -826,6 +872,13 @@ class Mcp(Surface):
                 }
                 for item in items
             ],
+        )
+
+    def cancel_pre_label(self, which: str) -> Outcome:
+        return self._fold(
+            "cancel_pre_label",
+            lambda found: ok(state=found["pre_label_run"]["state"]),
+            job_id=str(uuid4() if which == "unknown" else self.world.job_id),
         )
 
     def confirm_pre_labeled(self, min_confidence: float | None) -> Outcome:

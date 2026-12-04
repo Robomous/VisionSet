@@ -1060,7 +1060,10 @@ def pre_label_recorded(
     work nobody asked it to. The orphan sweep settles it ``failed`` instead.
 
     A cancel request on the row — ``POST /jobs/{id}/cancel`` from a server on the
-    same workspace — stops the run at its next asset, as it would a queued one.
+    same workspace, or ``JobService.cancel_pre_label`` from any surface — stops
+    the run at its next asset, as it would a queued one. ``should_stop``, the
+    caller's own cancellation, stops it at the same boundary; either way the row
+    settles ``cancelled``, never ``succeeded``.
 
     ``observer`` hears of the row once it is written and again once it is
     settled, with the receipt the row was given — which is how a surface tracks
@@ -1150,7 +1153,9 @@ def pre_label_recorded(
             )
         raise
     if row:
-        cancelled = outcome.stopped_early and reporter[0].is_cancelled()
+        # ``stopped_early`` is only ever set by ``stop``, and both of its sources
+        # are a cancellation: a request on the row, or the caller's own.
+        cancelled = outcome.stopped_early
         settle(
             BackgroundJobOutcome(
                 state=BackgroundJobState.CANCELLED if cancelled else BackgroundJobState.SUCCEEDED,
@@ -1192,6 +1197,7 @@ def _pre_label_one(
     prompt: ModelCapability | None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None,
     on_progress: Callable[[Batch, int, int], None] | None,
+    should_stop: Callable[[], bool] | None,
     pool: ProviderPool | None,
     observer: RecordedRunObserver | None,
 ) -> PreLabeledJob:
@@ -1216,6 +1222,7 @@ def _pre_label_one(
         prompt=prompt,
         on_plan=record,
         on_progress=progress,
+        should_stop=should_stop,
         pool=pool,
         observer=observer,
     )
@@ -1234,6 +1241,7 @@ def pre_label_selection(
     on_batch: Callable[[Batch], None] | None = None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
     on_progress: Callable[[Batch, int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
     pool: ProviderPool | None = None,
     observer: RecordedRunObserver | None = None,
 ) -> list[PreLabeledJob]:
@@ -1243,13 +1251,16 @@ def pre_label_selection(
     must precede the first forward pass belong to the caller that builds it.
     ``on_plan`` receives the job's index within its batch. A failure part-way
     propagates, and what earlier jobs entered stays entered, so calling again
-    resumes over what is still untouched.
+    resumes over what is still untouched. ``should_stop`` stops the job in
+    flight at its next asset and starts no further job.
     """
     ran: list[PreLabeledJob] = []
     for batch in selected:
         if on_batch is not None:
             on_batch(batch)
         for index, job in enumerate(open_jobs_of(workspace, batch.id)):
+            if should_stop is not None and should_stop():
+                return ran
             ran.append(
                 _pre_label_one(
                     workspace,
@@ -1263,6 +1274,7 @@ def pre_label_selection(
                     prompt=prompt,
                     on_plan=on_plan,
                     on_progress=on_progress,
+                    should_stop=should_stop,
                     pool=pool,
                     observer=observer,
                 )

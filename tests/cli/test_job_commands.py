@@ -1,10 +1,11 @@
-"""``visionset job`` — the eight commands that make the lifecycle drivable."""
+"""``visionset job`` — the commands that make the lifecycle drivable."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import (
@@ -20,11 +21,20 @@ from tests.cli._flow import (
     workspace,
 )
 from tests.cli.test_batch_commands import _connection, _FakePool, _FakePredictor
+from tests.mcp._flow import call as mcp_call
+from tests.mcp._flow import error as mcp_error
+from tests.mcp._flow import payload as mcp_payload
 
 from visionset.cli.main import app
 from visionset.inference import prelabel as prelabel_module
-from visionset.kernel.domain import AssetProgress, GeometryType
-from visionset.kernel.services import WORKSPACE_ENV_VAR
+from visionset.jobs import prelabel
+from visionset.kernel.domain import (
+    PRE_LABEL_JOB_TYPE,
+    AssetProgress,
+    BackgroundJobSpec,
+    GeometryType,
+)
+from visionset.kernel.services import WORKSPACE_ENV_VAR, WorkspaceService
 
 
 @pytest.fixture(autouse=True)
@@ -330,3 +340,43 @@ def test_confirm_pre_labeled_bounds_the_threshold(root: Path, tmp_path: Path) ->
     job = jobs_of(root, batch)[0]
     result = run(root, "job", "confirm-pre-labeled", job, "--min-confidence", "1.5")
     assert result.exit_code == 2, result.output
+
+
+# --- cancel-pre-label ----------------------------------------------------------
+
+
+def test_cancel_pre_label_settles_a_queued_run_and_answers_the_job(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    (job,) = jobs_of(root, batch)
+    assert "has no pre-labeling run" in run(root, "job", "cancel-pre-label", job).output
+    with WorkspaceService.open(root) as service:
+        queued = service.job_queue.enqueue(
+            BackgroundJobSpec(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=prelabel.payload_for(UUID(job), UUID(batch), UUID(_connection(root)), 0.35),
+                idempotent=True,
+            )
+        )
+
+    cancelled = payload(root, "job", "cancel-pre-label", job)
+
+    assert cancelled["id"] == job
+    assert cancelled["pre_label_run"]["job_id"] == str(queued.id)
+    assert cancelled["pre_label_run"]["state"] == "cancelled"
+    assert payload(root, "job", "cancel-pre-label", job) == cancelled
+    monkeypatch.setenv(WORKSPACE_ENV_VAR, str(root))
+    via_mcp = mcp_payload(mcp_call("cancel_pre_label", job_id=job))
+    assert via_mcp["pre_label_run"] == cancelled["pre_label_run"]
+
+
+def test_cancel_pre_label_refuses_an_unknown_job_with_mcps_code(
+    root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    unknown = str(uuid4())
+    result = run(root, "job", "cancel-pre-label", unknown, "--json")
+    assert result.exit_code == 1
+    monkeypatch.setenv(WORKSPACE_ENV_VAR, str(root))
+    mcp_code = mcp_error(mcp_call("cancel_pre_label", job_id=unknown))["code"]
+    assert json.loads(result.stdout)["error"]["code"] == mcp_code == "JOB_NOT_FOUND"

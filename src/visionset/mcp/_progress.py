@@ -1,4 +1,4 @@
-# usage: from visionset.mcp._progress import Progress, PreLabelProgress
+# usage: from visionset.mcp._progress import Progress, PreLabelProgress, call_cancelled
 """Progress notifications for a tool call that blocks for minutes.
 
 Every tool body is a sync function MCPServer runs on a worker thread, and the
@@ -140,3 +140,21 @@ class PreLabelProgress:
         """The run succeeded, so the count it reached is the exact total."""
         reached = self._base + self._job_total
         self._report(reached, reached, f"pre-labeled {reached} of {reached} assets")
+
+
+def call_cancelled() -> bool:
+    """Whether the client cancelled this call, asked from the tool's worker thread.
+
+    A cancelled request cancels the task awaiting this thread, which cannot stop
+    the thread itself; anyio lets the thread ask. Outside a worker thread — a body
+    called directly from Python — nothing can cancel it.
+    """
+    try:
+        anyio.from_thread.check_cancelled()
+    except anyio.NoEventLoopError:
+        return False
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except BaseException:  # noqa: BLE001 - the backend's cancellation exception
+        return True
+    return False

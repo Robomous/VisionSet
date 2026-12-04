@@ -606,6 +606,11 @@ class TrackSplit(TypedDict):
 
 
 @closed
+class AnnotationsDeleted(TypedDict):
+    deleted: int
+
+
+@closed
 class TrackDeletion(TypedDict):
     track_id: str
     annotations_deleted: int

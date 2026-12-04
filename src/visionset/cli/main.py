@@ -10,6 +10,7 @@ from typer.core import TyperGroup
 from visionset import __version__
 from visionset.cli._errors import unexpected_failure
 from visionset.cli._output import document, reset_json_requested
+from visionset.cli.annotations import annotation_app
 from visionset.cli.batches import batch_app
 from visionset.cli.calibration import calibration_app
 from visionset.cli.datasets import dataset_app
@@ -95,6 +96,7 @@ app.command("import")(import_dataset)
 app.add_typer(calibration_app, name="calibration")
 app.add_typer(batch_app, name="batch")
 app.add_typer(job_app, name="job")
+app.add_typer(annotation_app, name="annotation")
 app.add_typer(track_app, name="track")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(release_app, name="release")

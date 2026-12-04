@@ -32,6 +32,7 @@ from visionset.kernel.domain.affine import (
 )
 from visionset.kernel.domain.annotation import (
     Annotation,
+    AnnotationReplacement,
     AnnotationSummary,
     AnnotationTotals,
     InferenceProvenance,
@@ -875,6 +876,7 @@ __all__ = [
     "AnnotationJob",
     "AnnotationJobState",
     "AnnotationOperation",
+    "AnnotationReplacement",
     "AnnotationSchema",
     "AnnotationSummary",
     "AnnotationTotals",

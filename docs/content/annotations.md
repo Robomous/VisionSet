@@ -432,11 +432,12 @@ be constructed, so it never reaches a service to be reported. That is the divisi
 [schemas.md](schemas.md) already draws: per-value validity is pydantic's, validity that needs
 another object is the service's.
 
-**An edit keeps who made the label.** A replacement whose `provenance` differs from the stored
-one is refused with `InvalidAnnotation` (422 `INVALID_ANNOTATION`, `detail.index` naming it), and
-`update` stamps `model_ref` and `confidence` from the stored annotation over whatever the
-replacement carries, the way it keeps the stored `asset_id`: a box a person moved is still a
-model's box, and a person's box cannot be re-stamped as a model's (#952). An edit changes what a
+**An edit keeps who made the label.** `update` takes an `AnnotationReplacement`, not an
+`Annotation`: a replacement whose `provenance`, `model_ref` or `confidence` differs from the stored
+one is refused with `InvalidAnnotation` (422 `INVALID_ANNOTATION`, `detail.index` naming it), and a
+replacement that leaves `model_ref` or `confidence` out keeps the stored one - so a model's label
+can be edited without resending its `model_ref`. `update` stamps all three from the stored
+annotation, the way it keeps the stored `asset_id`: a box a person moved is still a model's box, and a person's box cannot be re-stamped as a model's (#952). An edit changes what a
 label says, never who made it - which is what lets a later batch read an asset whose labels are
 all model-made as `pre_labeled`.
 

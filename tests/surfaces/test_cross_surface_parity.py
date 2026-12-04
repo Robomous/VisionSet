@@ -148,20 +148,20 @@ SCENARIOS: Final = (
         NO_CLI,
         refusal="INVALID_NAME",
     ),
-    Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, NO_CLI),
+    Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, ALL),
     Scenario(
         "annotation-two-assets",
         "open",
         "annotation_add",
         {"items": [_label(0), _label(1)]},
-        NO_CLI,
+        ALL,
     ),
     Scenario(
         "annotation-unknown-class",
         "open",
         "annotation_add",
         {"items": [_label(label_class="boat")]},
-        NO_CLI,
+        ALL,
         refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
@@ -173,7 +173,7 @@ SCENARIOS: Final = (
                 _label(geometry={"type": "polygon", "points": [[1.0, 1.0], [9.0, 1.0], [5.0, 8.0]]})
             ]
         },
-        NO_CLI,
+        ALL,
         refusal="DISALLOWED_GEOMETRY",
     ),
     Scenario(
@@ -181,7 +181,7 @@ SCENARIOS: Final = (
         "open",
         "annotation_add",
         {"items": [_label(attributes={})]},
-        NO_CLI,
+        ALL,
         refusal="MISSING_REQUIRED_ATTRIBUTE",
     ),
     Scenario(
@@ -189,7 +189,7 @@ SCENARIOS: Final = (
         "open",
         "annotation_add",
         {"items": [_label(0), _label(1, label_class="boat")]},
-        NO_CLI,
+        ALL,
         refusal="LABEL_CLASS_NOT_IN_SCHEMA",
     ),
     Scenario(
@@ -308,6 +308,22 @@ SCENARIOS: Final = (
         {"which": "unknown"},
         KERNEL_AND_HTTP,
         refusal="BACKGROUND_JOB_NOT_FOUND",
+    ),
+    Scenario(
+        "cancel-queued-pre-label-run",
+        "open",
+        "cancel_pre_label",
+        {"which": "open"},
+        ALL,
+        expected={"state": "cancelled"},
+    ),
+    Scenario(
+        "cancel-pre-label-on-an-unknown-job",
+        "open",
+        "cancel_pre_label",
+        {"which": "unknown"},
+        ALL,
+        refusal="JOB_NOT_FOUND",
     ),
     Scenario(
         "ingest-fresh-folder",
@@ -498,6 +514,8 @@ def run_scenario(
         world = world_.build(base / "ws", scenario.stage)
         if scenario.verb == "cancel_job":
             world_.queue_job(world)
+        if scenario.verb == "cancel_pre_label":
+            world_.queue_pre_label(world)
         with ExitStack() as stack:
             surface = _surface(name, world, base, stack, monkeypatch)
             outcomes[name] = getattr(surface, scenario.verb)(**scenario.arguments)
@@ -560,23 +578,21 @@ NOT_OFFERED: Final[dict[tuple[str, str], Gap]] = {
         "batches.md",
         "There is no `batch create`",
     ),
-    ("annotation_add", "cli"): Gap(
-        lambda: _cli_has("annotat"),
-        "drawing a label is an interactive judgement; the CLI records progress only",
-        "surfaces.md",
-        "The CLI cannot create, edit or delete annotations.",
-    ),
     ("cancel_job", "cli"): Gap(
-        lambda: _cli_has("cancel"),
-        "the CLI has no background-job commands; cancelling is a REST and browser step",
+        lambda: any(
+            "cancel" in segment
+            for path in _cli_paths() - {("job", "cancel-pre-label")}
+            for segment in path
+        ),
+        "the CLI has no background-job commands; it cancels a pre-labeling run by its job only",
         "surfaces.md",
-        "MCP offers no job cancel, and the CLI offers none either.",
+        "The CLI and MCP cancel only pre-labeling runs.",
     ),
     ("cancel_job", "mcp"): Gap(
-        lambda: any("cancel" in name for name in tool_names()),
+        lambda: any("cancel" in name for name in set(tool_names()) - {"cancel_pre_label"}),
         "background jobs are followed and stopped by a browser or a REST client, not a tool call",
         "surfaces.md",
-        "MCP offers no job cancel, and the CLI offers none either.",
+        "The CLI and MCP cancel only pre-labeling runs.",
     ),
     ("import_dataset", "rest"): Gap(
         lambda: any("import" in path and "video-import" not in path for path in _rest_paths()),

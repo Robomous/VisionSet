@@ -119,6 +119,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (batches.pre_label_batch, WRITES),
     (batches.pre_label_project, WRITES),
     (jobs.pre_label_job, WRITES),
+    (jobs.cancel_pre_label, WRITES),
     (jobs.propose_annotations, READS),
     (jobs.accept_proposals, WRITES),
     (batches.repin_batch, WRITES),

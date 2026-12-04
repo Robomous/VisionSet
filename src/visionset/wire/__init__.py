@@ -953,6 +953,11 @@ def proposal_acceptance(value: ProposalAcceptance) -> shapes.ProposalAcceptance:
     }
 
 
+def annotations_deleted(count: int) -> shapes.AnnotationsDeleted:
+    """What deleting annotations removed. **Surface-defined**: REST answers 204."""
+    return {"deleted": count}
+
+
 # --- datasets ----------------------------------------------------------------
 
 
