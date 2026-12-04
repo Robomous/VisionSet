@@ -73,7 +73,7 @@ import {
   type ProviderPage,
 } from "../data/inferenceQueries";
 import { offersOf, type OfferedEntry } from "../data/modelOffers";
-import { entryUnavailable, unavailableProse } from "./modelAvailability";
+import { admissionProse, entryUnavailable, unavailableProse } from "./modelAvailability";
 import { refusalProse } from "../data/refusals";
 import {
   cn,
@@ -931,6 +931,8 @@ function ModelRow({
   readonly onSelect: () => void;
 }): JSX.Element {
   const denied = entryUnavailable(entry);
+  // Dimmed part by part, so the reason a denied row cannot be chosen stays legible.
+  const dim = denied !== null && "opacity-60";
   return (
     <ListRow
       disabled={denied !== null}
@@ -940,9 +942,9 @@ function ModelRow({
       onSelect={onSelect}
       // Every offer a driver names is a hub checkpoint — what a curated entry
       // pins is a Hugging Face commit. Decorative: the id beside it says so.
-      lead={<OriginLogo origin="huggingface" className="size-4" decorative />}
+      lead={<OriginLogo origin="huggingface" className={cn("size-4", dim)} decorative />}
     >
-      <span className="flex min-w-0 items-center gap-2">
+      <span className={cn("flex min-w-0 items-center gap-2", dim)}>
         <span className="truncate font-mono text-xs text-foreground">{entry.model_id}</span>
         {entry.access_note != null && (
           <Badge variant="quiet" data-testid="gated-badge">
@@ -950,16 +952,16 @@ function ModelRow({
           </Badge>
         )}
         {denied === null && !isAdmitted(entry) && (
-          <Badge variant="quiet" data-testid="admission-badge" title={entry.admission.reason ?? undefined}>
+          <Badge variant="quiet" data-testid="admission-badge">
             {entry.admission.state === "pending" ? "Pending review" : "Unreviewed"}
           </Badge>
         )}
       </span>
-      <span className="truncate text-xs text-muted-foreground" data-testid="model-hint">
+      <span className={cn("truncate text-xs text-muted-foreground", dim)} data-testid="model-hint">
         {entry.hint}
       </span>
       {offersOf(entry).length > 0 && (
-        <span className="flex flex-wrap gap-1" data-testid="model-tasks">
+        <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
           {offersOf(entry).map((offer) => (
             <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
               {offerLabel(offer)}
@@ -967,9 +969,9 @@ function ModelRow({
           ))}
         </span>
       )}
-      {denied !== null && (
+      {(denied !== null || (!isAdmitted(entry) && entry.admission.reason !== null)) && (
         <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
-          {unavailableProse(denied)}
+          {denied !== null ? unavailableProse(denied) : admissionProse(entry.admission.state, entry.admission.reason)}
         </span>
       )}
       {/* Still selectable: the refusal is about running it on this machine, and an
@@ -1021,7 +1023,7 @@ function ListRow({
         "flex w-full min-w-0 items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none",
         "transition-[scale] duration-100 ease-out active:scale-[0.99] motion-reduce:transition-none",
         "hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring data-[selected]:bg-muted",
-        "disabled:pointer-events-none disabled:opacity-60",
+        "disabled:pointer-events-none",
       )}
     >
       {lead}

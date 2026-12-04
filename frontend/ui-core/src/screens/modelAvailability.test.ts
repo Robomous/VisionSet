@@ -5,7 +5,7 @@ import { modelsFor } from "../data/modelOffers";
 import { entriesOf } from "./inferenceCatalog";
 import fixture from "../testing/serverOffers.fixture.json";
 import { withOffers } from "../testing/offers";
-import { entryUnavailable, unavailableFor, unavailableProse } from "./modelAvailability";
+import { admissionProse, entryUnavailable, unavailableFor, unavailableProse } from "./modelAvailability";
 import { preLabelModels, schemaGeometries } from "./preLabelModels";
 
 function row(overrides: Record<string, unknown> = {}): Connection {
@@ -135,6 +135,16 @@ describe("weights and connection kind", () => {
 });
 
 describe("admission", () => {
+  it("says the kernel's two verdict reasons in words, and any other reason as itself", () => {
+    expect(admissionProse("denied", "restricted: weights_license")).toBe("Not offered: restricted by its weights licence.");
+    expect(admissionProse("pending", "no permissive evidence for: weights_license, training_data, provenance")).toBe(
+      "Nothing on record yet permits its weights licence, training data and provenance.",
+    );
+    expect(admissionProse("denied", "restricted: new_axis")).toBe("Not offered: restricted by its new axis.");
+    expect(admissionProse("pending", "Weight licence not reviewed.")).toBe("Weight licence not reviewed.");
+    expect(admissionProse("denied", null)).toBe("Not admitted to be offered.");
+  });
+
   it("is its own reason: a denied entry says why, a pending or admitted one is not unavailable", () => {
     const entry = (state: string) => ({ admission: { state, reason: "Weight licence not reviewed." } });
     expect(unavailableProse(entryUnavailable(entry("denied"))!)).toBe("Weight licence not reviewed.");
