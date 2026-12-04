@@ -490,11 +490,10 @@ export function useDownloadSize(
  * delays the sentence that says what to do. The field renders a retry control, so
  * a person who does want another attempt has one.
  *
- * The catalog is the connection form's read, and a screen that merely lists
- * connections must not fetch it — which also keeps every other browser
- * scenario's stubs honest. The form arranges that by *existing* only while its
- * dialog is open, rather than by holding this hook disabled; `enabled` is here
- * for a caller that has to ask from somewhere longer-lived.
+ * The connection form reads it by *existing* only while its dialog is open. The
+ * Models page asks once, and only while a local connection is listed, for the
+ * machine's runtime decision per model; its poll of the connections never
+ * re-asks.
  */
 export function useProviders(enabled = true): UseQueryResult<ProviderPage, Error> {
   const client = useApiClient();

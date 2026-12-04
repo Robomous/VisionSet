@@ -134,11 +134,11 @@
  * wire carries two shapes rather than one with a discriminator.
  */
 
-import { Box, ChevronRight, CircleDashed, Cpu, MousePointerClick, Package, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { Box, ChevronRight, CircleDashed, Cpu, MousePointerClick, Package, Plus, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
-import { isLive, isUsable, useConnections, useDeleteConnection, type Connection } from "../data/inferenceQueries";
+import { isLive, isUsable, useConnections, useDeleteConnection, useProviders, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { cn, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { EmptyState } from "../patterns/AsyncStates";
@@ -163,6 +163,8 @@ import {
 import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
+import { entriesOf } from "./inferenceCatalog";
+import { localRuntimeRefusal } from "./modelAvailability";
 import { ModelSheet } from "./ModelSheet";
 import { DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
 /** Above this many rows a list carries a filter input (`docs/content/ui/product-principles.md`). */
@@ -187,6 +189,10 @@ const COLUMNS: readonly ListColumn[] = [
 
 export function ModelsScreen(): JSX.Element {
   const connections = useConnections();
+  // Read once (`staleTime: Infinity`) for the machine's runtime decision per
+  // model: a local model this machine refuses must not read like a ready one.
+  const catalog = useProviders(connections.isSuccess && connections.data.items.some((one) => one.connection_type === "local"));
+  const entries = catalog.data === undefined ? [] : entriesOf(catalog.data.items);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Connection | null>(null);
   const [doomed, setDoomed] = useState<Connection | null>(null);
@@ -342,6 +348,7 @@ export function ModelsScreen(): JSX.Element {
                         <ConnectionRow
                           key={connection.id}
                           connection={connection}
+                          runtimeRefusal={localRuntimeRefusal(connection, entries)}
                           onOpen={() => setInspected(connection.id)}
                         />
                       ))}
@@ -360,6 +367,7 @@ export function ModelsScreen(): JSX.Element {
       </div>
       <ModelSheet
         connection={current}
+        runtimeRefusal={current === undefined ? null : localRuntimeRefusal(current, entries)}
         position={{ at: Math.max(0, at), count: shown.length }}
         onStep={step}
         onClose={() => setInspected(null)}
@@ -453,9 +461,12 @@ function failureNote(connection: Connection): string | null {
  */
 export function ConnectionRow({
   connection,
+  runtimeRefusal = null,
   onOpen,
 }: {
   readonly connection: Connection;
+  /** This machine's refusal to run the model locally, as the server wrote it. */
+  readonly runtimeRefusal?: string | null;
   readonly onOpen: () => void;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
@@ -523,9 +534,18 @@ export function ConnectionRow({
         )}
       </td>
       <td>
-        <span className="block truncate text-xs text-muted-foreground" data-testid="connection-source">
-          {sourceLine(connection)}
-        </span>
+        {runtimeRefusal === null ? (
+          <span className="block truncate text-xs text-muted-foreground" data-testid="connection-source">
+            {sourceLine(connection)}
+          </span>
+        ) : (
+          // The New model list's refusal, in the row's one line: the sheet has the sentence whole.
+          <span className="flex min-w-0 items-center gap-1.5 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
+            <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">Not supported here</span>
+            <span className="sr-only">. {runtimeRefusal}</span>
+          </span>
+        )}
       </td>
       <td data-testid="connection-setup">
         {isLive(download) && download !== null ? (
