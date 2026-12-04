@@ -191,7 +191,7 @@ test("remove, promote back and correct after a release leaves the release as it 
   await test.step("remove one asset from the dataset, in the dataset screen", async () => {
     await putAwayPanel(page);
     await openProject(page, PROJECT, "dataset");
-    await expect(page.getByTestId("version-working")).toContainText("3");
+    await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 3 assets");
     await page.getByTestId(`open-${removed}`).click();
     await page.getByTestId("preview-remove").click();
     await expect(page.getByTestId("remove-asset-dialog")).toBeVisible();
@@ -199,7 +199,7 @@ test("remove, promote back and correct after a release leaves the release as it 
 
     await expect(page.getByTestId(`open-${removed}`)).toHaveCount(0);
     await expect(page.getByTestId("remove-asset-dialog")).toHaveCount(0);
-    await expect(page.getByTestId("version-working")).toContainText("2");
+    await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 2 assets");
     await expect(page.getByTestId(`open-${kept}`)).toBeVisible();
 
     const members = await get<{ total: number; items: { id: string }[] }>(request, `/datasets/${dataset}/assets`);
@@ -217,7 +217,7 @@ test("remove, promote back and correct after a release leaves the release as it 
     await putAwayPanel(page);
     await openSection(page, "dataset");
     await expect(page.getByTestId(`open-${removed}`)).toBeVisible();
-    await expect(page.getByTestId("version-working")).toContainText("3");
+    await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 3 assets");
     expect(await labelsOf(request, dataset, removed)).toEqual(["crate"]);
   });
 
@@ -238,9 +238,10 @@ test("remove, promote back and correct after a release leaves the release as it 
     const panel = page.getByTestId("dataset-changes");
     await expect(panel.getByTestId("change-promote")).toHaveCount(2);
     await expect(panel.getByTestId("change-remove_asset")).toHaveCount(1);
-    await expect(panel.getByTestId("change-promote").first()).toContainText(`Promoted ${BATCH} · 1 asset`);
-    await expect(panel.getByTestId("change-promote").last()).toContainText(`Promoted ${BATCH} · 3 assets`);
-    await expect(panel.getByTestId("change-remove_asset")).toContainText("Removed asset");
+    await expect(panel.getByTestId("change-promote").first()).toContainText(BATCH);
+    await expect(panel.getByTestId("change-promote").first()).toContainText("+1 asset");
+    await expect(panel.getByTestId("change-promote").last()).toContainText("+3 assets");
+    await expect(panel.getByTestId("change-remove_asset")).toContainText("1 asset removed");
   });
 
   let correction = "";

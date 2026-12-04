@@ -105,11 +105,11 @@ export function DatasetScreen({ projectId, onOpenSection }: DatasetScreenProps):
         stats.isError && stats.data === undefined ? (
           // A failed read stands on the rail's inset, as a message.
           <div className="px-4 py-3 md:px-6">
-            <Async query={stats}>{(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} />}</Async>
+            <Async query={stats}>{(counts) => <VersionFacts projectId={projectId} version={version} stats={counts} parts={null} onOpenSection={onOpenSection} onOpenVersion={setOpened} />}</Async>
           </div>
         ) : (
           // Loading draws the bands the facts will, so they arrive without moving anything.
-          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} />
+          <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={null} onOpenSection={onOpenSection} onOpenVersion={setOpened} />
         )
       ) : (
         <ExportForm key={release.id} projectId={projectId} releaseId={release.id} tag={release.tag} render={(parts) => <VersionFacts projectId={projectId} version={version} stats={stats.data} parts={parts} onOpenSection={onOpenSection} />} />

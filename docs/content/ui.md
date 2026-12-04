@@ -636,17 +636,22 @@ annotations and how many per asset, and the *Releases* so far. Its rail is its c
 Overview's own panel, read off the trunk: one bar of every class's share and a legend in which a
 declared class nobody labelled is drawn too, because that is the gap a person training on this
 needs to see. Under the classes a folded *Quality* panel and then a folded *Changes* panel; *Changes* holds the trunk's membership log, read-only,
-newest first: each line says *Promoted* a batch (by name, with the assets it contributed) or
-*Removed* an asset, who did it and when, and the band says how many entries there are. The log is
-the kernel's own and never edited; the actor is the surface that wrote it (`rest`, `cli`, `mcp`),
-not a person, and an operation this build does not know is shown as written. Only the newest ten
-show until *Show all*. A release's numbers are what it froze: *Assets* against the release before,
+newest first, on the releases' rail: each change is a small dot with two lines — the batch it
+promoted, or how many assets came out (*3 assets removed*) — and, quieter, how many assets (*+39
+assets*) or which, the surface that wrote it and when. Each release published in between is its
+tag as a pill on the same rail (*v1.5 · Published · 2d ago*), so the log reads which changes went
+into which release, and the pill opens it. Removals one after another by the same surface on the
+same day fold into one entry, a date is said once per run of rows that share it (the exact time
+on hover), and nothing is coloured: an asset taken out is a decision, not an error. The band says how many entries there are. The log is the kernel's own and never edited;
+the actor is the surface that wrote it (`rest`, `cli`, `mcp`), not a person, and an operation
+this build does not know is shown as written. Only the newest ten rows show until *Show all*. A release's numbers are what it froze: *Assets* against the release before,
 *Annotations*, its *Split* (the shares and the seed) and its *Schema* with the VisionSet that
 built it. Its rail holds *Proof* — this session's integrity check, *Not verified*, *Verifying*,
 *Intact*, *Problems found*, with **Verify** beside it, and the manifest hash with two icon
 buttons, copy and download — then *Quality*, and *Export*, open by default since it is what a release is opened
 for, holding the model, the recipe and the button with the job's state as its answer open or
-folded. Every panel folds, and folded, its band says its answer.
+folded. Every panel folds, and folded, its band says its answer; a panel that opens low in a
+short column is scrolled into view once it has grown.
 
 **Both rails carry a folded *Quality* panel: the [quality report](quality.md), read-only**
 (`screens/dataset/Quality.tsx`). Folded, its band says the report's answer as a chip — *2
@@ -684,15 +689,34 @@ deleted, offers no tick: it reads as an ordinary refusal sentence in the dialog.
 tinted ground, a glyph that fills as the thing nears done — lucide's dashed ring, a pie in
 quarters, a check, a mark — and the word; what it means beyond the word is a card on hover or focus.
 
-The history reads as a changelog: each version's entry says only what changed against the
-release before it — the assets and annotations it gained or lost, a schema version or a split
-that moved — so a quiet release says *Nothing changed since v0.3* and a busy one is longer. A
-release verified this session says so in its entry (*Verified intact*, or *Failed
-verification*), read from the same on-demand check its facts run; the history never starts
-one. The differences are **net** — a release carries counts, not a membership a client can
-compare — so *+28 assets* is how much larger the version is than the one before, never a
-list of which assets or the batches they came from. The working copy's gains are written in
-the informational colour, and it notes no schema or split, because it has pinned neither yet.
+The history is a rail of versions, newest at the top: each version's tag sits on the rail as a
+pill (*v1.2*; the working copy's is a dashed *Now*), the rail running behind it, and the open
+version's pill fills with the ink. Beside it, one line each: a state chip
+only where one is pertinent — the working copy's (*Changed since v0.4*, *Same as v0.4*, *Never
+published*) and a release that failed its check (*Failed check*) — the change that matters most
+with how many more (*Schema v3 → v4 +2 more*), the release's split as a small bar of its three
+shares (a dashed track for none), and its day; while it is open, the line says the version's size
+instead. A schema or split move outranks a count, because
+it changes what a model trains on; a release that changed nothing says *No changes*. The segment
+into the working copy is dashed: nothing above the newest release is frozen.
+
+The open version is a soft surface behind its words alone — never over the rail, which keeps its
+own column so the connector runs unbroken — and unfolds in place under its line: the counts it gained or lost, the schema it
+moved, its check when one ran this session (*Intact*, or *Some files no longer match*), and its
+split in three even columns — *Train 70% · 816*, *Validation 15% · 175*, *Test 15% · 175* — with
+what it was when it moved (*Was 80/10/10*) and its seed, the per-fold counts read from the release's split report for the open release alone. Each
+carries an info glyph whose card says it in a line (*Net change since v1.2*: *Added minus
+removed.*). The details sit outside the line's button, so their glyphs are stops of their own,
+and a folded entry's are inert. The history never starts a verification: it reads the same
+on-demand check the release's facts run.
+
+Colour is the status mapping and nothing else. The rail, the nodes and every change are neutral
+— a count that went up is not a success and one that went down is not an error — and a split's
+folds are one neutral at three strengths, because a fold is a kind, not a state. The differences
+are **net** — a release carries counts, not a membership a client can compare — so *+28 assets*
+is how much larger the version is than the one before, never a list of which assets or the
+batches they came from. The working copy notes no schema or split, because it has pinned neither
+yet; its split is chosen when it is published.
 
 A release's wall is its images **that are still in the dataset** — the listing is the
 trunk's, narrowed by `release_id` — and the head says how many have left since when the

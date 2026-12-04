@@ -20,10 +20,19 @@
  * It stays mounted and closes by its grid row (1fr → 0fr) with its opacity: a
  * transition, so a second press turns it around wherever it is. Folded, it is
  * inert — out of the tab order and the accessibility tree.
+ *
+ * ## An opened panel is brought into view
+ *
+ * The column above the releases' dock can be short — a laptop's window leaves
+ * it a couple of hundred pixels — so a panel low in it opens below what shows,
+ * under the scroll fade, and reads as a band that did not open. When the row
+ * has finished growing, the panel is scrolled into view, by the least distance
+ * that shows it (its band first, if it is taller than the column); under
+ * reduced motion, without the glide.
  */
 
 import { ChevronRight } from "lucide-react";
-import { useMemo, useState, type ComponentType, type JSX, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ComponentType, type JSX, type ReactNode, type TransitionEvent } from "react";
 
 import { cn } from "@robomous/ui-core";
 import { FIELD_GRID, Folds, useFold, type FoldState } from "./folds";
@@ -71,8 +80,15 @@ export function Fold({
 }): JSX.Element {
   const { open, toggle } = useFold(id, defaultOpen);
   const body = `section-${id}-body`;
+  const section = useRef<HTMLElement>(null);
+  // Once the row has grown — its own transition, not one bubbling up from inside — show what opened.
+  const reveal = (event: TransitionEvent<HTMLDivElement>): void => {
+    if (!open || event.target !== event.currentTarget || event.propertyName !== "grid-template-rows") return;
+    const still = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+    section.current?.scrollIntoView?.({ block: "nearest", behavior: still ? "auto" : "smooth" });
+  };
   return (
-    <section data-testid={testId ?? `section-${id}`} aria-label={title}>
+    <section ref={section} data-testid={testId ?? `section-${id}`} aria-label={title}>
       {/* The accordion's shape: the heading holds the toggle, never the other way round. */}
       <h2 className={cn(open && "border-b border-border/70")}>
       <button
@@ -101,6 +117,7 @@ export function Fold({
       <div
         id={body}
         inert={!open}
+        onTransitionEnd={reveal}
         className={cn("grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none", EASE, open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")}
       >
         <div className="min-h-0 overflow-hidden">

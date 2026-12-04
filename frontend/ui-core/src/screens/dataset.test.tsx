@@ -14,7 +14,7 @@
  */
 
 import { QueryClient } from "@tanstack/react-query";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -464,6 +464,37 @@ describe("the dataset view's words", () => {
     expect(within(screen.getByTestId("version-facts")).queryByRole("columnheader")).toBeNull();
   });
 
+  it("brings a section it opens into view once it has grown, so a short column never hides it", async () => {
+    baseline();
+    const scrolled = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scrolled;
+    try {
+      renderWithData(<DatasetScreen projectId={PROJECT} />);
+      const changes = await screen.findByTestId("section-changes");
+      const band = within(changes).getAllByRole("button")[0]!;
+      const body = changes.querySelector<HTMLElement>("#section-changes-body")!;
+      expect(band.getAttribute("aria-expanded")).toBe("false");
+
+      await userEvent.click(band);
+      expect(band.getAttribute("aria-expanded")).toBe("true");
+      // A transition from inside the panel is not the panel growing.
+      fireEvent.transitionEnd(body.firstElementChild!, { propertyName: "grid-template-rows" });
+      expect(scrolled).not.toHaveBeenCalled();
+      fireEvent.transitionEnd(body, { propertyName: "grid-template-rows" });
+      expect(scrolled).toHaveBeenCalledTimes(1);
+      expect(scrolled.mock.contexts[0]).toBe(changes);
+      expect(scrolled.mock.calls[0]?.[0]).toMatchObject({ block: "nearest" });
+
+      // Folding it again moves nothing.
+      await userEvent.click(band);
+      fireEvent.transitionEnd(body, { propertyName: "grid-template-rows" });
+      expect(scrolled).toHaveBeenCalledTimes(1);
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it("docks the releases under the facts, and opening one never re-mounts the column", async () => {
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -716,7 +747,7 @@ describe("verification", () => {
     // A clean report is the chip alone; the report is for what was found wrong.
     expect(screen.queryByTestId("verified-v1")).toBeNull();
     // The history reads the same report: the release's entry now says so.
-    expect(within(screen.getByTestId("version-nav")).getByTestId("version-verified-v1").textContent).toContain("Verified intact");
+    expect(within(screen.getByTestId("version-nav")).getByTestId("version-verified-v1").textContent).toContain("Intact");
   });
 
   it("reports a broken manifest on its own, because nothing else was checked", async () => {
@@ -745,7 +776,9 @@ describe("verification", () => {
     );
     expect(screen.getByTestId("state-integrity").textContent).toBe("Problems found");
     expect(screen.getByTestId("state-integrity").getAttribute("data-tone")).toBe("failed");
-    expect(within(screen.getByTestId("version-nav")).getByTestId("version-verified-v1").textContent).toContain("Failed verification");
+    expect(within(screen.getByTestId("version-nav")).getByTestId("version-verified-v1").textContent).toContain("Some files no longer match");
+    // A failed check is the one release state the closed line carries, as a chip.
+    expect(screen.getByTestId("version-v1").textContent).toContain("Failed check");
   });
 
   /**
@@ -2149,8 +2182,8 @@ describe("the line of versions", () => {
       .filter((id) => id?.startsWith("version-"));
     expect(order).toEqual(["version-working", "version-v2", "version-v1"]);
     // Each entry says what changed against the one before it, and only that.
-    expect(within(nav).getByTestId("version-notes-v2").textContent).toContain("+8assets");
-    expect(within(nav).getByTestId("version-notes-v1").textContent).toContain("the first release");
+    expect(within(nav).getByTestId("version-notes-v2").textContent).toBe("+8 assets");
+    expect(within(nav).getByTestId("version-notes-v1").textContent).toBe("First release");
     expect(within(nav).queryByTestId("version-verified-v1")).toBeNull();
     // The working copy is open to begin with.
     expect(within(nav).getByTestId("version-working").getAttribute("aria-current")).toBe("true");
@@ -2250,6 +2283,54 @@ describe("the line of versions", () => {
     expect(bar.textContent).toContain("Test 10%");
   });
 
+  it("draws each release's split on its line, and its folds once the release is open", async () => {
+    const split = { train: 0.7, val: 0.2, test: 0.1, seed: 7 };
+    const fold = (assets: number): Record<string, unknown> => ({ actual: assets / 12, annotations: {}, assets, groups: assets, requested: 0, units: assets });
+    on("GET", /\/releases$/, { status: 200, body: { items: [{ ...RELEASE_ROW, split }], total: 1 } });
+    on("GET", /\/split-report$/, {
+      status: 200,
+      body: { assets: 12, bridged_labels: 0, merged_by_content: 0, recipe: split, train: fold(8), val: fold(3), test: fold(1), unlabelled_assets: 0, warnings: [] },
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+
+    const nav = await screen.findByTestId("version-nav");
+    // Every release's line carries its split, closed or open.
+    expect((await within(nav).findByTestId("version-split-v1")).textContent).toBe("Split 70/20/10");
+    // Nothing is asked of the server for a release nobody has opened.
+    expect(sent.some((request) => request.url.endsWith("/split-report"))).toBe(false);
+
+    await openRelease();
+    const folds = within(nav).getByTestId("version-folds-v1");
+    await waitFor(() => expect(folds.textContent).toContain("Train70%·8"));
+    expect(folds.textContent).toContain("Validation20%·3");
+    expect(folds.textContent).toContain("Test10%·1");
+    expect(folds.textContent).toContain("Seed 7");
+    expect(within(folds).getByRole("img", { name: "About the split" })).toBeTruthy();
+  });
+
+  it("leads a closed line with what changes a model, and keeps a closed entry's glyphs out of reach", async () => {
+    const split = { train: 0.7, val: 0.2, test: 0.1, seed: 7 };
+    const newer = { ...RELEASE_ROW, id: "99999999-9999-4999-8999-999999999999", tag: "v2", asset_count: 20, schema_version: 4, split, created_at: "2026-08-15T10:00:00.000000Z" };
+    on("GET", /\/releases$/, { status: 200, body: { items: [RELEASE_ROW, newer], total: 2 } });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+
+    const nav = await screen.findByTestId("version-nav");
+    // A schema move outranks a split move, and both outrank a count.
+    expect((await within(nav).findByTestId("version-notes-v2")).textContent).toBe("Schema v3 → v4 +2 more");
+    // Folded, an entry's details — and their info glyphs — are inert, out of the tab order.
+    expect(within(nav).getByTestId("version-details-v2").closest("[inert]")).not.toBeNull();
+    await openRelease("v2");
+    const details = within(nav).getByTestId("version-details-v2");
+    expect(details.closest("[inert]")).toBeNull();
+    expect(details.textContent).toContain("Schema v3 → v4");
+    // The split's move is said once, in the split's own section.
+    expect(within(nav).getByTestId("version-split-was-v2").textContent).toBe("Was none");
+    expect(details.textContent).not.toContain("Split none → 70/20/10");
+    expect(within(details).getByRole("img", { name: "About these counts" })).toBeTruthy();
+  });
+
   it("offers Publish in the project bar for the working copy only, and Export as a section of a release's facts", async () => {
     baseline();
     renderWithData(<DatasetScreen projectId={PROJECT} />);
@@ -2321,7 +2402,7 @@ describe("the dataset's counts name assets, whatever they are", () => {
     await openRelease();
     await waitFor(() => expect(within(screen.getByTestId("dataset-kpis")).getByTestId("kpi-annotations").textContent).toContain("3.3 per asset"));
     expect(within(screen.getByTestId("dataset-kpis")).getByTestId("kpi-images").textContent).toContain("Assets");
-    expect(screen.getByTestId("version-nav").textContent).toContain("12assets, the first release");
+    expect(screen.getByTestId("version-details-v1").textContent).toContain("First release · 12 assets");
   });
 
   it("says one asset, never one assets", async () => {
@@ -2345,9 +2426,10 @@ describe("the dataset's counts name assets, whatever they are", () => {
     expect((await screen.findByTestId("class-readout")).textContent).toContain("3 on 1 asset");
     expect(screen.getByTestId("class-readout").textContent).not.toContain("assets");
     const nav = screen.getByTestId("version-nav");
-    expect(within(nav).getByTestId("version-notes-working").textContent).toContain("+1asset");
-    expect(within(nav).getByTestId("version-notes-working").textContent).not.toContain("assets");
-    expect(within(nav).getByTestId("version-notes-v1").textContent).toContain("+1asset, the first release");
+    expect(within(nav).getByTestId("version-counts-working").textContent).toContain("+1 asset,");
+    expect(within(nav).getByTestId("version-counts-working").textContent).not.toContain("assets");
+    expect(within(nav).getByTestId("version-details-v1").textContent).toContain("First release · 1 asset");
+    expect(within(nav).getByTestId("version-details-v1").textContent).not.toContain("1 assets");
   });
 
   it("names a scan a scan when one member is read or removed", async () => {
@@ -2391,13 +2473,44 @@ describe("the membership log", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Changes/ }));
 
     const log = await screen.findByTestId("dataset-changes");
-    await waitFor(() => expect(within(log).getAllByRole("listitem")).toHaveLength(3));
+    // The three changes, and the release published after them, on one rail, newest first.
+    await waitFor(() => expect(within(log).getAllByRole("listitem")).toHaveLength(4));
     const rows = within(log).getAllByRole("listitem");
-    expect(rows[0]?.textContent).toContain("future_op");
-    expect(rows[1]?.textContent).toContain("Removed asset a2a2a2a2");
-    expect(rows[1]?.textContent).toContain("Unknown actor");
-    await waitFor(() => expect(within(log).getAllByRole("listitem")[2]?.textContent).toContain("Promoted night run · 2 assets"));
-    expect(within(log).getAllByRole("listitem")[2]?.textContent).toContain("ana");
+    expect(rows[0]?.dataset.testid).toBe("change-release-v1");
+    expect(rows[0]?.textContent).toContain("Published");
+    expect(rows[1]?.textContent).toContain("future_op");
+    expect(rows[2]?.textContent).toContain("1 asset removed");
+    expect(rows[2]?.textContent).toContain("a2a2a2a2");
+    expect(rows[2]?.textContent).toContain("Unknown actor");
+    await waitFor(() => expect(within(log).getAllByRole("listitem")[3]?.textContent).toContain("night run"));
+    expect(within(log).getAllByRole("listitem")[3]?.textContent).toContain("+2 assets · ana");
+  });
+
+  it("folds removals one after another into one entry, and opens a release from its pill", async () => {
+    on("GET", /\/changes$/, {
+      status: 200,
+      body: {
+        items: [
+          { id: "c1", dataset_id: DATASET, operation: "remove_asset", subject_ids: [ASSET_A], actor: "browser", occurred_at: "2020-01-02T10:00:00Z" },
+          { id: "c2", dataset_id: DATASET, operation: "remove_asset", subject_ids: [ASSET_B], actor: "browser", occurred_at: "2020-01-02T10:01:00Z" },
+        ],
+        total: 2,
+      },
+    });
+    baseline();
+    renderWithData(<DatasetScreen projectId={PROJECT} />);
+    await userEvent.click(await screen.findByRole("button", { name: /Changes/ }));
+
+    const log = await screen.findByTestId("dataset-changes");
+    const removed = await within(log).findByTestId("change-remove_asset");
+    expect(removed.textContent).toContain("2 assets removed");
+    expect(removed.textContent).toContain("a2a2a2a2, a1a1a1a1");
+    // Nothing is painted as an error: an asset taken out is a decision.
+    expect(removed.querySelector(".text-destructive")).toBeNull();
+
+    await userEvent.click(within(log).getByRole("button", { name: "Open v1" }));
+    await screen.findByTestId("release-v1");
+    expect(screen.getByTestId("version-v1").getAttribute("aria-current")).toBe("true");
   });
 
   it("says the log is empty rather than drawing nothing", async () => {

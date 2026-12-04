@@ -5,18 +5,29 @@ function shortId(id: string): string {
   return id.slice(0, 8);
 }
 
-/** What one entry did and to what, in a line. `operation` is open, so an unknown one is shown as written. */
-export function describeChange(change: DatasetChange, batchName: (id: string) => string | undefined): { readonly verb: string; readonly subject: string } {
+/** One entry of the log in words: what it was, how much, and the surface that wrote it. */
+export interface ChangeWords {
+  /** The batch promoted, or how many assets came out. */
+  readonly title: string;
+  /** Quieter: the assets it moved, or which. Empty when there is nothing to add. */
+  readonly detail: string;
+  readonly actor: string | null;
+}
+
+/**
+ * What one entry did and to what. `removed` is the assets of the removals
+ * folded into this entry (one, for a removal on its own). `operation` is open,
+ * so an unknown one is shown as written.
+ */
+export function describeChange(change: DatasetChange, batchName: (id: string) => string | undefined, removed: readonly string[] = []): ChangeWords {
   const [first, ...rest] = change.subject_ids;
   if (change.operation === "promote" && first !== undefined) {
     const assets = rest.length;
-    return {
-      verb: "Promoted",
-      subject: `${batchName(first) ?? `batch ${shortId(first)}`} · ${formatCount(assets)} ${assets === 1 ? "asset" : "assets"}`,
-    };
+    return { title: batchName(first) ?? `Batch ${shortId(first)}`, detail: `+${formatCount(assets)} ${assets === 1 ? "asset" : "assets"}`, actor: change.actor };
   }
   if (change.operation === "remove_asset" && first !== undefined) {
-    return { verb: "Removed", subject: `asset ${shortId(first)}` };
+    const ids = removed.length > 0 ? removed : [first];
+    return { title: `${formatCount(ids.length)} ${ids.length === 1 ? "asset" : "assets"} removed`, detail: ids.map(shortId).join(", "), actor: change.actor };
   }
-  return { verb: change.operation, subject: change.subject_ids.map(shortId).join(", ") };
+  return { title: change.operation, detail: change.subject_ids.map(shortId).join(", "), actor: change.actor };
 }

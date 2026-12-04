@@ -119,3 +119,17 @@ const DAY = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", y
 export function publishedOn(release: Release): string {
   return DAY.format(new Date(release.created_at));
 }
+
+const SHORT = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });
+
+/** "Nov 12": the day a release was published, the year left out when it is this one. */
+export function publishedShort(release: Release, now: Date = new Date()): string {
+  const day = new Date(release.created_at);
+  return day.getFullYear() === now.getFullYear() ? SHORT.format(day) : DAY.format(day);
+}
+
+/** The share of each fold as whole percents, train/val/test; `null` for no split. */
+export function splitShares(split: Release["split"] | undefined): { readonly train: number; readonly val: number; readonly test: number } | null {
+  if (split === null || split === undefined) return null;
+  return { train: Math.round(split.train * 100), val: Math.round(split.val * 100), test: Math.round(split.test * 100) };
+}
