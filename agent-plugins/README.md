@@ -80,6 +80,23 @@ The model was a local stub that answered with a scripted tool call, so no provid
 used: the client's own discovery, launcher start, MCP handshake and `tools/call` ran for real,
 while a model choosing the tool, and any provider-authenticated path, were not verified.
 
+**Re-run for #1517 (2026-12-04)**, on Linux x86_64 with Python 3.13, Claude Code 2.1.337, Codex CLI 0.172.0 and `visionset` 0.1.0 reused from a virtual environment through `VISIONSET_PLUGIN_EXECUTABLE`, in isolated profiles with a local clone as the marketplace and a stub model:
+
+| | Claude Code | Codex CLI |
+| --- | --- | --- |
+| Install and `plugin validate` / `plugin list` | passed, 0.1.0 | installed, 0.1.0 |
+| Skills offered to the model | eight, including `visionset:inference` | the same eight |
+| Launcher start, 96 tools served | `Connected` | served on the second model turn |
+| Real `list_projects` call through the client | the project, from a subdirectory; `NOT_A_WORKSPACE` with no workspace | the project with `VISIONSET_WORKSPACE`; `NOT_A_WORKSPACE` without |
+
+Over the generated launch command of each client, an MCP client script completed `initialize`
+and `tools/list` (no `delete_project`, `delete_batch`, `delete_inference_connection` or
+`delete_preprocessing_recipe`), then created a project and schema, ingested three images,
+approved and started the batch, read an image, added a box and listed it back. `list_providers`
+answered, and `get_pre_label_plan` and `propose_annotations` refused an unknown connection with
+`INFERENCE_CONNECTION_NOT_FOUND`. No propose or pre-label run happened: no connection or weights
+were installed. The launcher's own runtime build was not exercised in this run.
+
 **Not verified, so not claimed**
 
 - The `Robomous/VisionSet` GitHub form of both commands. The marketplace files only exist on
@@ -272,7 +289,7 @@ manifest and invokes them as `$visionset:<name>`.
 | `explore` | What a workspace, project, batch, dataset or release holds | No |
 | `ingest` | A new project, its schema, a folder of images or scans, or a labeled dataset in a known format | Yes |
 | `annotate` | Approving a batch, labeling its assets, and correcting or removing labels | Yes |
-| `inference` | Asking a model what it would label: discovering its offers and readiness, planning, proposing, accepting selected proposals, pre-labeling, and what each refusal means | Yes |
+| `inference` | Asking a model what it would label: discovering its offers and readiness, planning, proposing, configuring a connection by exact checkpoint, accepting selected proposals, recording how a label was made, pre-labeling, cancelling a run, and what each refusal means | Yes |
 | `release` | Finishing and promoting a batch, publishing and verifying a release | Yes |
 | `export` | Writing a release to disk, after checking and agreeing what it would lose | Yes |
 | `report` | Offering a voluntary, sanitized issue for a VisionSet defect or gap, submitted with the person's own `gh` only after they approve the exact text | Nothing in VisionSet; one public issue, on approval |
