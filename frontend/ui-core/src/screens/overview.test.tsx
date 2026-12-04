@@ -25,6 +25,8 @@ import { batchRows, classRows } from "./overviewRows";
 import type { Batch, BatchJobsRead, Job, LabelClassBody } from "./queries";
 import { KPI_CARD_HEIGHT, KPI_GRID } from "../patterns/project/KpiCards";
 import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
+import { withOffers } from "../testing/offers";
+import type { Connection } from "../data/inferenceQueries";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { batchActions, datasetOf, releaseOf } from "../testing/wire.fixtures.js";
 
@@ -601,6 +603,31 @@ describe("firstRunInvitation", () => {
 });
 
 /** Every source the panel and its readiness hook read, in one call. */
+function readyDetector(): Connection {
+  return withOffers({
+    id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "detector",
+    connection_type: "local",
+    model_id: "some/grounding-model",
+    model_revision: "main",
+    device: "cuda",
+    precision: "fp16",
+    endpoint_url: null,
+    provider_id: "grounding-dino",
+    credential_env: null,
+    origin: "huggingface",
+    setup_state: "ready",
+    allowed_actions: ["update", "delete"],
+    capabilities: ["text_detect"],
+    produces: ["bbox"],
+    download: null,
+    integrity_check: null,
+    weights_cache: null,
+    created_at: "2026-08-08T00:00:00Z",
+    updated_at: "2026-08-08T00:00:00Z",
+  });
+}
+
 function readinessOf(options: {
   schema?: boolean;
   stats: Record<string, unknown>;
@@ -2794,6 +2821,12 @@ describe("auto-label over the batches", () => {
 
   it("opens the dialog over every batch that declares the run, from the line and from the band", async () => {
     readinessOf({ stats: statsOf({ asset_count: 690 }), batches: mixed() });
+    // A model that can take the run: without one the dialog draws no batch list.
+    first("GET", /\/inference\/connections$/, { status: 200, body: { items: [readyDetector()], total: 1 } });
+    first("GET", /^\/projects\/[^/]+\/schema$/, {
+      status: 200,
+      body: { project_id: PROJECT, version: 1, classes: [{ name: "car", geometries: ["bbox"], color: "#38bdf8", attributes: [] }] },
+    });
     renderWithData(<OverviewPanel projectId={PROJECT} />);
     await settled();
 
@@ -2801,7 +2834,7 @@ describe("auto-label over the batches", () => {
     const dialog = await screen.findByTestId("project-prelabel-dialog");
     expect(within(dialog).getByText("Auto-label batches")).not.toBeNull();
     // Every batch that declares it, the drafting one too: a re-run is still the batch's to ask for.
-    expect(within(dialog).getByText("drive-01")).not.toBeNull();
+    expect(await within(dialog).findByText("drive-01")).not.toBeNull();
     expect(within(dialog).getByText("drive-03")).not.toBeNull();
     expect(within(dialog).queryByText("Draft")).toBeNull();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));

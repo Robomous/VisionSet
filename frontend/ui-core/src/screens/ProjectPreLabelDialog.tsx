@@ -29,6 +29,7 @@ import { formatCount } from "../lib/format";
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError } from "@robomous/ui-core";
 import {
   DEFAULT_CONFIDENCE,
+  NO_MODEL_REASON_ID,
   PreLabelSettings,
   PromptClasses,
 } from "./PreLabelDialog";
@@ -186,7 +187,8 @@ export function ProjectPreLabelDialog({
               disabled={launch.isPending}
             />
 
-            <fieldset className="flex flex-col gap-2">
+            {active !== undefined && (
+            <fieldset className="flex flex-col gap-2" data-testid="project-prelabel-batches">
               <Label asChild>
                 <legend>Batches</legend>
               </Label>
@@ -222,6 +224,7 @@ export function ProjectPreLabelDialog({
                 );
               })}
             </fieldset>
+            )}
 
             {refused.length > 0 && (
               <Alert data-testid="project-prelabel-blocked">
@@ -269,6 +272,7 @@ export function ProjectPreLabelDialog({
                 variant="default"
                 data-testid="project-prelabel-start"
                 disabled={!canStart}
+                aria-describedby={active === undefined ? NO_MODEL_REASON_ID : undefined}
                 onClick={start}
               >
                 {launch.isPending ? "Starting…" : checkedImages > 0 ? `Auto-label · ${formatCount(checkedImages)} ${checkedImages === 1 ? "image" : "images"}` : "Auto-label"}

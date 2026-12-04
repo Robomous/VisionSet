@@ -430,6 +430,9 @@ function shapeLabel(shape: string): string {
 }
 
 
+/** Where the settings say why no model can take the run, for the disabled start to point at. */
+export const NO_MODEL_REASON_ID = "prelabel-no-model-reason";
+
 export interface PreLabelSettingsProps {
   readonly candidates: readonly Connection[];
   /** Models that cannot take this run, shown disabled with the reason. */
@@ -470,13 +473,13 @@ export function PreLabelSettings({
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-model">Model</Label>
         {candidates.length === 0 && modelsError !== null ? (
-          <FieldError data-testid="prelabel-models-error">{refusalProse(modelsError)}</FieldError>
+          <FieldError id={NO_MODEL_REASON_ID} data-testid="prelabel-models-error">{refusalProse(modelsError)}</FieldError>
         ) : candidates.length === 0 ? (
           // An explanation with no control beats a control that does nothing —
           // `SuggestPanel`'s standing rule, applied here: there is nowhere to
           // route "add one" from this dialog without a new nav entry.
           <>
-            <p className="text-xs text-muted-foreground" data-testid="prelabel-no-connections">
+            <p id={NO_MODEL_REASON_ID} className="text-sm text-foreground" data-testid="prelabel-no-connections">
               No model here can take this run yet — add or finish one from Models first.
             </p>
             <UnavailableModels unavailable={unavailable} />
@@ -520,6 +523,8 @@ export function PreLabelSettings({
         )}
       </div>
 
+      {/* With no model to run there is no run to tune: the reason above is all the dialog says. */}
+      {candidates.length > 0 && (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-confidence">Minimum prompt affinity</Label>
         <Input
@@ -539,6 +544,7 @@ export function PreLabelSettings({
           its own rather than a bare percentage.
         </FieldDescription>
       </div>
+      )}
 
       {selected !== null && (
         <fieldset className="flex flex-col gap-1.5" data-testid="prelabel-shapes">
