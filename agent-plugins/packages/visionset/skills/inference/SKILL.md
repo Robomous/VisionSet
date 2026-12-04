@@ -91,7 +91,10 @@ installed VisionSet server; the plugin holds no model logic.
 - To correct a model's label use `update_annotations` (a whole-value replace: it keeps the
   model's `provenance`, `model_ref` and `confidence`, and a polyline's or keypoints'
   `visibility` is cleared unless you resend it) or `delete_annotations` for a label that should
-  not exist. Do it only to labels the person points at, and say which.
+  not exist. Do it only to labels the person points at, and say which. Before removing labels
+  anyone else wrote, or more than one asset's labels at once, tell the person how many labels on
+  which assets and wait for their yes: nothing undoes a deletion. `delete_track` with
+  `with_annotations` also removes every label the track observes; ask first.
 - `confidence` is the model's score for a label, between zero and one; `minimum_confidence`
   is the floor a run or a proposal must clear, tuned for text-prompt models. `visibility` is
   unrelated: a per-vertex state on polylines and keypoints.
