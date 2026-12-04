@@ -211,3 +211,30 @@ def test_stdin_must_be_utf_8_and_not_a_terminal(
     tty = CliRunner().invoke(app, argv, input=b"[]")
     assert tty.exit_code == 2
     assert "stdin is a terminal" in " ".join(plain(tty.output).split())
+
+
+def test_every_write_into_a_completed_job_is_refused_as_job_finished(
+    root: Path,
+    tmp_path: Path,
+    opened: tuple[str, list[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    job, (asset, *rest) = opened
+    ok(root, "job", "start", job)
+    label = _json(root, "annotation", "add", job, _file(tmp_path, [_label(asset)]))["items"][0]
+    for other in rest:
+        ok(root, "job", "mark", job, other, "--progress", "skipped")
+    ok(root, "job", "complete", job)
+
+    edit = {k: label[k] for k in ("id", "label_class", "geometry", "provenance", "model_ref")}
+    refusals = [
+        _refusal(root, "annotation", "add", job, _file(tmp_path, [_label(asset)])),
+        _refusal(root, "annotation", "update", job, _file(tmp_path, [edit])),
+        _refusal(root, "annotation", "delete", job, label["id"]),
+    ]
+
+    assert [r["code"] for r in refusals] == ["JOB_FINISHED"] * 3
+    assert _json(root, "annotation", "list", job, asset)["items"] == [label]
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(root))
+    mcp_refusal = error(call("delete_annotations", job_id=job, annotation_ids=[label["id"]]))
+    assert mcp_refusal["code"] == "JOB_FINISHED"
