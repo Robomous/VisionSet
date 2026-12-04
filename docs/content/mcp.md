@@ -522,7 +522,8 @@ retry resumes the cache rather than starting over; a cut-off pre-labeling call h
 the assets it fully entered, one commit per asset, so calling it again resumes with whatever is
 still untouched - plus, where `replace_model_labels` is set, the frames still `pre_labeled`.
 A pre-labeling call cancelled by its client stops at its next asset boundary, starts no further
-job, and its run reads `cancelled` in `get_job`; `cancel_pre_label` stops a run another call or
+job, reports `stopped_early: true` on the item it stopped, and its run reads `cancelled` in
+`get_job`; `cancel_pre_label` stops a run another call or
 another surface started the same way ([batches.md](batches.md#pre-labeling)).
 
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions

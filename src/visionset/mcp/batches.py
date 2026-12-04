@@ -131,6 +131,7 @@ class PreLabelOutcomeReport(TypedDict):
     annotations_replaced: int
     assets_protected: int
     model_ref: str | None
+    stopped_early: bool
     assets_skipped: int
     regions_discarded: int
     regions_out_of_bounds: int
@@ -464,6 +465,7 @@ def _pre_label_outcome(outcome: PreLabelOutcome, plan: PreLabelPlan) -> PreLabel
         "annotations_replaced": outcome.annotations_replaced,
         "assets_protected": outcome.assets_protected,
         "model_ref": outcome.model_ref,
+        "stopped_early": outcome.stopped_early,
         "assets_skipped": outcome.assets_skipped,
         "regions_discarded": outcome.regions_discarded,
         "regions_out_of_bounds": outcome.regions_out_of_bounds,
@@ -514,11 +516,12 @@ def pre_label_batch(
 
     The batch's pinned schema is the prompt. Only assets nothing has touched are
     labeled, and results land at `pre_labeled`, never `annotated`. Cancelling the
-    request, or `cancel_pre_label` on a job, stops it between whole frames; calling
-    again resumes. `replace_model_labels` also rewrites model labels on
-    frames still `pre_labeled`, and cannot be undone. Regions that cannot be written
-    are discarded and counted (`regions_discarded`, `regions_out_of_bounds`); read an
-    item's `plan` whenever `assets_labeled` is lower than expected.
+    request, or `cancel_pre_label` on a job, stops it between whole frames, and that
+    item reads `stopped_early` true; calling again resumes. `replace_model_labels`
+    also rewrites model labels on frames still `pre_labeled`, and cannot be undone.
+    Regions that cannot be written are discarded and counted (`regions_discarded`,
+    `regions_out_of_bounds`); read an item's `plan` whenever `assets_labeled` is
+    lower than expected.
 
     Refused before anything runs: a batch that is not `in_annotation`, a connection
     whose model answers places rather than words, a schema with nothing askable, and

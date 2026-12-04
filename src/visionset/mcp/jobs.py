@@ -185,11 +185,11 @@ def pre_label_job(
     One forward pass per untouched asset, so expect minutes (send a `progressToken`
     to receive progress, or set a request timeout for the whole run). Only assets
     nothing has touched are labeled, at `pre_labeled`. Cancelling the request, or
-    `cancel_pre_label` from another call, stops it between whole frames; calling
-    again resumes. `replace_model_labels` also rewrites model labels on frames still
-    `pre_labeled`, and cannot be undone. Read `plan` in the result whenever
-    `assets_labeled` is lower than expected; `get_pre_label_plan` answers the same
-    without running.
+    `cancel_pre_label` from another call, stops it between whole frames and the
+    result reads `stopped_early` true; calling again resumes. `replace_model_labels`
+    also rewrites model labels on frames still `pre_labeled`, and cannot be undone.
+    Read `plan` in the result whenever `assets_labeled` is lower than expected;
+    `get_pre_label_plan` answers the same without running.
 
     Also refused: a batch that is not `in_annotation`, a `task` or `prompt` the
     model does not offer, and a deployment without the local runtime.
