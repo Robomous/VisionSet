@@ -286,8 +286,10 @@ in this shape and these field names. `admissionCatalog.ts` reads each model's id
 sizes, source and opset from its manifest rather than restating them, and the Python suite
 validates every manifest file against the kernel model, refuses one whose derived admission is
 denied, and checks that the TypeScript `ArtifactManifest` interface declares exactly the kernel's
-field names. The app also refuses to offer a model whose manifest records a restricted axis; a
-pending model stays offered for an explicit download.
+field names. The app derives each browser model's verdict from what its manifest records
+(`verdictOf`, which the Python suite holds equal to the kernel's), refuses to offer a denied one,
+and keeps a pending one offered for an explicit download; the editor's Browser target badges it
+*Pending review* as the New model dialog does a server entry, and says why.
 
 ### Backend checkpoint manifests
 

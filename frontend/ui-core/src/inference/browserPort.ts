@@ -90,6 +90,11 @@ export interface BrowserModelCatalogEntry {
    * is not matched by any question.
    */
   readonly offers?: readonly Offer[];
+  /**
+   * The model's admission verdict, in the server catalog's shape and reason format.
+   * A pending model stays usable; the host says so rather than hiding it.
+   */
+  readonly admission?: { readonly state: "admitted" | "pending" | "denied"; readonly reason: string | null };
   readonly state: BrowserModelCatalogState;
   /**
    * `session` means verified bytes are usable now but were not saved persistently. `unknown`

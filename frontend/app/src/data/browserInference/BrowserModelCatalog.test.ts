@@ -31,6 +31,7 @@ const ADMISSION: BrowserModelAdmission = {
   runtime: { format: "onnx", opset: 17, onnxruntimeWeb: "1.29.0" },
   capabilities: { pointSuggest: true, positivePoints: true, negativePoints: false, maxPoints: 6 },
   offers: [{ task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" }],
+  verdict: { state: "pending", reason: "no permissive evidence for: weights_license" },
   artifacts: [
     { role: "encoder", path: "encoder.onnx", bytes: 3, sha256: "a".repeat(64), contentType: "application/octet-stream" },
     { role: "decoder", path: "decoder.onnx", bytes: 3, sha256: "b".repeat(64), contentType: "application/octet-stream" },
@@ -135,6 +136,12 @@ describe("createBrowserModelCatalog", () => {
     const { catalog } = harness();
     await settles(catalog);
     expect(catalog.snapshot()[0]?.offers).toEqual(ADMISSION.offers);
+  });
+
+  it("publishes the admission's verdict on the entry", async () => {
+    const { catalog } = harness();
+    await settles(catalog);
+    expect(catalog.snapshot()[0]?.admission).toEqual(ADMISSION.verdict);
   });
 
   it("publishes a complete persistent cache as installed without activating it", async () => {

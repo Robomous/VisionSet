@@ -5,6 +5,7 @@ import {
   EFFICIENT_SAM_TI_ADMISSION,
   EFFICIENT_SAM_TI_MANIFEST,
   offerable,
+  verdictOf,
   type ArtifactManifest,
 } from "./admissionCatalog.js";
 
@@ -37,5 +38,24 @@ describe("offerable", () => {
   it("keeps offering one whose evidence is only unknown", () => {
     const manifest = withVerdict("weights_license", "unknown");
     expect(offerable([{ admission: EFFICIENT_SAM_TI_ADMISSION, manifest }])).toEqual([EFFICIENT_SAM_TI_ADMISSION]);
+  });
+});
+
+describe("verdictOf", () => {
+  it("leaves EfficientSAM-Ti pending on the axes nothing permits yet, in the kernel's words", () => {
+    expect(EFFICIENT_SAM_TI_ADMISSION.verdict).toEqual({
+      state: "pending",
+      reason: "no permissive evidence for: weights_license, training_data, redistribution",
+    });
+  });
+
+  it("denies on any restriction, reads an empty axis as unknown, and admits only all-permitted evidence", () => {
+    expect(verdictOf(withVerdict("training_data", "restricted"))).toEqual({ state: "denied", reason: "restricted: training_data" });
+    const permitted = Object.fromEntries(Object.keys(EFFICIENT_SAM_TI_MANIFEST.evidence).map((axis) => [axis, [{ verdict: "permitted" as const }]]));
+    expect(verdictOf({ ...EFFICIENT_SAM_TI_MANIFEST, evidence: permitted })).toEqual({ state: "admitted", reason: null });
+    expect(verdictOf({ ...EFFICIENT_SAM_TI_MANIFEST, evidence: { ...permitted, provenance: [] } })).toEqual({
+      state: "pending",
+      reason: "no permissive evidence for: provenance",
+    });
   });
 });

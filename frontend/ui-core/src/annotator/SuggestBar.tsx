@@ -123,6 +123,7 @@ import { Check, ChevronDown, Laptop, Loader2, ScanSearch, Server, TriangleAlert,
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -142,6 +143,7 @@ import type {
   BrowserSuggestionTarget,
 } from "../inference/browserPort.js";
 import { InfoTip } from "../patterns/InfoTip";
+import { admissionProse } from "../screens/modelAvailability";
 import { OriginLogo } from "../screens/OriginLogo";
 import { proposalOnCanvas } from "./suggestReview";
 import { GeometryIcon } from "./GeometryIcon";
@@ -635,6 +637,13 @@ function localTip(facts: Facts, failure: Failure | null): readonly TipLine[] {
       "model",
       `${model.label} · ~${megabytes(model.bytes)} MB · ${model.license} · from ${model.source.label}. Runs in this browser, so the picture and the clicks stay on this machine.`,
     ]);
+    const verdict = unadmitted(model);
+    if (verdict !== null) {
+      lines.push([
+        "admission",
+        `${ADMISSION_WORD[verdict.state]}: ${admissionProse(verdict.state, verdict.reason)} It stays offered here, downloaded only when you ask.`,
+      ]);
+    }
     lines.push(...storageNotes(model));
   } else if (acquisition !== undefined && facts.readyTarget === undefined) {
     lines.push(["model", `${acquisition.label} · ~${megabytes(acquisition.approxBytes)} MB. Runs in this browser.`]);
@@ -642,6 +651,19 @@ function localTip(facts: Facts, failure: Failure | null): readonly TipLine[] {
   const said = failure ?? catalogFailure(model?.error);
   if (said !== null) lines.push(["failure", said.long]);
   return lines;
+}
+
+type Admission = NonNullable<BrowserModelCatalogEntry["admission"]>;
+
+/** The server catalog's words for a verdict short of admitted. */
+const ADMISSION_WORD: Readonly<Record<Exclude<Admission["state"], "admitted">, string>> = {
+  pending: "Pending review",
+  denied: "Not admitted",
+};
+
+function unadmitted(model: BrowserModelCatalogEntry): (Admission & { readonly state: "pending" | "denied" }) | null {
+  const verdict = model.admission;
+  return verdict === undefined || verdict.state === "admitted" ? null : (verdict as Admission & { readonly state: "pending" | "denied" });
 }
 
 function storageNotes(model: BrowserModelCatalogEntry): readonly TipLine[] {
@@ -1296,6 +1318,7 @@ function CatalogModel({
   return (
     <div className="flex shrink-0 items-center gap-1.5" data-testid="suggest-device-section">
       <ModelMenu model={model} removing={local.removing} {...(local.remove === undefined ? {} : { onRemove: local.remove })} />
+      <AdmissionBadge model={model} />
       <ModelState model={model} removing={local.removing} />
       {(model.state === "available" || model.state === "failed") && acquireModel !== undefined && (
         <DownloadButton id={model.id} bytes={model.bytes} busy={local.acquiring} onPress={() => acquireModel(model.id)} />
@@ -1354,6 +1377,17 @@ function ModelMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The admission verdict, as the New model list badges a server entry; the ⓘ's card says why. */
+function AdmissionBadge({ model }: { readonly model: BrowserModelCatalogEntry }): JSX.Element | null {
+  const verdict = unadmitted(model);
+  if (verdict === null) return null;
+  return (
+    <Badge variant="quiet" className="shrink-0" data-testid="suggest-device-admission" data-state={verdict.state}>
+      {ADMISSION_WORD[verdict.state]}
+    </Badge>
   );
 }
 
