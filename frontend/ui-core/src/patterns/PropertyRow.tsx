@@ -46,8 +46,9 @@ export function PropertyRow({
     // edge every row shares.
     nested && "pl-5",
     // Against a taller value, the label meets its first line: a 28px control's
-    // text sits 6px down.
-    align === "start" && "pt-1.5",
+    // text sits 6px down. With a glyph beside it, the pair moves down together
+    // (on their wrapper), so the glyph stays centred on the label's letters.
+    align === "start" && labelAction === undefined && "pt-1.5",
   );
   return (
     <div
@@ -57,7 +58,8 @@ export function PropertyRow({
       {labelAction === undefined ? (
         <RowLabel label={label} htmlFor={htmlFor} labelId={labelId} className={labelClass} />
       ) : (
-        <div className={cn("flex min-w-0 items-center gap-0.5", align === "start" && "self-start")}>
+        // The label's own size, so a glyph beside it is drawn at it.
+        <div className={cn("flex min-w-0 items-center gap-0.5 text-xs", align === "start" && "self-start pt-1.5")}>
           <RowLabel label={label} htmlFor={htmlFor} labelId={labelId} className={labelClass} />
           {labelAction}
         </div>

@@ -65,9 +65,9 @@ keep every function in fewer columns, and phones must not break but are not desi
 rule and what it means for dialog and pane widths are in
 [Product UI principles](docs/content/ui/product-principles.md).
 
-### Info buttons
+### Info glyphs
 
-**What a choice means beyond its label goes behind an info button beside the label — not in
+**What a choice means beyond its label goes behind an info glyph beside the label — not in
 helper text under the field.** A form row stays one line tall, so the rows of a form read as one
 column of labels and one column of controls, and the explanation is one hover or one Tab away.
 The pattern is `InfoTip` (`patterns/InfoTip.tsx`), placed with `PropertyRow`'s `labelAction`:
@@ -88,15 +88,15 @@ The pattern is `InfoTip` (`patterns/InfoTip.tsx`), placed with `PropertyRow`'s `
 
 | Rule | Why |
 | --- | --- |
-| **Beside the label, outside it.** `labelAction` puts the button right after the label text, in the label column. Never inside the `<label>`, and never at the row's end or under the control. | A label may hold no interactive content of its own, and its truncation would clip the button's focus ring. At the row's end the button takes width from the control and breaks the right edge every control in the form shares. |
+| **Beside the label, outside it.** `labelAction` puts the glyph right after the label text, 4px from its last letter, in the label column. Never inside the `<label>`, and never at the row's end or under the control. | A label may hold no focusable content of its own, and its truncation would clip the glyph's focus ring. At the row's end the glyph takes width from the control and breaks the right edge every control in the form shares. |
 | **The card is a title and a line or two.** The title is the answer in a few words (*Training split only*, *Mirrors left to right*, the model's tasks); the body says the rest. Never what the row already shows — not the label, not the selected value. | One glance answers it. A card that needs a third paragraph is a page of documentation, not a hint. |
 | **It says the current state.** The model's card gives the chosen model's tasks and fit; it changes with the choice. | A card that explains the field in general, while the field holds a specific value, answers the wrong question. |
-| **Said once.** What a card says is not also a line beside the control: the row is the label and the control, and the card is where the explanation lives. A screen reader gets the same words as the control's description (visually hidden), since it reaches the card only through the button. | Two places saying one thing is twice the reading and two copies to keep true. |
+| **Said once.** What a card says is not also a line beside the control: the row is the label and the control, and the card is where the explanation lives. A screen reader gets the same words as the glyph's description (visually hidden), since it reaches the card only through the glyph. | Two places saying one thing is twice the reading and two copies to keep true. |
 | **Supplementary only.** Never the only place for something a person needs to proceed: a problem that holds an action is said where the form says problems (in the recipe modal, beside its save), with the field pointing at it through `aria-describedby`; a reason a control is disabled is said beside the control. | A card is opened by choice. What blocks the person must reach them without one. |
 | **No interactive content in the card.** No links, no buttons. | It is a tooltip: the pointer cannot enter it, and the keyboard never lands in it. Something that needs a link is a popover, a different pattern. |
-| **Reachable without a pointer.** A real button (`ghost`, `icon-sm`, muted), named *About &lt;the field&gt;*; the card opens on hover and on focus and Escape shuts it; while open it is the button's description. | The keyboard and a screen reader get the same explanation the pointer does. |
-| **The icon does not dim with its row.** When a row does not apply and its label dims (*Variants* with nothing switched on), the info button keeps its colour. | What the field is for is still worth knowing — often most when the field is off. |
-| **The foundation's tooltip, as it is** — unless the card carries a drawing (below). Its inverted surface and its own enter and exit; `max-w-64`; the title in medium weight, the body at `text-background/70`; opened from the button's start edge (`side="top"`, `align="start"`), so it lies over the label column, not the control it explains. | One card look across the product, and no second motion vocabulary. |
+| **A glyph, not a button — and still reachable without a pointer.** `TipGlyph` (`patterns/TipGlyph.tsx`): the icon at its own size (14px beside 13–14px text, 12px beside 12px), muted, nudged half a pixel down so its centre meets the lowercase letters' middle rather than the line box's. No hover ground, no press scale, the arrow cursor, and a press does nothing — nothing happens when it is pressed, so it is not drawn as something to press. It is one Tab stop (`role="img"`, named *About &lt;the field&gt;*): the card opens on hover and on focus, Escape shuts it, and its words are the glyph's description. Its hover target reaches 6px past it. | A card explains; it is not an action. Drawn as a button it promised a press that did nothing. The keyboard and a screen reader still get the same explanation the pointer does. |
+| **The icon does not dim with its row.** When a row does not apply and its label dims (*Variants* with nothing switched on), the info glyph keeps its colour. | What the field is for is still worth knowing — often most when the field is off. |
+| **The foundation's tooltip, as it is** — unless the card carries a drawing (below). Its inverted surface and its own enter and exit; `max-w-64`; the title in medium weight, the body at `text-background/70`; opened from the glyph's start edge (`side="top"`, `align="start"`), so it lies over the label column, not the control it explains. | One card look across the product, and no second motion vocabulary. |
 
 ### Warnings
 
@@ -119,15 +119,15 @@ carries one in its label row (`KpiCards`' `warning`).
 
 | Rule | Why |
 | --- | --- |
-| **Beside the label, outside it**, as an info button is; in a KPI, at the label row's end. | The row stays one line, and the glyph sits by what it is about. |
-| **`TriangleAlert`, in `warning`, a real button** — 24 or 28px drawn, a 40px hit area, no fill until hovered. Its name is *Warning:* and the title; its description is the rest, so a screen reader hears both without opening the card. | A warning is never only a colour, and the keyboard reaches what the pointer does. |
+| **Beside the label, outside it**, as an info glyph is; in a KPI, at the label row's end. | The row stays one line, and the glyph sits by what it is about. |
+| **`TriangleAlert`, in `warning`, a glyph** — `TipGlyph`'s, as an info glyph is: 14px (12px in a KPI's label row), no fill and no press, one Tab stop. Its name is *Warning:* and the title; its description is the rest, so a screen reader hears both without opening the card. | A warning is never only a colour, and the keyboard reaches what the pointer does. |
 | **The card is a title and a line** — the warning in a few words, then why it matters or what happens next. Nothing interactive. | One glance answers it, and a tooltip takes no focus. |
 | **Only what holds nothing back.** A problem that blocks an action — a consent the format asks for, a refusal — stays a sentence where the form says problems. | A card is opened by choice; what stops the person must reach them without one. |
 
 ### Illustrated info cards
 
 **When a choice's effect is easier seen than read, its info card carries a drawing.** The pattern
-is `ArtTip` (`patterns/ArtTip.tsx`): every rule of an info button above holds — beside the label,
+is `ArtTip` (`patterns/ArtTip.tsx`): every rule of an info glyph above holds — beside the label,
 the current state, supplementary, nothing interactive, reachable by focus, Escape shuts it —
 except the surface. A drawing needs the surface it was drawn for, so the card is the popover's
 light surface, `w-52`, `rounded-xl` over `p-1.5`: the drawing on a `bg-muted/50`, `rounded-md`
@@ -162,10 +162,28 @@ greys under a bounding box in the empty states' coral (`patterns/error/Viewfinde
 | **It follows the choice, and the option under the pointer or focus before it is chosen.** | Seeing an option before choosing it is the point; leaving the option hands the drawing back to the choice. |
 | **Every change is a transform or an opacity on a part that is always there** (240 ms, strong ease-out), none under reduced motion. | A choice changed mid-move turns the drawing around where it is, and nothing re-mounts. |
 
+### Removing a row
+
+**A row's removal is a quiet trash at its end that asks before it acts.** The icon keeps its
+muted colour at rest and under the pointer — the ground alone says it can be pressed — and a
+press opens a small card from it: *Remove &lt;name&gt;?*, what goes with it, then **Cancel** and
+**Remove &lt;thing&gt;** in the destructive colour. Cancel is first and takes the focus; Escape or a
+press outside shuts the card and hands focus back to the trash; after the removal, focus lands on
+the row that took its place, or on the section's add button. The class sheet's attributes are the
+first (`RemoveAttribute` in `patterns/ClassFields.tsx`).
+
+| Rule | Why |
+| --- | --- |
+| **No red until the consequence is chosen.** | Red on a resting icon is an alarm about a press nobody made; red on the one button that removes says what that button does. |
+| **The card says what goes, never more than is known.** | A confirmation is answerable from its button alone, and the line under the title only names what leaves with the row. |
+
 ### A row that belongs to another
 
 A row that exists only because of the row above it is drawn as its child: its label indented
-20px (`PropertyRow`'s `nested`), as a class's attribute fields are under their attribute. A
+20px (`PropertyRow`'s `nested`), as a class's attribute fields are under their attribute - and
+where several such rows hang from one control, thin tree lines (`.vs-tree`: a trunk and a rounded
+elbow to each row) say which control they belong to, as an open attribute's fields hang from its
+chevron. A
 parameter that exists only while its switch is on — brightness's *Amount* in the recipe modal —
 goes one step further and opens **inside** its operation's row: under the name, running to the
 row's end, with its value in a chip where the switches' edge is, so the row stays one thing.
@@ -426,7 +444,7 @@ chips; the two vocabularies do not mix.
 | --- | --- |
 | **The glyph carries the state, the word names it.** The icon-only form keeps the word as its accessible name. | A chip reads at a glance before its word is read, and the icon-only form still says it. |
 | **The glyph is the only icon a value gets.** A field's label may carry the icon that names the field (*Fact sections*, below); the value beside it never carries one but a state's glyph. | A state's icon is information; any other icon on a value is decoration. |
-| **What a state means beyond its word is its card** — a title and a line or two, on hover and on focus (the chip takes focus when it has one). Where the words beside an icon-only chip already say the title, the card drops it (`linesOnly`). A chip inside a row that opens on a press carries no card (the batch table, the Projects list): the row is the stop, and a second one per row is noise; the batch panel's chip has its card. | Said once, as an info button's card is. |
+| **What a state means beyond its word is its card** — a title and a line or two, on hover and on focus (the chip takes focus when it has one). Where the words beside an icon-only chip already say the title, the card drops it (`linesOnly`). A chip inside a row that opens on a press carries no card (the batch table, the Projects list): the row is the stop, and a second one per row is noise; the batch panel's chip has its card. | Said once, as an info glyph's card is. |
 | **`cancelled` is `draft`, not `failed`.** | Somebody asked for it: a decision is not an error. |
 
 ### Fact sections, and the action a thing is opened for
@@ -500,7 +518,7 @@ with the page's icon, and no cards.
 
 | Rule | Why |
 | --- | --- |
-| **Two separations, one per level**: a full-width hairline between sections, a fainter one between fields. The sections are grouped by scope — *This browser*, *Workspace* — named in the index, and what a scope means (kept here only; read-only, a change takes a restart) is said once, in the info card (`InfoTip`) beside its name there, and is the button's description. | The page carries the settings, not a banner per group; whose a setting is stays one hover or one Tab away, and never repeated on every section. |
+| **Two separations, one per level**: a full-width hairline between sections, a fainter one between fields. The sections are grouped by scope — *This browser*, *Workspace* — named in the index, and what a scope means (kept here only; read-only, a change takes a restart) is said once, in the info card (`InfoTip`) beside its name there, and is the glyph's description. | The page carries the settings, not a banner per group; whose a setting is stays one hover or one Tab away, and never repeated on every section. |
 | **A field is the icon that names it, its label on one 11rem column, the value with what it means quieter after it, and its action at the row's end**, on a column no wider than `max-w-4xl` while the bands run edge to edge. | The Dataset's field, widened for settings' longer labels: the column is scanned by shape, and the values start on one edge. |
 | **The index follows the reading, marked as the Dataset marks its open release**: a muted fill and a 2px ink edge, moved without motion — the scroll already moves. A press scrolls there, smoothly unless reduced motion is asked for; an address opens the page on its section and holds it there while the sections fill in, until the person scrolls, types or presses. | One page reads faster than five, and the index still says where one is and lets one jump. |
 | **Row actions are quiet**: outline or ghost, 28px, pressed to 97% in 100 ms, nothing on hover; a variable's name is copied by an icon button with a 40px hit area whose icon cross-fades to a check. | They sit in a list the pointer sweeps; the press is the feedback. |
@@ -620,7 +638,7 @@ and this section move together or not at all.
 | `frontend/ui-core/src/tokens.test.ts` | The extension stylesheet and token module agree declaration for declaration; no extension shadows a foundation name |
 | `frontend/{ui-core,app}/eslint.config.js` | No colour inside a class string (`bg-[#fff]`, `ring-[var(--x)]`); the package closes Tailwind's default palette, so a named one produces no CSS |
 | `tests/scripts/design_tokens.test.mjs` | `brand` confined to its four sites; one icon library; no `tailwind.config.js` |
-| `frontend/ui-core/src/screens/preprocessing.test.tsx` | Each fit's card draws its own fit, decoratively; the preview's stage, drawn while there is no picture, draws the chosen fit and the one pointed at, and is hidden from assistive technology; each augmentation's illustrated card opens beside its label, says it in words, and one Escape closes only it; the amount opens inside its row. The recipe's info buttons open on hover and say the current choice; the model list shows names alone, opens a card on the highlighted option, and one Escape closes both. Where an info button sits on other screens is held by review, not a gate |
+| `frontend/ui-core/src/screens/preprocessing.test.tsx` | Each fit's card draws its own fit, decoratively; the preview's stage, drawn while there is no picture, draws the chosen fit and the one pointed at, and is hidden from assistive technology; each augmentation's illustrated card opens beside its label, says it in words, and one Escape closes only it; the amount opens inside its row. The recipe's info glyphs open on hover and say the current choice; the model list shows names alone, opens a card on the highlighted option, and one Escape closes both. Where an info glyph sits on other screens is held by review, not a gate |
 | `frontend/ui-core/src/screens/dataset.test.tsx`, `preprocessing.test.tsx` | The working copy reads as four KPIs with their warnings named and described; a release's export is a panel of its facts — open, last, holding the model, the recipe and the button — and Publish is the project bar's on the working copy only; a folded section's heading says its answer and its fields stay mounted but inert; the export's answer is the job's state, open or folded, and the job keeps going while the section is folded; verify and download failures are sentences, and a stale report leaves; the recipe is a select with the "+" that writes one, the chosen one's Edit recipe and Delete are behind its "⋯", its writer opens as a single modal, and a delete asks first and falls back to no recipe. How a heading, a field's icon and its action are laid out is held by review |
 | `frontend/ui-core/src/screens/ingest.test.tsx`, `videoImport.test.tsx` | Add images walks one step at a time on its track — a reached step behind the one shown walks back, nothing walks back past a launched run; a selection is one card headed by its count, size and ✕; approving the batch is the last step's own content, never a dialog over it; closing keeps a run in flight and reopens on it, and a settled walk starts over |
 | `frontend/ui-core/src/screens/screens.test.tsx` | The Dataset keeps one filled control: Publish release in the bar on the working copy, and on a release none in the bar — its export's button in the column |

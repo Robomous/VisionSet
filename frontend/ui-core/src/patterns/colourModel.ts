@@ -99,3 +99,18 @@ export function parseColour(text: string, format: ColourFormat): string | null {
   if (as === "hsl") return a >= 0 && a <= 360 && b >= 0 && b <= 100 && c >= 0 && c <= 100 ? hslToHex(a, b, c) : null;
   return null;
 }
+
+/** The sRGB relative luminance of `#RRGGBB`. */
+function luminance(hex: string): number {
+  const lin = (c: number): number => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const [r, g, b] = channels(hex);
+  return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+}
+
+/** The ink a mark needs on a colour: white where white reads at 3:1 or better, near-black otherwise. */
+export function inkOn(hex: string): "#FFFFFF" | "#171717" {
+  return 1.05 / (luminance(hex) + 0.05) >= 3 ? "#FFFFFF" : "#171717";
+}

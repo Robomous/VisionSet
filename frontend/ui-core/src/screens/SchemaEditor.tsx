@@ -117,6 +117,8 @@ import { classBlockers, describeClassCount, refusalProse } from "../data/refusal
 import { Alert, AlertDescription, AlertTitle, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Kbd, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { EmptyState } from "../patterns/AsyncStates";
 import { ClassFields, ClassReadout } from "../patterns/ClassFields";
+import { InfoTip } from "../patterns/InfoTip";
+import { WarnTip } from "../patterns/WarnTip";
 import { swatchOf } from "../patterns/classFieldsRules";
 import { keypointSpecProblems } from "../patterns/keypointSpecRules";
 import { PAGE_INSET } from "../patterns/ListPage";
@@ -1934,40 +1936,40 @@ function ClassPositionSelect({
 
 /**
  * What an edit to an existing class costs, said before the press: the fact
- * plainly — how many labels, on how many frames, or that there are none —
- * and what follows from it as a note of its own, in the tone of its meaning.
+ * plainly — how many labels, on how many frames, or that there are none — on
+ * one line, and what follows from it in the icon button at its end, whose card
+ * says it in a sentence.
  *
- * A class in use is a **warning**, `TriangleAlert` on the warning surface:
- * removing it, or a shape its labels use, waits until they are cleared, which
- * holds something back. A class not in use is **info**, `Info` on the info
- * surface: every change is free. Neither is an error — nothing has failed, and
- * the server's refusal, when one comes, is said on the status line. The tone is
- * never the only carrier: the icon is decorative and the sentence says it.
+ * A class in use carries a `WarnTip`: removing it, or a shape its labels use,
+ * waits until they are cleared — worth knowing before acting, though nothing
+ * is stopped now. A class not in use carries an `InfoTip`: every change is
+ * free. Neither is an error — nothing has failed, and the server's refusal,
+ * when one comes, is said on the status line. The tone is never the only
+ * carrier: the button's name is the title, and the sentence its description,
+ * heard without opening the card.
  *
- * `class-count-${slot}` is the root, holding both.
+ * `class-count-${slot}` is the root, holding both; `class-count-note-${slot}`
+ * is the button.
  */
 function ClassUsageNote({ slot, annotations, frames }: { readonly slot: string; readonly annotations: number; readonly frames: number }): JSX.Element {
   const used = annotations > 0;
-  const Icon = used ? TriangleAlert : Info;
   return (
-    <span className="flex flex-col items-start gap-1.5" data-testid={`class-count-${slot}`}>
+    <span className="flex items-center gap-0.5" data-testid={`class-count-${slot}`}>
       <span className="tabular-nums" data-testid={`class-count-fact-${slot}`}>
         {used
           ? `${formatCount(annotations)} ${annotations === 1 ? "label" : "labels"} on ${formatCount(frames)} ${frames === 1 ? "frame" : "frames"}`
           : "Not used yet"}
       </span>
-      <span
-        role="note"
-        data-testid={`class-count-note-${slot}`}
-        data-tone={used ? "warning" : "info"}
-        className={cn(
-          "flex items-start gap-1.5 rounded-md px-2 py-1",
-          used ? "bg-warning-surface text-warning" : "bg-info-surface text-info",
-        )}
-      >
-        <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-        <span>{used ? "Removing the class, or a shape its labels use, waits until they are cleared." : "Any change here is free."}</span>
-      </span>
+      {used ? (
+        <WarnTip title="Removal waits for these labels" testId={`class-count-note-${slot}`}>
+          Removing the class, or a shape its labels use, waits until they are cleared.
+        </WarnTip>
+      ) : (
+        // No title: the fact beside it already says "Not used yet"; the card says only what follows.
+        <InfoTip label="About changing this class" describe testId={`class-count-note-${slot}`}>
+          Any change here is free.
+        </InfoTip>
+      )}
     </span>
   );
 }

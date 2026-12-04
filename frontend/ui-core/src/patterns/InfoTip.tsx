@@ -1,5 +1,5 @@
 /**
- * An info button beside a field's label, and the card it opens.
+ * An info glyph beside a field's label, and the card it opens.
  *
  * What a choice means beyond its label — what a model takes, what a setting
  * is for — goes here instead of a line of helper text under the field, so a
@@ -15,10 +15,10 @@
 import { Info } from "lucide-react";
 import { useId, type JSX, type ReactNode } from "react";
 
-import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
+import { cn, Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
 
-/** Press feedback: a slight scale while held, none under reduced motion. */
-const PRESS = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100";
+import { TipGlyph } from "./TipGlyph";
+
 
 export interface InfoTipProps {
   /** The button's accessible name: `About <the field>`. */
@@ -38,6 +38,8 @@ export interface InfoTipProps {
    * browsing past it never reads it twice.
    */
   readonly describe?: boolean;
+  /** The glyph's size: by default the text it sits in; `sm`/`md` fix it at 12/14px. */
+  readonly size?: "auto" | "sm" | "md";
   readonly testId?: string;
   readonly contentTestId?: string;
   /** The hidden description's id for tests, when `describe` is on. */
@@ -49,6 +51,7 @@ export function InfoTip({
   title,
   children,
   describe = false,
+  size = "auto",
   testId,
   contentTestId,
   descriptionTestId,
@@ -58,17 +61,9 @@ export function InfoTip({
     <>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={label}
-            aria-describedby={describe ? said : undefined}
-            className={cn("shrink-0 text-muted-foreground", PRESS)}
-            data-testid={testId}
-          >
-            <Info aria-hidden="true" className="size-3.5" />
-          </Button>
+          <TipGlyph label={label} size={size} aria-describedby={describe ? said : undefined} data-testid={testId}>
+            <Info aria-hidden="true" />
+          </TipGlyph>
         </TooltipTrigger>
         {/* Opens from the button's start edge, over the label column, so it never covers the field it explains. */}
         <TooltipContent side="top" align="start" className="max-w-64 flex-col items-start gap-1 px-3 py-2.5 text-left" data-testid={contentTestId}>

@@ -1,42 +1,47 @@
 /**
- * A class's colour, chosen: what the colour field's popover holds, on the
- * Classes page and in the new-project dialog alike.
+ * A class's colour, chosen — on the Classes page and in the new-project dialog
+ * alike.
  *
- * ## Two views, one popover
+ * ## The swatches are the field
  *
- * It opens on the palette — the twelve class colours as round swatches, the
- * chosen one ringed in its own colour over a gap of the popover's surface —
- * and, last in the row, a rainbow swatch: the way to any other colour. Pressing
- * it turns the popover into the picker; ← turns it back. The popover's height
- * follows the view (`MorphHeight`, 200 ms), and the view comes in with a fade
- * and a 4px lift; under reduced motion it is simply there. A colour off the
- * palette rings the rainbow, with the colour in its middle.
+ * There is no field to open: the Colour row holds the swatches themselves.
+ * First the colour the class's name derives (a dashed ring: not a pick of its
+ * own; pressing it goes back to it), then the twelve class colours, the chosen
+ * one with a check on it, and last the way to any other colour, round like the
+ * rest: a "+" in a ring while the class has no colour of its own, and — once it
+ * has one — that colour, checked, with a small "+" at its corner, since it still
+ * opens the picker. A custom colour fills this one swatch in place rather than
+ * joining the row as a new one, so nothing in the row moves — not the swatch,
+ * and not the picker hanging from it — while a colour is being made. On the
+ * class sheet it opens the picker from it; where the row has no room (a
+ * new-project class row), the swatches sit in the colour swatch's own popover
+ * and it opens the picker under them, in place.
+ *
+ * The check is white or near-black, whichever reads on that colour at 3:1 or
+ * better — never the theme's `white`, which is not #fff and flips with the
+ * theme while the swatch does not. It arrives in 150ms (a fade from half its
+ * size); under reduced motion it only fades. In the compact popover the picker
+ * comes out of the swatch, 4px down and in. Nothing else moves: picking,
+ * dragging and typing answer at once.
  *
  * ## The picker
  *
- * A square of saturation and brightness under the hue, a hue strip, an
- * eyedropper where the browser has one (it is left out, not disabled,
- * elsewhere), and the colour written as Hex, RGB or HSL — typed or pasted in
- * any of the three. Both sliders take the arrow keys, Shift for tens.
+ * A square of saturation and brightness under the hue; under it the
+ * eyedropper (where the browser has one; left out, not disabled, elsewhere),
+ * the hue strip and copy; then the colour written as Hex, RGB or HSL — typed or
+ * pasted in any of the three. Both sliders take the arrow keys, Shift for tens.
  *
  * No opacity: the schema takes alpha, but the canvas sets its own
  * transparency on every shape and chip, so a translucent class colour would
  * only draw them fainter.
  */
 
-import { ArrowLeft, Pipette } from "lucide-react";
-import { useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { Check, Copy, Pipette, Plus } from "lucide-react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 
-import { Button, Input, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, ToggleGroup, ToggleGroupItem, cn } from "@robomous/ui-core";
-import type { LabelClassBody } from "../screens/queries";
+import { Button, Input, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, ToggleGroup, ToggleGroupItem, cn } from "@robomous/ui-core";
 import { CLASS_PALETTE, hexOf } from "./classFieldsRules";
-import { clamp, COLOUR_FORMATS, FORMAT_LABEL, formatColour, hexToHsv, hsvToHex, parseColour, type ColourFormat, type Hsv } from "./colourModel";
-import { MorphHeight } from "./MorphHeight";
-
-/** Every hue, round, softening to white at the middle — the way to a colour off the palette. */
-const RAINBOW = "radial-gradient(circle, oklch(1 0 0 / 0.85), oklch(1 0 0 / 0) 70%), conic-gradient(from 90deg, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)";
-
-const SWATCH_CELL = "grid size-8 min-w-0 place-items-center rounded-full p-0 outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 data-[state=on]:bg-transparent";
+import { clamp, COLOUR_FORMATS, FORMAT_LABEL, formatColour, hexToHsv, hsvToHex, inkOn, parseColour, type ColourFormat, type Hsv } from "./colourModel";
 
 type EyeDropperCtor = new () => { open: () => Promise<{ sRGBHex: string }> };
 
@@ -46,94 +51,154 @@ function eyeDropper(): EyeDropperCtor | null {
   return (window as unknown as { EyeDropper?: EyeDropperCtor }).EyeDropper ?? null;
 }
 
-export function ColourChooser({
-  declared,
-  slot,
-  swatch,
-  onChange,
-}: {
-  readonly declared: LabelClassBody;
-  readonly slot: string;
-  readonly swatch: string;
-  readonly onChange: (next: LabelClassBody) => void;
-}): JSX.Element {
-  const declaredColor = declared.color ?? null;
-  const picked = CLASS_PALETTE.find((color) => color === declaredColor?.toUpperCase()) ?? "";
-  const [view, setView] = useState<"palette" | "picker">("palette");
-  const setColour = (color: string | null): void => onChange({ ...declared, color });
+/** A round swatch's drawing: the colour, a hairline inside so a light colour keeps its edge. */
+const DOT = "grid size-5 place-items-center rounded-full shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)] dark:shadow-[inset_0_0_0_1px_oklch(1_0_0/0.12)]";
 
+/** A swatch's target: 24px round, the dot inside, press feedback. */
+const CELL =
+  "grid size-6 min-w-0 shrink-0 place-items-center rounded-full p-0 outline-none transition-transform duration-100 ease-out hover:bg-transparent focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-offset-1 focus-visible:ring-offset-background active:scale-[0.92] data-[state=on]:bg-transparent motion-reduce:transition-none";
+
+/** The way to another colour: a swatch's own cell, with the open state ringed. */
+const CUSTOM = cn(CELL, "group relative aria-expanded:ring-2 aria-expanded:ring-ring/40 data-[state=open]:ring-2 data-[state=open]:ring-ring/40 disabled:pointer-events-none disabled:opacity-50");
+
+/** The check on a chosen swatch, in the ink that reads on it. */
+function SwatchCheck({ color, on }: { readonly color: string; readonly on: boolean }): JSX.Element {
   return (
-    <MorphHeight view={view} duration={200}>
-      <div
-        key={view}
-        className="flex flex-col gap-3 p-3 transition-[opacity,translate] duration-200 ease-out starting:translate-y-1 starting:opacity-0 motion-reduce:transition-none motion-reduce:starting:translate-y-0"
-      >
-        {view === "palette" ? (
-          <Palette slot={slot} picked={picked} custom={declaredColor !== null && picked === "" ? declaredColor : null} onPick={setColour} onCustom={() => setView("picker")} />
-        ) : (
-          <Picker slot={slot} swatch={swatch} onPick={setColour} onBack={() => setView("palette")} />
-        )}
-        <div className="flex min-h-7 items-center justify-between gap-2 border-t pt-2">
-          <span className="text-xs text-muted-foreground">{declaredColor === null ? "Derived from the name" : "Set on the class"}</span>
-          {declaredColor !== null && (
-            <Button variant="ghost" size="xs" data-testid={`clear-color-${slot}`} onClick={() => setColour(null)}>
-              Use the name’s colour
-            </Button>
-          )}
-        </div>
-      </div>
-    </MorphHeight>
+    <Check
+      aria-hidden="true"
+      strokeWidth={3}
+      className={cn(
+        "size-3 transition-[opacity,scale] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-opacity",
+        on ? "scale-100 opacity-100" : "scale-50 opacity-0 motion-reduce:scale-100",
+      )}
+      style={{ color: inkOn(color) }}
+    />
   );
 }
 
-/** The twelve palette colours, then the rainbow that opens the picker. */
-function Palette({
-  slot,
-  picked,
-  custom,
-  onPick,
-  onCustom,
-}: {
+export interface ColourSwatchesProps {
+  /** The declared colour, or `null` for the one the name derives. */
+  readonly declared: string | null;
+  /** The colour the class's name derives. */
+  readonly nameColour: string;
+  /** The colour the class is drawn in: the declared one, else the name's. */
+  readonly swatch: string;
   readonly slot: string;
-  readonly picked: string;
-  readonly custom: string | null;
-  readonly onPick: (color: string) => void;
-  readonly onCustom: () => void;
-}): JSX.Element {
+  readonly disabled?: boolean;
+  /** A colour to declare, or `null` to go back to the name's. */
+  readonly onChange: (color: string | null) => void;
+  /** `inline` on the class sheet (the "+" opens a popover); `compact` inside a popover already (it opens in place). */
+  readonly mode?: "inline" | "compact";
+  /** The id of what names the row ("Colour"). */
+  readonly labelledBy?: string;
+}
+
+/**
+ * The face of the way to another colour: a "+" in a ring, or the custom colour
+ * itself, checked, with a small "+" at its corner. The same 20px round either
+ * way, so the swatch never changes size.
+ */
+function CustomFace({ custom }: { readonly custom: string | null }): JSX.Element {
+  if (custom === null) {
+    return (
+      <span aria-hidden="true" className="grid size-5 place-items-center rounded-full border border-border bg-background text-muted-foreground shadow-xs transition-colors duration-100 group-hover:text-foreground">
+        <Plus className="size-3" />
+      </span>
+    );
+  }
   return (
-    <div className="grid grid-cols-7 gap-1">
+    <>
+      <span aria-hidden="true" className={DOT} style={{ background: custom }}>
+        <SwatchCheck color={custom} on />
+      </span>
+      {/* Still the way to another colour. */}
+      <span aria-hidden="true" className="absolute -right-0.5 -bottom-0.5 grid size-3 place-items-center rounded-full border border-border bg-background text-foreground shadow-xs">
+        <Plus className="size-2" strokeWidth={3} />
+      </span>
+    </>
+  );
+}
+
+/** The swatches: the name's colour, the palette, and the way to another colour (the custom one, once there is one). */
+export function ColourSwatches({ declared, nameColour, swatch, slot, disabled = false, onChange, mode = "inline", labelledBy }: ColourSwatchesProps): JSX.Element {
+  const declaredHex = declared === null ? null : hexOf(declared).toUpperCase();
+  const picked = CLASS_PALETTE.find((color) => color === declaredHex) ?? "";
+  const custom = declaredHex !== null && picked === "" ? declaredHex : null;
+  const [picking, setPicking] = useState(false);
+  const another = custom === null ? "Another colour" : `Another colour: ${custom}`;
+
+  const row = (
+    <div
+      role="group"
+      aria-labelledby={labelledBy}
+      aria-label={labelledBy === undefined ? "Colour" : undefined}
+      aria-description={declared === null ? "From the name" : declaredHex ?? undefined}
+      data-testid={`class-colour-${slot}`}
+      className="flex flex-wrap items-center gap-1"
+    >
+      {/* The name's colour, dashed: not a pick of its own, and the way back to it. */}
+      <button
+        type="button"
+        disabled={disabled}
+        aria-pressed={declared === null}
+        aria-label="From the name"
+        title={`From the name (${hexOf(nameColour)})`}
+        data-testid={`class-color-name-${slot}`}
+        onClick={() => onChange(null)}
+        className={cn(CELL, "outline-dashed outline-1 outline-offset-0 outline-muted-foreground/50")}
+      >
+        <span aria-hidden="true" className={DOT} style={{ background: nameColour }}>
+          <SwatchCheck color={nameColour} on={declared === null} />
+        </span>
+      </button>
       <ToggleGroup
         type="single"
         aria-label="Class palette"
         value={picked}
+        disabled={disabled}
         onValueChange={(color) => {
-          if (color !== "") onPick(color);
+          if (color !== "") onChange(color);
         }}
         className="contents"
         data-testid={`class-palette-${slot}`}
       >
         {CLASS_PALETTE.map((color) => (
-          <ToggleGroupItem key={color} value={color} aria-label={color} data-testid={`class-palette-${slot}-${color.slice(1)}`} className={SWATCH_CELL}>
-            <span aria-hidden="true" className="vs-swatch size-5" data-ringed={picked === color ? "" : undefined} style={{ background: color, ["--vs-swatch-color" as string]: color }} />
+          <ToggleGroupItem key={color} value={color} aria-label={color} title={color} data-testid={`class-palette-${slot}-${color.slice(1)}`} className={CELL}>
+            <span aria-hidden="true" className={DOT} style={{ background: color }}>
+              <SwatchCheck color={color} on={picked === color} />
+            </span>
           </ToggleGroupItem>
         ))}
       </ToggleGroup>
-      <button
-        type="button"
-        aria-label={custom === null ? "Another colour" : `Another colour: ${custom}`}
-        data-testid={`class-color-custom-${slot}`}
-        onClick={onCustom}
-        className={SWATCH_CELL}
-      >
-        <span
-          aria-hidden="true"
-          className="vs-swatch grid size-5 place-items-center"
-          data-ringed={custom === null ? undefined : ""}
-          style={{ background: RAINBOW, ["--vs-swatch-color" as string]: custom ?? "transparent" }}
-        >
-          {custom !== null && <span className="size-2 rounded-full ring-1 ring-white/80" style={{ background: custom }} />}
-        </span>
-      </button>
+      {mode === "compact" ? (
+        <button type="button" disabled={disabled} aria-label={another} title={another} aria-expanded={picking} data-testid={`class-color-custom-${slot}`} onClick={() => setPicking((now) => !now)} className={CUSTOM}>
+          <CustomFace custom={custom} />
+        </button>
+      ) : (
+        <Popover>
+          <PopoverTrigger asChild>
+            <button type="button" disabled={disabled} aria-label={another} title={another} data-testid={`class-color-custom-${slot}`} className={CUSTOM}>
+              <CustomFace custom={custom} />
+            </button>
+          </PopoverTrigger>
+          <PopoverContent side="bottom" align="end" className="w-64 p-3">
+            <ColourPicker slot={slot} swatch={swatch} onPick={onChange} />
+          </PopoverContent>
+        </Popover>
+      )}
+    </div>
+  );
+
+  if (mode === "inline") return row;
+  return (
+    <div className="flex w-60 flex-col gap-3">
+      {row}
+      {picking && (
+        // The picker comes out of the "+": 4px down and in, 150ms. The popover's height steps; animating it would cost layout.
+        <div className="transition-[opacity,translate] duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] starting:-translate-y-1 starting:opacity-0 motion-reduce:transition-opacity motion-reduce:starting:translate-y-0">
+          <ColourPicker slot={slot} swatch={swatch} onPick={onChange} />
+        </div>
+      )}
     </div>
   );
 }
@@ -163,21 +228,21 @@ function dragHandlers(onFraction: (x: number, y: number) => void): {
   };
 }
 
-const THUMB = "pointer-events-none absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full";
+const THUMB = "pointer-events-none absolute size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full";
 // A white ring with a dark hairline outside it: legible on every colour under it.
-const THUMB_RING = { boxShadow: "0 0 0 3px #fff, 0 0 0 4px oklch(0 0 0 / 0.2), 0 1px 3px 3px oklch(0 0 0 / 0.12)" };
+const THUMB_RING = { boxShadow: "0 0 0 2.5px #fff, 0 0 0 3.5px oklch(0 0 0 / 0.22), 0 1px 3px 2px oklch(0 0 0 / 0.14)" };
 
 /**
- * The picker: the square, the hue strip with the eyedropper beside it, and the
- * colour as written. The hue is held here rather than read back off the hex: a
- * grey has no hue, and reading one back would snap the strip to red whenever
- * the square is dragged to its edge.
+ * The picker: the square; the eyedropper, the hue strip and copy; the colour
+ * as written. The hue is held here rather than read back off the hex: a grey
+ * has no hue, and reading one back would snap the strip to red whenever the
+ * square is dragged to its edge.
  */
-function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; readonly swatch: string; readonly onPick: (color: string) => void; readonly onBack: () => void }): JSX.Element {
+export function ColourPicker({ slot, swatch, onPick }: { readonly slot: string; readonly swatch: string; readonly onPick: (color: string) => void }): JSX.Element {
   const [hsv, setHsv] = useState<Hsv>(() => hexToHsv(hexOf(swatch)));
   const [format, setFormat] = useState<ColourFormat>("hex");
   const [typed, setTyped] = useState<string | null>(null);
-  // A colour that arrives from outside — the name's colour put back — moves the picker to it.
+  // A colour that arrives from outside — a swatch pressed, the name's colour put back — moves the picker to it.
   const [seen, setSeen] = useState(swatch);
   if (swatch !== seen) {
     setSeen(swatch);
@@ -209,12 +274,6 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-1">
-        <Button type="button" variant="ghost" size="icon-sm" className="-ml-1.5 text-muted-foreground" aria-label="Back to the palette" data-testid={`class-color-back-${slot}`} onClick={onBack}>
-          <ArrowLeft aria-hidden="true" />
-        </Button>
-        <span className="text-xs font-medium text-muted-foreground">Another colour</span>
-      </div>
       <div
         role="slider"
         tabIndex={0}
@@ -224,7 +283,7 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
         aria-valuenow={Math.round(hsv.s)}
         aria-valuetext={`Saturation ${Math.round(hsv.s)}%, brightness ${Math.round(hsv.v)}%`}
         data-testid={`class-color-field-${slot}`}
-        className="relative aspect-[4/3] w-full cursor-crosshair touch-none rounded-lg outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="relative aspect-[4/3] w-full cursor-crosshair touch-none rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         style={{ background: `linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(${hsv.h} 100% 50%))` }}
         onKeyDown={(event) => nudge(event, "sv")}
         {...square}
@@ -232,13 +291,13 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
         <span className="pointer-events-none absolute inset-0 rounded-lg shadow-[inset_0_0_0_1px_oklch(0_0_0/0.1)]" />
         <span className={THUMB} style={{ left: `${hsv.s}%`, top: `${100 - hsv.v}%`, background: hex, ...THUMB_RING }} />
       </div>
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-2">
         {dropper !== null && (
           <Button
             type="button"
-            variant="outline"
+            variant="ghost"
             size="icon-sm"
-            className="shrink-0 transition-[scale] duration-100 ease-out active:scale-[0.96] motion-reduce:transition-none"
+            className="shrink-0 text-muted-foreground"
             aria-label="Pick a colour from the screen"
             data-testid={`class-color-eyedropper-${slot}`}
             onClick={() => {
@@ -263,15 +322,17 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
           aria-valuemax={359}
           aria-valuenow={Math.round(hsv.h)}
           data-testid={`class-color-hue-${slot}`}
-          className="relative mx-2 h-3 flex-1 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          className="relative mx-1.5 h-2.5 flex-1 cursor-pointer touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
           style={{ background: "linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
           onKeyDown={(event) => nudge(event, "h")}
           {...strip}
         >
           <span className={cn(THUMB, "top-1/2")} style={{ left: `${(hsv.h / 360) * 100}%`, background: `hsl(${hsv.h} 100% 50%)`, ...THUMB_RING }} />
         </div>
+        <CopyColour hex={hex} slot={slot} />
       </div>
-      <div className="flex items-center gap-2">
+      {/* The format and the value as one field, reference #27's foot. */}
+      <div className="flex items-center rounded-md border border-input bg-input/20 focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/30 dark:bg-input/30">
         <Select
           value={format}
           onValueChange={(next) => {
@@ -279,7 +340,12 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
             setTyped(null);
           }}
         >
-          <SelectTrigger size="sm" className="w-20 shrink-0" aria-label="Colour format" data-testid={`class-color-format-${slot}`}>
+          <SelectTrigger
+            size="sm"
+            className="h-7 w-[4.5rem] shrink-0 rounded-r-none border-0 border-r bg-transparent text-xs text-muted-foreground shadow-none focus-visible:ring-0 dark:bg-transparent"
+            aria-label="Colour format"
+            data-testid={`class-color-format-${slot}`}
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -317,9 +383,35 @@ function Picker({ slot, swatch, onPick, onBack }: { readonly slot: string; reado
           onKeyDown={(event) => {
             if (event.key === "Enter") event.currentTarget.blur();
           }}
-          className="h-7 flex-1 font-mono tabular-nums uppercase"
+          className="h-7 flex-1 rounded-l-none border-0 bg-transparent font-mono text-xs tabular-nums uppercase shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
       </div>
     </div>
+  );
+}
+
+/** Copy, answered with a check for a moment. */
+function CopyColour({ hex, slot }: { readonly hex: string; readonly slot: string }): JSX.Element {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef(0);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      className="shrink-0 text-muted-foreground"
+      aria-label={copied ? "Copied" : `Copy ${hex}`}
+      title={copied ? "Copied" : "Copy"}
+      data-testid={`class-color-copy-${slot}`}
+      onClick={() => {
+        void navigator.clipboard?.writeText(hex).catch(() => undefined);
+        setCopied(true);
+        window.clearTimeout(timer.current);
+        timer.current = window.setTimeout(() => setCopied(false), 1200);
+      }}
+    >
+      {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+    </Button>
   );
 }

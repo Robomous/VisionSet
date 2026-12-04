@@ -1,5 +1,5 @@
 /**
- * A warning about a field, as an icon beside its label and the card it opens.
+ * A warning about a field, as a glyph beside its label and the card it opens.
  *
  * What is true of a field and worth knowing before acting — a format that
  * cannot carry every shape, images exported without labels, a class nobody
@@ -19,10 +19,10 @@
 import { TriangleAlert } from "lucide-react";
 import { useId, type JSX, type ReactNode } from "react";
 
-import { Button, cn, Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@robomous/ui-core";
 
-/** Press feedback: a slight scale while held, none under reduced motion. */
-const PRESS = "transition-transform duration-150 ease-out active:scale-[0.97] motion-reduce:active:scale-100";
+import { TipGlyph } from "./TipGlyph";
+
 
 export interface WarnTipProps {
   /** The card's first line: the warning in a few words — "No labels for person". */
@@ -41,23 +41,9 @@ export function WarnTip({ title, children, size = "md", className, testId }: War
     <>
       <Tooltip>
         <TooltipTrigger asChild>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Warning: ${title}`}
-            aria-describedby={children === undefined ? undefined : said}
-            data-testid={testId}
-            className={cn(
-              // 24 or 28px drawn; the hit area reaches 40px either way.
-              "relative shrink-0 text-warning after:absolute hover:bg-warning/10 hover:text-warning",
-              size === "sm" ? "size-6 after:-inset-2" : "after:-inset-1.5",
-              PRESS,
-              className,
-            )}
-          >
-            <TriangleAlert aria-hidden="true" className="size-3.5" strokeWidth={1.75} />
-          </Button>
+          <TipGlyph label={`Warning: ${title}`} tone="warning" size={size === "sm" ? "sm" : "md"} aria-describedby={children === undefined ? undefined : said} data-testid={testId} className={className}>
+            <TriangleAlert aria-hidden="true" strokeWidth={1.75} />
+          </TipGlyph>
         </TooltipTrigger>
         <TooltipContent side="top" align="start" className="max-w-64 flex-col items-start gap-1 px-3 py-2.5 text-left">
           <span className="font-medium">{title}</span>

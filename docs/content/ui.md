@@ -760,7 +760,7 @@ ones follow the highlight at once and without motion, the way tooltips do, so sc
 is not a flicker of cards; a screen reader hears the tasks with the option, and one Escape
 closes the list, card and all. What the chosen model takes and how it trains — *classify ·
 detect · segment*, then *Letterboxes to 640 on its own.* when `trainer_resizes` is set, else
-*Trains with letterbox at 640.*, or the format it writes — is behind an info button beside the
+*Trains with letterbox at 640.*, or the format it writes — is behind an info glyph beside the
 *Model* label; the card's title is the tasks, not the name, because the select already shows
 the name. A new recipe starts from the model the project last exported a recipe with, when there
 is one. Choosing a model preselects the size from its hints — `recommended_strategy` as the fit
@@ -774,14 +774,14 @@ they do (`FitArt`, `art.tsx`) — a wide photograph meeting the frame of the siz
 with the rest hatched as padding for Letterbox, bent to fill it for Stretch, grown past the frame
 for Fill, drawn well past it on every side at its own size for Crop, unframed for Original. They
 are one toggle group — radios, arrow keys between them — five to a row, or three where the
-column is narrow. What the chosen fit does is behind the info button beside *Fit* and is the
+column is narrow. What the chosen fit does is behind the info glyph beside *Fit* and is the
 group's description for a screen reader; the two cropping fits' lines say that labels cut
 mostly away are dropped. Under it, the width and height as numeric fields in pixels and the
 common sizes (320 to 1280) as a second toggle group. The pad is not asked: a letterbox or a crop
 keeps the grey the recipe has (114 for a new one). *Augment* (training images only) is **one row
 per operation the server's catalog lists** (`GET /augmentation-operations`, read once a session),
 in its order — today *Flip*, *Brightness* (brightness and contrast) and *Rotate* (quarter turns) —
-each its lucide icon, its name, an info button and **its switch at the row's end**, so what is on
+each its lucide icon, its name, an info glyph and **its switch at the row's end**, so what is on
 reads down one edge. The client keeps only words per op (`recipe/words.ts`); what the op does to
 labels and its family are the catalog's, and an op the client has no words for still gets a
 row, under its own id, with an icon by its family and an info card without a drawing. What a step
@@ -806,7 +806,7 @@ the switch. A disabled switch leaves the tab order, so the keyboard passes over 
 (`POST /releases/{id}/recipe-assessment`, one ask with every operation on for the rows that are off,
 and the draft's own for the rows that are on), asked again when the model changes; the client
 judges none. The model is the recipe's own, else the one the export has chosen. Last, the variants per training
-image, a choice of one to eight, with an info button whose card draws the three splits, the
+image, a choice of one to eight, with an info glyph whose card draws the three splits, the
 training one's stack growing by a card per variant, and says variants are written for the
 training split only. Switching the first augmentation on sets one variant and switching the
 last off clears it, which are the spec's own two cross-field rules; every other bound of the
@@ -2066,16 +2066,18 @@ saving - a name that is empty or belongs to another class, ignoring case, as the
 attribute without a name - so an error never moves the rows below it.
 
 The body is an **inspector**: one row per property, its label in a left column and its value in the
-right, so the labels share one edge and the values another. **Name**. **Colour**, shown as its
-swatch and hex (with *from the name* while none is declared); pressing it opens the twelve colours of
-the class palette as round swatches and, last, a rainbow swatch that turns the popover into the
-picker (← goes back; the popover's height follows the view) - saturation and brightness on a square,
-hue on a strip (both also move with the arrow keys), an eyedropper where the browser has one (left
-out elsewhere), and the colour written as Hex, RGB or HSL, typed or pasted in any of the three and
-only taken once it is a whole colour. A colour off the palette rings the rainbow, with the colour in
-its middle. There is no opacity: the canvas sets its own transparency on every shape and chip. The
-new-project dialog's class rows use the same popover. **Use the name's colour** goes back to the
-derived one.
+right, so the labels share one edge and the values another. **Name**. **Colour**, the swatches themselves on
+the row: first the colour the name derives (a dashed ring, checked while none is declared, and the
+way back to it), then the twelve colours of the class palette, the chosen one with a check on it in
+whichever of white or near-black reads on it, and last the way to any other colour, round like the
+rest - a **+** in a ring, or, once the class has a colour off the palette, that colour checked with a
+small **+** at its corner, filled in place so nothing in the row moves. It opens the picker from it -
+saturation and brightness on a square; an eyedropper
+where the browser has one (left out elsewhere), hue on a strip and copy; and the colour written as
+Hex, RGB or HSL, typed or pasted in any of the three and only taken once it is a whole colour. Both
+sliders also move with the arrow keys. There is no opacity: the canvas sets its own transparency on
+every shape and chip. In the new-project dialog's class rows the colour is a swatch alone whose
+popover holds the same swatches, the last one opening the picker under them.
 **Shortcut**, the class's place in the list, picked as a number, each naming the class whose place it
 takes; the first nine places are the annotator's hotkeys 1 to 9, and the row says which key picks
 the class or whose place it would take. A class's position is part of the published version, so
@@ -2092,25 +2094,32 @@ retry) and while a save is in flight; the keyboard reaches all of it, and Escape
 without closing the panel. A class with a
 keypoint spec shows it read-only under **Drawn as**: **Keypoints**, its point names in order, and
 **Skeleton**, each edge as a pair of names; a keypoints class without one says so. The spec is
-written over the API, and every edit here carries it through unchanged. When editing, **In use** says what an edit costs: the fact on a line - a class's labels and the
-frames they are on (*4,372 labels on 5 frames*), or *Not used yet* - and under it what follows,
-as a note with an icon in the tone of its meaning. A class that is not used yet changes freely
-(an *info* note: *Any change here is free.*). A class in use cannot be removed, and cannot lose a
-shape its labels are drawn as, until those labels are cleared (a *warning* note: *Removing the
-class, or a shape its labels use, waits until they are cleared.*). Neither is an error: nothing has
+written over the API, and every edit here carries it through unchanged. When editing, **In use** says what an edit costs on one line: the fact - a class's labels and the
+frames they are on (*4,372 labels on 5 frames*), or *Not used yet* - and at its end a glyph
+whose card says what follows. A class that is not used yet changes freely (an info glyph: *Any
+change here is free.*). A class in use cannot be removed, and cannot lose a shape its labels are
+drawn as, until those labels are cleared (a warning glyph, *Removal waits for these labels*:
+*Removing the class, or a shape its labels use, waits until they are cleared.*). Neither is an error: nothing has
 failed, and a refusal, when the server makes one, is said on the panel's status line.
 
-**Attributes** follow, with their count, each a group: a row with its name and what it asks
-(*Choice of 3 · required*), marked *new* when the active version does not have it, which opens -
-one at a time - onto its own rows on the same grid, indented under its name: **Name**; **Kind** -
-**Text**, **Number**, **Yes / no** or **Choice**; for a choice, **Choices** as chips typed into the
-same row, where Enter or a comma adds what is typed, Backspace in the empty field takes the last one
-back, each chip has its own remove, pressing a chip makes it the default (pressing the default clears
-it), and a choice the active version does not have is marked *new*; for any other kind, **Default**,
-in the control its kind asks for; **Required**; and **Remove attribute**. Changing the kind clears
-the default, and removing the option that was the default clears it. **Add attribute** sits in the
-section's heading, above the groups, so it stays where it was pressed; the new group arrives last,
-open, with its name in focus, and scrolls itself into view. The API refuses an attribute without a
+**Attributes** follow, with their count, as a dense
+list: a 32px row per attribute with its kind as an icon, its name, how many choices it offers, an
+asterisk in a column of its own when it is required (resting the pointer on it opens *Required*:
+*An annotation of this class needs a value for this attribute.*), and a quiet trash at the row's end that asks before it removes (*Remove occluded?* — Cancel, or
+**Remove attribute**). A row is
+marked *new* when the active version does not have the attribute. It opens - one at a time - onto
+its own rows, hung from its chevron by thin tree lines: **Name**; **Kind** - **Text**, **Number**,
+**Boolean** or **Choice**; for a choice, **Choices**, each in a small grey tray - a dot and the
+word, and its own remove beside them - followed by an **Add** field to type the next into, where
+Enter or a comma adds what is typed, leaving the field adds it, and Backspace in the empty field
+takes the last one back; pressing a choice makes it the default, raised out of its tray with its dot
+filled (pressing the default clears it), and a choice the active version does not have sits in an
+info-tinted tray, marked *new*; for any other kind, **Default**, in the control its kind asks for - for a boolean, **Set default** until one
+is set, then a switch (On or Off) with a clear button that takes it back to none;
+and **Required**. Changing the kind clears the default, and removing the option that was the default
+clears it. **Add attribute** sits in the section's heading, above the list, so it stays where it was
+pressed; the new attribute arrives last, open, with its name in focus, and scrolls itself into view.
+The API refuses an attribute without a
 name, so none reaches the draft: Save quietly drops one nobody touched, and refuses one that was
 filled in but not named, saying so on the status line (*Name every attribute, or remove the one
 without a name.*) and putting focus in its name.

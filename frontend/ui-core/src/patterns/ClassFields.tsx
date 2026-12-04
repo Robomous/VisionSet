@@ -19,17 +19,18 @@
  * mounted.
  */
 
-import { ChevronRight, Plus, Trash2, X } from "lucide-react";
-import { useState, type JSX, type ReactNode } from "react";
+import { Asterisk, ChevronRight, Hash, ListChecks, Plus, ToggleRight, Trash2, Type, X, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties, type JSX, type ReactNode } from "react";
 
 import { geometryLabel, groupGeometries, orderGeometries } from "../data/geometryCategory";
 import { refusalProse } from "../data/refusals";
-import { Badge, Button, Collapsible, Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, CollapsibleContent, CollapsibleTrigger, FieldDescription, Input, Kbd, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, ToggleGroup, ToggleGroupItem, cn, useComboboxAnchor } from "@robomous/ui-core";
+import { Badge, Button, Collapsible, Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, CollapsibleContent, CollapsibleTrigger, FieldDescription, Input, Kbd, Label, Popover, PopoverContent, PopoverTrigger, Select, SelectContent, SelectItem, SelectTrigger, SelectValue, Switch, ToggleGroup, ToggleGroupItem, Tooltip, TooltipContent, TooltipTrigger, cn, useComboboxAnchor } from "@robomous/ui-core";
 import type { AttributeBody, GeometryType, LabelClassBody, OfferedGeometries } from "../screens/queries";
 import { ErrorState } from "./AsyncStates";
-import { ColourChooser } from "./ColourPicker";
-import { CLASS_PALETTE, describeGeometries, hexOf, swatchOf, withGeometries } from "./classFieldsRules";
+import { ColourSwatches } from "./ColourPicker";
+import { describeGeometries, hexOf, swatchOf, withGeometries } from "./classFieldsRules";
 import { GeometryChips } from "./GeometryChips";
+import { InfoTip } from "./InfoTip";
 import { KeypointSpecFields } from "./KeypointSpec";
 import { PropertyRow } from "./PropertyRow";
 import { ShapeGlyph } from "./ShapeGlyph";
@@ -81,7 +82,7 @@ export interface ClassFieldsProps {
 }
 
 /** An attribute's kind, in the words a person picks it by. */
-const KIND_LABEL: Record<Kind, string> = { string: "Text", number: "Number", boolean: "Yes / no", select: "Choice" };
+const KIND_LABEL: Record<Kind, string> = { string: "Text", number: "Number", boolean: "Boolean", select: "Choice" };
 
 export function ClassFields(props: ClassFieldsProps): JSX.Element {
   return props.layout === "inspector" ? <InspectorFields {...props} /> : <StackedFields {...props} />;
@@ -657,7 +658,7 @@ function InspectorFields({
             onChange={(event) => onChange({ ...declared, name: event.target.value })}
           />
         </PropertyRow>
-        <PropertyRow label="Colour" labelId={`class-colour-${slot}`}>
+        <PropertyRow label="Colour" labelId={`class-colour-${slot}`} align="start">
           <ColourField declared={declared} slot={slot} swatch={swatch} disabled={disabled} onChange={onChange} />
         </PropertyRow>
         {shortcut !== undefined && <PropertyRow label="Shortcut" htmlFor={`class-position-${slot}`}>{shortcut}</PropertyRow>}
@@ -684,9 +685,12 @@ function InspectorFields({
 }
 
 /**
- * The colour, as a field: its swatch and its hex. Pressing it opens the class
- * palette — twelve tiles, the chosen one ringed in its own colour — and under
- * it the custom picker.
+ * The colour. On the class sheet the swatches are the field (`ColourSwatches`):
+ * the name's colour, the palette with the chosen one checked, and a "+" that
+ * opens the picker. Where the row already says which class it is and has no
+ * room (the new-project dialog's class rows, `label` given), the colour is a
+ * swatch alone, named by `label`, whose popover holds the same swatches — its
+ * "+" opens the picker under them, in place.
  */
 export function ColourField({
   declared,
@@ -701,58 +705,74 @@ export function ColourField({
   readonly swatch: string;
   readonly disabled: boolean;
   readonly onChange: (next: LabelClassBody) => void;
-  /**
-   * Draw the trigger as the swatch alone, named by this label — for a row that
-   * already says which class it is (the new-project dialog's class rows). The
-   * popover is the same palette and the same custom picker.
-   */
+  /** Draw the colour as the swatch alone, named by this label, with the swatches in its popover. */
   readonly label?: string;
 }): JSX.Element {
   const declaredColor = declared.color ?? null;
-  const picked = CLASS_PALETTE.find((color) => color === declaredColor?.toUpperCase()) ?? "";
-  const described = declaredColor === null ? "From the name" : declaredColor;
+  // The name's colour: the swatch itself while nothing is declared, else derived again from the name.
+  const nameColour = declaredColor === null ? swatch : swatchOf({ ...declared, color: null }, 0);
+  const setColour = (color: string | null): void => onChange({ ...declared, color });
+  if (label === undefined) {
+    return <ColourSwatches declared={declaredColor} nameColour={nameColour} swatch={swatch} slot={slot} disabled={disabled} labelledBy={`class-colour-${slot}`} onChange={setColour} />;
+  }
   return (
     <Popover>
       <PopoverTrigger asChild>
-        {label === undefined ? (
-          <button
-            type="button"
-            disabled={disabled}
-            aria-labelledby={`class-colour-${slot}`}
-            aria-description={described}
-            data-testid={`class-color-trigger-${slot}`}
-            className="flex h-7 w-full items-center gap-2 rounded-md border border-input bg-input/20 px-2 text-left outline-none transition-colors hover:bg-muted/50 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/30 disabled:opacity-50 data-[state=open]:border-ring dark:bg-input/30"
-          >
-            <span aria-hidden="true" className="vs-swatch size-3.5 shrink-0" style={{ background: swatch }} />
-            <span className="font-mono tabular-nums uppercase">{hexOf(swatch)}</span>
-            <span className="ml-auto text-muted-foreground">{declaredColor === null ? "from the name" : picked === "" ? "custom" : null}</span>
-          </button>
-        ) : (
-          <button
-            type="button"
-            disabled={disabled}
-            aria-label={label}
-            aria-description={described}
-            data-testid={`class-color-trigger-${slot}`}
-            className="grid size-8 shrink-0 place-items-center rounded-md outline-none transition-[background-color,scale] duration-100 ease-out hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96] disabled:opacity-50 data-[state=open]:bg-muted motion-reduce:transition-none"
-          >
-            <span aria-hidden="true" className="vs-swatch size-4" style={{ background: swatch }} />
-          </button>
-        )}
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={label}
+          aria-description={declaredColor === null ? "From the name" : declaredColor}
+          data-testid={`class-color-trigger-${slot}`}
+          className="grid size-8 shrink-0 place-items-center rounded-md outline-none transition-[background-color,scale] duration-100 ease-out hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.96] disabled:opacity-50 data-[state=open]:bg-muted motion-reduce:transition-none"
+        >
+          <span aria-hidden="true" className="vs-swatch size-4" style={{ background: swatch }} />
+        </button>
       </PopoverTrigger>
-      {/* The palette, then — behind its rainbow — the picker (`ColourPicker.tsx`). */}
-      <PopoverContent align="start" className="w-64 gap-0 p-0">
-        <ColourChooser declared={declared} slot={slot} swatch={swatch} onChange={onChange} />
+      <PopoverContent align="start" className="w-auto p-3">
+        <ColourSwatches declared={declaredColor} nameColour={nameColour} swatch={swatch} slot={slot} disabled={disabled} mode="compact" onChange={setColour} />
       </PopoverContent>
     </Popover>
   );
 }
 
 /**
- * The attributes, each a property group: a row naming it and saying what it
- * asks, which opens — one at a time — to its own rows on the inspector's
- * grid: Name, Kind, Choices or Default, Required, and its removal. A group
- * the active version does not have, or a choice it does not, is marked *new*.
+ * The required asterisk, and the card that keys it — opened by the pointer
+ * resting on the asterisk itself, nowhere else, so the key sits on the mark it
+ * explains rather than on a glyph by the heading. It lives inside the row's
+ * toggle, so it is not a Tab stop of its own (a button holds no control): a
+ * keyboard or screen-reader user already hears "required" in the row's name.
+ * Its hover target reaches 6px past the 12px star, as `TipGlyph`'s does.
+ */
+function RequiredMark({ testId }: { readonly testId: string }): JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span aria-hidden="true" data-testid={testId} className="relative grid size-3 place-items-center after:absolute after:-inset-1.5 after:content-['']">
+          <Asterisk strokeWidth={2.5} className="size-3 text-foreground" />
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top" className="max-w-64 flex-col items-start gap-1 px-3 py-2.5 text-left" data-testid={`${testId}-card`}>
+        <span className="font-medium">Required</span>
+        <span className="text-pretty text-background/70">An annotation of this class needs a value for this attribute.</span>
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+/**
+ * The attributes: a dense list, one 32px row per attribute — its kind as an
+ * icon, its name, how many choices it offers, and an asterisk in a column of
+ * its own when it is required — with its removal at the row's end. A row
+ * opens, one at a time, onto the attribute's own fields, hung from its chevron
+ * by the tree's lines (`.vs-tree`), so what belongs to which reads from the
+ * lines rather than from an indent or a tinted band. A group the active
+ * version does not have, or a choice it does not, is marked *new*.
+ *
+ * The asterisk is a shape, never a colour, and it keys itself: the pointer
+ * resting on it opens a card that says what it means (`RequiredMark`). It is
+ * hidden from assistive technology: the row's name already says "required"
+ * or "optional".
  */
 export function AttributeGroups({
   attributes,
@@ -773,9 +793,21 @@ export function AttributeGroups({
   const rows = useRowKeys(attributes.length);
   const { keys } = rows;
   const before = previous?.attributes ?? [];
+  // After a removal, focus lands on the row that took its place, or on Add attribute: never on nothing.
+  const list = useRef<HTMLUListElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const refocus = useRef<number | null>(null);
+  useEffect(() => {
+    const at = refocus.current;
+    if (at === null) return;
+    refocus.current = null;
+    const toggles = list.current?.querySelectorAll<HTMLElement>("[data-attr-toggle]");
+    (toggles?.[Math.min(at, toggles.length - 1)] ?? add.current)?.focus();
+  }, [attributes.length]);
   return (
-    <section className="flex flex-col border-t" aria-labelledby={`attributes-${slot}`}>
-      <div className="flex min-h-11 items-center justify-between gap-2 px-4 pt-1">
+    // 32px rows throughout, the fields' too: the list is scanned, and a class with a dozen attributes still fits the sheet.
+    <section className="flex flex-col border-t [--vs-row-height:2rem] [--vs-row-pad:0.125rem]" aria-labelledby={`attributes-${slot}`}>
+      <div className="flex min-h-11 items-center gap-0.5 px-4 pt-1">
         <h3 id={`attributes-${slot}`} className="font-medium">
           Attributes
           {attributes.length > 0 && <span className="ml-1.5 font-normal text-muted-foreground tabular-nums">{attributes.length}</span>}
@@ -784,7 +816,8 @@ export function AttributeGroups({
           type="button"
           variant="ghost"
           size="sm"
-          className="-mr-2 text-muted-foreground"
+          ref={add}
+          className="-mr-2 ml-auto text-muted-foreground"
           data-testid={`add-attribute-${slot}`}
           disabled={disabled}
           onClick={() => {
@@ -801,7 +834,7 @@ export function AttributeGroups({
       {attributes.length === 0 ? (
         <p className="px-4 pt-1 pb-3 text-muted-foreground">None — an annotation carries only its class.</p>
       ) : (
-        <ul className="flex flex-col pb-2">
+        <ul ref={list} className="flex flex-col pb-2">
           {attributes.map((attribute, index) => {
             const was = previous === null ? undefined : before.find((one) => one.name === attribute.name);
             const offered = was === undefined ? null : new Set(was.options ?? []);
@@ -822,6 +855,7 @@ export function AttributeGroups({
                 }}
                 onChange={(next) => onChange(replace(attributes, index, next))}
                 onRemove={() => {
+                  refocus.current = index;
                   onChange(attributes.filter((_, i) => i !== index));
                   rows.remove(index);
                   setOpen(null);
@@ -836,12 +870,77 @@ export function AttributeGroups({
   );
 }
 
-/** What an attribute asks, in a few words, for its closed row. */
+/** What an attribute asks, in a few words: the closed row's accessible name. */
 function summariseAttribute(attribute: AttributeBody): string {
   const options = attribute.options ?? [];
   const kind = attribute.kind === "select" && options.length > 0 ? `${KIND_LABEL.select} of ${options.length}` : KIND_LABEL[attribute.kind as Kind];
   return `${kind} · ${attribute.required ? "required" : "optional"}`;
 }
+
+/**
+ * Removing an attribute: a quiet trash at the row's end that asks before it
+ * acts. The icon keeps its colour — red at rest or under the pointer would
+ * shout about a press nobody has made — and a press opens a small card from
+ * the trash: what goes, and the two ways out. Cancel comes first and takes the
+ * focus, so a stray Enter keeps the attribute; *Remove attribute* is the only
+ * red on the sheet, the one place the consequence is chosen. Escape, or a
+ * press outside, shuts it and hands focus back to the trash.
+ */
+function RemoveAttribute({ name, testId, disabled, onRemove }: { readonly name: string; readonly testId: string; readonly disabled: boolean; readonly onRemove: () => void }): JSX.Element {
+  const [open, setOpen] = useState(false);
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Remove ${name}`}
+          title={`Remove ${name}`}
+          data-testid={testId}
+          disabled={disabled}
+          // `icon-sm` draws 24px; the target is held at the row's 32px, 12px clear of the asterisk.
+          // The icon keeps its colour under the pointer: the ground alone says it can be pressed.
+          className="size-8 shrink-0 text-muted-foreground hover:text-muted-foreground data-[state=open]:bg-muted"
+        >
+          <Trash2 aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" align="end" className="w-64 gap-3 p-3" data-testid={`${testId}-confirm`}>
+        <div className="flex flex-col gap-1">
+          <p className="text-sm font-medium">Remove {name}?</p>
+          <p className="text-xs text-pretty text-muted-foreground">Its kind, choices and default go with it.</p>
+        </div>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            data-testid={`${testId}-confirm-button`}
+            onClick={() => {
+              setOpen(false);
+              onRemove();
+            }}
+          >
+            Remove attribute
+          </Button>
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** An attribute's kind, as the glyph its row leads with. */
+const KIND_ICON: Record<Kind, LucideIcon> = { string: Type, number: Hash, boolean: ToggleRight, select: ListChecks };
+
+/**
+ * The open group's lines: the trunk under the chevron's centre (16px gutter +
+ * 7px), an 8px elbow, the first row's line reaching up to the chevron.
+ */
+const FIELD_TREE = { "--vs-tree-x": "1.4375rem", "--vs-tree-mid": "1rem", "--vs-tree-w": "0.5rem", "--vs-tree-lead": "0.375rem" } as CSSProperties;
 
 function AttributeGroup({
   attribute,
@@ -870,6 +969,8 @@ function AttributeGroup({
 }): JSX.Element {
   const name = attribute.name === "" ? `attribute ${index + 1}` : attribute.name;
   const id = `attr-${slot}-${index}`;
+  const choices = (attribute.options ?? []).length;
+  const KindIcon = KIND_ICON[attribute.kind as Kind];
   return (
     <li
       ref={(element) => {
@@ -882,103 +983,107 @@ function AttributeGroup({
       data-testid={`attr-row-${slot}-${index}`}
     >
       <Collapsible open={open} onOpenChange={onOpenChange}>
-        <CollapsibleTrigger
-          data-testid={`attr-toggle-${slot}-${index}`}
-          aria-label={`${name}, ${summariseAttribute(attribute)}`}
-          // The same grid as every row, so the summary starts at the value edge.
-          className="group grid min-h-10 w-full grid-cols-[7rem_minmax(0,1fr)] items-center gap-3 px-4 text-left outline-none hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/30 focus-visible:ring-inset data-[state=open]:bg-muted/40"
-        >
-          <span className="flex min-w-0 items-center gap-1.5">
-            {/* 14px chevron and a 6px gap: the 20px the nested labels indent
-                by, so they line up under the attribute's name. */}
+        <div className={cn("flex h-8 items-center gap-3 pr-2 hover:bg-muted/40 has-focus-visible:bg-muted/40", open && "bg-muted/40")}>
+          <CollapsibleTrigger
+            data-attr-toggle=""
+            data-testid={`attr-toggle-${slot}-${index}`}
+            aria-label={`${name}, ${summariseAttribute(attribute)}`}
+            className="group flex h-full min-w-0 flex-1 items-center gap-1.5 pl-4 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:ring-inset"
+          >
             <ChevronRight aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-transform duration-150 ease-out group-data-[state=open]:rotate-90 motion-reduce:transition-none" />
-            <span className={cn("truncate font-mono text-[11px]", attribute.name === "" && "text-muted-foreground")}>{name}</span>
-          </span>
-          <span className="flex min-w-0 items-center gap-2">
-            <span className="truncate text-muted-foreground">{summariseAttribute(attribute)}</span>
+            <KindIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
+            <span className={cn("min-w-0 truncate font-mono text-[12px]", attribute.name === "" && "font-sans text-muted-foreground italic")}>{name}</span>
             {isNew && <Badge variant="info">new</Badge>}
-          </span>
-        </CollapsibleTrigger>
-        <CollapsibleContent className="border-y bg-muted/25 py-1.5">
-          <PropertyRow label="Name" htmlFor={`attr-name-${slot}-${index}`} nested>
-            <Input
-              id={`attr-name-${slot}-${index}`}
-              data-testid={`attr-name-${slot}-${index}`}
-              placeholder="e.g. occluded"
-              autoComplete="off"
-              spellCheck={false}
-              autoFocus={fresh}
-              disabled={disabled}
-              value={attribute.name}
-              onChange={(event) => onChange({ ...attribute, name: event.target.value })}
-              className="font-mono"
-            />
-          </PropertyRow>
-          <PropertyRow label="Kind" htmlFor={`${id}-kind`} nested>
-            <Select
-              disabled={disabled}
-              value={attribute.kind}
-              onValueChange={(kind) =>
-                // The default is dropped on a kind change rather than coerced, for
-                // the reason the stacked form gives.
-                onChange({ ...attribute, kind: kind as Kind, default: null, ...(kind === "select" ? { options: attribute.options ?? [] } : { options: null }) })
-              }
-            >
-              <SelectTrigger id={`${id}-kind`} size="sm" data-testid={`attr-kind-${slot}-${index}`} className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {KINDS.map((kind) => (
-                  <SelectItem key={kind} value={kind}>
-                    {KIND_LABEL[kind]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </PropertyRow>
-          {attribute.kind === "select" ? (
-            <PropertyRow label="Choices" nested align="start">
-              {/* Set in by 3px, so a chip's word (6px into its fill) starts
-                  where the fields' text does: 9px in, past border and padding. */}
-              <span className="ml-[3px] flex min-h-7 flex-wrap items-center gap-1">
-                <ChoiceChips attribute={attribute} testId={`attr-options-${slot}-${index}`} disabled={disabled} newChoice={newChoice} onChange={onChange} />
-              </span>
-            </PropertyRow>
-          ) : (
-            <PropertyRow label="Default" nested>
-              <DefaultValue
-                attribute={attribute}
-                testId={`attr-default-${slot}-${index}`}
-                disabled={disabled}
-                onChange={(value) => onChange({ ...attribute, default: value })}
-              />
-            </PropertyRow>
-          )}
-          <PropertyRow label="Required" htmlFor={`${id}-required`} nested>
-            <Switch
-              id={`${id}-required`}
-              data-testid={`attr-required-${slot}-${index}`}
-              disabled={disabled}
-              checked={attribute.required ?? false}
-              onCheckedChange={(required) => onChange({ ...attribute, required })}
-            />
-          </PropertyRow>
-          <PropertyRow label="" nested>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              // Pulled left by its padding, so its icon sits on the value edge.
-              className="-ml-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
-              aria-label={`Remove ${name}`}
-              data-testid={`remove-attribute-${slot}-${index}`}
-              disabled={disabled}
-              onClick={onRemove}
-            >
-              <Trash2 data-icon="inline-start" />
-              Remove attribute
-            </Button>
-          </PropertyRow>
+            <span className="ml-auto flex shrink-0 items-center gap-2 pl-2 text-[11px] text-muted-foreground tabular-nums">
+              {attribute.kind === "select" && choices > 0 && <span>{choices === 1 ? "1 choice" : `${choices} choices`}</span>}
+              {/* A fixed column, so the asterisks line up down the list. */}
+              <span className="grid w-4 place-items-center">{attribute.required && <RequiredMark testId={`attr-required-mark-${slot}-${index}`} />}</span>
+            </span>
+          </CollapsibleTrigger>
+          <RemoveAttribute name={name} testId={`remove-attribute-${slot}-${index}`} disabled={disabled} onRemove={onRemove} />
+        </div>
+        <CollapsibleContent className="pb-1.5">
+          <ul className="vs-tree" style={FIELD_TREE}>
+            <li>
+              <PropertyRow label="Name" htmlFor={`attr-name-${slot}-${index}`} nested>
+                <Input
+                  id={`attr-name-${slot}-${index}`}
+                  data-testid={`attr-name-${slot}-${index}`}
+                  placeholder="e.g. occluded"
+                  autoComplete="off"
+                  spellCheck={false}
+                  autoFocus={fresh}
+                  disabled={disabled}
+                  value={attribute.name}
+                  onChange={(event) => onChange({ ...attribute, name: event.target.value })}
+                  className="font-mono"
+                />
+              </PropertyRow>
+            </li>
+            <li>
+              <PropertyRow label="Kind" htmlFor={`${id}-kind`} nested>
+                <Select
+                  disabled={disabled}
+                  value={attribute.kind}
+                  onValueChange={(kind) =>
+                    // The default is dropped on a kind change rather than coerced, for
+                    // the reason the stacked form gives.
+                    onChange({ ...attribute, kind: kind as Kind, default: null, ...(kind === "select" ? { options: attribute.options ?? [] } : { options: null }) })
+                  }
+                >
+                  <SelectTrigger id={`${id}-kind`} size="sm" data-testid={`attr-kind-${slot}-${index}`} className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {KINDS.map((kind) => (
+                      <SelectItem key={kind} value={kind}>
+                        {KIND_LABEL[kind]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </PropertyRow>
+            </li>
+            <li>
+              {attribute.kind === "select" ? (
+                <PropertyRow
+                  label="Choices"
+                  // The label names the field the next choice is typed into, and meets the chips' first line.
+                  htmlFor={`${id}-choice`}
+                  align="start"
+                  nested
+                  labelAction={
+                    <InfoTip label={`About the choices of ${name}`} title="Choices">
+                      Type a choice and press Enter, or paste several separated by commas; Backspace in the empty field takes the last one back. Press a choice to raise it as the default an annotation starts with, and press it again to clear it.
+                    </InfoTip>
+                  }
+                >
+                  <ChoiceChips attribute={attribute} name={name} inputId={`${id}-choice`} testId={`attr-options-${slot}-${index}`} disabled={disabled} newChoice={newChoice} onChange={onChange} />
+                </PropertyRow>
+              ) : (
+                <PropertyRow label="Default" htmlFor={`${id}-default`} nested>
+                  <DefaultValue
+                    id={`${id}-default`}
+                    attribute={attribute}
+                    testId={`attr-default-${slot}-${index}`}
+                    disabled={disabled}
+                    onChange={(value) => onChange({ ...attribute, default: value })}
+                  />
+                </PropertyRow>
+              )}
+            </li>
+            <li>
+              <PropertyRow label="Required" htmlFor={`${id}-required`} nested>
+                <Switch
+                  id={`${id}-required`}
+                  data-testid={`attr-required-${slot}-${index}`}
+                  disabled={disabled}
+                  checked={attribute.required ?? false}
+                  onCheckedChange={(required) => onChange({ ...attribute, required })}
+                />
+              </PropertyRow>
+            </li>
+          </ul>
         </CollapsibleContent>
       </Collapsible>
     </li>
@@ -1047,20 +1152,36 @@ export function ClassReadout({ declared, index }: { readonly declared: LabelClas
   );
 }
 
+/** ui-core's chip geometry (`ComboboxChip`, as the *Drawn as* field draws it): 19px, its small radius, xs medium text. */
+const CHIP = "flex h-[calc(--spacing(4.75))] w-fit items-center gap-1.5 rounded-md px-1.5 text-xs/relaxed font-medium whitespace-nowrap";
+
+/** The default's surface: raised out of its tray — white, a hairline ring, a soft shadow. */
+const RAISED = "bg-background text-foreground shadow-xs ring-1 ring-foreground/10 dark:bg-muted dark:ring-foreground/15";
+
 /**
- * A choice's options as chips, typed in on the same row. Pressing a chip makes
- * it the default, and pressing the default clears it; each has its own remove.
- * Enter or a comma adds what is typed, Backspace in the empty field takes the
- * last one back — the rules `splitOptions` holds the stacked form to.
+ * A choice's options as trays, then "Add". Each choice sits in its own grey
+ * tray: its dot and its word are the inner segment — the toggle — and its ×
+ * lives on the tray beside it, so choosing and removing are two surfaces. The
+ * default's segment is raised out of the tray with its dot filled; the others
+ * lead with a hollow dot. Pressing a segment makes it the default, pressing the
+ * default clears it (`aria-pressed`; the raise and the dot, never colour
+ * alone). A choice the active version does not offer sits in an info-tinted
+ * tray. "Add" is a field in a white button's dress: Enter or a comma adds
+ * what is typed, leaving it adds it too, and Backspace in the empty field
+ * takes the last one back — the rules `splitOptions` holds the stacked form to.
  */
 function ChoiceChips({
   attribute,
+  name,
+  inputId,
   testId,
   disabled,
   newChoice,
   onChange,
 }: {
   readonly attribute: AttributeBody;
+  readonly name: string;
+  readonly inputId: string;
   readonly testId: string;
   readonly disabled: boolean;
   readonly newChoice: (choice: string) => boolean;
@@ -1078,64 +1199,75 @@ function ChoiceChips({
     return { ...attribute, options: options.filter((one) => one !== option), ...(attribute.default === option ? { default: null } : {}) };
   }
   return (
-    <>
-      {options.map((option) => {
-        const isDefault = attribute.default === option;
-        const fresh = newChoice(option);
-        return (
-          <span
-            key={option}
-            className={cn(
-              "flex h-6 items-center rounded-md pr-0.5 transition-colors duration-100",
-              isDefault ? "bg-foreground text-background" : fresh ? "bg-info-surface text-info" : "bg-muted",
-            )}
-          >
-            <button
-              type="button"
-              disabled={disabled}
-              aria-pressed={isDefault}
-              title={isDefault ? "The default — press to clear it" : "Make this the default"}
-              onClick={() => onChange({ ...attribute, default: isDefault ? null : option })}
-              className="h-full rounded-md pl-1.5 pr-1 outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              {option}
-              {fresh && !isDefault && <span className="sr-only"> (new)</span>}
-            </button>
-            <button
-              type="button"
-              disabled={disabled}
-              aria-label={`Remove choice ${option}`}
-              onClick={() => onChange(without(option))}
-              className="grid size-4 place-items-center rounded-sm opacity-60 outline-none hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring/50"
-            >
-              <X aria-hidden="true" className="size-2.5" />
-            </button>
-          </span>
-        );
-      })}
-      <input
-        data-testid={testId}
-        aria-label="Add a choice"
-        placeholder={options.length === 0 ? "Type a choice, then Enter" : "+ choice"}
-        disabled={disabled}
-        value={text}
-        onChange={(event) => {
-          const value = event.target.value;
-          if (value.includes(",")) commit(value);
-          else setText(value);
-        }}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.preventDefault();
-            commit(text);
-          } else if (event.key === "Backspace" && text === "" && options.length > 0) {
-            onChange(without(options[options.length - 1]!));
-          }
-        }}
-        onBlur={() => commit(text)}
-        className="h-6 min-w-24 flex-1 rounded-md bg-transparent px-1 outline-none placeholder:text-muted-foreground/70 focus-visible:bg-muted/50"
-      />
-    </>
+    <div className="flex min-h-7 flex-wrap items-center gap-x-1 gap-y-1.5 py-1">
+      {options.length > 0 && (
+        <ul aria-label={`Choices of ${name}`} className="contents">
+          {options.map((option) => {
+            const isDefault = attribute.default === option;
+            const fresh = newChoice(option);
+            return (
+              <li key={option} className={cn("flex items-center gap-0.5 rounded-lg p-0.5", fresh ? "bg-info-surface" : "bg-muted-foreground/[0.14]")}>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={isDefault}
+                  title={isDefault ? `${option} is the default. Press to clear it.` : `Make ${option} the default`}
+                  onClick={() => onChange({ ...attribute, default: isDefault ? null : option })}
+                  className={cn(
+                    CHIP,
+                    // The raise changes in place; a press scales it a touch.
+                    "outline-none transition-[background-color,box-shadow,color,scale] duration-150 ease-out focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.97] motion-reduce:transition-none",
+                    isDefault ? RAISED : fresh ? "text-info hover:bg-background/50" : "text-foreground/80 hover:bg-background/50",
+                  )}
+                >
+                  <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-150", isDefault ? "bg-foreground" : "border border-current opacity-70")} />
+                  {option}
+                  {fresh && <span className="sr-only"> (new)</span>}
+                </button>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  aria-label={`Remove choice ${option}`}
+                  onClick={() => onChange(without(option))}
+                  className="grid size-[18px] shrink-0 place-items-center rounded-[5px] text-muted-foreground outline-none hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <X aria-hidden="true" className="size-2.5" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {/* "Add", apart from the trays: a field dressed as a white button with an edge. */}
+      <label className="flex h-6 items-center gap-1 rounded-md border border-border bg-background px-2 text-xs font-medium text-foreground/80 shadow-xs transition-colors duration-100 hover:text-foreground focus-within:border-ring focus-within:text-foreground focus-within:ring-2 focus-within:ring-ring/30">
+        <Plus aria-hidden="true" className="size-3 shrink-0" />
+        <input
+          id={inputId}
+          data-testid={testId}
+          aria-label={`Add a choice to ${name}`}
+          placeholder="Add"
+          autoComplete="off"
+          disabled={disabled}
+          value={text}
+          size={Math.max(4, text.length + 1)}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value.includes(",")) commit(value);
+            else setText(value);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit(text);
+            } else if (event.key === "Backspace" && text === "" && options.length > 0) {
+              onChange(without(options[options.length - 1]!));
+            }
+          }}
+          onBlur={() => commit(text)}
+          className="h-full min-w-0 bg-transparent outline-none placeholder:text-foreground/80 focus:placeholder:text-muted-foreground disabled:cursor-not-allowed"
+        />
+      </label>
+    </div>
   );
 }
 
@@ -1150,38 +1282,44 @@ function describeAnswer(attribute: AttributeBody): string {
 }
 
 /**
- * The default, in the control its kind asks for: a pick between the options for
- * a choice, yes or no for a yes/no, a number field for a number. A default the
+ * The default, in the control its kind asks for: a switch for a boolean, a pick
+ * between the options for a choice, a number field for a number. A default the
  * kind cannot hold is impossible to type rather than refused at save.
  */
 function DefaultValue({
+  id,
   attribute,
   testId,
   disabled,
   onChange,
 }: {
+  /** The control's id, so the row's "Default" label is its own. */
+  readonly id: string;
   readonly attribute: AttributeBody;
   readonly testId: string;
   readonly disabled: boolean;
   readonly onChange: (next: AttributeBody["default"]) => void;
 }): JSX.Element {
-  if (attribute.kind === "boolean" || attribute.kind === "select") {
-    const values = attribute.kind === "boolean" ? ["true", "false"] : (attribute.options ?? []);
+  if (attribute.kind === "boolean") {
+    return <BooleanDefault id={id} value={typeof attribute.default === "boolean" ? attribute.default : null} testId={testId} disabled={disabled} onChange={onChange} />;
+  }
+  if (attribute.kind === "select") {
+    const values = attribute.options ?? [];
     const current = attribute.default == null ? "none" : String(attribute.default);
     return (
       <Select
         disabled={disabled}
         value={values.includes(current) ? current : "none"}
-        onValueChange={(value) => onChange(value === "none" ? null : attribute.kind === "boolean" ? value === "true" : value)}
+        onValueChange={(value) => onChange(value === "none" ? null : value)}
       >
-        <SelectTrigger size="sm" aria-label="Default" data-testid={testId} className="w-32">
+        <SelectTrigger id={id} size="sm" aria-label="Default" data-testid={testId} className="w-32">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="none">No default</SelectItem>
           {values.map((value) => (
             <SelectItem key={value} value={value}>
-              {value === "true" ? "Yes" : value === "false" ? "No" : value}
+              {value}
             </SelectItem>
           ))}
         </SelectContent>
@@ -1190,6 +1328,7 @@ function DefaultValue({
   }
   return (
     <Input
+      id={id}
       aria-label="Default"
       data-testid={testId}
       placeholder="No default"
@@ -1202,5 +1341,80 @@ function DefaultValue({
       }}
       className="h-7 w-32"
     />
+  );
+}
+
+/**
+ * A boolean's default, which has three states, not two: none, on (`true`) or
+ * off (`false`). With none, a "Set default" button; pressed, it sets off and
+ * hands focus to the switch that takes its place. The switch says On or Off
+ * beside it, and its × takes the default away again, handing focus back.
+ */
+function BooleanDefault({
+  id,
+  value,
+  testId,
+  disabled,
+  onChange,
+}: {
+  readonly id: string;
+  readonly value: boolean | null;
+  readonly testId: string;
+  readonly disabled: boolean;
+  readonly onChange: (next: boolean | null) => void;
+}): JSX.Element {
+  const control = useRef<HTMLButtonElement>(null);
+  // Set or cleared by a press, focus moves to the control that replaced the one pressed.
+  const handOff = useRef(false);
+  const unset = value === null;
+  useEffect(() => {
+    if (!handOff.current) return;
+    handOff.current = false;
+    control.current?.focus();
+  }, [unset]);
+  if (unset) {
+    return (
+      <Button
+        ref={control}
+        id={id}
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label="Set default"
+        data-testid={testId}
+        disabled={disabled}
+        onClick={() => {
+          handOff.current = true;
+          onChange(false);
+        }}
+        className="h-7 text-muted-foreground"
+      >
+        Set default
+      </Button>
+    );
+  }
+  return (
+    <span className="flex items-center gap-2">
+      <Switch ref={control} id={id} aria-label="Default" data-testid={testId} disabled={disabled} checked={value} onCheckedChange={(on) => onChange(on)} />
+      <span aria-hidden="true" className="w-6 text-xs text-muted-foreground">
+        {value ? "On" : "Off"}
+      </span>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Clear default"
+        title="Clear default"
+        data-testid={`${testId}-clear`}
+        disabled={disabled}
+        onClick={() => {
+          handOff.current = true;
+          onChange(null);
+        }}
+        className="text-muted-foreground"
+      >
+        <X aria-hidden="true" />
+      </Button>
+    </span>
   );
 }

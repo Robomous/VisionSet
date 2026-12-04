@@ -14,9 +14,11 @@
  * a control that only works for one keystroke fails here.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as renderBare, screen, waitFor, within, type RenderResult } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { useState, type JSX } from "react";
+import { useState, type JSX, type ReactElement } from "react";
+
+import { TooltipProvider } from "@robomous/ui-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AttributeBody, LabelClassBody, OfferedGeometries } from "../screens/queries";
@@ -24,7 +26,12 @@ import { ApiError } from "../data/errors";
 import { IMPLEMENTED_GEOMETRIES, offeredGeometries } from "../testing/geometries";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { ClassFields, ClassReadout } from "./ClassFields";
-import { CLASS_PALETTE, hexOf } from "./classFieldsRules";
+import { CLASS_PALETTE } from "./classFieldsRules";
+
+/** The sheet's info buttons need the tooltip provider the app mounts at its root. */
+function render(ui: ReactElement): RenderResult {
+  return renderBare(ui, { wrapper: TooltipProvider });
+}
 
 // A Radix Checkbox or Switch measures itself through `ResizeObserver` once it
 // sits inside a form element, which the sheet's body does and jsdom has no such thing.
@@ -99,14 +106,13 @@ function attributeOf(form: { latest: () => LabelClassBody }, index = 0): Attribu
   return form.latest().attributes![index]!;
 }
 
-/** Opens the colour popover, on its palette. */
-async function openColour(): Promise<void> {
-  await userEvent.click(screen.getByTestId("class-color-trigger-0"));
+/** The colour row: the swatches, which say the colour in force as their description. */
+function colourRow(): HTMLElement {
+  return screen.getByTestId("class-colour-0");
 }
 
-/** Opens the colour popover and goes on, through its rainbow, to the picker. */
+/** Opens the picker from the swatches' "+". */
 async function openPicker(): Promise<void> {
-  await openColour();
   await userEvent.click(screen.getByTestId("class-color-custom-0"));
 }
 
@@ -145,38 +151,41 @@ async function chooseKind(label: string, index = 0): Promise<void> {
 }
 
 describe("the inspector's colour", () => {
-  it("shows the colour in force as a field, and keeps the palette and the picker behind it", async () => {
+  it("shows the swatches in the row, labelled Colour, with the picker behind the +", async () => {
     mountSheet(declaredWith());
 
-    const trigger = screen.getByTestId("class-color-trigger-0");
+    const row = colourRow();
     // Labelled by the row's "Colour", and describing what it holds.
-    expect(screen.getByRole("button", { name: "Colour" })).toBe(trigger);
-    expect(trigger.getAttribute("aria-description")).toBe("From the name");
-    // The hex as the field holds it; capitals are the stylesheet's.
-    expect(trigger.textContent).toBe(`${hexOf(DERIVED)}from the name`);
-    expect(screen.queryByTestId("class-palette-0")).toBeNull();
-    expect(screen.queryByTestId("class-color-hex-0")).toBeNull();
-
-    await userEvent.click(trigger);
-
-    // It opens on the palette, the rainbow last; the picker is behind the rainbow.
+    expect(screen.getByRole("group", { name: "Colour" })).toBe(row);
+    expect(row.getAttribute("aria-description")).toBe("From the name");
+    // The swatches are on the page; the picker is not, until the + is pressed.
     expect(screen.getByTestId("class-palette-0")).toBeTruthy();
     expect(screen.queryByTestId("class-color-hex-0")).toBeNull();
-    await userEvent.click(screen.getByTestId("class-color-custom-0"));
+    expect(screen.getByTestId("class-color-custom-0").getAttribute("aria-label")).toBe("Another colour");
+
+    await openPicker();
     expect(screen.getByTestId("class-color-hex-0")).toBeTruthy();
     // No eyedropper where the browser has none: left out, not disabled.
     expect(screen.queryByTestId("class-color-eyedropper-0")).toBeNull();
     expect(screen.getByTestId("class-color-field-0").getAttribute("role")).toBe("slider");
     expect(screen.getByTestId("class-color-hue-0").getAttribute("role")).toBe("slider");
-    // The old native picker is gone from the page, and nothing is declared to put back.
+    expect(screen.getByTestId("class-color-copy-0")).toBeTruthy();
+    // No trigger field any more, and the old native picker is gone from the page.
+    expect(screen.queryByTestId("class-color-trigger-0")).toBeNull();
     expect(screen.queryByTestId("class-color-0")).toBeNull();
-    expect(screen.queryByTestId("clear-color-0")).toBeNull();
-    expect(screen.getByText("Derived from the name")).toBeTruthy();
   });
 
-  it("offers the twelve palette colours as tiles, none chosen for a class with no colour", async () => {
+  it("leads with the name's colour, checked while nothing is declared", () => {
     mountSheet(declaredWith());
-    await openColour();
+
+    const name = screen.getByTestId("class-color-name-0");
+    expect(name.getAttribute("aria-label")).toBe("From the name");
+    expect(name.getAttribute("aria-pressed")).toBe("true");
+    expect(name.compareDocumentPosition(screen.getByTestId("class-palette-0-DB2777")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("offers the twelve palette colours as tiles, none chosen for a class with no colour", () => {
+    mountSheet(declaredWith());
 
     const tiles = CLASS_PALETTE.map((color) => screen.getByTestId(`class-palette-0-${color.slice(1)}`));
     expect(tiles).toHaveLength(12);
@@ -184,78 +193,87 @@ describe("the inspector's colour", () => {
     expect(tiles.every((tile) => tile.getAttribute("data-state") === "off")).toBe(true);
   });
 
-  it("declares a palette colour, marks it chosen and says it on the field", async () => {
+  it("declares a palette colour, marks it chosen and says it on the row", async () => {
     const form = mountSheet(declaredWith());
-    await openColour();
 
     await userEvent.click(screen.getByTestId("class-palette-0-7C3AED"));
 
     expect(form.latest().color).toBe("#7C3AED");
     expect(screen.getByTestId("class-palette-0-7C3AED").getAttribute("data-state")).toBe("on");
     expect(screen.getByTestId("class-palette-0-2563EB").getAttribute("data-state")).toBe("off");
-    const trigger = screen.getByTestId("class-color-trigger-0");
-    expect(trigger.getAttribute("aria-description")).toBe("#7C3AED");
-    // A palette colour is not "custom", and it is not "from the name" any more.
-    expect(trigger.textContent).toBe("#7c3aed");
+    expect(colourRow().getAttribute("aria-description")).toBe("#7C3AED");
+    // The name's colour is no longer the one in force.
+    expect(screen.getByTestId("class-color-name-0").getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("checks the chosen swatch in an ink that reads on it", async () => {
+    mountSheet(declaredWith());
+
+    await userEvent.click(screen.getByTestId("class-palette-0-7C3AED"));
+
+    const check = screen.getByTestId("class-palette-0-7C3AED").querySelector("svg");
+    expect(check?.getAttribute("style")).toContain("color: rgb(255, 255, 255)");
   });
 
   it("keeps a palette colour declared when its tile is pressed again", async () => {
     const form = mountSheet(declaredWith({ color: "#2563EB" }));
-    await openColour();
 
     await userEvent.click(screen.getByTestId("class-palette-0-2563EB"));
 
-    // Pressing the chosen tile is not a way to un-declare: that is the reset's job.
+    // Pressing the chosen tile is not a way to un-declare: that is the name's swatch's job.
     expect(form.latest().color).toBe("#2563EB");
     expect(screen.getByTestId("class-palette-0-2563EB").getAttribute("data-state")).toBe("on");
   });
 
-  it("reads a palette colour whatever its case", async () => {
+  it("reads a palette colour whatever its case", () => {
     mountSheet(declaredWith({ color: "#db2777" }));
-    await openColour();
 
     expect(screen.getByTestId("class-palette-0-DB2777").getAttribute("data-state")).toBe("on");
   });
 
-  it("chooses no palette tile for a custom colour, and calls it custom on the field", async () => {
+  it("shows a custom colour in the last swatch itself, checked, and no palette tile chosen", () => {
     mountSheet(declaredWith({ color: "#123456" }));
 
-    const trigger = screen.getByTestId("class-color-trigger-0");
-    expect(trigger.getAttribute("aria-description")).toBe("#123456");
-    expect(trigger.textContent).toBe("#123456custom");
-    await openColour();
+    expect(colourRow().getAttribute("aria-description")).toBe("#123456");
+    // The way to another colour now wears the custom one: no swatch is added before it.
+    const custom = screen.getByTestId("class-color-custom-0");
+    expect(custom.getAttribute("aria-label")).toBe("Another colour: #123456");
+    expect(custom.querySelector(".lucide-check")).not.toBeNull();
+    expect(screen.queryByTestId("class-color-custom-swatch-0")).toBeNull();
     const chosen = within(screen.getByTestId("class-palette-0"))
       .getAllByRole("radio")
       .filter((tile) => tile.getAttribute("data-state") === "on");
     expect(chosen).toHaveLength(0);
   });
 
-  it("goes back to the name's colour with \"Use the name’s colour\", which exists only while one is declared", async () => {
-    const form = mountSheet(declaredWith({ color: "#E5484D" }));
-
-    await openColour();
-    const clear = screen.getByTestId("clear-color-0");
-    expect(clear.textContent).toBe("Use the name’s colour");
-
-    await userEvent.click(clear);
-
-    expect(form.latest().color).toBeNull();
-    expect(screen.queryByTestId("clear-color-0")).toBeNull();
-    expect(screen.getByTestId("class-color-trigger-0").getAttribute("aria-description")).toBe("From the name");
-  });
-
-  it("shows the derived colour in the open picker once \"Use the name’s colour\" clears a declared one", async () => {
-    mountSheet(declaredWith({ color: "#E5484D" }));
+  it("keeps the row still while a custom colour is made: the same swatch takes it, nothing is added", async () => {
+    mountSheet(declaredWith());
+    const before = within(colourRow()).getAllByRole("button").length + within(colourRow()).getAllByRole("radio").length;
+    const trigger = screen.getByTestId("class-color-custom-0");
+    expect(trigger.querySelector(".lucide-check")).toBeNull();
 
     await openPicker();
-    const hex = screen.getByTestId("class-color-hex-0") as HTMLInputElement;
-    expect(hex.value).toBe("E5484D");
+    const hex = screen.getByTestId("class-color-hex-0");
+    await userEvent.clear(hex);
+    await userEvent.type(hex, "654321");
 
-    await userEvent.click(screen.getByTestId("clear-color-0"));
+    // The same element, now the colour, and no more controls in the row than before.
+    expect(screen.getByTestId("class-color-custom-0")).toBe(trigger);
+    expect(trigger.querySelector(".lucide-check")).not.toBeNull();
+    expect(within(colourRow()).getAllByRole("button").length + within(colourRow()).getAllByRole("radio").length).toBe(before);
+  });
 
-    // The popover is still open, and says the colour now in force.
-    expect(screen.getByTestId("class-color-hex-0")).toBe(hex);
-    expect(hex.value).toBe(hexOf(DERIVED).slice(1).toUpperCase());
+  it("goes back to the name's colour with the name's swatch", async () => {
+    const form = mountSheet(declaredWith({ color: "#E5484D" }));
+    const name = screen.getByTestId("class-color-name-0");
+    expect(name.getAttribute("aria-pressed")).toBe("false");
+
+    await userEvent.click(name);
+
+    expect(form.latest().color).toBeNull();
+    expect(name.getAttribute("aria-pressed")).toBe("true");
+    expect(colourRow().getAttribute("aria-description")).toBe("From the name");
+    expect(screen.getByTestId("class-color-custom-0").getAttribute("aria-label")).toBe("Another colour");
   });
 
   it("declares what the saturation field chooses, from the keyboard", async () => {
@@ -333,7 +351,7 @@ describe("the inspector's hex field", () => {
 
     await userEvent.type(hex, "8f6");
     expect(form.latest().color).toBe("#2C68F6");
-    expect(screen.getByTestId("class-color-trigger-0").getAttribute("aria-description")).toBe("#2C68F6");
+    expect(colourRow().getAttribute("aria-description")).toBe("#2C68F6");
   });
 
   it("takes a pasted colour with its #, and drops what is not hex", async () => {
@@ -367,14 +385,11 @@ describe("the inspector's hex field", () => {
 
     await userEvent.clear(hex);
     await userEvent.type(hex, "7c3aed");
-    await userEvent.click(screen.getByTestId("class-color-back-0"));
     expect(screen.getByTestId("class-palette-0-7C3AED").getAttribute("data-state")).toBe("on");
 
-    await userEvent.click(screen.getByTestId("class-color-custom-0"));
-    await userEvent.clear(screen.getByTestId("class-color-hex-0"));
-    await userEvent.type(screen.getByTestId("class-color-hex-0"), "123456");
-    await userEvent.click(screen.getByTestId("class-color-back-0"));
-    // Off the palette, the rainbow is the one ringed, and says the colour.
+    await userEvent.clear(hex);
+    await userEvent.type(hex, "123456");
+    // Off the palette, the last swatch says the colour, checked; no tile is.
     expect(screen.getByTestId("class-color-custom-0").getAttribute("aria-label")).toBe("Another colour: #123456");
     const chosen = CLASS_PALETTE.filter((color) => screen.getByTestId(`class-palette-0-${color.slice(1)}`).getAttribute("data-state") === "on");
     expect(chosen).toHaveLength(0);
@@ -595,7 +610,7 @@ describe("the inspector's attribute groups", () => {
       }),
     );
 
-    expect(screen.getByTestId("attr-toggle-0-0").getAttribute("aria-label")).toBe("occluded, Yes / no · required");
+    expect(screen.getByTestId("attr-toggle-0-0").getAttribute("aria-label")).toBe("occluded, Boolean · required");
     expect(screen.getByTestId("attr-toggle-0-1").getAttribute("aria-label")).toBe("state, Choice of 2 · optional");
     expect(screen.getByTestId("attr-toggle-0-2").getAttribute("aria-label")).toBe("label, Text · optional");
     // Every group starts closed: the fields are not on the page until one is opened.
@@ -627,10 +642,11 @@ describe("the inspector's attribute groups", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     const row = screen.getByTestId("attr-row-0-0");
     expect(within(row).getByTestId("attr-name-0-0")).toHaveProperty("value", "occluded");
-    expect(within(row).getByTestId("attr-kind-0-0").textContent).toBe("Yes / no");
+    expect(within(row).getByTestId("attr-kind-0-0").textContent).toBe("Boolean");
     expect(within(row).getByTestId("attr-default-0-0")).toBeTruthy();
     expect(within(row).getByTestId("attr-required-0-0")).toBeTruthy();
-    expect(within(row).getByTestId("remove-attribute-0-0").textContent).toBe("Remove attribute");
+    // Removal is the trash at the row's own end, named for the attribute it removes.
+    expect(within(row).getByTestId("remove-attribute-0-0").getAttribute("aria-label")).toBe("Remove occluded");
 
     await userEvent.click(toggle);
 
@@ -742,12 +758,14 @@ describe("the inspector's attribute groups", () => {
     expect(toggle.getAttribute("aria-label")).toBe("a, Text · optional");
     await openGroup();
 
+    expect(toggle.querySelector(".lucide-asterisk")).toBeNull();
     await userEvent.click(screen.getByTestId("attr-required-0-0"));
     expect(toggle.getAttribute("aria-label")).toBe("a, Text · required");
-    expect(within(toggle).getByText("Text · required")).toBeTruthy();
+    // Required shows as the asterisk in the row; the words are its name's.
+    expect(toggle.querySelector(".lucide-asterisk")?.getAttribute("aria-hidden")).toBe("true");
 
-    await chooseKind("Yes / no");
-    expect(toggle.getAttribute("aria-label")).toBe("a, Yes / no · required");
+    await chooseKind("Boolean");
+    expect(toggle.getAttribute("aria-label")).toBe("a, Boolean · required");
 
     await chooseKind("Choice");
     // A choice with none yet is just a choice; with some it counts them.
@@ -822,10 +840,62 @@ describe("the inspector's attribute groups", () => {
 
     await userEvent.click(screen.getByTestId("attr-kind-0-0"));
     const labels = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(labels).toEqual(["Text", "Number", "Yes / no", "Choice"]);
+    expect(labels).toEqual(["Text", "Number", "Boolean", "Choice"]);
 
-    await userEvent.click(screen.getByRole("option", { name: "Yes / no" }));
+    await userEvent.click(screen.getByRole("option", { name: "Boolean" }));
     expect(attributeOf(form).kind).toBe("boolean");
+  });
+
+  it("removes an attribute from its closed row, without opening it", async () => {
+    const form = mountSheet(declaredWith({ attributes: [attribute({ name: "a" }), attribute({ name: "b" })] }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove b" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove attribute" }));
+
+    expect(form.latest().attributes!.map((one) => one.name)).toEqual(["a"]);
+    expect(screen.getByTestId("attr-toggle-0-0").getAttribute("aria-expanded")).toBe("false");
+    // Focus lands on the row that is left, not on nothing.
+    expect(document.activeElement).toBe(screen.getByTestId("attr-toggle-0-0"));
+  });
+
+  it("asks before removing, and keeps the attribute on Cancel or Escape", async () => {
+    const form = mountSheet(declaredWith({ attributes: [attribute({ name: "a" })] }));
+    const trash = screen.getByRole("button", { name: "Remove a" });
+
+    await userEvent.click(trash);
+    // A press asks; nothing has gone yet. Cancel is first, and holds the focus.
+    expect(form.latest().attributes!.map((one) => one.name)).toEqual(["a"]);
+    expect(screen.getByText("Remove a?")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByText("Remove a?")).toBeNull();
+    expect(form.latest().attributes!.map((one) => one.name)).toEqual(["a"]);
+
+    await userEvent.click(trash);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByText("Remove a?")).toBeNull();
+    expect(form.latest().attributes!.map((one) => one.name)).toEqual(["a"]);
+    expect(document.activeElement).toBe(trash);
+  });
+
+  it("puts focus on Add attribute when the last attribute is removed", async () => {
+    mountSheet(declaredWith({ attributes: [attribute({ name: "a" })] }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove a" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove attribute" }));
+
+    expect(document.activeElement).toBe(screen.getByTestId("add-attribute-0"));
+  });
+
+  it("keys the asterisk on the asterisk itself, and only there", async () => {
+    mountSheet(declaredWith({ attributes: [attribute({ name: "a", required: true })] }));
+
+    // No glyph by the heading any more: the key is the mark's own.
+    expect(screen.queryByRole("img", { name: "About required attributes" })).toBeNull();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    await userEvent.hover(screen.getByTestId("attr-required-mark-0-0"));
+    expect((await screen.findByRole("tooltip")).textContent).toContain("needs a value for this attribute");
   });
 
   it("removes an attribute from its open group", async () => {
@@ -833,6 +903,7 @@ describe("the inspector's attribute groups", () => {
     await openGroup(0);
 
     await userEvent.click(screen.getByRole("button", { name: "Remove a" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove attribute" }));
 
     expect(form.latest().attributes!.map((one) => one.name)).toEqual(["b"]);
     expect(screen.queryByTestId("attr-row-0-1")).toBeNull();
@@ -888,6 +959,17 @@ describe("the inspector's choices", () => {
     await openGroup();
     return form;
   }
+
+  it("types the next choice into an Add field after the choices", async () => {
+    await withChoices(["red"]);
+
+    const add = screen.getByTestId("attr-options-0-0");
+    expect(add).toBe(screen.getByRole("textbox", { name: "Add a choice to state" }));
+    // It reads just "Add", in a white button's dress, after the trays.
+    expect(add.getAttribute("placeholder")).toBe("Add");
+    const red = screen.getByRole("button", { name: "red" });
+    expect(red.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 
   it("commits a chip when a comma is typed", async () => {
     const form = await withChoices([]);
@@ -1021,26 +1103,38 @@ describe("the inspector's choices", () => {
 });
 
 describe("the inspector's default", () => {
-  it("is a yes/no pick for a boolean", async () => {
+  it("is a switch for a boolean, with no default until one is set, and a way back to none", async () => {
     const form = mountSheet(declaredWith({ attributes: [attribute({ kind: "boolean", options: null })] }));
     await openGroup();
 
-    const trigger = screen.getByTestId("attr-default-0-0");
-    expect(trigger.textContent).toBe("No default");
-    await userEvent.click(trigger);
-    const options = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(options).toEqual(["No default", "Yes", "No"]);
+    // None yet: a button to set one, not a switch that would have to pretend to be off.
+    const set = screen.getByTestId("attr-default-0-0");
+    expect(set.getAttribute("aria-label")).toBe("Set default");
+    expect(screen.queryByRole("switch", { name: "Default" })).toBeNull();
 
-    await userEvent.click(screen.getByRole("option", { name: "No" }));
+    await userEvent.click(set);
+    // Set, it starts off, and the switch that took the button's place has the focus.
     expect(attributeOf(form).default).toBe(false);
+    const toggle = screen.getByRole("switch", { name: "Default" });
+    expect(toggle).toBe(screen.getByTestId("attr-default-0-0"));
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(document.activeElement).toBe(toggle);
 
-    await userEvent.click(screen.getByTestId("attr-default-0-0"));
-    await userEvent.click(await screen.findByRole("option", { name: "Yes" }));
+    await userEvent.click(toggle);
     expect(attributeOf(form).default).toBe(true);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
 
-    await userEvent.click(screen.getByTestId("attr-default-0-0"));
-    await userEvent.click(await screen.findByRole("option", { name: "No default" }));
+    await userEvent.click(screen.getByRole("button", { name: "Clear default" }));
+    // Back to none, with focus on the button that sets one again.
     expect(attributeOf(form).default).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Set default" }));
+  });
+
+  it("shows a boolean's existing default on its switch", async () => {
+    mountSheet(declaredWith({ attributes: [attribute({ kind: "boolean", options: null, default: true })] }));
+    await openGroup();
+
+    expect(screen.getByRole("switch", { name: "Default" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("is a number field for a number, written as a number, and empty is no default", async () => {
@@ -1073,7 +1167,10 @@ describe("the inspector while disabled", () => {
     mountSheet(declaredWith({ attributes: [attribute({ options: ["red"], default: "red" })] }), { disabled: true });
 
     expect(screen.getByTestId("class-name-0")).toHaveProperty("disabled", true);
-    expect(screen.getByTestId("class-color-trigger-0")).toHaveProperty("disabled", true);
+    // Every swatch and the + are locked with it.
+    expect(screen.getByTestId("class-color-name-0")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-palette-0-2563EB")).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("class-color-custom-0")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("class-geometry-0-input")).toHaveProperty("disabled", true);
     expect(screen.getByTestId("add-attribute-0")).toHaveProperty("disabled", true);
   });
@@ -1172,7 +1269,7 @@ describe("the stacked layout", () => {
 
     await userEvent.click(screen.getByTestId("attr-kind-new-0"));
     const labels = (await screen.findAllByRole("option")).map((option) => option.textContent);
-    expect(labels).toEqual(["Text", "Number", "Yes / no", "Choice"]);
+    expect(labels).toEqual(["Text", "Number", "Boolean", "Choice"]);
 
     await userEvent.click(screen.getByRole("option", { name: "Choice" }));
     expect(form.latest().attributes![0]).toMatchObject({ kind: "select", options: [], default: null });

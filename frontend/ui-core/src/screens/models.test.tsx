@@ -1668,7 +1668,7 @@ it("says the credential field takes a variable's name and never the secret", asy
   await userEvent.click(within(sheet).getByTestId("action-edit"));
   await screen.findByTestId("connection-credential-env");
   // Said once, in the field's info card rather than under it.
-  expect(screen.getByRole("button", { name: "About the credential variable" })).not.toBeNull();
+  expect(screen.getByRole("img", { name: "About the credential variable" })).not.toBeNull();
   const card = await infoCard("info-credential-env");
   expect(card.textContent).toContain("A variable’s name, not the secret");
   expect(card.textContent).toContain("the value is never stored");
@@ -2020,7 +2020,7 @@ it("says what the selected model is in the Model field's info card", async () =>
   await openNew();
   await chosen(SAM_BASE_PLUS);
 
-  expect(screen.getByRole("button", { name: "About the model" })).not.toBeNull();
+  expect(screen.getByRole("img", { name: "About the model" })).not.toBeNull();
   const card = await infoCard("info-model");
   // The current choice, not the field in general.
   expect(card.textContent).toContain(SAM_BASE_PLUS_HINT);
@@ -2148,7 +2148,7 @@ it("says what the chosen device and precision are, in cards that follow the choi
   renderModels();
   await openNew();
 
-  expect(screen.getByRole("button", { name: "About the device" })).not.toBeNull();
+  expect(screen.getByRole("img", { name: "About the device" })).not.toBeNull();
   expect((await infoCard("info-device")).textContent).toContain("Runs anywhere, slowest");
 
   await selectOption("connection-device", "Apple GPU");
