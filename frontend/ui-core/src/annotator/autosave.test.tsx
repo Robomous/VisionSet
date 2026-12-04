@@ -16,6 +16,7 @@
  * stepped by hand.
  */
 
+import { offersFrom } from "../testing/offers";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -117,6 +118,7 @@ const CONNECTION = {
   allowed_actions: [],
   capabilities: ["point_suggest"],
   produces: ["bbox", "polygon"],
+  offers: offersFrom(["point_suggest"], ["bbox", "polygon"]),
   download: null,
   integrity_check: null,
   weights_cache: null,

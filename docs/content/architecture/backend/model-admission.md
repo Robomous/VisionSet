@@ -179,8 +179,10 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
   [the curating rules](inference.md#four-rules-for-curating-one) state. Being gated says how
   weights are fetched, not whether their terms are permissive: the gated SAM 3 entry is listed,
   and its admission is recorded as denied.
-- **An entry that is not admitted is listed today and flagged nowhere yet.** The catalog's wire
-  shape does not carry the verdict; until it does, this page is where the verdict is published.
+- **An entry that is not admitted is listed and flagged.** Each curated entry on the wire
+  carries `admission` (`state` and `reason`); the New model dialog badges a pending or
+  unreviewed entry, disables a denied one with its reason, and never opens on one that is not
+  admitted. A connection already made from a denied entry is untouched.
 
 ### Verdicts recorded today
 
@@ -284,8 +286,10 @@ in this shape and these field names. `admissionCatalog.ts` reads each model's id
 sizes, source and opset from its manifest rather than restating them, and the Python suite
 validates every manifest file against the kernel model, refuses one whose derived admission is
 denied, and checks that the TypeScript `ArtifactManifest` interface declares exactly the kernel's
-field names. The app also refuses to offer a model whose manifest records a restricted axis; a
-pending model stays offered for an explicit download.
+field names. The app derives each browser model's verdict from what its manifest records
+(`verdictOf`, which the Python suite holds equal to the kernel's), refuses to offer a denied one,
+and keeps a pending one offered for an explicit download; the editor's Browser target badges it
+*Pending review* as the New model dialog does a server entry, and says why.
 
 ### Backend checkpoint manifests
 
@@ -333,3 +337,4 @@ version.
 - [inference](inference.md) - the curating rules and the shared weights checks.
 - [Browser model licences](../../inference.md#licence-and-integrity-of-the-browser-models).
 - [A model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
+- [The Models page](../../inference.md#the-models-page) - where a verdict reaches the New model list: badge, disabled when denied, never the default.

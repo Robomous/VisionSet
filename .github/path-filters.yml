@@ -40,6 +40,8 @@ python:
   - "frontend/app/src/data/browserInference/manifests/**"
   - "frontend/app/src/data/browserInference/admissionCatalog.ts"
   - "frontend/ui-core/src/screens/inferenceCatalog.ts"
+  # Read by `tests/server/test_offers_fixture.py`.
+  - "frontend/ui-core/src/testing/serverOffers.fixture.json"
   - "examples/**"
   - "pyproject.toml"
   - "uv.lock"

@@ -31,12 +31,14 @@
  * path that reaches it, and the refusals come back from the stub.
  */
 
+import { withOffers } from "../testing/offers";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 
 import { bytes, sourceLine } from "./modelCopy";
+import { abilitiesShown } from "./abilityChips";
 import { ConnectionRow, ModelsScreen } from "./ModelsScreen";
 import { CONNECTION_POLL_MS, type Connection } from "../data/inferenceQueries";
 import { PageStatusOutlet, PageStatusProvider } from "../patterns/PageStatus";
@@ -170,7 +172,7 @@ function cacheOf(
 }
 
 function connection(overrides: Partial<Connection> = {}): Connection {
-  return {
+  return withOffers({
     id: "11111111-1111-4111-8111-111111111111",
     name: "sam2-local",
     connection_type: "local",
@@ -197,7 +199,7 @@ function connection(overrides: Partial<Connection> = {}): Connection {
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  } as Connection;
+  }) as Connection;
 }
 
 function listing(rows: readonly Connection[]): void {
@@ -234,6 +236,7 @@ const SERVED: unknown = {
           hint: SAM_BASE_PLUS_HINT,
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -245,6 +248,7 @@ const SERVED: unknown = {
           hint: SAM3_HINT,
           access_note: SAM3_NOTE,
           access_url: SAM3_URL,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -263,6 +267,7 @@ const SERVED: unknown = {
           hint: DINO_TINY_HINT,
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -614,6 +619,10 @@ function full(): Connection {
     setup_state: "ready",
     capabilities: ["point_suggest", "text_detect"],
     produces: ["bbox", "polygon"],
+    offers: [
+      { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+      { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+    ],
     device: "cuda",
     precision: "fp16",
     allowed_actions: ["download_weights", "check_integrity", "update", "delete"],
@@ -647,13 +656,13 @@ it("renders every field a full connection carries, along one row", async () => {
   // for a screen reader by the origin's plain name.
   expect(within(shown).getByRole("img", { name: "Hugging Face" })).toBe(within(shown).getByTestId("connection-origin"));
   expect(shown.getAttribute("data-origin")).toBe("huggingface");
-  // Product prose, every declared ability in the wire's order, then what it
-  // writes in the shared plural prose — quiet square labels, no coloured chips.
+  // Product prose, one label per declared offer in the wire's order — a task and
+  // the prompt it is asked with, never a task paired with another offer's prompt.
   expect(
     within(shown)
       .getAllByTestId("ability-label")
       .map((label) => label.textContent),
-  ).toEqual(["Suggests from clicks", "Finds what you name", "writes boxes or polygons"]);
+  ).toEqual(["Detect from words", "Segment from a click"]);
   expect(within(shown).getByTestId("connection-source").textContent).toBe("Local · cuda · fp16");
   expect(within(shown).getByTestId("connection-status").textContent).toBe("Ready");
   // A run that did not fail leaves no note beside the word.
@@ -669,6 +678,40 @@ it("renders every field a full connection carries, along one row", async () => {
   expect(cells).toHaveLength(6);
   expect(cells[5]?.textContent).toBe("");
   expect(cells[5]?.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("shows the abilities that fit and +N for the rest, every one still named for a screen reader", async () => {
+  renderWithData(
+    card(
+      <ConnectionRow
+        connection={connection({
+          setup_state: "ready",
+          allowed_actions: ["update", "delete"],
+          offers: [
+            { task: "classify", prompt: "unprompted", produces: ["classification_tag"], modality: "image" },
+            { task: "detect", prompt: "class_list", produces: ["bbox"], modality: "image" },
+            { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+          ],
+        })}
+        onOpen={() => undefined}
+      />,
+    ),
+  );
+  const shown = await screen.findByTestId("connection-sam2-local");
+  const labels = within(shown).getAllByTestId("ability-label");
+  expect(labels).toHaveLength(3);
+  const hidden = labels.filter((label) => label.closest("li")!.classList.contains("sr-only"));
+  expect(hidden.length).toBeGreaterThan(0);
+  const more = within(shown).getByTestId("ability-more");
+  expect(more.textContent).toBe(`+${hidden.length}`);
+  expect(more.getAttribute("title")).toBe(hidden.map((label) => label.textContent).join(" · "));
+  expect(more.closest("li")!.getAttribute("aria-hidden")).toBe("true");
+});
+
+it("fits two short abilities whole, with no +N", () => {
+  expect(abilitiesShown(["Detect from a click", "Segment from a click"])).toBe(2);
+  expect(abilitiesShown(["Classify with no prompt", "Detect from its own class list", "Segment from a click"])).toBe(1);
+  expect(abilitiesShown(["A label far too long to fit in the column even on its own, alone"])).toBe(1);
 });
 
 it("omits every line whose datum is null rather than drawing a placeholder", async () => {
@@ -735,7 +778,7 @@ it("renders a kind this build has never seen without rearranging the line", () =
   );
 });
 
-it("shows a capability this build has no name for as its raw value, never dropped", async () => {
+it("shows an offer this build has no name for as its raw values, never dropped", async () => {
   renderWithData(
     card(
       <ConnectionRow
@@ -743,6 +786,7 @@ it("shows a capability this build has no name for as its raw value, never droppe
           setup_state: "ready",
           capabilities: ["depth_estimate"],
           produces: ["depth_map"] as unknown as Connection["produces"],
+          offers: [{ task: "depth", prompt: "depth_estimate", produces: ["depth_map"], modality: "image" }] as never,
         })}
         onOpen={() => undefined}
       />,
@@ -753,7 +797,7 @@ it("shows a capability this build has no name for as its raw value, never droppe
     within(shown)
       .getAllByTestId("ability-label")
       .map((label) => label.textContent),
-  ).toEqual(["depth_estimate", "writes depth_map"]);
+  ).toEqual(["depth depth_estimate"]);
 });
 
 it("puts each origin's logo at the start of its weights, named plainly", async () => {
@@ -922,7 +966,7 @@ it("gives a refused endpoint test a sentence in the sheet, which is prose and no
 it("puts the name, the weights behind their origin, and the abilities each in their own cell, with a dash for no abilities", async () => {
   listing([
     connection({ id: "a", name: "plain", setup_state: "ready", allowed_actions: ["update", "delete"] }),
-    connection({ id: "b", name: "able", setup_state: "ready", capabilities: ["point_suggest"], allowed_actions: ["update", "delete"] }),
+    connection({ id: "b", name: "able", setup_state: "ready", capabilities: ["point_suggest"], produces: ["mask"], allowed_actions: ["update", "delete"] }),
   ]);
   renderModels();
 
@@ -943,7 +987,7 @@ it("puts the name, the weights behind their origin, and the abilities each in th
 
   const able = screen.getByTestId("connection-able");
   expect(within(able).getByTestId("connection-abilities").getAttribute("aria-label")).toBe("What it does");
-  expect(within(able).getByTestId("connection-abilities").getAttribute("title")).toBe("Suggests from clicks");
+  expect(within(able).getByTestId("connection-abilities").getAttribute("title")).toBe("Segment from a click");
 });
 
 it("asks for the download size when a sheet opens, and only below Ready", async () => {
@@ -1101,9 +1145,10 @@ it("offers a property per dimension with a choice to make, each at All, in the p
   expect(trigger.getAttribute("aria-label")).toBe("Filter");
   expect(screen.queryByTestId("tool-count")).toBeNull();
   await userEvent.click(trigger);
+  expect(await screen.findByRole("dialog", { name: "Filter" })).toBe(screen.getByTestId("model-filter-menu-panel"));
   const properties = await screen.findAllByRole("option");
   // Each property reads its dimension — and, once chosen, its value, which none is yet.
-  expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Ability", "Runs", "State"]);
+  expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Prompt", "Runs", "State"]);
   expect(properties.map((property) => property.getAttribute("data-testid"))).toEqual([
     "filter-origin",
     "filter-capability",
@@ -1170,7 +1215,7 @@ it("narrows the grid to the ability chosen, and All brings everything back", asy
 
   await choose("filter-capability", "Point prompts");
   // The property now carries its value, and the tool says one filter applies.
-  expect(screen.getByTestId("filter-capability").textContent).toBe("AbilityPoint prompts");
+  expect(screen.getByTestId("filter-capability").textContent).toBe("PromptPoint prompts");
   expect(screen.getByTestId("filter-capability").getAttribute("data-chosen")).toBe("true");
   expect(screen.getByTestId("tool-count").textContent).toBe("1");
   expect(screen.getByTestId("model-filter-menu").getAttribute("aria-label")).toBe("Filter, 1 applied");
@@ -1303,7 +1348,7 @@ it("falls back to All when the value chosen stops being declared", async () => {
       return { status: 200, body: { items: [hosted, other], total: 2 } };
     }
     if (request.method === "POST" && path.endsWith("/test-endpoint")) {
-      hosted = { ...hosted, capabilities: ["point_suggest"] };
+      hosted = withOffers({ ...hosted, offers: undefined, capabilities: ["point_suggest"] });
       return { status: 200, body: hosted };
     }
     return undefined;
@@ -1522,11 +1567,10 @@ it("never re-reads a list nothing is moving in", async () => {
   const first = reads;
   await new Promise((done) => setTimeout(done, CONNECTION_POLL_MS * 2));
   expect(reads).toBe(first);
-  // Nor was the catalog ever asked for. It is the connection form's read, and
-  // the form is arranged to exist only while its dialog is open - a claim only a
-  // request log can hold, because the browser suite stubs that route for every
-  // scenario and would answer a stray request without complaining.
-  expect(sent.some((one) => one.url.includes("/inference/providers"))).toBe(false);
+  // The catalog is asked once, for the runtime decision, and the poll never re-asks
+  // it - a claim only a request log can hold, because the browser suite stubs that
+  // route for every scenario and would answer a repeat without complaining.
+  expect(sent.filter((one) => one.url.includes("/inference/providers"))).toHaveLength(1);
 });
 
 it("shows no progress for a connection that has never been downloaded", async () => {
@@ -1836,6 +1880,72 @@ it("shows why an offer cannot run here and keeps it selectable", async () => {
   const row = modelRow(SAM3);
   expect(row.contains(refusals[0]!)).toBe(true);
   expect(row.getAttribute("aria-disabled")).toBeNull();
+});
+
+it("says in the table and the sheet that this machine cannot run a ready local model", async () => {
+  const reason = "Local inference for this model is not supported on macOS Intel (x86_64).";
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; runtime: Record<string, unknown> }[] }[];
+  };
+  for (const item of served.items) {
+    for (const entry of item.curated) entry.runtime = { supported: false, code: "UNSUPPORTED_PLATFORM", reason };
+  }
+  listing([
+    connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
+    connection({ id: "22222222-2222-4222-8222-222222222222", name: "remote", connection_type: "http", device: null, precision: null, endpoint_url: "http://gpu:8000" }),
+  ]);
+  catalog(served);
+  renderModels();
+
+  const row = await screen.findByTestId("connection-sam2-local");
+  const refusal = await within(row).findByTestId("connection-runtime-refusal");
+  expect(refusal.textContent).toContain("Not supported here");
+  expect(refusal.textContent).toContain(reason);
+  expect(within(row).getByTestId("connection-setup").contains(refusal)).toBe(true);
+  const remote = screen.getByTestId("connection-remote");
+  expect(within(remote).queryByTestId("connection-runtime-refusal")).toBeNull();
+  expect(within(remote).getByTestId("connection-source")).toBeTruthy();
+
+  const sheet = await openSheet("sam2-local");
+  expect(within(sheet).getByTestId("sheet-runtime-refusal").textContent).toBe(reason);
+});
+
+it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
+  const served = structuredClone(SERVED) as {
+    items: { offers?: Record<string, unknown>; curated: { model_id: string; family: string; admission: { state: string; reason: string | null } }[] }[];
+  };
+  for (const item of served.items) {
+    item.offers = Object.fromEntries(
+      item.curated.map((entry) => [entry.family, [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }]]),
+    );
+    for (const entry of item.curated) {
+      if (entry.model_id === SAM_BASE_PLUS) entry.admission = { state: "denied", reason: "The weights licence forbids redistribution." };
+      if (entry.model_id === SAM3) entry.admission = { state: "pending", reason: "Weight licence not reviewed." };
+    }
+  }
+  listing([]);
+  catalog(served);
+  renderModels();
+
+  await openNew();
+  await screen.findByTestId("connection-model");
+
+  const denied = modelRow(SAM_BASE_PLUS);
+  expect(denied.getAttribute("disabled")).not.toBeNull();
+  expect(within(denied).getByTestId("model-admission-reason").textContent).toBe("The weights licence forbids redistribution.");
+  // What it would answer is said, never drawn as the chips an offer wears.
+  expect(within(denied).getByTestId("model-tasks").textContent).toBe("Would offer: Segment from a click");
+  expect(within(denied).getByTestId("model-tasks").querySelector("[data-slot=badge]")).toBeNull();
+  expect(within(modelRow(SAM3)).getByTestId("model-tasks").querySelector("[data-slot=badge]")).not.toBeNull();
+  const badge = within(modelRow(SAM3)).getByTestId("admission-badge");
+  expect(badge.textContent).toBe("Pending review");
+  // Said on the row, not in a title only a pointer can open.
+  expect(within(modelRow(SAM3)).getByTestId("model-admission-reason").textContent).toBe("Weight licence not reviewed.");
+  expect(badge.getAttribute("title")).toBeNull();
+  await waitFor(() => expect(modelRow("custom").getAttribute("aria-checked")).toBe("true"));
+  expect(modelRow(SAM3).getAttribute("aria-checked")).toBe("false");
+  expect(denied.getAttribute("aria-checked")).toBe("false");
+  expect(screen.getAllByTestId("admission-badge")).toHaveLength(1);
 });
 
 it("says the catalog is being read rather than showing a dead control", async () => {
@@ -3189,7 +3299,7 @@ it("heads the sheet with the name and the weights, and says everything the row t
     within(within(sheet).getByTestId("sheet-abilities"))
       .getAllByRole("listitem")
       .map((item) => item.textContent),
-  ).toEqual(["Suggests from clicks", "Finds what you name", "writes boxes or polygons"]);
+  ).toEqual(["Detect from words", "Segment from a click"]);
   // A local connection has no endpoint to say.
   expect(within(sheet).queryByText("Endpoint")).toBeNull();
   // The state's word is the first property, as a chip; there is no Setup heading, only the name's.
@@ -3212,7 +3322,7 @@ it("says an http connection's endpoint in full, and its runs-on line without a d
   expect(within(sheet).getByText("Endpoint")).not.toBeNull();
   expect(within(sheet).getByText("https://models.example/predict")).not.toBeNull();
   expect(within(sheet).getByTestId("sheet-runs").lastElementChild?.textContent).toBe("HTTP");
-  expect(within(sheet).getByTestId("sheet-abilities").textContent).toContain("Finds what you name");
+  expect(within(sheet).getByTestId("sheet-abilities").textContent).toContain("Detect from words");
   // No file action for a model with no files; the endpoint's test is the one.
   expect(within(sheet).queryByTestId("download-weights")).toBeNull();
   expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();

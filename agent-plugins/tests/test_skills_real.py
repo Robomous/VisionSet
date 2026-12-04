@@ -542,6 +542,7 @@ class SkillWorkflowTest(unittest.TestCase):
                 ),
                 "dataset_stats": lambda: self.use("dataset_stats", project=project),
                 "list_providers": lambda: self.use("list_providers"),
+                "list_inference_connections": lambda: self.use("list_inference_connections"),
                 "list_releases": lambda: self.use("list_releases", project=project),
                 "verify_release": lambda: self.use("verify_release", project=project, tag=release),
                 "list_export_targets": lambda: self.use("list_export_targets"),
@@ -566,6 +567,110 @@ class SkillWorkflowTest(unittest.TestCase):
                 "list_projects": lambda: self.assertEqual(
                     sorted(item["name"] for item in self.use("list_projects")["items"]),
                     [imported, project],
+                ),
+            },
+        )
+
+        self.model_assisted_labeling()
+
+    def model_assisted_labeling(self) -> None:
+        state: dict[str, Any] = {}
+        project = "model-demo"
+        classes = [
+            {"name": "car", "geometries": ["bbox"]},
+            {"name": "weather", "geometries": ["classification_tag"]},
+        ]
+        images = self.root / "model-images"
+        images.mkdir()
+        (images / "one.png").write_bytes(png(WIDTH, HEIGHT, SIGN))
+        self.call("create_project", name=project)
+        self.call("create_schema_version", project=project, classes=classes)
+        state["batch"] = self.call("ingest", project=project, path=str(images))["batch_id"]
+        approved = self.call("approve_batch", batch_id=state["batch"], start=True)
+        state["job"] = approved["jobs"][0]["id"]
+        state["asset"] = self.call("list_batch_assets", batch_id=state["batch"])["items"][0]["id"]
+        connection = self.call(
+            "create_inference_connection",
+            name="multi",
+            connection_type="local",
+            model_id="visionset/stub-segmenter",
+            model_revision="multitask",
+            device="cpu",
+            precision="fp32",
+        )
+        refused = self.raw(
+            "get_pre_label_plan", {"batch_id": state["batch"], "connection": connection["id"]}
+        )["structuredContent"]
+        self.assertEqual(refused["error"]["code"], "INFERENCE_CONNECTION_NOT_SET_UP")
+        self.call("download_connection_weights", connection=connection["id"])
+        ask = {"connection": connection["id"], "task": "detect", "prompt": "class_list"}
+
+        def plan() -> None:
+            answer = self.use(
+                "get_pre_label_plan", batch_id=state["batch"], geometries=["bbox"], **ask
+            )
+            self.assertEqual(answer["asked_classes"], ["car"])
+            self.assertEqual(answer["prompt"], "class_list")
+
+        def propose() -> None:
+            answer = self.use(
+                "propose_annotations",
+                job_id=state["job"],
+                asset_id=state["asset"],
+                geometries=["bbox"],
+                class_geometries={"car": ["bbox"]},
+                **ask,
+            )
+            self.assertEqual([one["label_class"] for one in answer["proposals"]], ["car"])
+            state["proposed"] = answer
+            stored = self.call(
+                "list_asset_annotations", job_id=state["job"], asset_id=state["asset"]
+            )
+            self.assertEqual(stored["items"], [])
+
+        def accept() -> None:
+            answer = self.use(
+                "accept_proposals",
+                job_id=state["job"],
+                origin=state["proposed"]["origin"],
+                proposals=state["proposed"]["proposals"],
+            )
+            self.assertEqual(len(answer["written"]), 1)
+            self.assertEqual(answer["written"][0]["provenance"], "model")
+
+        def stored() -> None:
+            stored = self.use(
+                "list_asset_annotations", job_id=state["job"], asset_id=state["asset"]
+            )
+            self.assertEqual([one["label_class"] for one in stored["items"]], ["car"])
+            listed = self.call("list_batch_assets", batch_id=state["batch"])
+            self.assertEqual(listed["items"][0]["progress"], "pre_labeled")
+
+        self.walk(
+            "inference",
+            "Steps",
+            {
+                "list_providers": lambda: self.use("list_providers"),
+                "list_inference_connections": lambda: self.assertEqual(
+                    self.use("list_inference_connections")["items"][0]["setup_state"], "ready"
+                ),
+                "get_batch": lambda: self.use("get_batch", batch_id=state["batch"]),
+                "get_schema": lambda: self.use("get_schema", project=project, version=1),
+                "get_pre_label_plan": plan,
+                "get_asset_image": lambda: self.use(
+                    "get_asset_image", project=project, asset_id=state["asset"]
+                ),
+                "propose_annotations": propose,
+                "accept_proposals": accept,
+                "list_asset_annotations": stored,
+                "pre_label_job": lambda: self.assertEqual(
+                    self.use(
+                        "pre_label_job",
+                        job_id=state["job"],
+                        geometries=["bbox"],
+                        **ask,
+                    )["assets_labeled"],
+                    0,
                 ),
             },
         )

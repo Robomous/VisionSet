@@ -19,7 +19,6 @@
  * the facts a row states, and a filter offers, are named.
  */
 
-import { producesProse } from "../data/geometryCategory";
 import type {
   Connection,
   ConnectionSetupState,
@@ -27,6 +26,7 @@ import type {
   ModelOrigin,
   WeightsAvailability,
 } from "../data/inferenceQueries";
+import { offersOf, type Offer } from "../data/modelOffers";
 import type { KnownMembers } from "../generated/api.js";
 
 // --- origin: where the weights come from -------------------------------------------
@@ -77,6 +77,39 @@ function knownCapability(capability: string): CapabilityCopy | undefined {
 /** How a declared capability reads on the row: this build's prose, or the value itself. */
 export function capabilityProse(capability: string): string {
   return knownCapability(capability)?.prose ?? capability;
+}
+
+// --- task and offer: what one question the model answers reads as -----------------
+
+/** Every task this build can name, in the order a filter lists them. `depth` is never offered. */
+const TASK_LABELS: Record<Exclude<KnownMembers["Task"], "depth">, string> = {
+  detect: "Detect",
+  segment: "Segment",
+  classify: "Classify",
+  pose: "Pose",
+  obb: "Rotated boxes",
+  semantic: "Semantic",
+};
+
+/** A task as a person names it; a task a newer server declares reads as itself. */
+export function taskLabel(task: string): string {
+  return Object.hasOwn(TASK_LABELS, task) ? TASK_LABELS[task as keyof typeof TASK_LABELS] : task;
+}
+
+/** How each prompt kind completes "Detect …". */
+const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
+  point_suggest: "from a click",
+  text_detect: "from words",
+  class_list: "from its own classes",
+  unprompted: "with no prompt",
+};
+
+/** One offer as a person reads it: `Detect from words`, `Segment from a click`. */
+export function offerLabel(offer: Offer): string {
+  const phrase = Object.hasOwn(PROMPT_PHRASE, offer.prompt)
+    ? PROMPT_PHRASE[offer.prompt as KnownMembers["ModelCapability"]]
+    : offer.prompt;
+  return `${taskLabel(offer.task)} ${phrase}`;
 }
 
 // --- family: which architecture the catalog says it is ------------------------------
@@ -152,6 +185,7 @@ export const CACHE_LABELS: Record<WeightsAvailability, string> = {
 export const OPTION_LABELS = {
   origin: Object.fromEntries(Object.entries(ORIGIN_COPY).map(([k, c]) => [k, c.label])),
   capability: Object.fromEntries(Object.entries(CAPABILITY_COPY).map(([k, c]) => [k, c.option])),
+  task: TASK_LABELS as Readonly<Record<string, string>>,
   kind: KIND_LABELS,
   state: STATE_LABELS,
 } as const satisfies Record<string, Readonly<Record<string, string>>>;
@@ -179,14 +213,12 @@ export function sourceLine(connection: Connection): string {
 }
 
 /**
- * What the model does and what it writes, one label each: `Suggests from clicks`,
- * `writes boxes or polygons`. Empty when the connection has declared neither — a
- * row nobody has downloaded carries no label at all.
+ * What the model answers, one label per offer: `Detect from words`, `Segment from a
+ * click`. Empty for a row nobody has downloaded: the server declares offers only once
+ * a connection is ready.
  */
 export function abilityLabels(connection: Connection): readonly string[] {
-  const labels = connection.capabilities.map(capabilityProse);
-  if (connection.produces.length > 0) labels.push(`writes ${producesProse(connection.produces)}`);
-  return labels;
+  return offersOf(connection).map(offerLabel);
 }
 
 function hostOf(url: string | null): string | null {

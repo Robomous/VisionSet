@@ -1,20 +1,20 @@
 /**
- * Which models the suggest bar's list offers, and why the rest are not there.
+ * Which models the suggest bar's list offers, and why the rest are not usable.
  *
  * ## Only what a click or Detect all can actually ask
  *
  * The list is a chooser, not an inventory: a row a person picks has to answer
- * when they click. So a connection is listed only when the wire says three
- * things of it — it is **ready** (`setup_state`), it answers a question the
- * editor asks (`point_suggest` for a click, `text_detect` for Detect all, read
- * off `capabilities`), and it **draws a shape the held class holds**
- * (`produces`). Nothing here works any of that out from a model id; every fact
- * is the server's, which is `ui-capabilities`' rule.
+ * when they click. So a connection is listed only when it is **ready**
+ * (`setup_state`) and one of its **offers** answers the question the tool asks —
+ * a point prompt for a click, a text prompt for Detect all, in a shape the held
+ * class holds. The offers are the server's, matched whole (`modelsFor`): a model
+ * serving boxes for words and masks for a point is not offered a point prompt
+ * for boxes. Nothing here works any of that out from a model id, which is
+ * `ui-capabilities`' rule.
  *
- * Everything else is counted, by reason, so the list can say *N not listed* and
- * its ⓘ can say why — and the Models page is one press away for the ones
- * somebody wants to set up. Hiding them silently would leave a person hunting
- * for a model they know they installed.
+ * Everything else is **shown disabled with its reason** — not set up, refused by
+ * this machine's runtime, or answering something else — so a person hunting for
+ * a model they know they installed is told what to do about it.
  */
 
 import type { SuggestibleGeometryType } from "@visionset/annotator";
@@ -22,31 +22,42 @@ import type { SuggestibleGeometryType } from "@visionset/annotator";
 import {
   DETECT_CAPABILITY,
   SUGGEST_CAPABILITY,
-  drawsAny,
+  isUsable,
   type Connection,
-} from "../data/inferenceQueries";
+  } from "../data/inferenceQueries";
+import { modelsFor, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
 import { DEVICE_LABEL } from "../screens/inferenceCatalog";
+import { unavailableFor, type Unavailable } from "../screens/modelAvailability";
 import { bytes, kindLabel } from "../screens/modelCopy";
 
-/** The bar's list: what a click can ask, what Detect all can ask, and the rest by reason. */
+/** A model the list shows disabled, and the reason it cannot answer. */
+export interface UnavailableModel {
+  readonly connection: Connection;
+  readonly reason: Unavailable;
+}
+
+/** The bar's list: what a click can ask, what Detect all can ask, and the rest with reasons. */
 export interface SuggestModels {
   /** Ready, answers a click, draws a shape the class holds — in the list's own order. */
   readonly outline: readonly Connection[];
   /** Ready, answers a class name, draws a shape the class holds. */
   readonly detect: readonly Connection[];
-  readonly hidden: HiddenModels;
+  readonly unavailable: readonly UnavailableModel[];
 }
 
-export interface HiddenModels {
-  /** Configured, but their weights are not here. */
-  readonly notSetUp: number;
-  /** Ready, and answering neither a click nor a class name. */
-  readonly notAskable: number;
-  /** Ready and askable, but drawing nothing the class can hold. */
-  readonly wrongShape: readonly Connection[];
-}
+const NO_CATALOG: readonly OfferedEntry[] = [];
 
-const NOTHING_HIDDEN: HiddenModels = { notSetUp: 0, notAskable: 0, wrongShape: [] };
+/** The questions the editor asks of a model for a class that holds `kinds`. */
+export function suggestQuestions(kinds: readonly SuggestibleGeometryType[]): {
+  readonly outline: ModelQuestion;
+  readonly detect: ModelQuestion;
+} {
+  const geometries = kinds.length === 0 ? {} : { geometries: kinds };
+  return {
+    outline: { prompt: SUGGEST_CAPABILITY, ...geometries },
+    detect: { prompt: DETECT_CAPABILITY, ...geometries },
+  };
+}
 
 /**
  * The listing for a class that holds `kinds`.
@@ -58,62 +69,21 @@ const NOTHING_HIDDEN: HiddenModels = { notSetUp: 0, notAskable: 0, wrongShape: [
 export function suggestModels(
   connections: readonly Connection[] | undefined,
   kinds: readonly SuggestibleGeometryType[],
+  catalog: readonly OfferedEntry[] = NO_CATALOG,
 ): SuggestModels {
-  if (connections === undefined) return { outline: [], detect: [], hidden: NOTHING_HIDDEN };
-  const ready = connections.filter((row) => row.setup_state === "ready");
-  const asks = (row: Connection): boolean =>
-    row.capabilities.includes(SUGGEST_CAPABILITY) || row.capabilities.includes(DETECT_CAPABILITY);
-  const askable = ready.filter(asks);
-  const fits = (row: Connection): boolean => kinds.length === 0 || drawsAny(row, kinds);
-  return {
-    outline: askable.filter((row) => row.capabilities.includes(SUGGEST_CAPABILITY) && fits(row)),
-    detect: askable.filter((row) => row.capabilities.includes(DETECT_CAPABILITY) && fits(row)),
-    hidden: {
-      notSetUp: connections.length - ready.length,
-      notAskable: ready.length - askable.length,
-      wrongShape: askable.filter((row) => !fits(row)),
-    },
-  };
-}
-
-export function hiddenCount(hidden: HiddenModels): number {
-  return hidden.notSetUp + hidden.notAskable + hidden.wrongShape.length;
-}
-
-const SHAPE_PLURAL: Readonly<Record<string, string>> = {
-  bbox: "boxes",
-  obb: "rotated boxes",
-  polygon: "polygons",
-  polyline: "polylines",
-  keypoints: "keypoints",
-  cuboid_3d: "3D boxes",
-  tag: "tags",
-};
-
-/** Why each of the rest is not listed, a sentence per reason — the count's ⓘ. */
-export function hiddenLines(hidden: HiddenModels, className: string | null): readonly string[] {
-  const lines: string[] = [];
-  const { notSetUp, notAskable, wrongShape } = hidden;
-  if (notSetUp > 0) {
-    lines.push(
-      notSetUp === 1
-        ? "1 isn't set up yet: its weights are not on this machine."
-        : `${notSetUp} aren't set up yet: their weights are not on this machine.`,
-    );
+  if (connections === undefined) return { outline: [], detect: [], unavailable: [] };
+  const questions = suggestQuestions(kinds);
+  const ready = connections.filter(isUsable);
+  const outline = modelsFor(ready, questions.outline);
+  const detect = modelsFor(ready, questions.detect);
+  const offered = new Set<Connection>([...outline, ...detect]);
+  const unavailable: UnavailableModel[] = [];
+  for (const connection of connections) {
+    if (offered.has(connection)) continue;
+    const reason = unavailableFor(connection, [questions.outline, questions.detect], catalog);
+    if (reason !== null) unavailable.push({ connection, reason });
   }
-  if (notAskable > 0) {
-    lines.push(
-      `${notAskable} ${notAskable === 1 ? "answers" : "answer"} a question the editor can't ask — not a click, not a class name.`,
-    );
-  }
-  if (wrongShape.length > 0) {
-    const shapes = [...new Set(wrongShape.flatMap((row) => row.produces))].map((kind) => SHAPE_PLURAL[kind] ?? kind);
-    const subject = className === null ? "this class" : `“${className}”`;
-    lines.push(
-      `${wrongShape.length} only ${wrongShape.length === 1 ? "draws" : "draw"} ${shapes.join(" and ")}, which ${subject} can't hold.`,
-    );
-  }
-  return lines;
+  return { outline, detect, unavailable };
 }
 
 /** A device as people say it: `Apple GPU`, `CPU`; a device outside the list reads as itself. */

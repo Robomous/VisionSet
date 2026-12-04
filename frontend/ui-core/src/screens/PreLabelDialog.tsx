@@ -91,7 +91,10 @@ import { Sparkles } from "lucide-react";
 
 import { JOB_ACTION, declares } from "../data/capabilities";
 import { producesProse } from "../data/geometryCategory";
-import { useConnections, type Connection } from "../data/inferenceQueries";
+import { useConnections, useProviders, type Connection } from "../data/inferenceQueries";
+import { entriesOf } from "./inferenceCatalog";
+import { unavailableProse } from "./modelAvailability";
+import { preLabelModels, schemaGeometries, type PreLabelModels } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { Alert, AlertDescription, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldDescription, FieldError, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@robomous/ui-core";
 import { ProgressReadout } from "../patterns/ProgressRing";
@@ -104,6 +107,7 @@ import {
   useBackgroundJob,
   usePreLabelJob,
   usePreLabelPlan,
+  useSchemaVersions,
   type Batch,
   type BackgroundJob,
   type GeometryType,
@@ -399,11 +403,24 @@ function DeadStart(): JSX.Element {
   );
 }
 
+/** The models that cannot take a run, each with why, when there is no enabled one to choose. */
+function UnavailableModels({ unavailable }: { readonly unavailable: PreLabelModels["unavailable"] }): JSX.Element | null {
+  if (unavailable.length === 0) return null;
+  return (
+    <ul className="flex flex-col gap-1.5" data-testid="prelabel-unavailable">
+      {unavailable.map(({ connection, reason }) => (
+        <li key={connection.id} className="flex flex-col text-xs">
+          <span>{connection.name}</span>
+          <span className="text-muted-foreground">{unavailableProse(reason)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** "some/model · writes boxes or polygons" — a selector row's second line. */
-function connectionMeta(connection: Connection): string {
-  return connection.produces.length === 0
-    ? connection.model_id
-    : `${connection.model_id} · writes ${producesProse(connection.produces)}`;
+function connectionMeta(connection: Connection, writes: readonly GeometryType[]): string {
+  return writes.length === 0 ? connection.model_id : `${connection.model_id} · writes ${producesProse(writes)}`;
 }
 
 /** "Boxes" — a checkbox label, from the plural the plan prose uses. */
@@ -413,8 +430,17 @@ function shapeLabel(shape: string): string {
 }
 
 
+/** Where the settings say why no model can take the run, for the disabled start to point at. */
+export const NO_MODEL_REASON_ID = "prelabel-no-model-reason";
+
 export interface PreLabelSettingsProps {
   readonly candidates: readonly Connection[];
+  /** Models that cannot take this run, shown disabled with the reason. */
+  readonly unavailable?: PreLabelModels["unavailable"];
+  /** The shapes a run over a model writes. */
+  readonly writes: PreLabelModels["writes"];
+  /** Why the models could not be read, said in place of "no model fits". */
+  readonly modelsError?: Error | null;
   readonly activeId: string;
   readonly onConnectionChange: (id: string) => void;
   readonly confidence: string;
@@ -429,6 +455,9 @@ export interface PreLabelSettingsProps {
 /** The model, affinity and shape controls both launches share — one copy of the prose and the ids. */
 export function PreLabelSettings({
   candidates,
+  unavailable = [],
+  writes,
+  modelsError = null,
   activeId,
   onConnectionChange,
   confidence,
@@ -443,19 +472,31 @@ export function PreLabelSettings({
     <>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-model">Model</Label>
-        {candidates.length === 0 ? (
+        {candidates.length === 0 && modelsError !== null ? (
+          <FieldError id={NO_MODEL_REASON_ID} data-testid="prelabel-models-error">{refusalProse(modelsError)}</FieldError>
+        ) : candidates.length === 0 ? (
           // An explanation with no control beats a control that does nothing —
           // `SuggestPanel`'s standing rule, applied here: there is nowhere to
           // route "add one" from this dialog without a new nav entry.
-          <p className="text-xs text-muted-foreground" data-testid="prelabel-no-connections">
-            No connection answers text prompts yet — add one from Models first.
-          </p>
+          <>
+            <p id={NO_MODEL_REASON_ID} className="text-sm text-foreground" data-testid="prelabel-no-connections">
+              No model here can take this run yet — add or finish one from Models first.
+            </p>
+            <UnavailableModels unavailable={unavailable} />
+          </>
         ) : (
+          <>
+          {unavailable.length > 0 && (
+            <p id="prelabel-unavailable-summary" className="sr-only">
+              {unavailable.map(({ connection, reason }) => `${connection.name} is not available. ${unavailableProse(reason)}`).join(" ")}
+            </p>
+          )}
           <Select value={activeId} onValueChange={onConnectionChange} disabled={disabled}>
             <SelectTrigger
               id="prelabel-model"
               data-testid="prelabel-model"
               multiline
+              {...(unavailable.length > 0 ? { "aria-describedby": "prelabel-unavailable-summary" } : {})}
             >
               <SelectValue />
             </SelectTrigger>
@@ -464,15 +505,26 @@ export function PreLabelSettings({
                 <SelectItem key={one.id} value={one.id}>
                   <span className="flex flex-col items-start">
                     <span>{one.name}</span>
-                    <span className="text-xs text-muted-foreground">{connectionMeta(one)}</span>
+                    <span className="text-xs text-muted-foreground">{connectionMeta(one, writes(one))}</span>
+                  </span>
+                </SelectItem>
+              ))}
+              {unavailable.map(({ connection, reason }) => (
+                <SelectItem key={connection.id} value={connection.id} disabled data-testid={`prelabel-unavailable-${connection.id}`}>
+                  <span className="flex flex-col items-start">
+                    <span>{connection.name}</span>
+                    <span className="text-xs text-muted-foreground">{unavailableProse(reason)}</span>
                   </span>
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
+          </>
         )}
       </div>
 
+      {/* With no model to run there is no run to tune: the reason above is all the dialog says. */}
+      {candidates.length > 0 && (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-confidence">Minimum prompt affinity</Label>
         <Input
@@ -492,6 +544,7 @@ export function PreLabelSettings({
           its own rather than a bare percentage.
         </FieldDescription>
       </div>
+      )}
 
       {selected !== null && (
         <fieldset className="flex flex-col gap-1.5" data-testid="prelabel-shapes">
@@ -587,8 +640,13 @@ function PreLabelDialog({
 }): JSX.Element {
   const queries = useQueryClient();
   const connections = useConnections(job !== null);
-  const candidates: readonly Connection[] = (connections.data?.items ?? []).filter((row) =>
-    row.capabilities.includes(TEXT_DETECT),
+  const providers = useProviders(job !== null);
+  const schemas = useSchemaVersions(batch.project_id);
+  const pinned = schemas.data?.items.find((one) => one.version === batch.schema_version);
+  const { candidates, unavailable, writes } = preLabelModels(
+    connections.data?.items ?? [],
+    schemaGeometries(pinned),
+    providers.data === undefined ? [] : entriesOf(providers.data.items),
   );
   const [connectionId, setConnectionId] = useState("");
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
@@ -609,7 +667,7 @@ function PreLabelDialog({
   );
   const preLabel = usePreLabelJob(batch.id, job?.id ?? "");
   const active = candidates.find((row) => row.id === connectionId) ?? candidates[0];
-  const shapes = active?.produces ?? [];
+  const shapes = active === undefined ? [] : writes(active);
   const selection = selectedShapes(shapes, unticked);
   const noShape = selection !== null && selection.length === 0;
   // Read while the dialog is open and not before: the prompt is a property of
@@ -813,6 +871,9 @@ function PreLabelDialog({
             <>
               <PreLabelSettings
                 candidates={candidates}
+                unavailable={unavailable}
+                writes={writes}
+                modelsError={connections.error}
                 activeId={active?.id ?? ""}
                 onConnectionChange={chooseConnection}
                 confidence={confidence}

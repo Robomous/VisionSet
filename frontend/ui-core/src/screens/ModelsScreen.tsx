@@ -134,11 +134,11 @@
  * wire carries two shapes rather than one with a discriminator.
  */
 
-import { Box, ChevronRight, CircleDashed, Cpu, Package, Plus, Sparkles, type LucideIcon } from "lucide-react";
+import { Box, ChevronRight, CircleDashed, Cpu, MousePointerClick, Package, Plus, Sparkles, TriangleAlert, type LucideIcon } from "lucide-react";
 import { useRef, useState, type JSX } from "react";
 
 import { Async } from "../data/Async";
-import { isLive, isUsable, useConnections, useDeleteConnection, type Connection } from "../data/inferenceQueries";
+import { isLive, isUsable, useConnections, useDeleteConnection, useProviders, type Connection } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
 import { cn, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, FieldError } from "@robomous/ui-core";
 import { EmptyState } from "../patterns/AsyncStates";
@@ -160,13 +160,24 @@ import {
   type Dimension,
   type ModelFilters,
 } from "./modelFilters";
+import { abilitiesShown } from "./abilityChips";
 import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
+import { entriesOf } from "./inferenceCatalog";
+import { localRuntimeRefusal } from "./modelAvailability";
 import { ModelSheet } from "./ModelSheet";
 import { DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
 /** Above this many rows a list carries a filter input (`docs/content/ui/product-principles.md`). */
 const FILTER_ABOVE = 20;
+
+/**
+ * Below `lg` — a tablet held upright — the weights and where it runs give their
+ * room to what it does and its state, the columns a person decides by; the sheet
+ * says both whole. The floor drops with them.
+ */
+const NARROW_HIDDEN = "max-lg:hidden";
+const GRID_FLOOR = "min-w-[45rem] lg:min-w-[1264px]";
 
 /**
  * The grid's columns. The model's name takes what the others leave. State is
@@ -178,15 +189,19 @@ const FILTER_ABOVE = 20;
  */
 const COLUMNS: readonly ListColumn[] = [
   { key: "model" },
-  { key: "weights", width: "w-[18rem]" },
+  { key: "weights", width: "w-[18rem]", hide: NARROW_HIDDEN },
   { key: "does", width: "w-[18rem]" },
-  { key: "runs", width: "w-40" },
+  { key: "runs", width: "w-40", hide: NARROW_HIDDEN },
   { key: "state", width: "w-72" },
   { key: "open", width: "w-12" },
 ];
 
 export function ModelsScreen(): JSX.Element {
   const connections = useConnections();
+  // Read once (`staleTime: Infinity`) for the machine's runtime decision per
+  // model: a local model this machine refuses must not read like a ready one.
+  const catalog = useProviders(connections.isSuccess && connections.data.items.some((one) => one.connection_type === "local"));
+  const entries = catalog.data === undefined ? [] : entriesOf(catalog.data.items);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Connection | null>(null);
   const [doomed, setDoomed] = useState<Connection | null>(null);
@@ -236,29 +251,14 @@ export function ModelsScreen(): JSX.Element {
       icon={Cpu}
       title="Models"
       toolbar={
-        <>
-          {filtersShown && (
-            // Beside New, at the end of the bar: what shapes the list sits next
-            // to what adds to it, as the band's quiet icons (`BandTools.tsx`) —
-            // search first, so it unfolds into the bar's free space.
-            <BandTools label="Show models by" className="ml-auto" data-testid="model-filters">
-              {items.length > FILTER_ABOVE && (
-                <BandSearch value={needle} onChange={setNeedle} label="Filter models by name" placeholder="Filter by name" className="w-56" data-testid="connection-filter" />
-              )}
-              {dimensions.length > 0 && <BandFilter data-testid="model-filter-menu" dimensions={dimensions.map(filterDimension)} />}
-            </BandTools>
-          )}
-          {/* The page's one action, at the end of the bar, right after the filters —
-              there even before there are models to filter, since it is how the
-              first one is made. "New" on the page that names the noun; its full
-              name for whoever cannot see the page's title. */}
-          <BandAction className={cn(!filtersShown && "ml-auto")}>
-            <Button size="sm" aria-label="New model" data-testid="new-connection" className={BAND_PRESS} onClick={() => setCreating(true)}>
-              <Plus aria-hidden="true" />
-              New
-            </Button>
-          </BandAction>
-        </>
+        <ModelsToolbar
+          filtersShown={filtersShown}
+          showSearch={items.length > FILTER_ABOVE}
+          needle={needle}
+          onNeedle={setNeedle}
+          dimensions={dimensions.map(filterDimension)}
+          onNew={() => setCreating(true)}
+        />
       }
     >
       {/* The list, the whole width: the open model is a sheet over it (`ModelSheet`). */}
@@ -322,16 +322,16 @@ export function ModelsScreen(): JSX.Element {
                   >
                     <ListGrid
                       columns={COLUMNS}
-                      minWidth="min-w-[1264px]"
+                      minWidth={GRID_FLOOR}
                       label="Models"
                       testId="models-grid"
                       frameRef={frame}
                       head={
                         <>
                           <ColumnHeader icon={Box} label="Model" />
-                          <ColumnHeader icon={Package} label="Weights" />
+                          <ColumnHeader icon={Package} label="Weights" className={NARROW_HIDDEN} />
                           <ColumnHeader icon={Sparkles} label="What it does" />
-                          <ColumnHeader icon={Cpu} label="Runs on" />
+                          <ColumnHeader icon={Cpu} label="Runs on" className={NARROW_HIDDEN} />
                           <ColumnHeader icon={CircleDashed} label="State" />
                           <ColumnHeader label="Details" hidden />
                         </>
@@ -342,6 +342,7 @@ export function ModelsScreen(): JSX.Element {
                         <ConnectionRow
                           key={connection.id}
                           connection={connection}
+                          runtimeRefusal={localRuntimeRefusal(connection, entries)}
                           onOpen={() => setInspected(connection.id)}
                         />
                       ))}
@@ -360,6 +361,7 @@ export function ModelsScreen(): JSX.Element {
       </div>
       <ModelSheet
         connection={current}
+        runtimeRefusal={current === undefined ? null : localRuntimeRefusal(current, entries)}
         position={{ at: Math.max(0, at), count: shown.length }}
         onStep={step}
         onClose={() => setInspected(null)}
@@ -377,6 +379,48 @@ export function ModelsScreen(): JSX.Element {
   );
 }
 
+function ModelsToolbar({
+  filtersShown,
+  showSearch,
+  needle,
+  onNeedle,
+  dimensions,
+  onNew,
+}: {
+  readonly filtersShown: boolean;
+  readonly showSearch: boolean;
+  readonly needle: string;
+  readonly onNeedle: (next: string) => void;
+  readonly dimensions: readonly FilterDimension[];
+  readonly onNew: () => void;
+}): JSX.Element {
+  return (
+        <>
+          {filtersShown && (
+            // Beside New, at the end of the bar: what shapes the list sits next
+            // to what adds to it, as the band's quiet icons (`BandTools.tsx`) —
+            // search first, so it unfolds into the bar's free space.
+            <BandTools label="Show models by" className="ml-auto" data-testid="model-filters">
+              {showSearch && (
+                <BandSearch value={needle} onChange={onNeedle} label="Filter models by name" placeholder="Filter by name" className="w-56" data-testid="connection-filter" />
+              )}
+              {dimensions.length > 0 && <BandFilter data-testid="model-filter-menu" dimensions={dimensions} />}
+            </BandTools>
+          )}
+          {/* The page's one action, at the end of the bar, right after the filters —
+              there even before there are models to filter, since it is how the
+              first one is made. "New" on the page that names the noun; its full
+              name for whoever cannot see the page's title. */}
+          <BandAction className={cn(!filtersShown && "ml-auto")}>
+            <Button size="sm" aria-label="New model" data-testid="new-connection" className={BAND_PRESS} onClick={onNew}>
+              <Plus aria-hidden="true" />
+              New
+            </Button>
+          </BandAction>
+        </>
+  );
+}
+
 /** Case-insensitive name substring, the shape every filter in this product has. */
 function matching(rows: readonly Connection[], needle: string): readonly Connection[] {
   const wanted = needle.trim().toLowerCase();
@@ -390,7 +434,8 @@ const ALL = "__all__";
 /** Each dimension's icon in the Filter menu: the one its column carries. */
 const DIMENSION_ICON: Readonly<Record<Dimension, LucideIcon>> = {
   origin: Package,
-  capability: Sparkles,
+  task: Sparkles,
+  capability: MousePointerClick,
   kind: Cpu,
   state: CircleDashed,
 };
@@ -452,9 +497,12 @@ function failureNote(connection: Connection): string | null {
  */
 export function ConnectionRow({
   connection,
+  runtimeRefusal = null,
   onOpen,
 }: {
   readonly connection: Connection;
+  /** This machine's refusal to run the model locally, as the server wrote it. */
+  readonly runtimeRefusal?: string | null;
   readonly onOpen: () => void;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
@@ -486,7 +534,7 @@ export function ConnectionRow({
           {connection.name}
         </button>
       </td>
-      <td>
+      <td className={NARROW_HIDDEN}>
         {/* Where the weights come from, then the weights — one line, the way
             a person reads them; the CLI's listing agrees. The logo never
             shrinks; the revision is the part to give up when the column is
@@ -506,22 +554,14 @@ export function ConnectionRow({
         {abilities.length > 0 ? (
           // What it does and what it writes, as quiet labels: boxed so the eye
           // finds them, colourless so nothing competes with the state. One
-          // line, clipped by a fade rather than a hard edge, so a label cut
-          // short reads as "more this way" — the sheet lists them all.
-          <ul className="flex min-w-0 gap-1.5 overflow-hidden [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)]" aria-label="What it does" title={abilities.join(" · ")} data-testid="connection-abilities">
-            {abilities.map((label) => (
-              <li key={label} className="shrink-0">
-                <Badge variant="quiet" data-testid="ability-label">
-                  {label}
-                </Badge>
-              </li>
-            ))}
-          </ul>
+          // line: the labels that fit, then "+N" for the rest, which a screen
+          // reader hears in full and the sheet lists.
+          <AbilityChips abilities={abilities} />
         ) : (
           <span className="text-muted-foreground">—</span>
         )}
       </td>
-      <td>
+      <td className={NARROW_HIDDEN}>
         <span className="block truncate text-xs text-muted-foreground" data-testid="connection-source">
           {sourceLine(connection)}
         </span>
@@ -534,7 +574,15 @@ export function ConnectionRow({
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <StateBadge connection={connection} />
-            {note !== null && (
+            {runtimeRefusal !== null ? (
+              // The New model list's refusal, beside the state it qualifies: a Ready
+              // model this machine cannot run is not ready here. The sheet has the sentence whole.
+              <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
+                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="truncate">Not supported here</span>
+                <span className="sr-only">. {runtimeRefusal}</span>
+              </span>
+            ) : note !== null && (
               <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
                 {note}
               </span>
@@ -546,6 +594,29 @@ export function ConnectionRow({
         <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground/60 group-hover:text-foreground" />
       </td>
     </tr>
+  );
+}
+
+function AbilityChips({ abilities }: { readonly abilities: readonly string[] }): JSX.Element {
+  const shown = abilitiesShown(abilities);
+  const rest = abilities.slice(shown);
+  return (
+    <ul className="flex min-w-0 gap-1.5 overflow-hidden" aria-label="What it does" title={abilities.join(" · ")} data-testid="connection-abilities">
+      {abilities.map((label, index) => (
+        <li key={label} className={index >= shown ? "sr-only" : index === 0 ? "min-w-0" : "shrink-0"}>
+          <Badge variant="quiet" className="max-w-full" data-testid="ability-label">
+            <span className="truncate">{label}</span>
+          </Badge>
+        </li>
+      ))}
+      {rest.length > 0 && (
+        <li aria-hidden="true" className="shrink-0">
+          <Badge variant="quiet" className="tabular-nums" title={rest.join(" · ")} data-testid="ability-more">
+            +{rest.length}
+          </Badge>
+        </li>
+      )}
+    </ul>
   );
 }
 

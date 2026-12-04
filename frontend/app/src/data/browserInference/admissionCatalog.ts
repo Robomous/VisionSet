@@ -1,3 +1,4 @@
+import type { Offer } from "@visionset/ui-core";
 import efficientSamTiManifest from "./manifests/efficient-sam-ti.json";
 
 /**
@@ -60,10 +61,43 @@ export interface BrowserModelAdmission {
     readonly negativePoints: false;
     readonly maxPoints: number;
   };
+  /** What the manifest offers, each answered in this adapter's output shape. */
+  readonly offers: readonly Offer[];
+  /** The verdict over the manifest's recorded evidence. */
+  readonly verdict: AdmissionVerdict;
   readonly artifacts: readonly [ArtifactAdmission, ArtifactAdmission];
 }
 
+export interface AdmissionVerdict {
+  readonly state: "admitted" | "pending" | "denied";
+  readonly reason: string | null;
+}
+
 export const EFFICIENT_SAM_TI_MANIFEST = efficientSamTiManifest as ArtifactManifest;
+
+const SEVERITY = { permitted: 0, unknown: 1, restricted: 2 } as const;
+
+/**
+ * The kernel's `admission_verdict` over what the manifest records, with its reason
+ * strings: each axis takes its strictest item, an empty axis is unknown, any
+ * restricted axis denies and any unknown one leaves it pending. The kernel also
+ * classifies each licence, which can only make a verdict stricter;
+ * tests/inference/test_curated_admission.py holds the two equal for every manifest.
+ */
+export function verdictOf(manifest: ArtifactManifest): AdmissionVerdict {
+  const axes = Object.entries(manifest.evidence).map(([axis, items]) => {
+    const worst = items.reduce<keyof typeof SEVERITY>(
+      (found, item) => (SEVERITY[item.verdict] > SEVERITY[found] ? item.verdict : found),
+      items.length === 0 ? "unknown" : "permitted",
+    );
+    return [axis, worst] as const;
+  });
+  const restricted = axes.filter(([, verdict]) => verdict === "restricted").map(([axis]) => axis);
+  if (restricted.length > 0) return { state: "denied", reason: `restricted: ${restricted.join(", ")}` };
+  const unknown = axes.filter(([, verdict]) => verdict === "unknown").map(([axis]) => axis);
+  if (unknown.length > 0) return { state: "pending", reason: `no permissive evidence for: ${unknown.join(", ")}` };
+  return { state: "admitted", reason: null };
+}
 
 function artifactOf(manifest: ArtifactManifest, role: ArtifactAdmission["role"], path: string): ArtifactAdmission {
   const file = manifest.files.find((candidate) => candidate.path === path);
@@ -104,6 +138,8 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
     negativePoints: false,
     maxPoints: maxPointsOf(EFFICIENT_SAM_TI_MANIFEST),
   },
+  offers: EFFICIENT_SAM_TI_MANIFEST.offers.map((offer) => ({ ...offer, produces: ["mask"], modality: "image" })),
+  verdict: verdictOf(EFFICIENT_SAM_TI_MANIFEST),
   artifacts: [
     artifactOf(EFFICIENT_SAM_TI_MANIFEST, "encoder", "encoder.onnx"),
     artifactOf(EFFICIENT_SAM_TI_MANIFEST, "decoder", "decoder.onnx"),
@@ -118,7 +154,7 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
  * pending model stays offered, for an explicit download only.
  */
 export function recordsARestriction(manifest: ArtifactManifest): boolean {
-  return Object.values(manifest.evidence).some((items) => items.some((item) => item.verdict === "restricted"));
+  return verdictOf(manifest).state === "denied";
 }
 
 export function offerable(

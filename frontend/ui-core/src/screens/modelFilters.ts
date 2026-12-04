@@ -20,10 +20,11 @@
  */
 
 import type { Connection } from "../data/inferenceQueries";
+import { modelsFor, offersOf, tasksOf } from "../data/modelOffers";
 import { OPTION_LABELS } from "./modelCopy";
 
 /** The dimensions, in the order the page lays them out. */
-export const DIMENSIONS = ["origin", "capability", "kind", "state"] as const;
+export const DIMENSIONS = ["origin", "task", "capability", "kind", "state"] as const;
 export type Dimension = (typeof DIMENSIONS)[number];
 
 /** One choice in a filter: the value it stands for, how it reads, and whether this build named it. */
@@ -37,7 +38,7 @@ export interface FilterOption {
 /** One value per dimension, or `null` for All. */
 export type ModelFilters = Readonly<Record<Dimension, string | null>>;
 
-export const NO_FILTERS: ModelFilters = { origin: null, capability: null, kind: null, state: null };
+export const NO_FILTERS: ModelFilters = { origin: null, task: null, capability: null, kind: null, state: null };
 
 /** The options every dimension offers, for one listing. */
 export type FilterOptions = Readonly<Record<Dimension, readonly FilterOption[]>>;
@@ -61,9 +62,14 @@ export const DIMENSION: Readonly<Record<Dimension, DimensionSpec>> = {
     of: (connection) => [connection.origin],
     copy: OPTION_LABELS.origin,
   },
+  task: {
+    label: "Task",
+    of: (connection) => tasksOf(connection),
+    copy: OPTION_LABELS.task,
+  },
   capability: {
-    label: "Ability",
-    of: (connection) => connection.capabilities,
+    label: "Prompt",
+    of: (connection) => [...new Set(offersOf(connection).map((offer) => offer.prompt))],
     copy: OPTION_LABELS.capability,
   },
   kind: {
@@ -108,6 +114,7 @@ export function optionsOf(
 export function filterOptions(connections: readonly Connection[]): FilterOptions {
   return {
     origin: optionsOf(connections, "origin"),
+    task: optionsOf(connections, "task"),
     capability: optionsOf(connections, "capability"),
     kind: optionsOf(connections, "kind"),
     state: optionsOf(connections, "state"),
@@ -155,18 +162,37 @@ export function anyFilter(filters: ModelFilters): boolean {
 /**
  * The connections every chosen value admits.
  *
- * Ability is the one dimension a connection can answer several of, or none: a
- * card is shown under an ability it declares, and a connection declaring nothing
- * answers All alone. The other three are one value per connection.
+ * Task and prompt are the two a connection can answer several of, or none: a
+ * connection declaring nothing answers All alone. The others are one value per
+ * connection.
  */
 export function applyFilters(
   connections: readonly Connection[],
   filters: ModelFilters,
 ): readonly Connection[] {
-  return connections.filter((connection) =>
-    DIMENSIONS.every((dimension) => {
-      const wanted = filters[dimension];
-      return wanted === null || DIMENSION[dimension].of(connection).includes(wanted);
-    }),
+  return connections.filter(
+    (connection) =>
+      answersChosen(connection, filters) &&
+      DIMENSIONS.every((dimension) => {
+        const wanted = filters[dimension];
+        return (
+          dimension === "task" ||
+          dimension === "capability" ||
+          wanted === null ||
+          DIMENSION[dimension].of(connection).includes(wanted)
+        );
+      }),
   );
+}
+
+/**
+ * Task and prompt are one question, not two filters: a checkpoint serving boxes
+ * for words and masks for a point answers *Detect* and answers *Point prompts*,
+ * but not *Detect* **and** *Point prompts* — so the two chosen values are asked
+ * of one offer together.
+ */
+function answersChosen(connection: Connection, filters: ModelFilters): boolean {
+  const { task, capability } = filters;
+  if (task === null && capability === null) return true;
+  return modelsFor([connection], { task: task ?? undefined, prompt: capability ?? undefined }).length > 0;
 }

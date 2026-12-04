@@ -670,10 +670,14 @@ because both would be offers the canvas cannot keep.
   option's card sits beside the list and follows ↑/↓ and the pointer alike: name, what it is
   asked for and the catalog's line about it, family, what it draws, where it runs (precision ·
   device · size where the last download knows it, or HTTP and the host), the weights and their
-  revision, and where they come from. Only ready models that answer an ask and draw a shape the
-  held class holds are listed; the footer says *N not listed* with an ⓘ giving each reason
-  (not set up, answers a question the editor cannot ask, draws only shapes the class cannot
-  hold) and *Manage models*, which goes to the Models page. A model's family is named as people
+  revision, and where they come from. A model is an enabled option only when it is ready and one
+  of its declared **offers** answers the ask (a point prompt for a click, a text prompt for Detect
+  all) in a shape the held class holds - matched whole, so a checkpoint serving boxes for words and
+  masks for a point is not offered a point prompt for boxes. Every other model stays in the list
+  under *Not available*, disabled, each with the reason the wire gives (not set up and what to do
+  about it, refused by this machine's runtime in the server's words, or what it does answer
+  instead); the footer's *Manage models* goes to the Models page. Manual annotation never depends
+  on any of this: the editor is the same with no model at all. A model's family is named as people
   write it (`SAM 2`, `Grounding DINO`; `familyLabel`, beside the Models page's other copy),
   never as the catalog's raw id. Typing filters, Enter chooses,
   Escape closes, and arrow keys never reach the frame shortcuts. The browser model is its name

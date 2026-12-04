@@ -21,12 +21,13 @@
  * the check. The detector group is drawn only where the host can honour a
  * choice there (`onChooseDetector`).
  *
- * ## Only what can answer
+ * ## Only what can answer, and the rest with why not
  *
- * The rows are `suggestModels`' — ready, askable, and drawing a shape the held
- * class holds. The rest are a count with an ⓘ that says why, and *Manage
- * models* goes where they are set up, when the host has somewhere to send
- * somebody (`onManageModels`).
+ * The enabled rows are `suggestModels`' — ready, and with an offer that answers
+ * the ask in a shape the held class holds. The rest stay in the list, disabled,
+ * each with the reason the wire gives (not set up, refused by this machine's
+ * runtime, or answering something else), and *Manage models* goes where they
+ * are set up, when the host has somewhere to send somebody (`onManageModels`).
  *
  * ## The keyboard
  *
@@ -53,20 +54,19 @@ import {
   cn,
 } from "@robomous/ui-core";
 import type { Connection, CuratedEntry } from "../data/inferenceQueries";
+import { offersOf, shapesOf } from "../data/modelOffers";
 import { entryFor } from "../screens/inferenceCatalog";
-import { capabilityProse, familyLabel, originLabel, sentence } from "../screens/modelCopy";
+import { unavailableProse } from "../screens/modelAvailability";
+import { familyLabel, offerLabel, originLabel, sentence } from "../screens/modelCopy";
 import { OriginLogo } from "../screens/OriginLogo";
-import { InfoTip } from "../patterns/InfoTip";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepArrows } from "./keepArrows";
 import { useReturnFocusOnClose } from "./useReturnFocusOnClose";
 import {
-  hiddenCount,
-  hiddenLines,
   runsLine,
   shortRevision,
   whereItRuns,
-  type HiddenModels,
+  type UnavailableModel,
 } from "./suggestModels";
 
 export interface SuggestModelPickerProps {
@@ -78,8 +78,8 @@ export interface SuggestModelPickerProps {
   readonly detect: readonly Connection[];
   readonly detectId: string | null;
   readonly onChooseDetector?: (connectionId: string) => void;
-  readonly hidden: HiddenModels;
-  /** The held class, which the "not listed" reasons name. */
+  /** Models that cannot answer, listed disabled with their reason. */
+  readonly unavailable: readonly UnavailableModel[];
   readonly className: string | null;
   readonly onManageModels?: () => void;
   readonly onReturnFocus?: () => void;
@@ -124,7 +124,7 @@ export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element 
           title={active.model_id}
           data-testid="suggest-connection-select"
           className={cn(
-            "inline-flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
+            "inline-flex h-8 max-w-52 shrink-0 items-center @max-[48rem]:max-w-32 gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
             "transition-[background-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
           )}
           {...focus.trigger}
@@ -159,8 +159,7 @@ function PickerBody({
   detect,
   detectId,
   onChooseDetector,
-  hidden,
-  className,
+  unavailable,
   onManageModels,
   catalog = NO_CATALOG,
   highlight,
@@ -176,7 +175,6 @@ function PickerBody({
   const chosen = new Set([outlineId ?? outline[0]?.id, detectId ?? detectors[0]?.id]);
   const all = [...outline, ...detectors];
   const shown = all.find((one) => one.id === highlight) ?? all[0];
-  const unlisted = hiddenCount(hidden);
 
   function choose(ask: Ask, connection: Connection): void {
     if (ask === "outline") onChooseOutline(connection.id);
@@ -192,7 +190,16 @@ function PickerBody({
   return (
     <>
       <Command value={highlight} onValueChange={onHighlight} loop className="w-56 shrink-0 rounded-md bg-transparent p-0">
-        <CommandInput placeholder="Search models" aria-label="Search models" />
+        <CommandInput
+          placeholder="Search models"
+          aria-label="Search models"
+          {...(unavailable.length > 0 ? { "aria-describedby": "suggest-unavailable-summary" } : {})}
+        />
+        {unavailable.length > 0 && (
+          <p id="suggest-unavailable-summary" className="sr-only">
+            {unavailable.map(({ connection, reason }) => `${connection.name} is not available. ${unavailableProse(reason)}`).join(" ")}
+          </p>
+        )}
         <CommandList className="max-h-80">
           <CommandEmpty>No ready model matches.</CommandEmpty>
           {groups.map(([ask, models]) =>
@@ -226,32 +233,42 @@ function PickerBody({
               </CommandGroup>
             ),
           )}
+          {unavailable.length > 0 && (
+            <CommandGroup heading="Not available">
+              {unavailable.map(({ connection, reason }) => (
+                <CommandItem
+                  key={connection.id}
+                  value={connection.id}
+                  disabled
+                  keywords={[connection.name, connection.model_id]}
+                  data-testid={`suggest-model-${connection.id}`}
+                  className="h-auto min-h-8 flex-col items-start gap-0 py-1"
+                >
+                  <span className="flex w-full items-center gap-2">
+                    <OriginLogo origin={connection.origin} className="size-3.5" decorative />
+                    <span className="truncate">{connection.name}</span>
+                  </span>
+                  <span className="pl-5.5 text-[11px] leading-snug text-pretty text-muted-foreground" data-testid={`suggest-model-reason-${connection.id}`}>
+                    {unavailableProse(reason)}
+                  </span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
         </CommandList>
-        {(unlisted > 0 || onManageModels !== undefined) && (
+        {onManageModels !== undefined && (
           <div className="flex items-center gap-0.5 border-t border-border pt-1">
-            {unlisted > 0 && (
-              <>
-                <span className="pl-2 text-xs text-muted-foreground tabular-nums" data-testid="suggest-models-unlisted">
-                  {unlisted} not listed
-                </span>
-                <InfoTip label="Why some models are not listed" title="Only ready models the editor can ask" describe testId="suggest-models-unlisted-info">
-                  {hiddenLines(hidden, className).join(" ")}
-                </InfoTip>
-              </>
-            )}
-            {onManageModels !== undefined && (
-              <button
-                type="button"
-                className={cn(
-                  "ml-auto inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
-                  "transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
-                )}
-                data-testid="suggest-manage-models"
-                onClick={onManageModels}
-              >
-                Manage models
-              </button>
-            )}
+            <button
+              type="button"
+              className={cn(
+                "ml-auto inline-flex h-7 items-center rounded-md px-2 text-xs font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40",
+                "transition-[background-color,color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
+              )}
+              data-testid="suggest-manage-models"
+              onClick={onManageModels}
+            >
+              Manage models
+            </button>
           </div>
         )}
       </Command>
@@ -272,9 +289,8 @@ interface About {
 
 function describe(connection: Connection, entries: readonly CuratedEntry[]): About {
   const entry = entryFor(entries, connection.model_id, connection.model_revision);
-  const lead = connection.capabilities.map(capabilityProse).join(" · ");
   return {
-    lead,
+    lead: offersOf(connection).map(offerLabel).join(" · "),
     family: entry === undefined ? null : familyLabel(entry.family),
     more: entry === undefined || entry.hint === "" ? null : sentence(entry.hint.charAt(0).toUpperCase() + entry.hint.slice(1)),
   };
@@ -312,7 +328,7 @@ function ModelCard({
         )}
         <dt className="text-muted-foreground">Draws</dt>
         <dd className="flex flex-wrap items-center gap-1">
-          {connection.produces.map((kind) => (
+          {shapesOf(connection).map((kind) => (
             <span
               key={kind}
               className="inline-flex h-5 items-center gap-1 rounded-[5px] px-1 text-[11px] text-muted-foreground ring-1 ring-border ring-inset"

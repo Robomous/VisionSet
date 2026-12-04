@@ -15,6 +15,7 @@
  * prove the two are the same words.
  */
 
+import { offersFrom, withOffers } from "../testing/offers";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +28,8 @@ import { TooltipProvider } from "@robomous/ui-core";
 import { CanvasSuggestionBars } from "./CanvasSuggestionBars";
 import { SuggestBar } from "./SuggestBar";
 import { usableConnection, usableDetectConnection, type Connection } from "../data/inferenceQueries";
-import { hiddenCount, hiddenLines, suggestModels } from "./suggestModels";
+import { unavailableProse } from "../screens/modelAvailability";
+import { suggestModels } from "./suggestModels";
 import type {
   BrowserModelAcquisition,
   BrowserModelCatalogEntry,
@@ -123,7 +125,7 @@ function connection(
   setup: Connection["setup_state"],
   overrides: Partial<Connection> = {},
 ): Connection {
-  return {
+  return withOffers({
     id: "c1",
     name: "local sam",
     connection_type: "local",
@@ -148,7 +150,7 @@ function connection(
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  } as Connection;
+  }) as Connection;
 }
 
 /** The one the reproduction had: ready, and it answers words rather than points. */
@@ -246,9 +248,14 @@ describe("which connection a click goes through", () => {
 
 describe("which models the bar's list offers", () => {
   const SAM = connection("ready", { id: "c1" });
-  const LANES = connection("ready", { id: "c2", name: "lanes", produces: ["polyline"] });
-  const DINO = { ...aDetector("d1"), produces: ["bbox"] } as Connection;
-  const DINO_BASE = { ...aDetector("d2"), name: "dino base", produces: ["bbox"] } as Connection;
+  const LANES = connection("ready", {
+    id: "c2",
+    name: "lanes",
+    produces: ["polygon"],
+    offers: [{ task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" }],
+  });
+  const DINO = { ...aDetector("d1"), produces: ["bbox"], offers: offersFrom(["text_detect"], ["bbox"]) } as Connection;
+  const DINO_BASE = { ...aDetector("d2"), name: "dino base", produces: ["bbox"], offers: offersFrom(["text_detect"], ["bbox"]) } as Connection;
   const TAGGER = connection("ready", { id: "t1", capabilities: ["classify" as never] });
   const UNSET = connection("not_set_up", { id: "u1" });
 
@@ -256,15 +263,27 @@ describe("which models the bar's list offers", () => {
     const listing = suggestModels([SAM, LANES, DINO, TAGGER, UNSET], ["bbox", "polygon"]);
     expect(listing.outline.map((row) => row.id)).toEqual(["c1"]);
     expect(listing.detect.map((row) => row.id)).toEqual(["d1"]);
-    expect(listing.hidden.notSetUp).toBe(1);
-    expect(listing.hidden.notAskable).toBe(1);
-    expect(listing.hidden.wrongShape.map((row) => row.id)).toEqual(["c2"]);
-    expect(hiddenCount(listing.hidden)).toBe(3);
-    expect(hiddenLines(listing.hidden, "vehicle")).toEqual([
-      "1 isn't set up yet: its weights are not on this machine.",
-      "1 answers a question the editor can't ask — not a click, not a class name.",
-      "1 only draws polylines, which “vehicle” can't hold.",
+    expect(listing.unavailable.map((row) => [row.connection.id, row.reason.why])).toEqual([
+      ["c2", "wrong-offer"],
+      ["t1", "wrong-offer"],
+      ["u1", "not-set-up"],
     ]);
+    expect(unavailableProse(listing.unavailable[2]!.reason)).toBe("Not set up yet. Finish setting it up in Models.");
+  });
+
+  it("never offers a two-task model for the pairing it does not declare", () => {
+    const DUO = connection("ready", {
+      id: "duo",
+      name: "duo",
+      offers: [
+        { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+        { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+      ],
+    });
+    expect(suggestModels([DUO], ["bbox"]).outline).toEqual([]);
+    expect(suggestModels([DUO], ["bbox"]).detect).toEqual([DUO]);
+    expect(suggestModels([DUO], ["polygon"]).outline).toEqual([DUO]);
+    expect(suggestModels([DUO], ["polygon"]).detect).toEqual([]);
   });
 
   it("sends Detect all through the detector somebody picked, and falls back rather than blocking", () => {
@@ -716,31 +735,46 @@ describe("which connection a click goes through, in the bar", () => {
     expect(tip()).toContain("Detect all asks dino-mps for every “vehicle”");
   });
 
-  it("says how many are not listed and why, and offers the way to set them up", async () => {
+  it("shows the models that cannot answer disabled, each with its reason, and offers the way to set them up", async () => {
     const onConfigure = vi.fn();
     const user = userEvent.setup();
+    const unset = connection("not_set_up", { id: "u1", name: "unset sam", allowed_actions: ["download_weights"] });
     render(
       mount({
         candidates: [SAM, OTHER],
         connectionId: "c1",
         onChooseConnection: vi.fn(),
         onConfigure,
-        hiddenModels: {
-          notSetUp: 2,
-          notAskable: 0,
-          wrongShape: [connection("ready", { id: "p1", produces: ["polyline"] })],
-        },
+        unavailableModels: [{ connection: unset, reason: { why: "not-set-up", canDownload: true } }],
       }),
     );
     await user.click(screen.getByTestId("suggest-connection-select"));
     await screen.findByTestId("suggest-model-list");
-    expect(screen.getByTestId("suggest-models-unlisted").textContent).toBe("3 not listed");
-    const why = screen.getByTestId("suggest-models-unlisted-info");
-    const reasons = document.getElementById(why.getAttribute("aria-describedby") ?? "")?.textContent ?? "";
-    expect(reasons).toContain("2 aren't set up yet");
-    expect(reasons).toContain("1 only draws polylines, which “vehicle” can't hold.");
+    expect(screen.getByTestId("suggest-model-u1").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("suggest-model-reason-u1").textContent).toBe(
+      "Not set up yet. Download its weights from Models.",
+    );
     await user.click(screen.getByTestId("suggest-manage-models"));
     expect(onConfigure).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens the list on one model when another is there that cannot answer, so its reason is reachable", async () => {
+    const user = userEvent.setup();
+    const unset = connection("not_set_up", { id: "u1", name: "unset sam", allowed_actions: ["download_weights"] });
+    render(
+      mount({
+        candidates: [SAM],
+        connectionId: "c1",
+        onChooseConnection: vi.fn(),
+        unavailableModels: [{ connection: unset, reason: { why: "not-set-up", canDownload: true } }],
+      }),
+    );
+    expect(screen.queryByTestId("suggest-connection")).toBeNull();
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-model-reason-u1").textContent).toBe(
+      "Not set up yet. Download its weights from Models.",
+    );
   });
 
   it("names the active one rather than a dead control when the host cannot honour a choice", () => {
@@ -1096,6 +1130,34 @@ describe("Browser, once a browser runtime is wired", () => {
   async function openModelMenu(): Promise<void> {
     await userEvent.click(screen.getByTestId("suggest-device-menu"));
   }
+
+  it("badges a pending model as the server catalog does, says why, and leaves it usable", async () => {
+    const acquire = vi.fn().mockResolvedValue(undefined);
+    render(mount({
+      browserTargets: [],
+      browserModels: [catalogEntry({ admission: { state: "pending", reason: "no permissive evidence for: weights_license, training_data" } })],
+      activeTarget: { kind: "browser", targetId: "efficient-sam-ti" },
+      onChooseTarget: vi.fn(),
+      onAcquireBrowserModel: acquire,
+    }));
+
+    expect(screen.getByTestId("suggest-device-admission").textContent).toBe("Pending review");
+    expect(tip()).toContain("Pending review: Nothing on record yet permits its weights licence and training data.");
+    expect(tip()).toContain("It stays offered here, downloaded only when you ask.");
+    await userEvent.click(screen.getByTestId("suggest-device-acquire-efficient-sam-ti"));
+    expect(acquire).toHaveBeenCalledWith("efficient-sam-ti");
+  });
+
+  it("draws no admission badge for an admitted model", () => {
+    render(mount({
+      browserTargets: [],
+      browserModels: [catalogEntry({ admission: { state: "admitted", reason: null } })],
+      activeTarget: { kind: "browser", targetId: "efficient-sam-ti" },
+      onChooseTarget: vi.fn(),
+    }));
+    expect(screen.queryByTestId("suggest-device-admission")).toBeNull();
+    expect(tip()).not.toContain("Pending review");
+  });
 
   it("names the model's size, license and source, and explicitly acquires an available model", async () => {
     const acquire = vi.fn().mockResolvedValue(undefined);

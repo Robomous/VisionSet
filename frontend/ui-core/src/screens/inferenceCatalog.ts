@@ -36,6 +36,7 @@
  */
 
 import type { KnownMembers } from "../generated/api";
+import { offeredEntries, type OfferedEntry } from "../data/modelOffers";
 import { SUGGEST_CAPABILITY, type CuratedEntry, type InstalledProvider, type Precision } from "../data/inferenceQueries";
 
 export type { Precision };
@@ -115,11 +116,11 @@ const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
 };
 
 /** One heading in the select, and the offers under it. */
-export interface CatalogGroup {
+export interface CatalogGroup<T extends OfferedEntry = OfferedEntry> {
   /** The capability value the group holds. */
   readonly key: string;
   readonly label: string;
-  readonly entries: readonly CuratedEntry[];
+  readonly entries: readonly T[];
 }
 
 /**
@@ -132,9 +133,12 @@ export interface CatalogGroup {
  */
 export const PREFERRED_MODEL_ID = "facebook/sam2.1-hiera-base-plus";
 
-/** Every offer the installation makes, in the order it made them. */
-export function entriesOf(providers: readonly InstalledProvider[]): readonly CuratedEntry[] {
-  return providers.flatMap((provider) => provider.curated);
+/**
+ * Every offer the installation makes, in the order it made them, each carrying the
+ * tasks its family declares — one entry per checkpoint however many tasks it serves.
+ */
+export function entriesOf(providers: readonly InstalledProvider[]): readonly OfferedEntry[] {
+  return offeredEntries(providers);
 }
 
 /**
@@ -149,15 +153,16 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Cur
  * installed driver may name one — and hiding it would hide a model the
  * installation can actually run.
  */
-export function groupsOf(entries: readonly CuratedEntry[]): readonly CatalogGroup[] {
-  const held = new Map<string, CuratedEntry[]>();
+export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
+  const held = new Map<string, T[]>();
   for (const entry of entries) {
-    const bucket = held.get(entry.capability);
-    if (bucket === undefined) held.set(entry.capability, [entry]);
+    const prompt = entry.offers?.[0]?.prompt ?? entry.capability;
+    const bucket = held.get(prompt);
+    if (bucket === undefined) held.set(prompt, [entry]);
     else bucket.push(entry);
   }
 
-  const groups: CatalogGroup[] = [];
+  const groups: CatalogGroup<T>[] = [];
   for (const [capability, label] of Object.entries(CAPABILITY_GROUP)) {
     const under = held.get(capability);
     if (under !== undefined) groups.push({ key: capability, label, entries: under });
@@ -172,8 +177,15 @@ export function groupsOf(entries: readonly CuratedEntry[]): readonly CatalogGrou
   return groups;
 }
 
+/** Whether the project has admitted this checkpoint revision to be offered by name. */
+export function isAdmitted(entry: Pick<CuratedEntry, "admission">): boolean {
+  return entry.admission.state === "admitted";
+}
+
 /**
- * What a new local connection opens on, or `undefined` if nothing fits.
+ * What a new local connection opens on, or `undefined` if nothing fits. Only an
+ * admitted entry is ever the default: opening on one that is pending, unreviewed
+ * or denied would present it as the recommendation.
  *
  * {@link PREFERRED_MODEL_ID} when the installation offers it, and otherwise the
  * first offer that answers a point prompt — because the one surface that
@@ -181,9 +193,10 @@ export function groupsOf(entries: readonly CuratedEntry[]): readonly CatalogGrou
  * nothing in the app can ask would be a default that leads nowhere.
  */
 export function defaultEntry(entries: readonly CuratedEntry[]): CuratedEntry | undefined {
-  const preferred = entries.find((entry) => entry.model_id === PREFERRED_MODEL_ID);
+  const admitted = entries.filter(isAdmitted);
+  const preferred = admitted.find((entry) => entry.model_id === PREFERRED_MODEL_ID);
   if (preferred !== undefined) return preferred;
-  return entries.find((entry) => entry.capability === SUGGEST_CAPABILITY);
+  return admitted.find((entry) => entry.capability === SUGGEST_CAPABILITY);
 }
 
 /**

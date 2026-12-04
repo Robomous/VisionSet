@@ -501,11 +501,14 @@ export const checkProposalOut: Check<Schemas["ProposalOut"]> =
 export const checkProposalSetOut: Check<Schemas["ProposalSetOut"]> =
   /*#__PURE__*/ object({ "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
 
+export const checkAdmissionOut: Check<Schemas["AdmissionOut"]> =
+  /*#__PURE__*/ object({ "reason": [true, either([isString, isNull] as const)], "state": [true, isString] } as const);
+
 export const checkRuntimeDecisionOut: Check<Schemas["RuntimeDecisionOut"]> =
   /*#__PURE__*/ object({ "code": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "supported": [true, isBoolean] } as const);
 
 export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
-  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
+  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "admission": [true, checkAdmissionOut], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
 
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
   /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "offers": [false, mapOf(arrayOf(checkOfferOut))], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);

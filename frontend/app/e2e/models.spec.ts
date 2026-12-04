@@ -35,7 +35,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 
-import type { Wire } from "./_wire";
+import { offersFor, type Wire } from "./_wire";
 
 const CONNECTION = "22222222-2222-4222-8222-222222222222";
 const JOB = "44444444-4444-4444-8444-444444444444";
@@ -64,6 +64,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -75,6 +76,7 @@ const PROVIDERS = {
           hint: "base — more accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -97,6 +99,7 @@ const PROVIDERS = {
           hint: "tiny — fastest, comfortable on a CPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -108,6 +111,7 @@ const PROVIDERS = {
           hint: "small — a little more accurate, still light",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -119,6 +123,7 @@ const PROVIDERS = {
           hint: "base-plus — the balanced default",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -130,6 +135,7 @@ const PROVIDERS = {
           hint: "large — the most accurate, wants a GPU",
           access_note: null,
           access_url: null,
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
         {
@@ -143,6 +149,7 @@ const PROVIDERS = {
             "Meta publishes these weights under the SAM License and grants access by " +
             "request. Ask for it, then set HF_TOKEN before downloading.",
           access_url: "https://huggingface.co/facebook/sam3",
+          admission: { state: "admitted", reason: null },
           runtime: { supported: true, code: null, reason: null },
         },
       ],
@@ -212,6 +219,7 @@ function connection(
         : ["download_weights", "update", "update_model", "delete"],
     capabilities,
     produces: capabilities.length === 0 ? [] : ["bbox", "polygon"],
+    offers: setup === "ready" ? offersFor(capabilities, capabilities.length === 0 ? [] : ["bbox", "polygon"]) : [],
     download:
       download === null ? null : { job_id: JOB, error: null, error_code: null, ...download },
     integrity_check:
@@ -318,8 +326,8 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   // id, named by the origin's plain word.
   await expect(card.getByTestId("connection-origin")).toHaveAttribute("aria-label", "Hugging Face");
   await expect(card.getByTestId("ability-label")).toHaveText([
-    "Suggests from clicks",
-    "writes boxes or polygons",
+    "Detect from a click",
+    "Segment from a click",
   ]);
   await expect(card.getByTestId("connection-source")).toHaveText("Local · cuda · fp16");
   // A drawn mark, not an empty box.
@@ -330,24 +338,46 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   await expect(page.getByTestId("models-screen").getByTestId("models-ready")).toHaveCount(0);
   await expect(page.getByTestId("models-screen").getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 
-  // Two abilities on the page, so Ability is offered — and nothing else is,
-  // because the two rows agree on origin, kind and state. With one property
-  // the Filter menu opens straight on its values.
+  // Two tasks and two prompts on the page, so Task and Prompt are offered — and
+  // nothing else is, because the two rows agree on origin, kind and state.
   await expect(page.getByTestId("model-filter-menu")).toBeVisible();
   await page.getByTestId("model-filter-menu").click();
-  await expect(page.getByTestId("filter-capability-all")).toBeVisible();
-  await expect(page.getByTestId("filter-capability")).toHaveCount(0);
+  await expect(page.getByTestId("filter-task")).toBeVisible();
   await expect(page.getByTestId("filter-origin")).toHaveCount(0);
+  await page.getByTestId("filter-capability").click();
   await page.getByRole("option", { name: "Text prompts" }).click();
   await expect(grid.getByTestId("connection-grounding-dino")).toBeVisible();
   await expect(grid.getByTestId("connection-sam2-local")).toHaveCount(0);
   await expect(page.getByTestId("table-pager-range")).toHaveText("1 model · filtered from 2");
   // One filter applies, said on the tool; its menu's Clear puts the list back.
   await expect(page.getByTestId("model-filter-menu")).toHaveAccessibleName("Filter, 1 applied");
-  await page.getByTestId("model-filter-menu").click();
+  // With several properties the menu stays open on the one just chosen.
+  if (!(await page.getByTestId("model-filter-menu-clear").isVisible())) {
+    await page.getByTestId("model-filter-menu").click();
+  }
   await page.getByTestId("model-filter-menu-clear").click();
   await expect(grid.getByTestId("connection-sam2-local")).toBeVisible();
   await expect(page.getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
+});
+
+test("a tablet held upright keeps what a model does and its state in view, without scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await serveApi(page, () => connection("ready", null));
+  await openModels(page);
+  const grid = page.getByTestId("models-grid");
+  await expect(grid.getByRole("columnheader", { name: "Weights" })).toBeHidden();
+  await expect(grid.getByRole("columnheader", { name: "Runs on" })).toBeHidden();
+  for (const name of ["What it does", "State"]) {
+    const box = (await grid.getByRole("columnheader", { name }).boundingBox())!;
+    expect(box.x + box.width, name).toBeLessThanOrEqual(820);
+  }
+  const state = (await page.getByTestId("connection-status").boundingBox())!;
+  expect(state.x + state.width).toBeLessThanOrEqual(820);
+  const frame = await grid.evaluate((table) => {
+    const scroller = table.closest(".overflow-x-auto")!;
+    return { scroll: scroller.scrollWidth, client: scroller.clientWidth };
+  });
+  expect(frame.scroll).toBeLessThanOrEqual(frame.client);
 });
 
 test("a workspace with no connection invites the first one", async ({ page }) => {
@@ -480,6 +510,7 @@ test("an http connection is asked what it answers, and moves under it", async ({
       ...hosted,
       capabilities: ["point_suggest"],
       produces: ["bbox", "polygon"],
+      offers: offersFor(["point_suggest"], ["bbox", "polygon"]),
       provider_id: "http",
     };
     return route.fulfill({ status: 200, json: hosted });
@@ -497,8 +528,8 @@ test("an http connection is asked what it answers, and moves under it", async ({
   await page.getByTestId("action-test-endpoint").click();
   await expect(page.getByTestId("test-endpoint-ok")).toHaveText("The endpoint answered.");
   await expect(card.getByTestId("ability-label")).toHaveText([
-    "Suggests from clicks",
-    "writes boxes or polygons",
+    "Detect from a click",
+    "Segment from a click",
   ]);
 });
 
@@ -578,6 +609,7 @@ test("a model the installation offers is chosen and becomes a connection", async
                 hint: "a model no shipped driver curates",
                 access_note: null,
                 access_url: null,
+                admission: { state: "admitted", reason: null },
                 runtime: { supported: true, code: null, reason: null },
               },
             ],

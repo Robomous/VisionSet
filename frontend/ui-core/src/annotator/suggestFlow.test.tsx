@@ -17,6 +17,7 @@
  * claim and belong in `e2e/`. What is testable here is the wiring.
  */
 
+import { withOffers } from "../testing/offers";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -102,7 +103,7 @@ function connectionRow(
   setup: "ready" | "not_set_up",
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  return {
+  return withOffers({
     id: CONNECTION,
     name: "local sam",
     connection_type: "local",
@@ -129,7 +130,7 @@ function connectionRow(
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  };
+  });
 }
 
 /** A second connection this tool could equally go through. */
@@ -1227,6 +1228,15 @@ describe("when there is nothing to suggest through (D6)", () => {
     expect(screen.queryByTestId("suggest-configure")).toBeNull();
   });
 
+  it("leaves manual annotation untouched with no model at all", async () => {
+    connections = [];
+    await open();
+
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(screen.getByTestId("tool-undo")).not.toBeNull();
+    expect(screen.getByTestId("tool-suggest").getAttribute("aria-disabled")).toBeNull();
+  });
+
   it("offers the way out when the host wires one", async () => {
     connections = [];
     const onConfigureInference = vi.fn();
@@ -1235,6 +1245,22 @@ describe("when there is nothing to suggest through (D6)", () => {
 
     await userEvent.click(await screen.findByTestId("suggest-configure"));
     expect(onConfigureInference).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends no click through a model whose point offer draws a shape the class cannot hold", async () => {
+    connections = [
+      connectionRow("ready", {
+        capabilities: ["text_detect", "point_suggest"],
+        produces: ["bbox", "mask"],
+        offers: [
+          { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+          { task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" },
+        ],
+      }),
+    ];
+    await open();
+    await arm();
+    await screen.findByTestId("suggest-not-capable");
   });
 
   it("tells an undownloaded connection apart from no connection", async () => {

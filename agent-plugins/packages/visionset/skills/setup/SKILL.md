@@ -76,7 +76,8 @@ model. A refusal carries `code`, `message` and `details` with the platform, vers
 device and `alternatives`. Read them to the person and stop. Never install packages, switch
 device, use another connection type or bypass a restriction; the remedy is theirs. Manual
 annotation and inference through the browser are unaffected. Weights need their consent and
-an explicit `download_connection_weights`.
+an explicit `download_connection_weights`; the inference skill covers how a model is asked and
+what each refusal means.
 
 ## Startup timeouts
 

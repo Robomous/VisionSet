@@ -123,6 +123,7 @@ import { Check, ChevronDown, Laptop, Loader2, ScanSearch, Server, TriangleAlert,
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
+  Badge,
   Button,
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -142,6 +143,7 @@ import type {
   BrowserSuggestionTarget,
 } from "../inference/browserPort.js";
 import { InfoTip } from "../patterns/InfoTip";
+import { admissionProse } from "../screens/modelAvailability";
 import { OriginLogo } from "../screens/OriginLogo";
 import { proposalOnCanvas } from "./suggestReview";
 import { GeometryIcon } from "./GeometryIcon";
@@ -149,7 +151,7 @@ import { keepCanvasFocus } from "./keepCanvasFocus";
 import { BarSelect } from "./BarSelect";
 import { SuggestDetail } from "./SuggestDetail";
 import { SuggestModelPicker } from "./SuggestModelPicker";
-import type { HiddenModels } from "./suggestModels";
+import type { UnavailableModel } from "./suggestModels";
 
 /** The shapes a class admits that a segmenter can return, and which one a click asks for. */
 export interface SuggestShapeChoice {
@@ -209,8 +211,8 @@ export interface SuggestBarProps {
   /** Which of them Detect all goes through now. */
   readonly detectorId?: string | null;
   readonly onChooseDetector?: (connectionId: string) => void;
-  /** The connections the list leaves out, by reason — its "N not listed". */
-  readonly hiddenModels?: HiddenModels;
+  /** The connections that cannot answer, each with why — shown disabled in the list. */
+  readonly unavailableModels?: readonly UnavailableModel[];
   /** The held class's colour, which Detail's preview draws the outline in. */
   readonly classColor?: string;
   /** The installation's catalog, for the model card's family and line. See `SuggestModelPicker`. */
@@ -354,6 +356,11 @@ interface Status {
   readonly blocker?: SuggestBlocker;
   /** The phrase's gist, said instead where the bar is below 48rem. */
   readonly short?: string;
+  /**
+   * An invitation the ⓘ's card repeats, which leaves the eye below 48rem — and stays
+   * for a screen reader — so the bar's controls keep its room.
+   */
+  readonly invitation?: true;
   /** Set when the phrase is why Accept is disabled, which then points at it. */
   readonly reasonId?: string;
 }
@@ -520,7 +527,9 @@ function idleStatus(facts: Facts): Status | null {
   // Whether `Backend` is the side a person is looking at and `blocker` is about
   // it. The Browser side's readiness never depends on `blocker`.
   if (facts.runtimeWired && facts.target === "server" && facts.blocker !== null) return blockerStatus(facts.blocker);
-  if (!facts.localUnacquired) return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want" };
+  if (!facts.localUnacquired) {
+    return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want", invitation: true };
+  }
   // While it is downloading or loading the Browser control already says so, in
   // the same words; a second copy beside it would be the same fact twice.
   return facts.localBusy ? null : { testId: "suggest-idle-unacquired", tone: "calm", phrase: "Model not downloaded" };
@@ -635,6 +644,13 @@ function localTip(facts: Facts, failure: Failure | null): readonly TipLine[] {
       "model",
       `${model.label} · ~${megabytes(model.bytes)} MB · ${model.license} · from ${model.source.label}. Runs in this browser, so the picture and the clicks stay on this machine.`,
     ]);
+    const verdict = unadmitted(model);
+    if (verdict !== null) {
+      lines.push([
+        "admission",
+        `${ADMISSION_WORD[verdict.state]}: ${admissionProse(verdict.state, verdict.reason)} It stays offered here, downloaded only when you ask.`,
+      ]);
+    }
     lines.push(...storageNotes(model));
   } else if (acquisition !== undefined && facts.readyTarget === undefined) {
     lines.push(["model", `${acquisition.label} · ~${megabytes(acquisition.approxBytes)} MB. Runs in this browser.`]);
@@ -642,6 +658,19 @@ function localTip(facts: Facts, failure: Failure | null): readonly TipLine[] {
   const said = failure ?? catalogFailure(model?.error);
   if (said !== null) lines.push(["failure", said.long]);
   return lines;
+}
+
+type Admission = NonNullable<BrowserModelCatalogEntry["admission"]>;
+
+/** The server catalog's words for a verdict short of admitted. */
+const ADMISSION_WORD: Readonly<Record<Exclude<Admission["state"], "admitted">, string>> = {
+  pending: "Pending review",
+  denied: "Not admitted",
+};
+
+function unadmitted(model: BrowserModelCatalogEntry): (Admission & { readonly state: "pending" | "denied" }) | null {
+  const verdict = model.admission;
+  return verdict === undefined || verdict.state === "admitted" ? null : (verdict as Admission & { readonly state: "pending" | "denied" });
 }
 
 function storageNotes(model: BrowserModelCatalogEntry): readonly TipLine[] {
@@ -819,6 +848,7 @@ function StatusPhrase({
 }
 
 function PhraseText({ status }: { readonly status: Status }): JSX.Element {
+  if (status.invitation === true) return <span className="@max-[48rem]:sr-only">{status.phrase}</span>;
   if (status.short === undefined) return <span id={status.reasonId}>{status.phrase}</span>;
   return (
     <span id={status.reasonId}>
@@ -953,7 +983,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
         onClick={detect.onDetect}
       >
         <ScanSearch aria-hidden="true" />
-        Detect all
+        <span className="@max-[48rem]:sr-only">Detect all</span>
       </Button>
       {/*
         Principle 9: a disabled control says why beside it. A few words on the
@@ -1144,13 +1174,14 @@ function activeDetector(props: SuggestBarProps): Connection | undefined {
 /**
  * Which connection a click goes through: its name, or the model list where there is a choice.
  *
- * **One model renders no control**, which is the common case and the whole of
+ * **One model, and nothing else to explain, renders no control**, which is the common case and the whole of
  * the friction argument: a picker over a single option is a decision nobody
  * has, and it would sit in the editor asking to be read on every job. What
  * stays is the name, because a person who is about to spend clicks on a
  * suggestion should be able to see what is answering them. The detectors Detect
  * all could be pointed at count towards the choice, since they are picked in
- * the same list.
+ * the same list. So does any model that cannot answer: the list is where it is
+ * shown disabled with its reason, and hiding the list would hide the reason.
  *
  * A host with no `onChooseConnection` gets the name too, on the bar's standing
  * rule: an explanation with no control beats a control that does nothing.
@@ -1160,18 +1191,9 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
   const active = candidates.find((one) => one.id === props.connectionId) ?? candidates[0];
   if (active === undefined) return null;
   const detectors = props.onChooseDetector === undefined ? [] : (props.detectors ?? []);
-  if (candidates.length + detectors.length < 2 || props.onChooseConnection === undefined) {
-    return (
-      <span
-        className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
-        title={active.model_id}
-        data-testid="suggest-connection"
-      >
-        <OriginLogo origin={active.origin} className="size-3.5" decorative />
-        <span className="truncate">{active.name}</span>
-      </span>
-    );
-  }
+  const unavailable = props.unavailableModels ?? [];
+  const hasChoice = candidates.length + detectors.length >= 2 || unavailable.length > 0;
+  if (!hasChoice || props.onChooseConnection === undefined) return <ThroughName active={active} />;
   return (
     <SuggestModelPicker
       outline={candidates}
@@ -1179,15 +1201,34 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
       onChooseOutline={props.onChooseConnection}
       detect={detectors}
       detectId={activeDetector(props)?.id ?? null}
-      {...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector })}
-      hidden={props.hiddenModels ?? { notSetUp: 0, notAskable: 0, wrongShape: [] }}
+      unavailable={unavailable}
       className={props.heldClass}
-      {...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure })}
-      {...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus })}
-      {...(props.catalog === undefined ? {} : { catalog: props.catalog })}
-      {...(props.onModelsOpen === undefined ? {} : { onOpen: props.onModelsOpen })}
+      {...pickerHooks(props)}
     />
   );
+}
+
+function ThroughName({ active }: { readonly active: Connection }): JSX.Element {
+  return (
+    <span
+      className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
+      title={active.model_id}
+      data-testid="suggest-connection"
+    >
+      <OriginLogo origin={active.origin} className="size-3.5" decorative />
+      <span className="truncate">{active.name}</span>
+    </span>
+  );
+}
+
+function pickerHooks(props: SuggestBarProps) {
+  return {
+    ...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector }),
+    ...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure }),
+    ...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus }),
+    ...(props.catalog === undefined ? {} : { catalog: props.catalog }),
+    ...(props.onModelsOpen === undefined ? {} : { onOpen: props.onModelsOpen }),
+  };
 }
 
 /**
@@ -1294,6 +1335,7 @@ function CatalogModel({
   return (
     <div className="flex shrink-0 items-center gap-1.5" data-testid="suggest-device-section">
       <ModelMenu model={model} removing={local.removing} {...(local.remove === undefined ? {} : { onRemove: local.remove })} />
+      <AdmissionBadge model={model} />
       <ModelState model={model} removing={local.removing} />
       {(model.state === "available" || model.state === "failed") && acquireModel !== undefined && (
         <DownloadButton id={model.id} bytes={model.bytes} busy={local.acquiring} onPress={() => acquireModel(model.id)} />
@@ -1352,6 +1394,17 @@ function ModelMenu({
         )}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** The admission verdict, as the New model list badges a server entry; the ⓘ's card says why. */
+function AdmissionBadge({ model }: { readonly model: BrowserModelCatalogEntry }): JSX.Element | null {
+  const verdict = unadmitted(model);
+  if (verdict === null) return null;
+  return (
+    <Badge variant="quiet" className="shrink-0" data-testid="suggest-device-admission" data-state={verdict.state}>
+      {ADMISSION_WORD[verdict.state]}
+    </Badge>
   );
 }
 

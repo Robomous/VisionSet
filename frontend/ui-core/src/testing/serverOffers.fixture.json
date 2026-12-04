@@ -1,0 +1,510 @@
+{
+  "connections": [
+    {
+      "allowed_actions": [
+        "download_weights",
+        "check_integrity",
+        "update",
+        "delete"
+      ],
+      "capabilities": [
+        "point_suggest"
+      ],
+      "connection_type": "local",
+      "created_at": "2024-03-14T09:00:00Z",
+      "credential_env": null,
+      "device": "cpu",
+      "download": null,
+      "endpoint_url": null,
+      "id": "00000000-0000-0000-0000-000000000001",
+      "integrity_check": null,
+      "model_id": "acme/stub",
+      "model_revision": "r1",
+      "name": "stub-ready",
+      "offers": [
+        {
+          "modality": "image",
+          "produces": [
+            "bbox"
+          ],
+          "prompt": "point_suggest",
+          "task": "detect"
+        },
+        {
+          "modality": "image",
+          "produces": [
+            "polygon"
+          ],
+          "prompt": "point_suggest",
+          "task": "segment"
+        }
+      ],
+      "origin": "huggingface",
+      "precision": "fp32",
+      "produces": [
+        "bbox",
+        "polygon"
+      ],
+      "provider_id": null,
+      "setup_state": "ready",
+      "updated_at": "2024-03-14T09:00:00Z",
+      "weights_cache": null
+    },
+    {
+      "allowed_actions": [
+        "download_weights",
+        "update",
+        "update_model",
+        "delete"
+      ],
+      "capabilities": [],
+      "connection_type": "local",
+      "created_at": "2024-03-14T09:00:00Z",
+      "credential_env": null,
+      "device": "cpu",
+      "download": null,
+      "endpoint_url": null,
+      "id": "00000000-0000-0000-0000-000000000002",
+      "integrity_check": null,
+      "model_id": "facebook/sam2.1-hiera-large",
+      "model_revision": "665f8e2ad61cf5f53d65644ff27c8ee525124610",
+      "name": "sam-unset",
+      "offers": [],
+      "origin": "huggingface",
+      "precision": "fp32",
+      "produces": [],
+      "provider_id": null,
+      "setup_state": "not_set_up",
+      "updated_at": "2024-03-14T09:00:00Z",
+      "weights_cache": null
+    }
+  ],
+  "providers": [
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "text_detect",
+          "family": "grounding-dino",
+          "hint": "tiny \u2014 fastest, comfortable on a CPU",
+          "model_id": "IDEA-Research/grounding-dino-tiny",
+          "model_revision": "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+          "provider_id": "grounding-dino",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "text_detect",
+          "family": "grounding-dino",
+          "hint": "base \u2014 more accurate, wants a GPU",
+          "model_id": "IDEA-Research/grounding-dino-base",
+          "model_revision": "12bdfa3120f3e7ec7b434d90674b3396eccf88eb",
+          "provider_id": "grounding-dino",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "grounding-dino": "text_detect",
+        "mm-grounding-dino": "text_detect"
+      },
+      "offers": {
+        "grounding-dino": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "text_detect",
+            "task": "detect"
+          }
+        ],
+        "mm-grounding-dino": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "text_detect",
+            "task": "detect"
+          }
+        ]
+      },
+      "provider_id": "grounding-dino",
+      "runtime": {
+        "grounding-dino": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "mm-grounding-dino": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [],
+      "families": {
+        "point_suggest": "point_suggest",
+        "text_detect": "text_detect"
+      },
+      "offers": {
+        "point_suggest": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ],
+        "text_detect": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "text_detect",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "text_detect",
+            "task": "segment"
+          }
+        ]
+      },
+      "provider_id": "http",
+      "runtime": {
+        "point_suggest": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "text_detect": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "point_suggest",
+          "family": "sam",
+          "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",
+          "model_id": "Zigeng/SlimSAM-uniform-77",
+          "model_revision": "79c09c1ce6b4ae51f00634ed171d9b8e888f6911",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "point_suggest",
+          "family": "sam2_video",
+          "hint": "tiny \u2014 fastest, comfortable on a CPU",
+          "model_id": "facebook/sam2.1-hiera-tiny",
+          "model_revision": "de431c4043854a71d8101e17995dfe596bf101a5",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "point_suggest",
+          "family": "sam2_video",
+          "hint": "small \u2014 a little more accurate, still light",
+          "model_id": "facebook/sam2.1-hiera-small",
+          "model_revision": "ee5bba1d82bb8749febdf90f45e84b687142ba03",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "point_suggest",
+          "family": "sam2_video",
+          "hint": "base-plus \u2014 the balanced default",
+          "model_id": "facebook/sam2.1-hiera-base-plus",
+          "model_revision": "b7320756a13354e7530a63935656d35b2f91a290",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "point_suggest",
+          "family": "sam2_video",
+          "hint": "large \u2014 the most accurate, wants a GPU",
+          "model_id": "facebook/sam2.1-hiera-large",
+          "model_revision": "665f8e2ad61cf5f53d65644ff27c8ee525124610",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": "Meta publishes these weights under the SAM License and grants access by request. Ask for it, then set HF_TOKEN before downloading.",
+          "access_url": "https://huggingface.co/facebook/sam3",
+          "admission": {
+            "reason": "restricted: weights_license",
+            "state": "denied"
+          },
+          "capability": "point_suggest",
+          "family": "sam3_video",
+          "hint": "wants a GPU",
+          "model_id": "facebook/sam3",
+          "model_revision": "3c879f39826c281e95690f02c7821c4de09afae7",
+          "provider_id": "sam",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "sam": "point_suggest",
+        "sam2": "point_suggest",
+        "sam2_video": "point_suggest",
+        "sam3_video": "point_suggest"
+      },
+      "offers": {
+        "sam": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ],
+        "sam2": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ],
+        "sam2_video": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ],
+        "sam3_video": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ]
+      },
+      "provider_id": "sam",
+      "runtime": {
+        "sam": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "sam2": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "sam2_video": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "sam3_video": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [],
+      "families": {
+        "visionset_stub": "point_suggest",
+        "visionset_stub_multi": "unprompted"
+      },
+      "offers": {
+        "visionset_stub": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "point_suggest",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ],
+        "visionset_stub_multi": [
+          {
+            "modality": "image",
+            "produces": [
+              "classification_tag"
+            ],
+            "prompt": "unprompted",
+            "task": "classify"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "class_list",
+            "task": "detect"
+          },
+          {
+            "modality": "image",
+            "produces": [
+              "polygon"
+            ],
+            "prompt": "point_suggest",
+            "task": "segment"
+          }
+        ]
+      },
+      "provider_id": "stub",
+      "runtime": {
+        "visionset_stub": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "visionset_stub_multi": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    }
+  ]
+}

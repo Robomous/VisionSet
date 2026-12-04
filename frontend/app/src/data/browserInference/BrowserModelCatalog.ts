@@ -70,6 +70,8 @@ function entryOf(record: ModelRecord): BrowserModelCatalogEntry {
     bytes: admission.artifacts.reduce((total, artifact) => total + artifact.bytes, 0),
     license: admission.license,
     source: { label: admission.source.label, href: admission.source.repository },
+    offers: admission.offers,
+    admission: admission.verdict,
     state: record.state,
     storage: record.storage,
     ...(record.error === undefined ? {} : { error: record.error }),

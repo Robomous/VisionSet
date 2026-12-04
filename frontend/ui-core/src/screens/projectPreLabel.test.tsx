@@ -8,6 +8,7 @@
  * so the two suites stay independent files.
  */
 
+import { withOffers } from "../testing/offers";
 import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -75,7 +76,7 @@ const NO_PROGRESS = {
 
 /** A full `ConnectionOut`, on `models.test.tsx`'s fixture — every field the check reads. */
 function connectionOf(overrides: Partial<Connection> = {}): Connection {
-  return {
+  return withOffers({
     id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     name: "detector",
     connection_type: "local",
@@ -97,7 +98,7 @@ function connectionOf(overrides: Partial<Connection> = {}): Connection {
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  };
+  });
 }
 
 function batch(id: string, name: string, state: "in_annotation" | "draft", unannotated: number) {
@@ -292,6 +293,21 @@ it("cannot start with nothing checked", async () => {
 
   await userEvent.click(screen.getByTestId(`prelabel-pick-${OPEN}`));
   expect(start().disabled).toBe(false);
+});
+
+it("with no model to run, says why beside the disabled start and asks nothing else", async () => {
+  stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)], []);
+  renderBatches();
+  await userEvent.click(await screen.findByTestId("prelabel-offer-start"));
+  await screen.findByTestId("project-prelabel-dialog");
+
+  const reason = await screen.findByTestId("prelabel-no-connections");
+  const start = screen.getByTestId("project-prelabel-start") as HTMLButtonElement;
+  expect(start.disabled).toBe(true);
+  expect(start.getAttribute("aria-describedby")).toBe(reason.id);
+  expect(screen.queryByTestId("prelabel-confidence")).toBeNull();
+  expect(screen.queryByTestId("project-prelabel-batches")).toBeNull();
+  expect(screen.queryByTestId(`prelabel-pick-${OPEN}`)).toBeNull();
 });
 
 it("renders a refusal as prose", async () => {

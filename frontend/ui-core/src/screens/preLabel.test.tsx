@@ -13,6 +13,7 @@
  * and the job panel it hangs from is `gallery.test.tsx`'s subject.
  */
 
+import { withOffers } from "../testing/offers";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -114,7 +115,7 @@ function job(overrides: Record<string, unknown> = {}): Record<string, unknown> {
 
 /** A full `ConnectionOut`, on `models.test.tsx`'s fixture — every field the check reads. */
 function connectionOf(overrides: Partial<Connection> = {}): Connection {
-  return {
+  return withOffers({
     id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
     name: "detector",
     connection_type: "local",
@@ -136,7 +137,7 @@ function connectionOf(overrides: Partial<Connection> = {}): Connection {
     created_at: "2026-08-08T00:00:00Z",
     updated_at: "2026-08-08T00:00:00Z",
     ...overrides,
-  };
+  });
 }
 
 const DETECTOR = connectionOf({
@@ -240,6 +241,7 @@ interface Extra {
   };
   readonly preLabel?: Answer;
   readonly plan?: Answer;
+  readonly connectionsAnswer?: Answer;
 }
 
 /** What the gallery's job panel hands the button, read off the wire exactly as it is there. */
@@ -276,7 +278,7 @@ function renderDialog(
           },
   });
   const connections = extra.connections ?? [DETECTOR];
-  on("GET", /\/inference\/connections$/, {
+  on("GET", /\/inference\/connections$/, extra.connectionsAnswer ?? {
     status: 200,
     body: { items: connections, total: connections.length },
   });
@@ -322,13 +324,15 @@ it("names the job the run is for, not the batch alone", async () => {
   );
 });
 
-it("offers only connections that answer words", async () => {
+it("offers only connections that answer words, and shows the rest disabled with what they serve", async () => {
   renderDialog({}, { connections: [DETECTOR, SEGMENTER] });
   await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
   await userEvent.click(await screen.findByLabelText(/model/i));
 
   expect(screen.getByRole("option", { name: new RegExp(DETECTOR.name) })).not.toBeNull();
-  expect(screen.queryByRole("option", { name: new RegExp(SEGMENTER.name) })).toBeNull();
+  const other = screen.getByRole("option", { name: new RegExp(SEGMENTER.name) });
+  expect(other.getAttribute("aria-disabled")).toBe("true");
+  expect(other.textContent).toContain("Not for this. It answers: Detect from a click, Segment from a click.");
   // Closed rather than left open: Radix's focus scope schedules its own cleanup,
   // and leaving the popover open races that timer against `cleanup()`.
   await userEvent.keyboard("{Escape}");
@@ -517,6 +521,14 @@ it("says nothing answers text prompts yet, when nothing does", async () => {
   // No dead control beside the explanation: a select with nothing to choose
   // from is worse than no select at all.
   expect(screen.queryByTestId("prelabel-model")).toBeNull();
+});
+
+it("says why the models could not be read, rather than that none fits", async () => {
+  renderDialog({}, { connectionsAnswer: { status: 503, body: { code: "WORKSPACE_BUSY", message: "The workspace is busy." } } });
+  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
+
+  expect((await screen.findByTestId("prelabel-models-error")).textContent).not.toBe("");
+  expect(screen.queryByTestId("prelabel-no-connections")).toBeNull();
 });
 
 it("disables the start press for a prompt affinity outside 0 to 1", async () => {
