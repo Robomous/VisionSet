@@ -156,7 +156,8 @@ def annotation_update(
     """Replace existing annotations wholesale, each addressed by id, all or none.
 
     A whole-value replace: send every field you want to keep. Provenance must
-    equal the stored one.
+    equal the stored one; model_ref and confidence are kept from it, so leave them
+    out or send the stored values.
     """
     domain = _domain(_EDITS, payload)
     with opened_workspace(workspace) as service:

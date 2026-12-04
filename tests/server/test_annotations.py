@@ -561,6 +561,31 @@ def test_an_update_cannot_restamp_who_made_the_label(
     assert stored(client, job_id, assets[0]) == [written]
 
 
+def test_an_update_keeps_a_model_label_it_leaves_unattributed_and_refuses_another_model(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    _, job_id = working
+    made = a_box(assets[0], provenance="model", model_ref="acme/detector@abc123", confidence=0.62)
+    (written,) = client.post(f"/jobs/{job_id}/annotations", json=[made]).json()["items"]
+    edit = {
+        "id": written["id"],
+        "label_class": "sign",
+        "geometry": {**written["geometry"], "width": 10.0},
+        "attributes": written["attributes"],
+        "provenance": "model",
+    }
+
+    other = client.patch(f"/jobs/{job_id}/annotations", json=[{**edit, "model_ref": "other@2"}])
+    assert (other.status_code, other.json()["code"]) == (422, "INVALID_ANNOTATION")
+    assert stored(client, job_id, assets[0]) == [written]
+
+    kept = client.patch(f"/jobs/{job_id}/annotations", json=[edit])
+    assert kept.status_code == 200, kept.json()
+    (updated,) = kept.json()["items"]
+    assert (updated["model_ref"], updated["confidence"]) == ("acme/detector@abc123", 0.62)
+    assert updated["geometry"]["width"] == 10.0
+
+
 def test_one_unknown_id_deletes_none_of_them(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:

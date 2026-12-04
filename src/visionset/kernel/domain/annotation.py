@@ -142,3 +142,24 @@ class Annotation(BaseModel):
         if self.inference is not None and self.provenance != "model":
             raise ValueError("only a provenance='model' annotation carries an inference record")
         return self
+
+
+class AnnotationReplacement(BaseModel):
+    """What an edit to a stored annotation says, addressed by ``id``.
+
+    Not an ``Annotation``: who made a label belongs to the stored row, so
+    ``model_ref`` and ``confidence`` may be left out and are then kept from it.
+    A ``provenance='model'`` edit therefore does not need a ``model_ref``, which
+    an ``Annotation`` cannot express. Sent values must equal the stored ones;
+    ``AnnotationService.update`` refuses any other.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    label_class: str
+    geometry: Geometry
+    attributes: dict[str, AttributeValue] = Field(default_factory=dict)
+    provenance: Provenance
+    model_ref: str | None = None
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)

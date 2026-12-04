@@ -132,9 +132,10 @@ def update_annotations(
     becomes, so send every field you want to keep. The asset an annotation is on
     cannot be changed — the stored one always wins — and the schema version is
     re-stamped from the batch's pin. Who made the label cannot be changed either:
-    send the `provenance` `list_asset_annotations` returned — any other value is
-    refused as `INVALID_ANNOTATION` — and `model_ref` and `confidence` are kept
-    from the stored annotation, so a model's box you adjust is still the model's.
+    send the `provenance` `list_asset_annotations` returned. `model_ref` and
+    `confidence` are kept from the stored annotation, so leave them out or send
+    the stored values; a model's box you adjust is still the model's. A different
+    `provenance`, `model_ref` or `confidence` is refused as `INVALID_ANNOTATION`.
 
     The geometry is replaced whole too: a polyline sent without `visibility`
     loses the stored one, so resend it — one state per point — to keep it.

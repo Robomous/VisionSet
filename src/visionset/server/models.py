@@ -43,7 +43,7 @@ from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from typing import Annotated, Final, Literal, Self, assert_never
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Query
 from pydantic import (
@@ -73,6 +73,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AnnotationJobState,
+    AnnotationReplacement,
     AnnotationSchema,
     AnnotationSummary,
     Asset,
@@ -2851,18 +2852,10 @@ class AnnotationUpdate(BaseModel):
         self.to_domain()
         return self
 
-    def to_domain(self) -> Annotation:
-        # ``asset_id`` is a throwaway. ``Annotation`` requires one and the payload
-        # has none, and ``AnnotationService.update`` overwrites whatever it is
-        # given with the *stored* asset — which is the rule this body exists to
-        # honour, not a detail to work around. Generating one here rather than
-        # taking a parameter keeps every caller from having to invent a value
-        # whose only property is that it is discarded.
-        return Annotation(
+    def to_domain(self) -> AnnotationReplacement:
+        return AnnotationReplacement(
             id=self.id,
-            asset_id=uuid4(),
             label_class=self.label_class,
-            schema_version=1,
             geometry=self.geometry.to_domain(),
             attributes=dict(self.attributes),
             provenance=self.provenance,

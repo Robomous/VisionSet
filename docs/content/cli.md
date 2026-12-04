@@ -627,7 +627,8 @@ UTF-8 JSON array of annotations from a file, or from stdin when `FILE` is `-` (a
 refused); `NaN` and `Infinity` are refused; the items are the ones
 MCP's `add_annotations` and `update_annotations` take (`asset_id`, `label_class`, `geometry`,
 `attributes`, `provenance`, `model_ref`, `confidence`; an update item is addressed by `id` and
-replaces the annotation whole). `delete JOB_ID ANNOTATION_ID...` removes the ids named.
+replaces the annotation whole, except that `provenance` must equal the stored one and `model_ref`
+and `confidence` are kept from it - left out, or sent equal, never changed). `delete JOB_ID ANNOTATION_ID...` removes the ids named.
 
 These call the same `AnnotationService` as REST and MCP, so the rules are the service's: each label
 is judged against the schema version the job's batch pinned (the pinned version comes back as

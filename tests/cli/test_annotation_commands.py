@@ -97,6 +97,22 @@ def test_a_label_is_added_listed_updated_and_deleted(
     assert _json(root, "annotation", "list", job, asset) == {"items": [], "total": 0}
 
 
+def test_an_update_keeps_the_stored_model_ref_and_refuses_another(
+    root: Path, tmp_path: Path, opened: tuple[str, list[str]]
+) -> None:
+    job, (asset, *_) = opened
+    (label,) = _json(root, "annotation", "add", job, _file(tmp_path, [_label(asset)]))["items"]
+    edit = {"id": label["id"], "label_class": "sign", "geometry": BBOX, "provenance": "model"}
+
+    refused = _refusal(
+        root, "annotation", "update", job, _file(tmp_path, [{**edit, "model_ref": "other@2"}])
+    )
+    assert refused["code"] == "INVALID_ANNOTATION"
+
+    (kept,) = _json(root, "annotation", "update", job, _file(tmp_path, [edit]))["items"]
+    assert (kept["model_ref"], kept["confidence"]) == ("probe@1", 0.9)
+
+
 def test_a_payload_can_arrive_on_stdin(root: Path, opened: tuple[str, list[str]]) -> None:
     job, (asset, *_) = opened
     result = CliRunner().invoke(

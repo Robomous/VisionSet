@@ -10,11 +10,17 @@ it on the REST wire for the same reason, and the geometry is the domain's own un
 
 from __future__ import annotations
 
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from visionset.kernel.domain import Annotation, AttributeValue, Geometry, Provenance
+from visionset.kernel.domain import (
+    Annotation,
+    AnnotationReplacement,
+    AttributeValue,
+    Geometry,
+    Provenance,
+)
 
 __all__ = ["AnnotationEdit", "AnnotationInput"]
 
@@ -93,19 +99,25 @@ class AnnotationEdit(BaseModel):
     provenance: Provenance = Field(
         description="Must equal the stored annotation's provenance; an edit cannot change it."
     )
-    model_ref: str | None = Field(default=None)
-    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    model_ref: str | None = Field(
+        default=None,
+        description=(
+            "Leave out to keep the stored one; anything else must equal it, since an edit "
+            "cannot change which model made a label."
+        ),
+    )
+    confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Leave out to keep the stored one; anything else must equal it.",
+    )
 
-    def to_domain(self) -> Annotation:
-        """The domain model. Both the version and the asset are replaced by the service."""
-        return Annotation(
+    def to_domain(self) -> AnnotationReplacement:
+        """The edit as the service takes it; the stored asset and the batch's pin are kept."""
+        return AnnotationReplacement(
             id=self.id,
-            # The service overwrites this with the *stored* annotation's asset,
-            # which is the rule that stops an update moving a label to another
-            # image. A throwaway id is the honest way to say it is not an input.
-            asset_id=uuid4(),
             label_class=self.label_class,
-            schema_version=1,
             geometry=self.geometry,
             attributes=self.attributes,
             provenance=self.provenance,

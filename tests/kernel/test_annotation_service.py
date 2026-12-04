@@ -43,6 +43,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AnnotationOperation,
+    AnnotationReplacement,
     AnnotationsWritten,
     Asset,
     AssetProgress,
@@ -764,29 +765,57 @@ def test_an_edit_claiming_another_provenance_is_refused(
 
 
 @pytest.mark.parametrize(
-    "made_by, claimed",
-    [
-        (_MODEL_MADE, {**_CLAIMED_MODEL}),
-        ({}, {"confidence": 0.9}),
-    ],
-    ids=["model-box", "human-box"],
+    "sent",
+    [{}, {"model_ref": _MODEL_MADE["model_ref"], "confidence": _MODEL_MADE["confidence"]}],
+    ids=["left-out", "resent"],
 )
-def test_an_edit_keeps_who_made_the_label(
-    tmp_path: Path, made_by: dict[str, Any], claimed: dict[str, Any]
-) -> None:
+def test_an_edit_keeps_who_made_the_label(tmp_path: Path, sent: dict[str, Any]) -> None:
     """A box a person moved is still a model's box, with the model's own ref and score."""
     fixture = Fixture(tmp_path)
     job = fixture.working()
-    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0], **made_by)])
-
-    (replaced,) = fixture.annotations.update(
-        job.id, [_box(fixture.assets[0], id=stored.id, geometry=_MOVED, **claimed)]
+    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0], **_MODEL_MADE)])
+    edit = AnnotationReplacement(
+        id=stored.id,
+        label_class=stored.label_class,
+        geometry=_MOVED,
+        attributes=stored.attributes,
+        provenance=stored.provenance,
+        **sent,
     )
+
+    (replaced,) = fixture.annotations.update(job.id, [edit])
 
     kept = (stored.provenance, stored.model_ref, stored.confidence)
     assert (replaced.provenance, replaced.model_ref, replaced.confidence) == kept
     assert replaced.geometry == _MOVED
     assert fixture.annotations.get(stored.id) == replaced
+    fixture.close()
+
+
+@pytest.mark.parametrize(
+    "made_by, claimed",
+    [
+        (_MODEL_MADE, {"model_ref": "other/model@1"}),
+        (_MODEL_MADE, {"confidence": 0.9}),
+        ({}, {"confidence": 0.9}),
+    ],
+    ids=["model-box-other-ref", "model-box-other-score", "human-box-scored"],
+)
+def test_an_edit_claiming_another_model_ref_or_confidence_is_refused(
+    tmp_path: Path, made_by: dict[str, Any], claimed: dict[str, Any]
+) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    (stored,) = fixture.annotations.add(job.id, [_box(fixture.assets[0], **made_by)])
+
+    with pytest.raises(InvalidAnnotation, match="edit cannot make it") as refused:
+        fixture.annotations.update(
+            job.id,
+            [_box(fixture.assets[0], id=stored.id, geometry=_MOVED, **{**made_by, **claimed})],
+        )
+
+    assert refused.value.index == 0
+    assert fixture.annotations.get(stored.id) == stored
     fixture.close()
 
 

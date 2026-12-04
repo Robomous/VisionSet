@@ -84,6 +84,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AnnotationOperation,
+    AnnotationReplacement,
     AnnotationSchema,
     AnnotationsWritten,
     Asset,
@@ -470,7 +471,9 @@ class AnnotationService:
                 _require_untagged(tagged, annotation)
         return uow.annotations.add_many(proposed)
 
-    def update(self, job_id: UUID, annotations: Sequence[Annotation]) -> list[Annotation]:
+    def update(
+        self, job_id: UUID, annotations: Sequence[Annotation | AnnotationReplacement]
+    ) -> list[Annotation]:
         """Replace stored annotations, judged against the same pinned version.
 
         Addressed by ``id`` and by nothing else — annotations are never reached
@@ -480,8 +483,10 @@ class AnnotationService:
         asset's last annotation away without anything saying so. ``provenance``,
         ``model_ref``, ``confidence`` and ``inference`` are kept from the stored annotation the
         same way: an edit changes what a label says, never who made it. A
-        replacement claiming a different ``provenance`` is refused rather than
-        silently corrected, so a caller that meant to re-stamp hears about it.
+        replacement claiming a different ``provenance``, ``model_ref`` or
+        ``confidence`` is refused rather than silently corrected, so a caller
+        that meant to re-stamp hears about it; an :class:`AnnotationReplacement`
+        that leaves ``model_ref`` or ``confidence`` out keeps the stored one.
 
         All-or-nothing, like :meth:`add`.
 
@@ -493,8 +498,9 @@ class AnnotationService:
             AssetNotInJob: a stored annotation sits on an asset outside this job.
             AssetNotWritable: an asset's progress says its labeling is over.
             InvalidAnnotation: a replacement does not satisfy the pinned version,
-                or claims a ``provenance`` other than the stored one, or gives an
-                annotation a track observes a geometry no track follows.
+                or claims a ``provenance``, ``model_ref`` or ``confidence`` other
+                than the stored one, or gives an annotation a track observes a
+                geometry no track follows.
             TrackClassMismatch: a replacement changes the class of an annotation
                 a track observes to one other than the track's.
             TrackGeometryMismatch: a replacement changes the geometry type of an
@@ -521,7 +527,7 @@ class AnnotationService:
         uow: UnitOfWork,
         job: AnnotationJob,
         batch: Batch,
-        annotations: Sequence[Annotation],
+        annotations: Sequence[Annotation | AnnotationReplacement],
     ) -> list[Annotation]:
         """:meth:`update` inside a caller's transaction.
 
@@ -533,8 +539,9 @@ class AnnotationService:
             AssetNotInJob: a stored annotation sits on an asset outside this job.
             AssetNotWritable: an asset's progress says its labeling is over.
             InvalidAnnotation: a replacement does not satisfy the pinned version,
-                or claims a ``provenance`` other than the stored one, or gives an
-                annotation a track observes a geometry no track follows.
+                or claims a ``provenance``, ``model_ref`` or ``confidence`` other
+                than the stored one, or gives an annotation a track observes a
+                geometry no track follows.
             TrackClassMismatch: a replacement changes the class of an annotation
                 a track observes to one other than the track's.
             TrackGeometryMismatch: a replacement changes the geometry type of an
@@ -552,8 +559,7 @@ class AnnotationService:
             with _blaming(index):
                 current = self.require_annotation(uow, annotation.id)
                 require_writable(job, current.asset_id)
-                _require_same_provenance(current, annotation)
-                _require_track_class(uow, current, annotation)
+                _require_same_maker(current, annotation)
                 # `job_id` is stamped with the job doing the replacing, not
                 # carried over from `current` the way `asset_id` is — and the
                 # two go opposite ways on purpose. `asset_id` answers *what
@@ -565,17 +571,20 @@ class AnnotationService:
                 # one: it goes stale the moment a correction round edits.
                 # Who made a label is a fact about the stored row, so an edit
                 # keeps it: a box a person moved is still a model's box.
-                replacement = annotation.model_copy(
-                    update={
-                        "asset_id": current.asset_id,
-                        "schema_version": schema.version,
-                        "job_id": job.id,
-                        "provenance": current.provenance,
-                        "model_ref": current.model_ref,
-                        "confidence": current.confidence,
-                        "inference": current.inference,
-                    }
+                replacement = Annotation(
+                    id=current.id,
+                    asset_id=current.asset_id,
+                    label_class=annotation.label_class,
+                    schema_version=schema.version,
+                    geometry=annotation.geometry,
+                    attributes=annotation.attributes,
+                    provenance=current.provenance,
+                    model_ref=current.model_ref,
+                    confidence=current.confidence,
+                    job_id=job.id,
+                    inference=current.inference,
                 )
+                _require_track_class(uow, current, replacement)
                 _validate(replacement, schema)
                 _require_geometry_on_asset(uow, replacement, reads)
             replacements.append(replacement)
@@ -887,13 +896,24 @@ def _require_geometry_on_asset(
         )
 
 
-def _require_same_provenance(current: Annotation, replacement: Annotation) -> None:
-    """Refuse an edit that claims a label was made by something else."""
+def _require_same_maker(
+    current: Annotation, replacement: Annotation | AnnotationReplacement
+) -> None:
+    """Refuse an edit that claims a label was made by something else, or scored otherwise."""
     if replacement.provenance != current.provenance:
         raise InvalidAnnotation(
             f"annotation {current.id} is {current.provenance!r} and an edit cannot make it "
             f"{replacement.provenance!r}; who made a label is kept, so send the stored provenance"
         )
+    for field, sent, stored in (
+        ("model_ref", replacement.model_ref, current.model_ref),
+        ("confidence", replacement.confidence, current.confidence),
+    ):
+        if sent is not None and sent != stored:
+            raise InvalidAnnotation(
+                f"annotation {current.id} has {field} {stored!r} and an edit cannot make it "
+                f"{sent!r}; who made a label is kept, so send the stored {field} or leave it out"
+            )
 
 
 def _require_track_class(uow: UnitOfWork, current: Annotation, replacement: Annotation) -> None:
