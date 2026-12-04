@@ -9,13 +9,13 @@ Convention reminders encoded here:
 """
 
 from visionset.kernel.domain.admission import (
+    NVIDIA_CUDA,
     PERMISSIVE_LICENSES,
     AdmissionEvidence,
     AdmissionState,
     AdmissionVerdict,
     Evidence,
     EvidenceVerdict,
-    Relicense,
     admission_verdict,
     license_verdict,
 )
@@ -1193,7 +1193,7 @@ __all__ = [
     "Evidence",
     "EvidenceVerdict",
     "PERMISSIVE_LICENSES",
-    "Relicense",
+    "NVIDIA_CUDA",
     "admission_verdict",
     "license_verdict",
     "AdapterRef",

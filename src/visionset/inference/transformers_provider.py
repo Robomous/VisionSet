@@ -351,6 +351,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
             "IDEA-Research/grounding-dino-tiny",
             "a2bb814dd30d776dcf7e30523b00659f4f141c71",
             "O365, GoldG and Cap4M",
+            "Swin-T (swin_T_224_1k)",
         ),
     ),
     CuratedModel(
@@ -362,6 +363,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
             "IDEA-Research/grounding-dino-base",
             "12bdfa3120f3e7ec7b434d90674b3396eccf88eb",
             "COCO, O365, GoldG, Cap4M, OpenImage, ODinW-35 and RefCOCO",
+            "Swin-B (swin_B_384_22k)",
         ),
     ),
 )

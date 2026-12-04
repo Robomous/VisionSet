@@ -15,14 +15,17 @@ from pathlib import Path
 
 import pytest
 
-from visionset.inference import evidence
+from visionset.inference import evidence, manifests
+from visionset.inference.checkpoints import SAFETENSORS_WEIGHTS, fetched
 from visionset.inference.registry import registered
 from visionset.kernel.domain import (
     AdmissionState,
     ArtifactManifest,
     CuratedModel,
+    EvidenceVerdict,
     require_distinct_identities,
 )
+from visionset.kernel.domain.admission import axis_verdicts
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MANIFESTS = REPO_ROOT / "frontend/app/src/data/browserInference/manifests"
@@ -112,16 +115,16 @@ def test_the_published_verdicts_are_the_derived_ones() -> None:
     assert published == derived, f"the verdict table in {DOCS.name} disagrees with the evidence"
 
 
-def locked_version(name: str) -> str:
+def locked_versions(name: str) -> set[str]:
     packages = tomllib.loads(LOCK.read_text())["package"]
-    return next(package["version"] for package in packages if package["name"] == name)
+    return {package["version"] for package in packages if package["name"] == name}
 
 
 def test_runtime_licence_evidence_names_the_versions_that_are_locked() -> None:
     """A dependency bump is a licence that has not been read yet."""
     for item in (*evidence.RUNTIME, evidence.TOKENIZERS):
         name = item.source.removeprefix("https://pypi.org/project/").split("/")[0]
-        assert item.revision == locked_version(name), f"re-read {name}'s licence and update"
+        assert item.revision in locked_versions(name), f"re-read {name}'s licence and update"
     web = json.loads(BROWSER_PACKAGE.read_text())["dependencies"]["onnxruntime-web"]
     for manifest in browser_manifests().values():
         for item in manifest.evidence.runtime_dependencies:
@@ -167,19 +170,49 @@ def test_no_browser_manifest_is_denied() -> None:
         )
 
 
-def test_sam2_is_admitted_through_the_relicensing_marker_not_by_omission() -> None:
-    """The base model's CC BY-NC 4.0 is recorded; without the marker it denies."""
-    entry = next(e for e in ENTRIES if e.model_id == "facebook/sam2.1-hiera-base-plus")
+def backend_manifests() -> dict[tuple[str, str], ArtifactManifest]:
+    found = {}
+    for path in sorted(manifests.MANIFESTS_DIR.glob("*.json")):
+        raw = json.loads(path.read_text())
+        manifest = manifests.manifest_for(raw["model_id"], raw["revision"])
+        assert manifest is not None, f"{path.name} describes no curated entry"
+        assert path.stem == manifest.model_id.replace("/", "--")
+        found[(manifest.model_id, manifest.revision)] = manifest
+    return found
+
+
+def test_every_backend_manifest_describes_a_curated_entry_and_claims_its_verdict() -> None:
+    found = backend_manifests()
+    assert found, f"no manifest under {manifests.MANIFESTS_DIR}"
+    for manifest in found.values():
+        assert manifest.curated is manifest.admission.curatable, (
+            f"{manifest.model_id}: 'curated' is the claim its evidence supports"
+        )
+
+
+@pytest.mark.parametrize("entry", ENTRIES, ids=lambda entry: entry.model_id)
+def test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it(entry: CuratedModel) -> None:
+    """Admission is refused where integrity cannot be established."""
     assert entry.evidence is not None
-    hiera = [item for item in entry.evidence.base_model if item.license == "CC-BY-NC-4.0"]
-    assert hiera and all(item.relicensed_by is not None for item in hiera)
-    unmarked = tuple(
-        item.model_copy(update={"relicensed_by": None}) for item in entry.evidence.base_model
+    has_manifest = (entry.model_id, entry.model_revision) in backend_manifests()
+    integrity = axis_verdicts(entry.evidence, revision=entry.model_revision)["integrity"]
+    assert (integrity is EvidenceVerdict.PERMITTED) is has_manifest
+    if entry.admission.curatable:
+        assert has_manifest, f"{entry.model_id} is admitted without an artifact manifest"
+
+
+def test_a_manifest_lists_only_files_the_downloader_fetches() -> None:
+    for manifest in backend_manifests().values():
+        paths = [one.path for one in manifest.files]
+        assert all(fetched(path) for path in paths), manifest.model_id
+        assert any(path in SAFETENSORS_WEIGHTS for path in paths), manifest.model_id
+
+
+def test_no_model_identity_has_two_manifests() -> None:
+    require_distinct_identities(
+        [model_id for model_id, _ in backend_manifests()]
+        + [manifest.model_id for manifest in browser_manifests().values()]
     )
-    stripped = entry.model_copy(
-        update={"evidence": entry.evidence.model_copy(update={"base_model": unmarked})}
-    )
-    assert stripped.admission.state is AdmissionState.DENIED
 
 
 def test_the_browser_manifest_type_names_the_kernel_fields() -> None:

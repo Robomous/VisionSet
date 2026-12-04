@@ -13,12 +13,12 @@ import pytest
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    NVIDIA_CUDA,
     AdmissionEvidence,
     AdmissionState,
     CuratedModel,
     Evidence,
     EvidenceVerdict,
-    Relicense,
     admission_verdict,
     license_verdict,
 )
@@ -207,27 +207,39 @@ def test_a_curated_entry_is_judged_at_its_own_revision() -> None:
     assert entry.admission.state is AdmissionState.PENDING
 
 
-def relicensed(license: str = "Apache-2.0") -> Relicense:
-    return Relicense(source="https://example.org/README", revision=REVISION, license=license)
+NVIDIA = "LicenseRef-NVIDIA-Proprietary"
 
 
-def test_a_restrictive_base_model_is_admitted_only_through_a_relicensing_marker() -> None:
-    """The base model's licence stays recorded; the verdict turns on the marker."""
-    restricted = item("permitted", license="CC-BY-NC-4.0")
-    assert state(evidence(base_model=(restricted,))) is AdmissionState.DENIED
-    marked = restricted.model_copy(update={"relicensed_by": relicensed()})
-    assert state(evidence(base_model=(marked,))) is AdmissionState.ADMITTED
+@pytest.mark.parametrize(
+    "spelling",
+    ["MIT-CMU", "CC0-1.0", "BSD-1-Clause", "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"],
+)
+def test_the_policys_permissive_dependency_licences_are_permitted(spelling: str) -> None:
+    assert license_verdict(spelling) is EvidenceVerdict.PERMITTED
 
 
-def test_a_relicensing_marker_to_a_restrictive_licence_admits_nothing() -> None:
-    marked = item("permitted", license="CC-BY-NC-4.0", relicensed_by=relicensed("CC-BY-NC-4.0"))
-    assert state(evidence(base_model=(marked,))) is AdmissionState.DENIED
+def test_the_cuda_exception_admits_nvidias_licence_as_a_runtime_dependency() -> None:
+    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA)
+    assert state(evidence(runtime_dependencies=(cuda,))) is AdmissionState.ADMITTED
+    unmarked = cuda.model_copy(update={"exception": None})
+    assert state(evidence(runtime_dependencies=(unmarked,))) is AdmissionState.PENDING
 
 
-@pytest.mark.parametrize("axis", [axis for axis in AXES if axis != "base_model"])
-def test_a_relicensing_marker_is_honoured_on_the_base_model_axis_only(axis: str) -> None:
-    marked = item("permitted", license="CC-BY-NC-4.0", relicensed_by=relicensed())
-    assert state(evidence(**{axis: (marked,)})) is AdmissionState.DENIED
+@pytest.mark.parametrize("axis", [axis for axis in AXES if axis != "runtime_dependencies"])
+def test_the_cuda_exception_is_honoured_on_the_runtime_axis_only(axis: str) -> None:
+    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA)
+    assert state(evidence(**{axis: (cuda,)})) is AdmissionState.PENDING
+
+
+@pytest.mark.parametrize("license", ["CC-BY-NC-4.0", "SAM License", "MIT AND other"])
+def test_the_cuda_exception_permits_no_other_licence(license: str) -> None:
+    marked = item("permitted", license=license, exception=NVIDIA_CUDA)
+    assert state(evidence(runtime_dependencies=(marked,))) is not AdmissionState.ADMITTED
+
+
+def test_an_exception_outside_the_approved_categories_is_refused() -> None:
+    with pytest.raises(ValidationError):
+        item(license=NVIDIA, exception="nvidia")
 
 
 def test_evidence_cannot_be_verified_in_the_future() -> None:

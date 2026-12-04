@@ -159,16 +159,17 @@
         "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
         "verified_on": "2026-12-03",
         "verdict": "unknown",
-        "note": "no separate weights licence or model card: the checkpoint is committed under weights/ in the same tree as the Apache-2.0 code, and a repository's code licence is not read as its weights' licence"
+        "note": "no weights licence in the GitHub tree, whose Apache-2.0 LICENSE is the code's and is not read as the weights'. The same checkpoint bytes (weights/efficient_sam_vitt.pt, SHA-256 dff858b1...) are published at huggingface.co/yunyangx/EfficientSAM, commit 1cf49585c39567bfc49e991ab8eb31f491ad4877, by an account named for the first author, under model-card metadata license: apache-2.0; that is a statement about another repository and revision, not one read at this source's commit"
       }
     ],
     "base_model": [
       {
-        "source": "https://github.com/yformer/EfficientSAM/blob/d525f622e6f640acf5a0fc37c7ca1f243da5bde0/README.md",
-        "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
+        "source": "https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/README.md",
+        "revision": "dca509fe793f601edb92606367a655c15ac00fdf",
         "verified_on": "2026-12-03",
-        "verdict": "unknown",
-        "note": "the pre-training and distillation lineage the README's paper describes has not been reviewed"
+        "verdict": "permitted",
+        "license": "Apache-2.0",
+        "note": "SAMI pre-training reconstructs the features of SAM's ViT-H image encoder (arXiv 2312.00863), and 'The model is licensed under the Apache 2.0 license'"
       }
     ],
     "training_data": [
@@ -177,7 +178,7 @@
         "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
         "verified_on": "2026-12-03",
         "verdict": "unknown",
-        "note": "the datasets the checkpoint was trained on, and their terms, have not been reviewed"
+        "note": "SAMI pre-training on ImageNet-1K, whose access terms are for non-commercial research and education, then fine-tuning on SA-1B, whose Dataset Research License grants research use of the images and metadata only, by authors other than either dataset's licensor; neither states anything of trained models, and whether the terms reach the weights is unresolved"
       }
     ],
     "runtime_dependencies": [

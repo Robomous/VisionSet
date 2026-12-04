@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 from datetime import date
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator
 
 
 class AdmissionState(StrEnum):
@@ -62,12 +62,15 @@ PERMISSIVE_LICENSES: Final = frozenset(
         "apache-2.0",
         "apache-2.0 with llvm-exception",
         "mit",
+        "mit-cmu",
+        "0bsd",
+        "bsd-1-clause",
         "bsd-2-clause",
         "bsd-3-clause",
         "isc",
-        "0bsd",
         "bsl-1.0",
         "zlib",
+        "cc0-1.0",
     }
 )
 """SPDX identifiers, case-folded, that a licence-bearing axis may be admitted under.
@@ -87,15 +90,17 @@ use-restricted families, recognised by SPDX prefix so that a refusal names them.
 _OPERATOR: Final = re.compile(r" (?:and|or) ")
 
 
-def _term_verdict(term: str) -> EvidenceVerdict:
-    if term in PERMISSIVE_LICENSES:
+def _term_verdict(term: str, also: frozenset[str]) -> EvidenceVerdict:
+    if term in PERMISSIVE_LICENSES or term in also:
         return EvidenceVerdict.PERMITTED
     if _RESTRICTED_LICENSE.match(term):
         return EvidenceVerdict.RESTRICTED
     return EvidenceVerdict.UNKNOWN
 
 
-def license_verdict(license: str | None) -> EvidenceVerdict:
+def license_verdict(
+    license: str | None, *, also_permitted: frozenset[str] = frozenset()
+) -> EvidenceVerdict:
     """What a licence identifier or SPDX expression alone permits.
 
     Case, surrounding whitespace and parentheses are not part of an SPDX id. Any
@@ -106,24 +111,23 @@ def license_verdict(license: str | None) -> EvidenceVerdict:
     spdx = " ".join(license.replace("(", " ").replace(")", " ").split()).casefold()
     if not spdx:
         return EvidenceVerdict.UNKNOWN
-    verdicts = [_term_verdict(term) for term in _OPERATOR.split(spdx)]
+    verdicts = [_term_verdict(term, also_permitted) for term in _OPERATOR.split(spdx)]
     return max(verdicts, key=_SEVERITY.__getitem__)
 
 
-class Relicense(BaseModel):
-    """A base model's licensor granting a model derived from it under other terms.
+NVIDIA_CUDA: Final = "nvidia-cuda"
+"""The one approved category exception: NVIDIA's CUDA runtime wheels.
 
-    The base model's own licence stays recorded on the evidence item; this marker
-    is the separate, cited statement that the licensor released the derived
-    weights under :attr:`license`. It is honoured on the ``base_model`` axis only,
-    and only when :attr:`license` is itself permissive.
-    """
+Their licence is NVIDIA's own (``LicenseRef-NVIDIA-Proprietary``), which grants
+use, not unrestricted redistribution. The exception admits them as a runtime
+dependency a user installs; it says nothing about redistributing them, which
+anything VisionSet itself publishes has to verify against NVIDIA's terms.
+"""
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    source: str = Field(min_length=1)
-    revision: str = Field(min_length=1)
-    license: str = Field(min_length=1)
+CATEGORY_LICENSES: Final[dict[str, frozenset[str]]] = {
+    NVIDIA_CUDA: frozenset({"licenseref-nvidia-proprietary"}),
+}
+"""The licences each category exception permits, and nothing else."""
 
 
 class Evidence(BaseModel):
@@ -141,8 +145,10 @@ class Evidence(BaseModel):
     #: has none. Required for a licence axis to count as permitted.
     license: str | None = None
     note: str | None = None
-    #: The base model's licensor relicensing the derived weights; see :class:`Relicense`.
-    relicensed_by: Relicense | None = None
+    #: An approved category exception the item is admitted under. Honoured on
+    #: ``runtime_dependencies`` only, and only for the licences the category
+    #: names (:data:`CATEGORY_LICENSES`).
+    exception: Literal["nvidia-cuda"] | None = None
 
     @field_validator("source", "revision", "license", "note")
     @classmethod
@@ -196,11 +202,13 @@ class AdmissionEvidence(BaseModel):
 
 def _item_verdict(axis: str, item: Evidence, revision: str) -> EvidenceVerdict:
     found = item.verdict
-    license = item.license
-    if axis == "base_model" and item.relicensed_by is not None:
-        license = item.relicensed_by.license
-    if axis in LICENSE_AXES or license is not None:
-        found = max(found, license_verdict(license), key=_SEVERITY.__getitem__)
+    also: frozenset[str] = frozenset()
+    if axis == "runtime_dependencies" and item.exception is not None:
+        also = CATEGORY_LICENSES[item.exception]
+    if axis in LICENSE_AXES or item.license is not None:
+        found = max(
+            found, license_verdict(item.license, also_permitted=also), key=_SEVERITY.__getitem__
+        )
     if axis == "weights_license" and item.revision != revision:
         found = max(found, EvidenceVerdict.UNKNOWN, key=_SEVERITY.__getitem__)
     return found
