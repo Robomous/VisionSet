@@ -210,6 +210,168 @@ or not at all (`zoom` with `zoomAt`, `orthographic` with `perspective`, `lookAt`
 every `POINT_BUFFER_*` and `POINT_FLAG_*` constant). Two exceptions stay internal: the three-vector
 arithmetic of `pointcloud/vector`, and the snap grid behind `snapHeight` (`surfaceGrid`).
 
+## The editor capability contract
+
+What this editor can do with a geometry is one table, `GEOMETRY_CAPABILITIES` in
+[`core/capabilities/geometry.ts`](../../../../frontend/annotator/src/core/capabilities/geometry.ts),
+not a `switch` per surface. `capabilitiesForClass` resolves it for the class a user holds, from that
+class's declared `geometries` alone: **which model is connected is not an input anywhere**, because
+what an editor can author is a property of the editor. Its tests tie the table to the scene's list of
+drawn types and to the drawing tools, so a tool cannot exist without a row, or a row claim a tool that
+does not exist.
+
+```mermaid
+flowchart TB
+    Class["schema class\ngeometries · keypoints spec"]
+    Resolve["capabilitiesForClass"]
+    Table["GEOMETRY_CAPABILITIES\none row per GeometryType"]
+    Tool["drawing tool\nbbox · obb · polygon · polyline"]
+    Tag["tag panel\nclassification_tag"]
+    Overlay["read-only overlay\nkeypoints"]
+    Carried["carried, untouched\nmask · 3D"]
+
+    Class --> Resolve
+    Table --> Resolve
+    Resolve -->|"create: tool"| Tool
+    Resolve -->|"create: tag"| Tag
+    Resolve -->|"residence: overlay"| Overlay
+    Resolve -->|"residence: carried"| Carried
+```
+
+The result also names `authorable` (what can be created here) and `carriedOnly` (declared but not
+creatable here, so it survives a save and is never made). `ANNOTATION_TASKS` maps a task a person
+names (detection, instance segmentation, pose, lane...) to the geometries it admits. It is advisory:
+the task is kept apart from the shape and from the gesture, and the kernel stays the authority.
+
+### Where a geometry lives
+
+```mermaid
+flowchart LR
+    Wire["stored annotations\nfrom the host"]
+    Part["partitionStored"]
+    Scene["AnnotationDocument\nscene: edited, undoable"]
+    Over["overlay\nread-only, drawn over the scene"]
+    Ledger["carried ledger\nheld by the host"]
+    Save["save\nmergeCarried · deletedIds"]
+
+    Wire --> Part
+    Part -->|"drawn"| Scene
+    Part -->|"carried"| Ledger
+    Ledger -.->|"same objects"| Over
+    Scene --> Save
+    Ledger --> Save
+```
+
+The scene holds only what `DRAWN_GEOMETRY_TYPES` lists. Everything else is parsed, so a malformed
+one is still refused, and then kept beside the document by the host. `partitionStored` makes the
+split, `mergeCarried` rebuilds the full list for a save with every carried annotation as the same
+object it arrived as, and `deletedIds` is the diff a save must use: a carried annotation is never in the
+document, so a diff against the document alone would read it as deleted.
+
+### One interaction, from event to history
+
+```mermaid
+flowchart LR
+    Event["input event"]
+    Machine["interaction machine\npure transition"]
+    Effect["effect"]
+    Command["store command\ndocumentCommand"]
+    Log["CommandLog\nbounded: maxEntries · maxCost"]
+
+    Event --> Machine
+    Machine --> Effect
+    Effect --> Command
+    Command --> Log
+```
+
+`CommandLog` keeps no cap by default. Given `maxEntries` and/or `maxCost` (the sum of `Command.cost`,
+bytes) it evicts the oldest entries once either is exceeded, so their `before` documents can be
+collected. Undo then stops at the oldest retained entry, the entry just recorded is never evicted, and
+a new command still drops the redo tail. `AnnotatorStore` passes the option through.
+
+A geometry that wants to be authored implements `GeometryAuthoring` in
+[`core/capabilities/authoring.ts`](../../../../frontend/annotator/src/core/capabilities/authoring.ts):
+`bounds`, `cost` (what feeds `maxCost`) and optionally `hit` and `translate`, in native pixels with no
+scaling or rounding. Keypoints implement it concretely (`nearestKeypoint`, `moveKeypoint`,
+`keypointsMatchSpec`), and a mask only `bounds` and `cost`.
+
+### Review and save
+
+```mermaid
+sequenceDiagram
+    participant Host
+    participant Core as core
+    participant API as REST
+    participant Kernel as Python kernel
+
+    Host->>Core: documentFromWire, partitionStored
+    Core-->>Host: document + carried ledger
+    Host->>Core: edits, undo, redo
+    Host->>Core: diff, mergeCarried, deletedIds
+    Host->>API: create, update, delete
+    API->>Kernel: validate and store
+    Kernel-->>API: accept or refuse
+```
+
+### Who is authoritative
+
+```mermaid
+flowchart LR
+    subgraph Frontend["frontend core: advisory"]
+        Table2["capability table"]
+        Tasks["task table"]
+        Match["keypointsMatchSpec"]
+    end
+
+    subgraph Kernel2["Python kernel: authoritative"]
+        Schema["schema and class geometries"]
+        Rules["annotation validation"]
+    end
+
+    Frontend -->|"guards the UI"| Host2["a host"]
+    Host2 -->|"requests"| Kernel2
+    Kernel2 -->|"refusals"| Host2
+```
+
+The core never decides what is legal; it decides what the editor offers. A guard here is there to
+avoid a pointless round trip, and the kernel refuses what it must regardless.
+
+### What each geometry can do today
+
+| Geometry | Create | Display | Select | Edit | Review | Persist | Export |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `bbox` | tool | scene | yes | full | yes | authored | by task and format |
+| `obb` | tool | scene | yes | full | yes | authored | by task and format |
+| `polygon` | tool | scene | yes | full | yes | authored | by task and format |
+| `polyline` (lane) | tool | scene | yes | full | yes | authored | by task and format |
+| `classification_tag` | tag | scene | yes | full | yes | authored | by task and format |
+| `mask` (raster) | none | no | no | none | no | round trip | by task and format |
+| `keypoints` / skeleton | none | overlay, read-only | no | none | yes | round trip | by task and format |
+| `polyline_3d`, `cuboid_3d` | none | no (a host may project them read-only) | no | none (the scan editor edits them) | no | round trip | by task and format |
+
+Export is a kernel and format concern; which formats take which task is in
+[`support-matrix.md`](../../support-matrix.md).
+
+**Native editing of masks and keypoints is not implemented.** The table states the contract those
+tools will be built against, not a capability that exists.
+
+### Remaining work
+
+Raster masks:
+
+- decode and encode COCO RLE
+- painting and erasing, with the raster tools
+- a hit test for a mask
+- use of `maxCost` so raster history stays bounded
+
+Keypoints:
+
+- a placement and drag tool, on `nearestKeypoint` and `moveKeypoint`
+- a visibility toggle
+- skeleton controls driven by the class's spec
+- host effects to save the result
+- keyboard bindings
+
 ## Zero runtime dependencies
 
 `package.json` has no `dependencies` at all. The root entrypoint is headless and never

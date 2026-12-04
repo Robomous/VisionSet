@@ -206,3 +206,64 @@ describe("a command that changed nothing is not history", () => {
     expect(log.redoLabel).toBe("add sign");
   });
 });
+
+describe("bounded history", () => {
+  const add = (log: CommandLog, id: string, cost?: number) =>
+    log.execute({ ...addAnnotationCommand(annotation(id)), cost });
+
+  it("is unbounded by default", () => {
+    const log = new CommandLog(documentOf());
+    for (let i = 0; i < 500; i += 1) add(log, `n${i}`, 1e9);
+    expect(log.undoDepth).toBe(500);
+  });
+
+  it("evicts the oldest entries past maxEntries, and undo stops at the oldest kept", () => {
+    const log = new CommandLog(documentOf(), { maxEntries: 3 });
+    for (const id of ["a", "b", "c", "d", "e"]) add(log, id);
+    expect(log.undoDepth).toBe(3);
+    while (log.undo());
+    expect(idsOf(log.document)).toEqual(["a", "b"]);
+    while (log.redo());
+    expect(idsOf(log.document)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+
+  it("evicts by cost, and never the entry just executed", () => {
+    const log = new CommandLog(documentOf(), { maxCost: 10 });
+    add(log, "a", 4);
+    add(log, "b", 4);
+    add(log, "c", 4);
+    expect(log.undoDepth).toBe(2);
+    add(log, "huge", 100);
+    expect(log.undoDepth).toBe(1);
+    expect(log.undoLabel).not.toBeNull();
+    expect(idsOf(log.document)).toEqual(["a", "b", "c", "huge"]);
+    log.undo();
+    expect(idsOf(log.document)).toEqual(["a", "b", "c"]);
+  });
+
+  it("counts a dropped redo tail out of the retained cost", () => {
+    const log = new CommandLog(documentOf(), { maxCost: 10 });
+    add(log, "a", 6);
+    log.undo();
+    add(log, "b", 6);
+    expect(log.undoDepth).toBe(1);
+    add(log, "c", 4);
+    expect(log.undoDepth).toBe(2);
+  });
+
+  it("still clears redo on a new execute", () => {
+    const log = new CommandLog(documentOf(), { maxEntries: 2 });
+    add(log, "a");
+    add(log, "b");
+    log.undo();
+    expect(log.canRedo).toBe(true);
+    add(log, "c");
+    expect(log.canRedo).toBe(false);
+    expect(idsOf(log.document)).toEqual(["a", "c"]);
+  });
+
+  it("refuses a bound that could retain nothing", () => {
+    expect(() => new CommandLog(documentOf(), { maxEntries: 0 })).toThrow(RangeError);
+    expect(() => new CommandLog(documentOf(), { maxCost: -1 })).toThrow(RangeError);
+  });
+});

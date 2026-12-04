@@ -84,7 +84,7 @@ import type { LabelClass } from "../types";
 export type Tool = "select" | "bbox" | "obb" | "polygon" | "polyline";
 
 /** The tools that draw, in the order a strip filtered by one class offers them. */
-const DRAWING_TOOLS = ["bbox", "obb", "polygon", "polyline"] as const satisfies readonly Tool[];
+export const DRAWING_TOOLS = ["bbox", "obb", "polygon", "polyline"] as const satisfies readonly Tool[];
 
 type DrawingTool = (typeof DRAWING_TOOLS)[number];
 
