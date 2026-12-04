@@ -136,20 +136,10 @@ class SqliteProgressReporter:
     ) -> None:
         try:
             with self._store.unit_of_work() as uow:
-                job = uow.jobs.get(self._job_id)
-                if job is None:
-                    return
-                uow.jobs.update(
-                    job.model_copy(
-                        update={
-                            "processed": processed,
-                            # ``None`` says nothing about a total an earlier call
-                            # established, rather than clearing it — the port's
-                            # rule, and the reason this is not a plain assignment.
-                            "total": job.total if total is None else total,
-                            "failures": failures,
-                        }
-                    )
+                # ``None`` says nothing about a total an earlier call established,
+                # rather than clearing it — the port's rule.
+                uow.record_job_progress(
+                    self._job_id, processed=processed, total=total, failures=failures
                 )
         except VisionSetError:
             # A progress write is a courtesy to a poller. Losing one to a busy

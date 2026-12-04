@@ -21,14 +21,24 @@ without threads at all, because the seam is an injectable executor — see
 
 from __future__ import annotations
 
+import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sqlalchemy import event
 
 from visionset.kernel.adapters import SqliteJobQueue, SqliteMetadataStore
-from visionset.kernel.domain import BackgroundJob, BackgroundJobSpec, BackgroundJobState
+from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
+from visionset.kernel.domain import (
+    BackgroundJob,
+    BackgroundJobOutcome,
+    BackgroundJobSpec,
+    BackgroundJobState,
+)
 from visionset.kernel.services import WorkspaceService
 
 #: Long enough for a loaded CI runner, short enough that a deadlock is a failure.
@@ -142,6 +152,98 @@ def test_a_progress_write_lands_while_another_store_holds_the_workspace(root: Pa
         seen = queue_a.get(job.id)
         assert seen is not None
         assert (seen.processed, seen.total) == (42, 100)
+    finally:
+        store_a.close()
+        store_b.close()
+
+
+@contextmanager
+def between_its_read_and_its_write(
+    store: SqliteMetadataStore, act: Callable[[], object]
+) -> Iterator[None]:
+    """Run ``act`` on another store once ``store`` has read a job row it has not yet written.
+
+    That is the window a write built from an earlier read has to survive. A
+    store that writes before it reads, inside one statement, has no such window:
+    ``act`` then runs once the block is done.
+    """
+    fired: list[bool] = []
+
+    def interleave(connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        reading = re.match(r"\s*SELECT\b.*\bFROM\s+job\b", statement, re.IGNORECASE | re.DOTALL)
+        if fired or not reading or connection.connection.dbapi_connection.in_transaction:
+            return
+        fired.append(True)
+        act()
+
+    engine = store._engine  # noqa: SLF001 - the hook has to sit on this store's own engine
+    event.listen(engine, "after_cursor_execute", interleave)
+    try:
+        yield
+    finally:
+        event.remove(engine, "after_cursor_execute", interleave)
+    if not fired:
+        act()
+
+
+def test_a_cancel_racing_a_finish_never_puts_the_job_back_to_running(root: Path) -> None:
+    store_a, queue_a = queue_over(root)
+    store_b, queue_b = queue_over(root)
+    try:
+        job = queue_a.enqueue(BackgroundJobSpec(type=TYPE))
+        queue_a.claim("a")
+        done = BackgroundJobOutcome(state=BackgroundJobState.SUCCEEDED, processed=1, total=1)
+
+        with between_its_read_and_its_write(store_a, lambda: queue_b.finish(job.id, done)):
+            answered = queue_a.request_cancel(job.id)
+
+        settled = queue_b.get(job.id)
+        assert settled is not None
+        assert settled.state is BackgroundJobState.SUCCEEDED
+        assert settled.finished_at is not None
+        assert answered.state in {BackgroundJobState.RUNNING, BackgroundJobState.SUCCEEDED}
+    finally:
+        store_a.close()
+        store_b.close()
+
+
+def test_a_cancel_racing_a_claim_never_settles_a_job_a_dispatcher_holds(root: Path) -> None:
+    store_a, queue_a = queue_over(root)
+    store_b, queue_b = queue_over(root)
+    try:
+        job = queue_a.enqueue(BackgroundJobSpec(type=TYPE))
+
+        claims: list[BackgroundJob | None] = []
+
+        with between_its_read_and_its_write(store_a, lambda: claims.append(queue_b.claim("b"))):
+            queue_a.request_cancel(job.id)
+
+        stored = queue_b.get(job.id)
+        assert stored is not None and stored.cancel_requested
+        # Whichever landed first, the row agrees with the claim: a dispatcher that
+        # holds the job sees it running and asked to stop, never already settled.
+        expected = BackgroundJobState.CANCELLED if claims == [None] else BackgroundJobState.RUNNING
+        assert stored.state is expected
+    finally:
+        store_a.close()
+        store_b.close()
+
+
+def test_a_progress_write_never_drops_a_cancel_requested_beside_it(root: Path) -> None:
+    store_a, queue_a = queue_over(root)
+    store_b, queue_b = queue_over(root)
+    try:
+        job = queue_a.enqueue(BackgroundJobSpec(type=TYPE))
+        queue_a.claim("a")
+        reporter = SqliteProgressReporter(store_a, job.id, min_interval_s=0)
+
+        with between_its_read_and_its_write(store_a, lambda: queue_b.request_cancel(job.id)):
+            reporter.report(processed=3, total=9)
+
+        stored = queue_b.get(job.id)
+        assert stored is not None
+        assert (stored.processed, stored.total, stored.cancel_requested) == (3, 9, True)
+        assert reporter.is_cancelled()
     finally:
         store_a.close()
         store_b.close()

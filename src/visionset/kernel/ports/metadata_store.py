@@ -31,6 +31,7 @@ from visionset.kernel.domain import (
     FrameOccurrence,
     InferenceConnection,
     IngestJob,
+    ItemFailure,
     Modality,
     ObservedLabel,
     OpenBatchWork,
@@ -275,6 +276,36 @@ class UnitOfWork(Protocol):
         Answers ``None`` when the queue is empty **and** when a race was lost.
         The two are indistinguishable to a dispatcher and both mean "poll again",
         so distinguishing them would be a return value nobody could act on.
+        """
+        ...
+
+    def request_job_cancel(self, job_id: UUID, *, now: datetime) -> BackgroundJob | None:
+        """Settle a queued job ``cancelled``, flag a running one, leave a settled one.
+
+        Guarded ``UPDATE`` statements, for :meth:`claim_job`'s reason: a ``Repository.update``
+        built from an earlier read writes that read's ``state`` back, so a finish
+        landing in between was undone (the row ran again, ``running`` and never
+        settled) and a claim landing in between was settled ``cancelled`` under
+        the dispatcher holding it. Each statement re-tests ``state`` on the row
+        it changes, so whatever moved the row first wins.
+
+        Answers the row as it now stands, or ``None`` when there is no such job.
+        """
+        ...
+
+    def record_job_progress(
+        self,
+        job_id: UUID,
+        *,
+        processed: int,
+        total: int | None,
+        failures: Sequence[ItemFailure],
+    ) -> bool:
+        """Write a job's progress columns and nothing else; ``total=None`` keeps the stored one.
+
+        Never a whole-row write, so a cancel requested while a run reports is
+        never overwritten by the reporter's earlier read of the flag. Answers
+        whether the row exists.
         """
         ...
 

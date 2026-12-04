@@ -75,6 +75,7 @@ from visionset.kernel.domain import (
     Batch,
     BatchState,
     FrameOccurrence,
+    ItemFailure,
     Modality,
     ObservedLabel,
     OpenBatchWork,
@@ -602,6 +603,57 @@ class SqlUnitOfWork:
         if result.rowcount != 1:
             return None
         return self.jobs.get(candidate)
+
+    def request_job_cancel(self, job_id: UUID, *, now: datetime) -> BackgroundJob | None:
+        """Two guarded ``UPDATE`` statements, queued first — see the port for the race they close.
+
+        A row claimed between the two statements is caught by the second, so it is
+        flagged rather than missed; a row settled before either matches neither.
+        """
+        moves: tuple[tuple[BackgroundJobState, dict[str, Any]], ...] = (
+            (
+                BackgroundJobState.QUEUED,
+                {
+                    "state": BackgroundJobState.CANCELLED,
+                    "cancel_requested": True,
+                    "finished_at": now.isoformat(),
+                },
+            ),
+            (BackgroundJobState.RUNNING, {"cancel_requested": True}),
+        )
+        for guard, values in moves:
+            result = cast(
+                "CursorResult[Any]",
+                self._session.execute(
+                    update(t.JobRow)
+                    .where(t.JobRow.id == job_id)
+                    .where(t.JobRow.state == guard)
+                    .values(**values)
+                ),
+            )
+            if result.rowcount == 1:
+                break
+        return self.jobs.get(job_id)
+
+    def record_job_progress(
+        self,
+        job_id: UUID,
+        *,
+        processed: int,
+        total: int | None,
+        failures: Sequence[ItemFailure],
+    ) -> bool:
+        values: dict[str, Any] = {
+            "processed": processed,
+            "failures": [failure.model_dump(mode="json") for failure in failures],
+        }
+        if total is not None:
+            values["total"] = total
+        result = cast(
+            "CursorResult[Any]",
+            self._session.execute(update(t.JobRow).where(t.JobRow.id == job_id).values(**values)),
+        )
+        return result.rowcount == 1
 
     def job_head(self, job_id: UUID) -> AnnotationJob | None:
         row = self._session.get(t.AnnotationJobRow, job_id)
