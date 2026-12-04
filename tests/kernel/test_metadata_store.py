@@ -333,6 +333,11 @@ def test_labels_made_the_same_way_share_one_inference_record(tmp_path: Path) -> 
     with store.engine.connect() as connection:
         stored = connection.execute(text("select count(*) from inference_provenance")).scalar()
     assert stored == 2
+
+    with store.engine.begin() as connection:
+        connection.execute(text("delete from inference_provenance"))
+    with store.unit_of_work() as uow, pytest.raises(WorkspaceCorrupt, match="not stored"):
+        uow.annotations.get(written[0].id)
     store.close()
 
 
