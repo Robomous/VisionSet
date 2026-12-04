@@ -17,6 +17,7 @@ from tests.mcp.test_batch_tools import _connection, _FakePredictor, _predicting
 from visionset.jobs import prelabel
 from visionset.kernel.domain import PRE_LABEL_JOB_TYPE, BackgroundJobSpec
 from visionset.kernel.services import WorkspaceService
+from visionset.mcp._progress import call_cancelled
 from visionset.mcp.main import server
 
 
@@ -177,36 +178,83 @@ def test_cancelling_a_queued_run_answers_get_jobs_shape_and_is_idempotent(
     assert error(call("cancel_pre_label", job_id=str(uuid4())))["code"] == "JOB_NOT_FOUND"
 
 
+def _held_until_cancelled(monkeypatch: pytest.MonkeyPatch, *, on_pass: int) -> list[object]:
+    """Forward passes are recorded; pass ``on_pass`` stays in flight until the call is cancelled."""
+    _predicting(monkeypatch, label="sign")
+    answer = _FakePredictor.predict
+    passes: list[object] = []
+
+    def held(self: _FakePredictor, request: object) -> object:
+        passes.append(request)
+        if len(passes) == on_pass:
+            deadline = time.monotonic() + 10
+            while not call_cancelled():
+                assert time.monotonic() < deadline, "the cancel never reached the tool's thread"
+                time.sleep(0.005)
+        return answer(self, request)
+
+    monkeypatch.setattr(_FakePredictor, "predict", held)
+    return passes
+
+
+def _cancelled_once(
+    passes: list[object], on_pass: int, tool: str, arguments: dict[str, Any]
+) -> None:
+    """Call ``tool`` and cancel the request once pass ``on_pass`` is in flight."""
+
+    async def go() -> None:
+        async with Client(server) as client, anyio.create_task_group() as calls:
+
+            async def running() -> None:
+                await client.call_tool(tool, arguments)
+
+            calls.start_soon(running)
+            with anyio.fail_after(10):
+                while len(passes) < on_pass:
+                    await anyio.sleep(0.005)
+            calls.cancel_scope.cancel()
+
+    anyio.run(go)
+
+
 def test_cancelling_the_call_stops_a_run_between_whole_frames_and_settles_it_cancelled(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _, _batch_id, job_id = open_batch(monkeypatch, tmp_path, count=6)
     connection_id = _connection()
-    _predicting(monkeypatch, label="sign")
-    answer = _FakePredictor.predict
+    passes = _held_until_cancelled(monkeypatch, on_pass=2)
 
-    def slow(self: _FakePredictor, request: object) -> object:
-        time.sleep(0.15)
-        return answer(self, request)
-
-    monkeypatch.setattr(_FakePredictor, "predict", slow)
-
-    async def go() -> None:
-        async with Client(server) as client:
-            with anyio.move_on_after(0.4):
-                await client.call_tool(
-                    "pre_label_job", {"job_id": job_id, "connection": connection_id}
-                )
-
-    anyio.run(go)
+    _cancelled_once(passes, 2, "pre_label_job", {"job_id": job_id, "connection": connection_id})
 
     job = payload(call("get_job", job_id=job_id))
     run = job["pre_label_run"]
-    assert run["state"] == "cancelled"
-    assert run["stopped_early"] is True
-    assert 0 < run["assets_labeled"] < 6
-    assert job["progress"]["pre_labeled"] == run["assets_labeled"]
-    assert job["progress"]["unannotated"] == 6 - run["assets_labeled"]
+    assert len(passes) == 2
+    assert (run["state"], run["stopped_early"], run["assets_labeled"]) == ("cancelled", True, 2)
+    assert (job["progress"]["pre_labeled"], job["progress"]["unannotated"]) == (2, 4)
+
+
+@pytest.mark.parametrize("tool", ["pre_label_batch", "pre_label_project"])
+def test_cancelling_a_batch_or_project_call_stops_its_job_and_starts_no_further_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str
+) -> None:
+    named, batch_id = ingested(monkeypatch, tmp_path, count=6)
+    payload(call("approve_batch", batch_id=batch_id, jobs_of=3))
+    first, second = (
+        str(job["id"]) for job in payload(call("start_batch", batch_id=batch_id))["jobs"]
+    )
+    connection_id = _connection()
+    passes = _held_until_cancelled(monkeypatch, on_pass=2)
+    target = {"batch_id": batch_id} if tool == "pre_label_batch" else {"project": named}
+
+    _cancelled_once(passes, 2, tool, {**target, "connection": connection_id})
+
+    stopped = payload(call("get_job", job_id=first))
+    untouched = payload(call("get_job", job_id=second))
+    assert len(passes) == 2
+    assert stopped["pre_label_run"]["state"] == "cancelled"
+    assert (stopped["progress"]["pre_labeled"], stopped["progress"]["unannotated"]) == (2, 1)
+    assert untouched["pre_label_run"] is None
+    assert untouched["progress"]["unannotated"] == 3
 
 
 def test_next_pending_returns_only_unannotated_assets_and_shrinks_as_you_work(
