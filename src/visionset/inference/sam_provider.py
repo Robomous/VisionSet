@@ -593,7 +593,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
         model_id="Zigeng/SlimSAM-uniform-77",
         model_revision="79c09c1ce6b4ae51f00634ed171d9b8e888f6911",
         family="sam",
-        hint="SlimSAM — about 47 MB, the lightest point model here",
+        hint="SlimSAM — about 39 MB, the lightest point model here",
         evidence=evidence.slimsam(
             "Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911"
         ),

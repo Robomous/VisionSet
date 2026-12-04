@@ -1,0 +1,42 @@
+{
+  "model_id": "Zigeng/SlimSAM-uniform-77",
+  "revision": "79c09c1ce6b4ae51f00634ed171d9b8e888f6911",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/Zigeng/SlimSAM-uniform-77",
+    "revision": "79c09c1ce6b4ae51f00634ed171d9b8e888f6911"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 364,
+      "sha256": "75baa88a4780233d7a1d5525b702ab9552938d383f65f658d20e6c345d3f7eeb"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 38931272,
+      "sha256": "b0ee221e3d33935807a820c157fec81a537b3b9979edc88b148a8dae8bbdd5d2"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 466,
+      "sha256": "225545a743c654e3c495ec6f545a0eaba57c8ba3fbbd8483b3cb1c0fc58db517"
+    }
+  ],
+  "adapter": {
+    "name": "sam",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "point_suggest"
+    }
+  ],
+  "runtimes": [
+    "cpu",
+    "cuda"
+  ],
+  "constraints": {},
+  "curated": false
+}

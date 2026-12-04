@@ -1,0 +1,49 @@
+{
+  "model_id": "facebook/sam2.1-hiera-base-plus",
+  "revision": "b7320756a13354e7530a63935656d35b2f91a290",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/facebook/sam2.1-hiera-base-plus",
+    "revision": "b7320756a13354e7530a63935656d35b2f91a290"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5705,
+      "sha256": "8e24a93b6a40d4dad86eaec383ce7b4044f37ec6360136460f5ff2ce55f87390"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 323476296,
+      "sha256": "2012733a0de5d03efd1bba550a2847c4551be9ef2e0d497c83074df66189f780"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 683,
+      "sha256": "6ebf229ee259368ce4a8d4f2fe893a72b053023710853e257253939e601f583d"
+    },
+    {
+      "path": "processor_config.json",
+      "size": 95,
+      "sha256": "f8a68e865cfad115c1c2763f3d93eca7b1c622da06da2a9273eb437fb2389b6d"
+    },
+    {
+      "path": "video_preprocessor_config.json",
+      "size": 705,
+      "sha256": "9fccfe5f464ec38c2f236d0e6a68e95511c80c22132fc2fa4b9f7b65f24fad95"
+    }
+  ],
+  "adapter": {
+    "name": "sam2_video",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "point_suggest"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

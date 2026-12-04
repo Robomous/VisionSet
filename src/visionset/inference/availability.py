@@ -1,10 +1,11 @@
 # usage: from visionset.inference.availability import snapshot_inventory, offline
 """What the shared Hub cache holds of one pinned snapshot, answered without a network.
 
-The evidence, in order: the library's own cached tree listing for the commit
+The evidence, in order: the artifact manifest of a curated revision
+(``inference.manifests``), the library's own cached tree listing for the commit
 (``get_cached_repo_tree``, the ``trees/<commit>.json`` a snapshot download writes),
-then the digests VisionSet recorded at download. Either lists every file of the
-revision, so a snapshot holding all of them is complete. With neither, files that
+then the digests VisionSet recorded at download. Each lists every file of the
+revision a load needs, so a snapshot holding all of them is complete. With neither, files that
 are present cannot be called complete, and the answer says so rather than guessing.
 A damage verdict (``snapshot_guard``) outranks everything.
 
@@ -31,6 +32,7 @@ from visionset.inference.checkpoints import (
 )
 from visionset.inference.digests import recorded_digests
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.manifests import manifest_for
 from visionset.inference.snapshot_guard import recorded_damage
 from visionset.kernel.domain import WeightsAvailability, WeightsCache
 from visionset.kernel.errors import LocalInferenceUnavailable
@@ -71,9 +73,14 @@ def cached_tree(hub: Any, model_id: str, commit: str) -> tuple[ListedFile, ...] 
 def local_listing(hub: Any, model_id: str, commit: str) -> tuple[ListedFile, ...] | None:
     """Every file of the revision a download fetches, from local evidence only, or ``None``.
 
-    Files :func:`checkpoints.fetched` excludes are left out, so a snapshot that
-    holds every fetched file is complete whether or not it also holds them.
+    A curated revision's manifest lists exactly the files it is fetched and loaded
+    from. Otherwise files :func:`checkpoints.fetched` excludes are left out, so a
+    snapshot that holds every fetched file is complete whether or not it also
+    holds them.
     """
+    manifest = manifest_for(model_id, commit)
+    if manifest is not None:
+        return tuple(ListedFile(one.path, one.size) for one in manifest.files)
     tree = cached_tree(hub, model_id, commit)
     if tree:
         return tuple(one for one in tree if fetched(one.path))

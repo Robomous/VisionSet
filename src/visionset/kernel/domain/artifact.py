@@ -239,8 +239,10 @@ class ArtifactManifest(BaseModel):
     files: tuple[ArtifactFile, ...] = Field(min_length=1)
     adapter: AdapterRef
     offers: tuple[VerifiedOffer, ...] = Field(min_length=1)
-    #: Where the offers were verified: ``cpu``, ``cuda``, ``browser``.
-    runtimes: tuple[str, ...] = Field(min_length=1)
+    #: Where the offers were verified on real weights: ``cpu``, ``cuda``,
+    #: ``browser``. Empty when no run has been recorded, which is a statement and
+    #: not a gap: nothing here is ever read as verification that did not happen.
+    runtimes: tuple[str, ...]
     #: Limits a caller must respect, by name, such as ``max_points``.
     constraints: dict[str, int | bool | str] = Field(default_factory=dict)
     onnx: OnnxSpec | None = None

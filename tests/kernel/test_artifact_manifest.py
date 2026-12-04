@@ -203,7 +203,6 @@ def test_a_checkpoint_manifest_lists_no_graph() -> None:
         ("offers", [{"task": "segment", "prompt": "telepathy"}]),
         ("offers", []),
         ("runtimes", ["cpu", "cpu"]),
-        ("runtimes", []),
     ],
 )
 def test_offers_and_runtimes_are_distinct_and_from_the_vocabulary(
@@ -211,6 +210,10 @@ def test_offers_and_runtimes_are_distinct_and_from_the_vocabulary(
 ) -> None:
     with pytest.raises(ValidationError):
         ArtifactManifest.model_validate(checkpoint(**{field: value}))
+
+
+def test_a_checkpoint_no_run_was_recorded_for_says_so_with_no_runtimes() -> None:
+    assert ArtifactManifest.model_validate(checkpoint(runtimes=[])).runtimes == ()
 
 
 def test_one_model_identity_is_listed_once() -> None:
