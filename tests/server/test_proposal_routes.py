@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,6 +14,8 @@ from tests.server._flow import asset_ids, open_job
 from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.kernel.domain import ModelCapability, ProposalOrigin, Task
+from visionset.server.models import ProposalOriginBody
 
 #: How the stand-in's box was made, as every surface reports it once accepted. The
 #: stand-in's download records no driver, so the runtime is honestly unknown.
@@ -171,3 +174,20 @@ def test_proposals_sent_to_another_asset_s_route_are_refused(world: World) -> No
     assert refused.status_code == 422
     assert refused.json()["code"] == "PROPOSAL_MISMATCH"
     assert _stored(world) == []
+
+
+def test_an_origin_survives_the_round_trip_through_its_body() -> None:
+    origin = ProposalOrigin(
+        job_id=uuid4(),
+        asset_id=uuid4(),
+        content_hash="deadbeef",
+        schema_version=2,
+        connection_id=uuid4(),
+        model_id="acme/detector",
+        model_revision="abc123",
+        model_ref="acme/detector@abc123",
+        prompt=ModelCapability.TEXT_DETECT,
+        task=Task.SEGMENT,
+        runtime="grounding-dino",
+    )
+    assert ProposalOriginBody.of(origin).to_domain() == origin
