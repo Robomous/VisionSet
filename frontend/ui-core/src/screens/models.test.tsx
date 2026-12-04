@@ -1144,6 +1144,7 @@ it("offers a property per dimension with a choice to make, each at All, in the p
   expect(trigger.getAttribute("aria-label")).toBe("Filter");
   expect(screen.queryByTestId("tool-count")).toBeNull();
   await userEvent.click(trigger);
+  expect(await screen.findByRole("dialog", { name: "Filter" })).toBe(screen.getByTestId("model-filter-menu-panel"));
   const properties = await screen.findAllByRole("option");
   // Each property reads its dimension — and, once chosen, its value, which none is yet.
   expect(properties.map((property) => property.textContent)).toEqual(["Origin", "Prompt", "Runs", "State"]);

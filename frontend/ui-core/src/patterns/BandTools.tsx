@@ -319,6 +319,7 @@ export function BandFilter({
           "w-60 gap-0 overflow-hidden p-0",
           current?.panelClassName,
         )}
+        aria-label={label}
         data-testid={`${testId}-panel`}
         // The search takes the focus, not the header's back arrow.
         onOpenAutoFocus={(event) => event.preventDefault()}
