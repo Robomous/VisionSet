@@ -5,7 +5,7 @@ import { modelsFor } from "../data/modelOffers";
 import { entriesOf } from "./inferenceCatalog";
 import fixture from "../testing/serverOffers.fixture.json";
 import { withOffers } from "../testing/offers";
-import { admissionProse, entryUnavailable, unavailableFor, unavailableProse } from "./modelAvailability";
+import { admissionProse, entryUnavailable, localRuntimeRefusal, unavailableFor, unavailableProse } from "./modelAvailability";
 import { preLabelModels, schemaGeometries } from "./preLabelModels";
 
 function row(overrides: Record<string, unknown> = {}): Connection {
@@ -125,6 +125,13 @@ describe("weights and connection kind", () => {
     expect(unavailableProse(unavailableFor(row({ weights_cache: { status: "missing" } }), [ASK], [])!)).toBe(
       "Not in the shared cache.",
     );
+  });
+
+  it("reads the runtime refusal of the curated model at any revision, for local connections only", () => {
+    const entries = [{ model_id: "acme/dino", model_revision: "r1", runtime: { supported: false, code: "X", reason: "No torch." } }];
+    expect(localRuntimeRefusal(row({ model_revision: "r2" }), entries)).toBe("No torch.");
+    expect(localRuntimeRefusal(row({ connection_type: "http" }), entries)).toBeNull();
+    expect(localRuntimeRefusal(row({ model_id: "acme/other" }), entries)).toBeNull();
   });
 
   it("applies the local runtime refusal to local connections only", () => {

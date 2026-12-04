@@ -91,9 +91,11 @@ export interface ModelSheetProps {
   readonly onClose: () => void;
   readonly onEdit: (connection: Connection) => void;
   readonly onDelete: (connection: Connection) => void;
+  /** This machine's refusal to run the model locally, as the server wrote it. */
+  readonly runtimeRefusal?: string | null;
 }
 
-export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDelete }: ModelSheetProps): JSX.Element {
+export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDelete, runtimeRefusal = null }: ModelSheetProps): JSX.Element {
   // The model last shown, so the sheet leaves with it on screen rather than empty.
   const [last, setLast] = useState(connection);
   if (connection !== undefined && connection !== last) setLast(connection);
@@ -135,6 +137,7 @@ export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDe
           onClose={onClose}
           onEdit={() => onEdit(shown)}
           onDelete={() => onDelete(shown)}
+          runtimeRefusal={runtimeRefusal}
         />
       )}
     </SideSheet>
@@ -148,6 +151,7 @@ function ModelDetail({
   onClose,
   onEdit,
   onDelete,
+  runtimeRefusal,
 }: {
   readonly connection: Connection;
   readonly position: ModelSheetProps["position"];
@@ -155,6 +159,7 @@ function ModelDetail({
   readonly onClose: () => void;
   readonly onEdit: () => void;
   readonly onDelete: () => void;
+  readonly runtimeRefusal: string | null;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
   const weights = useDownloadRun(connection);
@@ -200,8 +205,17 @@ function ModelDetail({
             </span>
           </Property>
           {/* The kind, then whichever of device and precision it carries — nothing drawn for one it does not. */}
-          <Property icon={Cpu} label="Runs on" testId="sheet-runs">
-            {runsOn}
+          <Property icon={Cpu} label="Runs on" align={runtimeRefusal === null ? "center" : "start"} testId="sheet-runs">
+            {runtimeRefusal === null ? (
+              runsOn
+            ) : (
+              <span className="flex flex-col gap-1">
+                <span>{runsOn}</span>
+                <span className="text-xs leading-5 text-pretty text-warning" data-testid="sheet-runtime-refusal">
+                  {runtimeRefusal}
+                </span>
+              </span>
+            )}
           </Property>
           {connection.endpoint_url != null && connection.endpoint_url !== "" && (
             <Property icon={Link2} label="Endpoint" align="start">

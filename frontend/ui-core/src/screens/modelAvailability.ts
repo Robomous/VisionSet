@@ -46,10 +46,8 @@ export function unavailableFor(
   const answers = questions.some((question) => modelsFor([{ offers }], question).length > 0);
   if (offers.length > 0 && !answers) return { why: "wrong-offer", serves: offers };
   if (!isUsable(connection)) {
-    const runtime = connection.connection_type === "local" ? entry?.runtime : undefined;
-    if (runtime !== undefined && !runtime.supported && runtime.reason != null) {
-      return { why: "runtime", message: runtime.reason };
-    }
+    const refusal = localRuntimeRefusal(connection, entries);
+    if (refusal !== null) return { why: "runtime", message: refusal };
     const status = connection.weights_cache?.status;
     if (connection.setup_state === "ready" && status !== undefined && status !== "available") {
       const actions = connection.allowed_actions;
@@ -64,6 +62,24 @@ export function unavailableFor(
     return { why: "not-set-up", canDownload: connection.allowed_actions.includes("download_weights") };
   }
   return answers ? null : { why: "wrong-offer", serves: offers };
+}
+
+/**
+ * The machine's refusal to run a local connection's model, as the server wrote
+ * it, or `null`. The runtime decision is about the model's family on this
+ * machine, so a connection pinned at another revision of a curated model reads
+ * the curated entry's.
+ */
+export function localRuntimeRefusal(
+  connection: Pick<Connection, "connection_type" | "model_id" | "model_revision">,
+  entries: readonly Pick<CuratedEntry, "model_id" | "model_revision" | "runtime">[],
+): string | null {
+  if (connection.connection_type !== "local") return null;
+  const entry =
+    entries.find((one) => one.model_id === connection.model_id && one.model_revision === connection.model_revision) ??
+    entries.find((one) => one.model_id === connection.model_id);
+  const runtime = entry?.runtime;
+  return runtime !== undefined && !runtime.supported && runtime.reason != null ? runtime.reason : null;
 }
 
 /**

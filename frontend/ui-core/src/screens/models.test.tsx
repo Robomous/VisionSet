@@ -1531,11 +1531,10 @@ it("never re-reads a list nothing is moving in", async () => {
   const first = reads;
   await new Promise((done) => setTimeout(done, CONNECTION_POLL_MS * 2));
   expect(reads).toBe(first);
-  // Nor was the catalog ever asked for. It is the connection form's read, and
-  // the form is arranged to exist only while its dialog is open - a claim only a
-  // request log can hold, because the browser suite stubs that route for every
-  // scenario and would answer a stray request without complaining.
-  expect(sent.some((one) => one.url.includes("/inference/providers"))).toBe(false);
+  // The catalog is asked once, for the runtime decision, and the poll never re-asks
+  // it - a claim only a request log can hold, because the browser suite stubs that
+  // route for every scenario and would answer a repeat without complaining.
+  expect(sent.filter((one) => one.url.includes("/inference/providers"))).toHaveLength(1);
 });
 
 it("shows no progress for a connection that has never been downloaded", async () => {
@@ -1845,6 +1844,34 @@ it("shows why an offer cannot run here and keeps it selectable", async () => {
   const row = modelRow(SAM3);
   expect(row.contains(refusals[0]!)).toBe(true);
   expect(row.getAttribute("aria-disabled")).toBeNull();
+});
+
+it("says in the table and the sheet that this machine cannot run a ready local model", async () => {
+  const reason = "Local inference for this model is not supported on macOS Intel (x86_64).";
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; runtime: Record<string, unknown> }[] }[];
+  };
+  for (const item of served.items) {
+    for (const entry of item.curated) entry.runtime = { supported: false, code: "UNSUPPORTED_PLATFORM", reason };
+  }
+  listing([
+    connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
+    connection({ id: "22222222-2222-4222-8222-222222222222", name: "remote", connection_type: "http", device: null, precision: null, endpoint_url: "http://gpu:8000" }),
+  ]);
+  catalog(served);
+  renderModels();
+
+  const row = await screen.findByTestId("connection-sam2-local");
+  const refusal = await within(row).findByTestId("connection-runtime-refusal");
+  expect(refusal.textContent).toContain("Not supported here");
+  expect(refusal.textContent).toContain(reason);
+  expect(within(row).queryByTestId("connection-source")).toBeNull();
+  const remote = screen.getByTestId("connection-remote");
+  expect(within(remote).queryByTestId("connection-runtime-refusal")).toBeNull();
+  expect(within(remote).getByTestId("connection-source")).toBeTruthy();
+
+  const sheet = await openSheet("sam2-local");
+  expect(within(sheet).getByTestId("sheet-runtime-refusal").textContent).toBe(reason);
 });
 
 it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
