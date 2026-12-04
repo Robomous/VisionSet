@@ -130,6 +130,19 @@ def _launch(client: httpx.Client, source_id: str) -> dict[str, Any]:
     return dict(response.json())
 
 
+def _cancel_when_not_busy(client: httpx.Client, job_id: str, within: float = 60) -> httpx.Response:
+    """Cancel writes the workspace, so a running ingest may answer WORKSPACE_BUSY (503): retry."""
+    deadline = time.monotonic() + within
+    while True:
+        response = client.post(f"/background-jobs/{job_id}/cancel")
+        if response.status_code != 503:
+            return response
+        assert response.json()["error"]["code"] == "WORKSPACE_BUSY", response.text
+        remaining = deadline - time.monotonic()
+        assert remaining > 0, f"cancel was still WORKSPACE_BUSY after {within}s"
+        time.sleep(min(float(response.headers.get("Retry-After", 1)), remaining))
+
+
 def test_a_job_queued_behind_a_running_one_is_cancelled_over_rest(
     installed: Path, served: tuple[str, Path, Path], tmp_path: Path
 ) -> None:
@@ -151,8 +164,8 @@ def test_a_job_queued_behind_a_running_one_is_cancelled_over_rest(
 
         queued = client.get("/background-jobs", params={"state": "queued"}).json()["items"]
         (waiting,) = [job for job in queued if job["type"] == "ingest.resume"]
-        cancelled = client.post(f"/background-jobs/{waiting['id']}/cancel")
-        assert cancelled.status_code == 200
+        cancelled = _cancel_when_not_busy(client, waiting["id"])
+        assert cancelled.status_code == 200, cancelled.text
         assert cancelled.json()["state"] == "cancelled"
 
         deadline = time.monotonic() + 120
