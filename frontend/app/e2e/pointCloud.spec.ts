@@ -31,6 +31,7 @@ const CAR: Wire["AnnotationOut"] = {
   model_ref: null,
   confidence: null,
   job_id: null,
+  inference: null,
 };
 
 interface ScanBuffer {

@@ -6,10 +6,35 @@ from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.schema import AttributeValue
 
 Provenance = Literal["human", "model", "import"]
+
+
+class InferenceProvenance(BaseModel):
+    """How a model produced a label: which checkpoint, asked for what, how, and run by what.
+
+    A value, not a reference: the connection that ran the model may be renamed,
+    re-pointed or deleted afterwards, and none of that rewrites how an existing
+    label was made. ``None`` on any optional field means it was not recorded,
+    never "none". The prompt's *contents* (the phrases, the points) are not
+    part of it; only the kind of prompt is.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    #: The connection's configured checkpoint and its exact revision when it answered.
+    model_id: str = Field(min_length=1)
+    model_revision: str = Field(min_length=1)
+    #: The task whose offer produced the region, or ``None`` when the model's
+    #: offers could not attribute its shape to exactly one task.
+    task: Task | None = None
+    prompt: ModelCapability | None = None
+    #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …).
+    runtime: str | None = None
 
 
 class AnnotationTotals(BaseModel):
@@ -105,9 +130,15 @@ class Annotation(BaseModel):
     #: would mean every existing row is invalid, which is a statement about this
     #: schema rather than about the data.
     job_id: UUID | None = None
+    #: How the model that made this label was run. ``None`` means not recorded:
+    #: every label written before the record existed, and every one a client
+    #: wrote through the annotation endpoints, which take ``model_ref`` alone.
+    inference: InferenceProvenance | None = None
 
     @model_validator(mode="after")
     def _model_provenance_requires_ref(self) -> Annotation:
         if self.provenance == "model" and self.model_ref is None:
             raise ValueError("provenance='model' requires model_ref")
+        if self.inference is not None and self.provenance != "model":
+            raise ValueError("only a provenance='model' annotation carries an inference record")
         return self

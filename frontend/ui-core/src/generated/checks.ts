@@ -45,6 +45,9 @@ export const checkClassificationBody: Check<Schemas["ClassificationBody"]> =
 export const checkCuboid3DBody: Check<Schemas["Cuboid3DBody"]> =
   /*#__PURE__*/ object({ "center": [true, tuple([isNumber, isNumber, isNumber] as const)], "size": [true, tuple([isNumber, isNumber, isNumber] as const)], "type": [true, lit("cuboid_3d")], "yaw": [true, isNumber] } as const);
 
+export const checkInferenceProvenanceOut: Check<Schemas["InferenceProvenanceOut"]> =
+  /*#__PURE__*/ object({ "model_id": [true, isString], "model_revision": [true, isString], "prompt": [true, either([isString, isNull] as const)], "runtime": [true, either([isString, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
+
 export const checkVertexVisibility: Check<Schemas["VertexVisibility"]> =
   /*#__PURE__*/ oneOf([0, 1, 2] as const);
 
@@ -67,7 +70,7 @@ export const checkPolylineBody: Check<Schemas["PolylineBody"]> =
   /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polyline")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
 
 export const checkAnnotationOut: Check<Schemas["AnnotationOut"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "inference": [true, either([checkInferenceProvenanceOut, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
 
 export const checkAnnotationPage: Check<Schemas["AnnotationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnnotationOut)], "total": [true, isInteger] } as const);
@@ -490,10 +493,10 @@ export const checkProposalAcceptanceOut: Check<Schemas["ProposalAcceptanceOut"]>
   /*#__PURE__*/ object({ "already_accepted": [true, isInteger], "written": [true, arrayOf(checkAnnotationOut)] } as const);
 
 export const checkProposalOriginBody: Check<Schemas["ProposalOriginBody"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "connection_id": [true, isString], "content_hash": [true, isString], "job_id": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "prompt": [true, isString], "schema_version": [true, isInteger], "task": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "connection_id": [true, isString], "content_hash": [true, isString], "job_id": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "prompt": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkProposalOut: Check<Schemas["ProposalOut"]> =
-  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString] } as const);
+  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkProposalSetOut: Check<Schemas["ProposalSetOut"]> =
   /*#__PURE__*/ object({ "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);

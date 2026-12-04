@@ -1103,6 +1103,7 @@ function storedBox(assetId: string): Wire["AnnotationOut"] {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 
@@ -1193,6 +1194,7 @@ test("selecting on the canvas scrolls the object's row into view", async ({ page
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   }));
   await openJob(page, sent, undefined, undefined, undefined, seeded);
 

@@ -200,14 +200,26 @@ cache.
   `unprompted` (nothing asked; the model answers about the whole image) join `text_detect` as the
   kinds a schema can be turned into. `point_suggest` stays a one-click prompt and is refused for
   a schema-prompted run.
-- **The prompt kind is not stored on a label.** An accepted proposal records `provenance=model`,
-  `model_ref` and `confidence` - the fields an annotation already has. The task and prompt kind
-  would need a new stored column, which is a migration and its own decision; until then they live
-  only on the proposal's origin.
+- **A label records how it was made** (superseding the first cut, which stored only
+  `provenance=model`, `model_ref` and `confidence`). A pre-label run and an accepted proposal also
+  write an inference record: the connection's model id and exact revision, the task, the prompt
+  kind and the driver (`runtime`) - never the prompt's contents. The task is the one whose offer
+  produces the region's shape; a shape two offered tasks both produce is attributed to neither
+  (`null`), never guessed, and so is a driver the connection never recorded. A proposal carries its
+  task and its origin the runtime, both inside its id, so acceptance writes exactly what was
+  proposed. Labels a client writes through the annotation endpoints, and every label older than
+  migration 33, read `inference: null`. An edit keeps the stored record, as it keeps `model_ref`.
+- **Stored once, not per label.** The record is a row of `inference_provenance` whose id is a
+  UUIDv5 of its content, and `annotation.inference_id` names it; a run that writes ten thousand
+  labels the same way writes one row. The alternatives were worse: columns on `annotation` copy
+  the same four strings onto every label; a reference to the connection or to the job breaks
+  provenance the day a connection is re-pointed or deleted, which is why `model_ref` was
+  denormalised in the first place. The record is not a field of a release manifest, so no manifest
+  hash, and no release verification, changes.
 - **A proposal is stateless.** Nothing about a proposal is stored between `propose` and
   `accept`. Its id is a UUIDv5 of its origin (job, asset, content hash, pinned schema version,
-  connection, model id and revision, `model_ref`, prompt kind, task) and its class, confidence and
-  geometry, and that id becomes the annotation's id. Acceptance recomputes it, so an edited
+  connection, model id and revision, `model_ref`, prompt kind, task, runtime) and its class,
+  confidence, task and geometry, and that id becomes the annotation's id. Acceptance recomputes it, so an edited
   proposal is refused (`PROPOSAL_MISMATCH`); compares the origin with the asset's pixels, the
   batch's pin and the connection's model as they are now, so a proposal made against any of
   them before it changed is refused (`PROPOSAL_STALE`); and skips an id already stored, so

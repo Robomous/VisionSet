@@ -38,6 +38,7 @@ function box(id: string, x: number, y: number): unknown {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

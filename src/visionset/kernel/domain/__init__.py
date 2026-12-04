@@ -34,6 +34,7 @@ from visionset.kernel.domain.annotation import (
     Annotation,
     AnnotationSummary,
     AnnotationTotals,
+    InferenceProvenance,
     Provenance,
 )
 from visionset.kernel.domain.artifact import (
@@ -1196,6 +1197,7 @@ __all__ = [
     "IngestResult",
     "IngestState",
     "InferenceConnection",
+    "InferenceProvenance",
     "ItemFailure",
     "IssuedToken",
     "KeypointSpec",

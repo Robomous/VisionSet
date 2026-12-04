@@ -39,7 +39,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from visionset.inference.families import WORDS
-from visionset.inference.providers import ProviderPool, resident
+from visionset.inference.providers import ProviderPool, recorded_runtime, resident
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
@@ -58,6 +58,7 @@ from visionset.kernel.domain import (
     ClassListPrompt,
     CompatibilityQuestion,
     GeometryType,
+    InferenceProvenance,
     LabelClass,
     ModelCapability,
     NoPrompt,
@@ -525,6 +526,11 @@ class ResolvedOffers:
     def tasks(self) -> tuple[Task, ...]:
         return tuple(sorted({offer.task for offer in self.offers}, key=lambda task: task.value))
 
+    def task_of(self, shape: GeometryType) -> Task | None:
+        """The one task whose offers produce ``shape``, or ``None`` when it is not one."""
+        tasks = {offer.task for offer in self.offers if shape in offer.produces}
+        return next(iter(tasks)) if len(tasks) == 1 else None
+
 
 def resolve_offers(
     declared: ServedFamily, selection: OutputSelection, *, connection_name: str
@@ -862,6 +868,16 @@ def pre_label(
     asked = prompt_for(plan.prompt, plan.asked)
     classes = class_by_answer({phrase: phrase for phrase in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
+    runtime = recorded_runtime(connection)
+
+    def inference_of(shape: GeometryType) -> InferenceProvenance:
+        return InferenceProvenance(
+            model_id=connection.model_id,
+            model_revision=connection.model_revision,
+            task=offers.task_of(shape),
+            prompt=plan.prompt,
+            runtime=runtime,
+        )
 
     targets, protected = _targets(
         workspace,
@@ -915,6 +931,7 @@ def pre_label(
                 schema_version=schema.version,
                 class_by_answer=classes,
                 admits=admits,
+                inference_of=inference_of,
             )
             discarded += dropped
             in_bounds = [
@@ -1357,6 +1374,7 @@ def _annotations_from(
     schema_version: int,
     class_by_answer: Mapping[str, str],
     admits: Mapping[str, frozenset[GeometryType]],
+    inference_of: Callable[[GeometryType], InferenceProvenance],
 ) -> tuple[list[Annotation], int]:
     """Regions mapped onto a class that was asked for, and how many could not be.
 
@@ -1395,6 +1413,7 @@ def _annotations_from(
                 provenance="model",
                 model_ref=answer.model_ref,
                 confidence=region.confidence,
+                inference=inference_of(region.geometry.type),
             )
         )
     return annotations, discarded

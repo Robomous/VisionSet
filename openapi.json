@@ -296,6 +296,16 @@
             "title": "Id",
             "type": "string"
           },
+          "inference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InferenceProvenanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "job_id": {
             "anyOf": [
               {
@@ -347,7 +357,8 @@
           "provenance",
           "model_ref",
           "confidence",
-          "job_id"
+          "job_id",
+          "inference"
         ],
         "title": "AnnotationOut",
         "type": "object"
@@ -4964,6 +4975,61 @@
         "title": "ImageFormat",
         "type": "string"
       },
+      "InferenceProvenanceOut": {
+        "description": "How a model produced a label. A null field was not recorded; it never means \"none\".",
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "model_id",
+          "model_revision",
+          "task",
+          "prompt",
+          "runtime"
+        ],
+        "title": "InferenceProvenanceOut",
+        "type": "object"
+      },
       "IngestFailureKind": {
         "description": "What became of one item the run could not simply read, split by remedy.\n\nAn enum rather than a plain ``str``, on exactly ``SourceKind``'s terms: the\nset is closed, no writer outside this build produces a value, and the kernel\nbranches on it. What makes it worth a type at all is that a report has to be\n**grouped**, not read \u2014 ``CorruptMedia``'s docstring is explicit that a\nreport unable to separate the kinds would bury real data loss under ordinary\noperator noise, and a reason sentence cannot be grouped on.\n\nThere is no partial read: a run reads one file at a time and a file either\ndecoded or did not. The kind that used to say \"some of this clip reached your\nbatch\" went with server-side video decoding \u2014 a clip is materialized by a\nclient now, and a materialization that stops halfway leaves an uncommitted\n``VideoImport`` rather than a half-filled batch.",
         "enum": [
@@ -7834,13 +7900,25 @@
           "label_class": {
             "title": "Label Class",
             "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
           "id",
           "label_class",
           "confidence",
-          "geometry"
+          "geometry",
+          "task"
         ],
         "title": "ProposalBody",
         "type": "object"
@@ -7884,6 +7962,17 @@
             "title": "Prompt",
             "type": "string"
           },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
           "schema_version": {
             "minimum": 1.0,
             "title": "Schema Version",
@@ -7911,7 +8000,8 @@
           "model_revision",
           "model_ref",
           "prompt",
-          "task"
+          "task",
+          "runtime"
         ],
         "title": "ProposalOriginBody",
         "type": "object"
@@ -7988,6 +8078,17 @@
           "label_class": {
             "title": "Label Class",
             "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
@@ -7995,7 +8096,8 @@
           "label_class",
           "label",
           "confidence",
-          "geometry"
+          "geometry",
+          "task"
         ],
         "title": "ProposalOut",
         "type": "object"

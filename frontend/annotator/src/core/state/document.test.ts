@@ -51,6 +51,7 @@ function annotation(id: string, overrides: Partial<Annotation> = {}): Annotation
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
     ...overrides,
   };
 }

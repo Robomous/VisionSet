@@ -499,6 +499,15 @@ Geometry = (
 
 
 @closed
+class InferenceProvenance(TypedDict):
+    model_id: str
+    model_revision: str
+    task: str | None
+    prompt: str | None
+    runtime: str | None
+
+
+@closed
 class Annotation(TypedDict):
     id: str
     asset_id: str
@@ -510,6 +519,7 @@ class Annotation(TypedDict):
     model_ref: str | None
     confidence: float | None
     job_id: str | None
+    inference: InferenceProvenance | None
 
 
 @closed
@@ -524,6 +534,7 @@ class ProposalOrigin(TypedDict):
     model_ref: str
     prompt: str
     task: str | None
+    runtime: str | None
 
 
 @closed
@@ -533,6 +544,7 @@ class Proposal(TypedDict):
     label: str | None
     confidence: float
     geometry: Geometry
+    task: str | None
 
 
 @closed

@@ -79,6 +79,7 @@ function stored(id: string, labelClass: string, geometry: unknown): unknown {
     model_ref: null,
     confidence: null,
     job_id: JOB,
+    inference: null,
   };
 }
 

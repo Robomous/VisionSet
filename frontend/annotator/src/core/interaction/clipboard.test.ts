@@ -50,6 +50,7 @@ function annotationOf(id: string, labelClass: string, geometry: Geometry, asset 
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

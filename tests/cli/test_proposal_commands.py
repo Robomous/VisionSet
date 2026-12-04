@@ -58,6 +58,13 @@ def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: 
     again = payload(root, "inference", "accept", str(document))
 
     assert [one["id"] for one in first["written"]] == [proposed["proposals"][0]["id"]]
+    assert first["written"][0]["inference"] == {
+        "model_id": STUB_MODEL_ID,
+        "model_revision": STUB_MULTI_REVISION,
+        "task": "detect",
+        "prompt": "class_list",
+        "runtime": None,
+    }
     assert again == {"written": [], "already_accepted": 1}
     assert _stored(root, job, asset) == [proposed["proposals"][0]["id"]]
 

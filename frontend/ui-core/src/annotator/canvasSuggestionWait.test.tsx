@@ -51,6 +51,7 @@ function storeWith(...boxes: readonly { readonly x: number; readonly y: number; 
         model_ref: null,
         confidence: null,
         job_id: null,
+        inference: null,
       })),
     }),
   );

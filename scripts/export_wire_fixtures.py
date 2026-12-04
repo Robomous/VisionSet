@@ -69,10 +69,13 @@ from visionset.kernel.domain import (  # noqa: E402
     Calibration,
     CameraIntrinsics,
     GeometryType,
+    InferenceProvenance,
     LabelClass,
+    ModelCapability,
     PlumbBobDistortion,
     SchemaProvenance,
     SensorExtrinsics,
+    Task,
     asset_actions,
     asset_withheld,
     batch_actions,
@@ -188,6 +191,13 @@ def build_fixture() -> dict[str, Any]:
             provenance=ANNOTATION.provenance,
             model_ref=ANNOTATION.model_ref,
             confidence=ANNOTATION.confidence,
+            inference=InferenceProvenance(
+                model_id="yolo-v8n",
+                model_revision="1",
+                task=Task.DETECT if geometry.type is GeometryType.BBOX else None,
+                prompt=ModelCapability.CLASS_LIST,
+                runtime="http",
+            ),
         )
         for geometry in GEOMETRIES
     ]

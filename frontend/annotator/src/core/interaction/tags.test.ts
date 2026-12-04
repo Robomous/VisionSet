@@ -119,6 +119,7 @@ function annotationOf(
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

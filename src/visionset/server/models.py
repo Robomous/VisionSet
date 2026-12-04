@@ -122,6 +122,7 @@ from visionset.kernel.domain import (
     Geometry,
     GeometryType,
     ImageFormat,
+    InferenceProvenance,
     IngestFailure,
     IngestFailureKind,
     IngestJob,
@@ -2870,6 +2871,31 @@ class AnnotationUpdate(BaseModel):
         )
 
 
+class InferenceProvenanceOut(BaseModel):
+    """How a model produced a label. A null field was not recorded; it never means "none"."""
+
+    model_id: str
+    model_revision: str
+    #: A `Task` member: the task whose offer produced the shape, or null when no
+    #: single one did.
+    task: str | None
+    #: A `ModelCapability` member: the kind of prompt the model was asked with.
+    #: The prompt's contents are not recorded.
+    prompt: str | None
+    #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
+    runtime: str | None
+
+    @classmethod
+    def of(cls, value: InferenceProvenance) -> Self:
+        return cls(
+            model_id=value.model_id,
+            model_revision=value.model_revision,
+            task=None if value.task is None else value.task.value,
+            prompt=None if value.prompt is None else value.prompt.value,
+            runtime=value.runtime,
+        )
+
+
 class AnnotationOut(BaseModel):
     """One stored annotation, in the asset's own pixel frame."""
 
@@ -2887,6 +2913,10 @@ class AnnotationOut(BaseModel):
     # one job, so nothing could attribute it. Not to be confused with
     # ``provenance``, which says what *kind of thing* made it.
     job_id: UUID | None
+    # How the model was run, for a label a pre-label run or a proposal
+    # acceptance wrote. Null means not recorded: an older label, or one a client
+    # wrote with `provenance: model`, whose account of the model is `model_ref`.
+    inference: InferenceProvenanceOut | None
 
     @classmethod
     def of(cls, annotation: Annotation) -> Self:
@@ -2901,6 +2931,11 @@ class AnnotationOut(BaseModel):
             model_ref=annotation.model_ref,
             confidence=annotation.confidence,
             job_id=annotation.job_id,
+            inference=(
+                None
+                if annotation.inference is None
+                else InferenceProvenanceOut.of(annotation.inference)
+            ),
         )
 
 
@@ -2952,6 +2987,8 @@ class ProposalOriginBody(BaseModel):
     prompt: str
     #: A `Task` member, or null when the request named none.
     task: str | None
+    #: The inference driver that answered, or null when the connection recorded none.
+    runtime: str | None
 
     @classmethod
     def of(cls, origin: ProposalOrigin) -> Self:
@@ -2966,6 +3003,7 @@ class ProposalOriginBody(BaseModel):
             model_ref=origin.model_ref,
             prompt=origin.prompt.value,
             task=None if origin.task is None else origin.task.value,
+            runtime=origin.runtime,
         )
 
     def to_domain(self) -> ProposalOrigin:
@@ -2980,6 +3018,7 @@ class ProposalOriginBody(BaseModel):
             model_ref=self.model_ref,
             prompt=ModelCapability(self.prompt),
             task=None if self.task is None else Task(self.task),
+            runtime=self.runtime,
         )
 
 
@@ -2992,6 +3031,8 @@ class ProposalBody(BaseModel):
     label_class: str
     confidence: float = Field(ge=0.0, le=1.0)
     geometry: GeometryBody
+    #: A `Task` member, or null; part of what is checked.
+    task: str | None
     #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
     label: str | None = None
 
@@ -3007,6 +3048,7 @@ class ProposalBody(BaseModel):
             label_class=self.label_class,
             confidence=self.confidence,
             geometry=self.geometry.to_domain(),
+            task=None if self.task is None else Task(self.task),
         )
 
 
@@ -3021,6 +3063,9 @@ class ProposalOut(BaseModel):
     confidence: float
     #: In the asset's native pixel frame.
     geometry: GeometryBody
+    #: A `Task` member: the task whose offer produced this shape, or null when no
+    #: single one did. Recorded on the label when it is accepted.
+    task: str | None
 
 
 class ProposalSetOut(BaseModel):
@@ -3049,6 +3094,7 @@ class ProposalSetOut(BaseModel):
                     label=one.label,
                     confidence=one.confidence,
                     geometry=geometry_of(one.geometry),
+                    task=None if one.task is None else one.task.value,
                 )
                 for one in proposed.proposals
             ],
