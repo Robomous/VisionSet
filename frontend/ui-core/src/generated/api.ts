@@ -1772,6 +1772,13 @@ export interface paths {
          *     A `mask` whose `size` is not the asset's `[height, width]` is 422
          *     `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint
          *     spec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.
+         *
+         *     A model's label may name the connection that suggested it in `suggested_by`;
+         *     the stored label's `inference` is then that connection's model id, revision
+         *     and driver, with the prompt kind sent and the task. `model_ref` must be the
+         *     connection's `model_id@model_revision`, and the connection must exist and be
+         *     asked with that prompt (and answer that task in this shape, when one is
+         *     named), or this is 422 `INVALID_ANNOTATION`. Without it, `inference` is null.
          */
         post: operations["add_annotations"];
         /**
@@ -4564,6 +4571,7 @@ export interface components {
              * @enum {string}
              */
             provenance: "human" | "model" | "import";
+            suggested_by?: components["schemas"]["SuggestedByBody"] | null;
         };
         /**
          * AnnotationJobState
@@ -9298,6 +9306,24 @@ export interface components {
              * @default 1
              */
             tolerance: number;
+        };
+        /**
+         * SuggestedByBody
+         * @description Which inference connection suggested a model's label, and how it was asked.
+         *
+         *     The server records the connection's own model, revision and driver; nothing
+         *     here names a model. The prompt's contents are never sent or stored.
+         */
+        SuggestedByBody: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Prompt */
+            prompt: string;
+            /** Task */
+            task?: string | null;
         };
         /**
          * SuggestedRegion

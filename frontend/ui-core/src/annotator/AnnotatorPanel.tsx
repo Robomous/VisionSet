@@ -88,6 +88,7 @@ import {
   type AnnotationSchema,
   type AnnotatorStore,
   type AttributeValue,
+  type InferenceProvenance,
   type KeypointLabel,
   type LabelClass,
   type ScanDocument,
@@ -199,6 +200,12 @@ export interface AnnotatorPanelProps {
   /** For each drawn object a track observes, by its id in the document: the class it keeps. */
   readonly classLocks?: ReadonlyMap<string, ClassLock>;
   /**
+   * For each drawn object saved since the frame was read, by its id in the document:
+   * the inference record the server stored. A save never rewrites the document, so
+   * the record it answered with is read from here until the next read.
+   */
+  readonly savedRecords?: ReadonlyMap<string, InferenceProvenance>;
+  /**
    * The attributes form's other door: the canvas's object bar opens the same
    * form, beside the panel at its row, through this — so there is one form, one
    * state and one set of rules about when it follows the selection.
@@ -210,6 +217,7 @@ export type { TrackMark } from "./objectRowModel";
 
 const NO_TRACK_MARKS: ReadonlyMap<string, TrackMark> = new Map();
 const NO_CLASS_LOCKS: ReadonlyMap<string, ClassLock> = new Map();
+const NO_SAVED_RECORDS: ReadonlyMap<string, InferenceProvenance> = new Map();
 const NO_KEYPOINTS: readonly KeypointLabel[] = [];
 /** A scan's classes region lists every class it is handed: the scan's own, already chosen. */
 const listsEveryClass = (): boolean => true;
@@ -232,6 +240,7 @@ export function AnnotatorPanel({
   tracks,
   trackMarks = NO_TRACK_MARKS,
   classLocks = NO_CLASS_LOCKS,
+  savedRecords = NO_SAVED_RECORDS,
   attributesHandle,
 }: AnnotatorPanelProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
@@ -365,6 +374,7 @@ export function AnnotatorPanel({
             hiddenIds={hiddenIds}
             trackMarks={trackMarks}
             classLocks={classLocks}
+            savedRecords={savedRecords}
             readOnly={readOnly}
             formId={attributesForm.formId}
             onEdit={attributesForm.edit}
@@ -694,6 +704,7 @@ function AnnotationsList({
   hiddenIds,
   trackMarks,
   classLocks,
+  savedRecords,
   readOnly,
   formId,
   onEdit,
@@ -711,6 +722,7 @@ function AnnotationsList({
   readonly hiddenIds: ReadonlySet<string>;
   readonly trackMarks: ReadonlyMap<string, TrackMark>;
   readonly classLocks: ReadonlyMap<string, ClassLock>;
+  readonly savedRecords: ReadonlyMap<string, InferenceProvenance>;
   readonly readOnly: boolean;
   readonly formId: string | null;
   readonly onEdit: (annotation: Annotation) => void;
@@ -734,6 +746,7 @@ function AnnotationsList({
           hidden={hiddenIds.has(annotation.id)}
           trackMark={trackMarks.get(annotation.id)}
           classLock={classLocks.get(annotation.id)}
+          savedRecord={savedRecords.get(annotation.id)}
           onSelect={() => {
             store.select(selectOnly(annotation.id));
             onReturnFocus?.();

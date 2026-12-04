@@ -1910,6 +1910,43 @@ it("says in the table and the sheet that this machine cannot run a ready local m
   expect(within(sheet).getByTestId("sheet-runtime-refusal").textContent).toBe(reason);
 });
 
+it("states each connection's admission in the table and the sheet, consistent with the New model list", async () => {
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; admission: { state: string; reason: string | null } }[] }[];
+  };
+  for (const item of served.items) {
+    for (const entry of item.curated) {
+      if (entry.model_id === SAM_BASE_PLUS) entry.admission = { state: "pending", reason: "no permissive evidence for: training_data" };
+    }
+  }
+  listing([
+    connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
+    connection({ id: "22222222-2222-4222-8222-222222222222", name: "pinned-elsewhere", model_revision: "0".repeat(40) }),
+  ]);
+  catalog(served);
+  renderModels();
+
+  const pending = await within(await screen.findByTestId("connection-sam2-local")).findByTestId("connection-admission");
+  expect(pending.textContent).toBe("Pending review");
+  expect(within(screen.getByTestId("connection-pinned-elsewhere")).getByTestId("connection-admission").textContent).toBe("Unreviewed");
+
+  const sheet = await openSheet("sam2-local");
+  expect(within(sheet).getByTestId("sheet-admission").querySelector("dd")?.textContent).toBe(
+    "Pending review. Nothing on record yet permits its training data.",
+  );
+});
+
+it("puts no admission badge on an admitted connection, and the sheet says it is admitted", async () => {
+  listing([connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") })]);
+  catalog(SERVED);
+  renderModels();
+
+  const row = await screen.findByTestId("connection-sam2-local");
+  const sheet = await openSheet("sam2-local");
+  expect(within(sheet).getByTestId("sheet-admission").querySelector("dd")?.textContent).toBe("Admitted.");
+  expect(within(row).queryByTestId("connection-admission")).toBeNull();
+});
+
 it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
   const served = structuredClone(SERVED) as {
     items: { offers?: Record<string, unknown>; curated: { model_id: string; family: string; admission: { state: string; reason: string | null } }[] }[];

@@ -72,7 +72,7 @@ open :class:`WorkspaceService` and nothing else, and never names an adapter.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Iterator, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from uuid import UUID
@@ -92,12 +92,16 @@ from visionset.kernel.domain import (
     Batch,
     ClassificationGeometry,
     GeometryType,
+    InferenceConnection,
+    ServedCapability,
     Source,
+    SuggestionSource,
     geometry_fits_modality,
     geometry_reference,
     progress_after_annotating,
     require_calibration,
     require_scan_frame,
+    suggestion_inference,
     track_geometry_kind,
 )
 from visionset.kernel.domain.geometry import (
@@ -170,7 +174,14 @@ class AnnotationService:
 
     # --- writing: every one of them all-or-nothing -------------------------
 
-    def add(self, job_id: UUID, annotations: Sequence[Annotation]) -> list[Annotation]:
+    def add(
+        self,
+        job_id: UUID,
+        annotations: Sequence[Annotation],
+        *,
+        suggested_by: Sequence[SuggestionSource | None] = (),
+        offers_of: Callable[[str | None], Sequence[ServedCapability]] | None = None,
+    ) -> list[Annotation]:
         """Store new annotations, judged against the version the batch pinned.
 
         The whole call is one transaction and every annotation is validated
@@ -184,23 +195,37 @@ class AnnotationService:
         One :class:`AnnotationsWritten` follows the commit — one per call, not
         one per box, because the call is the thing that happened.
 
+        ``suggested_by`` is a client's claim about the model behind each label,
+        position for position (shorter is padded with ``None``). Each one named
+        is resolved inside this transaction against the stored connection and
+        ``offers_of`` its model family, and replaces whatever ``inference`` the
+        annotation carried; see :func:`suggestion_inference`.
+
         Raises:
             JobNotFound: no such job in this workspace.
             BatchNotInAnnotation: the job's batch is not open for annotation.
             JobFinished: the job is already completed.
             AssetNotInJob: an annotation names an asset the job does not carry.
             AssetNotWritable: an asset's progress says its labeling is over.
-            InvalidAnnotation: an annotation does not satisfy the pinned version.
+            InvalidAnnotation: an annotation does not satisfy the pinned version,
+                or its ``suggested_by`` names no connection, another model, or a
+                prompt or task the connection does not offer.
             CalibrationMissing: a 3D label names an asset with no calibration,
                 neither its own nor its source's.
             CalibrationResolutionMismatch: a 3D label names an asset whose
                 calibration was measured at another size.
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
+        if len(suggested_by) > len(annotations):
+            raise ValueError("suggested_by has more entries than there are annotations")
+        if offers_of is None and any(source is not None for source in suggested_by):
+            raise ValueError("suggested_by needs offers_of to judge what a connection answers")
         with self._workspace.unit_of_work() as uow:
             job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
             job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
+            if offers_of is not None:
+                annotations = _attributed(uow, annotations, suggested_by, offers_of)
             stored = self.add_in(uow, job, batch, annotations)
 
         self.announce(job.id, batch.id, AnnotationOperation.ADD, stored)
@@ -756,6 +781,36 @@ class AnnotationService:
                 f"no annotation {annotation_id} in workspace {self._workspace.workspace.name!r}"
             )
         return annotation
+
+
+def _attributed(
+    uow: UnitOfWork,
+    annotations: Sequence[Annotation],
+    suggested_by: Sequence[SuggestionSource | None],
+    offers_of: Callable[[str | None], Sequence[ServedCapability]],
+) -> list[Annotation]:
+    attributed = list(annotations)
+    read: dict[UUID, tuple[InferenceConnection, Sequence[ServedCapability]] | None] = {}
+    for index, source in enumerate(suggested_by):
+        if source is None:
+            continue
+        with _blaming(index):
+            if source.connection_id not in read:
+                found = uow.inference_connections.get(source.connection_id)
+                read[source.connection_id] = (
+                    None if found is None else (found, offers_of(found.model_family))
+                )
+            known = read[source.connection_id]
+            if known is None:
+                raise InvalidAnnotation(
+                    f"suggested_by names connection {source.connection_id}, which does not "
+                    "exist; leave suggested_by out to write the label without a record"
+                )
+            connection, offers = known
+            annotation = attributed[index]
+            record = suggestion_inference(annotation, source, connection, offers)
+            attributed[index] = annotation.model_copy(update={"inference": record})
+    return attributed
 
 
 @contextmanager

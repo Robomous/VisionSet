@@ -39,9 +39,9 @@
  * them never also selects, without a propagation rule anyone has to remember.
  */
 
-import type { Annotation, AnnotationSchema, KeypointLabel, LabelClass, ScanAnnotation } from "@visionset/annotator";
+import type { Annotation, AnnotationSchema, InferenceProvenance, KeypointLabel, LabelClass, ScanAnnotation } from "@visionset/annotator";
 import { Eye, EyeOff, MoreHorizontal, Route, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { ItemMenuBody } from "../patterns/ItemMenu";
@@ -51,7 +51,7 @@ import type { MenuGroups } from "../patterns/itemMenuModel";
 import { missingRequired, rowChips, type ValueChip } from "./attributes";
 import { TracksIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
-import { marksOf, objectMenuGroups, valueWords, type Mark, type TrackMark } from "./objectRowModel";
+import { NOT_RECORDED, marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type RecordLine, type TrackMark } from "./objectRowModel";
 import type { ClassLock } from "./reassignChoices";
 import { KEYPOINTS_READ_ONLY } from "./toolChoices";
 import { ValueChips } from "./ValueChips";
@@ -347,8 +347,21 @@ export function RowMenu({
 }
 
 /** The selected row's second line: its values as quiet chips, and each missing one outlined with the warning dot. */
-export function SelectedValues({ index, chips, missing, open }: { readonly index: number; readonly chips: readonly ValueChip[]; readonly missing: readonly string[]; readonly open: boolean }): JSX.Element | null {
-  if (chips.length === 0 && missing.length === 0) return null;
+export function SelectedValues({
+  index,
+  chips,
+  missing,
+  open,
+  record = null,
+}: {
+  readonly index: number;
+  readonly chips: readonly ValueChip[];
+  readonly missing: readonly string[];
+  readonly open: boolean;
+  /** How a model made the label, for a model's label; `null` for a person's. */
+  readonly record?: readonly RecordLine[] | null;
+}): JSX.Element | null {
+  if (chips.length === 0 && missing.length === 0 && record === null) return null;
   return (
     <div
       className={cn(
@@ -359,6 +372,7 @@ export function SelectedValues({ index, chips, missing, open }: { readonly index
     >
       <div className="min-h-0 overflow-hidden">
         <div className="pr-2 pb-2 pl-[50px]" data-testid={`object-summary-${index}`}>
+          {(chips.length > 0 || missing.length > 0) && (
           <ValueChips chips={chips}>
             {missing.map((name) => (
               <span key={name} data-testid={`object-needs-${index}-${name}`} className="flex h-[18px] items-center gap-1 rounded-[4px] px-1.5 text-[11px] text-muted-foreground ring-1 ring-border ring-inset">
@@ -368,9 +382,35 @@ export function SelectedValues({ index, chips, missing, open }: { readonly index
               </span>
             ))}
           </ValueChips>
+          )}
+          {record !== null && <ModelRecord index={index} lines={record} />}
         </div>
       </div>
     </div>
+  );
+}
+
+/** How a model made the label, as the stored record says: the selected row's inspector. */
+function ModelRecord({ index, lines }: { readonly index: number; readonly lines: readonly RecordLine[] }): JSX.Element {
+  return (
+    <dl
+      aria-label="How the model made this label"
+      data-testid={`object-record-${index}`}
+      className="mt-1 grid grid-cols-[4.75rem_minmax(0,1fr)] gap-x-2 gap-y-0.5 text-[11px] first:mt-0"
+    >
+      {lines.map((line) => (
+        <Fragment key={line.term}>
+          <dt className="text-muted-foreground">{line.term}</dt>
+          <dd
+            className={cn("min-w-0 truncate", line.value === NOT_RECORDED ? "text-muted-foreground" : "text-foreground/90")}
+            title={line.value}
+            data-testid={`object-record-${index}-${line.term.toLowerCase().replaceAll(" ", "-")}`}
+          >
+            {line.value}
+          </dd>
+        </Fragment>
+      ))}
+    </dl>
   );
 }
 
@@ -390,6 +430,8 @@ export interface ObjectRowProps {
   readonly hidden: boolean;
   readonly trackMark: TrackMark | undefined;
   readonly classLock: ClassLock | undefined;
+  /** The record the server stored for this object since the frame was read, if any. */
+  readonly savedRecord?: InferenceProvenance | undefined;
   readonly onSelect: () => void;
   readonly onToggleVisible: () => void;
   /** Absent in read-only: there is no delete to offer, so the menu has none. */
@@ -418,6 +460,7 @@ export function ObjectRow({
   hidden,
   trackMark,
   classLock,
+  savedRecord,
   onSelect,
   onToggleVisible,
   onRemove,
@@ -481,7 +524,7 @@ export function ObjectRow({
         </ActionButton>
         <RowMenu index={index} groups={groups} open={menuOpen} onOpenChange={setMenuOpen} />
       </FloatingActions>
-      <SelectedValues index={index} chips={chips} missing={missing} open={selected} />
+      <SelectedValues index={index} chips={chips} missing={missing} open={selected} record={recordLines(savedRecord === undefined ? annotation : { ...annotation, inference: savedRecord })} />
     </RowShell>
   );
 }

@@ -152,7 +152,7 @@ export function BenchmarkHost({ wirePane = false }: BenchmarkHostProps): JSX.Ele
         <aside style={PANEL}>
           <strong>What would be saved</strong>
           <pre data-testid="wire" style={{ margin: 0, overflow: "auto", fontSize: 11 }}>
-            {JSON.stringify(drawn.map(toAnnotationCreate), null, 2)}
+            {JSON.stringify(drawn.map((one) => toAnnotationCreate(one)), null, 2)}
           </pre>
         </aside>
       )}

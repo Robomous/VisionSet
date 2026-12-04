@@ -1,15 +1,20 @@
 # usage: from visionset.kernel.domain import Annotation
 from __future__ import annotations
 
-from typing import Literal
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
-from visionset.kernel.domain.offers import ModelCapability
+from visionset.kernel.domain.offers import ModelCapability, ServedCapability
 from visionset.kernel.domain.schema import AttributeValue
+from visionset.kernel.errors import InvalidAnnotation
+
+if TYPE_CHECKING:
+    from visionset.kernel.domain.inference import InferenceConnection
 
 Provenance = Literal["human", "model", "import"]
 
@@ -35,6 +40,23 @@ class InferenceProvenance(BaseModel):
     prompt: ModelCapability | None = None
     #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …).
     runtime: str | None = None
+
+
+class SuggestionSource(BaseModel):
+    """What a client says about the model behind a label it is writing.
+
+    A claim, not a record: the connection is named, never its model, and the
+    server reads the model, its revision and its driver from the stored
+    connection. Only the kind of prompt is named, never what it said.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connection_id: UUID
+    prompt: ModelCapability
+    #: ``None`` asks for the one task whose offers under ``prompt`` produce the
+    #: label's shape, and records none when that is not exactly one.
+    task: Task | None = None
 
 
 class AnnotationTotals(BaseModel):
@@ -132,7 +154,8 @@ class Annotation(BaseModel):
     job_id: UUID | None = None
     #: How the model that made this label was run. ``None`` means not recorded:
     #: every label written before the record existed, and every one a client
-    #: wrote through the annotation endpoints, which take ``model_ref`` alone.
+    #: wrote through the annotation endpoints without naming the connection that
+    #: suggested it (``SuggestionSource``).
     inference: InferenceProvenance | None = None
 
     @model_validator(mode="after")
@@ -163,3 +186,55 @@ class AnnotationReplacement(BaseModel):
     provenance: Provenance
     model_ref: str | None = None
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+def suggestion_inference(
+    annotation: Annotation,
+    source: SuggestionSource,
+    connection: InferenceConnection,
+    offers: Sequence[ServedCapability],
+) -> InferenceProvenance:
+    """The record of how ``connection`` made ``annotation``, or the refusal saying why not.
+
+    ``offers`` are what the connection's model declares. The label must be a
+    model's and name exactly the connection's model and revision, so a
+    connection re-pointed since the suggestion was made is refused rather than
+    recorded as a model that never saw the image.
+
+    Raises:
+        InvalidAnnotation: the label is not a model's, names another model, or
+            claims a prompt or task the connection does not offer.
+    """
+    configured = f"{connection.model_id}@{connection.model_revision}"
+    if annotation.provenance != "model":
+        raise InvalidAnnotation(
+            "suggested_by is only for a provenance='model' label; leave it out for any other"
+        )
+    if annotation.model_ref != configured:
+        raise InvalidAnnotation(
+            f"connection {connection.name!r} runs {configured}, and this label names "
+            f"{annotation.model_ref}; suggest again, or leave suggested_by out"
+        )
+    asked = [offer for offer in offers if offer.prompt is source.prompt]
+    if not asked:
+        raise InvalidAnnotation(
+            f"connection {connection.name!r} is not asked with {source.prompt.value}"
+        )
+    shape = annotation.geometry.type
+    if source.task is not None:
+        if not any(offer.task is source.task and shape in offer.produces for offer in asked):
+            raise InvalidAnnotation(
+                f"connection {connection.name!r} does not answer {source.task.value} "
+                f"in {shape} when asked with {source.prompt.value}"
+            )
+        task: Task | None = source.task
+    else:
+        tasks = {offer.task for offer in asked if shape in offer.produces}
+        task = next(iter(tasks)) if len(tasks) == 1 else None
+    return InferenceProvenance(
+        model_id=connection.model_id,
+        model_revision=connection.model_revision,
+        task=task,
+        prompt=source.prompt,
+        runtime=connection.recorded_runtime,
+    )

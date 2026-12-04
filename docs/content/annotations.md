@@ -449,8 +449,9 @@ the frame is outside the dataset only then; a correction nobody stands behind an
 skipped the frame) can be replaced. See [pre-labeling](batches.md#pre-labeling) for the rule.
 
 An annotation accepted from the editor's suggest tool is written this way and no other: an
-ordinary `add` carrying `provenance="model"`, the `model_ref` the suggestion named, and its
-`confidence`. There is no separate route for it, no relaxed validation, and no link back to the
+ordinary `add` carrying `provenance="model"`, the `model_ref` the suggestion named, its
+`confidence`, and `suggested_by` naming the connection that answered and the prompt kind it was
+asked with. There is no separate route for it, no relaxed validation, and no link back to the
 connection - the model's identity is **copied** at write time, so deleting the connection later
 leaves the record intact. The gesture is in [ui.md](ui.md); what it proposes is in
 [inference.md](inference.md).
@@ -459,9 +460,22 @@ leaves the record intact. The gesture is in [ui.md](ui.md); what it proposes is 
 of the connection's model id and exact revision, the `task` whose offer produced the label's
 shape, the `prompt` kind it was asked with and the driver that ran it (`runtime`: `sam`,
 `grounding-dino`, `http`, ...). A pre-label run and an accepted proposal write it, in the same
-transaction as the label. The annotation endpoints take no such field, so a label a client
-writes, including one accepted from the editor's suggest tool, carries `model_ref` alone and reads
-`inference: null`.
+transaction as the label, and so does `add` for a label that names the connection that suggested
+it.
+
+**A client names the connection, never the model.** `suggested_by` on a new label - the same field
+over REST, the CLI and MCP - carries a `connection_id`, a `prompt` kind and an optional `task`.
+Inside the write's transaction the service reads the stored connection and records *its* model id,
+revision and driver; a client cannot supply any of the three, and no input carries an `inference`
+field. The claim is checked as an accepted proposal's origin is, against what the connection is
+now: the label must be `provenance="model"`, its `model_ref` must be the connection's
+`model_id@model_revision` (a connection re-pointed since the suggestion is refused, not recorded
+as a model that never saw the image), the connection must be asked with that prompt kind, and a
+named task must be one it answers in the label's shape. Any miss refuses the whole call with
+`INVALID_ANNOTATION` and the item's `index`. Without a named task the record takes the one task
+whose offers under that prompt produce the shape, or none - the pre-label rule. Admission is not
+consulted: a verdict decides what is offered, not what an existing connection's labels may say.
+A label written without `suggested_by` reads `inference: null`.
 `null` on the whole record or on one field means *not recorded*, never "none": every label older
 than [migration 33](persistence.md#migrations-and-format_version) is one, a shape two offered
 tasks both produce has no `task`, and a connection that never recorded its driver has no

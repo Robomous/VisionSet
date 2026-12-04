@@ -211,6 +211,10 @@ cache.
   task and its origin the runtime, both inside its id, so acceptance writes exactly what was
   proposed. Labels a client writes through the annotation endpoints, and every label older than
   migration 33, read `inference: null`. An edit keeps the stored record, as it keeps `model_ref`.
+  *Amended (#1552):* a client may name the connection that suggested a label (`suggested_by`:
+  connection, prompt kind, optional task); the record is then resolved from the stored connection
+  inside the write, checked against its offers and its current model as a proposal's origin is,
+  and never taken from the client. A label that names none still reads `inference: null`.
 - **Stored once, not per label.** The record is a row of `inference_provenance` whose id is a
   UUIDv5 of its content, and `annotation.inference_id` names it; a run that writes ten thousand
   labels the same way writes one row. The alternatives were worse: columns on `annotation` copy

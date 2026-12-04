@@ -113,6 +113,7 @@ import {
   TOGGLE_HAND,
   TOGGLE_SUGGEST,
   acceptedAnnotations,
+  chosenSuggestions,
   addAnnotationsCommand,
   answered,
   armed,
@@ -153,6 +154,8 @@ import {
   type ScanDocument,
   type Suggestion,
   type SuggestionState,
+  type SuggestedBy,
+  type InferenceProvenance,
   type Tool,
   type Viewport,
 } from "@visionset/annotator";
@@ -266,7 +269,7 @@ import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { suggestModels } from "./suggestModels";
 import { defaultModel, useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
-import type { DetectionOut, SuggestionOut } from "../data/inferenceQueries";
+import type { Connection, DetectionOut, SuggestionOut } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
 import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
 import { useBrowserInferenceRuntime } from "../inference/VisionSetBrowserInferenceProvider.js";
@@ -389,7 +392,8 @@ import { toast } from "sonner";
  * others are still perfectly good proposals, and an answer that lost one shape
  * is a better outcome than an answer that lost all of them.
  */
-function readAnswer(answer: SuggestionOut): Answer {
+function readAnswer(answer: SuggestionOut, by: AskedConnection | null = null): Answer {
+  const suggestedBy = suggestedByOf(by, answer.model_ref, "point_suggest");
   const suggestions: Suggestion[] = [];
   for (const region of answer.regions) {
     try {
@@ -400,6 +404,7 @@ function readAnswer(answer: SuggestionOut): Answer {
         contour: region.contour.map(
           (point: readonly number[]) => [point[0] ?? 0, point[1] ?? 0] as Point,
         ),
+        ...(suggestedBy === undefined ? {} : { suggestedBy }),
       });
     } catch {
       continue;
@@ -413,11 +418,24 @@ function readAnswer(answer: SuggestionOut): Answer {
   };
 }
 
+type AskedConnection = Pick<Connection, "id" | "model_id" | "model_revision">;
+
+/**
+ * The claim an accepted label sends about the stored connection that answered,
+ * made only when the answer names that connection's own model: the server
+ * records the connection's model, and refuses a label naming another.
+ */
+function suggestedByOf(by: AskedConnection | null, modelRef: string, prompt: string): SuggestedBy | undefined {
+  if (by === null || modelRef !== `${by.model_id}@${by.model_revision}`) return undefined;
+  return { connection_id: by.id, prompt, task: null };
+}
+
 /**
  * A detection as the engine's answer: each candidate keeps its own score, class
  * and model, and none carries a contour, so no Detail applies to it.
  */
-function readDetection(answer: DetectionOut): Answer {
+function readDetection(answer: DetectionOut, by: AskedConnection | null = null): Answer {
+  const suggestedBy = suggestedByOf(by, answer.model_ref, "text_detect");
   const suggestions: Suggestion[] = [];
   for (const candidate of answer.candidates) {
     try {
@@ -428,6 +446,7 @@ function readDetection(answer: DetectionOut): Answer {
         contour: [],
         labelClass: candidate.label_class,
         id: candidate.id,
+        ...(suggestedBy === undefined ? {} : { suggestedBy }),
       });
     } catch {
       continue;
@@ -1189,6 +1208,9 @@ function Workspace({
    * It does survive a **class** switch — see the effect below.
    */
   const [session, setSession] = useState<SuggestionState | null>(null);
+  /** Accepted labels' claims about the connection that suggested them, sent with their first save. */
+  const suggestedBy = useRef(new Map<string, SuggestedBy>());
+  const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
   /**
    * Which of a proposal's candidates the canvas's review bar is on.
    *
@@ -1476,6 +1498,7 @@ function Workspace({
     setSession(next);
     const asked = next.serial;
     const prompt = promptOf(next);
+    const by = activeTarget.kind === "server" ? (connection ?? null) : null;
     void executor
       .suggest({
         projectId,
@@ -1492,7 +1515,7 @@ function Workspace({
       // the model's refusal. `onSuccess`/`onError` never did that.
       .then(
         (answer) => {
-          setSession((live) => (live === null ? live : answered(live, asked, readAnswer(answer))));
+          setSession((live) => (live === null ? live : answered(live, asked, readAnswer(answer, by))));
         },
         (error: unknown) => {
           setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
@@ -1516,6 +1539,7 @@ function Workspace({
     if (next === session) return;
     setSession(next);
     const asked = next.serial;
+    const by = detectConnection ?? null;
     void detectExecutor
       .detect({
         projectId,
@@ -1525,7 +1549,7 @@ function Workspace({
       })
       .then(
         (answer) => {
-          setSession((live) => (live === null ? live : answered(live, asked, readDetection(answer))));
+          setSession((live) => (live === null ? live : answered(live, asked, readDetection(answer, by))));
         },
         (error: unknown) => {
           setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
@@ -1552,6 +1576,11 @@ function Workspace({
     if (session === null || readOnly) return;
     const drawn = acceptedAnnotations(store.document, session, randomUuid);
     if (drawn.length === 0) return;
+    const chosen = chosenSuggestions(session);
+    drawn.forEach((annotation, index) => {
+      const by = chosen[index]?.suggestedBy;
+      if (by !== undefined) suggestedBy.current.set(annotation.id, by);
+    });
     // One command for however many shapes were chosen, so one undo takes back
     // exactly what one acceptance created. The shapes let go of go with the
     // session and are never written.
@@ -1763,7 +1792,7 @@ function Workspace({
   // function and no overrides are passed here, so the two agree by construction.
   const registry = useMemo(() => defaultRegistry(store.document.schema), [store]);
 
-  const save = useSaveAnnotations(jobId, asset.id);
+  const save = useSaveAnnotations(jobId, asset.id, (id) => suggestedBy.current.get(id) ?? null);
   // The add-a-class chain. The *active* schema, not this batch's pin: the next version is
   // composed on what the project declares now, and the pin is what moves onto it.
   //
@@ -1898,7 +1927,13 @@ function Workspace({
     const turn = saveQueue.current.then(async () => {
       const next = frameSession.plan();
       if (isEmptyPlan(next)) return;
-      frameSession.saved(next, await sendSave(next));
+      const answer = await sendSave(next);
+      frameSession.saved(next, answer);
+      const recorded = next.created.flatMap((one, position) => {
+        const inference = answer.created[position]?.inference;
+        return inference == null ? [] : [[one.id, inference] as const];
+      });
+      if (recorded.length > 0) setSavedRecords((known) => new Map([...known, ...recorded]));
     });
     // The chain carries on whatever this turn's outcome; the outcome is the
     // caller's, who holds `turn`.
@@ -3499,6 +3534,7 @@ function Workspace({
           }}
           trackMarks={trackMarks}
           classLocks={classLocks}
+          savedRecords={savedRecords}
           attributesHandle={attributesHandle}
         />
 

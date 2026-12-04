@@ -29,6 +29,7 @@ from uuid import UUID
 
 from fastapi import Query, Response, status
 
+from visionset.inference import offers_of
 from visionset.kernel.errors import AssetNotInJob
 from visionset.kernel.services import AnnotationService
 from visionset.server.dependencies import WorkspaceDep, protected_router
@@ -122,9 +123,21 @@ def add_annotations(
     A `mask` whose `size` is not the asset's `[height, width]` is 422
     `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint
     spec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.
+
+    A model's label may name the connection that suggested it in `suggested_by`;
+    the stored label's `inference` is then that connection's model id, revision
+    and driver, with the prompt kind sent and the task. `model_ref` must be the
+    connection's `model_id@model_revision`, and the connection must exist and be
+    asked with that prompt (and answer that task in this shape, when one is
+    named), or this is 422 `INVALID_ANNOTATION`. Without it, `inference` is null.
     """
     try:
-        stored = AnnotationService(workspace).add(job_id, [a.to_domain() for a in body])
+        stored = AnnotationService(workspace).add(
+            job_id,
+            [a.to_domain() for a in body],
+            suggested_by=[a.source() for a in body],
+            offers_of=offers_of,
+        )
     except AssetNotInJob as exc:
         # In a *body*, an unknown asset is a malformed payload rather than a
         # missing resource. The status is overridden and the code is not: a

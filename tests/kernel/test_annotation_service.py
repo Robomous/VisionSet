@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import Any
@@ -51,9 +52,16 @@ from visionset.kernel.domain import (
     BatchState,
     BboxGeometry,
     ClassificationGeometry,
+    ConnectionType,
     GeometryType,
+    InferenceConnection,
+    InferenceProvenance,
     LabelClass,
+    ModelCapability,
     PolygonGeometry,
+    ServedCapability,
+    SuggestionSource,
+    Task,
     progress_after_annotating,
 )
 from visionset.kernel.services import (
@@ -1768,4 +1776,159 @@ def test_a_person_can_still_take_over_a_frame_a_model_replaced(tmp_path: Path) -
     fixture.annotations.add(job.id, [_box(asset_id)])
 
     assert fixture.progress_of(job, asset_id) is AssetProgress.ANNOTATED
+    fixture.close()
+
+
+_SEGMENTER_REF = "acme/segmenter@0123abc"
+_POINT_OFFERS = (
+    ServedCapability(
+        task=Task.SEGMENT,
+        prompt=ModelCapability.POINT_SUGGEST,
+        produces=frozenset({GeometryType.POLYGON}),
+    ),
+    ServedCapability(
+        task=Task.DETECT,
+        prompt=ModelCapability.POINT_SUGGEST,
+        produces=frozenset({GeometryType.BBOX}),
+    ),
+)
+
+
+def _offers_of(family: str | None) -> tuple[ServedCapability, ...]:
+    return _POINT_OFFERS if family == "sam2" else ()
+
+
+def _segmenter(fixture: Fixture) -> InferenceConnection:
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    with fixture.workspace.unit_of_work() as uow:
+        return uow.inference_connections.add(
+            InferenceConnection(
+                name="segmenter",
+                connection_type=ConnectionType.LOCAL,
+                model_id="acme/segmenter",
+                model_revision="0123abc",
+                device="cpu",
+                precision="fp32",
+                model_family="sam2",
+                provider_id="sam",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+
+def _suggested(asset_id: UUID, **overrides: Any) -> Annotation:
+    made = {"provenance": "model", "model_ref": _SEGMENTER_REF, "confidence": 0.8}
+    return _box(asset_id, **{**made, **overrides})
+
+
+def test_a_suggested_label_records_how_the_connection_made_it(tmp_path: Path) -> None:
+    """Model and driver come from the stored connection; the task from the label's shape."""
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    connection = _segmenter(fixture)
+
+    (stored,) = fixture.annotations.add(
+        job.id,
+        [_suggested(fixture.assets[0])],
+        suggested_by=[
+            SuggestionSource(connection_id=connection.id, prompt=ModelCapability.POINT_SUGGEST)
+        ],
+        offers_of=_offers_of,
+    )
+
+    assert stored.inference == InferenceProvenance(
+        model_id="acme/segmenter",
+        model_revision="0123abc",
+        task=Task.DETECT,
+        prompt=ModelCapability.POINT_SUGGEST,
+        runtime="sam",
+    )
+    assert fixture.annotations.get(stored.id).inference == stored.inference
+    fixture.close()
+
+
+def test_a_label_naming_no_connection_records_nothing(tmp_path: Path) -> None:
+    """Unknown stays unknown: nothing is inferred from ``model_ref``."""
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    _segmenter(fixture)
+
+    (stored,) = fixture.annotations.add(
+        job.id, [_suggested(fixture.assets[0])], suggested_by=[None], offers_of=_offers_of
+    )
+
+    assert stored.inference is None
+    fixture.close()
+
+
+def test_an_edit_keeps_the_stored_inference_record(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    connection = _segmenter(fixture)
+    (stored,) = fixture.annotations.add(
+        job.id,
+        [_suggested(fixture.assets[0])],
+        suggested_by=[
+            SuggestionSource(connection_id=connection.id, prompt=ModelCapability.POINT_SUGGEST)
+        ],
+        offers_of=_offers_of,
+    )
+
+    (replaced,) = fixture.annotations.update(
+        job.id,
+        [
+            AnnotationReplacement(
+                id=stored.id,
+                label_class=stored.label_class,
+                geometry=_MOVED,
+                attributes=stored.attributes,
+                provenance="model",
+            )
+        ],
+    )
+
+    assert replaced.inference is not None
+    assert replaced.inference == stored.inference
+    assert fixture.annotations.get(stored.id).inference == stored.inference
+    fixture.close()
+
+
+@pytest.mark.parametrize(
+    "label, source, refusal",
+    [
+        (
+            {"model_ref": "acme/segmenter@ffff"},
+            {},
+            "runs acme/segmenter@0123abc",
+        ),
+        (
+            {"provenance": "human", "model_ref": None, "confidence": None},
+            {},
+            "only for a provenance='model' label",
+        ),
+        ({}, {"prompt": ModelCapability.TEXT_DETECT}, "not asked with text_detect"),
+        ({}, {"task": Task.SEGMENT}, "does not answer segment in bbox"),
+        ({}, {"connection_id": UUID(int=7)}, "which does not exist"),
+    ],
+    ids=["another-model", "a-person-s-label", "prompt-not-offered", "task-not-in-shape", "no-such"],
+)
+def test_a_claim_the_connection_does_not_support_is_refused_whole(
+    tmp_path: Path, label: dict[str, Any], source: dict[str, Any], refusal: str
+) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    connection = _segmenter(fixture)
+    claim = {"connection_id": connection.id, "prompt": ModelCapability.POINT_SUGGEST, **source}
+
+    with pytest.raises(InvalidAnnotation, match=refusal) as refused:
+        fixture.annotations.add(
+            job.id,
+            [_suggested(fixture.assets[0]), _suggested(fixture.assets[0], **label)],
+            suggested_by=[None, SuggestionSource(**claim)],
+            offers_of=_offers_of,
+        )
+
+    assert refused.value.index == 1
+    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
     fixture.close()

@@ -396,12 +396,16 @@ export async function serveApi(
       // `job_id` and nothing else, so a stub that overwrote provenance or the
       // attributes would describe a server that rewrites labels.
       const body = JSON.parse(request.postData() ?? "[]") as Wire["AnnotationCreate"][];
+      // Field by field rather than spread: `suggested_by` is a claim the kernel
+      // resolves into `inference`, never a field a stored label carries.
       const written = body.map(
         (one): Wire["AnnotationOut"] => ({
-          ...one,
           id: `server-${(minted += 1)}`,
           // `asset_id` is the client's own, not a literal: `AnnotationCreate`
           // carries it and the kernel writes the label against it.
+          asset_id: one.asset_id,
+          label_class: one.label_class,
+          geometry: one.geometry,
           schema_version: 3,
           attributes: one.attributes ?? {},
           provenance: one.provenance ?? "human",
