@@ -168,7 +168,7 @@ def test_a_manifest_counts_the_labels_across_all_of_its_assets() -> None:
 
 def test_a_not_a_number_coordinate_is_refused_rather_than_written_as_invalid_json() -> None:
     """``json`` would emit the bare token ``NaN``, which no other tool can read."""
-    nan_box = BboxGeometry(x=float("nan"), y=2.0, width=3.0, height=4.0)
+    nan_box = BboxGeometry.model_construct(x=float("nan"), y=2.0, width=3.0, height=4.0)
     manifest = _manifest(_asset("a", annotations=(_annotation(geometry=nan_box),)))
     with pytest.raises(UnserializableManifest, match="NaN or infinity"):
         canonical_bytes(manifest)

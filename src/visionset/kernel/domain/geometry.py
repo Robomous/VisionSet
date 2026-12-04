@@ -149,7 +149,7 @@ class BboxGeometry(BaseModel):
     records its dimensions.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.BBOX] = GeometryType.BBOX
     x: float
@@ -322,7 +322,7 @@ class PolygonGeometry(BaseModel):
     degenerate shapes is left to a later milestone.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.POLYGON] = GeometryType.POLYGON
     points: list[tuple[float, float]] = Field(min_length=3)
@@ -366,7 +366,7 @@ class PolylineGeometry(BaseModel):
     reversed the path would have to reverse it too.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.POLYLINE] = GeometryType.POLYLINE
     points: list[tuple[float, float]] = Field(min_length=2)

@@ -413,6 +413,15 @@ it is `(-sin yaw, cos yaw, 0)`.
 A scan has no pixels, so a `bbox`, `obb`, `polygon`, `polyline` or `mask` on one is refused with
 `INVALID_ANNOTATION` (422); a `classification_tag` is accepted.
 
+## A number is finite, on every surface
+
+A coordinate, an angle, a size, a click point and a number-valued attribute refuse `NaN`,
+`Infinity` and `-Infinity` when the value is built, on every geometry. JSON cannot carry them, so
+storing one would read back as `null`. The refusal is the kernel's own, so the SDK, REST, MCP and
+the importers answer the same way: a 422 `VALIDATION_ERROR` over REST (the same for the points of
+`/inference/suggest`) and an input error over MCP, with nothing written. Nothing is clamped or
+replaced.
+
 ## Provenance is the model's own rule, not the service's
 
 There is no `InvalidProvenance`. `provenance="model"` requiring a `model_ref`, and `confidence`

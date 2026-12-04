@@ -832,9 +832,8 @@ def canonical_bytes(model: BaseModel) -> bytes:
         )
     except ValueError as exc:
         raise UnserializableManifest(
-            "this release carries a number JSON cannot express (NaN or infinity). The only "
-            "source is an annotation's geometry, whose coordinates are plain floats; fix the "
-            f"annotation and publish again ({exc})"
+            "this release carries a number JSON cannot express (NaN or infinity). Fix "
+            f"the value and publish again ({exc})"
         ) from exc
     return text.encode("utf-8")
 

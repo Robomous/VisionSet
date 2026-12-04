@@ -654,7 +654,7 @@ class SuggestPoint(BaseModel):
     `PROMPT_POINT_OUT_OF_BOUNDS` rather than by this schema.
     """
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     x: float
     y: float

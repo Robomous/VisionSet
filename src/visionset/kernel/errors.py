@@ -1349,9 +1349,8 @@ class ThumbnailNotCached(VisionSetError):
 class UnserializableManifest(VisionSetError):
     """A manifest holds a value canonical JSON cannot express.
 
-    In practice that is a NaN or infinite coordinate: ``Geometry`` accepts any
-    float, so such an annotation can be written and stored, and it is only when
-    a release tries to freeze it that the problem surfaces. Refused rather than
+    A NaN or infinite number. Annotation geometry refuses them when it is built,
+    so this guards what reaches a manifest another way. Refused rather than
     written as ``null`` or as the token ``NaN`` — the first loses data silently
     and the second produces a document no other tool can parse, in a file whose
     whole purpose is to be verifiable.
