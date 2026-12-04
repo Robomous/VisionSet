@@ -128,11 +128,11 @@ and the log above is what makes it reviewable.
 | Promote a batch | `promote` | `POST /batches/{id}/promote` | yes | `batch promote` | `promote_batch` |
 | Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | no | no |
 | Read the membership log | `changes` | `GET /datasets/{id}/changes` | no | no | no |
-| Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | no | `create_correction_batch` |
+| Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | `batch correct BATCH --name N` | `create_correction_batch` |
 
 The MCP omissions are deliberate: removal is a judgement about what a dataset should contain, and
 the log is an audit record a person reads ([mcp.md](mcp.md#what-is-not-here-and-why)). Removal and
-the log are deliberately not on the CLI. The CLI also has no command to open a correction batch.
+the log are deliberately not on the CLI.
 The browser reads the log, newest first, in the working copy's *Changes* panel; it has no view of
 it beyond that.
 
