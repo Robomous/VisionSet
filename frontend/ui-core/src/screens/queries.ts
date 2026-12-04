@@ -85,6 +85,7 @@ import {
   checkCreatePreprocessingRecipe,
   checkDeletePreprocessingRecipe,
   checkGetReleaseAssignment,
+  checkGetReleaseSplitReport,
   checkListPreprocessingRecipes,
   checkPreviewPreprocessing,
   checkUpdatePreprocessingRecipe,
@@ -2528,6 +2529,7 @@ export type PreprocessingRecipePage = components["schemas"]["PreprocessingRecipe
 export type PreprocessingPreview = components["schemas"]["PreprocessingPreviewOut"];
 export type PreviewAnnotation = components["schemas"]["PreviewAnnotationOut"];
 export type SplitAssignment = components["schemas"]["SplitAssignmentOut"];
+export type SplitReport = components["schemas"]["SplitReportOut"];
 export type AugmentOperation = components["schemas"]["AugmentOperationOut"];
 export type AugmentParameter = components["schemas"]["AugmentParameterOut"];
 export type RecipeAssessment = components["schemas"]["RecipeAssessmentOut"];
@@ -2543,6 +2545,7 @@ export const recipeKeys = {
   preview: (projectId: string, assetId: string, variant: number, spec: string, showcase: boolean, target: string | null) =>
     ["projects", projectId, "preprocessing-preview", assetId, variant, spec, showcase, target] as const,
   assignment: (releaseId: string) => ["releases", releaseId, "assignment"] as const,
+  splitReport: (releaseId: string) => ["releases", releaseId, "split-report"] as const,
   operations: () => ["augmentation-operations"] as const,
   presets: () => ["recipe-presets"] as const,
   assessment: (releaseId: string, target: string, spec: string) => ["releases", releaseId, "recipe-assessment", target, spec] as const,
@@ -2735,6 +2738,27 @@ export function useReleaseAssignment(
           params: { path: { release_id: releaseId ?? "" } },
         }),
         checkGetReleaseAssignment,
+      ),
+  });
+}
+
+/**
+ * What a release's split recipe came to, per fold. Enabled only for a release
+ * that has a split — the history asks for the open one alone — and, a release
+ * being immutable, read once.
+ */
+export function useReleaseSplitReport(releaseId: string | undefined): UseQueryResult<SplitReport, Error> {
+  const client = useApiClient();
+  return useQuery({
+    queryKey: recipeKeys.splitReport(releaseId ?? "none"),
+    enabled: releaseId !== undefined,
+    staleTime: Infinity,
+    queryFn: async () =>
+      unwrap(
+        await client.GET("/releases/{release_id}/split-report", {
+          params: { path: { release_id: releaseId ?? "" } },
+        }),
+        checkGetReleaseSplitReport,
       ),
   });
 }

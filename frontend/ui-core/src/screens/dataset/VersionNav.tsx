@@ -5,43 +5,64 @@
  * (`Fold.tsx`); the screen holds which are folded (`FoldsProvider`), so
  * opening another version keeps them as the person left them.
  *
- * ## Docked, so opening a release never moves the list
+ * ## Docked, so opening a release never moves the list's place
  *
  * The facts differ in height from one version to the next — a release has its
  * proof and its export, the working copy its classes — so a list under them
  * would move under the pointer every time an entry was opened. Docked, the
  * list's place is set by its own height and the column's foot, never by the
- * facts: opening a version changes what scrolls above it, and the entry just
- * pressed stays where it was. The dock is capped and scrolls inside itself;
- * folding it hands its height to the facts.
+ * facts. The dock is capped and scrolls inside itself; folding it hands its
+ * height to the facts. It is one height read or not: skeleton entries fill it
+ * while the releases are read, so nothing around it moves on load.
  *
- * ## The dock is one height, read or not
+ * ## A rail of versions, one line each
  *
- * An entry says what changed against the release before it, so not even the
- * working copy's line is known until the releases are read — and neither is how
- * many there are. So the list is always the cap's height: skeleton entries fill
- * it while the releases are read, and the entries arrive inside it, a short
- * history leaving room under its last entry rather than handing height back to
- * the facts — which moved everything around the dock on every load.
+ * Every version is its tag, as a pill, on one rail, newest at the top — the
+ * rail runs behind the pills; the working copy's is *Now*, dashed, and so is
+ * the rail out of it, because nothing above the newest release is frozen. The
+ * pill says the version, so the line does not repeat it: a line is a state only
+ * where one is pertinent — the working
+ * copy's (is there anything to publish?) and a release that failed its check —
+ * the change that matters most with how many more (the version's size while it
+ * is open), the release's split as a small bar, and its day. A schema or split move outranks a count, because it
+ * changes what a model trains on.
  *
- * ## The history reads as a changelog
+ * ## The open version unfolds in place
  *
- * Each release's entry says what changed against the release before it — the
- * images and annotations it gained or lost, a schema or split that moved — and
- * only that, so a quiet release has a short entry and a busy one a long one. A
- * release that has been verified this session says how that went. The working
- * copy is the entry at the top that has not been published; what it has gained
- * is written in the informational colour, because it is not frozen yet.
+ * Under its line the open version says everything that moved, its check, and
+ * its split fold by fold — each with an info glyph that explains it in a line.
+ * The details sit outside the line's button, so their glyphs are stops of their
+ * own (a button holds no focusable content), and a folded entry's are `inert`.
+ *
+ * ## The open entry is a surface behind its words, never over the rail
+ *
+ * An entry is two columns: the rail's, which nothing paints, and its words.
+ * The open entry's surface fills only the words' column, the same 10px in
+ * from every side, so the line and its details share one edge and the
+ * rail runs unbroken from pill to pill; the open version's pill fills with
+ * the ink, to match its surface.
+ *
+ * ## Colour is the status mapping, and nothing else
+ *
+ * The rail, the pills and every change are neutral: a count that went up is not
+ * a success and one that went down is not an error (`product-principles.md`,
+ * *Status semantics*). A state is a chip. A split's folds are one neutral at
+ * three strengths — a fold is a kind, not a state — set apart by gaps and named
+ * by the words beside them. The working copy's pill takes `info` only while it
+ * holds changes, the `review` family its chip is in.
  */
 
-import { History, ShieldAlert, ShieldCheck, Split, Tags } from "lucide-react";
-import type { JSX, ReactNode } from "react";
+import { History } from "lucide-react";
+import { Fragment, type JSX, type ReactNode } from "react";
 
 import { cn, Skeleton } from "@robomous/ui-core";
 import { formatCount } from "../../lib/format";
-import { useVerifyRelease, type Release } from "../queries";
+import { InfoTip } from "../../patterns/InfoTip";
+import { StateChip, type State } from "../../patterns/StateChip";
+import { useReleaseSplitReport, useVerifyRelease, type Release, type SplitReport } from "../queries";
 import { Fold } from "./Fold";
-import { publishedOn, signed, versionNotes, type DatasetVersion, type VersionNote } from "./versions";
+import { changesState } from "./states";
+import { publishedShort, signed, splitShares, splitWord, versionNotes, type DatasetVersion, type VersionNote } from "./versions";
 
 export interface VersionNavProps {
   readonly versions: readonly DatasetVersion[];
@@ -56,6 +77,15 @@ export interface VersionNavProps {
   readonly loading?: boolean;
 }
 
+/** The column's strong ease-out, for the unfolding entry. */
+const EASE = "ease-[cubic-bezier(0.23,1,0.32,1)]";
+
+const FOLDS = ["train", "val", "test"] as const;
+type FoldName = (typeof FOLDS)[number];
+const FOLD_LABEL: Record<FoldName, string> = { train: "Train", val: "Validation", test: "Test" };
+/** One neutral at three strengths: a fold is a kind, never a state. */
+const FOLD_SHADE: Record<FoldName, string> = { train: "bg-foreground/70", val: "bg-foreground/40", test: "bg-foreground/20" };
+
 export function VersionNav({ versions, open, onOpen, children, head, loading = false }: VersionNavProps): JSX.Element {
   const opened = versions.find((one) => one.id === open);
   return (
@@ -67,8 +97,13 @@ export function VersionNav({ versions, open, onOpen, children, head, loading = f
           {loading ? (
             <EntriesSkeleton />
           ) : (
-            <div className="vs-scroll-fade-y h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain">
-              <VersionEntries versions={versions} open={open} onOpen={onOpen} />
+            // The rail's 44px column puts a pill's left edge on the band icon's (16px in, 24px from md), and the line's end on the chevron's.
+            <div className="vs-scroll-fade-y h-[min(38dvh,18rem)] overflow-y-auto overscroll-contain pt-2 pr-2.5 pb-3 pl-3.5 md:pr-3.5 md:pl-[1.375rem]">
+              <ol>
+                {versions.map((version, index) => (
+                  <Entry key={version.id} version={version} first={index === 0} last={index === versions.length - 1} open={version.id === open} onOpen={onOpen} />
+                ))}
+              </ol>
             </div>
           )}
         </Fold>
@@ -78,16 +113,19 @@ export function VersionNav({ versions, open, onOpen, children, head, loading = f
   );
 }
 
-/** Entries not yet known: a title row and a note line each, filling the list's cap. */
+/** Entries not yet known: a line each, filling the list's cap. */
 function EntriesSkeleton(): JSX.Element {
   return (
-    <div aria-busy="true" className="h-[min(38dvh,18rem)] overflow-hidden" data-testid="releases-loading">
+    <div aria-busy="true" className="h-[min(38dvh,18rem)] overflow-hidden pt-2 pr-2.5 pl-3.5 md:pr-3.5 md:pl-[1.375rem]" data-testid="releases-loading">
       <span className="sr-only">Reading the releases</span>
       <div aria-hidden="true">
-        {Array.from({ length: 4 }, (_, index) => (
-          <div key={index} className="flex flex-col gap-2 border-b border-border/70 py-3 pr-4 pl-2 md:pr-6 md:pl-4">
-            <Skeleton className="h-5 w-2/5" />
-            <Skeleton className="h-4 w-3/5" />
+        {Array.from({ length: 6 }, (_, index) => (
+          <div key={index} className="mb-1 grid h-10 grid-cols-[2.75rem_minmax(0,1fr)] items-center gap-x-1.5">
+            <Skeleton className="h-6 w-9 justify-self-center rounded-full" />
+            <span className="flex items-center gap-2 px-2.5">
+              <Skeleton className="h-4 w-1/4" />
+              <Skeleton className="ml-auto h-4 w-12" />
+            </span>
           </div>
         ))}
       </div>
@@ -95,133 +133,335 @@ function EntriesSkeleton(): JSX.Element {
   );
 }
 
-/** The history's entries: one grid for the whole list, so every entry's marks share a column, as wide as the widest of them. */
-function VersionEntries({ versions, open, onOpen }: { readonly versions: readonly DatasetVersion[]; readonly open: string | null; readonly onOpen: (id: string) => void }): JSX.Element {
-  return (
-    <ol className="grid grid-cols-[minmax(2.25rem,max-content)_minmax(0,1fr)] gap-x-1.5">
-      {versions.map((version) => (
-        <Entry key={version.id} version={version} open={version.id === open} onOpen={onOpen} />
-      ))}
-    </ol>
-  );
+type Integrity = "ok" | "failed" | null;
+
+interface EntryProps {
+  readonly version: DatasetVersion;
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly open: boolean;
+  readonly onOpen: (id: string) => void;
 }
 
-type Tone = "up" | "down" | "info" | "muted";
-
-/**
- * One line of an entry: a mark, then the words. A line rides the list's grid,
- * so the mark column is as wide as the widest mark in the history — never
- * narrower than a short count, wide enough that "+12,480" does not spill out of
- * it — and every title and line starts at the same place.
- */
-function Line({ mark, tone = "muted", testId, children }: { readonly mark: ReactNode; readonly tone?: Tone; readonly testId?: string; readonly children: ReactNode }): JSX.Element {
-  return (
-    <span className="col-span-2 grid grid-cols-subgrid items-baseline text-[13px]" data-testid={testId}>
-      <span
-        className={cn(
-          "flex justify-end text-xs font-medium tabular-nums [&_svg]:size-3.5 [&_svg]:self-center",
-          tone === "up" && "text-success",
-          tone === "down" && "text-destructive",
-          tone === "info" && "text-info",
-          tone === "muted" && "text-muted-foreground",
-        )}
-      >
-        {mark}
-      </span>
-      <span className="min-w-0 truncate text-muted-foreground">{children}</span>
-    </span>
-  );
-}
-
-function Entry({ version, open, onOpen }: { readonly version: DatasetVersion; readonly open: boolean; readonly onOpen: (id: string) => void }): JSX.Element {
-  const release = version.release;
-  const working = release === null;
-  return (
-    <li className="col-span-2 grid grid-cols-subgrid border-b border-border/70 last:border-b-0">
-      <button
-        type="button"
-        aria-current={open ? "true" : undefined}
-        data-testid={`version-${working ? "working" : version.title}`}
-        onClick={() => onOpen(version.id)}
-        // Hover answers at once; a press gives a little; the open entry carries a fill and an edge.
-        className={cn(
-          "relative col-span-2 grid cursor-pointer grid-cols-subgrid items-baseline gap-y-1 py-3 pr-4 pl-2 text-left md:pr-6 md:pl-4 text-sm outline-none transition-transform duration-100 ease-out hover:bg-muted/50 focus-visible:bg-muted/50 active:scale-[0.985] motion-reduce:transition-none",
-          "aria-[current=true]:bg-muted aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-0 aria-[current=true]:before:left-0 aria-[current=true]:before:w-0.5 aria-[current=true]:before:bg-foreground",
-        )}
-      >
-        <span aria-hidden="true" className="flex justify-end self-center">
-          <span className={cn("size-2 rounded-full", working ? "border-[1.5px] border-dashed border-info" : "bg-foreground/70")} />
-        </span>
-        <span className="mb-0.5 flex items-baseline justify-between gap-3">
-          <span className="truncate font-medium">{version.title}</span>
-          <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
-            {release === null ? "unpublished" : publishedOn(release)} · {formatCount(version.images)}
-          </span>
-        </span>
-        <span className="col-span-2 grid grid-cols-subgrid gap-y-1" data-testid={`version-notes-${working ? "working" : version.title}`}>
-          {versionNotes(version).map((note) => (
-            <Note key={note.kind} note={note} working={working} />
-          ))}
-          {release !== null && <Integrity release={release} />}
-        </span>
-      </button>
-    </li>
-  );
-}
-
-function Note({ note, working }: { readonly note: VersionNote; readonly working: boolean }): JSX.Element {
-  switch (note.kind) {
-    case "images":
-      return (
-        <Line mark={signed(note.delta)} tone={note.delta < 0 ? "down" : working ? "info" : "up"}>
-          {Math.abs(note.delta) === 1 ? "asset" : "assets"}
-        </Line>
-      );
-    case "annotations":
-      return <Line mark={signed(note.delta)}>{Math.abs(note.delta) === 1 ? "annotation" : "annotations"}</Line>;
-    case "schema":
-      return (
-        <Line mark={<Tags aria-hidden="true" strokeWidth={1.75} />}>
-          Schema{" "}
-          <span className="text-foreground tabular-nums">
-            v{note.from} → v{note.to}
-          </span>
-        </Line>
-      );
-    case "split":
-      return (
-        <Line mark={<Split aria-hidden="true" strokeWidth={1.75} />}>
-          Split <span className="text-foreground tabular-nums">{note.from === null ? note.to : `${note.from} → ${note.to ?? "none"}`}</span>
-        </Line>
-      );
-    case "first":
-      return (
-        <Line mark={`+${formatCount(note.images)}`} tone="up">
-          {note.images === 1 ? "asset" : "assets"}, the first release
-        </Line>
-      );
-    case "unpublished":
-      return <Line mark="·">Nothing published yet</Line>;
-    case "quiet":
-      return <Line mark="·">Nothing changed since {note.since}</Line>;
-  }
+function Entry(props: EntryProps): JSX.Element {
+  return props.version.release === null ? <EntryShell {...props} integrity={null} /> : <ReleaseEntry {...props} release={props.version.release} />;
 }
 
 /**
  * What this session's verification of the release found, if one was asked for.
  * The query is on demand and never runs from here: this only reads the report
- * the release's own pane fetched, so verifying it there writes the line here.
+ * the release's own pane fetched, so verifying it there writes it here.
  */
-function Integrity({ release }: { readonly release: Release }): JSX.Element | null {
+function ReleaseEntry({ release, ...props }: EntryProps & { readonly release: Release }): JSX.Element {
   const verify = useVerifyRelease(release.id);
-  if (verify.data === undefined || verify.isError) return null;
-  return verify.data.ok ? (
-    <Line mark={<ShieldCheck aria-hidden="true" strokeWidth={1.75} />} tone="up" testId={`version-verified-${release.tag}`}>
-      Verified intact
-    </Line>
-  ) : (
-    <Line mark={<ShieldAlert aria-hidden="true" strokeWidth={1.75} />} tone="down" testId={`version-verified-${release.tag}`}>
-      Failed verification
-    </Line>
+  const integrity: Integrity = verify.data === undefined || verify.isError ? null : verify.data.ok ? "ok" : "failed";
+  return <EntryShell {...props} integrity={integrity} />;
+}
+
+function EntryShell({ version, first, last, open, onOpen, integrity }: EntryProps & { readonly integrity: Integrity }): JSX.Element {
+  const release = version.release;
+  const working = release === null;
+  const slug = working ? "working" : version.title;
+  const state = working ? changesState(version) : null;
+  return (
+    // Two columns: the rail's, which nothing ever paints, and the entry's words.
+    <li className="group/entry relative grid grid-cols-[2.75rem_minmax(0,1fr)] gap-x-1.5 pb-1">
+      <Rail first={first} last={last} dashed={working} />
+      <Pill version={version} open={open} changed={state?.tone === "review"} />
+      {/* The open entry's surface sits behind its words alone, the same 10px in from every side. */}
+      <div className={cn("min-w-0 rounded-lg", open ? "bg-muted" : "hover:bg-muted/50")}>
+        <button
+          type="button"
+          aria-current={open ? "true" : undefined}
+          aria-expanded={open}
+          data-testid={`version-${slug}`}
+          onClick={() => onOpen(version.id)}
+          // Hover answers at once; a press gives a little; the open entry carries the surface.
+          className="flex h-10 w-full cursor-pointer items-center rounded-lg px-2.5 text-left outline-none transition-transform duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring/50 active:scale-[0.985] motion-reduce:transition-none"
+        >
+          <Line version={version} slug={slug} open={open} integrity={integrity} state={state} />
+        </button>
+        <div className={cn("grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none", EASE, open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0")} inert={!open}>
+          <div className="min-h-0 overflow-hidden">
+            <div className="flex flex-col gap-3 px-2.5 pb-2.5" data-testid={`version-details-${slug}`}>
+              <Details version={version} slug={slug} integrity={integrity} />
+              {release !== null && <SplitDetail release={release} previous={version.previous} open={open} slug={slug} />}
+            </div>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+/**
+ * The rail through one entry: its full height, except that the first starts at
+ * its pill's centre and the last ends at its own — so the line runs unbroken
+ * from pill to pill, behind them, however tall an open entry grows. Dashed out
+ * of the working copy, which nothing has frozen yet.
+ */
+function Rail({ first, last, dashed }: { readonly first: boolean; readonly last: boolean; readonly dashed: boolean }): JSX.Element | null {
+  if (first && last) return null;
+  return (
+    <span
+      aria-hidden="true"
+      className={cn("pointer-events-none absolute left-[calc(1.375rem-0.5px)] border-l", first ? "top-5" : "top-0", last ? "h-5" : "bottom-0", dashed ? "border-dashed border-foreground/25" : "border-foreground/15")}
+    />
+  );
+}
+
+/**
+ * The version's tag on the rail, opaque so the rail runs behind it: a quiet
+ * grey pill, filled with the ink while it is the open one; the working copy's
+ * is dashed — *Now* — and `info` only while it holds changes. The button beside
+ * it says the version's name; the pill is its picture.
+ */
+function Pill({ version, open, changed }: { readonly version: DatasetVersion; readonly open: boolean; readonly changed: boolean }): JSX.Element {
+  const working = version.release === null;
+  return (
+    <span aria-hidden="true" className="flex h-10 items-center justify-center">
+      <span
+        className={cn(
+          "relative inline-flex h-6 min-w-9 items-center justify-center rounded-full px-2 text-[11px] font-medium tabular-nums transition-[background-color,color,border-color] duration-150 ease-out motion-reduce:transition-none",
+          working
+            ? cn("border border-dashed bg-background", changed ? "border-info text-info" : "border-muted-foreground/60 text-muted-foreground")
+            : open
+              ? "bg-foreground text-background"
+              : "bg-muted text-muted-foreground group-hover/entry:text-foreground",
+        )}
+      >
+        {working ? "Now" : version.title}
+      </span>
+    </span>
+  );
+}
+
+/** The entry's one line: a pertinent state, the change that matters most (or, open, the version's size), its split and its day. */
+function Line({ version, slug, open, integrity, state }: { readonly version: DatasetVersion; readonly slug: string; readonly open: boolean; readonly integrity: Integrity; readonly state: State | null }): JSX.Element {
+  const release = version.release;
+  return (
+    <span className="flex min-w-0 flex-1 items-center gap-2">
+      {/* The pill draws the tag; the name is said here, for whoever does not see it. */}
+      <span className="sr-only">{version.title}</span>
+      {/* Inside a row that opens on a press, a chip carries no card (DESIGN.md, States). */}
+      {state !== null && <StateChip state={{ tone: state.tone, label: state.label }} className="h-5 text-[11px]" testId={`version-state-${slug}`} />}
+      {integrity === "failed" && <StateChip state={{ tone: "failed", label: "Failed check" }} className="h-5 text-[11px]" />}
+      {release !== null &&
+        (open ? (
+          <span className="min-w-0 truncate text-[13px] text-muted-foreground tabular-nums">
+            {formatCount(version.images)} {version.images === 1 ? "asset" : "assets"}
+          </span>
+        ) : (
+          <Summary version={version} slug={slug} />
+        ))}
+      {release !== null && (
+        <span className="ml-auto flex shrink-0 items-center gap-2.5">
+          <SplitMini release={release} slug={slug} />
+          <span className="min-w-11 text-right text-xs text-muted-foreground tabular-nums">{publishedShort(release)}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
+// ── The words of a change ─────────────────────────────────────────────────────
+
+/** How much a note outranks another: what a model learns from first, then counts. */
+const RANK: Record<VersionNote["kind"], number> = { schema: 0, split: 1, images: 2, annotations: 3, first: 4, quiet: 5, unpublished: 6 };
+
+/** The notes that are changes, most consequential first; the first release's own split is its bar's to say. */
+function changes(version: DatasetVersion): readonly VersionNote[] {
+  const moved = versionNotes(version).filter((note) => note.kind === "schema" || note.kind === "images" || note.kind === "annotations" || (note.kind === "split" && version.previous !== null));
+  return [...moved].sort((a, b) => RANK[a.kind] - RANK[b.kind]);
+}
+
+/** A change in words: its value in the ink, its noun quieter. Never coloured. */
+function NoteWords({ note }: { readonly note: VersionNote }): JSX.Element | null {
+  const value = (text: string): JSX.Element => <span className="text-foreground tabular-nums">{text}</span>;
+  const noun = (text: string): JSX.Element => <span className="text-muted-foreground">{text}</span>;
+  switch (note.kind) {
+    case "images":
+      return (
+        <span>
+          {value(signed(note.delta))} {noun(Math.abs(note.delta) === 1 ? "asset" : "assets")}
+        </span>
+      );
+    case "annotations":
+      return (
+        <span>
+          {value(signed(note.delta))} {noun(Math.abs(note.delta) === 1 ? "annotation" : "annotations")}
+        </span>
+      );
+    case "schema":
+      return (
+        <span>
+          {noun("Schema")} {value(`v${note.from} → v${note.to}`)}
+        </span>
+      );
+    case "split":
+      return (
+        <span>
+          {noun("Split")} {value(`${note.from ?? "none"} → ${note.to ?? "none"}`)}
+        </span>
+      );
+    default:
+      return null;
+  }
+}
+
+/** The closed line's one change: the most consequential, then how many more. */
+function Summary({ version, slug }: { readonly version: DatasetVersion; readonly slug: string }): JSX.Element {
+  const moved = changes(version);
+  const first = moved[0];
+  return (
+    <span className="min-w-0 truncate text-[13px]" data-testid={`version-notes-${slug}`}>
+      {version.previous === null ? (
+        <span className="text-muted-foreground">First release</span>
+      ) : first === undefined ? (
+        <span className="text-muted-foreground">No changes</span>
+      ) : (
+        <>
+          <NoteWords note={first} />
+          {moved.length > 1 && <span className="text-muted-foreground"> +{moved.length - 1} more</span>}
+        </>
+      )}
+    </span>
+  );
+}
+
+// ── The open entry ────────────────────────────────────────────────────────────
+
+/** What the open entry says above its split: what moved, and the check — each with a glyph that explains it. */
+function Details({ version, slug, integrity }: { readonly version: DatasetVersion; readonly slug: string; readonly integrity: Integrity }): JSX.Element {
+  const since = version.previous?.tag;
+  const moved = changes(version);
+  const counts = moved.filter((note) => note.kind === "images" || note.kind === "annotations");
+  const schema = moved.find((note) => note.kind === "schema");
+  return (
+    <ul className="flex flex-col gap-1.5 text-[13px]">
+      {version.release === null ? (
+        <li className="flex items-center text-muted-foreground">
+          {since === undefined ? "Nothing published yet" : "Not published yet"}
+          <InfoTip label="About the working copy">A release freezes what is here now. You choose its split when you publish.</InfoTip>
+        </li>
+      ) : since === undefined ? (
+        <li className="text-muted-foreground">
+          First release · <span className="text-foreground tabular-nums">{formatCount(version.images)}</span> {version.images === 1 ? "asset" : "assets"}
+        </li>
+      ) : (
+        moved.length === 0 && <li className="text-muted-foreground">No changes since {since}</li>
+      )}
+      {counts.length > 0 && since !== undefined && (
+        <li className="flex items-center" data-testid={`version-counts-${slug}`}>
+          <span>
+            {counts.map((note, index) => (
+              // The comma rides with its change; the space after it is outside, so a narrow column breaks there.
+              <Fragment key={note.kind}>
+                <span className="whitespace-nowrap">
+                  <NoteWords note={note} />
+                  {index < counts.length - 1 && <span className="text-muted-foreground">,</span>}
+                </span>{" "}
+              </Fragment>
+            ))}
+          </span>
+          <InfoTip label="About these counts" title={`Net change since ${since}`}>
+            Added minus removed.
+          </InfoTip>
+        </li>
+      )}
+      {schema !== undefined && (
+        <li className="flex items-center">
+          <NoteWords note={schema} />
+          <InfoTip label="About the schema" title={`Schema v${version.release?.schema_version ?? ""}`}>
+            The classes and attributes these labels follow.
+          </InfoTip>
+        </li>
+      )}
+      {integrity === "ok" && (
+        <li className="flex items-center" data-testid={`version-verified-${slug}`}>
+          <StateChip state={{ tone: "done", label: "Intact" }} className="h-5 text-[11px]" />
+          <InfoTip label="About the check">Every file matched its recorded hash when checked this session.</InfoTip>
+        </li>
+      )}
+      {integrity === "failed" && (
+        <li className="flex items-center text-muted-foreground" data-testid={`version-verified-${slug}`}>
+          Some files no longer match
+          <InfoTip label="About the failed check">Open Proof to see which files, then verify again.</InfoTip>
+        </li>
+      )}
+    </ul>
+  );
+}
+
+// ── The split ─────────────────────────────────────────────────────────────────
+
+/** The split as one bar: a segment per fold, as wide as its share. */
+function Segments({ shares, className }: { readonly shares: Readonly<Record<FoldName, number>>; readonly className?: string }): JSX.Element {
+  return (
+    <span aria-hidden="true" className={cn("flex gap-0.5", className)}>
+      {FOLDS.map((fold) => (
+        <span key={fold} className={cn("h-full rounded-[2px] first:rounded-l-full last:rounded-r-full", FOLD_SHADE[fold])} style={{ width: `${shares[fold]}%` }} />
+      ))}
+    </span>
+  );
+}
+
+/** Beside the day on every release's line: its split at a glance, or a dashed track for none. */
+function SplitMini({ release, slug }: { readonly release: Release; readonly slug: string }): JSX.Element {
+  const shares = splitShares(release.split);
+  return (
+    <span className="flex w-10 items-center" data-testid={`version-split-${slug}`}>
+      {shares === null ? <span aria-hidden="true" className="h-1.5 w-full rounded-full border border-dashed border-foreground/25" /> : <Segments shares={shares} className="h-1.5 w-full" />}
+      <span className="sr-only">{shares === null ? "No split" : `Split ${shares.train}/${shares.val}/${shares.test}`}</span>
+    </span>
+  );
+}
+
+/** The open release's split, fold by fold: its share and, once read, how many assets it holds; and what it was, when it moved. */
+function SplitDetail({ release, previous, open, slug }: { readonly release: Release; readonly previous: Release | null; readonly open: boolean; readonly slug: string }): JSX.Element {
+  const shares = splitShares(release.split);
+  const report = useReleaseSplitReport(open && shares !== null ? release.id : undefined);
+  const was = previous === null ? undefined : (splitWord(previous.split) ?? "none");
+  const moved = was !== undefined && was !== (splitWord(release.split) ?? "none") ? { was, since: previous?.tag ?? "" } : null;
+  return (
+    <div className="flex flex-col gap-2" data-testid={`version-folds-${slug}`}>
+      <SplitHeading seed={release.split?.seed ?? null} moved={moved} slug={slug} />
+      {shares === null ? <span className="text-[13px] text-muted-foreground">None</span> : <FoldColumns shares={shares} report={report} />}
+    </div>
+  );
+}
+
+/** The split's heading: its name and glyph, then what it was when it moved and its seed, on the right. */
+function SplitHeading({ seed, moved, slug }: { readonly seed: number | null; readonly moved: { readonly was: string; readonly since: string } | null; readonly slug: string }): JSX.Element {
+  const title = moved === null ? undefined : `${seed === null ? "Removed" : "Changed"} since ${moved.since}`;
+  return (
+    <span className="flex items-center text-xs">
+      <span className="font-medium">Split</span>
+      <InfoTip label="About the split" title={title}>
+        {seed === null ? "Published without one: no training, validation or test folds." : `How the assets divide for training, validation and testing. Seed ${seed} repeats the same cut.`}
+      </InfoTip>
+      <span className="ml-auto text-muted-foreground tabular-nums">
+        {moved !== null && <span data-testid={`version-split-was-${slug}`}>Was {moved.was}</span>}
+        {moved !== null && seed !== null && <span aria-hidden="true"> · </span>}
+        {seed !== null && `Seed ${seed}`}
+      </span>
+    </span>
+  );
+}
+
+/** Three even columns, so the folds line up rather than wrap unevenly; a fold's count once the report is read. */
+function FoldColumns({ shares, report }: { readonly shares: Readonly<Record<FoldName, number>>; readonly report: { readonly data: SplitReport | undefined; readonly isError: boolean } }): JSX.Element {
+  return (
+    <dl className="grid grid-cols-3 gap-x-3 tabular-nums">
+      {FOLDS.map((fold) => (
+        <div key={fold} className="flex min-w-0 flex-col gap-0.5">
+          <dt className="text-[11px] text-muted-foreground">{FOLD_LABEL[fold]}</dt>
+          <dd className="flex items-center gap-1 text-[13px] whitespace-nowrap">
+            {shares[fold]}%<span className="text-muted-foreground">·</span>
+            {report.data !== undefined ? <span className="text-muted-foreground">{formatCount(report.data[fold].assets)}</span> : report.isError ? <span className="text-muted-foreground">—</span> : <Skeleton className="h-3.5 w-7" />}
+          </dd>
+        </div>
+      ))}
+    </dl>
   );
 }

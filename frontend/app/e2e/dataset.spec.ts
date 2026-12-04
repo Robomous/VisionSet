@@ -413,7 +413,7 @@ test("the trunk lists what is in it, and every image offers the removal once it 
 test("removing an asset takes it out of the listing and off the count", async ({ page }) => {
   await openDataset(page);
   const [first] = ASSETS;
-  await expect(page.getByTestId("version-working")).toContainText("3");
+  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 3 assets");
 
   await page.getByTestId(`open-${first.id}`).click();
   await page.getByTestId("preview-remove").click();
@@ -426,7 +426,7 @@ test("removing an asset takes it out of the listing and off the count", async ({
   // ...and the count above it follows, which is the half a listing-only
   // invalidation would miss. It is derived per call by the kernel, so a stale
   // cache would keep reporting the pre-removal trunk.
-  await expect(page.getByTestId("version-working")).toContainText("2");
+  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 2 assets");
   // The others are untouched: this removes one membership row, not a page.
   await expect(page.getByTestId(`open-${ASSETS[1].id}`)).toBeVisible();
 });
@@ -443,7 +443,7 @@ test("cancelling takes no action at all", async ({ page }) => {
   await expect(page.getByTestId("remove-asset-dialog")).toHaveCount(0);
   // The decision is the confirmation, not the press that opened it.
   await expect(page.getByTestId(`open-${first.id}`)).toBeVisible();
-  await expect(page.getByTestId("version-working")).toContainText("3");
+  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 3 assets");
 });
 
 test("opening a tile shows the picture with its label drawn over it, in the picture's own frame", async ({
@@ -493,7 +493,7 @@ test("removing from the detail takes the tile out and closes the detail", async 
 
   await expect(page.getByTestId("image-detail")).toHaveCount(0);
   await expect(page.getByTestId(`open-${first.id}`)).toHaveCount(0);
-  await expect(page.getByTestId("version-working")).toContainText("2");
+  await expect(page.getByTestId("dataset-status")).toContainText("Working copy · 2 assets");
 });
 
 test("a member with more than fits scrolls inside the detail rather than stretching it", async ({

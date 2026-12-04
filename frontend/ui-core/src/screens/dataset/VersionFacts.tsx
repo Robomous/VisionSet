@@ -61,12 +61,14 @@ export interface VersionFactsProps {
   readonly parts: ExportParts | null;
   /** Where a quality finding is acted on; without it, findings offer no way there. */
   readonly onOpenSection?: ((section: QualitySection) => void) | undefined;
+  /** Opens another version — a release's pill in the change log; without it, the pills are tags only. */
+  readonly onOpenVersion?: ((id: string) => void) | undefined;
 }
 
-export function VersionFacts({ projectId, version, stats, parts, onOpenSection }: VersionFactsProps): JSX.Element {
+export function VersionFacts({ projectId, version, stats, parts, onOpenSection, onOpenVersion }: VersionFactsProps): JSX.Element {
   if (version.release !== null) return <ReleaseFacts projectId={projectId} release={version.release} parts={parts} onOpenSection={onOpenSection} />;
   if (stats === undefined) return <WorkingFactsSkeleton projectId={projectId} />;
-  return <WorkingFacts projectId={projectId} stats={stats} onOpenSection={onOpenSection} />;
+  return <WorkingFacts projectId={projectId} stats={stats} onOpenSection={onOpenSection} onOpenVersion={onOpenVersion} />;
 }
 
 /**
@@ -126,7 +128,17 @@ function SkeletonBand({ icon: Glyph, title }: { readonly icon: typeof History; r
 }
 
 /** What the working copy would teach a model: its classes, as the Overview draws them. */
-function WorkingFacts({ projectId, stats, onOpenSection }: { readonly projectId: string; readonly stats: DatasetStats; readonly onOpenSection: VersionFactsProps["onOpenSection"] }): JSX.Element {
+function WorkingFacts({
+  projectId,
+  stats,
+  onOpenSection,
+  onOpenVersion,
+}: {
+  readonly projectId: string;
+  readonly stats: DatasetStats;
+  readonly onOpenSection: VersionFactsProps["onOpenSection"];
+  readonly onOpenVersion: VersionFactsProps["onOpenVersion"];
+}): JSX.Element {
   const schema = useActiveSchema(projectId);
   const dataset = useProjectDataset(projectId);
   const changes = useDatasetChanges(dataset.data?.id);
@@ -135,7 +147,7 @@ function WorkingFacts({ projectId, stats, onOpenSection }: { readonly projectId:
       <ClassRail rows={classRows(stats, schema.data?.classes)} totalAnnotations={stats.annotation_count} note={imbalanceNote(stats.classes)} />
       <DraftQuality datasetId={dataset.data?.id} onOpenSection={onOpenSection} />
       <Fold id="changes" icon={History} title="Changes" answer={changes.data === undefined ? undefined : `${formatCount(changes.data.total)} ${changes.data.total === 1 ? "entry" : "entries"}`} defaultOpen={false}>
-        <Changes projectId={projectId} datasetId={dataset.data?.id} />
+        <Changes projectId={projectId} datasetId={dataset.data?.id} onOpenVersion={onOpenVersion} />
       </Fold>
     </div>
   );
