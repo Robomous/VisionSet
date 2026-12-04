@@ -63,5 +63,5 @@
     "cuda"
   ],
   "constraints": {},
-  "curated": false
+  "curated": true
 }

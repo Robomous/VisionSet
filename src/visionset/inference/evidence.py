@@ -16,6 +16,11 @@ from visionset.kernel.domain import NVIDIA_CUDA, AdmissionEvidence, Evidence, Ev
 
 VERIFIED_ON: Final = date(2026, 12, 3)
 
+LINEAGE_CAVEAT: Final = "data-lineage caveat, not a block"
+"""Opens the note of an item permitted because the publisher's explicit permissive
+weights licence settles third-party data terms that are silent about trained models.
+The docs list every such item as a maintainer-visible caveat."""
+
 _PERMITTED: Final = EvidenceVerdict.PERMITTED
 _UNKNOWN: Final = EvidenceVerdict.UNKNOWN
 
@@ -117,7 +122,11 @@ def manifest_integrity(model_id: str, revision: str) -> Evidence:
     )
 
 
-def apache_card(model_id: str, revision: str) -> Evidence:
+def apache_card(
+    model_id: str,
+    revision: str,
+    note: str = "the model card's license metadata at the pinned commit",
+) -> Evidence:
     """The model card's ``license: apache-2.0`` metadata, read at the pinned commit."""
     return Evidence(
         source=f"https://huggingface.co/{model_id}/blob/{revision}/README.md",
@@ -125,7 +134,7 @@ def apache_card(model_id: str, revision: str) -> Evidence:
         verified_on=VERIFIED_ON,
         verdict=_PERMITTED,
         license="Apache-2.0",
-        note="the model card's license metadata at the pinned commit",
+        note=note,
     )
 
 
@@ -198,6 +207,16 @@ def sam2(model_id: str, revision: str) -> AdmissionEvidence:
                 "data or data licensed to it, and the publisher releases the checkpoints "
                 "under Apache-2.0 without attaching dataset terms to them",
             ),
+            _read(
+                _SAM2_PAPER,
+                "v2",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the MAE-pre-trained Hiera the encoder is initialised from "
+                "is, by strong inference, pre-trained on ImageNet-1K - the paper names MAE "
+                "Hiera, and Hiera's released MAE checkpoints are ImageNet-1K ones - whose "
+                "terms are for non-commercial research and education and are silent about "
+                "trained models; settled by Meta's explicit Apache-2.0 for the checkpoints",
+            ),
         ),
         runtime_dependencies=RUNTIME,
         redistribution=(FETCHED_BY_THE_USER,),
@@ -207,11 +226,20 @@ def sam2(model_id: str, revision: str) -> AdmissionEvidence:
 
 
 def slimsam(model_id: str, revision: str) -> AdmissionEvidence:
-    """SlimSAM: an Apache-2.0 compression of SAM, trained by third parties on SA-1B."""
+    """SlimSAM: an Apache-2.0 compression of SAM, declared so by its own publisher."""
     paper = "https://arxiv.org/abs/2312.05284"
     return AdmissionEvidence(
         implementation_license=(TRANSFORMERS,),
-        weights_license=(apache_card(model_id, revision),),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit; the publisher, Zigeng "
+                "Chen (the paper's first author), declared it in the repository's initial "
+                "commit and uploaded the weights himself, and the GitHub README links this "
+                "repository as SlimSAM-77's",
+            ),
+        ),
         base_model=(
             _read(
                 "https://github.com/facebookresearch/segment-anything/blob/"
@@ -227,12 +255,12 @@ def slimsam(model_id: str, revision: str) -> AdmissionEvidence:
             _read(
                 paper,
                 "v1",
-                _UNKNOWN,
-                "trained on 10,000 SA-1B images by authors other than SA-1B's licensor. The "
-                "SA-1B Dataset Research License grants use of the images and metadata for "
-                "non-commercial research only and says nothing of models trained on them, "
-                "and Meta's own Apache-2.0 release does not reach a third party's weights; "
-                "whether the dataset terms reach these weights is unresolved",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: trained on 10,000 SA-1B images by authors other than "
+                "SA-1B's licensor. The SA-1B Dataset Research License grants use of the images "
+                "and metadata for non-commercial research only and says nothing of models "
+                "trained on them; settled by the publisher's explicit Apache-2.0 for these "
+                "weights",
             ),
         ),
         runtime_dependencies=RUNTIME,
@@ -286,25 +314,27 @@ def sam3(model_id: str, revision: str) -> AdmissionEvidence:
 
 
 _GDINO_COMMIT: Final = "856dde20aee659246248e20734ef9ba5214f5e44"
-_GDINO_README: Final = (
-    f"https://github.com/IDEA-Research/GroundingDINO/blob/{_GDINO_COMMIT}/README.md"
-)
+_GDINO_REPO: Final = "https://github.com/IDEA-Research/GroundingDINO"
+_GDINO_README: Final = f"{_GDINO_REPO}/blob/{_GDINO_COMMIT}/README.md"
 
 
-def grounding_dino(model_id: str, revision: str, datasets: str, backbone: str) -> AdmissionEvidence:
-    """Grounding DINO: Apache-2.0 on the Hub, trained on third-party data of mixed terms."""
+def grounding_dino(
+    model_id: str, revision: str, datasets: str, backbone: str, release: str
+) -> AdmissionEvidence:
+    """Grounding DINO: Apache-2.0 in IDEA-Research's own Hub organisation and GitHub release."""
+    tag, asset = release.split("/")
     return AdmissionEvidence(
         implementation_license=(TRANSFORMERS,),
         weights_license=(
-            apache_card(model_id, revision),
-            _read(
-                "https://github.com/IDEA-Research/GroundingDINO/issues/466",
-                "2026-12-03",
-                _UNKNOWN,
-                "the card's metadata is in IDEA-Research's own Hub organisation, written by "
-                "the contributors who converted the upstream checkpoint; the upstream README "
-                f"at {_GDINO_COMMIT} states no weights licence, and the open issue asking "
-                "which licence covers the pretrained weights is unanswered",
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, in IDEA-Research's own "
+                "Hub organisation; the card was written by the contributors who converted the "
+                f"upstream checkpoint, {asset}, a release asset ({tag}, uploaded by the paper's "
+                f"first author) of IDEA-Research/GroundingDINO, whose LICENSE at {_GDINO_COMMIT} "
+                "is Apache-2.0. Issue #466, asking which licence covers the pretrained weights, "
+                "is unanswered and contradicts neither",
             ),
         ),
         base_model=(
@@ -321,27 +351,41 @@ def grounding_dino(model_id: str, revision: str, datasets: str, backbone: str) -
                 "https://github.com/microsoft/Swin-Transformer/tree/"
                 "f82860bfb5225915aca09c3227159ee9e1df874d",
                 "f82860bfb5225915aca09c3227159ee9e1df874d",
-                _UNKNOWN,
-                f"the image backbone is {backbone}, by the upstream config; the Swin "
-                "repository's code is MIT, it states no licence for its ImageNet pre-trained "
-                "weights, and ImageNet's own terms are for non-commercial research and "
-                "education",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the image backbone is {backbone}, by the upstream config; "
+                "the Swin repository's code is MIT, it states no licence for its ImageNet "
+                "pre-trained weights, and ImageNet's own terms are for non-commercial research "
+                "and education and are silent about trained models; settled by the publisher's "
+                "explicit Apache-2.0 for these weights",
             ),
         ),
         training_data=(
             _read(
                 _GDINO_README,
                 _GDINO_COMMIT,
-                _UNKNOWN,
-                f"trained on {datasets}. Objects365 is 'available for the academic purpose "
-                "only', Flickr30k Entities (in GoldG) is for non-commercial research and "
-                "education, and Cap4M, GLIP's pseudo-labelled caption data, was never "
-                "published, so its terms cannot be read; whether any of them reach the "
-                "weights is unresolved",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: trained on {datasets}. Objects365 is 'available for the "
+                "academic purpose only', Flickr30k Entities (in GoldG) is for non-commercial "
+                "research and education, and Cap4M, GLIP's pseudo-labelled caption data, was "
+                "never published, so no terms for it exist to read; none of the terms read "
+                "speaks of trained models, and the publisher's explicit Apache-2.0 for these "
+                "weights settles them",
             ),
         ),
         runtime_dependencies=(*RUNTIME, TOKENIZERS),
         redistribution=(FETCHED_BY_THE_USER,),
-        provenance=(hub_publisher(model_id, revision),),
+        provenance=(
+            hub_publisher(model_id, revision),
+            _read(
+                f"{_GDINO_REPO}/releases/tag/{tag}",
+                tag,
+                _PERMITTED,
+                f"{asset} ({_GDINO_REPO}/releases/download/{tag}/{asset}) is a release asset "
+                "of IDEA-Research's own repository, linked from its README's model zoo; the "
+                f"repository's LICENSE ({_GDINO_REPO}/blob/{_GDINO_COMMIT}/LICENSE) is "
+                "Apache-2.0",
+                license="Apache-2.0",
+            ),
+        ),
         integrity=(manifest_integrity(model_id, revision),),
     )

@@ -352,6 +352,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
             "a2bb814dd30d776dcf7e30523b00659f4f141c71",
             "O365, GoldG and Cap4M",
             "Swin-T (swin_T_224_1k)",
+            "v0.1.0-alpha/groundingdino_swint_ogc.pth",
         ),
     ),
     CuratedModel(
@@ -364,6 +365,7 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
             "12bdfa3120f3e7ec7b434d90674b3396eccf88eb",
             "COCO, O365, GoldG, Cap4M, OpenImage, ODinW-35 and RefCOCO",
             "Swin-B (swin_B_384_22k)",
+            "v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth",
         ),
     ),
 )

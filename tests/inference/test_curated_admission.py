@@ -135,15 +135,6 @@ def test_runtime_licence_evidence_names_the_versions_that_are_locked() -> None:
 #: connection changes, with the verdict each was reviewed to. Nothing is added
 #: here: a new curated entry is admitted, or it is not curated.
 NOT_ADMITTED_BEFORE_THE_POLICY: dict[tuple[str, str], AdmissionState] = {
-    ("Zigeng/SlimSAM-uniform-77", "79c09c1ce6b4ae51f00634ed171d9b8e888f6911"): (
-        AdmissionState.PENDING
-    ),
-    ("IDEA-Research/grounding-dino-tiny", "a2bb814dd30d776dcf7e30523b00659f4f141c71"): (
-        AdmissionState.PENDING
-    ),
-    ("IDEA-Research/grounding-dino-base", "12bdfa3120f3e7ec7b434d90674b3396eccf88eb"): (
-        AdmissionState.PENDING
-    ),
     ("facebook/sam3", "3c879f39826c281e95690f02c7821c4de09afae7"): AdmissionState.DENIED,
 }
 
