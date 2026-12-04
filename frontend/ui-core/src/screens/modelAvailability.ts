@@ -11,7 +11,7 @@
 import { isUsable, type Connection, type CuratedEntry } from "../data/inferenceQueries";
 import { modelsFor, offersOf, type ModelQuestion, type Offer, type OfferedEntry } from "../data/modelOffers";
 import { entryFor } from "./inferenceCatalog";
-import { CACHE_LABELS, offerLabel } from "./modelCopy";
+import { offerLabel } from "./modelCopy";
 
 type CacheStatus = NonNullable<Connection["weights_cache"]>["status"];
 
@@ -125,6 +125,15 @@ export function admissionProse(state: string, reason: string | null): string {
     : `Nothing on record yet permits its ${axes}.`;
 }
 
+/** What the shared cache holds of a model's weights, as a sentence with its subject. */
+const WEIGHTS_PROSE: Readonly<Record<CacheStatus, string>> = {
+  available: "Its weights are in the shared cache.",
+  unverified: "Its weights are in the shared cache, not confirmed complete.",
+  incomplete: "Its weights are only partly in the shared cache.",
+  missing: "Its weights are not in the shared cache.",
+  damaged: "Its weights are damaged in the shared cache.",
+};
+
 /** The reason as a sentence a person can act on. */
 export function unavailableProse(reason: Unavailable): string {
   switch (reason.why) {
@@ -135,7 +144,7 @@ export function unavailableProse(reason: Unavailable): string {
     case "runtime":
       return reason.message;
     case "weights":
-      return `${CACHE_LABELS[reason.status]}.${
+      return `${WEIGHTS_PROSE[reason.status]}${
         reason.action === "check_integrity"
           ? " Check them from Models, which can repair them."
           : reason.action === "download_weights"
