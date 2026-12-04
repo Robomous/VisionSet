@@ -26,28 +26,47 @@ batch's whole list of them.
 from __future__ import annotations
 
 from typing import Annotated, Any
+from uuid import UUID
 
 from mcp.server.mcpserver import Context
-from pydantic import ConfigDict, Field, StrictBool, with_config
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, with_config
 
 from visionset import wire
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     geometry_selection,
+    named_prompt,
+    named_task,
     pre_label_recorded,
+    propose,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
-from visionset.kernel.domain import AssetProgress
+from visionset.kernel.domain import (
+    AcceptIntent,
+    AssetProgress,
+    Geometry,
+    GeometryType,
+    Proposal,
+    ProposalOrigin,
+)
 from visionset.kernel.services import (
     InferenceConnectionService,
     JobService,
+    ProposalService,
 )
 from visionset.mcp._autostart import autostarted
+from visionset.mcp._errors import from_arguments
 from visionset.mcp._progress import PreLabelProgress, reporting
 from visionset.mcp._resolve import ConnectionRef, identifier
 from visionset.mcp._surface import mcp_job
 from visionset.mcp._workspace import opened_workspace
-from visionset.mcp.batches import Geometries, JobPreLabelOutcome, _pre_label_outcome
+from visionset.mcp.batches import (
+    Geometries,
+    JobPreLabelOutcome,
+    PromptChoice,
+    TaskChoice,
+    _pre_label_outcome,
+)
 from visionset.wire import shapes
 
 JobRef = Annotated[str, Field(description="The annotation job, by id.")]
@@ -76,6 +95,11 @@ class AssetProgressSet(shapes.AssetProgress):
 
 @closed
 class PreLabelConfirmed(shapes.PreLabelConfirmation):
+    job_started: bool
+
+
+@closed
+class ProposalsAccepted(shapes.ProposalAcceptance):
     job_started: bool
 
 
@@ -148,6 +172,8 @@ def pre_label_job(
         ),
     ] = False,
     geometries: Geometries = None,
+    task: TaskChoice = None,
+    prompt: PromptChoice = None,
     ctx: Context[Any, Any] | None = None,
 ) -> JobPreLabelOutcome:
     """Ask a model to label every untouched asset in one job. This blocks until it is done.
@@ -164,8 +190,8 @@ def pre_label_job(
     `assets_labeled` is lower than expected; `get_pre_label_plan` answers the same
     without running.
 
-    Also refused: a batch that is not `in_annotation`, a connection whose model
-    answers places rather than words, and a deployment without the local runtime.
+    Also refused: a batch that is not `in_annotation`, a `task` or `prompt` the
+    model does not offer, and a deployment without the local runtime.
 
     Details: visionset://pre-labeling
     """
@@ -180,6 +206,8 @@ def pre_label_job(
             minimum_confidence=minimum_confidence,
             replace_model_labels=replace_model_labels,
             geometries=geometry_selection(geometries),
+            task=named_task(task),
+            prompt=named_prompt(prompt),
             on_plan=counted.planned,
             on_progress=counted.asset_done,
             observer=pre_label_observer(Surface.MCP),
@@ -312,3 +340,166 @@ def confirm_pre_labeled(
         started = autostarted(workspace, resolved)
         found = JobService(workspace).confirm_pre_labeled(resolved, min_confidence=min_confidence)
     return {**wire.pre_label_confirmation(found), "job_started": started}
+
+
+class ProposalOriginInput(BaseModel):
+    """`propose_annotations`' `origin`, sent back exactly as it came."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+    asset_id: UUID
+    content_hash: str
+    schema_version: int = Field(ge=1)
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+    model_ref: str
+    prompt: str
+    task: str | None = None
+    runtime: str | None = None
+
+    def to_domain(self) -> ProposalOrigin:
+        return ProposalOrigin.model_validate(self.model_dump())
+
+
+class ProposalInput(BaseModel):
+    """One proposal to store, exactly as `propose_annotations` returned it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    label_class: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    geometry: Geometry
+    task: str | None = Field(default=None, description="Echoed back as proposed; checked.")
+    label: str | None = Field(
+        default=None, description="Echoed back as proposed; not part of what is checked."
+    )
+
+    def to_domain(self) -> Proposal:
+        return Proposal.model_validate(
+            {
+                "id": self.id,
+                "label_class": self.label_class,
+                "confidence": self.confidence,
+                "geometry": self.geometry,
+                "task": self.task,
+            }
+        )
+
+
+def propose_annotations(
+    job_id: JobRef,
+    asset_id: Annotated[str, Field(description="The asset to ask about. Must be in the job.")],
+    connection: ConnectionRef,
+    task: TaskChoice = None,
+    prompt: PromptChoice = None,
+    geometries: Geometries = None,
+    class_geometries: Annotated[
+        dict[str, list[GeometryType]] | None,
+        Field(
+            description=(
+                'Narrow named classes to some of their shapes, e.g. {"car": ["bbox"]}. '
+                "Classes not named keep every shape the run would write."
+            )
+        ),
+    ] = None,
+    minimum_confidence: Annotated[
+        float,
+        Field(ge=0.0, le=1.0, description="The floor a proposal must clear, in [0, 1]."),
+    ] = DEFAULT_MINIMUM_CONFIDENCE,
+) -> shapes.ProposalSet:
+    """Ask a model what it would label on one asset of a job. Writes nothing.
+
+    Proposals are ephemeral: nothing is stored and the asset's progress does not
+    move. Each carries the class it maps to, the model's own `label`, a
+    `confidence` and a geometry in the asset's native pixel frame (not the preview
+    `get_asset_image` sends). `plan` is the plan `pre_label_job` with the same
+    `task`, `prompt` and `geometries` would run under; `regions_discarded` counts
+    answers naming no asked class or a shape the class does not take.
+
+    The batch's pinned schema is the prompt: `text_detect` sends class names as
+    words, `class_list` names them from the model's closed class list,
+    `unprompted` asks nothing. A task or prompt the model does not offer is
+    refused before any model loads.
+
+    To store some, pass `origin` and the chosen proposals unchanged to
+    `accept_proposals`.
+
+    Details: visionset://pre-labeling
+    """
+    with opened_workspace() as workspace:
+        resolved = InferenceConnectionService(workspace).resolve(connection)
+        proposed = propose(
+            workspace,
+            job_id=identifier(job_id, what="job_id"),
+            asset_id=identifier(asset_id, what="asset_id"),
+            connection_id=resolved.id,
+            task=named_task(task),
+            prompt=named_prompt(prompt),
+            geometries=geometry_selection(geometries),
+            class_geometries=(
+                None
+                if class_geometries is None
+                else {name: frozenset(shapes) for name, shapes in class_geometries.items()}
+            ),
+            minimum_confidence=minimum_confidence,
+        )
+    return wire.proposal_set(proposed)
+
+
+def accept_proposals(
+    job_id: JobRef,
+    origin: Annotated[
+        ProposalOriginInput,
+        Field(description="`propose_annotations`' `origin`, unchanged."),
+    ],
+    proposals: Annotated[
+        list[ProposalInput],
+        Field(
+            description="The proposals to store, each exactly as proposed. All or none.",
+            min_length=1,
+        ),
+    ],
+    intent: Annotated[
+        AcceptIntent,
+        Field(
+            description=(
+                "`unreviewed` (default): nobody judged them; they land on an untouched "
+                "asset at `pre_labeled`, as a pre-label run would write them. `reviewed`: "
+                "the asset lands `annotated`. Only a person may authorize `reviewed` - set "
+                "it only when the person explicitly accepted these proposals, never on your "
+                "own judgment. It writes nothing `add_annotations` could not."
+            )
+        ),
+    ] = AcceptIntent.UNREVIEWED,
+) -> ProposalsAccepted:
+    """Store proposals `propose_annotations` returned. All are stored, or none are.
+
+    Each is checked against its origin: an edited proposal is refused with
+    PROPOSAL_MISMATCH, and one made against pixels, a schema pin or a model
+    revision that has since changed with PROPOSAL_STALE - propose again. A stored
+    label is never replaced. Stored with model provenance, `model_ref` and
+    `confidence`. Starts a pending job, and `job_started` says so.
+
+    A proposal still stored is not written again (`already_accepted`); one a person
+    deleted is written again. `unreviewed` needs an untouched asset, so a second
+    unreviewed acceptance adding new proposals to an asset is ASSET_NOT_WRITABLE. An
+    already-stored proposal accepted again as `reviewed` stays `pre_labeled`; once
+    a person has judged it, confirm it with `set_asset_progress` (`annotated`).
+
+    To change a proposal before keeping it, write it with `add_annotations`.
+
+    Details: visionset://pre-labeling
+    """
+    with from_arguments():
+        domain_origin = origin.to_domain()
+        selected = [one.to_domain() for one in proposals]
+    with opened_workspace() as workspace:
+        resolved = identifier(job_id, what="job_id")
+        started = autostarted(workspace, resolved)
+        accepted = ProposalService(workspace).accept(
+            resolved, domain_origin, selected, intent=intent
+        )
+    return {**wire.proposal_acceptance(accepted), "job_started": started}

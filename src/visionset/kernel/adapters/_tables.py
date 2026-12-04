@@ -546,6 +546,38 @@ class AnnotationRow(Base):
     #: an honest absent one belongs. A reader must treat NULL as "before this
     #: column existed, or written into an asset that two rounds both hold".
     job_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    #: The ``inference_provenance`` row saying how a model made this label.
+    #:
+    #: **Not a foreign key**, and declared **last**, for ``job_id``'s reasons: it
+    #: arrives by ``ALTER TABLE`` on a table that cannot be rebuilt. The row it
+    #: names is content-addressed and never deleted, so it cannot dangle.
+    #:
+    #: **NULL means not recorded**: every label written before migration 33, and
+    #: every one written without a record. Nothing is backfilled - ``model_ref``
+    #: is all an older row ever said, and a task or prompt guessed from it would
+    #: be invented.
+    inference_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+
+
+class InferenceProvenanceRow(Base):
+    """How a model produced labels: one row per distinct answer, shared by every label it fits.
+
+    A pre-label run writes thousands of labels that were all made the same way,
+    so the answer is stored once rather than copied onto each. The id is derived
+    from the content (``_mappers.inference_provenance_id``), which makes writing
+    one an insert-or-ignore and two runs asking the same question one row.
+    Rows are immutable and never deleted: one no label names any more is a few
+    bytes, and deleting it would race the next write that names it.
+    """
+
+    __tablename__ = "inference_provenance"
+
+    id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    model_id: Mapped[str] = mapped_column(String, nullable=False)
+    model_revision: Mapped[str] = mapped_column(String, nullable=False)
+    task: Mapped[str | None] = mapped_column(String, nullable=True)
+    prompt: Mapped[str | None] = mapped_column(String, nullable=True)
+    runtime: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
 #: One classification tag per (asset, class), and no rule for the other two

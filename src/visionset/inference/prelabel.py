@@ -45,6 +45,7 @@ from visionset.kernel.domain import (
     OPEN_JOB_STATES,
     PRE_LABEL_JOB_TYPE,
     PRE_LABELABLE_STATES,
+    TASK_GEOMETRIES,
     Annotation,
     AnnotationJob,
     AnnotationSchema,
@@ -54,12 +55,20 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
+    ClassListPrompt,
+    CompatibilityQuestion,
     GeometryType,
+    InferenceProvenance,
     LabelClass,
+    ModelCapability,
+    NoPrompt,
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
+    Prompt,
+    ServedCapability,
     ServedFamily,
+    Task,
     TextPrompt,
     compatible_offers,
     media_type_of,
@@ -76,6 +85,7 @@ from visionset.kernel.errors import (
     GeometryNotProduced,
     SchemaHasNoDetectableClass,
     UnsupportedPrompt,
+    UnsupportedTask,
     VisionSetError,
     WorkspaceCorrupt,
 )
@@ -249,6 +259,14 @@ class PreLabelExcludedClass:
 
 
 @dataclass(frozen=True, slots=True)
+class PreLabelClassGeometry:
+    """One asked class, and the shapes a run writes it in."""
+
+    name: str
+    geometries: frozenset[GeometryType]
+
+
+@dataclass(frozen=True, slots=True)
 class PreLabelPlan:
     """What a run over this schema would ask for, and what it would leave out.
 
@@ -267,6 +285,14 @@ class PreLabelPlan:
     produces: frozenset[GeometryType]
     #: The rest, each with why — empty when the whole schema is askable.
     excluded: tuple[PreLabelExcludedClass, ...]
+    #: The prompt kind the asked classes are sent as.
+    prompt: ModelCapability = ModelCapability.TEXT_DETECT
+    #: The tasks of the offers the run asks, sorted. Empty for a plan derived
+    #: from shapes alone, with no model's offers behind it.
+    tasks: tuple[Task, ...] = ()
+    #: Each asked class with the shapes a region under it may be written as, in
+    #: the order of ``asked``. A region in any other shape is discarded.
+    class_geometries: tuple[PreLabelClassGeometry, ...] = ()
 
 
 def _exclusions(
@@ -281,7 +307,14 @@ def _exclusions(
     return tuple(reasons)
 
 
-def prompt_plan(schema: AnnotationSchema, produces: frozenset[GeometryType]) -> PreLabelPlan:
+def prompt_plan(
+    schema: AnnotationSchema,
+    produces: frozenset[GeometryType],
+    *,
+    prompt: ModelCapability = ModelCapability.TEXT_DETECT,
+    tasks: tuple[Task, ...] = (),
+    per_class: Mapping[str, frozenset[GeometryType]] | None = None,
+) -> PreLabelPlan:
     """Split a schema into the classes a run asks for and the ones it cannot.
 
     The prompt on its own is not enough to work from: both exclusions are
@@ -289,21 +322,68 @@ def prompt_plan(schema: AnnotationSchema, produces: frozenset[GeometryType]) -> 
     requires a ``color`` finds no vehicles labeled and nothing saying why. Naming
     the left-out classes beside the asked-for ones puts the reason where the
     absence is, and it is derived here so every surface says the same thing.
+
+    ``per_class`` narrows a named class to some of its shapes; a class it does
+    not name keeps every shape it admits of ``produces``. It is validated by
+    :func:`per_class_selection` before it reaches here.
     """
     asked: list[str] = []
     excluded: list[PreLabelExcludedClass] = []
+    writes: list[PreLabelClassGeometry] = []
     for label_class in schema.classes:
-        reasons = _exclusions(label_class, produces)
+        allowed = produces
+        if per_class is not None and label_class.name in per_class:
+            allowed = produces & per_class[label_class.name]
+        reasons = _exclusions(label_class, allowed)
         if reasons:
             excluded.append(PreLabelExcludedClass(name=label_class.name, reasons=reasons))
         else:
             asked.append(label_class.name)
+            writes.append(
+                PreLabelClassGeometry(
+                    name=label_class.name, geometries=frozenset(label_class.geometries) & allowed
+                )
+            )
     return PreLabelPlan(
         schema_version=schema.version,
         asked=tuple(asked),
         produces=produces,
         excluded=tuple(excluded),
+        prompt=prompt,
+        tasks=tasks,
+        class_geometries=tuple(writes),
     )
+
+
+def per_class_selection(
+    schema: AnnotationSchema,
+    produces: frozenset[GeometryType],
+    selection: Mapping[str, frozenset[GeometryType]] | None,
+) -> Mapping[str, frozenset[GeometryType]] | None:
+    """A per-class shape choice, refused unless each names a class and shapes it can be written in.
+
+    Raises:
+        GeometryNotProduced: a named class is not in the schema, or is given no
+            shape, or a shape the class does not admit or the run does not write.
+    """
+    if selection is None:
+        return None
+    declared = {label_class.name: label_class for label_class in schema.classes}
+    for name, shapes in selection.items():
+        label_class = declared.get(name)
+        if label_class is None:
+            raise GeometryNotProduced(
+                f"schema version {schema.version} declares no class {name!r}; choose shapes "
+                "only for classes it declares"
+            )
+        possible = frozenset(label_class.geometries) & produces
+        if not shapes or not shapes <= possible:
+            writable = shapes_prose(possible) or "nothing"
+            raise GeometryNotProduced(
+                f"class {name!r} can be written by this run as {writable}; choose from those, "
+                "or leave the class out to write every one"
+            )
+    return selection
 
 
 def detectable_classes(
@@ -413,6 +493,160 @@ def open_jobs_of(workspace: WorkspaceService, batch_id: UUID) -> list[Annotation
     return [job for job in BatchService(workspace).jobs(batch_id) if job.state in OPEN_JOB_STATES]
 
 
+SCHEMA_PROMPTS: Final = (
+    ModelCapability.TEXT_DETECT,
+    ModelCapability.CLASS_LIST,
+    ModelCapability.UNPROMPTED,
+)
+"""The prompt kinds a schema can be turned into, in the order one is chosen when none is named.
+
+``text_detect`` first, so a selection naming nothing asks exactly what a run
+always asked.
+"""
+
+
+@dataclass(frozen=True, slots=True)
+class OutputSelection:
+    """What a caller asks a run for. Every field ``None`` is the run that always existed."""
+
+    task: Task | None = None
+    prompt: ModelCapability | None = None
+    geometries: frozenset[GeometryType] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResolvedOffers:
+    """The offers a run asks, the prompt kind it asks them with, and the shapes it writes."""
+
+    prompt: ModelCapability
+    offers: tuple[ServedCapability, ...]
+    produces: frozenset[GeometryType]
+
+    @property
+    def tasks(self) -> tuple[Task, ...]:
+        return tuple(sorted({offer.task for offer in self.offers}, key=lambda task: task.value))
+
+    def task_of(self, shape: GeometryType) -> Task | None:
+        """The one task whose offers produce ``shape``, or ``None`` when it is not one."""
+        tasks = {offer.task for offer in self.offers if shape in offer.produces}
+        return next(iter(tasks)) if len(tasks) == 1 else None
+
+
+def resolve_offers(
+    declared: ServedFamily, selection: OutputSelection, *, connection_name: str
+) -> ResolvedOffers:
+    """The offers that answer ``selection``, or the refusal naming the axis that does not.
+
+    Pure: ``declared`` is what the connection's family declares, read without
+    building anything, so every refusal here arrives before a model is loaded.
+    The task is judged first, then the prompt, then the shapes. Among prompt
+    kinds that answer, one whose offers produce a selected shape is preferred.
+
+    Raises:
+        UnsupportedTask: the task is not one a model may be asked for, or this
+            model has no offer for it.
+        UnsupportedPrompt: the prompt kind cannot be derived from a schema, or no
+            offer answers the task with a prompt a schema can be turned into.
+        GeometryNotProduced: the selection names a shape the chosen offers do not
+            produce, or no shape at all.
+    """
+    task = selection.task
+    if selection.prompt is not None and selection.prompt not in SCHEMA_PROMPTS:
+        raise UnsupportedPrompt(
+            f"a schema-prompted run asks with text_detect, class_list or unprompted, not "
+            f"{selection.prompt.value}; a point prompt is answered one click at a time by suggest"
+        )
+    if task is not None:
+        if task not in TASK_GEOMETRIES:
+            raise UnsupportedTask(f"{task.value!r} is not a task a model may be asked for")
+        if not compatible_offers(declared, CompatibilityQuestion(task=task)):
+            answered = ", ".join(sorted({offer.task.value for offer in declared.offers}))
+            raise UnsupportedTask(
+                f"connection {connection_name!r} runs a model that does not answer "
+                f"{task.value}; it answers {answered}"
+            )
+    kinds = (selection.prompt,) if selection.prompt is not None else SCHEMA_PROMPTS
+    answering = [
+        (kind, offers)
+        for kind in kinds
+        if (offers := compatible_offers(declared, CompatibilityQuestion(task=task, prompt=kind)))
+    ]
+    if not answering:
+        if task is None and selection.prompt is None:
+            raise UnsupportedPrompt(unsupported_prompt_message(connection_name))
+        asked = selection.prompt.value if selection.prompt is not None else "a schema"
+        raise UnsupportedPrompt(
+            f"connection {connection_name!r} runs a model that cannot be asked with {asked}"
+            f"{'' if task is None else f' for {task.value}'}; {_prompts_by_task(declared, task)}"
+        )
+    wanted = selection.geometries
+    kind, offers = next(
+        (pair for pair in answering if wanted is None or shapes_of(pair[1]) & wanted),
+        answering[0],
+    )
+    produces = effective_produces(shapes_of(offers), wanted)
+    return ResolvedOffers(
+        prompt=kind,
+        offers=tuple(offer for offer in offers if offer.produces & produces),
+        produces=produces,
+    )
+
+
+def _prompts_by_task(declared: ServedFamily, task: Task | None) -> str:
+    """What the model is asked with, never pairing a prompt with a task it does not serve."""
+    by_task: dict[Task, set[str]] = {}
+    for offer in declared.offers:
+        if task is None or offer.task is task:
+            by_task.setdefault(offer.task, set()).add(offer.prompt.value)
+    if task is not None:
+        return f"it is asked for {task.value} with {', '.join(sorted(by_task[task]))}"
+    return "it is asked " + "; ".join(
+        f"for {one.value} with {', '.join(sorted(prompts))}"
+        for one, prompts in sorted(by_task.items(), key=lambda item: item[0].value)
+    )
+
+
+def named_task(value: str | None) -> Task | None:
+    """A caller's task, as spelled on a surface, or the refusal naming it.
+
+    Raises:
+        UnsupportedTask: no such task.
+    """
+    if value is None:
+        return None
+    try:
+        return Task(value)
+    except ValueError:
+        known = ", ".join(task.value for task in TASK_GEOMETRIES)
+        raise UnsupportedTask(f"{value!r} is not a task; ask for one of {known}") from None
+
+
+def named_prompt(value: str | None) -> ModelCapability | None:
+    """A caller's prompt kind, as spelled on a surface, or the refusal naming it.
+
+    Raises:
+        UnsupportedPrompt: no such prompt kind.
+    """
+    if value is None:
+        return None
+    try:
+        return ModelCapability(value)
+    except ValueError:
+        known = ", ".join(kind.value for kind in SCHEMA_PROMPTS)
+        raise UnsupportedPrompt(
+            f"{value!r} is not a prompt kind; ask with one of {known}"
+        ) from None
+
+
+def prompt_for(kind: ModelCapability, asked: tuple[str, ...]) -> Prompt:
+    """The request prompt a schema-prompted run sends: the asked classes, as ``kind`` says."""
+    if kind is ModelCapability.CLASS_LIST:
+        return ClassListPrompt(classes=asked)
+    if kind is ModelCapability.UNPROMPTED:
+        return NoPrompt()
+    return TextPrompt(phrases=asked)
+
+
 def served_for(
     workspace: WorkspaceService, connection_id: UUID, *, pool: ProviderPool | None = None
 ) -> ServedFamily:
@@ -436,12 +670,56 @@ def served_for(
     return ServedFamily(offers=words)
 
 
+def resolved_for(
+    workspace: WorkspaceService,
+    connection_id: UUID,
+    selection: OutputSelection,
+    *,
+    pool: ProviderPool | None = None,
+) -> ResolvedOffers:
+    """What the connection's model is asked and writes for ``selection``. Resolved, never built.
+
+    Raises:
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: a local connection whose weights are absent.
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        UnsupportedTask: the model has no offer for the selected task.
+        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
+        GeometryNotProduced: the selection names a shape the offers do not produce.
+    """
+    connection = InferenceConnectionService(workspace).get(connection_id)
+    declared = (pool or resident()).served(connection, workspace_root=workspace.root)
+    return resolve_offers(declared, selection, connection_name=connection.name)
+
+
+def plan_for(
+    schema: AnnotationSchema,
+    offers: ResolvedOffers,
+    per_class: Mapping[str, frozenset[GeometryType]] | None = None,
+) -> PreLabelPlan:
+    """The plan a run over ``schema`` asks ``offers`` with — the one derivation plan and run share.
+
+    Raises:
+        GeometryNotProduced: ``per_class`` names a class or a shape it cannot hold.
+        SchemaHasNoDetectableClass: no class is left to ask.
+    """
+    chosen = per_class_selection(schema, offers.produces, per_class)
+    plan = prompt_plan(
+        schema, offers.produces, prompt=offers.prompt, tasks=offers.tasks, per_class=chosen
+    )
+    if not plan.asked:
+        raise SchemaHasNoDetectableClass(no_detectable_class_message(schema.version, plan.produces))
+    return plan
+
+
 def planned(
     workspace: WorkspaceService,
     *,
     batch_id: UUID,
     connection_id: UUID,
     geometries: frozenset[GeometryType] | None = None,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
     pool: ProviderPool | None = None,
 ) -> PreLabelPlan:
     """The plan a run of that connection over that batch would prompt with, without running it.
@@ -450,12 +728,15 @@ def planned(
     the selection, then batch, then schema — so a surface that reads this and
     then launches gets one set of refusals, not two. ``geometries`` narrows the
     plan to those of the model's shapes, exactly as it narrows the run; ``None``
-    is every shape the model produces.
+    is every shape the model produces. ``task`` and ``prompt`` choose among the
+    model's offers as :func:`resolve_offers` does; ``None`` asks what a run
+    always asked.
 
     Raises:
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
         InferenceConnectionNotRunnable: nothing here runs that kind.
+        UnsupportedTask: the model has no offer for ``task``.
         UnsupportedPrompt: that connection's model answers places, not words.
         GeometryNotProduced: ``geometries`` names a shape the model does not
             produce, or no shape at all.
@@ -467,11 +748,15 @@ def planned(
         SchemaHasNoDetectableClass: the pinned schema holds no class a shape
             this model produces could be written as.
     """
-    declared = served_for(workspace, connection_id, pool=pool)
-    produces = effective_produces(shapes_of(declared.offers), geometries)
+    offers = resolved_for(
+        workspace,
+        connection_id,
+        OutputSelection(task=task, prompt=prompt, geometries=geometries),
+        pool=pool,
+    )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, produces)
-    return prompt_plan(schema, produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces)
+    return plan_for(schema, offers)
 
 
 def pre_label(
@@ -482,6 +767,8 @@ def pre_label(
     minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
     replace_model_labels: bool = False,
     geometries: frozenset[GeometryType] | None = None,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -528,6 +815,12 @@ def pre_label(
     a model answering both a box and a polygon for one region writes both
     unless one is left out here.
 
+    ``task`` and ``prompt`` choose among the model's offers, as for
+    :func:`planned`, and are judged against the family's declaration before a
+    runner is built, so a question the model cannot answer loads nothing. The
+    plan this run asks under is :func:`plan_for` over the same resolution
+    :func:`planned` reads, so the two cannot differ.
+
     ``on_plan`` is handed the prompt and the classes left out of it, once, after
     every refusal has passed and before the first forward pass — what a surface
     needs to say which classes a run will and will not ask for.
@@ -536,6 +829,7 @@ def pre_label(
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
         InferenceConnectionNotRunnable: nothing here runs that kind.
+        UnsupportedTask: the model has no offer for ``task``.
         UnsupportedPrompt: that connection's model answers places, not words.
         GeometryNotProduced: ``geometries`` names a shape the model does not
             produce, or no shape at all.
@@ -550,29 +844,40 @@ def pre_label(
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     resolved = pool or resident()
+    selection = OutputSelection(task=task, prompt=prompt, geometries=geometries)
+    offers = resolve_offers(
+        resolved.served(connection, workspace_root=workspace.root),
+        selection,
+        connection_name=connection.name,
+    )
     runner = resolved.get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
         # Refused here rather than inside the adapter, because the adapter it
         # would reach has no `predict` to refuse from. The split between the two
         # ports is what makes this checkable before anything loads.
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-    declared = resolved.served(connection, workspace_root=workspace.root)
-    produces = effective_produces(shapes_of(compatible_offers(declared, WORDS)), geometries)
 
     job, batch = JobService(workspace).require_pre_labelable(job_id)
-    schema = require_detectable_schema(workspace, batch, produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces)
     # Announced from inside the run rather than derived by the caller, so the
     # plan a surface reports is the one this run is about to prompt with and the
     # order the refusals above arrive in is left alone.
-    plan = prompt_plan(schema, produces)
+    plan = plan_for(schema, offers)
     if on_plan is not None:
         on_plan(plan)
-    phrases = plan.asked
-    classes = class_by_answer({phrase: phrase for phrase in phrases})
-    admits = {
-        label_class.name: frozenset(label_class.geometries) & produces
-        for label_class in schema.classes
-    }
+    asked = prompt_for(plan.prompt, plan.asked)
+    classes = class_by_answer({phrase: phrase for phrase in plan.asked})
+    admits = {one.name: one.geometries for one in plan.class_geometries}
+    runtime = connection.recorded_runtime
+
+    def inference_of(shape: GeometryType) -> InferenceProvenance:
+        return InferenceProvenance(
+            model_id=connection.model_id,
+            model_revision=connection.model_revision,
+            task=offers.task_of(shape),
+            prompt=plan.prompt,
+            runtime=runtime,
+        )
 
     targets, protected = _targets(
         workspace,
@@ -586,23 +891,14 @@ def pre_label(
     ingest = IngestService(workspace)
 
     considered = labeled = written = skipped = discarded = out_of_bounds = replaced = 0
+    stopped_early = False
     model_ref: str | None = None
     for asset_id, replacing in targets:
-        # Between assets, which is the only place stopping is honest: the last
-        # asset is committed and the next has not been touched.
+        # Between assets: the last asset is committed and the next has not been
+        # touched.
         if should_stop is not None and should_stop():
-            return PreLabelOutcome(
-                considered,
-                labeled,
-                written,
-                model_ref,
-                stopped_early=True,
-                assets_skipped=skipped,
-                regions_discarded=discarded,
-                regions_out_of_bounds=out_of_bounds,
-                annotations_replaced=replaced,
-                assets_protected=protected,
-            )
+            stopped_early = True
+            break
 
         asset = ingest.asset(batch.project_id, asset_id)
         if asset.modality != "image":
@@ -619,8 +915,10 @@ def pre_label(
                     asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
                 ),
             ),
-            prompt=TextPrompt(phrases=phrases),
+            prompt=asked,
             minimum_confidence=minimum_confidence,
+            task=task,
+            geometries=geometries,
         )
         answer = next(iter(runner.predict(request)), None)
         considered += 1
@@ -633,6 +931,7 @@ def pre_label(
                 schema_version=schema.version,
                 class_by_answer=classes,
                 admits=admits,
+                inference_of=inference_of,
             )
             discarded += dropped
             in_bounds = [
@@ -681,6 +980,7 @@ def pre_label(
         labeled,
         written,
         model_ref,
+        stopped_early=stopped_early,
         assets_skipped=skipped,
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
@@ -736,6 +1036,8 @@ def pre_label_recorded(
     minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
     replace_model_labels: bool = False,
     geometries: frozenset[GeometryType] | None = None,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -782,6 +1084,8 @@ def pre_label_recorded(
                         minimum_confidence,
                         replace_model_labels,
                         geometries,
+                        task=task,
+                        prompt=prompt,
                     ),
                     state=BackgroundJobState.RUNNING,
                     idempotent=False,
@@ -825,6 +1129,8 @@ def pre_label_recorded(
             minimum_confidence=minimum_confidence,
             replace_model_labels=replace_model_labels,
             geometries=geometries,
+            task=task,
+            prompt=prompt,
             on_plan=begin,
             on_progress=progress,
             should_stop=stop,
@@ -882,6 +1188,8 @@ def _pre_label_one(
     connection_id: UUID,
     minimum_confidence: float,
     geometries: frozenset[GeometryType] | None,
+    task: Task | None,
+    prompt: ModelCapability | None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None,
     on_progress: Callable[[Batch, int, int], None] | None,
     pool: ProviderPool | None,
@@ -904,6 +1212,8 @@ def _pre_label_one(
         connection_id=connection_id,
         minimum_confidence=minimum_confidence,
         geometries=geometries,
+        task=task,
+        prompt=prompt,
         on_plan=record,
         on_progress=progress,
         pool=pool,
@@ -919,6 +1229,8 @@ def pre_label_selection(
     connection_id: UUID,
     minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
     geometries: frozenset[GeometryType] | None = None,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
     on_batch: Callable[[Batch], None] | None = None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
     on_progress: Callable[[Batch, int, int], None] | None = None,
@@ -947,6 +1259,8 @@ def pre_label_selection(
                     connection_id=connection_id,
                     minimum_confidence=minimum_confidence,
                     geometries=geometries,
+                    task=task,
+                    prompt=prompt,
                     on_plan=on_plan,
                     on_progress=on_progress,
                     pool=pool,
@@ -1060,6 +1374,7 @@ def _annotations_from(
     schema_version: int,
     class_by_answer: Mapping[str, str],
     admits: Mapping[str, frozenset[GeometryType]],
+    inference_of: Callable[[GeometryType], InferenceProvenance],
 ) -> tuple[list[Annotation], int]:
     """Regions mapped onto a class that was asked for, and how many could not be.
 
@@ -1098,6 +1413,7 @@ def _annotations_from(
                 provenance="model",
                 model_ref=answer.model_ref,
                 confidence=region.confidence,
+                inference=inference_of(region.geometry.type),
             )
         )
     return annotations, discarded

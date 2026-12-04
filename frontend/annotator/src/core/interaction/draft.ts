@@ -163,6 +163,7 @@ export function draftAnnotation(
     // being driven inside — it takes a document, not a workflow — and inventing
     // one here would be a client claiming provenance the service overwrites.
     job_id: null,
+    inference: null,
     model_ref: null,
     confidence: null,
   };

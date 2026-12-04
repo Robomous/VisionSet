@@ -109,6 +109,7 @@ function annotationOf(id: string, labelClass: string, geometry: Annotation["geom
     attributes: {},
     provenance: "human",
     job_id: null,
+    inference: null,
     model_ref: null,
     confidence: null,
   };

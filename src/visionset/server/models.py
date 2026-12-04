@@ -63,9 +63,11 @@ from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelExclusionReason,
     PreLabelPlan,
+    ProposalSet,
 )
 from visionset.kernel.domain import (
     DEFAULT_EXTRACTION_FPS,
+    AcceptIntent,
     ActivityEntry,
     ActivityKind,
     Annotation,
@@ -120,6 +122,7 @@ from visionset.kernel.domain import (
     Geometry,
     GeometryType,
     ImageFormat,
+    InferenceProvenance,
     IngestFailure,
     IngestFailureKind,
     IngestJob,
@@ -135,6 +138,7 @@ from visionset.kernel.domain import (
     MembershipChange,
     Modality,
     ModalityCompatibility,
+    ModelCapability,
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
@@ -158,6 +162,8 @@ from visionset.kernel.domain import (
     ProjectStage,
     ProjectStats,
     ProjectSummary,
+    Proposal,
+    ProposalOrigin,
     QualityIssue,
     QualityReport,
     QualityScope,
@@ -223,6 +229,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, supported_modalities_of
+from visionset.kernel.services import ProposalAcceptance
 from visionset.server.page import Page, T
 
 # Client-supplied labels on the wire. The domain refuses a blank name and
@@ -1842,6 +1849,14 @@ class PreLabelExclusionOut(BaseModel):
     reasons: list[PreLabelExclusionReason]
 
 
+class PreLabelClassGeometryOut(BaseModel):
+    """One asked class, and the shapes a run writes it in."""
+
+    name: str
+    #: Sorted. A region under this class in any other shape is discarded.
+    geometries: list[GeometryType]
+
+
 class PreLabelPlanOut(BaseModel):
     """The words a run would ask a model for over this batch, and the shapes it would write.
 
@@ -1868,6 +1883,14 @@ class PreLabelPlanOut(BaseModel):
     produces: list[GeometryType]
     #: The rest, each with why. Empty when the whole schema is askable.
     excluded_classes: list[PreLabelExclusionOut]
+    #: The prompt kind the asked classes are sent as, a `ModelCapability`
+    #: member: `text_detect` (words), `class_list` (the model's own closed
+    #: classes) or `unprompted` (nothing).
+    prompt: str
+    #: The tasks of the model's offers the run asks, sorted `Task` members.
+    tasks: list[str]
+    #: Each asked class with the shapes a run writes it in, in `asked_classes` order.
+    class_geometries: list[PreLabelClassGeometryOut]
 
     @classmethod
     def of(cls, plan: PreLabelPlan) -> Self:
@@ -1878,6 +1901,15 @@ class PreLabelPlanOut(BaseModel):
             excluded_classes=[
                 PreLabelExclusionOut(name=one.name, reasons=list(one.reasons))
                 for one in plan.excluded
+            ],
+            prompt=plan.prompt.value,
+            tasks=[task.value for task in plan.tasks],
+            class_geometries=[
+                PreLabelClassGeometryOut(
+                    name=one.name,
+                    geometries=sorted(one.geometries, key=lambda shape: shape.value),
+                )
+                for one in plan.class_geometries
             ],
         )
 
@@ -2120,8 +2152,9 @@ class PreLabelRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: The inference connection that answers. Its model must declare
-    #: `text_detect`; a point-prompt connection is refused.
+    #: The inference connection that answers. Its model must offer a prompt a
+    #: schema can be sent as (`text_detect`, `class_list` or `unprompted`); a
+    #: point-prompt-only connection is refused.
     connection_id: UUID
     #: The floor a prediction must clear to be written, in [0, 1]. A text-prompt
     #: model scores *prompt affinity* — how well a region matches the words it was
@@ -2143,6 +2176,13 @@ class PreLabelRequest(BaseModel):
     #: produce is 422 `GEOMETRY_NOT_PRODUCED`; an empty list is a validation
     #: error, never a run that writes nothing. Per run, not per class.
     geometries: list[GeometryType] | None = Field(default=None, min_length=1)
+    #: The task to ask among the model's offers, a `Task` member. Absent: what
+    #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
+    task: str | None = None
+    #: The prompt kind the schema's classes are sent as: `text_detect`,
+    #: `class_list` or `unprompted`. Absent: the first the model answers, in
+    #: that order. Any other is 422 `UNSUPPORTED_PROMPT`.
+    prompt: str | None = None
 
 
 class ProjectPreLabelRequest(BaseModel):
@@ -2156,8 +2196,9 @@ class ProjectPreLabelRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    #: The inference connection that answers. Its model must declare
-    #: `text_detect`; a point-prompt connection is refused.
+    #: The inference connection that answers. Its model must offer a prompt a
+    #: schema can be sent as (`text_detect`, `class_list` or `unprompted`); a
+    #: point-prompt-only connection is refused.
     connection_id: UUID
     #: The floor a prediction must clear to be written, in [0, 1] — prompt
     #: affinity, the same scale `PreLabelRequest.minimum_confidence` names.
@@ -2167,6 +2208,13 @@ class ProjectPreLabelRequest(BaseModel):
     #: Which of the model's shapes every run writes — `PreLabelRequest.geometries`,
     #: applied to each batch. Absent or `null`: every shape the model produces.
     geometries: list[GeometryType] | None = Field(default=None, min_length=1)
+    #: The task to ask among the model's offers, a `Task` member. Absent: what
+    #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
+    task: str | None = None
+    #: The prompt kind the schema's classes are sent as: `text_detect`,
+    #: `class_list` or `unprompted`. Absent: the first the model answers, in
+    #: that order. Any other is 422 `UNSUPPORTED_PROMPT`.
+    prompt: str | None = None
 
 
 class PreLabelFanOutItemOut(BaseModel):
@@ -2823,6 +2871,31 @@ class AnnotationUpdate(BaseModel):
         )
 
 
+class InferenceProvenanceOut(BaseModel):
+    """How a model produced a label. A null field was not recorded; it never means "none"."""
+
+    model_id: str
+    model_revision: str
+    #: A `Task` member: the task whose offer produced the shape, or null when no
+    #: single one did.
+    task: str | None
+    #: A `ModelCapability` member: the kind of prompt the model was asked with.
+    #: The prompt's contents are not recorded.
+    prompt: str | None
+    #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
+    runtime: str | None
+
+    @classmethod
+    def of(cls, value: InferenceProvenance) -> Self:
+        return cls(
+            model_id=value.model_id,
+            model_revision=value.model_revision,
+            task=None if value.task is None else value.task.value,
+            prompt=None if value.prompt is None else value.prompt.value,
+            runtime=value.runtime,
+        )
+
+
 class AnnotationOut(BaseModel):
     """One stored annotation, in the asset's own pixel frame."""
 
@@ -2840,6 +2913,10 @@ class AnnotationOut(BaseModel):
     # one job, so nothing could attribute it. Not to be confused with
     # ``provenance``, which says what *kind of thing* made it.
     job_id: UUID | None
+    # How the model was run, for a label a pre-label run or a proposal
+    # acceptance wrote. Null means not recorded: an older label, or one a client
+    # wrote with `provenance: model`, whose account of the model is `model_ref`.
+    inference: InferenceProvenanceOut | None
 
     @classmethod
     def of(cls, annotation: Annotation) -> Self:
@@ -2854,11 +2931,204 @@ class AnnotationOut(BaseModel):
             model_ref=annotation.model_ref,
             confidence=annotation.confidence,
             job_id=annotation.job_id,
+            inference=(
+                None
+                if annotation.inference is None
+                else InferenceProvenanceOut.of(annotation.inference)
+            ),
         )
 
 
 class AnnotationPage(Page[AnnotationOut]):
     """A page of annotations."""
+
+
+# --- proposals -----------------------------------------------------------------
+
+
+class ProposalRequest(BaseModel):
+    """Which model to ask about one asset of a job, and what to ask it for."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    #: The task to ask among the model's offers, a `Task` member. Absent: what
+    #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
+    task: str | None = None
+    #: The prompt kind the schema's classes are sent as: `text_detect`,
+    #: `class_list` or `unprompted`. Absent: the first the model answers, in
+    #: that order. Any other is 422 `UNSUPPORTED_PROMPT`.
+    prompt: str | None = None
+
+    #: Which of the model's shapes to keep; `PreLabelRequest.geometries`.
+    geometries: list[GeometryType] | None = Field(default=None, min_length=1)
+    #: Per class, which of its shapes to keep. A class not named keeps every
+    #: shape it admits of the run's. Naming a class the pinned schema does not
+    #: declare, or a shape it cannot be written in, is 422 `GEOMETRY_NOT_PRODUCED`.
+    class_geometries: dict[str, list[GeometryType]] | None = None
+    #: Regions scored below this are not proposed; the pre-label default.
+    minimum_confidence: float = Field(default=DEFAULT_MINIMUM_CONFIDENCE, ge=0.0, le=1.0)
+
+
+class ProposalOriginBody(BaseModel):
+    """What a proposal set was made against. Sent back unchanged to accept from it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+    asset_id: UUID
+    content_hash: str
+    schema_version: int = Field(ge=1)
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+    model_ref: str
+    #: A `ModelCapability` member.
+    prompt: str
+    #: A `Task` member, or null when the request named none.
+    task: str | None
+    #: The inference driver that answered, or null when the connection recorded none.
+    runtime: str | None
+
+    @classmethod
+    def of(cls, origin: ProposalOrigin) -> Self:
+        return cls(
+            job_id=origin.job_id,
+            asset_id=origin.asset_id,
+            content_hash=origin.content_hash,
+            schema_version=origin.schema_version,
+            connection_id=origin.connection_id,
+            model_id=origin.model_id,
+            model_revision=origin.model_revision,
+            model_ref=origin.model_ref,
+            prompt=origin.prompt.value,
+            task=None if origin.task is None else origin.task.value,
+            runtime=origin.runtime,
+        )
+
+    def to_domain(self) -> ProposalOrigin:
+        return ProposalOrigin(
+            job_id=self.job_id,
+            asset_id=self.asset_id,
+            content_hash=self.content_hash,
+            schema_version=self.schema_version,
+            connection_id=self.connection_id,
+            model_id=self.model_id,
+            model_revision=self.model_revision,
+            model_ref=self.model_ref,
+            prompt=ModelCapability(self.prompt),
+            task=None if self.task is None else Task(self.task),
+            runtime=self.runtime,
+        )
+
+
+class ProposalBody(BaseModel):
+    """One proposal selected for acceptance, exactly as it was proposed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    label_class: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    geometry: GeometryBody
+    #: A `Task` member, or null; part of what is checked.
+    task: str | None
+    #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
+    label: str | None = None
+
+    @model_validator(mode="after")
+    def _the_domain_accepts_it(self) -> Self:
+        # Parsing-time construction, for the reason in ``AttributeBody``.
+        self.to_domain()
+        return self
+
+    def to_domain(self) -> Proposal:
+        return Proposal(
+            id=self.id,
+            label_class=self.label_class,
+            confidence=self.confidence,
+            geometry=self.geometry.to_domain(),
+            task=None if self.task is None else Task(self.task),
+        )
+
+
+class ProposalOut(BaseModel):
+    """One region the model proposed, as the class it would be written as. Not stored."""
+
+    #: Derived from the proposal and its origin; the annotation's id once accepted.
+    id: UUID
+    label_class: str
+    #: What the model answered with, before mapping onto the class.
+    label: str | None
+    confidence: float
+    #: In the asset's native pixel frame.
+    geometry: GeometryBody
+    #: A `Task` member: the task whose offer produced this shape, or null when no
+    #: single one did. Recorded on the label when it is accepted.
+    task: str | None
+
+
+class ProposalSetOut(BaseModel):
+    """What a model proposed for one asset. Nothing is written; accept to store some of it.
+
+    `plan` is the plan a pre-label run with the same connection and selection
+    over the job's batch asks under.
+    """
+
+    origin: ProposalOriginBody
+    proposals: list[ProposalOut]
+    plan: PreLabelPlanOut
+    #: Regions whose label names no asked class, or whose shape the class does not take.
+    regions_discarded: int
+    #: Regions with no overlap with the asset.
+    regions_out_of_bounds: int
+
+    @classmethod
+    def of(cls, proposed: ProposalSet) -> Self:
+        return cls(
+            origin=ProposalOriginBody.of(proposed.origin),
+            proposals=[
+                ProposalOut(
+                    id=one.id,
+                    label_class=one.label_class,
+                    label=one.label,
+                    confidence=one.confidence,
+                    geometry=geometry_of(one.geometry),
+                    task=None if one.task is None else one.task.value,
+                )
+                for one in proposed.proposals
+            ],
+            plan=PreLabelPlanOut.of(proposed.plan),
+            regions_discarded=proposed.regions_discarded,
+            regions_out_of_bounds=proposed.regions_out_of_bounds,
+        )
+
+
+class ProposalAcceptRequest(BaseModel):
+    """The proposals to store, the origin they were made against, and who stands behind them."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    origin: ProposalOriginBody
+    proposals: list[ProposalBody] = Field(min_length=1)
+    #: `reviewed`: a person accepts them and the asset lands `annotated`.
+    #: `unreviewed` (default): nobody judged them, and they enter an untouched
+    #: asset at `pre_labeled`. Neither replaces a stored label.
+    intent: AcceptIntent = AcceptIntent.UNREVIEWED
+
+
+class ProposalAcceptanceOut(BaseModel):
+    """What an acceptance stored, and how many selected proposals were already stored."""
+
+    written: list[AnnotationOut]
+    already_accepted: int
+
+    @classmethod
+    def of(cls, acceptance: ProposalAcceptance) -> Self:
+        return cls(
+            written=[AnnotationOut.of(one) for one in acceptance.written],
+            already_accepted=acceptance.already_accepted,
+        )
 
 
 # --- frame occurrences and tracks ----------------------------------------------

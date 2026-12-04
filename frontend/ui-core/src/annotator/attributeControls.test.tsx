@@ -81,6 +81,7 @@ function annotation(id: string, labelClass: string, attributes: Record<string, u
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

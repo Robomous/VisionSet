@@ -78,7 +78,7 @@ from visionset.inference.integrity import recheck_standing_damage, repair_snapsh
 from visionset.inference.manifests import manifest_for
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.snapshot_guard import snapshot_lock, standing_damage_message
-from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
+from visionset.inference.stub_provider import STUB_MODEL_ID, stub_family_of
 from visionset.kernel.domain import (
     ArtifactManifest,
     ConnectionSetupState,
@@ -278,7 +278,9 @@ def fetch_weights(
         say("nothing to fetch: this connection runs a built-in stand-in")
         tell(0, 0)
         say("recording the connection as ready")
-        return connections.record_weights_ready(connection.id, model_family=STUB_FAMILY)
+        return connections.record_weights_ready(
+            connection.id, model_family=stub_family_of(connection)
+        )
 
     require()
     source = weights_source_for(connection)

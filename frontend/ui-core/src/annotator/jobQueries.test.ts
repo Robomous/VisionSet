@@ -60,6 +60,7 @@ function loaded(id: string, labelClass = "vehicle"): WireAnnotation {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 
@@ -98,6 +99,7 @@ describe("planSave", () => {
         model_ref: null,
         confidence: null,
         job_id: null,
+        inference: null,
       }),
     );
 
@@ -416,6 +418,7 @@ function drawnLocally(id: string, x = 1): Parameters<typeof addAnnotationCommand
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

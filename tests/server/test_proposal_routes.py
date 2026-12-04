@@ -1,0 +1,193 @@
+"""Task-aware plans and single-image proposals over REST, against the multi-task stand-in."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+from tests.server._api import api_client
+from tests.server._flow import asset_ids, open_job
+from tests.server._jobs import InlineDispatcher
+
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.kernel.domain import ModelCapability, ProposalOrigin, Task
+from visionset.server.models import ProposalOriginBody
+
+#: How the stand-in's box was made, as every surface reports it once accepted. The
+#: stand-in's download records no driver, so the runtime is honestly unknown.
+INFERENCE = {
+    "model_id": STUB_MODEL_ID,
+    "model_revision": STUB_MULTI_REVISION,
+    "task": "detect",
+    "prompt": "class_list",
+    "runtime": None,
+}
+
+CLASSES = [
+    {"name": "car", "geometries": ["bbox"]},
+    {"name": "weather", "geometries": ["classification_tag"]},
+]
+
+
+@dataclass(frozen=True)
+class World:
+    client: TestClient
+    batch_id: str
+    job_id: str
+    asset_id: str
+    connection_id: str
+
+
+@pytest.fixture()
+def world(tmp_path: Path) -> Iterator[World]:
+    runner = InlineDispatcher()
+    with api_client(tmp_path / "ws", dispatcher=runner) as client:
+        connection = client.post(
+            "/inference/connections",
+            json={
+                "name": "multi",
+                "connection_type": "local",
+                "model_id": STUB_MODEL_ID,
+                "model_revision": STUB_MULTI_REVISION,
+                "device": "cpu",
+                "precision": "fp32",
+            },
+        ).json()
+        assert client.post(f"/inference/connections/{connection['id']}/download").status_code == 202
+        runner.wait()
+        batch_id, job_id = open_job(client, runner, tmp_path, images=2, classes=CLASSES)
+        asset_id = asset_ids(client, batch_id)[0]
+        yield World(client, batch_id, job_id, asset_id, connection["id"])
+
+
+def _stored(world: World) -> list[object]:
+    items: list[object] = world.client.get(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/annotations"
+    ).json()["items"]
+    return items
+
+
+def _plan(world: World, **query: str) -> object:
+    return world.client.get(
+        f"/batches/{world.batch_id}/pre-label",
+        params={"connection_id": world.connection_id, **query},
+    )
+
+
+def test_the_plan_names_the_task_prompt_and_shapes_it_will_ask_under(world: World) -> None:
+    detect = _plan(world).json()  # type: ignore[attr-defined]
+    classify = _plan(world, task="classify").json()  # type: ignore[attr-defined]
+
+    assert (detect["prompt"], detect["tasks"], detect["asked_classes"]) == (
+        "class_list",
+        ["detect"],
+        ["car"],
+    )
+    assert classify["prompt"] == "unprompted"
+    assert classify["class_geometries"] == [
+        {"name": "weather", "geometries": ["classification_tag"]}
+    ]
+
+
+@pytest.mark.parametrize("task", ["pose", "nonsense"])
+def test_a_task_the_model_does_not_answer_is_422_before_anything_runs(
+    world: World, task: str
+) -> None:
+    response = _plan(world, task=task)
+    assert response.status_code == 422  # type: ignore[attr-defined]
+    assert response.json()["code"] == "UNSUPPORTED_TASK"  # type: ignore[attr-defined]
+
+
+def test_propose_then_accept_then_accept_again(world: World) -> None:
+    proposals_url = f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals"
+    proposed = world.client.post(proposals_url, json={"connection_id": world.connection_id})
+    assert proposed.status_code == 200, proposed.text
+    body = proposed.json()
+    assert [(one["label_class"], one["geometry"]["type"]) for one in body["proposals"]] == [
+        ("car", "bbox")
+    ]
+    assert _stored(world) == []
+
+    selected = body["proposals"]
+    accept = {"origin": body["origin"], "proposals": selected}
+    first = world.client.post(f"{proposals_url}/accept", json=accept)
+    again = world.client.post(f"{proposals_url}/accept", json=accept)
+
+    assert first.status_code == 200, first.text
+    (written,) = first.json()["written"]
+    assert (written["id"], written["provenance"]) == (selected[0]["id"], "model")
+    assert (selected[0]["task"], written["inference"]) == ("detect", INFERENCE)
+    assert _stored(world) == [written]
+    assert again.json() == {"written": [], "already_accepted": 1}
+
+
+def test_an_edited_proposal_is_422_and_writes_nothing(world: World) -> None:
+    proposals_url = f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals"
+    body = world.client.post(proposals_url, json={"connection_id": world.connection_id}).json()
+    (one,) = body["proposals"]
+    edited = {**one, "confidence": 0.5}
+
+    refused = world.client.post(
+        f"{proposals_url}/accept", json={"origin": body["origin"], "proposals": [edited]}
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "PROPOSAL_MISMATCH"
+    assert _stored(world) == []
+
+
+def _proposed(world: World) -> dict[str, object]:
+    body: dict[str, object] = world.client.post(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals",
+        json={"connection_id": world.connection_id},
+    ).json()
+    return body
+
+
+def test_a_malformed_proposal_geometry_is_422_not_500(world: World) -> None:
+    body = _proposed(world)
+    (one,) = body["proposals"]  # type: ignore[misc]
+    flat = {**one, "geometry": {**one["geometry"], "width": 0}}
+
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals/accept",
+        json={"origin": body["origin"], "proposals": [flat]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_proposals_sent_to_another_asset_s_route_are_refused(world: World) -> None:
+    body = _proposed(world)
+    other = asset_ids(world.client, world.batch_id)[1]
+
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/assets/{other}/proposals/accept",
+        json={"origin": body["origin"], "proposals": body["proposals"]},
+    )
+
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "PROPOSAL_MISMATCH"
+    assert _stored(world) == []
+
+
+def test_an_origin_survives_the_round_trip_through_its_body() -> None:
+    origin = ProposalOrigin(
+        job_id=uuid4(),
+        asset_id=uuid4(),
+        content_hash="deadbeef",
+        schema_version=2,
+        connection_id=uuid4(),
+        model_id="acme/detector",
+        model_revision="abc123",
+        model_ref="acme/detector@abc123",
+        prompt=ModelCapability.TEXT_DETECT,
+        task=Task.SEGMENT,
+        runtime="grounding-dino",
+    )
+    assert ProposalOriginBody.of(origin).to_domain() == origin

@@ -169,8 +169,9 @@ cache.
 
 - A **plan describes execution exactly.** `PreLabelPlan` and a new single-asset proposal plan are
   built from the same resolved offers the run uses, so the plan cannot promise what the run
-  refuses. Unsupported task, prompt, geometry, runtime or admission fails in the kernel **before a
-  model is loaded and before any write**.
+  refuses. An unsupported task, prompt or geometry fails **before a model is loaded and before
+  any write**, and runtime and device refusals are raised before any build. Admission is not a
+  refusal for a connection that already exists.
 - A **proposal is not an annotation.** Predictions are ephemeral values until a person or an agent
   accepts selected ones; acceptance is one atomic write at the schema version the batch is pinned
   to, `provenance=model`, with model reference, confidence and the prompt recorded. A reviewed
@@ -183,6 +184,83 @@ cache.
   exit code and tool-result shape are the only legitimate per-surface differences. Browser
   inference reaches the relation through the host-injected port; it declares tuples for its
   admitted models in the same vocabulary and is projected by the same function.
+
+### Amended (#1491): what shipped, and where it differs
+
+- **One resolution, not one report.** Plan and run both call `resolve_offers` over the family
+  `ProviderPool.served` resolves - never built - and `plan_for` derives the plan from it. The
+  plan route, the job handler, `propose` and every CLI and MCP launch reach that pair, so a plan
+  and the run with the same selection ask under the same prompt kind, tasks and per-class shapes.
+  Runtime and device refusals are raised there too, before any build: `ProviderPool.served`
+  resolves the connection through the driver's own `require()` and `admit()`. What a run does
+  not consult is the admission verdict, by design: admission decides what may be curated
+  and offered, and is not a refusal for a connection a person has already set up. Task, prompt,
+  geometry, job, asset, schema and per-class selection are all refused before a runner is built.
+- **Two more prompt kinds.** `class_list` (names from the model's own closed class list) and
+  `unprompted` (nothing asked; the model answers about the whole image) join `text_detect` as the
+  kinds a schema can be turned into. `point_suggest` stays a one-click prompt and is refused for
+  a schema-prompted run.
+- **A label records how it was made** (superseding the first cut, which stored only
+  `provenance=model`, `model_ref` and `confidence`). A pre-label run and an accepted proposal also
+  write an inference record: the connection's model id and exact revision, the task, the prompt
+  kind and the driver (`runtime`) - never the prompt's contents. The task is the one whose offer
+  produces the region's shape; a shape two offered tasks both produce is attributed to neither
+  (`null`), never guessed, and so is a driver the connection never recorded. A proposal carries its
+  task and its origin the runtime, both inside its id, so acceptance writes exactly what was
+  proposed. Labels a client writes through the annotation endpoints, and every label older than
+  migration 33, read `inference: null`. An edit keeps the stored record, as it keeps `model_ref`.
+- **Stored once, not per label.** The record is a row of `inference_provenance` whose id is a
+  UUIDv5 of its content, and `annotation.inference_id` names it; a run that writes ten thousand
+  labels the same way writes one row. The alternatives were worse: columns on `annotation` copy
+  the same four strings onto every label; a reference to the connection or to the job breaks
+  provenance the day a connection is re-pointed or deleted, which is why `model_ref` was
+  denormalised in the first place. The record is not a field of a release manifest, so no manifest
+  hash, and no release verification, changes.
+- **A proposal is stateless.** Nothing about a proposal is stored between `propose` and
+  `accept`. Its id is a UUIDv5 of its origin (job, asset, content hash, pinned schema version,
+  connection, model id and revision, `model_ref`, prompt kind, task, runtime) and its class,
+  confidence, task and geometry, and that id becomes the annotation's id. Acceptance recomputes it, so an edited
+  proposal is refused (`PROPOSAL_MISMATCH`); compares the origin with the asset's pixels, the
+  batch's pin and the connection's model as they are now, so a proposal made against any of
+  them before it changed is refused (`PROPOSAL_STALE`); and skips an id already stored, so
+  accepting twice writes once. That holds only while the label is stored: accepting again
+  after a person deleted it writes it again. Two identical regions are one id, so they are
+  proposed once. A stored proposal table would buy authorship - proof the server
+  made it - and nothing else: any client can already write a model-provenance label through
+  `add`, so the digest is integrity and freshness, not authority.
+- **Acceptance never replaces.** `unreviewed` enters through `enter_unreviewed` and lands
+  `pre_labeled` on untouched assets only; `reviewed` is a person's explicit acceptance through
+  `add` and lands `annotated`. Neither path supersedes a stored label, and the whole selection
+  is written in one unit of work or not at all.
+
+```mermaid
+sequenceDiagram
+    participant C as client (REST, CLI, MCP)
+    participant P as propose
+    participant M as model runner
+    participant A as ProposalService.accept
+    participant S as store
+
+    C->>P: job, asset, connection, task?, prompt?, geometries?
+    P->>P: resolve_offers (refuse before any runner is built)
+    P->>M: one image, the plan's prompt
+    M-->>P: regions
+    P-->>C: origin + proposals (ids derived), nothing stored
+    Note over C: a person or agent selects some
+    C->>A: origin + selected proposals + intent
+    A->>A: ids recomputed (else PROPOSAL_MISMATCH)
+    A->>S: pixels, pin, model compared (else PROPOSAL_STALE)
+    A->>S: one unit of work: add (reviewed) or enter_unreviewed, ids already stored skipped
+```
+
+```mermaid
+flowchart LR
+    Q[task, prompt, geometries] --> R[resolve_offers over the served family]
+    R --> F[plan_for over the pinned schema]
+    F --> PL[plan route, MCP get_pre_label_plan, inference plan]
+    F --> RUN[pre_label run, job handler]
+    F --> PR[propose]
+```
 
 ## Gaps named, not filled
 

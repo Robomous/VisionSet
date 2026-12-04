@@ -544,6 +544,58 @@ job, so the answer there is to cut a batch first. `visionset batch pre-label` an
 project pre-label`, and the MCP tools `pre_label_batch` and `pre_label_project`, run the same
 selection inline, one job after another.
 
+### Choosing the task and the prompt kind
+
+A model may answer more than one question. A run, its plan and a proposal take an optional
+`task` - one of the tasks the model offers, such as `detect`, `segment` or `classify` - and an
+optional `prompt` naming how the schema is asked: `text_detect` sends the class names as words,
+`class_list` names them from the model's own closed class list, and `unprompted` asks nothing,
+for a model that answers about the whole image. Omitted, a run asks exactly as it always has. The
+plan reports what was chosen as `prompt` and `tasks`, and `class_geometries` lists each asked
+class with the shapes it will be written in; the run uses that same plan. A task or prompt the
+model does not offer is refused - `UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT` - before a model is
+loaded, and nothing is queued. `point_suggest` cannot be asked over a schema; it answers one click
+at a time.
+
+### Proposing before writing
+
+A run writes what the model finds. A proposal does not: `POST
+/jobs/{job_id}/assets/{asset_id}/proposals` (`inference propose`, `propose_annotations`) asks the
+model about one asset of a job under the same plan and returns what it would write - the class,
+the model's own label, the confidence and the geometry in the asset's native pixels - storing
+nothing and moving no progress.
+
+Accepting stores a selection in one write, or none of it: `.../proposals/accept` (`inference
+accept`, `accept_proposals`) takes the proposal set's `origin` and the chosen proposals back
+unchanged. With `intent: unreviewed`, the default, they enter an untouched asset at
+`pre_labeled`, exactly as a run would; `reviewed` says a person looked and accepts them, and the
+asset lands `annotated`. Either way they carry `provenance: model`, the model's `model_ref` and
+its `confidence`, and a stored label is never replaced. Each also records how it was made, as
+`inference`: the connection's model and exact revision, the task whose offer produced its shape,
+the prompt kind and the driver - see [annotations](annotations.md#provenance-is-the-models-own-rule-not-the-services).
+A pre-label run writes the same record. The prompt's contents are not stored.
+
+A proposal is not kept anywhere between the two calls, so acceptance checks it instead. Its id is
+derived from what it was made against and what it says, and becomes the annotation's id: an
+edited proposal is refused with `PROPOSAL_MISMATCH`, one made against pixels, a schema pin, a
+model revision or a driver that has since changed with `PROPOSAL_STALE`, and accepting the same proposal
+twice stores it once and counts it in `already_accepted`. To keep a changed version, write it as
+an ordinary annotation. Two identical regions share an id and are proposed once.
+
+Three edges follow from those rules:
+
+- Idempotency holds only while the label is stored. Accepting again after a person deleted the
+  label writes it back.
+- `unreviewed` needs an untouched asset. After proposal A was accepted, accepting `[A, B]` as
+  `unreviewed` is `ASSET_NOT_WRITABLE` - the asset is already `pre_labeled` - and nothing is
+  written; accept B as `reviewed`, or write it as an annotation.
+- Accepting A as `reviewed` after it was accepted as `unreviewed` writes nothing
+  (`already_accepted: 1`) and the asset stays `pre_labeled`. Confirming the frame is what moves
+  it.
+
+`reviewed` is a person's decision. A script or an agent passes it only when that person
+explicitly accepted these proposals; it writes nothing an ordinary annotation write could not.
+
 ## What approval and completion announce
 
 `approve` and `complete` each publish a [domain event](events.md) - `BatchApproved`, carrying

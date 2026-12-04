@@ -9,8 +9,11 @@ from visionset.kernel.domain import (
     WRITABLE_PROGRESS,
     Annotation,
     AssetProgress,
+    InferenceProvenance,
+    Task,
     progress_after_annotating,
 )
+from visionset.kernel.services.release_service import _manifest_annotation
 
 
 def _make(**overrides: object) -> Annotation:
@@ -39,6 +42,28 @@ def test_model_provenance_requires_model_ref() -> None:
 def test_model_provenance_with_ref_is_valid() -> None:
     a = _make(provenance="model", model_ref="yolo11n@sha256:abc", confidence=0.9)
     assert a.model_ref == "yolo11n@sha256:abc"
+
+
+def test_only_a_model_s_label_carries_an_inference_record() -> None:
+    record = {"model_id": "acme/detector", "model_revision": "abc123", "prompt": "text_detect"}
+    with pytest.raises(ValidationError, match="inference record"):
+        _make(inference=record)
+    assert _make(provenance="model", model_ref="acme/detector@abc123", inference=record).inference
+
+
+def test_the_inference_record_is_not_part_of_a_release_manifest() -> None:
+    """A manifest's hash covers its labels, so a field it gained would move every new hash."""
+    plain = _make(provenance="model", model_ref="acme/detector@abc123", confidence=0.9)
+    recorded = plain.model_copy(
+        update={
+            "inference": InferenceProvenance(
+                model_id="acme/detector", model_revision="abc123", task=Task.DETECT
+            )
+        }
+    )
+    assert _manifest_annotation(recorded).model_dump_json() == (
+        _manifest_annotation(plain).model_dump_json()
+    )
 
 
 def test_confidence_bounds() -> None:

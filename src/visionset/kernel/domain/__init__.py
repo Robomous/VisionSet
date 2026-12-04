@@ -34,6 +34,7 @@ from visionset.kernel.domain.annotation import (
     Annotation,
     AnnotationSummary,
     AnnotationTotals,
+    InferenceProvenance,
     Provenance,
 )
 from visionset.kernel.domain.artifact import (
@@ -263,7 +264,9 @@ from visionset.kernel.domain.inference import (
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     PRE_LABEL_JOB_TYPE,
+    PRE_LABEL_PROMPT_KEY,
     PRE_LABEL_REPLACE_KEY,
+    PRE_LABEL_TASK_KEY,
     RETARGETABLE_STATES,
     WEIGHT_DOWNLOAD_JOB_TYPE,
     WEIGHT_HOLDING_TYPES,
@@ -358,6 +361,8 @@ from visionset.kernel.domain.point_sample import (
 )
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
+    ClassListPrompt,
+    NoPrompt,
     PointPrompt,
     PredictedRegion,
     PredictionRequest,
@@ -512,6 +517,14 @@ from visionset.kernel.domain.project import (
     ProjectStage,
     ProjectStats,
     ReleaseDigest,
+)
+from visionset.kernel.domain.proposals import (
+    PROPOSAL_NAMESPACE,
+    AcceptIntent,
+    Proposal,
+    ProposalOrigin,
+    proposal_id,
+    proposal_matches,
 )
 from visionset.kernel.domain.quality import (
     EVIDENCE_CAP,
@@ -787,6 +800,8 @@ __all__ = [
     "CONNECTION_JOB_KEY",
     "PRE_LABEL_CONFIDENCE_KEY",
     "PRE_LABEL_GEOMETRIES_KEY",
+    "PRE_LABEL_PROMPT_KEY",
+    "PRE_LABEL_TASK_KEY",
     "PRE_LABEL_REPLACE_KEY",
     "RETARGETABLE_STATES",
     "PRE_LABELABLE_STATES",
@@ -1182,6 +1197,7 @@ __all__ = [
     "IngestResult",
     "IngestState",
     "InferenceConnection",
+    "InferenceProvenance",
     "ItemFailure",
     "IssuedToken",
     "KeypointSpec",
@@ -1330,6 +1346,14 @@ __all__ = [
     "SplitRecipe",
     "TaskGroup",
     "TextPrompt",
+    "ClassListPrompt",
+    "NoPrompt",
+    "PROPOSAL_NAMESPACE",
+    "AcceptIntent",
+    "Proposal",
+    "ProposalOrigin",
+    "proposal_matches",
+    "proposal_id",
     "ThumbnailBackfill",
     "TimeRange",
     "CountedRange",

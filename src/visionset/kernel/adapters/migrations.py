@@ -739,6 +739,22 @@ def _is_finite(value: object) -> bool:
     return True
 
 
+def _add_annotation_inference(connection: Connection) -> None:
+    """``inference_provenance``, and ``annotation.inference_id`` naming a row of it.
+
+    The table is created whole and empty, ``checkfirst`` like migration 4's, and
+    the column arrives by ``ALTER`` without a key, like migration 3's.
+
+    **Nothing to backfill, and nothing is guessed.** An older label recorded
+    ``model_ref`` and ``confidence`` and nothing about the task, the prompt kind
+    or the driver, so NULL - not recorded - is the truth for every existing row.
+    ``model_ref`` stays where it was, untouched, and so does every release
+    manifest: the record is not a field of one.
+    """
+    Base.metadata.tables["inference_provenance"].create(connection, checkfirst=True)
+    _add_column(connection, "annotation", "inference_id")
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -786,6 +802,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
     Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
     Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
+    Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

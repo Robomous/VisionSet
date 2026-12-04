@@ -48,6 +48,7 @@ function annotationOf(id: string, geometry: Geometry): Annotation {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

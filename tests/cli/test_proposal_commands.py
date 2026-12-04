@@ -1,0 +1,117 @@
+"""``inference plan|propose|accept`` against the multi-task stand-in."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from tests.cli._flow import jobs_of, ok, payload, run, started_batch, workspace
+
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.kernel.services import WORKSPACE_ENV_VAR, AnnotationService, WorkspaceService
+
+
+@pytest.fixture(autouse=True)
+def _no_ambient_workspace(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(WORKSPACE_ENV_VAR, raising=False)
+
+
+@pytest.fixture()
+def root(tmp_path: Path) -> Path:
+    return workspace(tmp_path)
+
+
+def _opened(root: Path, tmp_path: Path) -> tuple[str, str, str]:
+    """A started batch, its job and first asset, and a ready multi-task connection."""
+    _, batch = started_batch(root, tmp_path)
+    ok(
+        root,
+        *("inference", "create", "multi", "--type", "local", "--model", STUB_MODEL_ID),
+        *("--revision", STUB_MULTI_REVISION, "--device", "cpu", "--precision", "fp32"),
+    )
+    ok(root, "inference", "download", "multi")
+    (job,) = jobs_of(root, batch)
+    asset = ok(root, "job", "next", job).splitlines()[1].split()[0]
+    return batch, job, asset
+
+
+def _stored(root: Path, job: str, asset: str) -> list[str]:
+    with WorkspaceService.open(root) as service:
+        found = AnnotationService(service).for_asset(UUID(job), UUID(asset))
+    return [str(one.id) for one in found]
+
+
+def test_propose_writes_nothing_and_accept_stores_it_once(root: Path, tmp_path: Path) -> None:
+    _, job, asset = _opened(root, tmp_path)
+
+    proposed = payload(root, "inference", "propose", job, asset, "multi")
+    assert [(one["label_class"], one["label"]) for one in proposed["proposals"]] == [
+        ("sign", "sign")
+    ]
+    assert _stored(root, job, asset) == []
+
+    document = tmp_path / "proposed.json"
+    document.write_text(json.dumps(proposed), encoding="utf-8")
+    first = payload(root, "inference", "accept", str(document))
+    again = payload(root, "inference", "accept", str(document))
+
+    assert [one["id"] for one in first["written"]] == [proposed["proposals"][0]["id"]]
+    assert first["written"][0]["inference"] == {
+        "model_id": STUB_MODEL_ID,
+        "model_revision": STUB_MULTI_REVISION,
+        "task": "detect",
+        "prompt": "class_list",
+        "runtime": None,
+    }
+    assert again == {"written": [], "already_accepted": 1}
+    assert _stored(root, job, asset) == [proposed["proposals"][0]["id"]]
+
+
+def test_accept_only_takes_ids_the_document_holds(root: Path, tmp_path: Path) -> None:
+    _, job, asset = _opened(root, tmp_path)
+    document = tmp_path / "proposed.json"
+    document.write_text(
+        json.dumps(payload(root, "inference", "propose", job, asset, "multi")), encoding="utf-8"
+    )
+
+    result = run(
+        root, "inference", "accept", str(document), "--only", "00000000-0000-0000-0000-000000000001"
+    )
+
+    assert result.exit_code == 2
+    assert _stored(root, job, asset) == []
+
+
+def test_plan_names_the_prompt_and_refuses_a_task_the_model_does_not_answer(
+    root: Path, tmp_path: Path
+) -> None:
+    batch, _, _ = _opened(root, tmp_path)
+
+    plan = payload(root, "inference", "plan", batch, "multi")
+    refused = run(root, "inference", "plan", batch, "multi", "--task", "pose", "--json")
+
+    assert (plan["prompt"], plan["tasks"], plan["asked_classes"]) == (
+        "class_list",
+        ["detect"],
+        ["sign"],
+    )
+    assert refused.exit_code == 1
+    assert json.loads(refused.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
+
+
+def test_propose_narrows_a_class_to_some_of_its_shapes(root: Path, tmp_path: Path) -> None:
+    _, job, asset = _opened(root, tmp_path)
+
+    narrowed = payload(
+        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=bbox"
+    )
+    refused = run(
+        root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign=polygon"
+    )
+    malformed = run(root, "inference", "propose", job, asset, "multi", "--class-geometry", "sign")
+
+    assert narrowed["plan"]["class_geometries"] == [{"name": "sign", "geometries": ["bbox"]}]
+    assert refused.exit_code == 1
+    assert malformed.exit_code == 2

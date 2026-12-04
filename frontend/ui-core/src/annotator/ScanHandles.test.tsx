@@ -21,6 +21,7 @@ function scene(selection = selectOnly("box")): Scene3D {
       model_ref: null,
       confidence: null,
       job_id: null,
+      inference: null,
     },
     {
       id: "lane",
@@ -33,6 +34,7 @@ function scene(selection = selectOnly("box")): Scene3D {
       model_ref: null,
       confidence: null,
       job_id: null,
+      inference: null,
     },
   ]);
   return {

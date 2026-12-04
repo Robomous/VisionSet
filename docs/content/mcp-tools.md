@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-93 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+95 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -37,10 +37,12 @@ error envelope, and the three gate words.
 | `get_batch` | `batch_id` | Read one batch: its state, its schema pin, its progress and its jobs. |
 | `approve_batch` | `batch_id`, `jobs_of`?, `start`? | Freeze a batch, pin the project's active schema, and cut it into jobs. |
 | `start_batch` | `batch_id` | Open an approved batch for annotation. |
-| `get_pre_label_plan` | `batch_id`, `connection`, `geometries`? | Which classes a pre-labeling run of that connection over this batch would ask about, which it would leave out, and what shapes it would write. |
-| `pre_label_batch` | `batch_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`? | Ask a model to label every untouched asset in a batch, one run per open job. |
-| `pre_label_project` | `project`, `connection`, `minimum_confidence`?, `batch_ids`?, `geometries`? | Ask a model to label untouched assets across a project's open batches. Blocks until done. |
-| `pre_label_job` | `job_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`? | Ask a model to label every untouched asset in one job. This blocks until it is done. |
+| `get_pre_label_plan` | `batch_id`, `connection`, `geometries`?, `task`?, `prompt`? | Which classes a pre-labeling run of that connection over this batch would ask about, which it would leave out, and what shapes it would write. |
+| `pre_label_batch` | `batch_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`?, `task`?, `prompt`? | Ask a model to label every untouched asset in a batch, one run per open job. |
+| `pre_label_project` | `project`, `connection`, `minimum_confidence`?, `batch_ids`?, `geometries`?, `task`?, `prompt`? | Ask a model to label untouched assets across a project's open batches. Blocks until done. |
+| `pre_label_job` | `job_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`?, `task`?, `prompt`? | Ask a model to label every untouched asset in one job. This blocks until it is done. |
+| `propose_annotations` | `job_id`, `asset_id`, `connection`, `task`?, `prompt`?, `geometries`?, `class_geometries`?, `minimum_confidence`? | Ask a model what it would label on one asset of a job. Writes nothing. |
+| `accept_proposals` | `job_id`, `origin`, `proposals`, `intent`? | Store proposals `propose_annotations` returned. All are stored, or none are. |
 | `repin_batch` | `batch_id`, `allow_destructive`? | Move a batch's schema pin onto the project's *current* active version. |
 | `list_batch_assets` | `batch_id`, `limit`?, `offset`?, `progress`?, `sort`?, `job`? | List a batch's assets, with the job, progress and label summary each carries. |
 | `create_batch` | `project`, `name`, `asset_ids`? | Start a draft batch over a chosen set of a project's assets. |

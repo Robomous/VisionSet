@@ -547,6 +547,17 @@ Both paths return the same three things a label needs to name its source, and ne
 suggestion made and dropped leaves the workspace as it was. The browser path never calls the
 server route; the editor sends the same accumulated points either way, not a diff. Batch proposals take the other road, below, and arrive `pre_labeled`.
 
+## A schema proposal is checked, not stored
+
+`visionset.inference.propose` runs the pre-label plan over one asset and returns
+`Proposal` values with ids derived from their origin and content; nothing is written.
+`ProposalService.accept` in the kernel recomputes those ids, compares the origin with the
+asset, the batch's pin and the connection as they are now, and writes the selection through
+`add` (reviewed) or `enter_unreviewed` (unreviewed) in one unit of work. Plan, run and propose
+share `resolve_offers` and `plan_for`, so what a plan says is what a run asks. Why proposals are
+stateless, and what that does and does not prove, is in
+[the offers decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md#amended-1491-what-shipped-and-where-it-differs).
+
 ## A model's label reaches a release only after a person judged it
 
 ```mermaid

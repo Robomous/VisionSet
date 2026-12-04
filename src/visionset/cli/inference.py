@@ -1,7 +1,7 @@
 # usage: from visionset.cli.inference import inference_app
 """``visionset inference`` — configuring where a model may be asked to predict.
 
-Ten commands, so a workspace can be made ready for auto-labeling without a
+Thirteen commands, so a workspace can be made ready for auto-labeling without a
 browser. Eight are one call to ``InferenceConnectionService``; ``size`` and
 ``providers`` are the exceptions and say so — they are about published models and
 installed drivers rather than about a configured row, so they open no workspace
@@ -9,7 +9,8 @@ at all. Four reach a network:
 ``download``, which fetches; ``size``, which reads a listing so that
 ``download`` can be an informed decision; ``check-integrity``, which reads the
 digests a snapshot on disk is compared against; and ``test-endpoint``, which
-asks an http connection's endpoint what it answers.
+asks an http connection's endpoint what it answers. ``plan``, ``propose`` and
+``accept`` are defined in ``visionset.cli.proposals``.
 
 **``download`` and ``check-integrity`` block, and that is ``ingest``'s pattern
 rather than a shortcut.**

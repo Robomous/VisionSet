@@ -28,11 +28,12 @@ knowing before adding the next one.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Generic, Protocol, TypeVar, cast
-from uuid import UUID
+from typing import Any, Final, Generic, Protocol, TypeVar, cast
+from uuid import UUID, uuid5
 
 from pydantic import BaseModel, TypeAdapter
 from sqlalchemy import delete, exists, select
@@ -59,6 +60,7 @@ from visionset.kernel.domain import (
     Geometry,
     ImageFormat,
     InferenceConnection,
+    InferenceProvenance,
     IngestFailure,
     IngestJob,
     IngestState,
@@ -84,6 +86,7 @@ from visionset.kernel.domain import (
     Workspace,
 )
 from visionset.kernel.domain.geometry import STORED_CANONICAL
+from visionset.kernel.errors import WorkspaceCorrupt
 
 _geometry_adapter: TypeAdapter[Geometry] = TypeAdapter(Geometry)
 
@@ -314,6 +317,16 @@ def _background_job_to_domain(_: Session, row: Any) -> BackgroundJob:
     )
 
 
+INFERENCE_PROVENANCE_NAMESPACE: Final = UUID("c8e7cf07-96eb-4aa8-9563-ad183631ccbd")
+"""The UUIDv5 namespace ``inference_provenance`` ids are derived in. Changing it splits rows."""
+
+
+def inference_provenance_id(value: InferenceProvenance) -> UUID:
+    """The id of the stored row holding exactly ``value``: equal content, one row."""
+    canonical = json.dumps(value.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    return uuid5(INFERENCE_PROVENANCE_NAMESPACE, canonical)
+
+
 def _annotation_to_row(entity: Annotation) -> t.Base:
     return t.AnnotationRow(
         id=entity.id,
@@ -326,10 +339,40 @@ def _annotation_to_row(entity: Annotation) -> t.Base:
         model_ref=entity.model_ref,
         confidence=entity.confidence,
         job_id=entity.job_id,
+        inference_id=(
+            None if entity.inference is None else inference_provenance_id(entity.inference)
+        ),
     )
 
 
-def _annotation_to_domain(_: Session, row: Any) -> Annotation:
+def _annotation_write_children(session: Session, entity: Annotation, *, inserting: bool) -> None:
+    """Store the label's inference record unless an equal one is already stored."""
+    if entity.inference is None:
+        return
+    session.execute(
+        sqlite_insert(t.InferenceProvenanceRow)
+        .values(
+            id=inference_provenance_id(entity.inference),
+            **entity.inference.model_dump(mode="json"),
+        )
+        .on_conflict_do_nothing(index_elements=["id"])
+    )
+
+
+def _inference_of(session: Session, inference_id: UUID | None) -> InferenceProvenance | None:
+    if inference_id is None:
+        return None
+    row = session.get(t.InferenceProvenanceRow, inference_id)
+    if row is None:
+        raise WorkspaceCorrupt(
+            f"an annotation names inference record {inference_id}, which is not stored"
+        )
+    return InferenceProvenance.model_validate(
+        {name: getattr(row, name) for name in InferenceProvenance.model_fields}
+    )
+
+
+def _annotation_to_domain(session: Session, row: Any) -> Annotation:
     return Annotation(
         id=row.id,
         asset_id=row.asset_id,
@@ -341,6 +384,7 @@ def _annotation_to_domain(_: Session, row: Any) -> Annotation:
         model_ref=row.model_ref,
         confidence=row.confidence,
         job_id=row.job_id,
+        inference=_inference_of(session, row.inference_id),
     )
 
 
@@ -834,6 +878,7 @@ ANNOTATIONS: EntityMapping[Annotation] = EntityMapping(
     parent_column="asset_id",
     to_row=_annotation_to_row,
     to_domain=_annotation_to_domain,
+    write_children=_annotation_write_children,
 )
 #: ``parent_column=None``, like ``Workspace`` and unlike everything else here.
 #:

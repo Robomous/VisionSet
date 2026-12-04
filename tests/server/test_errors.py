@@ -131,6 +131,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "SchemaVersionConflict": (409, "SCHEMA_VERSION_CONFLICT"),
     "InvalidTransition": (409, "INVALID_TRANSITION"),
     "StaleWrite": (409, "STALE_WRITE"),
+    "ProposalStale": (409, "PROPOSAL_STALE"),
     "BatchNotEditable": (409, "BATCH_NOT_EDITABLE"),
     "BatchNotInAnnotation": (409, "BATCH_NOT_IN_ANNOTATION"),
     "JobFinished": (409, "JOB_FINISHED"),
@@ -194,6 +195,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "VideoDecodeFailed": (422, "VIDEO_DECODE_FAILED"),
     "UnsupportedPrompt": (422, "UNSUPPORTED_PROMPT"),
     "GeometryNotProduced": (422, "GEOMETRY_NOT_PRODUCED"),
+    "UnsupportedTask": (422, "UNSUPPORTED_TASK"),
+    "ProposalMismatch": (422, "PROPOSAL_MISMATCH"),
     "PromptPointOutOfBounds": (422, "PROMPT_POINT_OUT_OF_BOUNDS"),
     "UploadTooLarge": (413, "UPLOAD_TOO_LARGE"),
     # 503 — transient, and a wait genuinely helps

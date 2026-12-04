@@ -47,6 +47,10 @@ class ModelCapability(OpenVocabulary):
     POINT_SUGGEST = "point_suggest"
     #: Find everything these words name.
     TEXT_DETECT = "text_detect"
+    #: Find these of the classes the model already knows.
+    CLASS_LIST = "class_list"
+    #: Answer about the whole image, asked nothing.
+    UNPROMPTED = "unprompted"
 
 
 OfferKey = tuple[Task, ModelCapability]

@@ -85,9 +85,11 @@ from visionset.formats.matrix import build as build_matrix
 from visionset.formats.registry import exporters, importers
 from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.inference import (
+    PreLabelClassGeometry,
     PreLabelExcludedClass,
     PreLabelExclusionReason,
     PreLabelPlan,
+    ProposalSet,
     registered,
 )
 from visionset.inference.runtime import decide, profile_of
@@ -116,6 +118,7 @@ from visionset.kernel.domain import (
     ImportPlan,
     ImportRun,
     LabelClass,
+    ModelCapability,
     ObservedFrame,
     ObservedLabel,
     ParameterKind,
@@ -124,9 +127,12 @@ from visionset.kernel.domain import (
     PolylineGeometry,
     PreLabelConfirmation,
     PreLabelRun,
+    Proposal,
+    ProposalOrigin,
     ReplayOutcome,
     ReplayResult,
     RestoreSummary,
+    Task,
     Track,
     TrackDetail,
     TrackingAuth,
@@ -140,6 +146,7 @@ from visionset.kernel.domain import (
     augment_operations,
     recipe_presets,
 )
+from visionset.kernel.services import ProposalAcceptance
 from visionset.server import inference_models, models
 from visionset.wire import shapes
 
@@ -160,6 +167,35 @@ PRE_LABEL_PLAN = PreLabelPlan(
             ),
         ),
     ),
+    prompt=ModelCapability.CLASS_LIST,
+    tasks=(Task.DETECT,),
+    class_geometries=(
+        PreLabelClassGeometry(name="sign", geometries=frozenset({GeometryType.BBOX})),
+    ),
+)
+
+#: A task named and a label the model spelled differently from the class, so
+#: both nullable leaves carry a value.
+PROPOSAL_ORIGIN = ProposalOrigin(
+    job_id=uuid4(),
+    asset_id=ASSET.id,
+    content_hash=ASSET.content_hash,
+    schema_version=SCHEMA_VERSION.version,
+    connection_id=INFERENCE_CONNECTION.id,
+    model_id=INFERENCE_CONNECTION.model_id,
+    model_revision=INFERENCE_CONNECTION.model_revision,
+    model_ref="acme/detector@abc123",
+    prompt=ModelCapability.CLASS_LIST,
+    task=Task.DETECT,
+)
+PROPOSAL_SET = ProposalSet(
+    origin=PROPOSAL_ORIGIN,
+    proposals=(
+        Proposal(id=uuid4(), label_class="sign", confidence=0.8, geometry=BBOX, label="Sign"),
+    ),
+    plan=PRE_LABEL_PLAN,
+    regions_discarded=1,
+    regions_out_of_bounds=2,
 )
 
 OCCURRENCE = FrameOccurrence(source_id=SOURCE.id, position=3, timestamp=1.5, asset_id=ASSET.id)
@@ -517,6 +553,12 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.AugmentParameterOut,
     ),
     ("pre_label_plan", wire.pre_label_plan(PRE_LABEL_PLAN), models.PreLabelPlanOut),
+    ("proposal_set", wire.proposal_set(PROPOSAL_SET), models.ProposalSetOut),
+    (
+        "proposal_acceptance",
+        wire.proposal_acceptance(ProposalAcceptance(written=(ANNOTATION,), already_accepted=1)),
+        models.ProposalAcceptanceOut,
+    ),
     ("frame_occurrence", wire.frame_occurrence(OCCURRENCE), models.FrameOccurrenceOut),
     (
         "track_observation",
@@ -918,6 +960,8 @@ SHAPES: dict[str, Any] = {
     "recipe_preset": shapes.RecipePreset,
     "augment_parameter": shapes.AugmentParameter,
     "pre_label_plan": shapes.PreLabelPlan,
+    "proposal_set": shapes.ProposalSet,
+    "proposal_acceptance": shapes.ProposalAcceptance,
     "frame_occurrence": shapes.FrameOccurrence,
     "track_observation": shapes.TrackObservation,
     "track": shapes.Track,

@@ -820,6 +820,9 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
                 "asked_classes": ["sign"],
                 "produces": ["bbox"],
                 "excluded_classes": [],
+                "prompt": "text_detect",
+                "tasks": ["detect"],
+                "class_geometries": [{"name": "sign", "geometries": ["bbox"]}],
             },
         }
     ]
@@ -931,6 +934,9 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
             {"name": "centerline", "reasons": ["no_producible_geometry"]},
             {"name": "crossing", "reasons": ["no_producible_geometry", "required_attribute"]},
         ],
+        "prompt": "text_detect",
+        "tasks": ["detect"],
+        "class_geometries": [{"name": "sign", "geometries": ["bbox"]}],
     }
 
 

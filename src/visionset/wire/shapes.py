@@ -370,11 +370,20 @@ class ExcludedClass(TypedDict):
 
 
 @closed
+class ClassGeometry(TypedDict):
+    name: str
+    geometries: list[str]
+
+
+@closed
 class PreLabelPlan(TypedDict):
     schema_version: int
     asked_classes: list[str]
     produces: list[str]
     excluded_classes: list[ExcludedClass]
+    prompt: str
+    tasks: list[str]
+    class_geometries: list[ClassGeometry]
 
 
 @closed
@@ -490,6 +499,15 @@ Geometry = (
 
 
 @closed
+class InferenceProvenance(TypedDict):
+    model_id: str
+    model_revision: str
+    task: str | None
+    prompt: str | None
+    runtime: str | None
+
+
+@closed
 class Annotation(TypedDict):
     id: str
     asset_id: str
@@ -501,6 +519,47 @@ class Annotation(TypedDict):
     model_ref: str | None
     confidence: float | None
     job_id: str | None
+    inference: InferenceProvenance | None
+
+
+@closed
+class ProposalOrigin(TypedDict):
+    job_id: str
+    asset_id: str
+    content_hash: str
+    schema_version: int
+    connection_id: str
+    model_id: str
+    model_revision: str
+    model_ref: str
+    prompt: str
+    task: str | None
+    runtime: str | None
+
+
+@closed
+class Proposal(TypedDict):
+    id: str
+    label_class: str
+    label: str | None
+    confidence: float
+    geometry: Geometry
+    task: str | None
+
+
+@closed
+class ProposalSet(TypedDict):
+    origin: ProposalOrigin
+    proposals: list[Proposal]
+    plan: PreLabelPlan
+    regions_discarded: int
+    regions_out_of_bounds: int
+
+
+@closed
+class ProposalAcceptance(TypedDict):
+    written: list[Annotation]
+    already_accepted: int
 
 
 @closed

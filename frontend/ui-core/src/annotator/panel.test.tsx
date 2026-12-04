@@ -77,6 +77,7 @@ function annotation(
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 
@@ -177,6 +178,7 @@ describe("a scan's 3D labels (#1061)", () => {
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   } as const;
 
   it("counts and lists them, which the document does not hold", async () => {

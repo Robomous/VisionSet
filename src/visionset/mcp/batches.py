@@ -50,16 +50,18 @@ from typing_extensions import TypedDict
 from visionset import wire
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
+    OutputSelection,
     PreLabelOutcome,
     PreLabelPlan,
-    effective_produces,
     geometry_selection,
+    named_prompt,
+    named_task,
     open_jobs_of,
     planned,
     pre_label_recorded,
     pre_label_selection,
+    resolved_for,
     select_pre_labelable,
-    served_for,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -69,7 +71,6 @@ from visionset.kernel.domain import (
     DatasetActor,
     GeometryType,
     Partition,
-    shapes_of,
 )
 from visionset.kernel.services import (
     BatchService,
@@ -384,7 +385,7 @@ Geometries = Annotated[
     Field(
         description=(
             "Which of the model's shapes the run writes. Omit for every shape the model "
-            "produces (`get_inference_connection`'s `produces`), which is what a call "
+            "produces (`list_inference_connections`' `produces`), which is what a call "
             "without it has always done. Name some to write only those: a region the model "
             "answers in any other shape is discarded and counted, and a class is asked "
             "about only when it admits one of them. A shape the model does not produce is "
@@ -394,8 +395,37 @@ Geometries = Annotated[
 ]
 
 
+TaskChoice = Annotated[
+    str | None,
+    Field(
+        description=(
+            "Which of the model's tasks to run (`detect`, `segment`, `classify`, …; "
+            "`list_inference_connections` and `list_providers` list them as `offers`). "
+            "Omit for the offers a schema-prompted run has always used. A task the "
+            "model does not offer is refused with UNSUPPORTED_TASK before any model loads."
+        )
+    ),
+]
+
+PromptChoice = Annotated[
+    str | None,
+    Field(
+        description=(
+            "How the model is asked: `text_detect` sends the schema's class names as "
+            "words, `class_list` names classes from the model's own closed list, "
+            "`unprompted` asks nothing and the model answers about the whole image. "
+            "Omit to let the offers decide; `point_suggest` cannot be run over a schema."
+        )
+    ),
+]
+
+
 def get_pre_label_plan(
-    batch_id: BatchRef, connection: ConnectionRef, geometries: Geometries = None
+    batch_id: BatchRef,
+    connection: ConnectionRef,
+    geometries: Geometries = None,
+    task: TaskChoice = None,
+    prompt: PromptChoice = None,
 ) -> shapes.PreLabelPlan:
     """Which classes a pre-labeling run of that connection over this batch would ask about, \
 which it would leave out, and what shapes it would write.
@@ -403,9 +433,11 @@ which it would leave out, and what shapes it would write.
     Call this before `pre_label_batch`: that call blocks for minutes, this one is a
     single read. `asked_classes` is the prompt; `excluded_classes` names every other
     class of the pinned schema with each reason; `produces` is the shapes the run
-    would write. Pass the same `geometries` as to the run. Refused on the same terms
-    as `pre_label_batch`: a connection whose model answers places rather than words,
-    a batch that is not `in_annotation`, and a schema with nothing askable.
+    would write; `prompt`, `tasks` and `class_geometries` say how each class is
+    asked and in which shapes. Pass the same `geometries`, `task` and `prompt` as to
+    the run: the run uses exactly this plan. Refused on the same terms as
+    `pre_label_batch`: a task or prompt the model does not offer, a batch that is
+    not `in_annotation`, and a schema with nothing askable.
 
     Details: visionset://pre-labeling
 """
@@ -417,6 +449,8 @@ which it would leave out, and what shapes it would write.
                 batch_id=identifier(batch_id, what="batch_id"),
                 connection_id=resolved.id,
                 geometries=geometry_selection(geometries),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
             )
         )
 
@@ -466,6 +500,8 @@ def pre_label_batch(
         ),
     ] = False,
     geometries: Geometries = None,
+    task: TaskChoice = None,
+    prompt: PromptChoice = None,
     ctx: Context[Any, Any] | None = None,
 ) -> BatchPreLabeled:
     """Ask a model to label every untouched asset in a batch, one run per open job.
@@ -505,6 +541,8 @@ def pre_label_batch(
                 minimum_confidence=minimum_confidence,
                 replace_model_labels=replace_model_labels,
                 geometries=geometry_selection(geometries),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
                 on_plan=counted.planned,
                 on_progress=counted.asset_done,
                 observer=observer,
@@ -534,6 +572,8 @@ def pre_label_project(
         ),
     ] = None,
     geometries: Geometries = None,
+    task: TaskChoice = None,
+    prompt: PromptChoice = None,
     ctx: Context[Any, Any] | None = None,
 ) -> ProjectPreLabeled:
     """Ask a model to label untouched assets across a project's open batches. Blocks until done.
@@ -545,9 +585,8 @@ def pre_label_project(
     `plan`; `annotations_written` is the total.
 
     The connection is checked first: an unknown connection, one not set up
-    yet, one whose model answers places rather than words, or a `geometries`
-    naming a shape it does not produce is refused before the selection is even
-    read.
+    yet, a `task` or `prompt` it does not offer, or a `geometries` naming a
+    shape it does not produce is refused before the selection is even read.
 
     Refused whole before anything runs, so a call that started has a selection
     every batch of which can run: a named batch outside the project, a named
@@ -565,12 +604,19 @@ def pre_label_project(
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved = ProjectService(workspace).resolve(project)
         resolved_connection = InferenceConnectionService(workspace).resolve(connection)
-        declared = served_for(workspace, resolved_connection.id)
-        produces = effective_produces(shapes_of(declared.offers), geometry_selection(geometries))
+        offers = resolved_for(
+            workspace,
+            resolved_connection.id,
+            OutputSelection(
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometries),
+            ),
+        )
         selected = select_pre_labelable(
             workspace,
             resolved.id,
-            produces,
+            offers.produces,
             None if batch_ids is None else [identifier(one, what="batch_id") for one in batch_ids],
         )
         counted = PreLabelProgress(report, None)
@@ -580,6 +626,8 @@ def pre_label_project(
             connection_id=resolved_connection.id,
             minimum_confidence=minimum_confidence,
             geometries=geometry_selection(geometries),
+            task=named_task(task),
+            prompt=named_prompt(prompt),
             on_plan=lambda _batch, _index, plan: counted.planned(plan),
             on_progress=lambda _batch, done, total: counted.asset_done(done, total),
             observer=pre_label_observer(Surface.MCP),

@@ -60,6 +60,7 @@ interface Row {
   model_ref: string | null;
   confidence: number | null;
   job_id: string | null;
+  inference: null;
 }
 
 function box(id: string, x: number): Row {
@@ -74,6 +75,7 @@ function box(id: string, x: number): Row {
     model_ref: null,
     confidence: null,
     job_id: JOB,
+    inference: null,
   };
 }
 
@@ -228,6 +230,7 @@ function write(method: string, url: URL, body: string): Response {
     id: `server-${(minted += 1)}`,
     schema_version: 1,
     job_id: JOB,
+    inference: null,
   }));
   stored.push(...created);
   return json({ items: created, total: created.length }, 201);
