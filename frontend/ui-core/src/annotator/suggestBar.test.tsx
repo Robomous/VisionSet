@@ -1683,7 +1683,7 @@ describe("Detect all, and choosing among its candidates", () => {
   it("offers Detect all while nothing is pending, and asks when pressed", async () => {
     const onDetect = vi.fn();
     render(mount({ detect: { blocker: null, onDetect } }));
-    const button = screen.getByRole("button", { name: "Detect all" });
+    const button = screen.getByRole("button", { name: /^Detect all/ });
     expect((button as HTMLButtonElement).disabled).toBe(false);
     await userEvent.click(button);
     expect(onDetect).toHaveBeenCalledTimes(1);
@@ -1710,6 +1710,12 @@ describe("Detect all, and choosing among its candidates", () => {
   it("says which prompt Detect all sends: the held class's name", () => {
     render(mount({ detect: { blocker: null, onDetect: vi.fn() } }));
     expect(screen.getByTestId("suggest-detect").getAttribute("title")).toBe("Detect all asks for “vehicle”");
+    expect(screen.getByTestId("suggest-detect-prompt").textContent).toBe("“vehicle”");
+  });
+
+  it("shows no prompt beside a blocked Detect all", () => {
+    render(mount({ detect: { blocker: "not-ready", onDetect: vi.fn() } }));
+    expect(screen.queryByTestId("suggest-detect-prompt")).toBeNull();
   });
 
   it("offers no Detect all over a proposal on screen", () => {

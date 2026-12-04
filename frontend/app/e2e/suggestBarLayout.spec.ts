@@ -139,7 +139,7 @@ test("at a tablet held upright, Detect all and the class stay in the bar's visib
     const box = (await page.getByTestId(id).boundingBox())!;
     expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width);
   }
-  await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName("Detect all");
+  await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName(/^Detect all/);
   // The invitation leaves the eye and stays the live region's words.
   await expect(page.getByTestId("suggest-status")).toHaveText("Click the thing you want");
 });

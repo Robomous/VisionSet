@@ -986,6 +986,14 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
       >
         <ScanSearch aria-hidden="true" />
         <span className="@max-[48rem]:sr-only">Detect all</span>
+        {prompt !== null && !blocked && (
+          <span
+            className="max-w-[10rem] truncate font-normal text-muted-foreground @max-[48rem]:sr-only"
+            data-testid="suggest-detect-prompt"
+          >
+            “{prompt}”
+          </span>
+        )}
       </Button>
       {/*
         Principle 9: a disabled control says why beside it. A few words on the
