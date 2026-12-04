@@ -39,7 +39,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from visionset.inference.families import WORDS
-from visionset.inference.providers import ProviderPool, recorded_runtime, resident
+from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
@@ -868,7 +868,7 @@ def pre_label(
     asked = prompt_for(plan.prompt, plan.asked)
     classes = class_by_answer({phrase: phrase for phrase in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
-    runtime = recorded_runtime(connection)
+    runtime = connection.recorded_runtime
 
     def inference_of(shape: GeometryType) -> InferenceProvenance:
         return InferenceProvenance(

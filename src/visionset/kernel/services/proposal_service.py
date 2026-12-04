@@ -60,9 +60,10 @@ class ProposalService:
 
         Each proposal must be unchanged from what was proposed against
         ``origin``, and ``origin`` must still describe the store: the asset's
-        content, the batch's pinned schema version, and the connection's model
-        and revision. A proposal already stored under its id counts as accepted
-        and is not written again, so repeating an acceptance writes nothing.
+        content, the batch's pinned schema version, and the connection's model,
+        revision and recorded driver. A proposal already stored under its id
+        counts as accepted and is not written again, so repeating an acceptance
+        writes nothing.
 
         Each label records how it was made — the origin's model and revision,
         prompt kind and runtime, and the proposal's task — in the same write.
@@ -83,7 +84,8 @@ class ProposalService:
             BatchNotInAnnotation: the job's batch is not open for annotation.
             JobFinished: the job is already completed.
             ProposalStale: the asset's content, the pinned schema version, or the
-                connection's model or revision changed, or the connection is gone.
+                connection's model, revision or recorded driver changed, or the
+                connection is gone.
             AssetNotInJob: the asset is not one the job carries.
             AssetNotWritable: the asset's progress says labeling is over, or an
                 ``unreviewed`` acceptance meets an asset somebody has touched.
@@ -163,6 +165,12 @@ def _require_current(uow: UnitOfWork, origin: ProposalOrigin, batch: Batch) -> N
             f"connection {connection.name!r} now runs {connection.model_id}@"
             f"{connection.model_revision}, and these proposals came from {origin.model_id}@"
             f"{origin.model_revision}; propose again"
+        )
+    if connection.recorded_runtime != origin.runtime:
+        raise ProposalStale(
+            f"connection {connection.name!r} now runs through "
+            f"{connection.recorded_runtime or 'no recorded driver'}, and these proposals "
+            f"came through {origin.runtime or 'no recorded driver'}; propose again"
         )
 
 

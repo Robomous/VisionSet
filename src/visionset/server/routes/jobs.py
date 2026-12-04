@@ -373,8 +373,8 @@ def accept_proposals(
     Each must be unchanged from what was proposed against `origin`, or 422
     `PROPOSAL_MISMATCH`; a proposal the pinned schema refuses is 422
     `INVALID_ANNOTATION` (also `CALIBRATION_RESOLUTION_MISMATCH` for 3D). If the
-    asset's content, the batch's pin or the connection's model revision has moved
-    since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:
+    asset's content, the batch's pin or the connection's model revision or driver
+    has moved since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:
     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_WRITABLE` (an
     `unreviewed` acceptance needs an untouched asset), `STALE_WRITE`,
     `CALIBRATION_MISSING`. `intent` says who stands behind it: `reviewed` only on a

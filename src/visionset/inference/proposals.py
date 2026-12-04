@@ -29,7 +29,7 @@ from visionset.inference.prelabel import (
     resolve_offers,
     unsupported_prompt_message,
 )
-from visionset.inference.providers import ProviderPool, recorded_runtime, resident
+from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
     GeometryType,
     ModelCapability,
@@ -159,7 +159,7 @@ def propose(
         ),
         prompt=plan.prompt,
         task=task,
-        runtime=recorded_runtime(connection),
+        runtime=connection.recorded_runtime,
     )
     if answer is None:
         return ProposalSet(origin=origin, proposals=(), plan=plan)

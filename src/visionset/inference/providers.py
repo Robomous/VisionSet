@@ -83,7 +83,6 @@ __all__ = [
     "driver_for",
     "not_set_up_message",
     "provider_for",
-    "recorded_runtime",
     "resident",
     "resolve",
 ]
@@ -325,20 +324,6 @@ def _local(connection: InferenceConnection, *, workspace_root: Path) -> tuple[Pr
         admit(connection)
     driver = driver_for(connection, family=family, drivers=drivers)
     return driver, family
-
-
-def recorded_runtime(connection: InferenceConnection) -> str | None:
-    """The driver a run of this connection goes through, as the row records it.
-
-    Read, never resolved: a local connection that never recorded a driver is
-    served by whichever installed driver declares its family, and naming that
-    one here would be working out an answer the row does not hold.
-    """
-    if connection.provider_id is not None:
-        return connection.provider_id
-    if connection.connection_type is ConnectionType.HTTP:
-        return HTTP_PROVIDER_ID
-    return None
 
 
 def _remote(connection: InferenceConnection) -> tuple[Provider, str]:

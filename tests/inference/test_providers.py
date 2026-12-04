@@ -90,6 +90,18 @@ def no_extra_needed(monkeypatch: pytest.MonkeyPatch, family: str) -> None:
     monkeypatch.setattr(providers_module, "family_of", lambda *_, **__: family)
 
 
+def test_the_recorded_runtime_is_the_row_s_driver_and_never_a_resolved_one(
+    connections: InferenceConnectionService,
+) -> None:
+    hosted = an_http(connections)
+    assert [
+        a_local(connections, "sam", provider_id="sam").recorded_runtime,
+        a_local(connections, "unrecorded").recorded_runtime,
+        hosted.recorded_runtime,
+        hosted.model_copy(update={"provider_id": "remote-sam"}).recorded_runtime,
+    ] == ["sam", None, HTTP_PROVIDER_ID, "remote-sam"]
+
+
 # --- refusals -----------------------------------------------------------------
 
 

@@ -525,6 +525,46 @@ def test_a_proposal_from_another_model_revision_is_stale(closed_set: Fixture) ->
     assert not closed_set.annotations_on(closed_set.assets[0])
 
 
+def test_a_proposal_from_another_driver_is_stale(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    with closed_set.workspace.unit_of_work() as uow:
+        uow.inference_connections.update(
+            closed_set.connection.model_copy(update={"provider_id": "remote-sam"})
+        )
+
+    with pytest.raises(ProposalStale, match="remote-sam"):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, proposed.origin, proposed.proposals
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_an_origin_naming_a_driver_the_connection_does_not_record_is_refused(
+    closed_set: Fixture,
+) -> None:
+    """The id is not a signature, so a claimed driver is held to the stored row."""
+    proposed = _proposed(closed_set)
+    claimed = proposed.origin.model_copy(update={"runtime": "sam"})
+    forged = [
+        one.model_copy(
+            update={
+                "id": proposal_id(
+                    claimed,
+                    label_class=one.label_class,
+                    confidence=one.confidence,
+                    geometry=one.geometry,
+                    task=one.task,
+                )
+            }
+        )
+        for one in proposed.proposals
+    ]
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(closed_set.job_id, claimed, forged)
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
 def test_a_proposal_for_other_pixels_is_stale(closed_set: Fixture) -> None:
     proposed = _proposed(closed_set)
     _real_pixels(closed_set)
