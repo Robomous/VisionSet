@@ -12,9 +12,9 @@
  * than a stub per accident. The tooltip's open is a `setTimeout(…, 0)` racing
  * `userEvent`'s own awaits, so whether it lands inside the test that caused it
  * depends on how busy the machine is: `toolPalette.test.tsx` fails 1 of its 38
- * tests with this absent, and which of the nine tooltip files reports it changes
- * between runs. A file that renders a `TooltipProvider` and drives it with
- * `userEvent` is exposed whether or not it has failed yet, so all nine call this.
+ * tests with this absent, and which tooltip file reports it changes between
+ * runs. A file that renders a `TooltipProvider` and drives it with `userEvent`
+ * is exposed whether or not it has failed yet, so each such file calls this.
  *
  * **Opt-in rather than installed in `vitest.setup.ts`.** A global stand-in would
  * be the shorter fix and it falsifies a deliberate assertion:
