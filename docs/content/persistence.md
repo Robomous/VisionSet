@@ -212,11 +212,12 @@ MIGRATIONS: list[Migration] = [
     ),
     Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
     Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
+    Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 31
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 32
 ```
 
-**Generation 1 is the baseline, and the thirty entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-one entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -311,6 +312,12 @@ update as the move and cleared by the next move
 ([jobs.md](jobs.md#confirming-a-jobs-pre-labeled-frames-in-bulk)). It backfills nothing: no bulk
 confirmation existed before it, so NULL, read as a move on the one frame, is the truth for every
 existing row.
+Migration 32 adds nothing and removes the NaN and infinite numbers the domain now refuses
+([annotations.md](annotations.md#a-number-is-finite-on-every-surface)), because a stored one would
+fail validation on every read. No finite value is the one meant, so nothing is repaired: an
+annotation whose geometry holds one is deleted, with its track observation; a non-finite attribute
+value is dropped from its annotation; and a non-finite attribute default in a schema version or
+draft becomes no default.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

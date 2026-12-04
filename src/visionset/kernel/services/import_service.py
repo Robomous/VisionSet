@@ -54,6 +54,8 @@ from pathlib import Path, PurePosixPath
 from typing import BinaryIO, TypeVar
 from uuid import UUID
 
+from pydantic import ValidationError
+
 from visionset.kernel.domain import (
     Annotation,
     AnnotationSchema,
@@ -440,7 +442,14 @@ class ImportService:
         root = _require_directory(src)
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
-        dataset = importer.read(root)
+        try:
+            dataset = importer.read(root)
+        except ValidationError as exc:
+            # Finite source numbers can still overflow to infinity once a reader scales them.
+            raise ImportSourceUnreadable(
+                f"the import source {src.name!r} holds a label the kernel cannot represent: "
+                f"{exc.errors()[0]['msg']}"
+            ) from None
         if dataset.frame is not None:
             return self._planned_scans(project_id, importer, root, dataset, dataset.frame)
         losses: list[ImportLoss] = list(dataset.losses)

@@ -771,6 +771,87 @@ def test_a_generation_30_job_row_gains_bulk_confirmed_as_a_move_on_the_one_frame
     migrated.close()
 
 
+def test_a_generation_31_file_sheds_the_non_finite_values_it_can_no_longer_read(
+    tmp_path: Path,
+) -> None:
+    """Migration 32: a stored NaN fails validation on read, so it goes before anything reads it."""
+    store = SqliteMetadataStore(tmp_path / "old.db")
+    store.initialize()
+    ids = {k: uuid4() for k in ("w", "p", "a", "s", "d")}
+    hexes = {k: v.hex for k, v in ids.items()}
+    attribute = {"name": "score", "kind": "number", "required": False, "options": None}
+    classes = [{"name": "sign", "geometries": ["bbox"], "color": None, "attributes": [attribute]}]
+    with store.engine.begin() as connection:
+        for statement in (
+            "insert into workspace (id, name) values (:w, 'ws')",
+            "insert into project (id, workspace_id, name) values (:p, :w, 'signs')",
+            "insert into asset (id, project_id, modality, content_hash, uri)"
+            " values (:a, :p, 'image', 'deadbeef', '/signs/a.png')",
+        ):
+            connection.execute(text(statement), hexes)
+        connection.execute(
+            text(
+                "insert into annotation_schema (id, project_id, version, classes)"
+                " values (:s, :p, 1, :classes)"
+            ),
+            {
+                **hexes,
+                "classes": json.dumps(classes).replace('"options"', '"default": NaN, "options"'),
+            },
+        )
+        connection.execute(
+            text(
+                "insert into schema_draft"
+                " (id, project_id, kind, classes, note, revision, updated_at)"
+                " values (:d, :p, 'curated', :classes, '', 1, '2026-01-01T00:00:00+00:00')"
+            ),
+            {
+                **hexes,
+                "classes": json.dumps(classes).replace(
+                    '"options"', '"default": Infinity, "options"'
+                ),
+            },
+        )
+    labels = [
+        Annotation(
+            asset_id=ids["a"],
+            label_class="sign",
+            schema_version=1,
+            geometry=BboxGeometry(x=x, y=1, width=2, height=2),
+            attributes={"score": 0.5, "occluded": True},
+            provenance="human",
+        )
+        for x in (3, 4, 5)
+    ]
+    with store.unit_of_work() as uow:
+        uow.annotations.add_many(labels)
+    with store.engine.begin() as connection:
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 31"))
+        connection.execute(text("update annotation set geometry = replace(geometry, '3.0', 'NaN')"))
+        connection.execute(
+            text(
+                "update annotation set attributes = replace(attributes, '0.5', '-Infinity')"
+                " where geometry like '%4.0%'"
+            )
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(tmp_path / "old.db")
+    migrated.initialize()
+    assert migrated.format_version == FORMAT_VERSION
+    assert MIGRATIONS[31].name == "non_finite_values"
+    with migrated.unit_of_work() as uow:
+        assert uow.annotations.get(labels[0].id) is None
+        assert uow.annotations.get(labels[1].id).attributes == {"occluded": True}
+        assert uow.annotations.get(labels[2].id) == labels[2]
+        schema = uow.schemas.get(ids["s"])
+        draft = uow.schema_drafts.get(ids["d"])
+    assert schema is not None and draft is not None
+    assert schema.classes[0].attributes[0].default is None
+    assert draft.classes[0].attributes[0].default is None
+    migrated.close()
+
+
 def test_the_reshaped_source_index_still_refuses_a_duplicate_origin(tmp_path: Path) -> None:
     """Migration 16 exercised for real: the index it creates has teeth on an old file.
 

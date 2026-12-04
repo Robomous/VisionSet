@@ -74,14 +74,10 @@ MANIFEST = Manifest(
 ).model_copy(update={"assets": (ASSET,)})
 
 
-def _intersects_past_the_finite_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(geometry_module, "_coordinates_are_finite", lambda _: True)
-    geometry_module.geometry_intersects_asset(STAND_IN, width=8, height=8)
-
-
 SITES: dict[str, Callable[[pytest.MonkeyPatch], object]] = {
-    "geometry_intersects_asset": _intersects_past_the_finite_check,
-    "coordinates_are_finite": lambda _: geometry_module._coordinates_are_finite(STAND_IN),
+    "geometry_intersects_asset": lambda _: geometry_module.geometry_intersects_asset(
+        STAND_IN, width=8, height=8
+    ),
     "geometry_needs_calibration": lambda _: geometry_needs_calibration(STAND_IN, modality="image"),
     "geometry_reference on a scan": lambda _: geometry_reference(STAND_IN, modality="point_cloud"),
     "geometry_fits_modality": lambda _: geometry_fits_modality(STAND_IN, modality="point_cloud"),
@@ -151,7 +147,6 @@ ANSWERS_3D: dict[str, Callable[[Any], object]] = {
     "geometry_intersects_asset": lambda g: geometry_module.geometry_intersects_asset(
         g, width=8, height=8
     ),
-    "coordinates_are_finite": lambda g: geometry_module._coordinates_are_finite(g),
     "geometry_needs_calibration": lambda g: geometry_needs_calibration(g, modality="image"),
     "geometry_reference on a scan": lambda g: geometry_reference(g, modality="point_cloud"),
     "geometry_fits_modality": lambda g: geometry_fits_modality(g, modality="point_cloud"),
@@ -166,7 +161,6 @@ ANSWERS_3D: dict[str, Callable[[Any], object]] = {
 }
 EXPECTED_3D: dict[str, Callable[[Any], object]] = {
     "geometry_intersects_asset": lambda _: True,
-    "coordinates_are_finite": lambda _: True,
     "geometry_needs_calibration": lambda _: True,
     "geometry_reference on a scan": lambda _: "scan_frame",
     "geometry_fits_modality": lambda _: True,
@@ -217,7 +211,6 @@ KEYPOINTS = KeypointsGeometry(points=[(1.0, 1.0), (5.0, 3.0), (1.0, 1.0)])
 #: the pose task and a COCO keypoints row whose box is the points' extent.
 EXPECTED_KEYPOINTS: dict[str, object] = {
     "geometry_intersects_asset": True,
-    "coordinates_are_finite": True,
     "geometry_needs_calibration": False,
     "geometry_reference on a scan": None,
     "geometry_fits_modality": False,

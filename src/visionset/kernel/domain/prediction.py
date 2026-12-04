@@ -90,7 +90,7 @@ class PointPrompt(BaseModel):
     a click is not obliged to land on one.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     kind: Literal["points"] = "points"
     positive: tuple[tuple[float, float], ...] = Field(min_length=1)

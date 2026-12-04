@@ -144,6 +144,23 @@ def test_a_spelled_out_non_finite_number_refuses_the_file(tmp_path: Path, token:
         UltralyticsImporter().read(_source(tmp_path, f"0 {token} 0.5 0.1 0.1\n"))
 
 
+@pytest.mark.parametrize("row", ["0 0.5 0.5 1e308 0.1", "0 1e308 0.1 0.2 0.2 0.3 0.3"])
+def test_a_finite_number_that_overflows_when_scaled_refuses_the_import(
+    tmp_path: Path, row: str
+) -> None:
+    src = _source(tmp_path / "src", f"{row}\n")
+    workspace = WorkspaceService.init(tmp_path / "ws")
+    project = ProjectService(workspace).create("overflow")
+    imports = ImportService(workspace)
+    try:
+        with pytest.raises(ImportSourceUnreadable, match="finite number"):
+            imports.commit(project.id, UltralyticsImporter(), src, consent=ImportConsent())
+        with workspace.unit_of_work() as uow:
+            assert uow.assets.list(project.id) == []
+    finally:
+        workspace.close()
+
+
 def test_a_label_file_with_no_picture_is_a_label_loss_per_row(tmp_path: Path) -> None:
     src = _source(tmp_path, "0 0.5 0.5 0.1 0.1\n")
     (src / "labels" / "train" / "ghost.txt").write_text("0 .5 .5 .1 .1\n1 .5 .5 .1 .1\n")

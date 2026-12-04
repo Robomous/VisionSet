@@ -84,7 +84,7 @@ class SchemaProvenance(StrEnum):
 #:
 #: ``bool`` first is not cosmetic: ``True`` is an ``int`` to Python, so a laxer
 #: order would quietly store ``1.0`` as a boolean default.
-AttributeValue: TypeAlias = bool | float | str
+AttributeValue: TypeAlias = bool | Annotated[float, Field(allow_inf_nan=False)] | str
 
 
 #: The type each ``Attribute.kind`` accepts, as ``isinstance`` sees it.

@@ -65,6 +65,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Final
@@ -682,6 +683,62 @@ def _add_job_asset_bulk_confirmed(connection: Connection) -> None:
     _add_column(connection, "annotation_job_asset", "bulk_confirmed")
 
 
+def _drop_non_finite_values(connection: Connection) -> None:
+    """Remove the NaN and infinite numbers the domain now refuses.
+
+    Bbox, polygon and polyline geometry and number attributes once accepted
+    them, and the JSON columns kept the
+    bare ``NaN`` token, so a stored one now fails validation on every read: the
+    asset's annotations, or the whole project's schema, stop loading. Migration
+    20's rule applies — tightening a persisted model is a migration.
+
+    Nothing is repaired, because no finite value is the one meant. An annotation
+    whose geometry holds one is deleted, with its track observation. A
+    non-finite attribute value is dropped from the annotation, and a non-finite
+    attribute default from every schema version and draft becomes no default.
+    Idempotent: a second pass finds nothing non-finite.
+    """
+    for row_id, geometry, attributes in connection.execute(
+        text("select id, geometry, attributes from annotation")
+    ).all():
+        if not _is_finite(json.loads(geometry)):
+            connection.execute(text("delete from annotation where id = :id"), {"id": row_id})
+            continue
+        values: dict[str, Any] = json.loads(attributes) if attributes else {}
+        kept = {name: value for name, value in values.items() if _is_finite(value)}
+        if len(kept) != len(values):
+            connection.execute(
+                text("update annotation set attributes = :attributes where id = :id"),
+                {"attributes": json.dumps(kept), "id": row_id},
+            )
+    for table in ("annotation_schema", "schema_draft"):
+        for row_id, stored in connection.execute(text(f"select id, classes from {table}")).all():
+            classes: list[dict[str, Any]] = json.loads(stored)
+            stale = [
+                attribute
+                for label_class in classes
+                for attribute in label_class.get("attributes") or ()
+                if not _is_finite(attribute.get("default"))
+            ]
+            for attribute in stale:
+                attribute["default"] = None
+            if stale:
+                connection.execute(
+                    text(f"update {table} set classes = :classes where id = :id"),
+                    {"classes": json.dumps(classes), "id": row_id},
+                )
+
+
+def _is_finite(value: object) -> bool:
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if isinstance(value, dict):
+        return all(_is_finite(item) for item in value.values())
+    if isinstance(value, list):
+        return all(_is_finite(item) for item in value)
+    return True
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -728,6 +785,7 @@ MIGRATIONS: list[Migration] = [
     ),
     Migration(version=30, name="job_asset_began_labeled", upgrade=_add_job_asset_began_labeled),
     Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
+    Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

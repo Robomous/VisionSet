@@ -25,6 +25,7 @@ Both have tests that fail if they are removed.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
@@ -86,9 +87,9 @@ def regions_from(
     ``boxes`` arrive as ``(x1, y1, x2, y2)`` — corners, the post-processor's
     convention — and leave as a corner and a size, which is
     :class:`~visionset.kernel.domain.BboxGeometry`'s. A box that survived
-    thresholding with zero width or height is dropped rather than raised on: the
-    domain refuses a zero-area box, and failing a whole batch over one degenerate
-    detection would lose every good answer beside it.
+    thresholding with zero width or height, or with a NaN or infinite number, is
+    dropped rather than raised on: the domain refuses both, and failing a whole
+    batch over one degenerate detection would lose every good answer beside it.
 
     ``iou_threshold`` of ``None`` disables suppression. It is the only way to get
     the raw output, it is not the default, and a caller reaching for it is asking
@@ -96,10 +97,10 @@ def regions_from(
     """
     regions = []
     for (x1, y1, x2, y2), score, label in zip(boxes, scores, labels, strict=True):
-        if score < minimum_confidence:
-            continue
         width, height = x2 - x1, y2 - y1
-        if width <= 0 or height <= 0:
+        if not all(math.isfinite(value) for value in (x1, y1, width, height, score)):
+            continue
+        if score < minimum_confidence or width <= 0 or height <= 0:
             continue
         regions.append(
             PredictedRegion(

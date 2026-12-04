@@ -149,7 +149,7 @@ class BboxGeometry(BaseModel):
     records its dimensions.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.BBOX] = GeometryType.BBOX
     x: float
@@ -322,7 +322,7 @@ class PolygonGeometry(BaseModel):
     degenerate shapes is left to a later milestone.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.POLYGON] = GeometryType.POLYGON
     points: list[tuple[float, float]] = Field(min_length=3)
@@ -366,7 +366,7 @@ class PolylineGeometry(BaseModel):
     reversed the path would have to reverse it too.
     """
 
-    model_config = ConfigDict(frozen=True, extra="forbid")
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     type: Literal[GeometryType.POLYLINE] = GeometryType.POLYLINE
     points: list[tuple[float, float]] = Field(min_length=2)
@@ -637,7 +637,7 @@ class _Frame:
 
 def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: int | None) -> bool:
     """Whether the geometry lands on the asset's frame; a mask's size must be the frame's."""
-    if width is None or height is None or not _coordinates_are_finite(geometry):
+    if width is None or height is None:
         return True
     frame = _Frame(width=float(width), height=float(height))
     match geometry:
@@ -655,36 +655,6 @@ def geometry_intersects_asset(geometry: Geometry, *, width: int | None, height: 
             return any(_point_is_in_frame(point, frame) for point in geometry.points)
         case PolygonGeometry():
             return _path_intersects_frame(geometry.points, frame, closed=True)
-        case _:
-            assert_never(geometry)
-
-
-def _coordinates_are_finite(geometry: Geometry) -> bool:
-    match geometry:
-        case ClassificationGeometry() | MaskGeometry():
-            return True
-        case BboxGeometry():
-            return all(
-                isfinite(value)
-                for value in (geometry.x, geometry.y, geometry.width, geometry.height)
-            )
-        case ObbGeometry():
-            return all(
-                isfinite(value)
-                for value in (
-                    geometry.cx,
-                    geometry.cy,
-                    geometry.width,
-                    geometry.height,
-                    geometry.angle,
-                )
-            )
-        case PolygonGeometry() | PolylineGeometry() | KeypointsGeometry() | Polyline3DGeometry():
-            return all(isfinite(value) for point in geometry.points for value in point)
-        case Cuboid3DGeometry():
-            return all(
-                isfinite(value) for value in (*geometry.center, *geometry.size, geometry.yaw)
-            )
         case _:
             assert_never(geometry)
 

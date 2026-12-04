@@ -203,6 +203,22 @@ def test_a_degenerate_box_is_dropped_rather_than_raising() -> None:
     assert [one.label for one in kept] == ["cat"]
 
 
+@pytest.mark.parametrize(
+    ("box", "score"),
+    [
+        ([float("nan"), 0.0, 5.0, 5.0], 0.9),
+        ([0.0, 0.0, float("inf"), 5.0], 0.9),
+        ([0.0, -float("inf"), 5.0, 5.0], 0.9),
+        ([100.0, 100.0, 105.0, 105.0], float("nan")),
+    ],
+)
+def test_a_non_finite_detection_is_dropped_rather_than_raising(
+    box: list[float], score: float
+) -> None:
+    kept = convert([box, [0.0, 0.0, 5.0, 5.0]], [score, 0.8], ["dog", "cat"])
+    assert [one.label for one in kept] == ["cat"]
+
+
 def test_a_confidence_just_over_one_is_clamped_rather_than_refused() -> None:
     """Float arithmetic, not meaning: the domain's [0, 1] bound is about the
     second and a model answering 1.0000001 is doing the first."""

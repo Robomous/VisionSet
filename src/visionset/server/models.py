@@ -749,7 +749,7 @@ class DraftAttributeBody(BaseModel):
     kind: Literal["string", "number", "boolean", "select"] | None = None
     required: bool = False
     options: tuple[str, ...] | None = None
-    default: bool | float | str | None = None
+    default: bool | Annotated[float, Field(allow_inf_nan=False)] | str | None = None
 
     def to_domain(self) -> DraftAttribute:
         return DraftAttribute(

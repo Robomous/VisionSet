@@ -352,8 +352,3 @@ def test_geometry_intersects_asset_handles_every_supported_variant(
 def test_geometry_intersects_asset_accepts_a_polygon_that_encloses_the_frame() -> None:
     polygon = PolygonGeometry(points=[(-10, -10), (110, -10), (110, 90), (-10, 90)])
     assert geometry_intersects_asset(polygon, width=100, height=80)
-
-
-def test_geometry_intersects_asset_accepts_non_finite_coordinates() -> None:
-    box = BboxGeometry(x=float("nan"), y=100.0, width=10.0, height=10.0)
-    assert geometry_intersects_asset(box, width=100, height=80)

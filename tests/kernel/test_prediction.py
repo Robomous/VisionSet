@@ -79,9 +79,9 @@ def test_one_bad_point_refuses_the_whole_gesture() -> None:
 
 @pytest.mark.parametrize("bad", [math.nan, math.inf, -math.inf], ids=["nan", "inf", "-inf"])
 def test_a_non_finite_coordinate_is_not_on_anything(bad: float) -> None:
-    """It falls out of the comparisons rather than being tested for, and is refused."""
+    """A prompt built past its own validation still falls out of the comparisons, and is refused."""
     with pytest.raises(PromptPointOutOfBounds):
-        _on(PointPrompt(positive=((bad, 240.0),)))
+        _on(PointPrompt.model_construct(positive=((bad, 240.0),), negative=()))
 
 
 # --- an asset that never recorded its size ------------------------------------
