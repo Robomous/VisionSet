@@ -51,7 +51,8 @@ stricter answer wins:
 - **Unknown**: everything else, including the Hub's `other`, a name that is not an SPDX
   identifier (`Apache 2.0`), and a missing licence.
 - **One category exception**, on the `runtime_dependencies` axis only: an item marked
-  `exception: "nvidia-cuda"` whose licence is `LicenseRef-NVIDIA-Proprietary` is permitted. It
+  `exception: "nvidia-cuda"` whose licence is `LicenseRef-NVIDIA-Proprietary` is permitted, and
+  the mark is refused unless the item was read from an `nvidia-*` or `cuda-*` package on PyPI. It
   admits NVIDIA's CUDA wheels as a library a user installs, and nothing else: the same mark on any
   other axis, or beside any other licence, permits nothing.
 

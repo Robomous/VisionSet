@@ -11,9 +11,9 @@ from __future__ import annotations
 import re
 from datetime import date
 from enum import StrEnum
-from typing import Final, Literal
+from typing import Final, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, field_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 
 class AdmissionState(StrEnum):
@@ -129,6 +129,15 @@ CATEGORY_LICENSES: Final[dict[str, frozenset[str]]] = {
 }
 """The licences each category exception permits, and nothing else."""
 
+CATEGORY_SOURCES: Final[dict[str, re.Pattern[str]]] = {
+    NVIDIA_CUDA: re.compile(r"https://pypi\.org/project/(?:nvidia|cuda)-[a-z0-9][a-z0-9.-]*/.*"),
+}
+"""Where an item marked with each category exception may have been read.
+
+A ``LicenseRef-`` identifier is a name any publisher can write, so the licence alone
+does not show that a package is NVIDIA's CUDA; the source has to be one of its wheels.
+"""
+
 
 class Evidence(BaseModel):
     """One source read on one day at one revision, and what it was found to say."""
@@ -163,6 +172,17 @@ class Evidence(BaseModel):
         if value > date.today():
             raise ValueError(f"evidence cannot have been verified on {value}, a future date")
         return value
+
+    @model_validator(mode="after")
+    def _exception_names_its_category(self) -> Self:
+        if self.exception is not None and not CATEGORY_SOURCES[self.exception].fullmatch(
+            self.source
+        ):
+            raise ValueError(
+                f"the {self.exception} exception covers that category's own packages, "
+                f"and {self.source!r} is not one"
+            )
+        return self
 
 
 LICENSE_AXES: Final = frozenset(

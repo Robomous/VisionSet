@@ -208,6 +208,7 @@ def test_a_curated_entry_is_judged_at_its_own_revision() -> None:
 
 
 NVIDIA = "LicenseRef-NVIDIA-Proprietary"
+CUDA_WHEEL = "https://pypi.org/project/nvidia-cublas/13.1.0.3/"
 
 
 @pytest.mark.parametrize(
@@ -219,7 +220,7 @@ def test_the_policys_permissive_dependency_licences_are_permitted(spelling: str)
 
 
 def test_the_cuda_exception_admits_nvidias_licence_as_a_runtime_dependency() -> None:
-    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA)
+    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
     assert state(evidence(runtime_dependencies=(cuda,))) is AdmissionState.ADMITTED
     unmarked = cuda.model_copy(update={"exception": None})
     assert state(evidence(runtime_dependencies=(unmarked,))) is AdmissionState.PENDING
@@ -227,19 +228,33 @@ def test_the_cuda_exception_admits_nvidias_licence_as_a_runtime_dependency() -> 
 
 @pytest.mark.parametrize("axis", [axis for axis in AXES if axis != "runtime_dependencies"])
 def test_the_cuda_exception_is_honoured_on_the_runtime_axis_only(axis: str) -> None:
-    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA)
+    cuda = item("permitted", license=NVIDIA, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
     assert state(evidence(**{axis: (cuda,)})) is AdmissionState.PENDING
 
 
 @pytest.mark.parametrize("license", ["CC-BY-NC-4.0", "SAM License", "MIT AND other"])
 def test_the_cuda_exception_permits_no_other_licence(license: str) -> None:
-    marked = item("permitted", license=license, exception=NVIDIA_CUDA)
+    marked = item("permitted", license=license, exception=NVIDIA_CUDA, source=CUDA_WHEEL)
     assert state(evidence(runtime_dependencies=(marked,))) is not AdmissionState.ADMITTED
 
 
 def test_an_exception_outside_the_approved_categories_is_refused() -> None:
     with pytest.raises(ValidationError):
-        item(license=NVIDIA, exception="nvidia")
+        item(license=NVIDIA, exception="nvidia", source=CUDA_WHEEL)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "https://example.org/LICENSE",
+        "https://pypi.org/project/torch/2.15.0/",
+        "https://pypi.org/project/not-nvidia-cublas/1.0/",
+        "https://evil.example/https://pypi.org/project/nvidia-cublas/1.0/",
+    ],
+)
+def test_the_cuda_exception_is_refused_on_a_package_that_is_not_nvidias(source: str) -> None:
+    with pytest.raises(ValidationError, match="nvidia-cuda exception"):
+        item(license=NVIDIA, exception=NVIDIA_CUDA, source=source)
 
 
 def test_evidence_cannot_be_verified_in_the_future() -> None:
