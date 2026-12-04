@@ -86,8 +86,8 @@
           "access_note": null,
           "access_url": null,
           "admission": {
-            "reason": "no permissive evidence for: base_model, training_data",
-            "state": "pending"
+            "reason": null,
+            "state": "admitted"
           },
           "capability": "text_detect",
           "family": "grounding-dino",
@@ -105,8 +105,8 @@
           "access_note": null,
           "access_url": null,
           "admission": {
-            "reason": "no permissive evidence for: base_model, training_data",
-            "state": "pending"
+            "reason": null,
+            "state": "admitted"
           },
           "capability": "text_detect",
           "family": "grounding-dino",
@@ -225,12 +225,12 @@
           "access_note": null,
           "access_url": null,
           "admission": {
-            "reason": "no permissive evidence for: training_data",
-            "state": "pending"
+            "reason": null,
+            "state": "admitted"
           },
           "capability": "point_suggest",
           "family": "sam",
-          "hint": "SlimSAM \u2014 about 47 MB, the lightest point model here",
+          "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",
           "model_id": "Zigeng/SlimSAM-uniform-77",
           "model_revision": "79c09c1ce6b4ae51f00634ed171d9b8e888f6911",
           "provider_id": "sam",
