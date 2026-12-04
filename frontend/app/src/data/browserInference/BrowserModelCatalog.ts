@@ -71,6 +71,7 @@ function entryOf(record: ModelRecord): BrowserModelCatalogEntry {
     license: admission.license,
     source: { label: admission.source.label, href: admission.source.repository },
     offers: admission.offers,
+    admission: admission.verdict,
     state: record.state,
     storage: record.storage,
     ...(record.error === undefined ? {} : { error: record.error }),

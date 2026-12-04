@@ -93,6 +93,33 @@ def test_every_browser_admission_has_a_manifest_and_matches_the_registry() -> No
         assert row["model_ref"] == f"{manifest.model_id}@{manifest.revision}"
 
 
+_SEVERITY = {"permitted": 0, "unknown": 1, "restricted": 2}
+
+
+def recorded_verdict(raw: dict[str, list[dict[str, str]]]) -> tuple[str, str | None]:
+    """``verdictOf`` in admissionCatalog.ts: the recorded verdicts alone, in file order."""
+    axes = {
+        axis: max((item["verdict"] for item in items), key=_SEVERITY.__getitem__)
+        if items
+        else "unknown"
+        for axis, items in raw.items()
+    }
+    restricted = [axis for axis, verdict in axes.items() if verdict == "restricted"]
+    if restricted:
+        return "denied", f"restricted: {', '.join(restricted)}"
+    unknown = [axis for axis, verdict in axes.items() if verdict == "unknown"]
+    if unknown:
+        return "pending", f"no permissive evidence for: {', '.join(unknown)}"
+    return "admitted", None
+
+
+def test_the_browser_verdict_the_editor_shows_is_the_derived_one() -> None:
+    for path in sorted(MANIFESTS.glob("*.json")):
+        manifest = ArtifactManifest.model_validate_json(path.read_text())
+        shown = recorded_verdict(json.loads(path.read_text())["evidence"])
+        assert shown == (manifest.admission.state.value, manifest.admission.reason), path.name
+
+
 def test_no_model_identity_is_curated_twice() -> None:
     require_distinct_identities(
         [entry.model_id for entry in ENTRIES]

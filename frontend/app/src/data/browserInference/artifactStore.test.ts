@@ -42,6 +42,7 @@ async function fixture(revision = "rev-a"): Promise<{ admission: BrowserModelAdm
       runtime: { format: "onnx", opset: 17, onnxruntimeWeb: "1.29.0" },
       capabilities: { pointSuggest: true, positivePoints: true, negativePoints: false, maxPoints: 6 },
       offers: [],
+      verdict: { state: "admitted", reason: null },
       artifacts: [
         {
           role: "encoder",

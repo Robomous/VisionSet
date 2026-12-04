@@ -1131,6 +1131,34 @@ describe("Browser, once a browser runtime is wired", () => {
     await userEvent.click(screen.getByTestId("suggest-device-menu"));
   }
 
+  it("badges a pending model as the server catalog does, says why, and leaves it usable", async () => {
+    const acquire = vi.fn().mockResolvedValue(undefined);
+    render(mount({
+      browserTargets: [],
+      browserModels: [catalogEntry({ admission: { state: "pending", reason: "no permissive evidence for: weights_license, training_data" } })],
+      activeTarget: { kind: "browser", targetId: "efficient-sam-ti" },
+      onChooseTarget: vi.fn(),
+      onAcquireBrowserModel: acquire,
+    }));
+
+    expect(screen.getByTestId("suggest-device-admission").textContent).toBe("Pending review");
+    expect(tip()).toContain("Pending review: Nothing on record yet permits its weights licence and training data.");
+    expect(tip()).toContain("It stays offered here, downloaded only when you ask.");
+    await userEvent.click(screen.getByTestId("suggest-device-acquire-efficient-sam-ti"));
+    expect(acquire).toHaveBeenCalledWith("efficient-sam-ti");
+  });
+
+  it("draws no admission badge for an admitted model", () => {
+    render(mount({
+      browserTargets: [],
+      browserModels: [catalogEntry({ admission: { state: "admitted", reason: null } })],
+      activeTarget: { kind: "browser", targetId: "efficient-sam-ti" },
+      onChooseTarget: vi.fn(),
+    }));
+    expect(screen.queryByTestId("suggest-device-admission")).toBeNull();
+    expect(tip()).not.toContain("Pending review");
+  });
+
   it("names the model's size, license and source, and explicitly acquires an available model", async () => {
     const acquire = vi.fn().mockResolvedValue(undefined);
     const user = userEvent.setup();
