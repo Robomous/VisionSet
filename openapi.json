@@ -214,6 +214,16 @@
             ],
             "title": "Provenance",
             "type": "string"
+          },
+          "suggested_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestedByBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -10501,6 +10511,38 @@
         "title": "SuggestRequest",
         "type": "object"
       },
+      "SuggestedByBody": {
+        "additionalProperties": false,
+        "description": "Which inference connection suggested a model's label, and how it was asked.\n\nThe server records the connection's own model, revision and driver; nothing\nhere names a model. The prompt's contents are never sent or stored.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "connection_id",
+          "prompt"
+        ],
+        "title": "SuggestedByBody",
+        "type": "object"
+      },
       "SuggestedRegion": {
         "description": "One proposed shape, and the contour it was reduced from.",
         "properties": {
@@ -16578,7 +16620,7 @@
         ]
       },
       "post": {
-        "description": "Store annotations, judged against the version this job's batch pinned.\n\nAll-or-nothing: every annotation is validated before any of them is written,\nso a payload with one bad box stores nothing at all. A half-labeled asset is\nnot a state a client can reach.\n\nA refusal that is about one item carries `detail.index` \u2014 the position in the\narray you sent \u2014 because nothing was written and the message alone cannot say\nwhich one it was. `schema_version` is not yours to set: the pinned version is\nstamped onto whatever you send, and comes back on the response.\n\nAn unknown job is 404 `JOB_NOT_FOUND`. The batch must be `in_annotation`, or\nthis is 409 `BATCH_NOT_IN_ANNOTATION`, and the job itself must still be open:\none that was completed is 409 `JOB_FINISHED`, and a completed job has no way\nback, so the remedy is a new job over those assets rather than a retry. An\nasset the job does not carry is 422 `ASSET_NOT_IN_JOB`.\n\nAn annotation the pinned version does not describe is 422\n`INVALID_ANNOTATION`, which is the general answer; the specific ones carry\ntheir own codes \u2014 `LABEL_CLASS_NOT_IN_SCHEMA`, `DISALLOWED_GEOMETRY`,\n`MISSING_REQUIRED_ATTRIBUTE` and their kin \u2014 so a client that wants to say\nwhat is wrong reads the code rather than the status.\n\nThe asset must also still be open for labeling \u2014 `unannotated` or\n`annotated`. One that was skipped, submitted for review or accepted is 409\n`ASSET_NOT_WRITABLE`, and the message names the state it is in. The remedy is\na progress move where the table allows one (`skipped` back to `unannotated`);\n`accepted` has no exit, so correcting it means a new batch. Read\n`allowed_actions` on the batch's asset listing rather than guessing: it\ndeclares `annotate` exactly when this will be accepted.\n\nA 3D label (`polyline_3d`, `cuboid_3d`) on an image is read against its\nasset's calibration \u2014 the asset's own, else its source's. With neither this\nis 409 `CALIBRATION_MISSING`, and with one measured at another size than the\nasset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`; set a fitting calibration\nand resend.\n\nOn a point-cloud scan a 3D label is read against the frame its source\ndeclares and needs no calibration; a source declaring no frame is 409\n`CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `obb`, `polygon`,\n`polyline`, `keypoints` or `mask` on one is 422 `INVALID_ANNOTATION`.\n\nA `mask` whose `size` is not the asset's `[height, width]` is 422\n`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint\nspec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.",
+        "description": "Store annotations, judged against the version this job's batch pinned.\n\nAll-or-nothing: every annotation is validated before any of them is written,\nso a payload with one bad box stores nothing at all. A half-labeled asset is\nnot a state a client can reach.\n\nA refusal that is about one item carries `detail.index` \u2014 the position in the\narray you sent \u2014 because nothing was written and the message alone cannot say\nwhich one it was. `schema_version` is not yours to set: the pinned version is\nstamped onto whatever you send, and comes back on the response.\n\nAn unknown job is 404 `JOB_NOT_FOUND`. The batch must be `in_annotation`, or\nthis is 409 `BATCH_NOT_IN_ANNOTATION`, and the job itself must still be open:\none that was completed is 409 `JOB_FINISHED`, and a completed job has no way\nback, so the remedy is a new job over those assets rather than a retry. An\nasset the job does not carry is 422 `ASSET_NOT_IN_JOB`.\n\nAn annotation the pinned version does not describe is 422\n`INVALID_ANNOTATION`, which is the general answer; the specific ones carry\ntheir own codes \u2014 `LABEL_CLASS_NOT_IN_SCHEMA`, `DISALLOWED_GEOMETRY`,\n`MISSING_REQUIRED_ATTRIBUTE` and their kin \u2014 so a client that wants to say\nwhat is wrong reads the code rather than the status.\n\nThe asset must also still be open for labeling \u2014 `unannotated` or\n`annotated`. One that was skipped, submitted for review or accepted is 409\n`ASSET_NOT_WRITABLE`, and the message names the state it is in. The remedy is\na progress move where the table allows one (`skipped` back to `unannotated`);\n`accepted` has no exit, so correcting it means a new batch. Read\n`allowed_actions` on the batch's asset listing rather than guessing: it\ndeclares `annotate` exactly when this will be accepted.\n\nA 3D label (`polyline_3d`, `cuboid_3d`) on an image is read against its\nasset's calibration \u2014 the asset's own, else its source's. With neither this\nis 409 `CALIBRATION_MISSING`, and with one measured at another size than the\nasset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`; set a fitting calibration\nand resend.\n\nOn a point-cloud scan a 3D label is read against the frame its source\ndeclares and needs no calibration; a source declaring no frame is 409\n`CALIBRATION_MISSING`. A scan has no pixels, so a `bbox`, `obb`, `polygon`,\n`polyline`, `keypoints` or `mask` on one is 422 `INVALID_ANNOTATION`.\n\nA `mask` whose `size` is not the asset's `[height, width]` is 422\n`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`. A `keypoints` of a class whose keypoint\nspec names another number of points is 422 `KEYPOINT_COUNT_MISMATCH`.\n\nA model's label may name the connection that suggested it in `suggested_by`;\nthe stored label's `inference` is then that connection's model id, revision\nand driver, with the prompt kind sent and the task. `model_ref` must be the\nconnection's `model_id@model_revision`, and the connection must exist and be\nasked with that prompt (and answer that task in this shape, when one is\nnamed), or this is 422 `INVALID_ANNOTATION`. Without it, `inference` is null.",
         "operationId": "add_annotations",
         "parameters": [
           {

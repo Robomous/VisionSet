@@ -37,6 +37,8 @@ from visionset.kernel.domain.annotation import (
     AnnotationTotals,
     InferenceProvenance,
     Provenance,
+    SuggestionSource,
+    suggestion_inference,
 )
 from visionset.kernel.domain.artifact import (
     AdapterRef,
@@ -1328,6 +1330,8 @@ __all__ = [
     "MAXIMUM_TOLERANCE",
     "MINIMUM_TOLERANCE",
     "suggest_parameters",
+    "SuggestionSource",
+    "suggestion_inference",
     "ActivityEntry",
     "ActivityKind",
     "AttentionItem",

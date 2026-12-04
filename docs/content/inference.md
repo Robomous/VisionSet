@@ -322,7 +322,12 @@ what may run: a connection to any of these keeps working whatever its verdict.
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
 licence on the hub covers the weights; the adapter that runs them is VisionSet's own. The
-admission column is not yet shown in the connection form, which lists every entry above.
+admission column is not yet shown in the connection form, which lists every entry above. A
+connection states the verdict for its exact weights in words - **Admitted**, **Pending review**,
+**Not admitted** or **Unreviewed**, with the reason - on the Models page (a quiet badge on the row
+for anything short of admitted, the sentence in the model's sheet) and on the model card of the
+editor's model list. Weights the catalog does not offer at that revision are unreviewed. The
+verdict is stated, never enforced: a connection that exists keeps running.
 Each is admitted on the licence its publisher declares for the weights: Meta for SAM 2.1,
 IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub repository whose
 release assets the checkpoints were converted from), and SlimSAM's first author for SlimSAM. The

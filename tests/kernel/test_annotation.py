@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,9 +10,16 @@ from visionset.kernel.domain import (
     WRITABLE_PROGRESS,
     Annotation,
     AssetProgress,
+    ConnectionType,
+    GeometryType,
+    InferenceConnection,
     InferenceProvenance,
+    ModelCapability,
+    ServedCapability,
+    SuggestionSource,
     Task,
     progress_after_annotating,
+    suggestion_inference,
 )
 from visionset.kernel.services.release_service import _manifest_annotation
 
@@ -145,4 +153,42 @@ def test_an_unjudged_write_that_leaves_no_label_returns_a_pre_labeled_frame_to_u
     assert (
         progress_after_annotating(AssetProgress.PRE_LABELED, has_annotations=False, judged=False)
         is AssetProgress.UNANNOTATED
+    )
+
+
+def test_a_shape_two_offered_tasks_produce_records_no_task() -> None:
+    """The pre-label rule: a shape that is not one task's is attributed to neither."""
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    connection = InferenceConnection(
+        name="masks",
+        connection_type=ConnectionType.HTTP,
+        model_id="acme/masks",
+        model_revision="1",
+        endpoint_url="http://127.0.0.1:9/predict",
+        created_at=now,
+        updated_at=now,
+    )
+    offers = [
+        ServedCapability(
+            task=task, prompt=ModelCapability.UNPROMPTED, produces=frozenset({GeometryType.MASK})
+        )
+        for task in (Task.SEGMENT, Task.SEMANTIC)
+    ]
+    label = _make(
+        geometry={"type": "mask", "size": [2, 3], "counts": "131N"},
+        provenance="model",
+        model_ref="acme/masks@1",
+    )
+
+    record = suggestion_inference(
+        label,
+        SuggestionSource(connection_id=connection.id, prompt=ModelCapability.UNPROMPTED),
+        connection,
+        offers,
+    )
+
+    assert (record.task, record.prompt, record.runtime) == (
+        None,
+        ModelCapability.UNPROMPTED,
+        "http",
     )

@@ -44,6 +44,7 @@ from visionset import wire
 from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.inference import offers_of
 from visionset.kernel.domain import Annotation
 from visionset.kernel.services import AnnotationService
 from visionset.wire.inputs import AnnotationEdit, AnnotationInput
@@ -138,11 +139,20 @@ def annotation_add(
     """Write new annotations into a job, all or none.
 
     Each is judged against the schema version the job's batch pinned; the pinned
-    version is stamped on what comes back. Prints the written annotations.
+    version is stamped on what comes back. A model's label may name the connection
+    that suggested it in suggested_by ({"connection_id", "prompt", "task"}); its
+    model revision, task, prompt kind and driver are then recorded from that
+    connection. Prints the written annotations.
     """
-    domain = _domain(_INPUTS, payload)
+    try:
+        inputs = _INPUTS.validate_python(_read(payload))
+        domain = [item.to_domain() for item in inputs]
+    except ValidationError as exc:
+        raise typer.BadParameter(validation_summary(exc)) from exc
     with opened_workspace(workspace) as service:
-        written = AnnotationService(service).add(job, domain)
+        written = AnnotationService(service).add(
+            job, domain, suggested_by=[item.source() for item in inputs], offers_of=offers_of
+        )
     _print(written, json_out=json_out)
 
 

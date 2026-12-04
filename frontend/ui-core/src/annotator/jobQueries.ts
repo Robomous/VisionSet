@@ -49,6 +49,7 @@ import {
   type AnnotationDocument,
   type ScanAnnotation,
   type ScanDocument,
+  type SuggestedBy,
 } from "@visionset/annotator";
 import {
   useMutation,
@@ -517,7 +518,11 @@ function projected(one: WireAnnotation): Record<string, unknown> {
  * document, which is the state a retry can be built from. Creates last, because
  * they are the ones whose ids the client does not know yet.
  */
-export function useSaveAnnotations(jobId: string, assetId: string | undefined) {
+export function useSaveAnnotations(
+  jobId: string,
+  assetId: string | undefined,
+  suggestedByOf: (annotationId: string) => SuggestedBy | null = () => null,
+) {
   const client = useApiClient();
   const queries = useQueryClient();
 
@@ -551,7 +556,7 @@ export function useSaveAnnotations(jobId: string, assetId: string | undefined) {
         created = unwrap(
           await client.POST("/jobs/{job_id}/annotations", {
             params: { path: { job_id: jobId } },
-            body: plan.created.map(toAnnotationCreate) as never,
+            body: plan.created.map((one) => toAnnotationCreate(one, suggestedByOf(one.id))) as never,
           }),
         checkAddAnnotations,
         ).items;

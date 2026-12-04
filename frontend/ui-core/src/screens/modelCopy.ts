@@ -104,6 +104,19 @@ const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
   unprompted: "with no prompt",
 };
 
+/** What a model was asked with, as a recorded fact rather than an offer. */
+const PROMPT_LABELS: Record<KnownMembers["ModelCapability"], string> = {
+  point_suggest: "Point prompt",
+  text_detect: "Text prompt",
+  class_list: "Its own class list",
+  unprompted: "No prompt",
+};
+
+/** A prompt kind as a person names it; a kind a newer server records reads as itself. */
+export function promptLabel(prompt: string): string {
+  return Object.hasOwn(PROMPT_LABELS, prompt) ? PROMPT_LABELS[prompt as keyof typeof PROMPT_LABELS] : prompt;
+}
+
 /** One offer as a person reads it: `Detect from words`, `Segment from a click`. */
 export function offerLabel(offer: Offer): string {
   const phrase = Object.hasOwn(PROMPT_PHRASE, offer.prompt)

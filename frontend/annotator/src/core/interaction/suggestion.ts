@@ -108,7 +108,7 @@ import { DEFAULT_TOLERANCE, polygonAt } from "../geometry/simplify";
 import { classNamed } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
 import type { IdFactory } from "../ids";
-import type { Annotation, AnnotationSchema, Geometry, GeometryType, LabelClass, Point } from "../types";
+import type { Annotation, AnnotationSchema, Geometry, GeometryType, LabelClass, Point, SuggestedBy } from "../types";
 import { draftAnnotation } from "./draft";
 import { toolForClass } from "./tool";
 import type { Tool } from "./tool";
@@ -253,6 +253,8 @@ export interface Suggestion {
   readonly labelClass?: string;
   /** A detection candidate's id within its answer, stable for the session. Absent for a point answer. */
   readonly id?: string;
+  /** The stored connection that answered and how it was asked; absent where none did (a browser model). */
+  readonly suggestedBy?: SuggestedBy;
 }
 
 /**
@@ -670,6 +672,11 @@ export function vertexCount(state: SuggestionState): number {
  * only to fail honestly: a schema that lost the class mid-session has nothing to
  * write.
  */
+/** The chosen suggestions, in the answer's order: what {@link acceptedAnnotations} writes, one for one. */
+export function chosenSuggestions(state: SuggestionState): readonly Suggestion[] {
+  return state.suggestions.filter((_, index) => state.chosen[index] === true);
+}
+
 export function acceptedAnnotations(
   document: AnnotationDocument,
   state: SuggestionState,
@@ -682,7 +689,7 @@ export function acceptedAnnotations(
   if (state.labelClass === null) return [];
   const labelClass = state.labelClass;
   if (classNamed(document, labelClass) === undefined) return [];
-  const chosen = state.suggestions.filter((_, index) => state.chosen[index] === true);
+  const chosen = chosenSuggestions(state);
   // A candidate mapped to a class other than the session's was answered for a
   // question nobody on screen asked, so nothing is written rather than part of it.
   if (chosen.some((one) => one.labelClass !== undefined && one.labelClass !== labelClass)) return [];

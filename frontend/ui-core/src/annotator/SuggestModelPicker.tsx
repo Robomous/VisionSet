@@ -56,7 +56,7 @@ import {
 import type { Connection, CuratedEntry } from "../data/inferenceQueries";
 import { offersOf, shapesOf } from "../data/modelOffers";
 import { entryFor } from "../screens/inferenceCatalog";
-import { unavailableProse } from "../screens/modelAvailability";
+import { admissionSentence, connectionAdmission, unavailableProse } from "../screens/modelAvailability";
 import { familyLabel, offerLabel, originLabel, sentence } from "../screens/modelCopy";
 import { OriginLogo } from "../screens/OriginLogo";
 import { GeometryIcon } from "./GeometryIcon";
@@ -328,6 +328,7 @@ function ModelCard({
 }): JSX.Element {
   const about = describe(connection, entries);
   const runs = runsLine(connection);
+  const admission = connectionAdmission(connection, entries.length === 0 ? undefined : entries);
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-2.5 rounded-md bg-muted/60 p-3" aria-hidden="true" data-testid="suggest-model-card">
       <div className="flex items-center gap-2">
@@ -382,6 +383,14 @@ function ModelCard({
         </dd>
         <dt className="text-muted-foreground">From</dt>
         <dd className="truncate text-foreground">{originLabel(connection.origin)}</dd>
+        {admission !== undefined && (
+          <>
+            <dt className="self-start text-muted-foreground">Admission</dt>
+            <dd className="text-pretty text-foreground" data-testid="suggest-model-admission" data-state={admission.state}>
+              {admissionSentence(admission)}
+            </dd>
+          </>
+        )}
       </dl>
     </div>
   );

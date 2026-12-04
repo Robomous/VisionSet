@@ -297,12 +297,22 @@ beforeEach(() => {
       }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
-        stored = bodies.map((body) => ({
+        // As the kernel does: a claim becomes the connection's record, and is not stored itself.
+        stored = bodies.map(({ suggested_by: claim, ...body }) => ({
           id: crypto.randomUUID(),
           schema_version: 1,
           job_id: JOB,
-          inference: null,
           ...body,
+          inference:
+            claim == null
+              ? null
+              : {
+                  model_id: "facebook/sam2-hiera-base-plus",
+                  model_revision: "main",
+                  task: "detect",
+                  prompt: (claim as { prompt: string }).prompt,
+                  runtime: "sam",
+                },
         }));
         return new Response(JSON.stringify({ items: stored, total: stored.length }), {
           status: 200,
@@ -904,6 +914,39 @@ describe("acceptance", () => {
     expect(body[0]["confidence"]).toBe(0.9125);
     expect(body[0]["label_class"]).toBe("vehicle");
     expect(body[0]["geometry"]).toEqual({ type: "bbox", x: 12, y: 34, width: 56, height: 78 });
+    // The connection that answered and the prompt kind; never the model, which the
+    // server reads from the connection, and never the points.
+    expect(body[0]["suggested_by"]).toEqual({ connection_id: CONNECTION, prompt: "point_suggest", task: null });
+  });
+
+  it("shows the record the save answered with on the accepted label's row, before any reload", async () => {
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+
+    await waitFor(() => expect(screen.getByTestId("object-record-0-prompt").textContent).toBe("Point prompt"));
+    expect(screen.getByTestId("object-record-0-runtime").textContent).toBe("sam");
+  });
+
+  it("claims no connection for an answer naming a model the connection does not run", async () => {
+    suggestion = { ...suggestion, model_ref: "someone/else@1" };
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+
+    await waitFor(() => expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(true));
+    const write = sent.find((row) => row.path.endsWith("/annotations"));
+    const body = JSON.parse(write?.body ?? "[]") as readonly Record<string, unknown>[];
+    expect(body[0]["model_ref"]).toBe("someone/else@1");
+    expect(body[0]["suggested_by"]).toBeNull();
   });
 });
 
@@ -1058,6 +1101,10 @@ describe("Detect all, and accepting some of it", () => {
     expect(body.map((one) => one["confidence"])).toEqual([0.91, 0.73]);
     expect(body.every((one) => one["model_ref"] === DINO_REF && one["provenance"] === "model")).toBe(true);
     expect(body.every((one) => one["label_class"] === "vehicle")).toBe(true);
+    expect(body.map((one) => one["suggested_by"])).toEqual([
+      { connection_id: DETECTOR, prompt: "text_detect", task: null },
+      { connection_id: DETECTOR, prompt: "text_detect", task: null },
+    ]);
   });
 
   it("places no point and asks nothing when a click lands on no candidate", async () => {

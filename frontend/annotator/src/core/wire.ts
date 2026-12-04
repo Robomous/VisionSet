@@ -92,6 +92,7 @@ import {
   type ScanAnnotation,
   type StoredAnnotation,
   type StoredGeometry,
+  type SuggestedBy,
   type VertexVisibility,
 } from "./types";
 
@@ -145,6 +146,7 @@ const CREATE_KEY_SET: Record<keyof AnnotationCreate, true> = {
   provenance: true,
   model_ref: true,
   confidence: true,
+  suggested_by: true,
 };
 
 const UPDATE_KEY_SET: Record<keyof AnnotationUpdate, true> = {
@@ -856,7 +858,10 @@ function parseDistortion(value: unknown): Calibration["distortion"] {
  * never observe is a lie, so neither travels, which is exactly what makes
  * inventing a local id safe.
  */
-export function toAnnotationCreate(annotation: Annotation | ScanAnnotation): AnnotationCreate {
+export function toAnnotationCreate(
+  annotation: Annotation | ScanAnnotation,
+  suggestedBy: SuggestedBy | null = null,
+): AnnotationCreate {
   return {
     asset_id: annotation.asset_id,
     label_class: annotation.label_class,
@@ -865,6 +870,7 @@ export function toAnnotationCreate(annotation: Annotation | ScanAnnotation): Ann
     provenance: annotation.provenance,
     model_ref: annotation.model_ref,
     confidence: annotation.confidence,
+    suggested_by: annotation.provenance === "model" ? suggestedBy : null,
   };
 }
 

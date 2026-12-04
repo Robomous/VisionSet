@@ -35,6 +35,7 @@ from pydantic import ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
+from visionset.inference import offers_of
 from visionset.kernel.services import AnnotationService
 from visionset.mcp._autostart import autostarted
 from visionset.mcp._errors import from_arguments
@@ -112,10 +113,13 @@ def add_annotations(
     """
     with from_arguments():
         domain = [a.to_domain() for a in annotations]
+        sources = [a.source() for a in annotations]
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
         started = autostarted(workspace, resolved)
-        written = AnnotationService(workspace).add(resolved, domain)
+        written = AnnotationService(workspace).add(
+            resolved, domain, suggested_by=sources, offers_of=offers_of
+        )
     return {**wire.page([wire.annotation(a) for a in written]), "job_started": started}
 
 

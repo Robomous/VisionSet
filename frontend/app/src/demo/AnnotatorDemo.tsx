@@ -277,7 +277,7 @@ export function AnnotatorDemo(): JSX.Element {
               lineHeight: 1.5,
             }}
           >
-            {JSON.stringify(drawn.map(toAnnotationCreate), null, 2)}
+            {JSON.stringify(drawn.map((one) => toAnnotationCreate(one)), null, 2)}
           </pre>
         </Panel>
       </aside>

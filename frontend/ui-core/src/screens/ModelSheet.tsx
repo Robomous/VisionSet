@@ -71,6 +71,7 @@ import { StateChip, type State } from "../patterns/StateChip";
 import { abilityLabels, bytes, CACHE_LABELS, isLocal, kindLabel, originLabel, sentence, STALE_LABEL, STATE_LABELS } from "./modelCopy";
 import { DownloadProgress, IntegrityProgress, RunProgress, useDownloadRun, useIntegrityRun } from "./modelRuns";
 import { OriginLogo } from "./OriginLogo";
+import { admissionSentence, type Admission } from "./modelAvailability";
 
 /** A press presses: 0.97, back in 100ms, transform only; none under reduced motion. */
 const PRESS = "transition-[background-color,scale] duration-100 ease-out active:scale-[0.97] motion-reduce:transition-none";
@@ -93,9 +94,11 @@ export interface ModelSheetProps {
   readonly onDelete: (connection: Connection) => void;
   /** This machine's refusal to run the model locally, as the server wrote it. */
   readonly runtimeRefusal?: string | null;
+  /** What the project decided about these weights; absent until the catalog has been read. */
+  readonly admission?: Admission | undefined;
 }
 
-export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDelete, runtimeRefusal = null }: ModelSheetProps): JSX.Element {
+export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDelete, runtimeRefusal = null, admission }: ModelSheetProps): JSX.Element {
   // The model last shown, so the sheet leaves with it on screen rather than empty.
   const [last, setLast] = useState(connection);
   if (connection !== undefined && connection !== last) setLast(connection);
@@ -138,6 +141,7 @@ export function ModelSheet({ connection, position, onStep, onClose, onEdit, onDe
           onEdit={() => onEdit(shown)}
           onDelete={() => onDelete(shown)}
           runtimeRefusal={runtimeRefusal}
+          admission={admission}
         />
       )}
     </SideSheet>
@@ -152,6 +156,7 @@ function ModelDetail({
   onEdit,
   onDelete,
   runtimeRefusal,
+  admission,
 }: {
   readonly connection: Connection;
   readonly position: ModelSheetProps["position"];
@@ -160,6 +165,7 @@ function ModelDetail({
   readonly onEdit: () => void;
   readonly onDelete: () => void;
   readonly runtimeRefusal: string | null;
+  readonly admission: Admission | undefined;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
   const weights = useDownloadRun(connection);
@@ -198,6 +204,13 @@ function ModelDetail({
           <Property icon={GitCommitHorizontal} label="Revision" testId="sheet-revision">
             <CopyHash hash={connection.model_revision} label="Copy revision" />
           </Property>
+          {admission !== undefined && (
+            <Property icon={ShieldCheck} label="Admission" align={admission.state === "admitted" ? "center" : "start"} testId="sheet-admission">
+              <span className={cn("text-pretty", admission.state === "denied" && "text-warning")} data-state={admission.state}>
+                {admissionSentence(admission)}
+              </span>
+            </Property>
+          )}
           <Property icon={Globe} label="Origin">
             <span className="flex items-center gap-2">
               <OriginLogo origin={connection.origin} className="size-3.5" decorative />

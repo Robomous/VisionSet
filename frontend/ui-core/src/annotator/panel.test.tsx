@@ -1178,6 +1178,43 @@ describe("what a model produced, on the row a reviewer accepts it from", () => {
     expect(screen.getByTestId("object-model-1")).toBeDefined();
     expect(screen.getByTestId("object-row-1").textContent).not.toContain("41");
   });
+
+  it("shows the selected label's inference record, field by field", async () => {
+    const record = {
+      model_id: "IDEA-Research/grounding-dino-tiny",
+      model_revision: "a2bb814dd30d776dcf7e30523b00659f4f141c71",
+      task: "detect",
+      prompt: "text_detect",
+      runtime: null,
+    };
+    render(mount(storeWith([predicted("m", { inference: record })])));
+    await userEvent.click(screen.getByTestId("object-select-0"));
+
+    const lines = within(screen.getByTestId("object-record-0"));
+    expect(lines.getByTestId("object-record-0-model").textContent).toBe("IDEA-Research/grounding-dino-tiny");
+    expect(lines.getByTestId("object-record-0-revision").textContent).toBe(record.model_revision);
+    expect(lines.getByTestId("object-record-0-task").textContent).toBe("Detect");
+    expect(lines.getByTestId("object-record-0-prompt").textContent).toBe("Text prompt");
+    // A field the record left empty says so, never a guess.
+    expect(lines.getByTestId("object-record-0-runtime").textContent).toBe("Not recorded");
+  });
+
+  it("says plainly when a model's label carries no record", async () => {
+    render(mount(storeWith([predicted("m")])));
+    await userEvent.click(screen.getByTestId("object-select-0"));
+
+    const lines = within(screen.getByTestId("object-record-0"));
+    expect(lines.getByTestId("object-record-0-model").textContent).toBe("IDEA-Research/grounding-dino-tiny@abc123");
+    expect(lines.getByTestId("object-record-0-how-it-ran").textContent).toBe("Not recorded");
+    expect(lines.queryByTestId("object-record-0-task")).toBeNull();
+  });
+
+  it("shows no record on a label a person drew", async () => {
+    render(mount(storeWith([annotation("h", "vehicle", "bbox")])));
+    await userEvent.click(screen.getByTestId("object-select-0"));
+
+    expect(screen.queryByTestId("object-record-0")).toBeNull();
+  });
 });
 
 describe("the selected lane's vertices", () => {

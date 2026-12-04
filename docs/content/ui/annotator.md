@@ -1144,8 +1144,13 @@ only where that covers no other shape, rather than covering a neighbour's subjec
 **A model's work is marked; a person's is not.** `provenance: "model"` earns the sparkles
 glyph in the side-panel row's status — shown there unless a more urgent mark (a missing value,
 hidden) takes the one slot — and the status's accessible name and tooltip always carry the claim
-in words with the full `model_ref`. That glyph is the *only* provenance signal in the
-editor. Never colour alone — class colour is already user data and cannot also mean
+in words with the full `model_ref`. That glyph is the *only* provenance mark on the row. The
+selected row's second line then says how the model made it, as the stored record has it - model,
+revision, task, prompt kind and runtime, each field the record left empty reading **Not
+recorded** - or, for a label with no record at all, the `model_ref` and **Not recorded**; nothing
+is inferred from the model's name. A suggestion accepted from a stored connection is saved with
+that connection and the prompt kind (`point_suggest` for a click, `text_detect` for Detect all),
+so the server records it; a browser model has no stored connection and its labels record none. Never colour alone — class colour is already user data and cannot also mean
 provenance. **Absence is the human case**: no "manual" badge, no mark on the common path,
 because the row a reviewer sees a thousand times is the one that must stay quiet. `import`
 provenance is unmarked until there is an importer whose mark would mean something.

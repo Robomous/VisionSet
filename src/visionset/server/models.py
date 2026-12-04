@@ -203,6 +203,7 @@ from visionset.kernel.domain import (
     Step,
     StepCompatibility,
     StepDraw,
+    SuggestionSource,
     Task,
     TimeRange,
     TrackDetail,
@@ -2793,6 +2794,33 @@ def geometry_of(
 #
 # ``attributes`` is spelled inline rather than through the domain's
 # ``AttributeValue``, which is a PEP 695 alias and would land in ``components``.
+# ``prompt`` and ``task`` travel as strings, as on the pre-label request: both
+# vocabularies are published open, and a request field is never documented open.
+class SuggestedByBody(BaseModel):
+    """Which inference connection suggested a model's label, and how it was asked.
+
+    The server records the connection's own model, revision and driver; nothing
+    here names a model. The prompt's contents are never sent or stored.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    #: A `ModelCapability` member: `point_suggest`, `text_detect`, `class_list` or
+    #: `unprompted`. One the connection is not asked with is 422 `INVALID_ANNOTATION`.
+    prompt: str
+    #: A `Task` member. Absent: the one task whose offers under `prompt` produce
+    #: the label's shape, or none recorded when that is not exactly one.
+    task: str | None = None
+
+    def to_domain(self) -> SuggestionSource:
+        return SuggestionSource(
+            connection_id=self.connection_id,
+            prompt=ModelCapability(self.prompt),
+            task=None if self.task is None else Task(self.task),
+        )
+
+
 class AnnotationCreate(BaseModel):
     """One annotation to store, judged against the version its batch pinned."""
 
@@ -2805,6 +2833,10 @@ class AnnotationCreate(BaseModel):
     provenance: Literal["human", "model", "import"]
     model_ref: str | None = None
     confidence: float | None = None
+    #: A model's label only: the connection that suggested it. The stored label
+    #: then carries `inference`, read from that connection. Absent: `inference`
+    #: is null.
+    suggested_by: SuggestedByBody | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -2815,7 +2847,11 @@ class AnnotationCreate(BaseModel):
         # ``VisionSetError`` nor a ``RequestValidationError``, so without this it
         # reaches the catch-all handler and answers 500 to a malformed payload.
         self.to_domain()
+        self.source()
         return self
+
+    def source(self) -> SuggestionSource | None:
+        return None if self.suggested_by is None else self.suggested_by.to_domain()
 
     def to_domain(self) -> Annotation:
         return Annotation(

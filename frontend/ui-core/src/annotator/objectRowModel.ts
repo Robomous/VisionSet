@@ -8,6 +8,7 @@ import type { Annotation, AnnotationSchema } from "@visionset/annotator";
 import { Eye, EyeOff, Route, SlidersHorizontal, Tags, Trash2 } from "lucide-react";
 
 import type { MenuAction, MenuGroups, MenuSub } from "../patterns/itemMenuModel";
+import { promptLabel, taskLabel } from "../screens/modelCopy";
 import type { ValueChip } from "./attributes";
 import { reassignChoices, type ClassLock } from "./reassignChoices";
 
@@ -43,6 +44,38 @@ export function marksOf({
   if (model !== undefined) marks.push({ kind: "model", words: `Model-produced by ${model ?? "an unnamed model"}` });
   if (track !== undefined) marks.push({ kind: "track", words: `On track ${track.label}` });
   return marks;
+}
+
+/** One line of how a model made a label: a term and what was recorded for it. */
+export interface RecordLine {
+  readonly term: string;
+  readonly value: string;
+}
+
+export const NOT_RECORDED = "Not recorded";
+
+/**
+ * How a model made this label, line by line, as the stored record says — or `null`
+ * for a person's label. A label without a record says so once rather than five times;
+ * a field the record left empty says so on its own line. Nothing is filled in from
+ * `model_ref`: a task or prompt read off a model's name would be invented.
+ */
+export function recordLines(annotation: Pick<Annotation, "provenance" | "model_ref" | "inference">): readonly RecordLine[] | null {
+  if (annotation.provenance !== "model") return null;
+  const record = annotation.inference;
+  if (record === null) {
+    return [
+      { term: "Model", value: annotation.model_ref ?? NOT_RECORDED },
+      { term: "How it ran", value: NOT_RECORDED },
+    ];
+  }
+  return [
+    { term: "Model", value: record.model_id },
+    { term: "Revision", value: record.model_revision },
+    { term: "Task", value: record.task === null ? NOT_RECORDED : taskLabel(record.task) },
+    { term: "Prompt", value: record.prompt === null ? NOT_RECORDED : promptLabel(record.prompt) },
+    { term: "Runtime", value: record.runtime ?? NOT_RECORDED },
+  ];
 }
 
 /** A row's values in one line of words — what the muted summary says. */

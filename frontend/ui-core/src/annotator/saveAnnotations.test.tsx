@@ -86,6 +86,7 @@ it("sends a scan plan as DELETE, PATCH and POST on the job's annotations", async
       provenance: "human",
       model_ref: null,
       confidence: null,
+      suggested_by: null,
     },
   ]);
 });

@@ -392,6 +392,7 @@ export {
   SUGGESTIBLE_GEOMETRY_TYPES,
   acceptedAnnotations,
   allowedGeometriesFor,
+  chosenSuggestions,
   answered,
   armed,
   choiceAt,

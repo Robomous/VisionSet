@@ -5,7 +5,15 @@ import { modelsFor } from "../data/modelOffers";
 import { entriesOf } from "./inferenceCatalog";
 import fixture from "../testing/serverOffers.fixture.json";
 import { withOffers } from "../testing/offers";
-import { admissionProse, entryUnavailable, localRuntimeRefusal, unavailableFor, unavailableProse } from "./modelAvailability";
+import {
+  admissionProse,
+  admissionSentence,
+  connectionAdmission,
+  entryUnavailable,
+  localRuntimeRefusal,
+  unavailableFor,
+  unavailableProse,
+} from "./modelAvailability";
 import { preLabelModels, schemaGeometries } from "./preLabelModels";
 
 function row(overrides: Record<string, unknown> = {}): Connection {
@@ -164,5 +172,30 @@ describe("admission", () => {
     expect(unavailableProse(entryUnavailable(entry("denied"))!)).toBe("Weight licence not reviewed.");
     expect(entryUnavailable(entry("pending"))).toBeNull();
     expect(entryUnavailable(entry("admitted"))).toBeNull();
+  });
+});
+
+describe("connectionAdmission", () => {
+  const entry = (state: string, reason: string | null) =>
+    ({ model_id: "acme/dino", model_revision: "r1", admission: { state, reason } }) as unknown as CuratedEntry;
+
+  it("says nothing until the catalog has been read", () => {
+    expect(connectionAdmission(row(), undefined)).toBeUndefined();
+  });
+
+  it("reads the catalog entry's verdict for these exact weights, in the New model list's words", () => {
+    expect(admissionSentence(connectionAdmission(row(), [entry("admitted", null)])!)).toBe("Admitted.");
+    expect(admissionSentence(connectionAdmission(row(), [entry("pending", "no permissive evidence for: weights_license")])!)).toBe(
+      "Pending review. Nothing on record yet permits its weights licence.",
+    );
+    expect(admissionSentence(connectionAdmission(row(), [entry("denied", "restricted: weights_license")])!)).toBe(
+      "Not admitted. Not offered: restricted by its weights licence.",
+    );
+  });
+
+  it("calls weights the catalog does not offer at that revision unreviewed, never admitted", () => {
+    const admission = connectionAdmission(row({ model_revision: "r2" }), [entry("admitted", null)]);
+    expect(admission?.state).toBe("unreviewed");
+    expect(admissionSentence(admission!)).toMatch(/^Unreviewed\. The catalog does not offer these weights/);
   });
 });

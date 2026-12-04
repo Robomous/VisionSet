@@ -94,6 +94,48 @@ export function entryUnavailable(entry: Pick<CuratedEntry, "admission">): Unavai
     : null;
 }
 
+/** An admission verdict as the wire carries it: a state, and the reason the kernel wrote. */
+export interface Admission {
+  readonly state: string;
+  readonly reason: string | null;
+}
+
+/**
+ * What the project decided about a connection's exact weights: its catalog entry's
+ * verdict when it runs a curated model at that revision, otherwise `unreviewed` —
+ * what the decision record says a connection the catalog does not offer has.
+ * `undefined` while the catalog has not been read: nothing is said rather than a
+ * guess. A verdict never makes a connection unavailable; it is stated beside it.
+ */
+export function connectionAdmission(
+  connection: Pick<Connection, "model_id" | "model_revision">,
+  entries: readonly Pick<CuratedEntry, "model_id" | "model_revision" | "admission">[] | undefined,
+): Admission | undefined {
+  if (entries === undefined) return undefined;
+  const entry = entries.find((one) => one.model_id === connection.model_id && one.model_revision === connection.model_revision);
+  return entry?.admission ?? { state: "unreviewed", reason: NOT_CURATED };
+}
+
+const NOT_CURATED = "The catalog does not offer these weights at this revision, so nobody has reviewed them.";
+
+/** The word each verdict wears — the New model list's and the device list's own. */
+const ADMISSION_LABELS: Readonly<Record<string, string>> = {
+  admitted: "Admitted",
+  pending: "Pending review",
+  denied: "Not admitted",
+  unreviewed: "Unreviewed",
+};
+
+export function admissionLabel(state: string): string {
+  return ADMISSION_LABELS[state] ?? state;
+}
+
+/** A verdict as one sentence: its word, then why — nothing more for an admitted one. */
+export function admissionSentence(admission: Admission): string {
+  const word = admissionLabel(admission.state);
+  return admission.state === "admitted" ? `${word}.` : `${word}. ${admissionProse(admission.state, admission.reason)}`;
+}
+
 const EVIDENCE_NAMES: Readonly<Record<string, string>> = {
   implementation_license: "code licence",
   weights_license: "weights licence",

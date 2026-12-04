@@ -165,7 +165,7 @@ import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
 import { entriesOf } from "./inferenceCatalog";
-import { localRuntimeRefusal } from "./modelAvailability";
+import { admissionLabel, admissionSentence, connectionAdmission, localRuntimeRefusal, type Admission } from "./modelAvailability";
 import { ModelSheet } from "./ModelSheet";
 import { DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
 /** Above this many rows a list carries a filter input (`docs/content/ui/product-principles.md`). */
@@ -202,6 +202,7 @@ export function ModelsScreen(): JSX.Element {
   // model: a local model this machine refuses must not read like a ready one.
   const catalog = useProviders(connections.isSuccess && connections.data.items.some((one) => one.connection_type === "local"));
   const entries = catalog.data === undefined ? [] : entriesOf(catalog.data.items);
+  const read = catalog.data === undefined ? undefined : entries;
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<Connection | null>(null);
   const [doomed, setDoomed] = useState<Connection | null>(null);
@@ -343,6 +344,7 @@ export function ModelsScreen(): JSX.Element {
                           key={connection.id}
                           connection={connection}
                           runtimeRefusal={localRuntimeRefusal(connection, entries)}
+                          admission={connectionAdmission(connection, read)}
                           onOpen={() => setInspected(connection.id)}
                         />
                       ))}
@@ -362,6 +364,7 @@ export function ModelsScreen(): JSX.Element {
       <ModelSheet
         connection={current}
         runtimeRefusal={current === undefined ? null : localRuntimeRefusal(current, entries)}
+        admission={current === undefined ? undefined : connectionAdmission(current, read)}
         position={{ at: Math.max(0, at), count: shown.length }}
         onStep={step}
         onClose={() => setInspected(null)}
@@ -498,11 +501,14 @@ function failureNote(connection: Connection): string | null {
 export function ConnectionRow({
   connection,
   runtimeRefusal = null,
+  admission,
   onOpen,
 }: {
   readonly connection: Connection;
   /** This machine's refusal to run the model locally, as the server wrote it. */
   readonly runtimeRefusal?: string | null;
+  /** What the project decided about these weights; absent until the catalog has been read. */
+  readonly admission?: Admission | undefined;
   readonly onOpen: () => void;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
@@ -574,6 +580,12 @@ export function ConnectionRow({
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <StateBadge connection={connection} />
+            {admission !== undefined && admission.state !== "admitted" && (
+              // The New model list's badge, beside the state it never changes; the sheet has the reason.
+              <Badge variant="quiet" className="shrink-0" title={admissionSentence(admission)} data-testid="connection-admission" data-state={admission.state}>
+                {admissionLabel(admission.state)}
+              </Badge>
+            )}
             {runtimeRefusal !== null ? (
               // The New model list's refusal, beside the state it qualifies: a Ready
               // model this machine cannot run is not ready here. The sheet has the sentence whole.

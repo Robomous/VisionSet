@@ -27,7 +27,7 @@ import { TooltipProvider } from "@robomous/ui-core";
 
 import { CanvasSuggestionBars } from "./CanvasSuggestionBars";
 import { SuggestBar } from "./SuggestBar";
-import { usableConnection, usableDetectConnection, type Connection } from "../data/inferenceQueries";
+import { usableConnection, usableDetectConnection, type Connection, type CuratedEntry } from "../data/inferenceQueries";
 import { unavailableProse } from "../screens/modelAvailability";
 import { suggestModels } from "./suggestModels";
 import type {
@@ -649,6 +649,31 @@ describe("which connection a click goes through, in the bar", () => {
     await user.click(screen.getByTestId("suggest-model-c1"));
     expect(onChooseConnection).toHaveBeenCalledWith("c1");
     expect(screen.queryByTestId("suggest-model-list")).toBeNull();
+  });
+
+  it("states each model's admission on its card, as the New model list does", async () => {
+    const user = userEvent.setup();
+    const catalog = [
+      {
+        model_id: SAM.model_id,
+        model_revision: SAM.model_revision,
+        family: "sam2",
+        hint: "",
+        admission: { state: "denied", reason: "restricted: weights_license" },
+      },
+    ] as unknown as CuratedEntry[];
+    render(mount({ candidates: [SAM, OTHER], connectionId: "c1", onChooseConnection: vi.fn(), catalog }));
+
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    const denied = screen.getByTestId("suggest-model-admission");
+    expect(denied.dataset["state"]).toBe("denied");
+    expect(denied.textContent).toBe("Not admitted. Not offered: restricted by its weights licence.");
+    // Stated, never enforced: the model stays choosable.
+    expect(screen.getByTestId("suggest-model-c1").getAttribute("aria-disabled")).not.toBe("true");
+
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByTestId("suggest-model-admission").dataset["state"]).toBe("unreviewed");
   });
 
   it("walks the list with the keyboard, the card following, and Enter chooses", async () => {

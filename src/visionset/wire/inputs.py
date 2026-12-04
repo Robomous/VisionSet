@@ -12,17 +12,63 @@ from __future__ import annotations
 
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from visionset.kernel.domain import (
     Annotation,
     AnnotationReplacement,
     AttributeValue,
     Geometry,
+    ModelCapability,
     Provenance,
+    SuggestionSource,
+    Task,
 )
 
-__all__ = ["AnnotationEdit", "AnnotationInput"]
+__all__ = ["AnnotationEdit", "AnnotationInput", "SuggestedBy"]
+
+
+class SuggestedBy(BaseModel):
+    """Which connection suggested a model's label, and how it was asked."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID = Field(
+        description=(
+            "The inference connection that produced the label. Its model, revision and "
+            "driver are recorded from the stored connection; model_ref must name its model."
+        )
+    )
+    prompt: str = Field(
+        description=(
+            "The kind of prompt it was asked with: point_suggest, text_detect, class_list "
+            "or unprompted. Never the prompt itself."
+        )
+    )
+    task: str | None = Field(
+        default=None,
+        description=(
+            "The task asked for. Leave out to record the one task whose offers produce "
+            "this label's shape, or none."
+        ),
+    )
+
+    @field_validator("prompt")
+    @classmethod
+    def _is_a_prompt_kind(cls, value: str) -> str:
+        return ModelCapability(value).value
+
+    @field_validator("task")
+    @classmethod
+    def _is_a_task(cls, value: str | None) -> str | None:
+        return None if value is None else Task(value).value
+
+    def to_domain(self) -> SuggestionSource:
+        return SuggestionSource(
+            connection_id=self.connection_id,
+            prompt=ModelCapability(self.prompt),
+            task=None if self.task is None else Task(self.task),
+        )
 
 
 class AnnotationInput(BaseModel):
@@ -64,6 +110,15 @@ class AnnotationInput(BaseModel):
     confidence: float | None = Field(
         default=None, ge=0.0, le=1.0, description="Optional confidence between 0 and 1."
     )
+    suggested_by: SuggestedBy | None = Field(
+        default=None,
+        description=(
+            "For a model label: the connection that suggested it, so the label records the "
+            "model's exact revision, task, prompt kind and driver, read from the connection. "
+            "model_ref must be that connection's model_id@model_revision and the prompt one it "
+            "offers, or the write is refused. Leave out when unknown; the label records none."
+        ),
+    )
 
     def to_domain(self) -> Annotation:
         """The domain model, with a placeholder version the service replaces."""
@@ -80,6 +135,10 @@ class AnnotationInput(BaseModel):
             model_ref=self.model_ref,
             confidence=self.confidence,
         )
+
+    def source(self) -> SuggestionSource | None:
+        """The claim about the model behind this label, for the service to judge."""
+        return None if self.suggested_by is None else self.suggested_by.to_domain()
 
 
 class AnnotationEdit(BaseModel):
