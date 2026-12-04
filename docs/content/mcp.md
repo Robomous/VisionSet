@@ -178,6 +178,8 @@ wants the steps apart.
 | `get_job` | State, counts, the batch and schema it answers to, and its own most recent pre-label run. |
 | `next_pending_assets` | The loop primitive: what is left to annotate. |
 | `pre_label_job` | Ask a model to label every untouched asset of the one job you hold. Blocks until it is done, sending progress notifications. |
+| `propose_annotations` | Ask a model what it would label on one asset of a job. Writes nothing; geometry in the asset's native pixels. |
+| `accept_proposals` | Store selected proposals, all or none, as `pre_labeled` (default) or, when a person accepts them, `annotated`. Never replaces a stored label. |
 | `list_project_assets` | Every asset in the project, paged - including one removed from every batch. |
 | `get_asset_image` | **Look at the pixels.** See below. |
 | `get_calibration` | The camera calibration of a source, or of one asset (its override and the one that applies). Exactly one of `source_id` and `asset_id`. See [sources.md](sources.md#camera-calibration). |
@@ -217,6 +219,7 @@ quietly marked as being worked on.
 either. Auto-start records that somebody is working the job, and a model's unattended pass is
 nobody working it: the labels land `pre_labeled` for a person to take over, so a job pre-labeled
 and not yet opened is still `pending`, and the first annotation write starts it as it always did.
+`accept_proposals` does start one: an agent choosing proposals for an asset is working the job.
 
 `complete_job` starts a job too, which is not redundant: a correction batch cut over
 already-labeled assets opens fully settled (see [batches.md](batches.md)), so its job can be
@@ -418,7 +421,7 @@ of the workflow, the error envelope and the coordinate trap, in a few lines - an
 advertises resources an agent reads on demand: `visionset://workflow`, the walk-through, and four
 references that hold the long prose behind the largest tools so their descriptions stay under 1500
 characters - `visionset://pre-labeling` (`get_pre_label_plan`, `pre_label_batch`, `pre_label_job`,
-`pre_label_project`), `visionset://export` (`check_export`, `export_release`),
+`pre_label_project`, `propose_annotations`, `accept_proposals`), `visionset://export` (`check_export`, `export_release`),
 `visionset://schema-changes` (`preview_schema_change`, `compare_schema_versions`) and
 `visionset://annotation-geometry` (`add_annotations`, `update_annotations`: the shapes, and a
 polyline's per-vertex `visibility`, which an update clears unless it is resent). Each description
@@ -530,6 +533,23 @@ the same for every job of it. All four tools take an optional `geometries`: omit
 every shape the model produces, which is what every call did before the parameter existed;
 named, it writes only those, a region in any other shape counts as discarded, and `produces` in
 the plan is the selection. A shape the model does not produce is refused before anything runs.
+All four also take an optional `task` and `prompt`: `task` picks one of the model's offered tasks
+and `prompt` how the schema is asked - `text_detect` as words, `class_list` from the model's
+closed class list, `unprompted` not at all. The plan names both as `prompt` and `tasks`, with
+`class_geometries` for the shapes each asked class is written in, and a task or prompt the model
+does not offer is refused (`UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT`) before any model loads.
+
+`propose_annotations` is the same plan over one asset, and stores nothing: it returns `origin`
+and `proposals`, each with the class, the model's own `label`, `confidence` and a geometry in the
+asset's native pixel frame. `accept_proposals` takes `origin` and the chosen proposals back
+unchanged and writes them in one unit of work - `intent: unreviewed` (the default) enters an
+untouched asset at `pre_labeled`, `reviewed` is a person's acceptance and lands `annotated`. A
+stored label is never replaced, an edited proposal is `PROPOSAL_MISMATCH`, one made against
+pixels, a pin or a model revision that has since changed is `PROPOSAL_STALE`, and accepting twice
+stores once (`already_accepted`) while the label is stored. Like the other writes it starts a
+pending job and reports `job_started`. An agent sets `reviewed` only when the person explicitly
+accepted the proposals. To change a proposal before keeping it, write it with `add_annotations`.
+The other edges are in [proposing before writing](batches.md#proposing-before-writing).
 
 There is therefore no ingest polling, and no `resume_ingest`. If a call is cut off part way, call
 `ingest` again - registration is idempotent on the directory, content addressing means the

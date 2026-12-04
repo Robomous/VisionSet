@@ -64,6 +64,7 @@ function annotation(id: string, geometry: StoredAnnotation["geometry"]): StoredA
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

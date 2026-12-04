@@ -1,6 +1,15 @@
 {
   "components": {
     "schemas": {
+      "AcceptIntent": {
+        "description": "Who stands behind an acceptance, which decides where the labels land.",
+        "enum": [
+          "reviewed",
+          "unreviewed"
+        ],
+        "title": "AcceptIntent",
+        "type": "string"
+      },
       "ActivityEntryOut": {
         "description": "One thing that happened, derived from a timestamp that already existed.",
         "properties": {
@@ -287,6 +296,16 @@
             "title": "Id",
             "type": "string"
           },
+          "inference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InferenceProvenanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "job_id": {
             "anyOf": [
               {
@@ -338,7 +357,8 @@
           "provenance",
           "model_ref",
           "confidence",
-          "job_id"
+          "job_id",
+          "inference"
         ],
         "title": "AnnotationOut",
         "type": "object"
@@ -2939,6 +2959,13 @@
             "title": "Name",
             "type": "string"
           },
+          "offers": {
+            "items": {
+              "$ref": "#/components/schemas/OfferOut"
+            },
+            "title": "Offers",
+            "type": "array"
+          },
           "origin": {
             "$ref": "#/components/schemas/ModelOrigin"
           },
@@ -4948,6 +4975,61 @@
         "title": "ImageFormat",
         "type": "string"
       },
+      "InferenceProvenanceOut": {
+        "description": "How a model produced a label. A null field was not recorded; it never means \"none\".",
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "model_id",
+          "model_revision",
+          "task",
+          "prompt",
+          "runtime"
+        ],
+        "title": "InferenceProvenanceOut",
+        "type": "object"
+      },
       "IngestFailureKind": {
         "description": "What became of one item the run could not simply read, split by remedy.\n\nAn enum rather than a plain ``str``, on exactly ``SourceKind``'s terms: the\nset is closed, no writer outside this build produces a value, and the kernel\nbranches on it. What makes it worth a type at all is that a report has to be\n**grouped**, not read \u2014 ``CorruptMedia``'s docstring is explicit that a\nreport unable to separate the kinds would bury real data loss under ordinary\noperator noise, and a reason sentence cannot be grouped on.\n\nThere is no partial read: a run reads one file at a time and a file either\ndecoded or did not. The kind that used to say \"some of this clip reached your\nbatch\" went with server-side video decoding \u2014 a clip is materialized by a\nclient now, and a materialization that stops halfway leaves an uncommitted\n``VideoImport`` rather than a half-filled batch.",
         "enum": [
@@ -5672,7 +5754,9 @@
         "description": "What a connection's model can be asked for: the kind of prompt it takes.",
         "enum": [
           "point_suggest",
-          "text_detect"
+          "text_detect",
+          "class_list",
+          "unprompted"
         ],
         "title": "ModelCapability",
         "type": "string",
@@ -5818,6 +5902,38 @@
           "label_class"
         ],
         "title": "ObservedLabelOut",
+        "type": "object"
+      },
+      "OfferOut": {
+        "description": "One question a model answers: a task, the prompt it is asked with, its shapes.\n\nIndivisible: a model offering boxes for words and masks for a point does not\nanswer boxes for a point, so a client filters on offers whole and never pairs\na task from one with a prompt or a shape from another.",
+        "properties": {
+          "modality": {
+            "title": "Modality",
+            "type": "string"
+          },
+          "produces": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "task": {
+            "title": "Task",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task",
+          "prompt",
+          "produces",
+          "modality"
+        ],
+        "title": "OfferOut",
         "type": "object"
       },
       "ParameterKind": {
@@ -6155,6 +6271,28 @@
         "title": "PolylineGeometry",
         "type": "object"
       },
+      "PreLabelClassGeometryOut": {
+        "description": "One asked class, and the shapes a run writes it in.",
+        "properties": {
+          "geometries": {
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Geometries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "geometries"
+        ],
+        "title": "PreLabelClassGeometryOut",
+        "type": "object"
+      },
       "PreLabelConfirmationOut": {
         "description": "What one bulk confirmation of a job's pre-labeled frames did.\n\n`confirmed` are the frames moved `pre_labeled` -> `annotated`, the `confirm`\nedge, in job order; their labels keep `provenance: \"model\"`. `below_threshold`\nand `unscored` count the `pre_labeled` frames a `min_confidence` passed over:\na model score under it, or a model label with no score at all.\n`not_model_labeled` counts those passed over whatever the threshold: no label,\nor one a model did not write.",
         "properties": {
@@ -6326,6 +6464,13 @@
             "title": "Asked Classes",
             "type": "array"
           },
+          "class_geometries": {
+            "items": {
+              "$ref": "#/components/schemas/PreLabelClassGeometryOut"
+            },
+            "title": "Class Geometries",
+            "type": "array"
+          },
           "excluded_classes": {
             "items": {
               "$ref": "#/components/schemas/PreLabelExclusionOut"
@@ -6340,16 +6485,30 @@
             "title": "Produces",
             "type": "array"
           },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
           "schema_version": {
             "title": "Schema Version",
             "type": "integer"
+          },
+          "tasks": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasks",
+            "type": "array"
           }
         },
         "required": [
           "schema_version",
           "asked_classes",
           "produces",
-          "excluded_classes"
+          "excluded_classes",
+          "prompt",
+          "tasks",
+          "class_geometries"
         ],
         "title": "PreLabelPlanOut",
         "type": "object"
@@ -6385,10 +6544,32 @@
             "title": "Minimum Confidence",
             "type": "number"
           },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
           "replace_model_labels": {
             "default": false,
             "title": "Replace Model Labels",
             "type": "boolean"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
@@ -7430,6 +7611,28 @@
             "minimum": 0.0,
             "title": "Minimum Confidence",
             "type": "number"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
           }
         },
         "required": [
@@ -7573,6 +7776,444 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "ProposalAcceptRequest": {
+        "additionalProperties": false,
+        "description": "The proposals to store, the origin they were made against, and who stands behind them.",
+        "properties": {
+          "intent": {
+            "$ref": "#/components/schemas/AcceptIntent",
+            "default": "unreviewed"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/ProposalOriginBody"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalBody"
+            },
+            "minItems": 1,
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "proposals"
+        ],
+        "title": "ProposalAcceptRequest",
+        "type": "object"
+      },
+      "ProposalAcceptanceOut": {
+        "description": "What an acceptance stored, and how many selected proposals were already stored.",
+        "properties": {
+          "already_accepted": {
+            "title": "Already Accepted",
+            "type": "integer"
+          },
+          "written": {
+            "items": {
+              "$ref": "#/components/schemas/AnnotationOut"
+            },
+            "title": "Written",
+            "type": "array"
+          }
+        },
+        "required": [
+          "written",
+          "already_accepted"
+        ],
+        "title": "ProposalAcceptanceOut",
+        "type": "object"
+      },
+      "ProposalBody": {
+        "additionalProperties": false,
+        "description": "One proposal selected for acceptance, exactly as it was proposed.",
+        "properties": {
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "geometry": {
+            "discriminator": {
+              "mapping": {
+                "bbox": "#/components/schemas/BboxBody",
+                "classification_tag": "#/components/schemas/ClassificationBody",
+                "cuboid_3d": "#/components/schemas/Cuboid3DBody",
+                "keypoints": "#/components/schemas/KeypointsBody",
+                "mask": "#/components/schemas/MaskBody",
+                "obb": "#/components/schemas/ObbBody",
+                "polygon": "#/components/schemas/PolygonBody",
+                "polyline": "#/components/schemas/PolylineBody",
+                "polyline_3d": "#/components/schemas/Polyline3DBody"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BboxBody"
+              },
+              {
+                "$ref": "#/components/schemas/ObbBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolygonBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolylineBody"
+              },
+              {
+                "$ref": "#/components/schemas/KeypointsBody"
+              },
+              {
+                "$ref": "#/components/schemas/Polyline3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/Cuboid3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/MaskBody"
+              },
+              {
+                "$ref": "#/components/schemas/ClassificationBody"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "id",
+          "label_class",
+          "confidence",
+          "geometry",
+          "task"
+        ],
+        "title": "ProposalBody",
+        "type": "object"
+      },
+      "ProposalOriginBody": {
+        "additionalProperties": false,
+        "description": "What a proposal set was made against. Sent back unchanged to accept from it.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_ref": {
+            "title": "Model Ref",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "schema_version": {
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "job_id",
+          "asset_id",
+          "content_hash",
+          "schema_version",
+          "connection_id",
+          "model_id",
+          "model_revision",
+          "model_ref",
+          "prompt",
+          "task",
+          "runtime"
+        ],
+        "title": "ProposalOriginBody",
+        "type": "object"
+      },
+      "ProposalOut": {
+        "description": "One region the model proposed, as the class it would be written as. Not stored.",
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "geometry": {
+            "discriminator": {
+              "mapping": {
+                "bbox": "#/components/schemas/BboxBody",
+                "classification_tag": "#/components/schemas/ClassificationBody",
+                "cuboid_3d": "#/components/schemas/Cuboid3DBody",
+                "keypoints": "#/components/schemas/KeypointsBody",
+                "mask": "#/components/schemas/MaskBody",
+                "obb": "#/components/schemas/ObbBody",
+                "polygon": "#/components/schemas/PolygonBody",
+                "polyline": "#/components/schemas/PolylineBody",
+                "polyline_3d": "#/components/schemas/Polyline3DBody"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BboxBody"
+              },
+              {
+                "$ref": "#/components/schemas/ObbBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolygonBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolylineBody"
+              },
+              {
+                "$ref": "#/components/schemas/KeypointsBody"
+              },
+              {
+                "$ref": "#/components/schemas/Polyline3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/Cuboid3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/MaskBody"
+              },
+              {
+                "$ref": "#/components/schemas/ClassificationBody"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "id",
+          "label_class",
+          "label",
+          "confidence",
+          "geometry",
+          "task"
+        ],
+        "title": "ProposalOut",
+        "type": "object"
+      },
+      "ProposalRequest": {
+        "additionalProperties": false,
+        "description": "Which model to ask about one asset of a job, and what to ask it for.",
+        "properties": {
+          "class_geometries": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/GeometryType"
+                  },
+                  "type": "array"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Geometries"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "geometries": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GeometryType"
+                },
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Geometries"
+          },
+          "minimum_confidence": {
+            "default": 0.35,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Minimum Confidence",
+            "type": "number"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "connection_id"
+        ],
+        "title": "ProposalRequest",
+        "type": "object"
+      },
+      "ProposalSetOut": {
+        "description": "What a model proposed for one asset. Nothing is written; accept to store some of it.\n\n`plan` is the plan a pre-label run with the same connection and selection\nover the job's batch asks under.",
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/ProposalOriginBody"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PreLabelPlanOut"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/ProposalOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "regions_discarded": {
+            "title": "Regions Discarded",
+            "type": "integer"
+          },
+          "regions_out_of_bounds": {
+            "title": "Regions Out Of Bounds",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "origin",
+          "proposals",
+          "plan",
+          "regions_discarded",
+          "regions_out_of_bounds"
+        ],
+        "title": "ProposalSetOut",
+        "type": "object"
+      },
       "ProviderOut": {
         "description": "An installed inference driver: what it serves, and what it offers by name.",
         "properties": {
@@ -7588,6 +8229,16 @@
               "type": "string"
             },
             "title": "Families",
+            "type": "object"
+          },
+          "offers": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/OfferOut"
+              },
+              "type": "array"
+            },
+            "title": "Offers",
             "type": "object"
           },
           "provider_id": {
@@ -12402,7 +13053,7 @@
     },
     "/batches/{batch_id}/pre-label": {
       "get": {
-        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema narrowed to the classes the\nmodel can answer \u2014 a class is asked for when it admits a shape the run\nwrites and demands no attribute a prediction cannot supply \u2014 and that\nnarrowing is invisible once the run has finished. Read this before\nlaunching to say which classes are in the prompt and which are not, with\nthe reason beside each, and which shapes a run will write: `produces` is\nthe model's declared shapes, so a schema of polygon classes is askable of a\nmodel that answers polygons and refused for one that answers boxes.\n\n`connection_id` is required because the plan is a property of the schema\n**and** the model: the same schema yields a different prompt for a detector\nand for a segmenter. `geometries` is the launch's own restriction, read\nhere first: pass the shapes a launch would name and `produces` is that\nselection, with every class only those shapes cannot hold moved to\n`excluded_classes`. Omitted, the plan is for every shape the model produces.\n\nRefused on the same terms the launch uses, in the same order, so reading the plan and then\nlaunching gets one set of answers: an unknown connection is 404\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422\n`GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not\n`in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the\noptional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,\nand a batch open for annotation but pinning no schema version is a broken invariant and\nanswers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers\n500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,\n`BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and\na connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`\nrather than running on the CPU. Each carries the platform and runtime in `detail`.",
+        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema narrowed to the classes the\nmodel can answer \u2014 a class is asked for when it admits a shape the run\nwrites and demands no attribute a prediction cannot supply \u2014 and that\nnarrowing is invisible once the run has finished. Read this before\nlaunching to say which classes are in the prompt and which are not, with\nthe reason beside each, and which shapes a run will write: `produces` is\nthe model's declared shapes, so a schema of polygon classes is askable of a\nmodel that answers polygons and refused for one that answers boxes.\n\n`connection_id` is required because the plan is a property of the schema\n**and** the model: the same schema yields a different prompt for a detector\nand for a segmenter. `geometries` is the launch's own restriction, read\nhere first: pass the shapes a launch would name and `produces` is that\nselection, with every class only those shapes cannot hold moved to\n`excluded_classes`. Omitted, the plan is for every shape the model produces.\n\nRefused on the same terms the launch uses, in the same order, so reading the plan and then\nlaunching gets one set of answers: an unknown connection is 404\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;\na `geometries` naming a shape the model does not produce is 422\n`GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not\n`in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the\noptional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,\nand a batch open for annotation but pinning no schema version is a broken invariant and\nanswers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers\n500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,\n`BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and\na connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`\nrather than running on the CPU. Each carries the platform and runtime in `detail`.",
         "operationId": "pre_label_plan",
         "parameters": [
           {
@@ -12444,6 +13095,38 @@
               ],
               "description": "Which of the model's shapes the run would write \u2014 `PreLabelRequest.geometries`, for the plan. Repeat the parameter per shape. Omit for every shape the model produces.",
               "title": "Geometries"
+            }
+          },
+          {
+            "in": "query",
+            "name": "task",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Task"
+            }
+          },
+          {
+            "in": "query",
+            "name": "prompt",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Prompt"
             }
           }
         ],
@@ -12530,7 +13213,7 @@
         ]
       },
       "post": {
-        "description": "Ask a model to label every untouched asset in this batch, and answer at once.\n\n**One row per open job, and the job is the unit.** This launch fans out over\nthe batch's jobs that are still open and queues for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or joins\nthe one already queued or running for that job (`joined`). A finished job is\npassed over, so a batch whose every job is complete answers an empty page.\nEach row is polled, cancelled and remembered per job:\n`GET /background-jobs/{id}` for progress counted in that job's assets,\n`JobOut.pre_label_run` afterwards. Nothing here reports one total across\njobs, because nothing here is one run.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET` this path with the same `connection_id` (and the same\n`geometries`) to read the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` for each row until `state` is `succeeded`, then\nre-read the batch's assets. Progress on a row is counted in assets. There is\nno `Location` header, because there is no single row for it to name.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\nrow \u2014 so a caller holding a row's id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the batch both always names the connection:\na connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`\nis 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the\nselected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the runs already in flight rather than starting second\nones.** A request arriving while a job here has a pre-labeling run queued or\nrunning is answered with that run's row and `joined` true, so a double-click\nand a second tab watch one run per job instead of paying for the same\ninference twice.",
+        "description": "Ask a model to label every untouched asset in this batch, and answer at once.\n\n**One row per open job, and the job is the unit.** This launch fans out over\nthe batch's jobs that are still open and queues for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or joins\nthe one already queued or running for that job (`joined`). A finished job is\npassed over, so a batch whose every job is complete answers an empty page.\nEach row is polled, cancelled and remembered per job:\n`GET /background-jobs/{id}` for progress counted in that job's assets,\n`JobOut.pre_label_run` afterwards. Nothing here reports one total across\njobs, because nothing here is one run.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET` this path with the same `connection_id` (and the same\n`geometries`) to read the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` for each row until `state` is `succeeded`, then\nre-read the batch's assets. Progress on a row is counted in assets. There is\nno `Location` header, because there is no single row for it to name.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\nrow \u2014 so a caller holding a row's id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the batch both always names the connection:\na connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;\na `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`\nis 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the\nselected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the runs already in flight rather than starting second\nones.** A request arriving while a job here has a pre-labeling run queued or\nrunning is answered with that run's row and `joined` true, so a double-click\nand a second tab watch one run per job instead of paying for the same\ninference twice.",
         "operationId": "pre_label_batch",
         "parameters": [
           {
@@ -16194,6 +16877,244 @@
         ]
       }
     },
+    "/jobs/{job_id}/assets/{asset_id}/proposals": {
+      "post": {
+        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.",
+        "operationId": "propose_annotations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Annotations",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/assets/{asset_id}/proposals/accept": {
+      "post": {
+        "description": "Store selected proposals as model labels on this asset, all or none.\n\nEach must be unchanged from what was proposed against `origin`, or 422\n`PROPOSAL_MISMATCH`; a proposal the pinned schema refuses is 422\n`INVALID_ANNOTATION` (also `CALIBRATION_RESOLUTION_MISMATCH` for 3D). If the\nasset's content, the batch's pin or the connection's model revision or driver\nhas moved since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_WRITABLE` (an\n`unreviewed` acceptance needs an untouched asset), `STALE_WRITE`,\n`CALIBRATION_MISSING`. `intent` says who stands behind it: `reviewed` only on a\nperson's explicit acceptance. A proposal still stored counts in\n`already_accepted` and is not written twice; one deleted since is written again.\nA stored label is never replaced, so adding proposals as `unreviewed` to an asset\nalready accepted into is `ASSET_NOT_WRITABLE`, and re-accepting stored ones as\n`reviewed` leaves the asset `pre_labeled`.",
+        "operationId": "accept_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProposalAcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalAcceptanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Proposals",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
     "/jobs/{job_id}/assignee": {
       "put": {
         "description": "Name who is working this job, or clear it with `null`.\n\nInformational only \u2014 a name, not an account. Legal in any job or batch\nstate: naming who did a finished job is attribution, not a reopening.",
@@ -16612,7 +17533,7 @@
     },
     "/jobs/{job_id}/pre-label": {
       "post": {
-        "description": "Ask a model to label every untouched asset in this job, and answer at once.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET /batches/{batch_id}/pre-label` with the same `connection_id`\n(and the same `geometries`) reads the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` \u2014 the `Location` header names it \u2014 until `state` is\n`succeeded`, then re-read the job's assets. Progress on the row is counted\nin assets, and `JobOut.pre_label_run` remembers the same row afterwards.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\njob \u2014 so a caller holding a job id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the job both always names the connection:\nan unknown connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a\nconnection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404\n`JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409\n`BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,\nand there is no remedy on this route \u2014 settled work is corrected through a\nnew batch rather than reopened. A pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the run already in flight rather than starting a second\none.** A request arriving while this job has a pre-labeling run queued or\nrunning is answered with that run's id, so a double-click and a second tab\nwatch one run instead of paying for the same inference twice \u2014 and so does\n`POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.",
+        "description": "Ask a model to label every untouched asset in this job, and answer at once.\n\nThe `pre_label` action. Labels land at `pre_labeled`, never at `annotated`:\nnobody judged them, so they arrive editable and correctable rather than\nclaiming to be somebody's work \u2014 and, being unjudged, they never reach the\nDataset until a person has taken them over.\n\n**Only assets nothing has touched \u2014 which is stronger than reading\n`unannotated`.** An asset already `pre_labeled`, annotated, skipped,\nawaiting review or accepted is passed over, and so is an `unannotated` one\nthat still carries annotations from an earlier round that was skipped and\nthen restored: that sequence deletes no labels, so progress alone does not\nprove an asset untouched. A run never writes over what a person did in this\njob, and never writes twice over what a model did \u2014 a plain second run\nextends an earlier one onto whatever is still untouched.\n`replace_model_labels` widens it to every frame still `pre_labeled` and\nsupersedes those labels with this run's answer, one frame per transaction;\na frame anyone edited, confirmed or skipped in this job is never touched,\nnor is one in the dataset or confirmed in another batch, open or completed\n(`assets_protected` counts them), and a frame the model now finds nothing on\nreturns to `unannotated`. A\nreplacing request arriving while a run is in flight joins that run,\nwhichever flag it carries.\n\n**The batch's pinned schema is the prompt, narrowed to what this run\nwrites.** The model is asked for each class the schema declares that admits\none of the shapes the run writes and demands no attribute a prediction\ncannot supply; an answer naming one of those classes, matched\ncase-insensitively, is written under the schema's own spelling, and an\nanswer naming none of them is discarded. A schema with no such class has\nnowhere for a prediction to land and is refused \u2014 so the same schema is\naskable of a model that answers polygons and refused for one that answers\nboxes. `GET /batches/{batch_id}/pre-label` with the same `connection_id`\n(and the same `geometries`) reads the narrowing before launching.\n\n**What the run writes is every shape the model produces, unless\n`geometries` says which.** A model declaring both a box and a polygon\nwrites both for every region it answers with \u2014 the kernel writes one\nannotation per emitted region and pairs nothing \u2014 and `geometries` filters\nthat to the shapes named: a region in any other shape is discarded and\ncounted in `regions_discarded`. The selection is per run, not per class,\nand it is kept on the queued row, so a run claimed later executes what was\nasked.\n\n**202, not 200.** A job is hundreds of forward passes, so this follows the\nlaunch-and-poll contract the export and weight-download routes use: poll `GET\n/background-jobs/{id}` \u2014 the `Location` header names it \u2014 until `state` is\n`succeeded`, then re-read the job's assets. Progress on the row is counted\nin assets, and `JobOut.pre_label_run` remembers the same row afterwards.\n\n**Everything a caller can be told now is told now**, and no refusal creates a\njob \u2014 so a caller holding a job id holds one that will run. These refusals\nare about the request, and the caller can act on each. They are checked in\nthis order, and it is the order `pre_label` itself checks in, so a request\nwrong about the connection and the job both always names the connection:\nan unknown connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; a\nconnection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` \u2014 its\nweights not here, or its endpoint not yet asked what it answers; a\nconnection whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;\na `geometries` naming a shape the model does not\nproduce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404\n`JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409\n`BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,\nand there is no remedy on this route \u2014 settled work is corrected through a\nnew batch rather than reopened. A pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.\n\nThese failures are about this installation rather than about the request, and answer 500\ncarrying the message that says which: a machine without the optional local runtime is\n`LOCAL_INFERENCE_UNAVAILABLE` and carries the exact command that installs it, and a\nworkspace whose records no longer hold together \u2014 a batch pinned to a schema version that is\nnot stored \u2014 is `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model\nanswers 500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and a connection naming a device\nthis machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE` rather than running on the\nCPU. Each carries the platform and runtime in `detail`. None is worth resending unchanged:\nthere is no state here a caller can change, so the remedy is the one the message names.\n\n**Asking twice joins the run already in flight rather than starting a second\none.** A request arriving while this job has a pre-labeling run queued or\nrunning is answered with that run's id, so a double-click and a second tab\nwatch one run instead of paying for the same inference twice \u2014 and so does\n`POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.",
         "operationId": "pre_label_job",
         "parameters": [
           {
@@ -19420,7 +20341,7 @@
     },
     "/projects/{project_id}/batches/pre-label": {
       "post": {
-        "description": "Ask a model to label every untouched asset across this project's open batches.\n\n**One row per open job of each selected batch, and the job is the unit.**\nThis launch fans out over the project's batches that are open for\nannotation \u2014 every one of them, or exactly the `batch_ids` named \u2014 and\nwithin each over the jobs still open, queueing for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or\njoining the one already queued or running for that job (`joined`). A\nfinished job is passed over, so a selected batch whose every job is\ncomplete contributes no row. Each row is polled, cancelled and remembered\nper job, exactly as a single-job launch is: `GET /background-jobs/{id}`\nfor progress counted in that job's assets, `JobOut.pre_label_run`\nafterwards. Nothing here reports one total across jobs, because nothing\nhere is one run.\n\n**Refused whole, up front, and no refusal creates a row.** The connection\nis checked first, as the single-batch launch checks it: an unknown\nconnection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is\n409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather\nthan words is 422 `UNSUPPORTED_PROMPT`, and a `geometries` naming a shape\nthe model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the\nselection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch\noutside this project is 404 `BATCH_NOT_FOUND`; a named batch not\n`in_annotation`, a project with no open batch at all, or an empty\n`batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose\npinned schema has no class the selected shapes can be written as is 409\n`SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the\ncaller can leave it out by name and ask again. A partly launched project\nwould leave rows the caller was never told about, which is why the whole\nrequest is refused instead.\n\nWhat each run writes, passes over and counts is the single-batch launch's\ncontract, `geometries` included; read `POST /batches/{batch_id}/pre-label`.",
+        "description": "Ask a model to label every untouched asset across this project's open batches.\n\n**One row per open job of each selected batch, and the job is the unit.**\nThis launch fans out over the project's batches that are open for\nannotation \u2014 every one of them, or exactly the `batch_ids` named \u2014 and\nwithin each over the jobs still open, queueing for each the same\n`annotation.pre_label` row `POST /jobs/{job_id}/pre-label` queues, or\njoining the one already queued or running for that job (`joined`). A\nfinished job is passed over, so a selected batch whose every job is\ncomplete contributes no row. Each row is polled, cancelled and remembered\nper job, exactly as a single-job launch is: `GET /background-jobs/{id}`\nfor progress counted in that job's assets, `JobOut.pre_label_run`\nafterwards. Nothing here reports one total across jobs, because nothing\nhere is one run.\n\n**Refused whole, up front, and no refusal creates a row.** The connection\nis checked first, as the single-batch launch checks it: an unknown\nconnection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is\n409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather\nthan words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422\n`UNSUPPORTED_TASK`, and a `geometries` naming a shape\nthe model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the\nselection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch\noutside this project is 404 `BATCH_NOT_FOUND`; a named batch not\n`in_annotation`, a project with no open batch at all, or an empty\n`batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose\npinned schema has no class the selected shapes can be written as is 409\n`SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the\ncaller can leave it out by name and ask again. A partly launched project\nwould leave rows the caller was never told about, which is why the whole\nrequest is refused instead.\n\nWhat each run writes, passes over and counts is the single-batch launch's\ncontract, `geometries` included; read `POST /batches/{batch_id}/pre-label`.",
         "operationId": "pre_label_project_batches",
         "parameters": [
           {

@@ -36,7 +36,7 @@ from fastapi import Query, status
 
 from visionset.inference import (
     open_jobs_of,
-    prompt_plan,
+    plan_for,
     require_detectable_schema,
     select_pre_labelable,
 )
@@ -77,7 +77,7 @@ from visionset.server.models import (
     ProjectPreLabelRequest,
     SortQuery,
 )
-from visionset.server.routes._prelabel import launch, selected_produces, text_detect_connection
+from visionset.server.routes._prelabel import launch, pre_label_offers
 
 project_router = protected_router(prefix="/projects/{project_id}/batches", tags=["batches"])
 router = protected_router(prefix="/batches", tags=["batches"])
@@ -337,6 +337,8 @@ def pre_label_plan(
     batch_id: UUID,
     connection_id: UUID,
     geometries: GeometriesQuery = None,
+    task: str | None = None,
+    prompt: str | None = None,
 ) -> PreLabelPlanOut:
     """The classes a run would ask this connection's model for, and the shapes it would write.
 
@@ -360,7 +362,8 @@ def pre_label_plan(
     launching gets one set of answers: an unknown connection is 404
     `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
     `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422
+    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+    a `geometries` naming a shape the model does not produce is 422
     `GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not
     `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected
     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
@@ -373,11 +376,12 @@ def pre_label_plan(
     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
     rather than running on the CPU. Each carries the platform and runtime in `detail`.
     """
-    connection = text_detect_connection(workspace, connection_id)
-    produces = selected_produces(connection, geometries)
+    offers = pre_label_offers(
+        workspace, connection_id, geometries=geometries, task=task, prompt=prompt
+    )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, produces)
-    return PreLabelPlanOut.of(prompt_plan(schema, produces))
+    schema = require_detectable_schema(workspace, batch, offers.produces)
+    return PreLabelPlanOut.of(plan_for(schema, offers))
 
 
 @router.post(
@@ -459,7 +463,8 @@ def pre_label_batch(
     a connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
     weights not here, or its endpoint not yet asked what it answers; a
     connection whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not
+    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+    a `geometries` naming a shape the model does not
     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
@@ -483,10 +488,15 @@ def pre_label_batch(
     and a second tab watch one run per job instead of paying for the same
     inference twice.
     """
-    connection = text_detect_connection(workspace, body.connection_id)
-    produces = selected_produces(connection, body.geometries)
+    offers = pre_label_offers(
+        workspace,
+        body.connection_id,
+        geometries=body.geometries,
+        task=body.task,
+        prompt=body.prompt,
+    )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    require_detectable_schema(workspace, batch, produces)
+    require_detectable_schema(workspace, batch, offers.produces)
 
     geometries = None if body.geometries is None else frozenset(body.geometries)
     items: list[PreLabelFanOutItemOut] = []
@@ -499,6 +509,8 @@ def pre_label_batch(
             minimum_confidence=body.minimum_confidence,
             replace_model_labels=body.replace_model_labels,
             geometries=geometries,
+            task=body.task,
+            prompt=body.prompt,
         )
         items.append(
             PreLabelFanOutItemOut(
@@ -545,7 +557,8 @@ def pre_label_project_batches(
     is checked first, as the single-batch launch checks it: an unknown
     connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is
     409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather
-    than words is 422 `UNSUPPORTED_PROMPT`, and a `geometries` naming a shape
+    than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
+    `UNSUPPORTED_TASK`, and a `geometries` naming a shape
     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
@@ -560,9 +573,14 @@ def pre_label_project_batches(
     What each run writes, passes over and counts is the single-batch launch's
     contract, `geometries` included; read `POST /batches/{batch_id}/pre-label`.
     """
-    connection = text_detect_connection(workspace, body.connection_id)
-    produces = selected_produces(connection, body.geometries)
-    selected = select_pre_labelable(workspace, project_id, produces, body.batch_ids)
+    offers = pre_label_offers(
+        workspace,
+        body.connection_id,
+        geometries=body.geometries,
+        task=body.task,
+        prompt=body.prompt,
+    )
+    selected = select_pre_labelable(workspace, project_id, offers.produces, body.batch_ids)
     geometries = None if body.geometries is None else frozenset(body.geometries)
     items: list[PreLabelFanOutItemOut] = []
     for batch in selected:
@@ -571,10 +589,12 @@ def pre_label_project_batches(
                 workspace,
                 job,
                 batch,
-                connection_id=connection.id,
+                connection_id=body.connection_id,
                 minimum_confidence=body.minimum_confidence,
                 replace_model_labels=False,
                 geometries=geometries,
+                task=body.task,
+                prompt=body.prompt,
             )
             items.append(
                 PreLabelFanOutItemOut(

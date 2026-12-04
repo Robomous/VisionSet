@@ -454,6 +454,23 @@ connection - the model's identity is **copied** at write time, so deleting the c
 leaves the record intact. The gesture is in [ui.md](ui.md); what it proposes is in
 [inference.md](inference.md).
 
+**A model-made label can also say how it was made.** `inference` on an annotation is a record
+of the connection's model id and exact revision, the `task` whose offer produced the label's
+shape, the `prompt` kind it was asked with and the driver that ran it (`runtime`: `sam`,
+`grounding-dino`, `http`, ...). A pre-label run and an accepted proposal write it, in the same
+transaction as the label. The annotation endpoints take no such field, so a label a client
+writes, including one accepted from the editor's suggest tool, carries `model_ref` alone and reads
+`inference: null`.
+`null` on the whole record or on one field means *not recorded*, never "none": every label older
+than [migration 33](persistence.md#migrations-and-format_version) is one, a shape two offered
+tasks both produce has no `task`, and a connection that never recorded its driver has no
+`runtime`. Nothing is backfilled from `model_ref`, because a task or prompt inferred from a model
+name would be invented. What the prompt *said* - the phrases, the points - is never stored. Only a
+`provenance="model"` annotation may carry a record, and an edit keeps the stored one, as it keeps
+`model_ref`. The record is stored once per distinct value and shared by every label it describes
+([persistence](persistence.md#migrations-and-format_version)); it is not part of a
+[release manifest](releases.md), so no published release's hash or verification changes.
+
 **A second door writes the same provenance unattended.** `AnnotationService.enter_unreviewed` is
 the only other way a `provenance="model"` annotation enters a workspace, and the two doors differ
 on both ends. `add` accepts an asset that is `unannotated`, `annotated` or `pre_labeled` and

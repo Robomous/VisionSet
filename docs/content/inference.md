@@ -750,9 +750,11 @@ pre-label plan reports, before any batch narrows it to what one schema can take.
 | --- | --- | --- |
 | `point_suggest` | Give me the thing under these points | [suggesting a shape from a click](#suggesting-a-shape-from-a-click), below |
 | `text_detect` | Find everything these words name | [pre-labeling a job](batches.md#pre-labeling) |
+| `class_list` | Find these, out of the classes the model was trained on | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
+| `unprompted` | Answer about the whole image, asked nothing | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 
-**The vocabulary is closed and the set of models answering to it is not.** These two are the
-whole of what a connection can declare, and each exists because a surface renders it. Which
+**The vocabulary is closed and the set of models answering to it is not.** These four are the
+whole of what a connection can declare, and each exists because a surface consumes it. Which
 *model families* answer to them belongs to this installation rather than to this release: a
 driver declares the families it serves, what each may be asked for and the shapes it answers in,
 and drivers are found
@@ -794,8 +796,8 @@ its answer the first time something reads it, from files already on your disk.
 A local connection's abilities are read out of its downloaded config. An `http` connection's
 have to be **asked**: its model runs elsewhere, and this workspace never loads it. The
 `test_endpoint` action does the asking - one request to the connection's `endpoint_url` - and
-records what came back: the capability the endpoint declared becomes the row's `capabilities`,
-and `provider_id` records the driver that asked (`http`, unless the row already named another).
+records what came back: what the endpoint declared becomes the row's `offers`, `capabilities`
+and `produces`, and `provider_id` records the driver that asked (`http`, unless the row already named another).
 Until then an `http` connection declares nothing - its row on the Models page carries no
 ability badge and answers only the **All** chip - and is refused with
 `INFERENCE_CONNECTION_NOT_SET_UP` naming `test_endpoint`.
@@ -825,7 +827,36 @@ appended to it; no trailing slash matters.
 { "model_ref": "acme/segmenter@3f2a9c…", "capability": "point_suggest" }
 ```
 
-`capability` is one of `point_suggest`, `text_detect` - exactly one. `model_ref` says what the
+`capability` is one of `point_suggest`, `text_detect` - exactly one. An endpoint that answers more
+than one question declares **offers** instead, each one task, the prompt it is asked with and the
+shapes it answers in:
+
+```json
+{
+  "model_ref": "acme/detector@3f2a9c…",
+  "offers": [
+    { "task": "detect", "prompt": "text_detect", "produces": ["bbox"] },
+    { "task": "segment", "prompt": "text_detect", "produces": ["mask"] }
+  ]
+}
+```
+
+**Every offer of one endpoint shares one prompt, until clients read offers.** A connection still
+publishes `capabilities` and `produces` beside its offers, and for one prompt those mean what they
+always did; serve a second prompt from a second endpoint. Each `(task, prompt)` pair appears once,
+and an offer names only what an answer can become here:
+
+| Prompt | Offers an endpoint may declare |
+| --- | --- |
+| `point_suggest` | `detect` in `bbox`, `segment` in `polygon` |
+| `text_detect` | `detect` in `bbox`, `segment` in `polygon` or `mask`, `obb` in `obb` |
+
+An endpoint may send `capability` beside `offers` for older builds, as long as it is the offers'
+prompt. Anything else - an unknown task, prompt or shape, `depth`, a pairing outside the table,
+offers under two prompts, a duplicate pair, a `capability` the offers contradict - is refused as
+`INFERENCE_ENDPOINT_UNAVAILABLE` naming what was wrong, and nothing is recorded. A single
+`capability` is read as the offers it always meant: a `detect` offer in `bbox` and a `segment`
+offer in `polygon`, under that prompt. `model_ref` says what the
 endpoint is here, and it is checked non-blank and nothing more - it is the `model_ref` each POST
 answer carries below, not this one, that stamps an annotation's provenance when a suggestion is
 accepted.
@@ -846,7 +877,10 @@ A text prompt is `{ "kind": "text", "phrases": ["cat", "dog"] }`. The answer is
 - for `text_detect`, `{ "asset_id", "model_ref", "regions": [ { "label", "confidence", "geometry" } ] }`,
   where `geometry` is this project's own geometry JSON - `{"type": "bbox", "x", "y", "width", "height"}`
   for a box, or `{"type": "polygon", "points": [[x, y], …]}` for an outline; the built-in `http`
-  driver declares both for `text_detect`;
+  driver declares both for `text_detect`. A region in another shape is dropped by a pre-label run
+  and counted as `incompatible_geometry`; an endpoint that declared **offers** is held to them, and
+  an answer in a shape its `text_detect` offers did not name is refused as
+  `INFERENCE_ENDPOINT_UNAVAILABLE`;
 - for `point_suggest`, `{ "asset_id", "model_ref", "segments": [ { "score", "mask" } ] }`, where
   `mask` is a **base64 PNG at the asset's own size** and any non-zero pixel is inside the mask.
 
@@ -1265,7 +1299,10 @@ editor's preview, and an agent labels through pre-labeling and the annotation to
 ## The built-in stand-in, and what it is for
 
 One model id is served without downloading anything: `visionset/stub-segmenter`, at any revision.
-It answers a point prompt with a square centred on the click. It is not a model, it predicts
+It answers a point prompt with a square centred on the click. At revision `multitask` it is a
+multi-task stand-in instead: boxes for `car`, `person` and `sign` when asked with a class list,
+one whole-image `car` tag when asked nothing, and the same square for a click - so the task and
+prompt choices of a pre-label run and of proposals can be exercised without a real model. It is not a model, it predicts
 nothing, and no dataset should contain its output.
 
 It exists so the path between a click and a shape can be exercised without weights. Set one up as

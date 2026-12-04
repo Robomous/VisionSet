@@ -23,6 +23,8 @@ from visionset.inference import (
     MAXIMUM_CANDIDATES,
     Detection,
     capabilities_of,
+    legacy_capability,
+    offers_of,
     produces_of,
 )
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
@@ -43,6 +45,7 @@ from visionset.kernel.domain import (
     ModelCapability,
     ModelOrigin,
     Precision,
+    ServedCapability,
     SuggestParameter,
     WeightDownload,
     WeightsAvailability,
@@ -140,6 +143,39 @@ def decided(
 # --- inference providers ------------------------------------------------------
 
 
+class OfferOut(BaseModel):
+    """One question a model answers: a task, the prompt it is asked with, its shapes.
+
+    Indivisible: a model offering boxes for words and masks for a point does not
+    answer boxes for a point, so a client filters on offers whole and never pairs
+    a task from one with a prompt or a shape from another.
+    """
+
+    #: A `Task` member, and a `ModelCapability` member below. Strings rather than
+    #: the enums, on `CuratedModelOut.capability`'s reasoning: both vocabularies are
+    #: published open where they appear as lists, and a scalar a client switches
+    #: on cannot carry that promise.
+    task: str
+    prompt: str
+    #: Sorted by value.
+    produces: list[GeometryType]
+    #: The input it reads. `image` is the only one today.
+    modality: str
+
+    @classmethod
+    def of(cls, offer: ServedCapability) -> Self:
+        return cls(
+            task=offer.task.value,
+            prompt=offer.prompt.value,
+            produces=sorted(offer.produces, key=lambda shape: shape.value),
+            modality=offer.modality,
+        )
+
+    @classmethod
+    def all_of(cls, offers: tuple[ServedCapability, ...]) -> list[Self]:
+        return [cls.of(offer) for offer in offers]
+
+
 # Discoverable rather than documented, for the reason ``FormatOut`` carries: what
 # is installed is a property of this deployment, and a distribution registering
 # into the ``visionset.providers`` entry-point group adds a row here and no line
@@ -220,6 +256,10 @@ class ProviderOut(BaseModel):
     #: Per family, whether a model of that family can run on this machine's
     #: local runtime. Always supported for a remote driver.
     runtime: dict[str, RuntimeDecisionOut]
+    #: Per family, every question it answers. `families` names one prompt per
+    #: family, which is the whole answer for a family with one; this is the whole
+    #: answer for every family, and the one to filter on.
+    offers: dict[str, list[OfferOut]] = Field(default_factory=dict)
     #: The checkpoints offered by name, in the order the driver declared them.
     #: Not sorted, and that is the point — a ladder's rungs run from the one that
     #: fits a laptop to the one that wants a GPU, and alphabetising them would be
@@ -231,11 +271,17 @@ class ProviderOut(BaseModel):
         return cls(
             provider_id=provider.provider_id,
             families={
-                family: declared.capability.value
+                family: legacy_capability(declared).value
                 for family, declared in sorted(provider.families.items())
             },
             runtime={
-                family: decided(provider.provider_id, family, profile, declared.capability.value)
+                family: decided(
+                    provider.provider_id, family, profile, legacy_capability(declared).value
+                )
+                for family, declared in sorted(provider.families.items())
+            },
+            offers={
+                family: OfferOut.all_of(declared.offers)
                 for family, declared in sorted(provider.families.items())
             },
             # An entry naming a family its own driver does not serve has no
@@ -245,7 +291,7 @@ class ProviderOut(BaseModel):
             curated=[
                 CuratedModelOut.of(
                     entry,
-                    provider.families[entry.family].capability.value,
+                    legacy_capability(provider.families[entry.family]).value,
                     provider.provider_id,
                     profile,
                 )
@@ -456,6 +502,11 @@ class ConnectionOut(BaseModel):
     #: card or a driver selector needs; the batch-scoped pre-label plan reports
     #: the same set narrowed to what one schema can take.
     produces: list[GeometryType]
+    #: Every question this connection's model answers, each whole. `capabilities`
+    #: and `produces` are this list read one axis at a time; a client deciding
+    #: whether a model fits a task filters these and never pairs the two lists.
+    #: Empty exactly when they are.
+    offers: list[OfferOut] = Field(default_factory=list)
     #: The most recent weight download asked for on this connection, or `null`
     #: where none ever was.
     #:
@@ -509,6 +560,7 @@ class ConnectionOut(BaseModel):
             ),
             capabilities=capabilities_of(connection.model_family),
             produces=sorted(produces_of(connection.model_family), key=lambda shape: shape.value),
+            offers=OfferOut.all_of(offers_of(connection.model_family)),
             download=None if download is None else WeightDownloadOut.of(download),
             integrity_check=(
                 None if integrity_check is None else IntegrityCheckOut.of(integrity_check)

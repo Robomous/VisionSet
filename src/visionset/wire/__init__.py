@@ -69,7 +69,14 @@ from uuid import UUID
 # ``FormatMatrix`` is the second, for the same reason: `visionset.formats` is the
 # sibling that owns the verification descriptor, and imports nothing from here.
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
-from visionset.inference import PreLabelPlan, capabilities_of, produces_of
+from visionset.inference import (
+    PreLabelPlan,
+    ProposalSet,
+    capabilities_of,
+    legacy_capability,
+    offers_of,
+    produces_of,
+)
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
     Annotation,
@@ -113,6 +120,7 @@ from visionset.kernel.domain import (
     ImportPlan,
     ImportRun,
     InferenceConnection,
+    InferenceProvenance,
     IngestFailure,
     IngestJob,
     IntegrityCheck,
@@ -136,6 +144,7 @@ from visionset.kernel.domain import (
     PreviewLoss,
     Project,
     ProjectPreview,
+    ProposalOrigin,
     QualityIssue,
     QualityReport,
     RecipeAssessment,
@@ -153,6 +162,7 @@ from visionset.kernel.domain import (
     SchemaDiff,
     SchemaDraft,
     SchemaPublication,
+    ServedCapability,
     Source,
     SplitFoldReport,
     SplitRecipe,
@@ -182,6 +192,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
+from visionset.kernel.services import ProposalAcceptance
 from visionset.wire import shapes
 
 T = TypeVar("T")
@@ -682,6 +693,12 @@ def pre_label_plan(value: PreLabelPlan) -> shapes.PreLabelPlan:
             {"name": one.name, "reasons": [reason.value for reason in one.reasons]}
             for one in value.excluded
         ],
+        "prompt": value.prompt.value,
+        "tasks": [task.value for task in value.tasks],
+        "class_geometries": [
+            {"name": one.name, "geometries": sorted(shape.value for shape in one.geometries)}
+            for one in value.class_geometries
+        ],
     }
 
 
@@ -875,6 +892,64 @@ def annotation(value: Annotation) -> shapes.Annotation:
         "model_ref": value.model_ref,
         "confidence": value.confidence,
         "job_id": None if value.job_id is None else str(value.job_id),
+        "inference": None if value.inference is None else inference_provenance(value.inference),
+    }
+
+
+def inference_provenance(value: InferenceProvenance) -> shapes.InferenceProvenance:
+    """How a model produced a label. A null field was not recorded."""
+    return {
+        "model_id": value.model_id,
+        "model_revision": value.model_revision,
+        "task": None if value.task is None else value.task.value,
+        "prompt": None if value.prompt is None else value.prompt.value,
+        "runtime": value.runtime,
+    }
+
+
+def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
+    """What a proposal set was made against: sent back unchanged to accept from it."""
+    return {
+        "job_id": str(value.job_id),
+        "asset_id": str(value.asset_id),
+        "content_hash": value.content_hash,
+        "schema_version": value.schema_version,
+        "connection_id": str(value.connection_id),
+        "model_id": value.model_id,
+        "model_revision": value.model_revision,
+        "model_ref": value.model_ref,
+        "prompt": value.prompt.value,
+        "task": None if value.task is None else value.task.value,
+        "runtime": value.runtime,
+    }
+
+
+def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
+    """What a model proposed for one asset, nothing of it stored. Geometry is in native pixels."""
+    return {
+        "origin": proposal_origin(value.origin),
+        "proposals": [
+            {
+                "id": str(one.id),
+                "label_class": one.label_class,
+                "label": one.label,
+                "confidence": one.confidence,
+                "geometry": geometry(one.geometry),
+                "task": None if one.task is None else one.task.value,
+            }
+            for one in value.proposals
+        ],
+        "plan": pre_label_plan(value.plan),
+        "regions_discarded": value.regions_discarded,
+        "regions_out_of_bounds": value.regions_out_of_bounds,
+    }
+
+
+def proposal_acceptance(value: ProposalAcceptance) -> shapes.ProposalAcceptance:
+    """What an acceptance stored, and how many selected proposals were already stored."""
+    return {
+        "written": [annotation(one) for one in value.written],
+        "already_accepted": value.already_accepted,
     }
 
 
@@ -1208,6 +1283,19 @@ def runtime_profile(value: RuntimeProfile) -> shapes.RuntimeProfile:
     }
 
 
+def offers(values: tuple[ServedCapability, ...]) -> list[shapes.Offer]:
+    """Each question a model answers, whole: the list every task filter reads."""
+    return [
+        {
+            "task": one.task.value,
+            "prompt": one.prompt.value,
+            "produces": sorted(shape.value for shape in one.produces),
+            "modality": one.modality,
+        }
+        for one in values
+    ]
+
+
 def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
     """One installed inference driver: its families, and the checkpoints it offers by name.
 
@@ -1217,7 +1305,8 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
     return {
         "provider_id": value.provider_id,
         "families": {
-            family: declared.capability.value for family, declared in sorted(value.families.items())
+            family: legacy_capability(declared).value
+            for family, declared in sorted(value.families.items())
         },
         "runtime": {
             family: runtime_decision(
@@ -1225,10 +1314,13 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                     value.provider_id,
                     family,
                     profile=profile,
-                    capability=declared.capability.value,
+                    capability=legacy_capability(declared).value,
                 )
             )
             for family, declared in sorted(value.families.items())
+        },
+        "offers": {
+            family: offers(declared.offers) for family, declared in sorted(value.families.items())
         },
         "curated": [
             {
@@ -1236,7 +1328,7 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                 "model_id": entry.model_id,
                 "model_revision": entry.model_revision,
                 "family": entry.family,
-                "capability": value.families[entry.family].capability.value,
+                "capability": legacy_capability(value.families[entry.family]).value,
                 "hint": entry.hint,
                 "access_note": entry.access_note,
                 "access_url": entry.access_url,
@@ -1245,7 +1337,7 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
                         value.provider_id,
                         entry.family,
                         profile=profile,
-                        capability=value.families[entry.family].capability.value,
+                        capability=legacy_capability(value.families[entry.family]).value,
                         model_id=entry.model_id,
                         revision=entry.model_revision,
                     )
@@ -1869,6 +1961,7 @@ def connection(
         # ``InferenceConnection.model_family``.
         "capabilities": [c.value for c in capabilities_of(value.model_family)],
         "produces": sorted(shape.value for shape in produces_of(value.model_family)),
+        "offers": offers(offers_of(value.model_family)),
         "download": None if download is None else weight_download(download),
         "integrity_check": None if check is None else integrity_check(check),
         # Read from the shared cache by the caller, like the two runs: null where

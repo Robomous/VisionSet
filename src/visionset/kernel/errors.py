@@ -1876,6 +1876,36 @@ class GeometryNotProduced(VisionSetError):
     """
 
 
+class UnsupportedTask(VisionSetError):
+    """The request names a task this model does not answer, or no model may be asked for.
+
+    ``UnsupportedPrompt``'s sibling one axis over: the prompt may be fine and the
+    model still has no offer for the task, so a detector asked to segment is
+    refused before anything loads rather than answering boxes nobody asked for.
+    The remedy is another task, or a connection whose model declares this one.
+    """
+
+
+class ProposalStale(VisionSetError):
+    """What a proposal was made against has changed since it was made.
+
+    The asset's content, the batch's pinned schema version, or the connection's
+    model, revision or recorded driver moved, or the connection is gone. Accepting it now would
+    write a label judged against a state nobody is in any more, so it is refused
+    and the remedy is to propose again.
+    """
+
+
+class ProposalMismatch(VisionSetError):
+    """A proposal sent for acceptance is not one that was proposed.
+
+    Its id is derived from what it says and what it was proposed against, so an
+    edited region, a different class, or a proposal for another job or asset no
+    longer matches. Accept it unchanged and edit it afterwards, or write it as
+    an ordinary annotation.
+    """
+
+
 class AugmentationRequiresSplit(VisionSetError):
     """An augmenting recipe met a release that was published without a split recipe.
 

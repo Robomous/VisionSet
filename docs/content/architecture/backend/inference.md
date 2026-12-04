@@ -66,6 +66,40 @@ what a tool can ask for is a domain word, while which `model_type` values this
 installation serves is a fact about the drivers it has installed, which the kernel
 has no view of.
 
+## Compatibility is one relation over offers
+
+What a family answers is a tuple of **offers** - `(task, prompt, produces, modality)`,
+each indivisible ([the decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md)).
+The kernel owns the relation, `compatible_offers(family, question)`, and every task,
+prompt or shape list is a projection of its answer:
+
+```mermaid
+flowchart LR
+    D["Driver declaration<br/>families: ServedFamily(offers)"] --> R
+    H["http endpoint<br/>capability or offers, negotiated"] -->|recorded as the family| D
+    R["kernel: compatible_offers"] --> P["Projections<br/>tasks, prompts, shapes"]
+```
+
+| Layer | Where | What it owns |
+| --- | --- | --- |
+| Offer and task table | `kernel/domain/offers.py` | `ServedCapability`, `TASK_GEOMETRIES`, the single-prompt adapter |
+| Relation | `kernel/domain/compatibility.py` | `CompatibilityQuestion`, `compatible_offers`, `shapes_of` |
+| Projections | `inference/families.py` | `offers_of`, `capabilities_of`, `produces_of(..., prompt=)` - read one axis of the relation, never paired back |
+
+Runtime, weights and admission are not part of the relation. Each is answered by
+the owner it already had - `inference.runtime` for whether this machine can run
+the model, the weights cache for whether it is held, admission evidence for
+whether a checkpoint is admitted - and a surface that shows them reads them beside
+the offers, never into them.
+
+**Nothing is stored and nothing migrates.** Offers are derived from the driver's
+declaration at read time. The one recorded fact they depend on is the column that
+already existed: `model_family`, which for a local connection is the config's
+`model_type` and for an `http` connection is what the endpoint declared - a
+capability name as before, or the canonical spelling of a negotiated offer set,
+which the `http` driver reads back. Every row written before offers existed reads
+as it did.
+
 ## The family is recorded, not only resolved
 
 Resolution used to happen on every provider build and be thrown away. A connection
@@ -372,6 +406,9 @@ the verdicts are published in [model admission](model-admission.md).
 | `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | admitted |
 | `mm-grounding-dino` | `text_detect` | none | - | - |
 
+The capability column is the prompt; the full offers each family declares are the
+matrix in [`providers.md`](providers.md#declaring-offers).
+
 `mm-grounding-dino` is declared by the shipped text-prompt driver and therefore
 already resolves; what
 it lacks is a curated entry. Resolvable versus curated is the first distinction to
@@ -509,6 +546,17 @@ sequenceDiagram
 Both paths return the same three things a label needs to name its source, and neither writes: a
 suggestion made and dropped leaves the workspace as it was. The browser path never calls the
 server route; the editor sends the same accumulated points either way, not a diff. Batch proposals take the other road, below, and arrive `pre_labeled`.
+
+## A schema proposal is checked, not stored
+
+`visionset.inference.propose` runs the pre-label plan over one asset and returns
+`Proposal` values with ids derived from their origin and content; nothing is written.
+`ProposalService.accept` in the kernel recomputes those ids, compares the origin with the
+asset, the batch's pin and the connection as they are now, and writes the selection through
+`add` (reviewed) or `enter_unreviewed` (unreviewed) in one unit of work. Plan, run and propose
+share `resolve_offers` and `plan_for`, so what a plan says is what a run asks. Why proposals are
+stateless, and what that does and does not prove, is in
+[the offers decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md#amended-1491-what-shipped-and-where-it-differs).
 
 ## A model's label reaches a release only after a person judged it
 

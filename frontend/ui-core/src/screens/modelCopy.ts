@@ -64,6 +64,8 @@ interface CapabilityCopy {
 const CAPABILITY_COPY: Record<KnownMembers["ModelCapability"], CapabilityCopy> = {
   point_suggest: { prose: "Suggests from clicks", option: "Point prompts" },
   text_detect: { prose: "Finds what you name", option: "Text prompts" },
+  class_list: { prose: "Finds the classes it knows", option: "Class lists" },
+  unprompted: { prose: "Answers without a prompt", option: "No prompt" },
 };
 
 function knownCapability(capability: string): CapabilityCopy | undefined {

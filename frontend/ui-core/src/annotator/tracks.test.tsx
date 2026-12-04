@@ -72,6 +72,7 @@ function box(id: string, assetId: string, labelClass: string, x: number) {
     model_ref: null,
     confidence: null,
     job_id: JOB,
+    inference: null,
   };
 }
 

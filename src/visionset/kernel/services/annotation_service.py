@@ -199,35 +199,61 @@ class AnnotationService:
         with self._workspace.unit_of_work() as uow:
             job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
-            schema = self.pinned_schema(batch)
             job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
-
-            # `job_id` is stamped exactly like `schema_version`, and for the same
-            # reason: the service knows which round this is and the caller does
-            # not get to claim otherwise. Without it the column would only ever
-            # hold what the migration could reconstruct, and every label written
-            # from now on would be as unattributable as the ambiguous ones.
-            proposed = [
-                annotation.model_copy(update={"schema_version": schema.version, "job_id": job.id})
-                for annotation in annotations
-            ]
-            tagged = _tags_already_on(uow, {a.asset_id for a in proposed})
-            reads = _AssetReads(uow)
-            for index, annotation in enumerate(proposed):
-                with _blaming(index):
-                    require_writable(job, annotation.asset_id)
-                    _validate(annotation, schema)
-                    _require_geometry_on_asset(uow, annotation, reads)
-                    # Checked inside this transaction and against a set that grows
-                    # as the loop goes, so a request carrying the same tag twice is
-                    # refused at the *second* position rather than by the index at
-                    # commit time, where nothing could say which one was at fault.
-                    _require_untagged(tagged, annotation)
-
-            stored = uow.annotations.add_many(proposed)
-            _refresh_progress(uow, job, (a.asset_id for a in proposed))
+            stored = self.add_in(uow, job, batch, annotations)
 
         self.announce(job.id, batch.id, AnnotationOperation.ADD, stored)
+        return stored
+
+    def add_in(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        batch: Batch,
+        annotations: Sequence[Annotation],
+    ) -> list[Annotation]:
+        """:meth:`add` inside a caller's transaction.
+
+        The caller has passed the batch gate, holds the job open with the
+        progress of every asset it touches loaded, and announces the write once
+        its transaction commits.
+
+        Raises:
+            AssetNotInJob: an annotation names an asset the job does not carry.
+            AssetNotWritable: an asset's progress says its labeling is over.
+            InvalidAnnotation: an annotation does not satisfy the pinned version.
+            CalibrationMissing: a 3D label names an asset with no calibration,
+                neither its own nor its source's.
+            CalibrationResolutionMismatch: a 3D label names an asset whose
+                calibration was measured at another size.
+            WorkspaceCorrupt: the open batch has no pinned schema version.
+        """
+        schema = self.pinned_schema(batch)
+
+        # `job_id` is stamped exactly like `schema_version`, and for the same
+        # reason: the service knows which round this is and the caller does
+        # not get to claim otherwise. Without it the column would only ever
+        # hold what the migration could reconstruct, and every label written
+        # from now on would be as unattributable as the ambiguous ones.
+        proposed = [
+            annotation.model_copy(update={"schema_version": schema.version, "job_id": job.id})
+            for annotation in annotations
+        ]
+        tagged = _tags_already_on(uow, {a.asset_id for a in proposed})
+        reads = _AssetReads(uow)
+        for index, annotation in enumerate(proposed):
+            with _blaming(index):
+                require_writable(job, annotation.asset_id)
+                _validate(annotation, schema)
+                _require_geometry_on_asset(uow, annotation, reads)
+                # Checked inside this transaction and against a set that grows
+                # as the loop goes, so a request carrying the same tag twice is
+                # refused at the *second* position rather than by the index at
+                # commit time, where nothing could say which one was at fault.
+                _require_untagged(tagged, annotation)
+
+        stored = uow.annotations.add_many(proposed)
+        _refresh_progress(uow, job, (a.asset_id for a in proposed))
         return stored
 
     def enter_unreviewed(
@@ -292,45 +318,8 @@ class AnnotationService:
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)
-            schema = self.pinned_schema(batch)
-
-            superseded = tuple(dict.fromkeys(replacing))
-            for asset_id in superseded:
-                _require_unjudged(job, asset_id)
-            if superseded:
-                dataset = ProjectService(self._workspace).require_dataset(uow, batch.project_id)
-                _require_outside_trunk(superseded, member_asset_ids_of(uow, dataset))
-                _require_unconfirmed(
-                    superseded, confirmed_elsewhere(uow, job, batch.id, superseded)
-                )
-            outgoing = [
-                stored
-                for asset_id in superseded
-                for stored in uow.annotations.list(asset_id)
-                if stored.provenance == "model"
-            ]
-            proposed = [
-                annotation.model_copy(update={"schema_version": schema.version, "job_id": job.id})
-                for annotation in annotations
-            ]
-            tagged = _tags_already_on(
-                uow, {a.asset_id for a in proposed}, ignoring={a.id for a in outgoing}
-            )
-            reads = _AssetReads(uow)
-            for index, annotation in enumerate(proposed):
-                with _blaming(index):
-                    _require_model_made(annotation)
-                    if annotation.asset_id not in superseded:
-                        _require_untouched(uow, job, annotation.asset_id)
-                    _validate(annotation, schema)
-                    _require_geometry_on_asset(uow, annotation, reads)
-                    _require_untagged(tagged, annotation)
-
-            for old in outgoing:
-                uow.annotations.delete(old.id)
-            stored = uow.annotations.add_many(proposed)
-            _refresh_progress(
-                uow, job, (*superseded, *(a.asset_id for a in proposed)), judged=False
+            stored, outgoing = self.enter_unreviewed_in(
+                uow, job, batch, annotations, replacing=replacing
             )
 
         if stored or not outgoing:
@@ -338,6 +327,71 @@ class AnnotationService:
         else:
             self.announce(job.id, batch.id, AnnotationOperation.DELETE, outgoing)
         return stored
+
+    def enter_unreviewed_in(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        batch: Batch,
+        annotations: Sequence[Annotation],
+        *,
+        replacing: Collection[UUID] = (),
+    ) -> tuple[list[Annotation], list[Annotation]]:
+        """:meth:`enter_unreviewed` inside a caller's transaction: what landed, what went.
+
+        The caller has passed the batch gate, holds the job open with its whole
+        progress loaded, and announces the write once its transaction commits.
+
+        Raises:
+            AssetNotInJob: an annotation names an asset the job does not carry.
+            AssetNotWritable: an asset is not ``unannotated``, already carries
+                annotations, or a frame named in ``replacing`` may not be superseded.
+            AnnotationNotFromModel: an annotation does not carry model provenance.
+            InvalidAnnotation: an annotation does not satisfy the pinned version.
+            CalibrationMissing: a 3D label names an asset with no calibration,
+                neither its own nor its source's.
+            CalibrationResolutionMismatch: a 3D label names an asset whose
+                calibration was measured at another size.
+            StaleWrite: an asset moved between this call's read and its write.
+            WorkspaceCorrupt: the open batch has no pinned schema version.
+        """
+        schema = self.pinned_schema(batch)
+
+        superseded = tuple(dict.fromkeys(replacing))
+        for asset_id in superseded:
+            _require_unjudged(job, asset_id)
+        if superseded:
+            dataset = ProjectService(self._workspace).require_dataset(uow, batch.project_id)
+            _require_outside_trunk(superseded, member_asset_ids_of(uow, dataset))
+            _require_unconfirmed(superseded, confirmed_elsewhere(uow, job, batch.id, superseded))
+        outgoing = [
+            stored
+            for asset_id in superseded
+            for stored in uow.annotations.list(asset_id)
+            if stored.provenance == "model"
+        ]
+        proposed = [
+            annotation.model_copy(update={"schema_version": schema.version, "job_id": job.id})
+            for annotation in annotations
+        ]
+        tagged = _tags_already_on(
+            uow, {a.asset_id for a in proposed}, ignoring={a.id for a in outgoing}
+        )
+        reads = _AssetReads(uow)
+        for index, annotation in enumerate(proposed):
+            with _blaming(index):
+                _require_model_made(annotation)
+                if annotation.asset_id not in superseded:
+                    _require_untouched(uow, job, annotation.asset_id)
+                _validate(annotation, schema)
+                _require_geometry_on_asset(uow, annotation, reads)
+                _require_untagged(tagged, annotation)
+
+        for old in outgoing:
+            uow.annotations.delete(old.id)
+        stored = uow.annotations.add_many(proposed)
+        _refresh_progress(uow, job, (*superseded, *(a.asset_id for a in proposed)), judged=False)
+        return stored, outgoing
 
     def add_imported(self, batch_id: UUID, annotations: Sequence[Annotation]) -> list[Annotation]:
         """Store labels an import brought, on assets of a batch nobody has approved yet.
@@ -424,7 +478,7 @@ class AnnotationService:
         replacement carries: moving a label from one asset to another is not an
         edit, it is a delete and an add, and doing it silently would take an
         asset's last annotation away without anything saying so. ``provenance``,
-        ``model_ref`` and ``confidence`` are kept from the stored annotation the
+        ``model_ref``, ``confidence`` and ``inference`` are kept from the stored annotation the
         same way: an edit changes what a label says, never who made it. A
         replacement claiming a different ``provenance`` is refused rather than
         silently corrected, so a caller that meant to re-stamp hears about it.
@@ -519,6 +573,7 @@ class AnnotationService:
                         "provenance": current.provenance,
                         "model_ref": current.model_ref,
                         "confidence": current.confidence,
+                        "inference": current.inference,
                     }
                 )
                 _validate(replacement, schema)

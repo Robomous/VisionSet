@@ -41,16 +41,24 @@ from typing import Final
 from PIL import Image
 
 from visionset.kernel.domain import (
+    AssetPrediction,
     AssetSegmentation,
+    BboxGeometry,
+    ClassificationGeometry,
+    ClassListPrompt,
     CuratedModel,
     DownloadSize,
     GeometryType,
     InferenceConnection,
     ModelCapability,
+    NoPrompt,
     PointPrompt,
+    PredictedRegion,
     PredictionRequest,
     SegmentedMask,
+    ServedCapability,
     ServedFamily,
+    Task,
     WeightsAvailability,
     WeightsCache,
 )
@@ -73,6 +81,20 @@ family in the sense that matters to everything downstream — it is what
 offer the suggest tool at all.
 """
 
+STUB_MULTI_REVISION: Final = "multitask"
+"""The revision of the stand-in that answers several questions instead of one.
+
+The same reserved model id, so everything that treats the stand-in specially —
+no weights, no runtime — treats this one the same way; the revision is what
+picks the family, as a revision picks a checkpoint.
+"""
+
+STUB_MULTI_FAMILY: Final = "visionset_stub_multi"
+"""The family of the multi-task stand-in: disjoint offers under three prompt kinds."""
+
+STUB_CLASSES: Final = ("car", "person", "sign")
+"""The closed vocabulary the multi-task stand-in answers in, as a closed-set model would."""
+
 SQUARE_FRACTION: Final = 6
 """How much of the picture a suggestion covers: one sixth of its shorter edge.
 
@@ -87,6 +109,13 @@ SCORE: Final = 0.99
 A stand-in that were sometimes filtered would make a suite's failures depend on
 a default somebody is free to change.
 """
+
+
+def stub_family_of(connection: InferenceConnection) -> str:
+    """Which stand-in family a connection to the reserved model id resolves to."""
+    if connection.model_revision == STUB_MULTI_REVISION:
+        return STUB_MULTI_FAMILY
+    return STUB_FAMILY
 
 
 class StubSegmenter:
@@ -134,6 +163,61 @@ class StubSegmenter:
             )
 
 
+class StubMultiTask(StubSegmenter):
+    """A point segmenter that also detects from a class list and tags unprompted.
+
+    Implements ``ModelProvider`` beside ``PointSegmenter``, which is what makes
+    the closed-set and no-prompt request kinds reachable end to end without a
+    real model. Every answer is derived from the prompt and the picture's size,
+    so a suite can tell which question was asked by what came back.
+    """
+
+    @property
+    def model_ref(self) -> str:
+        return f"{STUB_MODEL_ID}@{STUB_MULTI_REVISION}"
+
+    def predict(self, request: PredictionRequest) -> Iterator[AssetPrediction]:
+        """Boxes for the asked classes it knows, or one tag for the whole picture.
+
+        Raises:
+            UnsupportedPrompt: the request asks with words or points, which this
+                answers through ``segment`` or not at all.
+        """
+        prompt = request.prompt
+        if isinstance(prompt, ClassListPrompt):
+            known = tuple(name for name in prompt.classes if name.casefold() in STUB_CLASSES)
+        elif not isinstance(prompt, NoPrompt):
+            raise UnsupportedPrompt(
+                f"{self.model_ref} predicts from a class list or from nothing; it was asked "
+                f"with {prompt.kind!r}, which it has no way to interpret"
+            )
+        for target in request.targets:
+            with Image.open(BytesIO(target.content)) as image:
+                width, height = image.width, image.height
+            if isinstance(prompt, NoPrompt):
+                regions: tuple[PredictedRegion, ...] = (
+                    PredictedRegion(
+                        label=STUB_CLASSES[0], confidence=SCORE, geometry=ClassificationGeometry()
+                    ),
+                )
+            else:
+                step = width / (len(known) + 1)
+                side = max(1.0, min(width, height) / SQUARE_FRACTION)
+                regions = tuple(
+                    PredictedRegion(
+                        label=name,
+                        confidence=SCORE,
+                        geometry=BboxGeometry(
+                            x=min(step * index, width - side), y=0.0, width=side, height=side
+                        ),
+                    )
+                    for index, name in enumerate(known, start=1)
+                )
+            yield AssetPrediction(
+                asset_id=target.asset_id, model_ref=self.model_ref, regions=regions
+            )
+
+
 def _square(size: tuple[int, int], *, at: tuple[float, float]) -> list[list[bool]]:
     """A filled square around ``at``, clamped to the picture.
 
@@ -156,17 +240,50 @@ def _square(size: tuple[int, int], *, at: tuple[float, float]) -> list[list[bool
 
 STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
     STUB_FAMILY: ServedFamily(
-        capability=ModelCapability.POINT_SUGGEST,
-        produces=frozenset({GeometryType.POLYGON, GeometryType.BBOX}),
-    )
+        offers=(
+            ServedCapability(
+                task=Task.SEGMENT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.POLYGON}),
+            ),
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+        )
+    ),
+    STUB_MULTI_FAMILY: ServedFamily(
+        offers=(
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.CLASS_LIST,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+            ServedCapability(
+                task=Task.CLASSIFY,
+                prompt=ModelCapability.UNPROMPTED,
+                produces=frozenset({GeometryType.CLASSIFICATION_TAG}),
+            ),
+            ServedCapability(
+                task=Task.SEGMENT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.POLYGON}),
+            ),
+        )
+    ),
 }
-"""The one family no checkpoint declares.
+"""The families no checkpoint declares.
 
 It is recorded on a connection rather than read from a config, because there is no
 config. Declaring it here is what makes a stub connection answer ``point_suggest``,
 and that answer is what makes the editor offer the suggest tool. Its mask goes
 through the same conversion a real segmenter's does, so it answers in the same
 two shapes.
+
+``visionset_stub_multi`` is the multi-task stand-in: boxes for a closed class
+list, a tag for no prompt, a polygon for a point — three questions whose outputs
+never cross, which is the shape the offer tuples exist to declare.
 """
 
 
@@ -185,6 +302,8 @@ class StubProvider:
     def build(
         self, connection: InferenceConnection, *, family: str, workspace_root: Path
     ) -> StubSegmenter:
+        if family == STUB_MULTI_FAMILY:
+            return StubMultiTask(connection_name=connection.name)
         return StubSegmenter(connection_name=connection.name)
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:
@@ -199,7 +318,7 @@ class StubProvider:
 
     def family_of(self, connection: InferenceConnection) -> str:
         """Known without reading anything: there are no files to read."""
-        return STUB_FAMILY
+        return stub_family_of(connection)
 
     def inventory(self, connection: InferenceConnection) -> WeightsCache:
         """Nothing to hold, so always complete."""

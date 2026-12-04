@@ -44,6 +44,8 @@ it("names where a model runs and whether it is ready in the same words everywher
   expect(Object.entries(OPTION_LABELS.capability)).toEqual([
     ["point_suggest", "Point prompts"],
     ["text_detect", "Text prompts"],
+    ["class_list", "Class lists"],
+    ["unprompted", "No prompt"],
   ]);
 });
 

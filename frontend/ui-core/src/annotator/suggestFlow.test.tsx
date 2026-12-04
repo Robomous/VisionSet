@@ -296,7 +296,13 @@ beforeEach(() => {
       }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
-        stored = bodies.map((body) => ({ id: crypto.randomUUID(), schema_version: 1, job_id: JOB, ...body }));
+        stored = bodies.map((body) => ({
+          id: crypto.randomUUID(),
+          schema_version: 1,
+          job_id: JOB,
+          inference: null,
+          ...body,
+        }));
         return new Response(JSON.stringify({ items: stored, total: stored.length }), {
           status: 200,
           headers: { "content-type": "application/json" },

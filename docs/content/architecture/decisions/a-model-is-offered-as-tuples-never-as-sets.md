@@ -41,11 +41,13 @@ belong together cannot be constructed.
 
 ### Two further layers, never merged into the tuple
 
-1. **Checkpoint narrowing.** A family declares what an *architecture* can answer. An exact
-   `(model_id, revision)` may answer fewer questions - a detection head fine-tuned without its
-   mask decoder. A checkpoint narrows by naming a subset of its family's tuples. It can never
-   add one. The source of narrowing is the artifact manifest (below); an unreviewed connection
-   narrows nothing and is offered the family's tuples as today.
+1. **Checkpoint narrowing - deferred.** A family declares what an *architecture* can answer. An
+   exact `(model_id, revision)` may answer fewer questions - a detection head fine-tuned without
+   its mask decoder - and a checkpoint would narrow by naming a subset of its family's tuples,
+   never adding one. Nothing narrows today, because no server-side source exists: the only
+   manifest that lists verified tuples is the browser's, and the browser derives its offers from
+   it directly. Narrowing is added when a server-side manifest exists to be its source; until
+   then every connection is offered its family's tuples.
 2. **Everything else is a separate verdict composed beside the relation, not inside it:**
 
 | Question | Owner | Stays where |
@@ -55,24 +57,23 @@ belong together cannot be constructed.
 | Does this machine have the runtime and device? | `RuntimeDecision` (exists) | `inference/runtime.py`, untouched |
 | Are the weights here and intact? | `WeightsAvailability` (exists) | `inference/availability.py`, untouched |
 
-`resolve_compatibility(...)` returns one `CompatibilityReport`: the matching tuples plus the four
-verdicts side by side, each with its own reason. A surface never recomputes any of them, and
-none of the four is derived from another.
+The relation is `compatible_offers(family, question)` over a family's offers. Runtime, weights and
+admission are answered by the owners above, and each surface composes them beside the matching
+tuples; none of the four is derived from another. A single report bundling all four was proposed
+here earlier and is withdrawn: nothing consumed it, and it is introduced the first time a consumer
+needs the four answers as one value.
 
 ## The relation, drawn
 
 ```mermaid
 flowchart LR
-    F["Provider family<br/>offers: (task, prompt, produces, modality)*"] --> N
-    M["Artifact manifest<br/>verified tuples per (model_id, revision)"] -->|narrows, never adds| N
-    N["Checkpoint tuples"] --> R["resolve_compatibility(request)"]
-    A["Admission<br/>admitted / pending / denied / unreviewed"] --> R
-    RT["RuntimeDecision<br/>(exists)"] --> R
-    W["WeightsAvailability<br/>(exists)"] --> R
-    R --> REP["CompatibilityReport<br/>matching tuples + four separate verdicts"]
-    REP --> P["Plan / run (kernel refuses first)"]
-    REP --> L["Task-filtered lists: Models page, batch, annotator"]
-    REP --> X["SDK, REST, CLI, MCP, plugin skills"]
+    F["Provider family<br/>offers: (task, prompt, produces, modality)*"] --> R["compatible_offers(family, question)"]
+    R --> P["Plan / run (kernel refuses first)"]
+    R --> L["Task-filtered lists: Models page, batch, annotator"]
+    R --> X["SDK, REST, CLI, MCP, plugin skills"]
+    A["Admission"] -.->|read beside| X
+    RT["RuntimeDecision"] -.->|read beside| X
+    W["WeightsAvailability"] -.->|read beside| X
 ```
 
 ## What the code declares today
@@ -88,14 +89,17 @@ Audit of `main` at the time of writing. Every row is one declaration; none is a 
 | browser | EfficientSAM-Ti | `point_suggest` | mask | one admitted entry; declared in the same vocabulary |
 
 Every existing row adapts to exactly one prompt and a task partition of its `produces`; none gains
-or loses a question.
+or loses a question. One consequence is worth reading twice: `sam`, the stub and both `http`
+single-capability families answer a point with `{polygon, bbox}`, so each carries a point-prompted
+`detect` offer - the box around the clicked mask - beside its `segment` offer, and appears in a
+`detect` task list for a point prompt.
 
 ## Identity
 
 One checkpoint keeps **one identity**: `(model_id, model_revision)`, the pair a connection and a
 manifest already carry. A multi-task checkpoint is *one* connection and *one* download, and
 appears in every task list its tuples match. A task-specific catalog is
-`{c for c in checkpoints if any(t matches task for t in report(c).tuples)}`, computed, never
+`{c for c in checkpoints if compatible_offers(c.family, CompatibilityQuestion(task=task))}`, computed, never
 stored, so a model cannot be listed in a task it was never declared for.
 
 ## Legacy declarations and the contract version
@@ -103,8 +107,10 @@ stored, so a model cannot be listed in a task it was never declared for.
 `ServedFamily(capability=..., produces=...)` stays valid indefinitely and is adapted, not
 migrated: construction normalises it to `offers`, partitioning `produces` by the task table, so
 `{polygon, mask}` becomes one `segment` tuple and a mixed `{bbox, polygon}` becomes one `detect`
-and one `segment` tuple under the same prompt. Partitioning is lossless - every shape the legacy
-declaration allowed is allowed, none is added.
+and one `segment` tuple under the same prompt. Partitioning is lossless for every shape some task
+answers in - every shape the legacy declaration allowed is allowed, none is added. `polyline`,
+`cuboid_3d` and `polyline_3d` have no task, and a legacy declaration naming one is refused rather
+than partitioned; discovery skips a plugin whose declaration is refused, with the reason.
 
 There is **no provider contract version bump and no new required attribute.** The change is
 additive to `Provider.families`, the entry-point group is unchanged, and the existing `visionset`
@@ -117,7 +123,15 @@ working: the negotiation response is parsed into the same `offers` by the same a
 naming an unknown task, prompt, or a task/geometry pairing outside the table **fails closed** -
 the family is not offered, with a typed reason, and nothing is guessed.
 
-## Admission and artifacts (workstream B)
+An endpoint that declares several offers is recorded the way a single capability always was - in
+the connection's `model_family`, as what the endpoint declared - using one canonical spelling of
+its offers that the `http` driver reads back. No column is added and no row migrates; offers are
+still derived from that declaration on every read and never stored as a second fact. Until
+clients read offers, one endpoint's offers share one prompt: the `capabilities` and `produces`
+lists still published beside them are unions, exact for one prompt and a false pairing across
+two. A driver's own families are not limited this way.
+
+## Admission and artifacts
 
 `admission` and the manifest are kernel values; the artifact manifest is read through the existing
 Hugging Face cache and the browser `admissionCatalog`. There is no second registry and no second
@@ -132,8 +146,8 @@ cache.
   dependency licences, redistribution, provenance and integrity. Unknown is `pending`; it is
   never read as admitted.
 - A manifest pins a full commit SHA, lists every file with its digest, and lists the tuples and
-  runtimes it has been *verified* for. A tuple the manifest does not list is not offered for that
-  checkpoint (this is the narrowing source above). An `.onnx` artifact additionally carries graph
+  runtimes it has been *verified* for. Once a server-side manifest exists, a tuple it does not
+  list is not offered for that checkpoint (the deferred narrowing above). An `.onnx` artifact additionally carries graph
   input/output descriptions, opset, dtype, execution providers and conversion provenance.
 - A stale, mismatched or restricted manifest cannot be curated; this is checked by a test over
   every entry, so a new entry cannot land without a verdict.
@@ -154,9 +168,10 @@ cache.
 ## Orchestration and surfaces
 
 - A **plan describes execution exactly.** `PreLabelPlan` and a new single-asset proposal plan are
-  built from the same `CompatibilityReport` the run uses, so the plan cannot promise what the run
-  refuses. Unsupported task, prompt, geometry, runtime or admission fails in the kernel **before a
-  model is loaded and before any write**.
+  built from the same resolved offers the run uses, so the plan cannot promise what the run
+  refuses. An unsupported task, prompt or geometry fails **before a model is loaded and before
+  any write**, and runtime and device refusals are raised before any build. Admission is not a
+  refusal for a connection that already exists.
 - A **proposal is not an annotation.** Predictions are ephemeral values until a person or an agent
   accepts selected ones; acceptance is one atomic write at the schema version the batch is pinned
   to, `provenance=model`, with model reference, confidence and the prompt recorded. A reviewed
@@ -165,10 +180,87 @@ cache.
 - The existing `point_suggest` and `text_detect` endpoints and the pre-label flows keep their
   request and response shapes. New task-aware fields are optional and default to the behaviour
   that already exists.
-- SDK, REST, CLI and MCP call the same application services and the same resolver. HTTP status,
+- SDK, REST, CLI and MCP call the same application services and the same relation. HTTP status,
   exit code and tool-result shape are the only legitimate per-surface differences. Browser
   inference reaches the relation through the host-injected port; it declares tuples for its
   admitted models in the same vocabulary and is projected by the same function.
+
+### Amended (#1491): what shipped, and where it differs
+
+- **One resolution, not one report.** Plan and run both call `resolve_offers` over the family
+  `ProviderPool.served` resolves - never built - and `plan_for` derives the plan from it. The
+  plan route, the job handler, `propose` and every CLI and MCP launch reach that pair, so a plan
+  and the run with the same selection ask under the same prompt kind, tasks and per-class shapes.
+  Runtime and device refusals are raised there too, before any build: `ProviderPool.served`
+  resolves the connection through the driver's own `require()` and `admit()`. What a run does
+  not consult is the admission verdict, by design: admission decides what may be curated
+  and offered, and is not a refusal for a connection a person has already set up. Task, prompt,
+  geometry, job, asset, schema and per-class selection are all refused before a runner is built.
+- **Two more prompt kinds.** `class_list` (names from the model's own closed class list) and
+  `unprompted` (nothing asked; the model answers about the whole image) join `text_detect` as the
+  kinds a schema can be turned into. `point_suggest` stays a one-click prompt and is refused for
+  a schema-prompted run.
+- **A label records how it was made** (superseding the first cut, which stored only
+  `provenance=model`, `model_ref` and `confidence`). A pre-label run and an accepted proposal also
+  write an inference record: the connection's model id and exact revision, the task, the prompt
+  kind and the driver (`runtime`) - never the prompt's contents. The task is the one whose offer
+  produces the region's shape; a shape two offered tasks both produce is attributed to neither
+  (`null`), never guessed, and so is a driver the connection never recorded. A proposal carries its
+  task and its origin the runtime, both inside its id, so acceptance writes exactly what was
+  proposed. Labels a client writes through the annotation endpoints, and every label older than
+  migration 33, read `inference: null`. An edit keeps the stored record, as it keeps `model_ref`.
+- **Stored once, not per label.** The record is a row of `inference_provenance` whose id is a
+  UUIDv5 of its content, and `annotation.inference_id` names it; a run that writes ten thousand
+  labels the same way writes one row. The alternatives were worse: columns on `annotation` copy
+  the same four strings onto every label; a reference to the connection or to the job breaks
+  provenance the day a connection is re-pointed or deleted, which is why `model_ref` was
+  denormalised in the first place. The record is not a field of a release manifest, so no manifest
+  hash, and no release verification, changes.
+- **A proposal is stateless.** Nothing about a proposal is stored between `propose` and
+  `accept`. Its id is a UUIDv5 of its origin (job, asset, content hash, pinned schema version,
+  connection, model id and revision, `model_ref`, prompt kind, task, runtime) and its class,
+  confidence, task and geometry, and that id becomes the annotation's id. Acceptance recomputes it, so an edited
+  proposal is refused (`PROPOSAL_MISMATCH`); compares the origin with the asset's pixels, the
+  batch's pin and the connection's model as they are now, so a proposal made against any of
+  them before it changed is refused (`PROPOSAL_STALE`); and skips an id already stored, so
+  accepting twice writes once. That holds only while the label is stored: accepting again
+  after a person deleted it writes it again. Two identical regions are one id, so they are
+  proposed once. A stored proposal table would buy authorship - proof the server
+  made it - and nothing else: any client can already write a model-provenance label through
+  `add`, so the digest is integrity and freshness, not authority.
+- **Acceptance never replaces.** `unreviewed` enters through `enter_unreviewed` and lands
+  `pre_labeled` on untouched assets only; `reviewed` is a person's explicit acceptance through
+  `add` and lands `annotated`. Neither path supersedes a stored label, and the whole selection
+  is written in one unit of work or not at all.
+
+```mermaid
+sequenceDiagram
+    participant C as client (REST, CLI, MCP)
+    participant P as propose
+    participant M as model runner
+    participant A as ProposalService.accept
+    participant S as store
+
+    C->>P: job, asset, connection, task?, prompt?, geometries?
+    P->>P: resolve_offers (refuse before any runner is built)
+    P->>M: one image, the plan's prompt
+    M-->>P: regions
+    P-->>C: origin + proposals (ids derived), nothing stored
+    Note over C: a person or agent selects some
+    C->>A: origin + selected proposals + intent
+    A->>A: ids recomputed (else PROPOSAL_MISMATCH)
+    A->>S: pixels, pin, model compared (else PROPOSAL_STALE)
+    A->>S: one unit of work: add (reviewed) or enter_unreviewed, ids already stored skipped
+```
+
+```mermaid
+flowchart LR
+    Q[task, prompt, geometries] --> R[resolve_offers over the served family]
+    R --> F[plan_for over the pinned schema]
+    F --> PL[plan route, MCP get_pre_label_plan, inference plan]
+    F --> RUN[pre_label run, job handler]
+    F --> PR[propose]
+```
 
 ## Gaps named, not filled
 
@@ -183,10 +275,10 @@ cache.
 
 - a provider, connection or catalog field holding a set of tasks next to a set of geometries or
   prompts, from which a pair is *inferred*;
-- a surface deciding compatibility itself: the web client, the CLI and the MCP server read the
-  report, they do not recompute it;
-- a model listed under a task because the family supports it, when the checkpoint's manifest does
-  not;
+- a surface deciding compatibility itself: the web client, the CLI and the MCP server project
+  `compatible_offers` over the family's offers, they do not pair independent sets;
+- once a server-side manifest narrows a checkpoint, a model listed under a task because the family
+  supports it when the checkpoint's manifest does not;
 - a curated offering without an `admitted` verdict, or an inferred verdict (a repository's code
   licence is not its weights' licence);
 - a second model registry, a second cache, or a new error code with no raising site;

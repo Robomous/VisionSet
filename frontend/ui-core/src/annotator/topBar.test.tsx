@@ -179,6 +179,7 @@ function tagAnnotation(name: string): unknown {
     model_ref: null,
     confidence: null,
     job_id: JOB,
+    inference: null,
   };
 }
 
@@ -276,6 +277,7 @@ function answer(path: string): unknown {
           model_ref: modelBox ? "sam@1" : null,
           confidence: modelBox ? 0.8 : null,
           job_id: JOB,
+          inference: null,
         },
         ]),
       ],

@@ -79,6 +79,26 @@ def test_something_registered_that_is_not_a_provider_is_ignored() -> None:
     assert found.providers == {}
 
 
+class RefusedDeclaration(FakeEntry):
+    """A plugin whose declaration the kernel refuses as its module is imported."""
+
+    def load(self) -> object:
+        self.loads += 1
+        ServedFamily.model_validate({"capability": "point_suggest", "produces": ["polyline"]})
+        raise AssertionError("unreachable")
+
+
+def test_a_plugin_whose_declaration_is_refused_is_skipped_and_the_rest_still_load() -> None:
+    found = registry.installed(
+        [RefusedDeclaration("broken", None), FakeEntry("sam", Driver("sam", {"sam2": POINT}))]
+    )
+
+    assert set(found.providers) == {"sam"}
+    (skip,) = found.skipped
+    assert skip.name == "broken"
+    assert "ValidationError" in skip.reason
+
+
 class TestTheVersionBackstop:
     """pip checks a pin at install; this checks it at import, where `--no-deps`
     and an upgrade-in-place land."""
@@ -238,9 +258,9 @@ class TestMergingCapabilities:
             "dino": Driver("dino", {"grounding-dino": TEXT}),
         }
         assert registry.capabilities(drivers) == {
-            "sam2": POINT.capability,
-            "sam3_video": POINT.capability,
-            "grounding-dino": TEXT.capability,
+            "sam2": POINT.prompts,
+            "sam3_video": POINT.prompts,
+            "grounding-dino": TEXT.prompts,
         }
 
     def test_a_family_two_drivers_disagree_about_declares_nothing(self) -> None:
@@ -259,7 +279,7 @@ class TestMergingCapabilities:
             "acme": Driver("acme", {"sam2": POINT}),
             "zeta": Driver("zeta", {"sam2": POINT}),
         }
-        assert registry.capabilities(drivers) == {"sam2": POINT.capability}
+        assert registry.capabilities(drivers) == {"sam2": POINT.prompts}
 
     def test_a_family_two_drivers_declare_in_different_shapes_is_left_out(self) -> None:
         """Same capability, different ``produces`` — still no honest answer."""

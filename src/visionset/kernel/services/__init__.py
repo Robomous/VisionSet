@@ -25,6 +25,7 @@ from visionset.kernel.services.ingest_service import IngestService
 from visionset.kernel.services.job_service import JobService
 from visionset.kernel.services.preprocessing_recipe_service import PreprocessingRecipeService
 from visionset.kernel.services.project_service import ProjectService
+from visionset.kernel.services.proposal_service import ProposalAcceptance, ProposalService
 from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import (
     EXPORT_REPORT_FILENAME,
@@ -63,6 +64,8 @@ __all__ = [
     "InferenceConnectionService",
     "IngestService",
     "JobService",
+    "ProposalAcceptance",
+    "ProposalService",
     "PreprocessingRecipeService",
     "ProjectService",
     "QualityService",

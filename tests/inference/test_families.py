@@ -23,7 +23,7 @@ from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
 from visionset.inference.sam_provider import SAM_FAMILIES
-from visionset.inference.stub_provider import STUB_FAMILIES
+from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
 from visionset.inference.transformers_provider import DINO_FAMILIES
 from visionset.kernel.domain import ConnectionType, GeometryType, ModelCapability
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
@@ -32,14 +32,19 @@ INSTALLED = registered().providers
 _HTTP_POINT_FAMILIES = frozenset(
     family
     for family, declared in HTTP_FAMILIES.items()
-    if declared.capability is ModelCapability.POINT_SUGGEST
+    if declared.prompts == (ModelCapability.POINT_SUGGEST,)
 )
 _HTTP_TEXT_FAMILIES = frozenset(
     family
     for family, declared in HTTP_FAMILIES.items()
-    if declared.capability is ModelCapability.TEXT_DETECT
+    if declared.prompts == (ModelCapability.TEXT_DETECT,)
 )
-SEGMENTER_FAMILIES = frozenset(SAM_FAMILIES) | frozenset(STUB_FAMILIES) | _HTTP_POINT_FAMILIES
+MULTI_TASK_FAMILIES = frozenset({STUB_MULTI_FAMILY})
+SEGMENTER_FAMILIES = (
+    frozenset(SAM_FAMILIES)
+    | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES)
+    | _HTTP_POINT_FAMILIES
+)
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES
 SUPPORTED_FAMILIES = families_served(INSTALLED)
 """The three declarations, read back from what is installed.
@@ -145,7 +150,8 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
     constants: two drivers claiming one family is refused at resolution, and here
     it would show as the point and text sets overlapping."""
     assert not SEGMENTER_FAMILIES & DETECTOR_FAMILIES
-    assert SUPPORTED_FAMILIES == SEGMENTER_FAMILIES | DETECTOR_FAMILIES
+    assert not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES) & MULTI_TASK_FAMILIES
+    assert SUPPORTED_FAMILIES == SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES
 
 
 # --- reading the family -------------------------------------------------------
@@ -263,6 +269,12 @@ def test_a_build_without_the_runtime_cannot_look_and_says_so(
 @pytest.mark.parametrize("family", sorted(SEGMENTER_FAMILIES))
 def test_every_segmenter_family_answers_points(family: str) -> None:
     assert capabilities_of(family) == [ModelCapability.POINT_SUGGEST]
+
+
+def test_the_multi_task_stand_in_answers_three_prompt_kinds() -> None:
+    assert sorted(capabilities_of(STUB_MULTI_FAMILY)) == sorted(
+        [ModelCapability.CLASS_LIST, ModelCapability.POINT_SUGGEST, ModelCapability.UNPROMPTED]
+    )
 
 
 @pytest.mark.parametrize("family", sorted(DETECTOR_FAMILIES))

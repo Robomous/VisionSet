@@ -1,6 +1,6 @@
 # usage: from visionset.server.routes import _prelabel
-"""What the three pre-label launches share: the connection gate, the shape
-selection and the enqueue-or-join. One spelling, so a job launched alone and a
+"""What the three pre-label launches share: the connection gate, the offer
+resolution and the enqueue-or-join. One spelling, so a job launched alone and a
 job launched inside a batch or project fan-out get the same row.
 
 Underscored because it carries no router: ``routes/__init__`` lists the modules
@@ -13,10 +13,14 @@ from uuid import UUID
 
 from visionset.inference import (
     STUB_MODEL_ID,
+    OutputSelection,
+    ResolvedOffers,
     capabilities_of,
-    effective_produces,
+    named_prompt,
+    named_task,
     not_set_up_message,
-    produces_of,
+    offers_of,
+    resolve_offers,
     unsupported_prompt_message,
     with_families,
 )
@@ -34,6 +38,7 @@ from visionset.kernel.domain import (
     GeometryType,
     InferenceConnection,
     ModelCapability,
+    ServedFamily,
 )
 from visionset.kernel.errors import InferenceConnectionNotSetUp, UnsupportedPrompt
 from visionset.kernel.services import InferenceConnectionService, JobService
@@ -78,6 +83,28 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
         InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
         InferenceDeviceUnavailable: a local connection whose device is not here.
     """
+    connection = ready_connection(workspace, connection_id)
+    if ModelCapability.TEXT_DETECT not in capabilities_of(connection.model_family):
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+    return connection
+
+
+def ready_connection(workspace: WorkspaceDep, connection_id: UUID) -> InferenceConnection:
+    """The connection, once it is known to be set up here — :func:`text_detect_connection`
+    without the question of what it answers.
+
+    Raises:
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: its weights are not here, or its endpoint
+            has not been asked what it answers.
+        LocalInferenceUnavailable: a local connection on a machine without the
+            optional runtime.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
+        InferenceDeviceUnavailable: a local connection whose device is not here.
+    """
     connection = InferenceConnectionService(workspace).get(connection_id)
     (connection,) = with_families(workspace, [connection])
     if connection.connection_type is ConnectionType.LOCAL and connection.model_id != STUB_MODEL_ID:
@@ -85,26 +112,51 @@ def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> Infe
         admit(connection)
     if connection.setup_state is not ConnectionSetupState.READY or not connection.model_family:
         raise InferenceConnectionNotSetUp(not_set_up_message(connection))
-    if ModelCapability.TEXT_DETECT not in capabilities_of(connection.model_family):
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     return connection
 
 
-def selected_produces(
-    connection: InferenceConnection, geometries: list[GeometryType] | None
-) -> frozenset[GeometryType]:
-    """The shapes a run writes — the model's, narrowed to a request's selection.
+def pre_label_offers(
+    workspace: WorkspaceDep,
+    connection_id: UUID,
+    *,
+    geometries: list[GeometryType] | None,
+    task: str | None,
+    prompt: str | None,
+) -> ResolvedOffers:
+    """What a run of that connection asks and writes for this selection, refused up front.
 
-    Checked right after the connection and before the batch, on every pre-label
-    surface, so the plan, the job launch and both fan-outs refuse a bad
-    selection in one place in the order and with no row queued.
+    The gate the plan and every launch share. It reads the family's declared
+    offers through the resolution the run itself uses, so a launch accepted here
+    is one the run will not refuse for its task, prompt or shapes, and nothing
+    is built.
 
     Raises:
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: its weights are not here, or its endpoint
+            has not been asked what it answers.
+        LocalInferenceUnavailable: a local connection on a machine without the
+            optional runtime.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
+        InferenceDeviceUnavailable: a local connection whose device is not here.
+        UnsupportedTask: the model has no offer for the task.
+        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
         GeometryNotProduced: the selection names a shape the model does not produce.
     """
-    return effective_produces(
-        produces_of(connection.model_family),
-        None if geometries is None else frozenset(geometries),
+    connection = ready_connection(workspace, connection_id)
+    offers = offers_of(connection.model_family)
+    if not offers:
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+    return resolve_offers(
+        ServedFamily(offers=offers),
+        OutputSelection(
+            task=named_task(task),
+            prompt=named_prompt(prompt),
+            geometries=None if geometries is None else frozenset(geometries),
+        ),
+        connection_name=connection.name,
     )
 
 
@@ -117,6 +169,8 @@ def launch(
     minimum_confidence: float,
     replace_model_labels: bool,
     geometries: frozenset[GeometryType] | None,
+    task: str | None = None,
+    prompt: str | None = None,
 ) -> tuple[BackgroundJob, bool]:
     """The run for this job: joined if one is live, queued otherwise.
 
@@ -134,6 +188,8 @@ def launch(
                 minimum_confidence,
                 replace_model_labels,
                 geometries,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
             ),
             idempotent=True,
         )

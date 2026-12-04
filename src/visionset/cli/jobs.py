@@ -33,9 +33,15 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.cli.batches import GeometryOption, announce_plan
+from visionset.cli.batches import GeometryOption, PromptOption, TaskOption, announce_plan
 from visionset.cli.inference import ConnectionArgument
-from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, geometry_selection, pre_label_recorded
+from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    geometry_selection,
+    named_prompt,
+    named_task,
+    pre_label_recorded,
+)
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import MARK_TRANSITIONS, AssetProgress
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
@@ -302,6 +308,8 @@ def job_pre_label(
         ),
     ] = False,
     geometry: GeometryOption = None,
+    task: TaskOption = None,
+    prompt: PromptOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -317,6 +325,8 @@ def job_pre_label(
             minimum_confidence=minimum_confidence,
             replace_model_labels=replace_model_labels,
             geometries=geometry_selection(geometry),
+            task=named_task(task),
+            prompt=named_prompt(prompt),
             on_plan=announce_plan,
             on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
             observer=pre_label_observer(Surface.CLI),

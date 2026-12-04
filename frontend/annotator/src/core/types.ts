@@ -317,6 +317,20 @@ export function isPolylineScanAnnotation(annotation: StoredAnnotation): annotati
   return annotation.geometry.type === "polyline_3d";
 }
 
+/**
+ * How a model produced a label. Mirrors `InferenceProvenanceOut`.
+ *
+ * `null` on a field means it was not recorded, never "none". The vocabularies
+ * stay strings: the editor reads them, it does not switch on them.
+ */
+export interface InferenceProvenance {
+  readonly model_id: string;
+  readonly model_revision: string;
+  readonly task: string | null;
+  readonly prompt: string | null;
+  readonly runtime: string | null;
+}
+
 /** One stored annotation, in the asset's own pixel frame. Mirrors `AnnotationOut`. */
 export interface Annotation {
   readonly id: string;
@@ -341,6 +355,12 @@ export interface Annotation {
    * confident wrong answer where an honest absent one belongs.
    */
   readonly job_id: string | null;
+  /**
+   * How a model made this label, or `null` when nothing recorded it. Read-only,
+   * like `job_id`: neither projection below carries it, and an edit keeps the
+   * stored one.
+   */
+  readonly inference: InferenceProvenance | null;
 }
 
 /**

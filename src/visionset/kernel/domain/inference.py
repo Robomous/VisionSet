@@ -35,7 +35,7 @@ from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import ClassVar, Final, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Self, overload
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
@@ -47,9 +47,15 @@ from visionset.kernel.domain.admission import (
     AdmissionVerdict,
     admission_verdict,
 )
+from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
+from visionset.kernel.domain.offers import (
+    ModelCapability,
+    ServedCapability,
+    canonical_offers,
+    legacy_offers,
+)
 from visionset.kernel.domain.schema import GeometryType
-from visionset.kernel.domain.vocabulary import OpenVocabulary
 
 
 class ConnectionType(StrEnum):
@@ -84,27 +90,6 @@ class ConnectionSetupState(StrEnum):
     READY = "ready"
 
 
-# A vocabulary of its own because neither of the other two answers the question.
-# `ConnectionType` says where a model runs and `ConnectionSetupState` says whether
-# its weights arrived; both are silent about whether this model answers the
-# question a caller is about to put to it. A tool offered without that check is a
-# tool that works by being lucky, and the editor shipped exactly that: it picked
-# the first `ready` connection, sent point prompts to a text-prompted detector,
-# and let the server refuse them one click at a time.
-#
-# **The prompt, not the answer.** A region comes back either way, so naming the
-# output would collapse the two members and lose the only distinction that decides
-# whether a request can be made at all.
-#
-# Declared here and **mapped to model families outside**: which `model_type`
-# values a build can serve is a fact about which drivers are installed, and the
-# kernel has no view of that. Each driver declares its own families and the
-# capability each one takes.
-#
-# The reasoning is a comment because this enum is *published*: FastAPI copies a
-# docstring verbatim into `openapi.json`, where RST markup ships as literal
-# backticks and internal rationale ships as API documentation. The docstring is
-# the sentence a client should read, on `ConnectionAction`'s terms.
 class ModelOrigin(StrEnum):
     """Where a connection's weights come from — who published them, not who runs them.
 
@@ -136,29 +121,76 @@ def default_origin(connection_type: ConnectionType) -> ModelOrigin:
     )
 
 
-class ModelCapability(OpenVocabulary):
-    """What a connection's model can be asked for: the kind of prompt it takes."""
-
-    #: Give me the thing under these points.
-    POINT_SUGGEST = "point_suggest"
-    #: Find everything these words name.
-    TEXT_DETECT = "text_detect"
-
-
 class ServedFamily(BaseModel):
-    """What a driver declares about one family: what it takes, and the shapes it answers in.
+    """What a driver declares about one family: the questions it answers, as tuples.
 
-    Prompt kind and output geometry are independent axes — a model that takes
-    words may answer with boxes or with masks — and a declaration carrying only
-    the first left every consumer to assume the second. ``produces`` is declared
-    over ``GeometryType``, every name the domain can address, so a class is
-    askable when it admits any shape the model produces.
+    Each offer is one indivisible ``(task, prompt, produces, modality)``; nothing
+    is ever paired across two of them. ``ServedFamily(capability=..., produces=...)``
+    is the single-prompt declaration every driver wrote before offers existed. It
+    stays valid and is normalised on construction by partitioning ``produces`` by
+    task, so no shape is added and none is lost.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    capability: ModelCapability
-    produces: frozenset[GeometryType] = Field(min_length=1)
+    offers: tuple[ServedCapability, ...] = Field(min_length=1)
+
+    if TYPE_CHECKING:
+
+        @overload
+        def __init__(self, *, offers: tuple[ServedCapability, ...]) -> None: ...
+        @overload
+        def __init__(
+            self, *, capability: ModelCapability, produces: frozenset[GeometryType]
+        ) -> None: ...
+        def __init__(self, **data: Any) -> None: ...
+
+    @model_validator(mode="before")
+    @classmethod
+    def _adapt_a_single_prompt_declaration(cls, data: object) -> object:
+        if not isinstance(data, dict) or not ({"capability", "produces"} & data.keys()):
+            return data
+        if "offers" in data:
+            raise ValueError("declare offers, or a capability with what it produces, not both")
+        rest = {key: value for key, value in data.items() if key not in ("capability", "produces")}
+        capability = ModelCapability(str(data.get("capability")))
+        produces = data.get("produces") or ()
+        return {**rest, "offers": legacy_offers(capability, produces)}
+
+    @field_validator("offers")
+    @classmethod
+    def _in_one_order(cls, offers: tuple[ServedCapability, ...]) -> tuple[ServedCapability, ...]:
+        return canonical_offers(offers)
+
+    @property
+    def prompts(self) -> tuple[ModelCapability, ...]:
+        """Every prompt some offer is asked with, each once, in the offers' order."""
+        return tuple(dict.fromkeys(offer.prompt for offer in self.offers))
+
+    @property
+    def capability(self) -> ModelCapability:
+        """Legacy accessor: the one prompt of a single-prompt family. Read ``prompts``.
+
+        Raises:
+            ValueError: the family is asked with more than one prompt, so no single
+                capability describes it.
+        """
+        if len(self.prompts) != 1:
+            raise ValueError(
+                "this family is asked with "
+                f"{', '.join(prompt.value for prompt in self.prompts)}; "
+                "read prompts or offers, not capability"
+            )
+        return self.prompts[0]
+
+    @property
+    def produces(self) -> frozenset[GeometryType]:
+        """Legacy accessor: every shape some offer answers in, across all of them.
+
+        Never pair it with ``prompts``: that is the cross product offers exist to
+        refuse. Read ``offers``, or ``compatible_offers`` for one question.
+        """
+        return frozenset(shape for offer in self.offers for shape in offer.produces)
 
 
 class Precision(StrEnum):
@@ -854,6 +886,12 @@ PRE_LABEL_REPLACE_KEY: Final = "replace_model_labels"
 PRE_LABEL_GEOMETRIES_KEY: Final = "geometries"
 """Which of the model's shapes a run writes, inside its payload. ``None`` is every one."""
 
+PRE_LABEL_TASK_KEY: Final = "task"
+"""The task a run was asked for, inside its payload. Absent when the launch named none."""
+
+PRE_LABEL_PROMPT_KEY: Final = "prompt"
+"""The prompt kind a run was asked with, inside its payload. Absent when the launch named none."""
+
 
 def pre_label_job_payload(
     job_id: UUID,
@@ -862,14 +900,19 @@ def pre_label_job_payload(
     minimum_confidence: float,
     replace_model_labels: bool = False,
     geometries: AbstractSet[GeometryType] | None = None,
+    *,
+    task: Task | None = None,
+    prompt: ModelCapability | None = None,
 ) -> dict[str, JsonValue]:
     """The payload a pre-labeling job carries. Built here, read here.
 
-    Six facts and no more: which annotation job, which batch it is a segment
-    of, which connection answers, the floor the run applies, whether it may
-    supersede its own earlier labels, and which of the model's shapes it
-    writes. The batch is carried beside the job so a batch listing can find
-    its runs without a join; the job is the unit the run is over.
+    Which annotation job, which batch it is a segment of, which connection
+    answers, the floor the run applies, whether it may supersede its own earlier
+    labels, and which of the model's shapes it writes — and, only when the
+    launch named them, the task and the prompt kind it chose, so a row launched
+    without either is the row it always was. The batch is carried beside the job
+    so a batch listing can find its runs without a join; the job is the unit the
+    run is over.
     """
     selected: JsonValue = (
         None if geometries is None else [shape.value for shape in sorted(geometries)]
@@ -881,6 +924,8 @@ def pre_label_job_payload(
         PRE_LABEL_CONFIDENCE_KEY: minimum_confidence,
         PRE_LABEL_REPLACE_KEY: replace_model_labels,
         PRE_LABEL_GEOMETRIES_KEY: selected,
+        **({} if task is None else {PRE_LABEL_TASK_KEY: task.value}),
+        **({} if prompt is None else {PRE_LABEL_PROMPT_KEY: prompt.value}),
     }
 
 
@@ -1417,3 +1462,18 @@ class InferenceConnection(BaseModel):
                     f"{self.device} runs in {', '.join(one.value for one in offered)}"
                 )
         return self
+
+    @property
+    def recorded_runtime(self) -> str | None:
+        """The driver a run of this connection goes through, as the row records it.
+
+        Read, never resolved: a local connection that never recorded a driver is
+        served by whichever installed driver declares its family, and naming that
+        one here would be working out an answer the row does not hold. An
+        ``http`` connection is always run by the driver whose id is the kind's.
+        """
+        if self.provider_id is not None:
+            return self.provider_id
+        if self.connection_type is ConnectionType.HTTP:
+            return ConnectionType.HTTP.value
+        return None

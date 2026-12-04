@@ -141,6 +141,8 @@ from visionset.kernel import (
     ProjectNameTaken,
     ProjectNotFound,
     PromptPointOutOfBounds,
+    ProposalMismatch,
+    ProposalStale,
     ReleaseContentWouldViolateSchema,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
@@ -176,6 +178,7 @@ from visionset.kernel import (
     UnsupportedPlatform,
     UnsupportedPrompt,
     UnsupportedRuntimeVersion,
+    UnsupportedTask,
     UploadTooLarge,
     VideoDecodeFailed,
     VideoDecoderUnavailable,
@@ -558,6 +561,15 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # shape at all. 422 beside UNSUPPORTED_PROMPT for its reason: the request is
     # what is wrong, and the remedy is a different selection or none.
     GeometryNotProduced: _Http(422),
+    # A task this model has no offer for. 422 beside UNSUPPORTED_PROMPT, one axis
+    # over: the request is what is wrong, and the remedy is another task or model.
+    UnsupportedTask: _Http(422),
+    # A proposal whose id does not match what it says. 422: the body is wrong, and
+    # the remedy is to send the proposal as it was proposed.
+    ProposalMismatch: _Http(422),
+    # What a proposal was made against moved. 409 beside STALE_WRITE: the request
+    # was right for a state that no longer holds, and the remedy is to propose again.
+    ProposalStale: _Http(409),
     # A click past the edge of the picture. 422 beside UNSUPPORTED_PROMPT and
     # not 404 with the asset's own code: the asset is real and was found, and
     # what is wrong is a coordinate in the body. Its own code rather than that

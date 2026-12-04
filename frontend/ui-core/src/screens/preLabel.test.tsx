@@ -208,6 +208,9 @@ function planOf(overrides: Record<string, unknown> = {}): Record<string, unknown
       { name: "lane", reasons: ["no_producible_geometry"] },
       { name: "crossing", reasons: ["no_producible_geometry", "required_attribute"] },
     ],
+    prompt: "text_detect",
+    tasks: ["detect"],
+    class_geometries: [],
     ...overrides,
   };
 }

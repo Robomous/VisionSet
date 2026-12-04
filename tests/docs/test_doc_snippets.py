@@ -43,7 +43,7 @@ NOT_VALID: dict[Key, str] = {
     ): "shape sketch with bare height and width identifiers",
     ("docs/content/api.md", "json", 4): "two example bodies in one block",
     ("docs/content/inference.md", "json", 1): "elided with an ellipsis",
-    ("docs/content/inference.md", "json", 4): "elided point lists",
+    ("docs/content/inference.md", "json", 5): "elided point lists",
     ("docs/content/preprocessing.md", "json", 2): "elided steps and hashes",
 }
 """Fences that are fragments or templates on purpose."""

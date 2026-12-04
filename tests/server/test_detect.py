@@ -35,13 +35,13 @@ from visionset.server.routes import inference as inference_routes
 
 TEXT_DETECT_FAMILY = next(
     family
-    for family, capability in sorted(capabilities(registered().providers).items())
-    if capability is ModelCapability.TEXT_DETECT
+    for family, prompts in sorted(capabilities(registered().providers).items())
+    if prompts == (ModelCapability.TEXT_DETECT,)
 )
 POINT_SUGGEST_FAMILY = next(
     family
-    for family, capability in sorted(capabilities(registered().providers).items())
-    if capability is ModelCapability.POINT_SUGGEST
+    for family, prompts in sorted(capabilities(registered().providers).items())
+    if prompts == (ModelCapability.POINT_SUGGEST,)
 )
 
 

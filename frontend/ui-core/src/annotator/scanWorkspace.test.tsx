@@ -50,6 +50,7 @@ const CAR: WireAnnotation = {
   model_ref: null,
   confidence: null,
   job_id: null,
+  inference: null,
 } as WireAnnotation;
 
 const LOOKING_DOWN: OrbitCamera = { yaw: Math.PI, pitch: 1.2, distance: 30, target: [0, 0, 0] };

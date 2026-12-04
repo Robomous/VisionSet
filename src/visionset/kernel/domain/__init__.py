@@ -34,6 +34,7 @@ from visionset.kernel.domain.annotation import (
     Annotation,
     AnnotationSummary,
     AnnotationTotals,
+    InferenceProvenance,
     Provenance,
 )
 from visionset.kernel.domain.artifact import (
@@ -116,6 +117,14 @@ from visionset.kernel.domain.capabilities import (
     batch_actions,
     connection_actions,
     job_actions,
+)
+from visionset.kernel.domain.compatibility import (
+    TASK_GEOMETRIES,
+    CompatibilityQuestion,
+    OfferKey,
+    ServedCapability,
+    compatible_offers,
+    shapes_of,
 )
 from visionset.kernel.domain.dataset import (
     ClassCount,
@@ -255,7 +264,9 @@ from visionset.kernel.domain.inference import (
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     PRE_LABEL_JOB_TYPE,
+    PRE_LABEL_PROMPT_KEY,
     PRE_LABEL_REPLACE_KEY,
+    PRE_LABEL_TASK_KEY,
     RETARGETABLE_STATES,
     WEIGHT_DOWNLOAD_JOB_TYPE,
     WEIGHT_HOLDING_TYPES,
@@ -267,7 +278,6 @@ from visionset.kernel.domain.inference import (
     DownloadSize,
     InferenceConnection,
     IntegrityCheck,
-    ModelCapability,
     ModelOrigin,
     Precision,
     PreLabelRun,
@@ -324,6 +334,7 @@ from visionset.kernel.domain.media import (
 )
 from visionset.kernel.domain.names import derived_name, normalize_name, normalize_release_tag
 from visionset.kernel.domain.occurrence import FrameOccurrence
+from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.partition import (
     BySegments,
     BySize,
@@ -350,6 +361,8 @@ from visionset.kernel.domain.point_sample import (
 )
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
+    ClassListPrompt,
+    NoPrompt,
     PointPrompt,
     PredictedRegion,
     PredictionRequest,
@@ -504,6 +517,14 @@ from visionset.kernel.domain.project import (
     ProjectStage,
     ProjectStats,
     ReleaseDigest,
+)
+from visionset.kernel.domain.proposals import (
+    PROPOSAL_NAMESPACE,
+    AcceptIntent,
+    Proposal,
+    ProposalOrigin,
+    proposal_id,
+    proposal_matches,
 )
 from visionset.kernel.domain.quality import (
     EVIDENCE_CAP,
@@ -779,6 +800,8 @@ __all__ = [
     "CONNECTION_JOB_KEY",
     "PRE_LABEL_CONFIDENCE_KEY",
     "PRE_LABEL_GEOMETRIES_KEY",
+    "PRE_LABEL_PROMPT_KEY",
+    "PRE_LABEL_TASK_KEY",
     "PRE_LABEL_REPLACE_KEY",
     "RETARGETABLE_STATES",
     "PRE_LABELABLE_STATES",
@@ -1174,6 +1197,7 @@ __all__ = [
     "IngestResult",
     "IngestState",
     "InferenceConnection",
+    "InferenceProvenance",
     "ItemFailure",
     "IssuedToken",
     "KeypointSpec",
@@ -1211,6 +1235,12 @@ __all__ = [
     "ModelCapability",
     "ModelOrigin",
     "ServedFamily",
+    "ServedCapability",
+    "OfferKey",
+    "TASK_GEOMETRIES",
+    "CompatibilityQuestion",
+    "compatible_offers",
+    "shapes_of",
     "MembershipChange",
     "OrphanGuard",
     "Partition",
@@ -1316,6 +1346,14 @@ __all__ = [
     "SplitRecipe",
     "TaskGroup",
     "TextPrompt",
+    "ClassListPrompt",
+    "NoPrompt",
+    "PROPOSAL_NAMESPACE",
+    "AcceptIntent",
+    "Proposal",
+    "ProposalOrigin",
+    "proposal_matches",
+    "proposal_id",
     "ThumbnailBackfill",
     "TimeRange",
     "CountedRange",

@@ -474,7 +474,8 @@ export interface paths {
          *     launching gets one set of answers: an unknown connection is 404
          *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
          *     `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422
-         *     `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not produce is 422
+         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+         *     a `geometries` naming a shape the model does not produce is 422
          *     `GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not
          *     `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected
          *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
@@ -559,7 +560,8 @@ export interface paths {
          *     a connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
          *     weights not here, or its endpoint not yet asked what it answers; a
          *     connection whose model answers places rather than words is 422
-         *     `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not
+         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+         *     a `geometries` naming a shape the model does not
          *     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
          *     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
          *     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
@@ -1888,6 +1890,65 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/assets/{asset_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Annotations
+         * @description Ask a model what it would label on one asset of this job. Nothing is written.
+         *
+         *     The prompt is the job's pinned schema, asked under the plan `GET
+         *     /batches/{batch_id}/pre-label` returns for the same connection and selection;
+         *     geometry is in the asset's native pixels. Proposals are ephemeral: keep the
+         *     response and send selected ones, unchanged, with `origin` to `.../accept`.
+         */
+        post: operations["propose_annotations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/assets/{asset_id}/proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Proposals
+         * @description Store selected proposals as model labels on this asset, all or none.
+         *
+         *     Each must be unchanged from what was proposed against `origin`, or 422
+         *     `PROPOSAL_MISMATCH`; a proposal the pinned schema refuses is 422
+         *     `INVALID_ANNOTATION` (also `CALIBRATION_RESOLUTION_MISMATCH` for 3D). If the
+         *     asset's content, the batch's pin or the connection's model revision or driver
+         *     has moved since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_WRITABLE` (an
+         *     `unreviewed` acceptance needs an untouched asset), `STALE_WRITE`,
+         *     `CALIBRATION_MISSING`. `intent` says who stands behind it: `reviewed` only on a
+         *     person's explicit acceptance. A proposal still stored counts in
+         *     `already_accepted` and is not written twice; one deleted since is written again.
+         *     A stored label is never replaced, so adding proposals as `unreviewed` to an asset
+         *     already accepted into is `ASSET_NOT_WRITABLE`, and re-accepting stored ones as
+         *     `reviewed` leaves the asset `pre_labeled`.
+         */
+        post: operations["accept_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/assignee": {
         parameters: {
             query?: never;
@@ -2071,7 +2132,8 @@ export interface paths {
          *     connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
          *     weights not here, or its endpoint not yet asked what it answers; a
          *     connection whose model answers places rather than words is 422
-         *     `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not
+         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+         *     a `geometries` naming a shape the model does not
          *     produce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404
          *     `JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409
          *     `BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,
@@ -2770,7 +2832,8 @@ export interface paths {
          *     is checked first, as the single-batch launch checks it: an unknown
          *     connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is
          *     409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather
-         *     than words is 422 `UNSUPPORTED_PROMPT`, and a `geometries` naming a shape
+         *     than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
+         *     `UNSUPPORTED_TASK`, and a `geometries` naming a shape
          *     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
          *     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
          *     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
@@ -4419,6 +4482,12 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * AcceptIntent
+         * @description Who stands behind an acceptance, which decides where the labels land.
+         * @enum {string}
+         */
+        AcceptIntent: "reviewed" | "unreviewed";
+        /**
          * ActivityEntryOut
          * @description One thing that happened, derived from a timestamp that already existed.
          */
@@ -4518,6 +4587,7 @@ export interface components {
              * Format: uuid
              */
             id: string;
+            inference: components["schemas"]["InferenceProvenanceOut"] | null;
             /** Job Id */
             job_id: string | null;
             /** Label Class */
@@ -5575,6 +5645,8 @@ export interface components {
             model_revision: string;
             /** Name */
             name: string;
+            /** Offers */
+            offers?: components["schemas"]["OfferOut"][];
             origin: components["schemas"]["ModelOrigin"];
             precision: components["schemas"]["Precision"] | null;
             /** Produces */
@@ -6487,6 +6559,22 @@ export interface components {
          */
         ImageFormat: "jpeg" | "png";
         /**
+         * InferenceProvenanceOut
+         * @description How a model produced a label. A null field was not recorded; it never means "none".
+         */
+        InferenceProvenanceOut: {
+            /** Model Id */
+            model_id: string;
+            /** Model Revision */
+            model_revision: string;
+            /** Prompt */
+            prompt: string | null;
+            /** Runtime */
+            runtime: string | null;
+            /** Task */
+            task: string | null;
+        };
+        /**
          * IngestFailureKind
          * @description What became of one item the run could not simply read, split by remedy.
          *
@@ -6879,7 +6967,7 @@ export interface components {
          * @description What a connection's model can be asked for: the kind of prompt it takes.
          * @enum {string}
          */
-        ModelCapability: "point_suggest" | "text_detect" | (string & {});
+        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | (string & {});
         /**
          * ModelOrigin
          * @description Where a connection's weights come from — who published them, not who runs them.
@@ -7002,6 +7090,24 @@ export interface components {
              * Format: uuid
              */
             track_id: string;
+        };
+        /**
+         * OfferOut
+         * @description One question a model answers: a task, the prompt it is asked with, its shapes.
+         *
+         *     Indivisible: a model offering boxes for words and masks for a point does not
+         *     answer boxes for a point, so a client filters on offers whole and never pairs
+         *     a task from one with a prompt or a shape from another.
+         */
+        OfferOut: {
+            /** Modality */
+            modality: string;
+            /** Produces */
+            produces: components["schemas"]["GeometryType"][];
+            /** Prompt */
+            prompt: string;
+            /** Task */
+            task: string;
         };
         /**
          * ParameterKind
@@ -7221,6 +7327,16 @@ export interface components {
             visibility?: components["schemas"]["VertexVisibility"][];
         };
         /**
+         * PreLabelClassGeometryOut
+         * @description One asked class, and the shapes a run writes it in.
+         */
+        PreLabelClassGeometryOut: {
+            /** Geometries */
+            geometries: components["schemas"]["GeometryType"][];
+            /** Name */
+            name: string;
+        };
+        /**
          * PreLabelConfirmationOut
          * @description What one bulk confirmation of a job's pre-labeled frames did.
          *
@@ -7336,12 +7452,18 @@ export interface components {
         PreLabelPlanOut: {
             /** Asked Classes */
             asked_classes: string[];
+            /** Class Geometries */
+            class_geometries: components["schemas"]["PreLabelClassGeometryOut"][];
             /** Excluded Classes */
             excluded_classes: components["schemas"]["PreLabelExclusionOut"][];
             /** Produces */
             produces: components["schemas"]["GeometryType"][];
+            /** Prompt */
+            prompt: string;
             /** Schema Version */
             schema_version: number;
+            /** Tasks */
+            tasks: string[];
         };
         /**
          * PreLabelRequest
@@ -7361,11 +7483,15 @@ export interface components {
              * @default 0.35
              */
             minimum_confidence: number;
+            /** Prompt */
+            prompt?: string | null;
             /**
              * Replace Model Labels
              * @default false
              */
             replace_model_labels: boolean;
+            /** Task */
+            task?: string | null;
         };
         /**
          * PreLabelRunOut
@@ -7847,6 +7973,10 @@ export interface components {
              * @default 0.35
              */
             minimum_confidence: number;
+            /** Prompt */
+            prompt?: string | null;
+            /** Task */
+            task?: string | null;
         };
         /**
          * ProjectStage
@@ -7941,6 +8071,149 @@ export interface components {
             name?: string | null;
         };
         /**
+         * ProposalAcceptRequest
+         * @description The proposals to store, the origin they were made against, and who stands behind them.
+         */
+        ProposalAcceptRequest: {
+            /** @default unreviewed */
+            intent: components["schemas"]["AcceptIntent"];
+            origin: components["schemas"]["ProposalOriginBody"];
+            /** Proposals */
+            proposals: components["schemas"]["ProposalBody"][];
+        };
+        /**
+         * ProposalAcceptanceOut
+         * @description What an acceptance stored, and how many selected proposals were already stored.
+         */
+        ProposalAcceptanceOut: {
+            /** Already Accepted */
+            already_accepted: number;
+            /** Written */
+            written: components["schemas"]["AnnotationOut"][];
+        };
+        /**
+         * ProposalBody
+         * @description One proposal selected for acceptance, exactly as it was proposed.
+         */
+        ProposalBody: {
+            /** Confidence */
+            confidence: number;
+            /** Geometry */
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label?: string | null;
+            /** Label Class */
+            label_class: string;
+            /** Task */
+            task: string | null;
+        };
+        /**
+         * ProposalOriginBody
+         * @description What a proposal set was made against. Sent back unchanged to accept from it.
+         */
+        ProposalOriginBody: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Model Id */
+            model_id: string;
+            /** Model Ref */
+            model_ref: string;
+            /** Model Revision */
+            model_revision: string;
+            /** Prompt */
+            prompt: string;
+            /** Runtime */
+            runtime: string | null;
+            /** Schema Version */
+            schema_version: number;
+            /** Task */
+            task: string | null;
+        };
+        /**
+         * ProposalOut
+         * @description One region the model proposed, as the class it would be written as. Not stored.
+         */
+        ProposalOut: {
+            /** Confidence */
+            confidence: number;
+            /** Geometry */
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label */
+            label: string | null;
+            /** Label Class */
+            label_class: string;
+            /** Task */
+            task: string | null;
+        };
+        /**
+         * ProposalRequest
+         * @description Which model to ask about one asset of a job, and what to ask it for.
+         */
+        ProposalRequest: {
+            /** Class Geometries */
+            class_geometries?: {
+                [key: string]: components["schemas"]["GeometryType"][];
+            } | null;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** Geometries */
+            geometries?: components["schemas"]["GeometryType"][] | null;
+            /**
+             * Minimum Confidence
+             * @default 0.35
+             */
+            minimum_confidence: number;
+            /** Prompt */
+            prompt?: string | null;
+            /** Task */
+            task?: string | null;
+        };
+        /**
+         * ProposalSetOut
+         * @description What a model proposed for one asset. Nothing is written; accept to store some of it.
+         *
+         *     `plan` is the plan a pre-label run with the same connection and selection
+         *     over the job's batch asks under.
+         */
+        ProposalSetOut: {
+            origin: components["schemas"]["ProposalOriginBody"];
+            plan: components["schemas"]["PreLabelPlanOut"];
+            /** Proposals */
+            proposals: components["schemas"]["ProposalOut"][];
+            /** Regions Discarded */
+            regions_discarded: number;
+            /** Regions Out Of Bounds */
+            regions_out_of_bounds: number;
+        };
+        /**
          * ProviderOut
          * @description An installed inference driver: what it serves, and what it offers by name.
          */
@@ -7950,6 +8223,10 @@ export interface components {
             /** Families */
             families: {
                 [key: string]: string;
+            };
+            /** Offers */
+            offers?: {
+                [key: string]: components["schemas"]["OfferOut"][];
             };
             /** Provider Id */
             provider_id: string;
@@ -10625,6 +10902,8 @@ export interface operations {
                 connection_id: string;
                 /** @description Which of the model's shapes the run would write — `PreLabelRequest.geometries`, for the plan. Repeat the parameter per shape. Omit for every shape the model produces. */
                 geometries?: components["schemas"]["GeometryType"][] | null;
+                task?: string | null;
+                prompt?: string | null;
             };
             header?: never;
             path: {
@@ -13369,6 +13648,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssetProgressOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    propose_annotations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalSetOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposalAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalAcceptanceOut"];
                 };
             };
             /** @description Missing or invalid bearer token */
@@ -19567,7 +20008,7 @@ export interface KnownMembers {
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
-  ModelCapability: "point_suggest" | "text_detect";
+  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";
   SuggestParameter: "tolerance";

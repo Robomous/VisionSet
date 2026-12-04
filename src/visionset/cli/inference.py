@@ -1,7 +1,7 @@
 # usage: from visionset.cli.inference import inference_app
 """``visionset inference`` — configuring where a model may be asked to predict.
 
-Ten commands, so a workspace can be made ready for auto-labeling without a
+Thirteen commands, so a workspace can be made ready for auto-labeling without a
 browser. Eight are one call to ``InferenceConnectionService``; ``size`` and
 ``providers`` are the exceptions and say so — they are about published models and
 installed drivers rather than about a configured row, so they open no workspace
@@ -9,7 +9,8 @@ at all. Four reach a network:
 ``download``, which fetches; ``size``, which reads a listing so that
 ``download`` can be an informed decision; ``check-integrity``, which reads the
 digests a snapshot on disk is compared against; and ``test-endpoint``, which
-asks an http connection's endpoint what it answers.
+asks an http connection's endpoint what it answers. ``plan``, ``propose`` and
+``accept`` are defined in ``visionset.cli.proposals``.
 
 **``download`` and ``check-integrity`` block, and that is ``ingest``'s pattern
 rather than a shortcut.**
@@ -451,9 +452,11 @@ def inference_test_endpoint(
     """Ask an http connection's endpoint what it answers, and record the answer.
 
     One request to the endpoint, which must answer this project's contract —
-    ``{"model_ref": …, "capability": …}``. The capability it declares is what
-    the suggest tool and pre-labeling then offer the connection for. Asking
-    again re-asks and overwrites.
+    ``{"model_ref": …, "capability": …}``, or ``{"model_ref": …, "offers": […]}``
+    under one prompt. What it declares is what the suggest tool and pre-labeling
+    then offer the connection for. Prints the recorded family: the capability
+    name, or for offers their canonical spelling, ``task/prompt:shape,…`` joined
+    by ``;``. Asking again re-asks and overwrites.
 
     Refused for a local connection, which has no endpoint. An endpoint that
     cannot be reached or answers outside the contract is a sentence naming it

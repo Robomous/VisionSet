@@ -43,8 +43,8 @@ visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
 visionset batch list --project P
 visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]...
 visionset batch approve BATCH_ID [--jobs-of N] [--start]
-visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]...
-visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]...
+visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
 visionset batch start|promote BATCH_ID
 visionset batch complete|finish BATCH_ID [--promote]
 
@@ -53,7 +53,7 @@ visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
-visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]...
+visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
 
 visionset track occurrences|list --source SOURCE_ID
 visionset track occurrences --asset ASSET_ID
@@ -99,6 +99,9 @@ visionset inference providers                            # no --workspace: it op
 visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch damaged files only
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
+visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND]
+visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
 visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if it cannot bind
 visionset mcp                                            # stdio; no --json
@@ -544,7 +547,12 @@ are never replaced - and the summary then reads `, replaced K earlier model labe
 `, passed over P frame(s) confirmed in another batch` when it skipped any. `--geometry SHAPE`, repeated for several, writes only those of the shapes the model
 produces - a model answering a box and a polygon for every region writes both unless told
 otherwise - and a shape the model does not produce is refused before anything runs; omitted, the
-run writes every shape the model produces. Progress and the summary are written to stderr; normal
+run writes every shape the model produces. `--task` runs one of the tasks the model offers
+(`detect`, `segment`, `classify`, ...) and `--prompt` says how the schema is asked: `text_detect`
+sends class names as words, `class_list` names them from the model's closed class list, and
+`unprompted` asks nothing. Omitted, the run asks as it always has. A task or prompt the model does
+not offer is refused before a model loads, and `inference plan` with the same options prints
+the plan the run will use. Progress and the summary are written to stderr; normal
 stdout contains `annotations_written`. With `--json`, `items` holds one outcome per job, each
 under its own `job_id`, and `annotations_written` the total - every outcome including
 `regions_discarded` for unmappable model labels and regions in a shape left out, and
@@ -594,7 +602,7 @@ passed over - naming one job is a decision to run it. With `--json` the outcome 
 `job_id` beside the counts.
 
 **`--progress annotated` records that somebody labeled an asset, and no command here but
-`pre-label` writes a label** - geometry comes from a canvas or a model, not from typing. A
+`pre-label` and `inference accept` writes a label** - geometry comes from a canvas or a model, not from typing. A
 release published off a batch driven
 this way reports `annotation_count: 0`, and its manifest says so. These commands exist because the
 lifecycle must be drivable from a script, not because this is how labelling happens. See
@@ -801,8 +809,23 @@ It removes nothing from the shared cache; damaged files are replaced only by
 `download --repair` ([Repairing damaged files](inference.md#repairing-damaged-files)).
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the
-connection names — and records the declared capability on the row. It prints the capability;
-`--json` prints the connection. A local connection is refused: there is no endpoint to ask.
+connection names — and records what the endpoint declared on the row. It prints the recorded
+family: the capability name, or for an endpoint that declared offers their canonical spelling,
+such as `detect/text_detect:bbox;segment/text_detect:polygon`; `--json` prints the connection,
+with the offers under `offers`. A local connection is refused: there is no endpoint to ask.
+
+`plan BATCH_ID CONNECTION` prints the plan a `batch pre-label` with the same `--geometry`,
+`--task` and `--prompt` runs under, and runs no model. `propose JOB_ID ASSET_ID CONNECTION [--class-geometry CLASS=SHAPE[,SHAPE]]...` asks
+the model about one asset and prints what it would write - class, the model's own label,
+confidence and shape, geometry in the asset's native pixels - and **writes nothing**. Its `--json`
+document is what `accept FILE` (or `-` for stdin) reads back: every proposal in it, or only the
+`--only` ids, stored in one write or not at all. Without `--reviewed` they land on an untouched
+asset as `pre_labeled`, as a pre-label run writes them; `--reviewed` says a person looked, and
+the asset lands `annotated`. A stored label is never replaced. An edited proposal is refused with
+`PROPOSAL_MISMATCH`, one made against pixels, a schema pin or a model revision that has since
+changed with `PROPOSAL_STALE`, and accepting the same document twice stores it once - while
+the labels are still stored; see [proposing before writing](batches.md#proposing-before-writing)
+for the edges. `--reviewed` is for the person who looked, never for a script acting on its own.
 
 Covered in full, including the two kinds, where the weights land and why deleting a connection
 never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).
@@ -856,7 +879,6 @@ Use the comparison below to find which surface offers an operation.
 | Schema compare and schema preview | REST, MCP |
 | Re-pinning a batch's schema (`repin`) | REST, MCP |
 | Correction batches | REST, MCP |
-| The pre-label plan (the classes a run would ask about, before it runs) | REST, MCP |
 | Building a batch from assets already ingested, adding and removing its assets, and deleting a batch or a project (`visionset ingest` does create a batch, from a new directory) | REST, MCP (the MCP deletions only with `--allow-destructive`) |
 | Renaming a project | REST |
 | A dataset's change log, and removing an asset from a dataset | REST |

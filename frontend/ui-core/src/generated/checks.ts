@@ -45,6 +45,9 @@ export const checkClassificationBody: Check<Schemas["ClassificationBody"]> =
 export const checkCuboid3DBody: Check<Schemas["Cuboid3DBody"]> =
   /*#__PURE__*/ object({ "center": [true, tuple([isNumber, isNumber, isNumber] as const)], "size": [true, tuple([isNumber, isNumber, isNumber] as const)], "type": [true, lit("cuboid_3d")], "yaw": [true, isNumber] } as const);
 
+export const checkInferenceProvenanceOut: Check<Schemas["InferenceProvenanceOut"]> =
+  /*#__PURE__*/ object({ "model_id": [true, isString], "model_revision": [true, isString], "prompt": [true, either([isString, isNull] as const)], "runtime": [true, either([isString, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
+
 export const checkVertexVisibility: Check<Schemas["VertexVisibility"]> =
   /*#__PURE__*/ oneOf([0, 1, 2] as const);
 
@@ -67,7 +70,7 @@ export const checkPolylineBody: Check<Schemas["PolylineBody"]> =
   /*#__PURE__*/ object({ "points": [true, arrayOf(tuple([isNumber, isNumber] as const))], "type": [true, lit("polyline")], "visibility": [false, arrayOf(checkVertexVisibility)] } as const);
 
 export const checkAnnotationOut: Check<Schemas["AnnotationOut"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "inference": [true, either([checkInferenceProvenanceOut, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
 
 export const checkAnnotationPage: Check<Schemas["AnnotationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnnotationOut)], "total": [true, isInteger] } as const);
@@ -214,10 +217,13 @@ export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
 
 export const checkModelCapability: Check<Schemas["ModelCapability"]> =
-  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect"] as const);
+  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted"] as const);
 
 export const checkModelOrigin: Check<Schemas["ModelOrigin"]> =
   /*#__PURE__*/ oneOf(["huggingface", "custom", "robomous"] as const);
+
+export const checkOfferOut: Check<Schemas["OfferOut"]> =
+  /*#__PURE__*/ object({ "modality": [true, isString], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, isString], "task": [true, isString] } as const);
 
 export const checkPrecision: Check<Schemas["Precision"]> =
   /*#__PURE__*/ oneOf(["fp16", "fp32"] as const);
@@ -232,7 +238,7 @@ export const checkWeightsCacheOut: Check<Schemas["WeightsCacheOut"]> =
   /*#__PURE__*/ object({ "bytes_cached": [true, isInteger], "bytes_total": [true, either([isInteger, isNull] as const)], "files_damaged": [true, isInteger], "files_expected": [true, either([isInteger, isNull] as const)], "files_missing": [true, isInteger], "status": [true, checkWeightsAvailability] } as const);
 
 export const checkConnectionOut: Check<Schemas["ConnectionOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkConnectionAction)], "capabilities": [true, arrayOf(checkModelCapability)], "connection_type": [true, checkConnectionType], "created_at": [true, isString], "credential_env": [true, either([isString, isNull] as const)], "device": [true, either([isString, isNull] as const)], "download": [true, either([checkWeightDownloadOut, isNull] as const)], "endpoint_url": [true, either([isString, isNull] as const)], "id": [true, isString], "integrity_check": [true, either([checkIntegrityCheckOut, isNull] as const)], "model_id": [true, isString], "model_revision": [true, isString], "name": [true, isString], "offers": [false, arrayOf(checkOfferOut)], "origin": [true, checkModelOrigin], "precision": [true, either([checkPrecision, isNull] as const)], "produces": [true, arrayOf(checkGeometryType)], "provider_id": [true, either([isString, isNull] as const)], "setup_state": [true, checkConnectionSetupState], "updated_at": [true, isString], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
 
 export const checkConnectionPage: Check<Schemas["ConnectionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkConnectionOut)], "total": [true, isInteger] } as const);
@@ -414,6 +420,9 @@ export const checkPreLabelFanOutItemOut: Check<Schemas["PreLabelFanOutItemOut"]>
 export const checkPreLabelFanOutOut: Check<Schemas["PreLabelFanOutOut"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkPreLabelFanOutItemOut)], "total": [true, isInteger] } as const);
 
+export const checkPreLabelClassGeometryOut: Check<Schemas["PreLabelClassGeometryOut"]> =
+  /*#__PURE__*/ object({ "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
+
 export const checkPreLabelExclusionReason: Check<Schemas["PreLabelExclusionReason"]> =
   /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute"] as const);
 
@@ -421,7 +430,7 @@ export const checkPreLabelExclusionOut: Check<Schemas["PreLabelExclusionOut"]> =
   /*#__PURE__*/ object({ "name": [true, isString], "reasons": [true, arrayOf(checkPreLabelExclusionReason)] } as const);
 
 export const checkPreLabelPlanOut: Check<Schemas["PreLabelPlanOut"]> =
-  /*#__PURE__*/ object({ "asked_classes": [true, arrayOf(isString)], "excluded_classes": [true, arrayOf(checkPreLabelExclusionOut)], "produces": [true, arrayOf(checkGeometryType)], "schema_version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "asked_classes": [true, arrayOf(isString)], "class_geometries": [true, arrayOf(checkPreLabelClassGeometryOut)], "excluded_classes": [true, arrayOf(checkPreLabelExclusionOut)], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, isString], "schema_version": [true, isInteger], "tasks": [true, arrayOf(isString)] } as const);
 
 export const checkPreviewAnnotationOut: Check<Schemas["PreviewAnnotationOut"]> =
   /*#__PURE__*/ object({ "attributes": [true, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, either([isNumber, isNull] as const)], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label_class": [true, isString], "model_ref": [true, either([isString, isNull] as const)], "provenance": [true, oneOf(["human", "model", "import"] as const)], "schema_version": [true, isInteger] } as const);
@@ -480,6 +489,18 @@ export const checkProjectPage: Check<Schemas["ProjectPage"]> =
 export const checkProjectStatsOut: Check<Schemas["ProjectStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotated_pct": [true, isNumber], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "class_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "last_ingest_at": [false, either([isString, isNull] as const)], "project_id": [true, isString] } as const);
 
+export const checkProposalAcceptanceOut: Check<Schemas["ProposalAcceptanceOut"]> =
+  /*#__PURE__*/ object({ "already_accepted": [true, isInteger], "written": [true, arrayOf(checkAnnotationOut)] } as const);
+
+export const checkProposalOriginBody: Check<Schemas["ProposalOriginBody"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "connection_id": [true, isString], "content_hash": [true, isString], "job_id": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "prompt": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "task": [true, either([isString, isNull] as const)] } as const);
+
+export const checkProposalOut: Check<Schemas["ProposalOut"]> =
+  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString], "task": [true, either([isString, isNull] as const)] } as const);
+
+export const checkProposalSetOut: Check<Schemas["ProposalSetOut"]> =
+  /*#__PURE__*/ object({ "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
+
 export const checkRuntimeDecisionOut: Check<Schemas["RuntimeDecisionOut"]> =
   /*#__PURE__*/ object({ "code": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "supported": [true, isBoolean] } as const);
 
@@ -487,7 +508,7 @@ export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
   /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
 
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
-  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
+  /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "offers": [false, mapOf(arrayOf(checkOfferOut))], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
 
 export const checkRuntimeReasonOut: Check<Schemas["RuntimeReasonOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
@@ -697,6 +718,7 @@ export const checkWorkspaceSettingsOut: Check<Schemas["WorkspaceSettingsOut"]> =
 // `tests/scripts/checks_wiring.test.mjs` can pair every call with its own operationId.
 
 export const checkAbortVideoImport = checkNoContent;
+export const checkAcceptProposals = checkProposalAcceptanceOut;
 export const checkAddAnnotations = checkAnnotationPage;
 export const checkAddBatchAssets = checkBatchMembershipOut;
 export const checkAppendVideoImportFrames = checkVideoImportOut;
@@ -808,6 +830,7 @@ export const checkPreLabelProjectBatches = checkPreLabelFanOutOut;
 export const checkPreviewPreprocessing = checkPreprocessingPreviewOut;
 export const checkPreviewSchemaChange = checkSchemaChangePreviewOut;
 export const checkPromoteBatch = checkAssetPage;
+export const checkProposeAnnotations = checkProposalSetOut;
 export const checkPublishRelease = checkReleaseOut;
 export const checkPublishSchemaDraft = checkSchemaPublicationOut;
 export const checkRegisterImageSource = checkSourceOut;

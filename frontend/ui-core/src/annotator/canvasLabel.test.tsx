@@ -44,6 +44,7 @@ function annotation(id: string, labelClass: string, overrides: Record<string, un
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
     ...overrides,
   };
 }

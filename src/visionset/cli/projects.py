@@ -32,15 +32,17 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.cli.batches import GeometryOption, announce_plan
+from visionset.cli.batches import GeometryOption, PromptOption, TaskOption, announce_plan
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
-    effective_produces,
+    OutputSelection,
     geometry_selection,
+    named_prompt,
+    named_task,
     pre_label_selection,
+    resolved_for,
     select_pre_labelable,
-    served_for,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.services import (
@@ -139,6 +141,8 @@ def project_pre_label(
         ),
     ] = DEFAULT_MINIMUM_CONFIDENCE,
     geometry: GeometryOption = None,
+    task: TaskOption = None,
+    prompt: PromptOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -146,8 +150,8 @@ def project_pre_label(
 
     One batch after another, each the same run `batch pre-label` makes; blocks
     because a terminal has no dispatcher. The connection is checked first: an
-    unknown connection, one not set up yet, one whose model answers places
-    rather than words, or a `--geometry` it does not produce is refused before
+    unknown connection, one not set up yet, a `--task` or `--prompt` it does
+    not offer, or a `--geometry` it does not produce is refused before
     the selection is read. The selection is refused whole before the first
     forward pass: a batch outside the project, a named batch that is not open,
     a project with no open batch, or a pinned schema with no class a shape
@@ -156,16 +160,22 @@ def project_pre_label(
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         connection_id = InferenceConnectionService(service).resolve(connection).id
-        declared = served_for(service, connection_id)
         geometries = geometry_selection(geometry)
-        produces = effective_produces(declared.produces, geometries)
-        selected = select_pre_labelable(service, resolved.id, produces, batch)
+        chosen_task, chosen_prompt = named_task(task), named_prompt(prompt)
+        offers = resolved_for(
+            service,
+            connection_id,
+            OutputSelection(task=chosen_task, prompt=chosen_prompt, geometries=geometries),
+        )
+        selected = select_pre_labelable(service, resolved.id, offers.produces, batch)
         ran = pre_label_selection(
             service,
             selected,
             connection_id=connection_id,
             minimum_confidence=minimum_confidence,
             geometries=geometries,
+            task=chosen_task,
+            prompt=chosen_prompt,
             on_batch=lambda one: note(f"Batch {one.name!r}:"),
             on_plan=lambda _one, index, plan: announce_plan(plan) if index == 0 else None,
             on_progress=lambda one, done, total: note(

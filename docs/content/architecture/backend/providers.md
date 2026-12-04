@@ -16,7 +16,7 @@ construction. Install one on the same terms you install anything else from an in
 ## Closed capabilities, open providers
 
 A capability is what a connection can be asked for, and the vocabulary is
-[`ModelCapability`](../../../../src/visionset/kernel/domain/inference.py) - `point_suggest` and
+[`ModelCapability`](../../../../src/visionset/kernel/domain/offers.py) - `point_suggest` and
 `text_detect` today. **A provider may serve a capability and can never introduce one.** Each
 member exists because a surface renders it, so a capability nothing can draw would be a
 connection declaring an ability no caller could use.
@@ -37,28 +37,95 @@ protocol with data members raises.
 | Member | What it is |
 | --- | --- |
 | `provider_id: str` | What the driver calls itself. Distinct from its entry-point name, which is packaging metadata: two strings, and only this one is the contract |
-| `families: Mapping[str, ServedFamily]` | Which `model_type` values this driver serves, and for each what it may be asked for and the shapes it answers in |
+| `families: Mapping[str, ServedFamily]` | Which `model_type` values this driver serves, and for each the questions it answers, as offers |
 | `curated: tuple[CuratedModel, ...]` | Checkpoints offered by name. Empty is legitimate - a driver that runs whatever it is pointed at curates nothing |
 | `build(connection, *, family, workspace_root) -> Runner` | The thing that will answer for this connection |
 
 `families` is a mapping and not a set, and that is the whole derivation guarantee: a family
-acquires an adapter, a declared capability and its declared output shapes in one edit. Declaring
-them separately is how a family comes to run fine while every client filtering on the declaration
-stops offering it - or offers it classes the answer can never be written to.
+acquires an adapter and its declared offers in one edit. Declaring them separately is how a
+family comes to run fine while every client filtering on the declaration stops offering it - or
+offers it classes the answer can never be written to.
 
-A `ServedFamily` carries both axes because they are independent: a model that takes words may
-answer with boxes or with masks, and a declaration carrying only the prompt kind left every
-consumer to assume the other. `produces` is a non-empty `frozenset[GeometryType]`, the domain's
-whole geometry vocabulary, so a class is askable when it admits any shape the model produces.
+### Declaring offers
+
+A `ServedFamily` is a non-empty tuple of **offers**, each one indivisible
+[`ServedCapability`](../../../../src/visionset/kernel/domain/offers.py):
+
+```text
+ServedCapability(task, prompt, produces, modality="image")
+```
+
+`task` is a `Task` (`detect`, `segment`, `obb`, `pose`, `classify`, `semantic`), `prompt` is a
+`ModelCapability`, and `produces` is the non-empty set of `GeometryType` shapes *that* offer
+answers in. Sets never cross an offer's boundary: a family answering boxes for words and masks for
+a point declares two offers, and nothing ever pairs the words of one with the masks of the other.
+The rule is settled in
+[a model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
+
+An offer exists only where the kernel's task table pairs its task and shapes:
+
+| Task | May answer in |
+| --- | --- |
+| `detect` | `bbox` |
+| `segment` | `polygon`, `mask` |
+| `obb` | `obb` |
+| `pose` | `keypoints` |
+| `classify` | `classification_tag` |
+| `semantic` | `mask` |
+
+`depth` and any task outside the table are refused at construction, as are a shape outside the
+task's row, an empty `produces`, any modality but `image`, and two offers of one family sharing a
+`(task, prompt)` pair - merge their shapes instead. Offers are kept in one canonical order, so two
+drivers declaring the same offers in a different order declare the same family.
+
+`ServedFamily` keeps two read-only **legacy accessors** for code written before offers:
+`capability` is the prompt of a single-prompt family and raises `ValueError` for a family asked
+with several, and `produces` is the union of every offer's shapes. Neither may be paired with the
+other or with `prompts` - that is the cross product offers exist to refuse. Read `offers` and
+`prompts`.
+
+**The single-prompt declaration stays valid.** `ServedFamily(capability=..., produces=...)` is
+what every driver wrote before offers existed, and it is adapted on construction rather than
+migrated: `produces` is partitioned by task - `bbox` to `detect`; `polygon` and `mask` to
+`segment`; `obb`, `keypoints` and `classification_tag` to their own task - all under the one
+prompt. Nothing is added and nothing lost, so `{bbox, polygon}` becomes one `detect` and one
+`segment` offer. A shape no task answers in (`polyline`, `cuboid_3d`, `polyline_3d`) fails the
+declaration rather than being dropped, so the adapter is lossless only for the shapes some task
+answers in. A plugin whose declaration fails while it loads is skipped by discovery with the
+reason, like a plugin pinned to another VisionSet; every other driver still loads. There is no contract version bump: the change is additive
+and your `visionset` requirement pin remains the compatibility mechanism.
+
+What ships today, as offers:
+
+| Driver | Families | Offers |
+| --- | --- | --- |
+| `sam` | `sam`, `sam2`, `sam2_video`, `sam3_video` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `(detect, text_detect, {bbox})` |
+| `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
+| `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |
+| `http` | a negotiated offer set | whatever the endpoint declared under one prompt, within what that prompt can deliver |
+
+A point-prompted `detect` offer is the box around the mask the click selected - the same answer
+`masks.py` has always turned into either shape.
+
+Which offers answer a question is
+[`compatible_offers`](../../../../src/visionset/kernel/domain/compatibility.py) and nothing else:
+an offer matches when every axis the question names matches *it*, and it shares a shape with the
+question's geometries. Every task list, prompt list and shape list a surface shows is a projection
+of that relation - `capabilities_of`, `produces_of` and the wire's `offers` read it, they never
+rebuild it from two sets.
 
 `build` is told which family it resolved to rather than working it out. More than one
 architecture can answer the same prompt kind while loading through different classes, and a
 connection does not always carry the family - it is declared by the snapshot on disk. **`build`
 loads nothing**: weights load lazily inside what it returns, so a caller may build one to find
-out whether a connection *could* run. What comes back satisfies the port the declared capability
+out whether a connection *could* run. What comes back satisfies the port each offer's prompt
 implies - `point_suggest` a
 [`PointSegmenter`](../../../../src/visionset/kernel/ports/point_segmenter.py), `text_detect` a
-[`ModelProvider`](../../../../src/visionset/kernel/ports/model_provider.py).
+[`ModelProvider`](../../../../src/visionset/kernel/ports/model_provider.py) - so a family offering
+both prompts builds one runner satisfying both ports, and answers each prompt only in the shapes
+of the offers asked that way.
 
 **`WeightsSource`** is optional, and a driver whose model runs somewhere else simply is not one:
 
@@ -78,8 +145,36 @@ is not checkable.
 
 **The shipped hosted driver is `http`**
 ([`inference/http_provider.py`](../../../../src/visionset/inference/http_provider.py)). It serves
-`point_suggest` and `text_detect` - its family names *are* the capability names, because the
-family an `http` connection records is the capability its endpoint declared, verbatim - declares no
+`point_suggest` and `text_detect` - its single-capability family names *are* the capability
+names, because the family an `http` connection records is what its endpoint declared. An endpoint
+answering
+`{"model_ref", "capability"}` records that name and is adapted like any single-prompt declaration;
+one answering `{"model_ref", "offers": [{"task", "prompt", "produces"}, ...]}` records the offers
+in one canonical spelling (`detect/text_detect:bbox;segment/text_detect:mask`), which the
+driver's `families` mapping reads back without listing it. Two further limits apply to an
+endpoint, and to no other driver:
+
+- **One prompt per endpoint, until clients read offers.** A connection still publishes
+  `capabilities` and `produces` beside `offers`, and those are unions: for one prompt they mean
+  exactly what they always meant, and across two they would read as pairs nobody declared. So an
+  endpoint may declare several offers under one prompt - differing in task or shape - and is
+  refused if its offers span two. The rule lifts when clients read `offers`; a driver's own
+  families are unaffected.
+- **Only what an answer can become here.** A point is answered with a mask this build turns into
+  an outline or its box, so a `point_suggest` offer is `(detect, {bbox})` or
+  `(segment, {polygon})`. Words are answered in the domain's geometry JSON, so a `text_detect`
+  offer is `(detect, {bbox})`, `(segment, {polygon, mask})` or `(obb, {obb})`. Anything else -
+  keypoints and tags need schema structure an endpoint cannot see - is refused.
+
+An unknown task, prompt, shape, pairing, duplicate pair, offers across two prompts, an offer
+outside those, or a `capability` sent beside offers that do not include it **fails closed**: the
+endpoint is refused with `InferenceEndpointUnavailable` naming what was wrong, and nothing is
+recorded. Offers identical to a single-capability family record that family's name.
+
+**Strictness follows the declaration.** A runner for an endpoint that declared offers refuses an
+answer in a shape its `text_detect` offers did not name. A single-`capability` endpoint's regions
+pass through as they always did, and one whose shape the run cannot write is dropped and counted
+(`incompatible_geometry`) by the pre-label run, never failing the call. It declares no
 `WeightsSource`, and builds a runner that speaks the endpoint contract in
 [`docs/content/inference.md`](../../inference.md#serving-a-model-over-http-the-endpoint-contract).
 The driver checks the endpoint's host against the host policy in
@@ -156,7 +251,9 @@ from visionset.kernel.domain import (
     ModelCapability,
     PointPrompt,
     PredictionRequest,
+    ServedCapability,
     ServedFamily,
+    Task,
 )
 from visionset.kernel.errors import UnsupportedPrompt
 
@@ -181,8 +278,13 @@ class MyProvider:
     provider_id: Final = "my-driver"
     families: Final = {
         "my_model_type": ServedFamily(
-            capability=ModelCapability.POINT_SUGGEST,
-            produces=frozenset({GeometryType.POLYGON, GeometryType.BBOX}),
+            offers=(
+                ServedCapability(
+                    task=Task.SEGMENT,
+                    prompt=ModelCapability.POINT_SUGGEST,
+                    produces=frozenset({GeometryType.POLYGON}),
+                ),
+            )
         )
     }
     curated: Final[tuple[CuratedModel, ...]] = ()
@@ -213,16 +315,24 @@ a port docstring binds nobody until something checks it on every implementation 
 
 What it holds a driver to: that it satisfies `Provider` under `isinstance`; that its
 `provider_id` is non-blank and unique across the installed set; that `families` is non-empty and
-every value is a `ServedFamily` declaring at least one shape; that every curated entry names a
+every value is a `ServedFamily` whose every offer declares at least one shape; that every curated entry names a
 family its own driver
 serves and is pinned to a commit; that declaring `WeightsSource` is all-or-nothing and a driver
 that declares it can price a checkpoint it offers; that what `build` returns satisfies the port
-its declared capability implies; that a runner refuses a prompt kind it does not take with a
+each of its offers' prompts implies; that a runner refuses a prompt kind none of its offers takes with a
 sentence naming what it does support; that every answer carries the `model_ref` that produced it;
-that there is exactly one answer per target, in the order asked; that a text-prompted runner
-answers in a shape its family declares; and that a driver declaring no `WeightsSource` is built
+that there is exactly one answer per target, in the order asked, for every prompt the family is
+offered with; that a text-prompted runner answers only in a shape its text offers declare - never
+in a shape only its other offers produce; and that a driver declaring no `WeightsSource` is built
 against a hosted connection and still answers once per target, in order - the suite runs its own
 contract-speaking endpoint for that.
+
+The suite also carries a multi-task double, `TwoTask` - boxes for words, masks for a point - as
+the proof that disjoint offers never combine: no cross-product question is answered, and its one
+checkpoint appears exactly once in each task list it is offered for.
+
+The wire's `offers` field is **optional in the published schema on purpose**: a client built
+before it existed, and every hand-built test stub, keeps validating. The server always sends it.
 
 **Run it against your own driver by installing your driver, not by injecting a fake.** The suite
 derives its subjects from the entry-point group, so a real distribution is picked up

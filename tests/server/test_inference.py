@@ -32,6 +32,7 @@ from visionset.kernel.domain import (
     ServedFamily,
     WeightsAvailability,
     WeightsCache,
+    shapes_of,
 )
 from visionset.kernel.errors import LocalInferenceUnavailable, WeightsDamaged
 from visionset.kernel.services import InferenceConnectionService
@@ -1096,10 +1097,15 @@ def test_a_connection_declares_the_shapes_its_model_answers_in(
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: family)
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = _made_ready(client)
-        expected = sorted(shape.value for shape in declared.produces)
+        expected = sorted(shape.value for shape in shapes_of(declared.offers))
         assert made["produces"] == expected
+        assert [(one["task"], one["prompt"], one["produces"]) for one in made["offers"]] == [
+            (one.task.value, one.prompt.value, sorted(shape.value for shape in one.produces))
+            for one in declared.offers
+        ]
         listed = client.get("/inference/connections").json()["items"]
         assert [one["produces"] for one in listed] == [expected]
+        assert [one["offers"] for one in listed] == [made["offers"]]
 
 
 def test_a_connection_says_where_its_weights_come_from(client: TestClient) -> None:

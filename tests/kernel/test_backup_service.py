@@ -16,6 +16,7 @@ import shutil
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
+from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import published_release
@@ -464,6 +465,52 @@ def test_a_pre_migration_backup_restores_and_migrates_again_on_open(
         assert reopened.format_version == FORMAT_VERSION
     assert len(_pre_migration_backups(root)) == 1
     assert _releases(root) == _releases(stale)
+
+
+def test_a_backup_from_before_inference_records_restores_with_its_labels_unknown(
+    workspace_copy: Path, tmp_path: Path
+) -> None:
+    """A generation-31 workspace: its model label keeps what it said and gains no record."""
+    shutil.rmtree(workspace_copy / BACKUPS_DIRNAME)
+    connection = sqlite3.connect(workspace_copy / "visionset.db")
+    with connection:
+        connection.execute("ALTER TABLE annotation DROP COLUMN inference_id")
+        connection.execute("DROP TABLE inference_provenance")
+        connection.execute(
+            "INSERT INTO annotation (id, asset_id, label_class, schema_version, geometry,"
+            " provenance, model_ref, confidence)"
+            " SELECT ?, id, 'sign', 1, ?, 'model', 'acme/detector@abc123', 0.7 FROM asset"
+            " ORDER BY rowid LIMIT 1",
+            (uuid4().hex, '{"type": "bbox", "x": 1, "y": 2, "width": 3, "height": 4}'),
+        )
+        connection.execute(f"UPDATE {META_TABLE} SET format_version = 31")
+        (label_id, asset_id) = connection.execute(
+            "SELECT id, asset_id FROM annotation WHERE provenance = 'model'"
+        ).fetchone()
+    connection.close()
+
+    WorkspaceService.backups().backup(workspace_copy, tmp_path / "backup")
+    restored = WorkspaceService.backups().restore(tmp_path / "backup", tmp_path / "restored")
+    assert (restored.format_version, restored.migrates_on_open) == (31, True)
+
+    root = tmp_path / "restored"
+    with WorkspaceService.open(root) as reopened:
+        assert reopened.format_version == FORMAT_VERSION
+        with reopened.unit_of_work() as uow:
+            (label,) = uow.annotations.list(UUID(asset_id))
+        releases = ReleaseService(reopened)
+        project = ProjectService(reopened).resolve("road-signs")
+        published = releases.list(ProjectService(reopened).get_dataset(project.id).id)
+        assert published
+        assert all(releases.verify(one.id).ok for one in published)
+    assert (label.id.hex, label.provenance, label.model_ref, label.confidence) == (
+        label_id,
+        "model",
+        "acme/detector@abc123",
+        0.7,
+    )
+    assert label.inference is None
+    assert _releases(root) == _releases(workspace_copy)
 
 
 def test_no_backup_is_taken_for_a_fresh_or_a_current_workspace(tmp_path: Path) -> None:

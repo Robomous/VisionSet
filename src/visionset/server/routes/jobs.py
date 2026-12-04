@@ -21,8 +21,9 @@ from uuid import UUID
 
 from fastapi import Query, Response, status
 
-from visionset.inference import require_detectable_schema
-from visionset.kernel.services import JobService
+from visionset.inference import named_prompt, named_task, propose, require_detectable_schema
+from visionset.kernel.errors import ProposalMismatch
+from visionset.kernel.services import JobService, ProposalService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -37,8 +38,12 @@ from visionset.server.models import (
     PreLabelConfirmationSet,
     PreLabelRequest,
     ProgressCounts,
+    ProposalAcceptanceOut,
+    ProposalAcceptRequest,
+    ProposalRequest,
+    ProposalSetOut,
 )
-from visionset.server.routes._prelabel import launch, selected_produces, text_detect_connection
+from visionset.server.routes._prelabel import launch, pre_label_offers
 
 router = protected_router(prefix="/jobs", tags=["jobs"])
 
@@ -166,7 +171,8 @@ def pre_label_job(
     connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
     weights not here, or its endpoint not yet asked what it answers; a
     connection whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `geometries` naming a shape the model does not
+    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+    a `geometries` naming a shape the model does not
     produce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404
     `JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409
     `BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,
@@ -193,10 +199,15 @@ def pre_label_job(
     watch one run instead of paying for the same inference twice — and so does
     `POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.
     """
-    connection = text_detect_connection(workspace, body.connection_id)
-    produces = selected_produces(connection, body.geometries)
+    offers = pre_label_offers(
+        workspace,
+        body.connection_id,
+        geometries=body.geometries,
+        task=body.task,
+        prompt=body.prompt,
+    )
     job, batch = JobService(workspace).require_pre_labelable(job_id)
-    require_detectable_schema(workspace, batch, produces)
+    require_detectable_schema(workspace, batch, offers.produces)
     row, _ = launch(
         workspace,
         job,
@@ -205,6 +216,8 @@ def pre_label_job(
         minimum_confidence=body.minimum_confidence,
         replace_model_labels=body.replace_model_labels,
         geometries=None if body.geometries is None else frozenset(body.geometries),
+        task=body.task,
+        prompt=body.prompt,
     )
     # Woken even when the answer is a run that already existed: what came back
     # may be `queued`, and the dispatcher it waits for sleeps on its own interval.
@@ -320,3 +333,66 @@ def confirm_pre_labeled(
     threshold = None if body is None else body.min_confidence
     found = JobService(workspace).confirm_pre_labeled(job_id, min_confidence=threshold)
     return PreLabelConfirmationOut.of(found)
+
+
+@router.post("/{job_id}/assets/{asset_id}/proposals", responses=documented(404, 409))
+def propose_annotations(
+    workspace: WorkspaceDep, job_id: UUID, asset_id: UUID, body: ProposalRequest
+) -> ProposalSetOut:
+    """Ask a model what it would label on one asset of this job. Nothing is written.
+
+    The prompt is the job's pinned schema, asked under the plan `GET
+    /batches/{batch_id}/pre-label` returns for the same connection and selection;
+    geometry is in the asset's native pixels. Proposals are ephemeral: keep the
+    response and send selected ones, unchanged, with `origin` to `.../accept`.
+    """
+    proposed = propose(
+        workspace,
+        job_id=job_id,
+        asset_id=asset_id,
+        connection_id=body.connection_id,
+        task=named_task(body.task),
+        prompt=named_prompt(body.prompt),
+        geometries=None if body.geometries is None else frozenset(body.geometries),
+        class_geometries=(
+            None
+            if body.class_geometries is None
+            else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
+        ),
+        minimum_confidence=body.minimum_confidence,
+    )
+    return ProposalSetOut.of(proposed)
+
+
+@router.post("/{job_id}/assets/{asset_id}/proposals/accept", responses=documented(404, 409))
+def accept_proposals(
+    workspace: WorkspaceDep, job_id: UUID, asset_id: UUID, body: ProposalAcceptRequest
+) -> ProposalAcceptanceOut:
+    """Store selected proposals as model labels on this asset, all or none.
+
+    Each must be unchanged from what was proposed against `origin`, or 422
+    `PROPOSAL_MISMATCH`; a proposal the pinned schema refuses is 422
+    `INVALID_ANNOTATION` (also `CALIBRATION_RESOLUTION_MISMATCH` for 3D). If the
+    asset's content, the batch's pin or the connection's model revision or driver
+    has moved since, 409 `PROPOSAL_STALE`: propose again. Other 409s are the write gate's:
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_WRITABLE` (an
+    `unreviewed` acceptance needs an untouched asset), `STALE_WRITE`,
+    `CALIBRATION_MISSING`. `intent` says who stands behind it: `reviewed` only on a
+    person's explicit acceptance. A proposal still stored counts in
+    `already_accepted` and is not written twice; one deleted since is written again.
+    A stored label is never replaced, so adding proposals as `unreviewed` to an asset
+    already accepted into is `ASSET_NOT_WRITABLE`, and re-accepting stored ones as
+    `reviewed` leaves the asset `pre_labeled`.
+    """
+    try:
+        origin = body.origin.to_domain()
+    except ValueError as exc:
+        raise ProposalMismatch(f"the origin names no known task or prompt: {exc}") from None
+    if origin.asset_id != asset_id:
+        raise ProposalMismatch(
+            f"these proposals were made for asset {origin.asset_id}, not asset {asset_id}"
+        )
+    accepted = ProposalService(workspace).accept(
+        job_id, origin, [one.to_domain() for one in body.proposals], intent=body.intent
+    )
+    return ProposalAcceptanceOut.of(accepted)

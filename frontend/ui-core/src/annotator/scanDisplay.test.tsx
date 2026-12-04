@@ -74,6 +74,7 @@ const CAR = {
   model_ref: null,
   confidence: null,
   job_id: null,
+  inference: null,
 } as const;
 
 function pointBuffer(count: number): ArrayBuffer {

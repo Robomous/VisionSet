@@ -133,6 +133,9 @@ function planFor(request: Request): Answer {
       asked_classes: produces.includes("polygon") ? ["person", "lane"] : ["person"],
       produces,
       excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"] }, ...lane],
+      prompt: "text_detect",
+      tasks: ["detect"],
+      class_geometries: [],
     },
   };
 }

@@ -60,7 +60,7 @@ from visionset.inference.snapshot_guard import (
     standing_damage_message,
     verdict_stamp,
 )
-from visionset.inference.stub_provider import STUB_FAMILY, STUB_MODEL_ID
+from visionset.inference.stub_provider import STUB_MODEL_ID, stub_family_of
 from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
@@ -310,7 +310,7 @@ def _local(connection: InferenceConnection, *, workspace_root: Path) -> tuple[Pr
         # base install can run the whole suggest path and the browser suite does
         # not install two gigabytes of wheels to click a button. Its family is
         # known without reading anything, since there is no config to read.
-        family = STUB_FAMILY
+        family = stub_family_of(connection)
     else:
         require()
         damaged = recorded_damage(connection.model_id, connection.model_revision)

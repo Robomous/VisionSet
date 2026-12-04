@@ -40,6 +40,7 @@ function lane3d(id: string, assetId: string, points: number[][], visibility?: nu
     model_ref: null,
     confidence: null,
     job_id: null,
+    inference: null,
   };
 }
 

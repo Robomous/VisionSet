@@ -1,0 +1,121 @@
+# usage: from visionset.kernel.domain import Proposal, ProposalOrigin, proposal_id
+"""What a model proposed for one image, held as values until somebody accepts some of it.
+
+**A proposal is not an annotation.** Nothing here is stored: a proposal set is
+returned to the caller and forgotten, so abandoning one, or a request cancelled
+part-way, writes nothing by construction.
+
+**The proposal carries its own proof.** Each id is derived from what the
+proposal says and from :class:`ProposalOrigin` — the job, the asset's content,
+the pinned schema version and the exact model revision it was made against. An
+acceptance sends the proposals back with their origin, the id is derived again,
+and a proposal that was edited or made against another state does not match.
+What the origin names is then compared with what is stored *now*, which is what
+refuses a stale proposal. The digest is not a signature: any client can already
+write a model-provenance label through the ordinary write, so it proves
+integrity and freshness, never authorship.
+
+The derived id becomes the accepted annotation's id, so accepting the same
+proposal twice finds it already there.
+"""
+
+from __future__ import annotations
+
+import json
+from enum import StrEnum
+from typing import Final
+from uuid import UUID, uuid5
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from visionset.kernel.domain.export_target import Task
+from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.offers import ModelCapability
+
+PROPOSAL_NAMESPACE: Final = UUID("6f1c9a52-37d4-5b8e-9a41-0c2d7e5b3f18")
+"""The UUIDv5 namespace a proposal id is derived in. Changing it orphans every proposal."""
+
+
+class AcceptIntent(StrEnum):
+    """Who stands behind an acceptance, which decides where the labels land."""
+
+    #: A person looked at these and accepts them: written as an ordinary edit,
+    #: landing at ``annotated``.
+    REVIEWED = "reviewed"
+    #: Nobody judged them: entered through the unattended door, landing at
+    #: ``pre_labeled``, on an asset nothing has touched.
+    UNREVIEWED = "unreviewed"
+
+
+class ProposalOrigin(BaseModel):
+    """Everything a proposal was made against. A change to any of it makes the proposal stale."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    job_id: UUID
+    asset_id: UUID
+    #: The asset's stored content hash, so a proposal names the pixels it saw.
+    content_hash: str
+    #: The schema version the job's batch was pinned to.
+    schema_version: int = Field(ge=1)
+    connection_id: UUID
+    #: The connection's model and revision when it answered.
+    model_id: str
+    model_revision: str
+    #: What actually answered, as an annotation records it.
+    model_ref: str
+    prompt: ModelCapability
+    #: The task the caller asked for, or ``None`` when it named none.
+    task: Task | None = None
+    #: The inference driver that answered, or ``None`` when none was recorded.
+    runtime: str | None = None
+
+
+class Proposal(BaseModel):
+    """One region a model proposed, mapped onto a class of the pinned schema."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    label_class: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    #: In the asset's native pixel frame, like every stored geometry.
+    geometry: Geometry
+    #: The task whose offer produced this shape, or ``None`` when no single one did.
+    task: Task | None = None
+    #: What the model answered with, before mapping. Informational, outside the id.
+    label: str | None = None
+
+
+def proposal_id(
+    origin: ProposalOrigin,
+    *,
+    label_class: str,
+    confidence: float,
+    geometry: Geometry,
+    task: Task | None = None,
+) -> UUID:
+    """The id a proposal with this content, made against this origin, has."""
+    canonical = json.dumps(
+        {
+            "origin": origin.model_dump(mode="json"),
+            "label_class": label_class,
+            "confidence": confidence,
+            "geometry": geometry.model_dump(mode="json"),
+            "task": None if task is None else task.value,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return uuid5(PROPOSAL_NAMESPACE, canonical)
+
+
+def proposal_matches(origin: ProposalOrigin, proposal: Proposal) -> bool:
+    """Whether ``proposal`` is, unchanged, one that was proposed against ``origin``."""
+    return proposal.id == proposal_id(
+        origin,
+        label_class=proposal.label_class,
+        confidence=proposal.confidence,
+        geometry=proposal.geometry,
+        task=proposal.task,
+    )

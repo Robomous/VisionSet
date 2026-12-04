@@ -65,7 +65,14 @@ from visionset.inference.detections import (
     detect,
 )
 from visionset.inference.digests import Digest, PublishedDigest
-from visionset.inference.families import capabilities_of, family_of, produces_of
+from visionset.inference.families import (
+    WORDS,
+    capabilities_of,
+    family_of,
+    legacy_capability,
+    offers_of,
+    produces_of,
+)
 from visionset.inference.http_provider import HTTP_PROVIDER_ID, HttpProvider, ask_endpoint
 from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.integrity import (
@@ -94,28 +101,37 @@ from visionset.inference.masks import (
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.prelabel import (
     DEFAULT_MINIMUM_CONFIDENCE,
+    OutputSelection,
+    PreLabelClassGeometry,
     PreLabeledJob,
     PreLabelExcludedClass,
     PreLabelExclusionReason,
     PreLabelOutcome,
     PreLabelPlan,
+    ResolvedOffers,
     detectable_classes,
     effective_produces,
     geometry_selection,
+    named_prompt,
+    named_task,
     no_detectable_class_message,
     open_jobs_of,
     outcome_result,
+    plan_for,
     planned,
     pre_label,
     pre_label_recorded,
     pre_label_selection,
     prompt_plan,
     require_detectable_schema,
+    resolve_offers,
+    resolved_for,
     select_pre_labelable,
     served_for,
     shapes_prose,
     unsupported_prompt_message,
 )
+from visionset.inference.proposals import ProposalSet, propose
 from visionset.inference.providers import (
     ProviderPool,
     not_set_up_message,
@@ -138,6 +154,8 @@ from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
     STUB_MODEL_ID,
+    STUB_MULTI_FAMILY,
+    STUB_MULTI_REVISION,
     StubProvider,
     StubSegmenter,
 )
@@ -216,6 +234,9 @@ __all__ = [
     "family_of",
     "fetch_weights",
     "hub_cache_dir",
+    "legacy_capability",
+    "offers_of",
+    "WORDS",
     "produces_of",
     "Digest",
     "IntegrityOutcome",
@@ -236,6 +257,8 @@ __all__ = [
     "Piece",
     "Shaped",
     "STUB_FAMILY",
+    "STUB_MULTI_FAMILY",
+    "STUB_MULTI_REVISION",
     "STUB_MODEL_ID",
     "StubSegmenter",
     "Suggestion",
@@ -246,7 +269,17 @@ __all__ = [
     "shapes_from",
     "shapes_prose",
     "simplified",
+    "OutputSelection",
+    "PreLabelClassGeometry",
+    "ProposalSet",
+    "ResolvedOffers",
+    "plan_for",
+    "named_prompt",
+    "named_task",
     "planned",
+    "propose",
+    "resolve_offers",
+    "resolved_for",
     "outcome_result",
     "pre_label",
     "pre_label_recorded",
