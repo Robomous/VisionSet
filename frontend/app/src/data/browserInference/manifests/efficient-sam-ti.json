@@ -159,7 +159,7 @@
         "revision": "d525f622e6f640acf5a0fc37c7ca1f243da5bde0",
         "verified_on": "2026-12-03",
         "verdict": "unknown",
-        "note": "no weights licence in the GitHub tree, whose Apache-2.0 LICENSE is the code's and is not read as the weights'. The same checkpoint bytes (weights/efficient_sam_vitt.pt, SHA-256 dff858b1...) are published at huggingface.co/yunyangx/EfficientSAM, commit 1cf49585c39567bfc49e991ab8eb31f491ad4877, by an account named for the first author, under model-card metadata license: apache-2.0; that is a statement about another repository and revision, not one read at this source's commit"
+        "note": "no weights licence in the GitHub tree, whose Apache-2.0 LICENSE is the code's and is not read as the weights'. The first author, Yunyang Xiong, publishes the same checkpoint bytes at huggingface.co/yunyangx/EfficientSAM, commit 1cf49585c39567bfc49e991ab8eb31f491ad4877, where efficient_sam_vitt.pt has the size 40982470 and LFS SHA-256 dff858b1... recorded in the conversion, under model-card metadata license: apache-2.0 present since the initial commit 57b22ac7. That evidence would admit the weights, but it is read at another repository and revision than this manifest's source, the commit the exporter fetched, which the registry manifest served from the model host also names and the app checks; re-pointing the source means republishing that manifest"
       }
     ],
     "base_model": [

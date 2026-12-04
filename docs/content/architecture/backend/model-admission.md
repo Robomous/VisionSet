@@ -227,8 +227,13 @@ Each was read on 2026-12-03, at the revision named.
 What would move a pending verdict is new evidence on the named axis - for example a weights
 licence the publisher states separately from the code - recorded with its source and revision.
 EfficientSAM-Ti stays pending: its weights evidence is read at the GitHub commit it was converted
-from, where only the repository's code licence stands, and the first author's Hub repository that
-declares `apache-2.0` for the same bytes is another repository and revision than the artifact's.
+from, where only the repository's code licence stands. The first author, Yunyang Xiong, publishes
+the same checkpoint bytes (size and LFS SHA-256 match the conversion record) in his own Hub
+repository under `apache-2.0`, declared since its initial commit `57b22ac7`, which would admit the
+weights by the rule above. It is another repository and revision than the manifest's `source`,
+and moving the source is not a manifest edit alone: the registry manifest served from the model
+host names the same GitHub commit, and the app refuses a download whose source differs. The
+verdict moves when both are re-pointed together.
 
 ### Maintainer-visible caveats
 
