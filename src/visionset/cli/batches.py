@@ -14,6 +14,8 @@ first one's state in place and the output names it — the kernel's own
 ``start`` requires only ``approved``, and ``promote`` only ``completed``, which
 is what makes the pair safe to chain without any new rule.
 
+``correct`` opens a correction draft over a completed batch.
+
 **There is no ``batch create``, and none of the membership commands.** A batch is
 born from an ingest; curating one out of an arbitrary subset of assets has no
 caller until a gallery exists to pick that subset in. ``BatchService`` still has
@@ -538,6 +540,32 @@ def batch_complete(
         document(payload if entered is None else {"batch": payload, "promoted": entered})
         return
     typer.echo(str(completed.id))
+
+
+@batch_app.command("correct")
+def batch_correct(
+    batch: BatchArgument,
+    name: Annotated[str, typer.Option("--name", help="What to call the correction batch.")],
+    asset: Annotated[
+        list[UUID] | None,
+        typer.Option(
+            "--asset",
+            help="An asset of the parent to correct; repeat for several. Omit for all of them.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Open a draft batch that corrects a completed one.
+
+    A completed batch has no way back, so this is how settled work changes: a new
+    draft over the same assets that records the batch it corrects. Approve it
+    afterwards, which pins the project's active schema.
+    """
+    with opened_workspace(workspace) as service:
+        created = BatchService(service).create_correction(batch, name, asset or [])
+        payload = batch_document(service, created)
+    _echo(created.id, created.state.value, json_out, payload)
 
 
 @batch_app.command("finish")

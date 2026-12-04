@@ -1075,3 +1075,19 @@ def test_list_and_assets_show_how_many_assets_a_model_labeled(
     assert row[-3:] == ["6", "0", "0"]
     assert assets.exit_code == 0, assets.output
     assert "6 asset(s): 6 pre_labeled." in assets.stderr
+
+
+# --- correct -----------------------------------------------------------------
+
+
+def test_correct_opens_a_draft_that_records_its_parent(root: Path, tmp_path: Path) -> None:
+    _, batch = completed_batch(root, tmp_path)
+    document = payload(root, "batch", "correct", batch, "--name", "fixes")
+    assert document["state"] == "draft"
+    assert document["parent_batch_id"] == batch
+
+
+def test_correct_refuses_a_batch_that_is_not_completed(root: Path, tmp_path: Path) -> None:
+    _, batch = started_batch(root, tmp_path)
+    result = run(root, "batch", "correct", batch, "--name", "too soon")
+    assert result.exit_code == 1
