@@ -356,6 +356,11 @@ interface Status {
   readonly blocker?: SuggestBlocker;
   /** The phrase's gist, said instead where the bar is below 48rem. */
   readonly short?: string;
+  /**
+   * An invitation the ⓘ's card repeats, which leaves the eye below 48rem — and stays
+   * for a screen reader — so the bar's controls keep its room.
+   */
+  readonly invitation?: true;
   /** Set when the phrase is why Accept is disabled, which then points at it. */
   readonly reasonId?: string;
 }
@@ -522,7 +527,9 @@ function idleStatus(facts: Facts): Status | null {
   // Whether `Backend` is the side a person is looking at and `blocker` is about
   // it. The Browser side's readiness never depends on `blocker`.
   if (facts.runtimeWired && facts.target === "server" && facts.blocker !== null) return blockerStatus(facts.blocker);
-  if (!facts.localUnacquired) return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want" };
+  if (!facts.localUnacquired) {
+    return { testId: "suggest-idle", tone: "calm", phrase: "Click the thing you want", invitation: true };
+  }
   // While it is downloading or loading the Browser control already says so, in
   // the same words; a second copy beside it would be the same fact twice.
   return facts.localBusy ? null : { testId: "suggest-idle-unacquired", tone: "calm", phrase: "Model not downloaded" };
@@ -841,6 +848,7 @@ function StatusPhrase({
 }
 
 function PhraseText({ status }: { readonly status: Status }): JSX.Element {
+  if (status.invitation === true) return <span className="@max-[48rem]:sr-only">{status.phrase}</span>;
   if (status.short === undefined) return <span id={status.reasonId}>{status.phrase}</span>;
   return (
     <span id={status.reasonId}>
@@ -975,7 +983,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
         onClick={detect.onDetect}
       >
         <ScanSearch aria-hidden="true" />
-        Detect all
+        <span className="@max-[48rem]:sr-only">Detect all</span>
       </Button>
       {/*
         Principle 9: a disabled control says why beside it. A few words on the

@@ -171,6 +171,14 @@ import { DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
 const FILTER_ABOVE = 20;
 
 /**
+ * Below `lg` — a tablet held upright — the weights and where it runs give their
+ * room to what it does and its state, the columns a person decides by; the sheet
+ * says both whole. The floor drops with them.
+ */
+const NARROW_HIDDEN = "max-lg:hidden";
+const GRID_FLOOR = "min-w-[45rem] lg:min-w-[1264px]";
+
+/**
  * The grid's columns. The model's name takes what the others leave. State is
  * wide enough for a run's amounts — `1.2 GB of 1.6 GB · 75%` — beside the
  * run's name; the last column is the row's "opens the sheet" chevron. The grid's floor
@@ -180,9 +188,9 @@ const FILTER_ABOVE = 20;
  */
 const COLUMNS: readonly ListColumn[] = [
   { key: "model" },
-  { key: "weights", width: "w-[18rem]" },
+  { key: "weights", width: "w-[18rem]", hide: NARROW_HIDDEN },
   { key: "does", width: "w-[18rem]" },
-  { key: "runs", width: "w-40" },
+  { key: "runs", width: "w-40", hide: NARROW_HIDDEN },
   { key: "state", width: "w-72" },
   { key: "open", width: "w-12" },
 ];
@@ -328,16 +336,16 @@ export function ModelsScreen(): JSX.Element {
                   >
                     <ListGrid
                       columns={COLUMNS}
-                      minWidth="min-w-[1264px]"
+                      minWidth={GRID_FLOOR}
                       label="Models"
                       testId="models-grid"
                       frameRef={frame}
                       head={
                         <>
                           <ColumnHeader icon={Box} label="Model" />
-                          <ColumnHeader icon={Package} label="Weights" />
+                          <ColumnHeader icon={Package} label="Weights" className={NARROW_HIDDEN} />
                           <ColumnHeader icon={Sparkles} label="What it does" />
-                          <ColumnHeader icon={Cpu} label="Runs on" />
+                          <ColumnHeader icon={Cpu} label="Runs on" className={NARROW_HIDDEN} />
                           <ColumnHeader icon={CircleDashed} label="State" />
                           <ColumnHeader label="Details" hidden />
                         </>
@@ -498,7 +506,7 @@ export function ConnectionRow({
           {connection.name}
         </button>
       </td>
-      <td>
+      <td className={NARROW_HIDDEN}>
         {/* Where the weights come from, then the weights — one line, the way
             a person reads them; the CLI's listing agrees. The logo never
             shrinks; the revision is the part to give up when the column is
@@ -525,19 +533,10 @@ export function ConnectionRow({
           <span className="text-muted-foreground">—</span>
         )}
       </td>
-      <td>
-        {runtimeRefusal === null ? (
-          <span className="block truncate text-xs text-muted-foreground" data-testid="connection-source">
-            {sourceLine(connection)}
-          </span>
-        ) : (
-          // The New model list's refusal, in the row's one line: the sheet has the sentence whole.
-          <span className="flex min-w-0 items-center gap-1.5 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
-            <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">Not supported here</span>
-            <span className="sr-only">. {runtimeRefusal}</span>
-          </span>
-        )}
+      <td className={NARROW_HIDDEN}>
+        <span className="block truncate text-xs text-muted-foreground" data-testid="connection-source">
+          {sourceLine(connection)}
+        </span>
       </td>
       <td data-testid="connection-setup">
         {isLive(download) && download !== null ? (
@@ -547,7 +546,15 @@ export function ConnectionRow({
         ) : (
           <span className="flex min-w-0 items-center gap-2">
             <StateBadge connection={connection} />
-            {note !== null && (
+            {runtimeRefusal !== null ? (
+              // The New model list's refusal, beside the state it qualifies: a Ready
+              // model this machine cannot run is not ready here. The sheet has the sentence whole.
+              <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
+                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+                <span className="truncate">Not supported here</span>
+                <span className="sr-only">. {runtimeRefusal}</span>
+              </span>
+            ) : note !== null && (
               <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
                 {note}
               </span>

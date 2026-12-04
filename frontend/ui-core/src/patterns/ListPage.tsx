@@ -50,6 +50,12 @@ export interface ListColumn {
   readonly key: string;
   /** A width class for the `<col>`, e.g. `w-28`; omit for the column that takes the rest. */
   readonly width?: string;
+  /**
+   * Hides the whole column below a breakpoint, e.g. `max-lg:hidden`. The same class
+   * goes on the column's header and on its cell in every row, or the cells after it
+   * slide under the wrong `<col>`.
+   */
+  readonly hide?: string;
 }
 
 /** The pane's inset — the one left edge everything in the page starts on. */
@@ -133,7 +139,7 @@ export function ListGrid({
         <table aria-label={label} className={cn(GRID, "text-sm")} data-testid={testId}>
           <colgroup>
             {columns.map((column) => (
-              <col key={column.key} className={column.width} />
+              <col key={column.key} className={cn(column.width, column.hide)} />
             ))}
           </colgroup>
           <thead>
@@ -180,9 +186,12 @@ export function ColumnHeader({
   onSort,
   testId,
   hidden = false,
+  className,
 }: {
   readonly icon?: LucideIcon;
   readonly label: string;
+  /** The column's `hide`, when it has one. */
+  readonly className?: string;
   readonly align?: "left" | "right";
   /** This column's sort state, when the grid sorts by it. */
   readonly sort?: "ascending" | "descending" | "none";
@@ -193,13 +202,13 @@ export function ColumnHeader({
 }): JSX.Element {
   if (hidden) {
     return (
-      <th scope="col">
+      <th scope="col" className={className}>
         <span className="sr-only">{label}</span>
       </th>
     );
   }
   return (
-    <th scope="col" aria-sort={onSort === undefined ? undefined : (sort ?? "none")} className={align === "right" ? "text-right" : undefined}>
+    <th scope="col" aria-sort={onSort === undefined ? undefined : (sort ?? "none")} className={cn(align === "right" && "text-right", className)}>
       {onSort === undefined ? (
         <span className={cn("flex min-w-0 items-center gap-1.5", align === "right" && "justify-end")}>
           <HeaderContent icon={icon} label={label} />

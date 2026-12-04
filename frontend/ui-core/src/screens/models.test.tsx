@@ -1899,7 +1899,7 @@ it("says in the table and the sheet that this machine cannot run a ready local m
   const refusal = await within(row).findByTestId("connection-runtime-refusal");
   expect(refusal.textContent).toContain("Not supported here");
   expect(refusal.textContent).toContain(reason);
-  expect(within(row).queryByTestId("connection-source")).toBeNull();
+  expect(within(row).getByTestId("connection-setup").contains(refusal)).toBe(true);
   const remote = screen.getByTestId("connection-remote");
   expect(within(remote).queryByTestId("connection-runtime-refusal")).toBeNull();
   expect(within(remote).getByTestId("connection-source")).toBeTruthy();
