@@ -124,7 +124,7 @@ export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element 
           title={active.model_id}
           data-testid="suggest-connection-select"
           className={cn(
-            "inline-flex h-8 max-w-52 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
+            "inline-flex h-8 max-w-52 shrink-0 items-center @max-[48rem]:max-w-32 gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
             "transition-[background-color,transform] duration-150 ease-out active:scale-[0.96] motion-reduce:active:scale-100",
           )}
           {...focus.trigger}

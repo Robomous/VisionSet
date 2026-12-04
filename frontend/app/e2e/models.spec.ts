@@ -360,6 +360,26 @@ test("the page is a grid of cards, and a dropdown narrows it to the ability a ca
   await expect(page.getByTestId("table-pager-range")).toHaveText("1–2 of 2 models");
 });
 
+test("a tablet held upright keeps what a model does and its state in view, without scrolling sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  await serveApi(page, () => connection("ready", null));
+  await openModels(page);
+  const grid = page.getByTestId("models-grid");
+  await expect(grid.getByRole("columnheader", { name: "Weights" })).toBeHidden();
+  await expect(grid.getByRole("columnheader", { name: "Runs on" })).toBeHidden();
+  for (const name of ["What it does", "State"]) {
+    const box = (await grid.getByRole("columnheader", { name }).boundingBox())!;
+    expect(box.x + box.width, name).toBeLessThanOrEqual(820);
+  }
+  const state = (await page.getByTestId("connection-status").boundingBox())!;
+  expect(state.x + state.width).toBeLessThanOrEqual(820);
+  const frame = await grid.evaluate((table) => {
+    const scroller = table.closest(".overflow-x-auto")!;
+    return { scroll: scroller.scrollWidth, client: scroller.clientWidth };
+  });
+  expect(frame.scroll).toBeLessThanOrEqual(frame.client);
+});
+
 test("a workspace with no connection invites the first one", async ({ page }) => {
   await serveApi(page, () => connection("ready", null));
   // Registered after `serveApi`, because the newest matching route answers first.

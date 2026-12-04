@@ -10,7 +10,8 @@
 
 import { expect, test, type Page, type Request } from "@playwright/test";
 
-import { openJob } from "./_wireApiStub";
+import { offersFor } from "./_wire";
+import { openJob, READY_SAM } from "./_wireApiStub";
 
 /** The annotator's floor (`viewportFloor.ts`), where the stage column is narrowest. */
 const MINIMUM = { width: 768, height: 720 };
@@ -19,7 +20,8 @@ async function arm(page: Page): Promise<void> {
   const sent: Request[] = [];
   await openJob(page, sent, undefined, undefined, undefined, undefined, true);
   await page.getByTestId("tool-suggest").click();
-  await expect(page.getByTestId("suggest-idle")).toBeVisible();
+  // Attached rather than visible: below 48rem the invitation is the ⓘ card's alone.
+  await expect(page.getByTestId("suggest-idle")).toBeAttached();
 }
 
 async function showProposal(page: Page): Promise<void> {
@@ -98,7 +100,7 @@ test("accept works from the proposal's bar at the minimum viewport", async ({ pa
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
   await expect(page.getByTestId("object-count")).toHaveText("1");
   // Armed still, ready for the next object.
-  await expect(page.getByTestId("suggest-idle")).toBeVisible();
+  await expect(page.getByTestId("suggest-idle")).toBeAttached();
 });
 
 test("a press on the bar leaves the keyboard with the canvas", async ({ page }) => {
@@ -114,4 +116,30 @@ test("a press on the bar leaves the keyboard with the canvas", async ({ page }) 
   await expect(page.getByTestId("suggestion-shape")).toBeVisible();
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("object-count")).toHaveText("1");
+});
+
+test("at a tablet held upright, Detect all and the class stay in the bar's visible width", async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 1180 });
+  const detector = {
+    ...READY_SAM,
+    id: "77777777-7777-4777-8777-777777777777",
+    name: "grounding-dino-tiny",
+    model_id: "IDEA-Research/grounding-dino-tiny",
+    provider_id: "grounding-dino",
+    capabilities: ["text_detect"],
+    produces: ["bbox"],
+    offers: offersFor(["text_detect"], ["bbox"]),
+  };
+  await page.route("**/api/inference/connections*", (route) =>
+    route.fulfill({ json: { items: [READY_SAM, detector], total: 2 } }),
+  );
+  await arm(page);
+  const bar = (await page.getByTestId("tool-options").boundingBox())!;
+  for (const id of ["suggest-detect", "held-class"]) {
+    const box = (await page.getByTestId(id).boundingBox())!;
+    expect(box.x + box.width, id).toBeLessThanOrEqual(bar.x + bar.width);
+  }
+  await expect(page.getByTestId("suggest-detect")).toHaveAccessibleName("Detect all");
+  // The invitation leaves the eye and stays the live region's words.
+  await expect(page.getByTestId("suggest-status")).toHaveText("Click the thing you want");
 });
