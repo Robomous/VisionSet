@@ -1144,13 +1144,14 @@ function activeDetector(props: SuggestBarProps): Connection | undefined {
 /**
  * Which connection a click goes through: its name, or the model list where there is a choice.
  *
- * **One model renders no control**, which is the common case and the whole of
+ * **One model, and nothing else to explain, renders no control**, which is the common case and the whole of
  * the friction argument: a picker over a single option is a decision nobody
  * has, and it would sit in the editor asking to be read on every job. What
  * stays is the name, because a person who is about to spend clicks on a
  * suggestion should be able to see what is answering them. The detectors Detect
  * all could be pointed at count towards the choice, since they are picked in
- * the same list.
+ * the same list. So does any model that cannot answer: the list is where it is
+ * shown disabled with its reason, and hiding the list would hide the reason.
  *
  * A host with no `onChooseConnection` gets the name too, on the bar's standing
  * rule: an explanation with no control beats a control that does nothing.
@@ -1160,7 +1161,8 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
   const active = candidates.find((one) => one.id === props.connectionId) ?? candidates[0];
   if (active === undefined) return null;
   const detectors = props.onChooseDetector === undefined ? [] : (props.detectors ?? []);
-  if (candidates.length + detectors.length < 2 || props.onChooseConnection === undefined) {
+  const unavailable = props.unavailableModels ?? [];
+  if ((candidates.length + detectors.length < 2 && unavailable.length === 0) || props.onChooseConnection === undefined) {
     return (
       <span
         className="flex max-w-48 shrink-0 items-center gap-1.5 truncate text-sm text-muted-foreground"
@@ -1180,7 +1182,7 @@ function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | 
       detect={detectors}
       detectId={activeDetector(props)?.id ?? null}
       {...(props.onChooseDetector === undefined ? {} : { onChooseDetector: props.onChooseDetector })}
-      unavailable={props.unavailableModels ?? []}
+      unavailable={unavailable}
       className={props.heldClass}
       {...(props.onConfigure === undefined ? {} : { onManageModels: props.onConfigure })}
       {...(props.onReturnFocus === undefined ? {} : { onReturnFocus: props.onReturnFocus })}
