@@ -295,6 +295,21 @@ it("cannot start with nothing checked", async () => {
   expect(start().disabled).toBe(false);
 });
 
+it("with no model to run, says why beside the disabled start and asks nothing else", async () => {
+  stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)], []);
+  renderBatches();
+  await userEvent.click(await screen.findByTestId("prelabel-offer-start"));
+  await screen.findByTestId("project-prelabel-dialog");
+
+  const reason = await screen.findByTestId("prelabel-no-connections");
+  const start = screen.getByTestId("project-prelabel-start") as HTMLButtonElement;
+  expect(start.disabled).toBe(true);
+  expect(start.getAttribute("aria-describedby")).toBe(reason.id);
+  expect(screen.queryByTestId("prelabel-confidence")).toBeNull();
+  expect(screen.queryByTestId("project-prelabel-batches")).toBeNull();
+  expect(screen.queryByTestId(`prelabel-pick-${OPEN}`)).toBeNull();
+});
+
 it("renders a refusal as prose", async () => {
   stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)]);
   on("POST", new RegExp(`/projects/${PROJECT}/batches/pre-label$`), {
