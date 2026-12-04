@@ -1462,3 +1462,18 @@ class InferenceConnection(BaseModel):
                     f"{self.device} runs in {', '.join(one.value for one in offered)}"
                 )
         return self
+
+    @property
+    def recorded_runtime(self) -> str | None:
+        """The driver a run of this connection goes through, as the row records it.
+
+        Read, never resolved: a local connection that never recorded a driver is
+        served by whichever installed driver declares its family, and naming that
+        one here would be working out an answer the row does not hold. An
+        ``http`` connection is always run by the driver whose id is the kind's.
+        """
+        if self.provider_id is not None:
+            return self.provider_id
+        if self.connection_type is ConnectionType.HTTP:
+            return ConnectionType.HTTP.value
+        return None

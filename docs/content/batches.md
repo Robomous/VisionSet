@@ -577,8 +577,8 @@ A pre-label run writes the same record. The prompt's contents are not stored.
 
 A proposal is not kept anywhere between the two calls, so acceptance checks it instead. Its id is
 derived from what it was made against and what it says, and becomes the annotation's id: an
-edited proposal is refused with `PROPOSAL_MISMATCH`, one made against pixels, a schema pin or a
-model revision that has since changed with `PROPOSAL_STALE`, and accepting the same proposal
+edited proposal is refused with `PROPOSAL_MISMATCH`, one made against pixels, a schema pin, a
+model revision or a driver that has since changed with `PROPOSAL_STALE`, and accepting the same proposal
 twice stores it once and counts it in `already_accepted`. To keep a changed version, write it as
 an ordinary annotation. Two identical regions share an id and are proposed once.
 

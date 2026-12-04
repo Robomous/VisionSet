@@ -1890,7 +1890,7 @@ class ProposalStale(VisionSetError):
     """What a proposal was made against has changed since it was made.
 
     The asset's content, the batch's pinned schema version, or the connection's
-    model or revision moved, or the connection is gone. Accepting it now would
+    model, revision or recorded driver moved, or the connection is gone. Accepting it now would
     write a label judged against a state nobody is in any more, so it is refused
     and the remedy is to propose again.
     """
