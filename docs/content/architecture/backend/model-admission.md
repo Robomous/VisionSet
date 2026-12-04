@@ -59,7 +59,7 @@ stricter answer wins:
 An SPDX expression is permitted only when every term is, whichever operator joins them.
 Weights-licence evidence read at a revision other than the checkpoint's is stale and counts as
 unknown, and evidence dated in the future is refused. Dataset terms are not assumed to attach to weights, and are not assumed not to: the
-training-data axis records what was actually read.
+training-data axis records what was actually read, and the next rule says how it is weighed.
 
 ```mermaid
 flowchart TD
@@ -78,6 +78,27 @@ flowchart TD
     D --> RUN
 ```
 
+### The publisher's weights licence settles silent data terms
+
+Admission is judged on the licence of the weights as their publisher releases them in the
+official repository - the publisher's own Hub organisation or account, or its own GitHub
+repository's releases. A permissive licence there (Apache-2.0, MIT, the BSD family, CC0-1.0 and
+the rest of the list above) that the publisher states for the weights settles the terms of
+third-party pre-training and training data **that say nothing about trained models**: ImageNet,
+Objects365, Flickr30k, SA-1B and the like, whose terms govern using the images and annotations.
+Those items are recorded as `permitted`, and their note opens with `data-lineage caveat, not a
+block`, naming the dataset and its terms; each one is listed under
+[maintainer-visible caveats](#maintainer-visible-caveats). They are never silently dropped.
+
+The rule does not reach further than that:
+
+- data terms that **do** speak of trained models - a licence that restricts a model's use or
+  attaches to its outputs - are recorded as `restricted` or `unknown`, and block as before;
+- a licence that governs the weights themselves, as the SAM License does SAM 3's, is the weights
+  licence, not data lineage;
+- the permissive licence has to be the publisher's, for these weights, at the pinned revision; a
+  repository's code licence alone, or a third party's re-upload, is not one.
+
 ### A licence of a related artifact is not this artifact's licence
 
 Each axis records the terms that govern the exact artifact. A licence that governs a different
@@ -95,7 +116,10 @@ states in the SAM 2 repository that "the SAM 2 model checkpoints ... are license
 commits. Nothing at either source attaches further terms to the SAM 2.1 checkpoints, which
 VisionSet fetches, and VisionSet never fetches a Hiera model-zoo checkpoint. So the four are
 admitted on that evidence, with the Hiera licence cited in the `base_model` note rather than
-recorded as the checkpoints' licence.
+recorded as the checkpoints' licence. The MAE pre-training of that Hiera encoder was, by strong
+inference, on ImageNet-1K: the paper names MAE Hiera, and the MAE checkpoints Hiera releases are
+ImageNet-1K ones. That is third-party data lineage like Grounding DINO's, settled the same way, and
+listed among the caveats.
 
 ### Runtime dependencies: what executes the checkpoint
 
@@ -142,8 +166,8 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 - **Running is never gated by admission.** A connection somebody configured keeps working
   whatever the verdict on its checkpoint, and a typed-in model id is unreviewed, not refused.
   Admission decides what VisionSet *offers*, not what a person may run.
-- **A new entry is admitted or not curated.** The four entries that shipped before this policy
-  and are not admitted are named, with their verdicts, in an exception list in
+- **A new entry is admitted or not curated.** The one entry that shipped before this policy
+  and is not admitted, SAM 3, is named with its verdict in an exception list in
   `tests/inference/test_curated_admission.py`; every other curated entry must be admitted, and
   nothing is added to that list.
 - **An admitted entry has an artifact manifest.** Its `integrity` axis is permitted exactly when
@@ -171,10 +195,10 @@ sources behind each verdict are in the next table.
 | `facebook/sam2.1-hiera-small` | `ee5bba1d82bb8749febdf90f45e84b687142ba03` | server | admitted | as above |
 | `facebook/sam2.1-hiera-base-plus` | `b7320756a13354e7530a63935656d35b2f91a290` | server | admitted | as above; the form's default |
 | `facebook/sam2.1-hiera-large` | `665f8e2ad61cf5f53d65644ff27c8ee525124610` | server | admitted | as above |
-| `Zigeng/SlimSAM-uniform-77` | `79c09c1ce6b4ae51f00634ed171d9b8e888f6911` | server | pending | training data: 10,000 SA-1B images, research-only terms, trained by authors other than SA-1B's licensor |
+| `Zigeng/SlimSAM-uniform-77` | `79c09c1ce6b4ae51f00634ed171d9b8e888f6911` | server | admitted | Apache-2.0 declared by the publisher, the paper's first author, in the repository's initial commit; base model SAM-B Apache-2.0; SA-1B lineage a caveat; every file pinned by a manifest |
 | `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | server | denied | weights under the SAM License, which forbids ITAR, military, nuclear and espionage uses; integrity also unknown, as the Hub withholds the gated files' digests |
-| `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | server | pending | weights licence stated only in the converters' card metadata; Swin backbone weights unlicensed; Objects365, Flickr30k and unpublished Cap4M training data |
-| `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | server | pending | as tiny, with COCO, OpenImages, ODinW-35 and RefCOCO added |
+| `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | server | admitted | Apache-2.0 in IDEA-Research's own Hub organisation, converted from a release asset of its Apache-2.0 GitHub repository; Swin/ImageNet, Objects365, Flickr30k and Cap4M lineage a caveat; every file pinned by a manifest |
+| `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | server | admitted | as tiny; COCO, OpenImages, ODinW-35 and RefCOCO added to the caveat |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
@@ -186,29 +210,40 @@ Each was read on 2026-12-03, at the revision named.
 | SAM 2.1 (all four) | weights | Hub model card at each pinned commit | `license: apache-2.0`, in Meta's `facebook` organisation |
 | SAM 2.1 | base model, provenance | [`facebookresearch/sam2@2b90b9f5` README](https://github.com/facebookresearch/sam2/blob/2b90b9f5ceec907a1c18123530e92e794ad901a4/README.md#license) | "The SAM 2 model checkpoints ... are licensed under Apache 2.0" |
 | SAM 2.1 | base model (context) | [`facebookresearch/hiera@b12b8425` README](https://github.com/facebookresearch/hiera/blob/b12b842542ee5c757fcfec8c41f6b56fcbe89b65/README.md) and `LICENSE.models` | code Apache-2.0; "the model weights are licensed under" CC BY-NC 4.0 - Hiera's own model-zoo checkpoints |
-| SAM 2.1 | training data | [arXiv 2408.00714v2](https://arxiv.org/abs/2408.00714v2) | SA-1B, SA-V (CC BY 4.0) and internally licensed video; encoder initialised from MAE pre-trained Hiera |
-| SlimSAM | weights | Hub model card at the pinned commit | `license: apache-2.0`, in the first author's own repository |
+| SAM 2.1 | training data | [arXiv 2408.00714v2](https://arxiv.org/abs/2408.00714v2) | SA-1B, SA-V (CC BY 4.0) and internally licensed video; encoder initialised from MAE pre-trained Hiera, by strong inference on ImageNet-1K |
+| SlimSAM | weights | [Hub model card at the pinned commit](https://huggingface.co/Zigeng/SlimSAM-uniform-77/blob/79c09c1ce6b4ae51f00634ed171d9b8e888f6911/README.md); [commit history](https://huggingface.co/Zigeng/SlimSAM-uniform-77/commits/main) | `license: apache-2.0`, present since the initial commit `f686aae1`, by the first author, who uploaded the weights; the [GitHub README](https://github.com/czg1225/SlimSAM/blob/2ddb8f7a8400344b4e64ed32f0197af9007a9aa0/README.md) links this repository as SlimSAM-77's and states no weights licence of its own |
 | SlimSAM | base model | [`segment-anything@dca509fe` README](https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/README.md#license) | "The model is licensed under the Apache 2.0 license"; SlimSAM's base is SAM-B |
 | SlimSAM | training data | [arXiv 2312.05284](https://arxiv.org/abs/2312.05284), SA-1B Dataset Research License | 10,000 SA-1B images; the licence grants research use of the images and metadata and says nothing of trained models |
 | SAM 3 | weights | `LICENSE` in the Hub repository at the pinned commit | the SAM License (updated November 19, 2025) covers trained weights and forbids ITAR-regulated and trade-control-prohibited uses, including military, nuclear and espionage |
 | SAM 3 | integrity | Hub tree API at the pinned commit | LFS digests withheld from a reader without access |
-| Grounding DINO | weights | Hub model cards; [`GroundingDINO@856dde20` README](https://github.com/IDEA-Research/GroundingDINO/blob/856dde20aee659246248e20734ef9ba5214f5e44/README.md); [issue #466](https://github.com/IDEA-Research/GroundingDINO/issues/466) | cards say `apache-2.0`, written by the contributors who converted the checkpoints; the upstream README states no weights licence, and the open issue asking for one is unanswered |
+| Grounding DINO | weights | Hub model cards at the pinned commits ([tiny](https://huggingface.co/IDEA-Research/grounding-dino-tiny/blob/a2bb814dd30d776dcf7e30523b00659f4f141c71/README.md), [base](https://huggingface.co/IDEA-Research/grounding-dino-base/blob/12bdfa3120f3e7ec7b434d90674b3396eccf88eb/README.md)) | `license: apache-2.0` in IDEA-Research's own Hub organisation; the cards were written by the contributors who converted the upstream checkpoints |
+| Grounding DINO | weights, provenance | [`GroundingDINO@856dde20` LICENSE](https://github.com/IDEA-Research/GroundingDINO/blob/856dde20aee659246248e20734ef9ba5214f5e44/LICENSE); release assets [`v0.1.0-alpha/groundingdino_swint_ogc.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha) (tiny) and [`v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha2) (base) | the repository is Apache-2.0; the original weights are its release assets, uploaded by the paper's first author and linked from the README's model zoo. [Issue #466](https://github.com/IDEA-Research/GroundingDINO/issues/466), asking which licence covers them, is open and unanswered, and contradicts neither source |
 | Grounding DINO | base model | [`google-research/bert@eedf5716` README](https://github.com/google-research/bert/blob/eedf5716ce1268e56f0a50264a88cafad334ac61/README.md); [`microsoft/Swin-Transformer@f82860bf`](https://github.com/microsoft/Swin-Transformer/tree/f82860bfb5225915aca09c3227159ee9e1df874d) | BERT: "All code and models are released under the Apache 2.0 license"; Swin: MIT code, no licence stated for its ImageNet weights |
 | Grounding DINO | training data | the upstream README's model-zoo table; [objects365.org](https://www.objects365.org/download.html); [Flickr30k Entities](https://github.com/BryanPlummer/flickr30k_entities) | tiny: O365, GoldG, Cap4M. Objects365 "available for the academic purpose only"; Flickr30k for non-commercial research and education; Cap4M never published |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
 
-**No permissive text detector is available without a new adapter.** The one already-supported
-alternative, `mm-grounding-dino` (served by the same driver, nothing curated), is trained on the
-same Objects365 and GoldG data. OWL-ViT and OWLv2 (`apache-2.0` on the Hub) are a different
-architecture and rest on CLIP, whose image-text data was crawled and never published; LLMDet and
-OmDet-Turbo state the same datasets or none. So text detection stays offered only through the two
-pending Grounding DINO entries, which still run for anybody who configures them, and no admitted
-text-detection checkpoint exists.
-
 What would move a pending verdict is new evidence on the named axis - for example a weights
 licence the publisher states separately from the code - recorded with its source and revision.
+EfficientSAM-Ti stays pending: its weights evidence is read at the GitHub commit it was converted
+from, where only the repository's code licence stands, and the first author's Hub repository that
+declares `apache-2.0` for the same bytes is another repository and revision than the artifact's.
+
+### Maintainer-visible caveats
+
+Each row is an item admitted under [the rule above](#the-publishers-weights-licence-settles-silent-data-terms):
+third-party data or pre-training in the lineage, permitted because the publisher's explicit
+permissive weights licence settles terms that say nothing about trained models. None blocks
+admission; each is a fact a maintainer should know before relying on the checkpoint, and each is
+in the item's note in `inference/evidence.py`.
+
+| Checkpoint | Axis | Lineage | Its terms, as read |
+| --- | --- | --- | --- |
+| SAM 2.1 (all four) | training data | ImageNet-1K, through the MAE pre-trained Hiera the encoder is initialised from (strong inference from [arXiv 2408.00714v2](https://arxiv.org/abs/2408.00714v2)) | non-commercial research and education |
+| SlimSAM | training data | 10,000 SA-1B images, used by authors other than SA-1B's licensor | SA-1B Dataset Research License: non-commercial research use of the images and metadata |
+| Grounding DINO tiny and base | base model | Swin-T / Swin-B ImageNet pre-trained backbone, no weights licence stated by Swin | ImageNet: non-commercial research and education |
+| Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
 
 ## The artifact manifest
 

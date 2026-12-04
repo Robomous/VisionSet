@@ -366,10 +366,10 @@ the verdicts are published in [model admission](model-admission.md).
 
 | Family (`model_type`) | Capability | Curated checkpoints | License | Admission |
 | --- | --- | --- | --- | --- |
-| `sam` | `point_suggest` | `Zigeng/SlimSAM-uniform-77` | Apache-2.0 | pending |
+| `sam` | `point_suggest` | `Zigeng/SlimSAM-uniform-77` | Apache-2.0 | admitted |
 | `sam2`, `sam2_video` | `point_suggest` | `facebook/sam2.1-hiera-{tiny,small,base-plus,large}` | Apache-2.0 | admitted |
 | `sam3_video` | `point_suggest` | `facebook/sam3` | SAM License, access granted by request | denied |
-| `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | pending |
+| `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | admitted |
 | `mm-grounding-dino` | `text_detect` | none | - | - |
 
 `mm-grounding-dino` is declared by the shipped text-prompt driver and therefore

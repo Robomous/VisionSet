@@ -311,23 +311,26 @@ what may run: a connection to any of these keeps working whatever its verdict.
 
 | Checkpoint | Hub repository | Pinned revision | Publisher | Licence declared | Access | Admission |
 | --- | --- | --- | --- | --- | --- | --- |
-| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | A SAM derivative by other authors, under one author's account; not Meta | apache-2.0 | Open | Pending: training data |
+| SlimSAM | `Zigeng/SlimSAM-uniform-77` | `79c09c1c` | A SAM derivative by other authors, under the first author's account; not Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 tiny | `facebook/sam2.1-hiera-tiny` | `de431c40` | Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 small | `facebook/sam2.1-hiera-small` | `ee5bba1d` | Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 base-plus | `facebook/sam2.1-hiera-base-plus` | `b7320756` | Meta | apache-2.0 | Open | Admitted |
 | SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open | Admitted |
-| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Pending: weights licence, base model, training data |
-| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Pending: weights licence, base model, training data |
+| Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Admitted |
+| Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
 licence on the hub covers the weights; the adapter that runs them is VisionSet's own. The
 admission column is not yet shown in the connection form, which lists every entry above.
-SAM 2.1 is admitted on Meta's own statement that the SAM 2 checkpoints are Apache-2.0; the CC BY-NC
-4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these. Grounding
-DINO's card licence was written by the contributors who converted it, and its training data
-includes academic-only and unpublished sets, so no admitted text-detection model exists yet; the
-reasons and sources are in [model admission](architecture/backend/model-admission.md).
+Each is admitted on the licence its publisher declares for the weights: Meta for SAM 2.1,
+IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub repository whose
+release assets the checkpoints were converted from), and SlimSAM's first author for SlimSAM. The
+CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
+Their lineage includes data published for research or academic use only - ImageNet, Objects365,
+Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
+beside each verdict, not as a block. The rule, the caveats and the sources are in
+[model admission](architecture/backend/model-admission.md).
 
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
 present - so a download that dies partway leaves it exactly as it was, at `not_set_up`, with the

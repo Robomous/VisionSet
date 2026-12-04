@@ -143,6 +143,13 @@ cache.
   (Apache-2.0, MIT, MIT-CMU, BSD variants, CC0-1.0 and equivalents) need no per-dependency
   decision, and NVIDIA's CUDA wheels are admitted under one category exception that grants no
   redistribution. Details: [model admission](../backend/model-admission.md).
+- *Amended 2026-12-03.* Admission is judged on the licence of the weights as their publisher
+  releases them in the official repository. A permissive licence the publisher states there for the
+  weights settles third-party pre-training and training-data terms that say nothing about trained
+  models (ImageNet, Objects365, Flickr30k, SA-1B and the like): those items are permitted, each
+  note names the lineage as a non-blocking caveat, and the admission page lists every one. Data
+  terms that do speak of trained models still block. On this rule SAM 2.1, SlimSAM and both
+  Grounding DINO checkpoints are admitted.
 
 ## Orchestration and surfaces
 
