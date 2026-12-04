@@ -35,12 +35,15 @@ def _digests(root: Path) -> dict[str, str]:
     }
 
 
-def test_reinstall_and_uninstall_leave_the_workspace_untouched(tmp_path: Path) -> None:
+def test_reinstall_and_uninstall_leave_the_workspace_untouched(
+    tmp_path: Path, locked_constraints: Path
+) -> None:
+    pinned = ("--constraint", str(locked_constraints))
     venv = tmp_path / "venv"
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     _uv("venv", str(venv))
-    _uv("pip", "install", "--no-cache", "--python", str(venv), str(WHEEL))
+    _uv("pip", "install", "--no-cache", *pinned, "--python", str(venv), str(WHEEL))
 
     workspace = tmp_path / "ws"
     subprocess.run(
@@ -55,7 +58,7 @@ def test_reinstall_and_uninstall_leave_the_workspace_untouched(tmp_path: Path) -
     before = _digests(workspace)
     assert len(before) > 1
 
-    _uv("pip", "install", "--no-cache", "--reinstall", "--python", str(venv), str(WHEEL))
+    _uv("pip", "install", "--no-cache", "--reinstall", *pinned, "--python", str(venv), str(WHEEL))
     assert VERSION in _version(venv, elsewhere)
     assert _digests(workspace) == before
 
