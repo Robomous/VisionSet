@@ -12,6 +12,8 @@ that publishes no safetensors weights is refused before anything is fetched.
 file set that decides whether a cached snapshot is complete, the digests an
 integrity check reads, and the size a download is quoted at all derive from it,
 so a snapshot that also holds files of an excluded format is still complete.
+A curated revision's artifact manifest (``inference.manifests``) narrows that set
+to the files it lists, and lists nothing this filter excludes.
 """
 
 from __future__ import annotations
