@@ -180,6 +180,18 @@ describe("which connection a click goes through", () => {
     });
   });
 
+  it("prefers a connection with weights on disk over a placeholder runtime that was created first", () => {
+    const cache = { files_expected: 0, files_missing: 0, files_damaged: 0, bytes_cached: 0, bytes_total: 0 };
+    const stub = connection("ready", { id: "stub", weights_cache: { status: "available", ...cache } });
+    const real = connection("ready", {
+      id: "real",
+      weights_cache: { status: "available", ...cache, files_expected: 4, bytes_cached: 1000, bytes_total: 1000 },
+    });
+    expect(usableConnection([stub, real]).connection).toBe(real);
+    expect(usableConnection([stub, real], "stub").connection).toBe(stub);
+    expect(usableConnection([stub]).connection).toBe(stub);
+  });
+
   it("is the first capable one, in the list's own order", () => {
     const ready = connection("ready", { id: "c2" });
     const answer = usableConnection([connection("not_set_up"), ready, connection("ready")]);
@@ -756,6 +768,29 @@ describe("which connection a click goes through, in the bar", () => {
     );
     await user.click(screen.getByTestId("suggest-manage-models"));
     expect(onConfigure).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes the card follow a hovered unavailable row, with that row's reason", async () => {
+    const user = userEvent.setup();
+    const unset = connection("not_set_up", { id: "u1", name: "unset sam", allowed_actions: ["download_weights"] });
+    render(
+      mount({
+        candidates: [SAM, OTHER],
+        connectionId: "c1",
+        onChooseConnection: vi.fn(),
+        unavailableModels: [{ connection: unset, reason: { why: "not-set-up", canDownload: true } }],
+      }),
+    );
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-model-card").textContent).toContain("local sam");
+    await user.hover(screen.getByTestId("suggest-model-u1"));
+    const card = screen.getByTestId("suggest-model-card");
+    expect(card.textContent).toContain("unset sam");
+    expect(screen.getByTestId("suggest-model-card-reason").textContent).toBe("Not set up yet. Download its weights from Models.");
+    await user.hover(screen.getByTestId("suggest-model-c2"));
+    expect(screen.queryByTestId("suggest-model-card-reason")).toBeNull();
+    expect(screen.getByTestId("suggest-model-card").textContent).toContain("the big one");
   });
 
   it("opens the list on one model when another is there that cannot answer, so its reason is reachable", async () => {
@@ -1645,6 +1680,11 @@ describe("Detect all, and choosing among its candidates", () => {
     // Principle 9: the reason is said beside the control too, not only behind the ⓘ.
     expect(reason?.classList.contains("sr-only")).toBe(false);
     expect(reason?.querySelector("[aria-hidden='true']")?.textContent).toBe("No detector for this shape");
+  });
+
+  it("says which prompt Detect all sends: the held class's name", () => {
+    render(mount({ detect: { blocker: null, onDetect: vi.fn() } }));
+    expect(screen.getByTestId("suggest-detect").getAttribute("title")).toBe("Detect all asks for “vehicle”");
   });
 
   it("offers no Detect all over a proposal on screen", () => {

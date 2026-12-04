@@ -13,7 +13,9 @@
  * neighbour's name, which is the one mistake a label must not make. Nowhere free
  * at all, it takes its corner collapsed and may overlap another chip, because a
  * missing name would leave one shape unnamed on a canvas where every other one
- * has one.
+ * has one. A `droppable` chip (an unselected object in a crowd) is left out
+ * instead, so the crowd shows the names that fit rather than a pile; every name
+ * stays in the objects list.
  *
  * Priority is the order of the requests: the caller puts the selected shape and
  * the focused suggestion first, so the chip a person is looking at keeps its spot.
@@ -58,6 +60,8 @@ export interface TagRequest {
   readonly full: number;
   readonly compact: number;
   readonly height: number;
+  /** Left out rather than piled on another chip when nowhere is free. */
+  readonly droppable?: boolean;
 }
 
 /** `above` the shape, `step` rows up its leader, or `below` it. */
@@ -168,7 +172,7 @@ const ATTEMPTS = attempts();
 
 /**
  * Lay out every tag, in priority order: the first request wins its preferred
- * spot. Answers a placement for every request — see the note at the top for
+ * spot. Answers a placement for every request, except a `droppable` one with nowhere free — see the note at the top for
  * what a chip with nowhere free does.
  */
 export function layoutTags(
@@ -184,6 +188,7 @@ export function layoutTags(
   const result = new Map<string, TagPlacement>();
   for (const request of requests) {
     const placement = placeOne(request, requests, frameWidth, frameHeight, placed);
+    if (placement === null) continue;
     // A placed chip and its leader are both kept clear by the chips after it.
     placed.push(tagRect(request, placement, frameWidth), leaderRect(request, placement));
     result.set(request.id, placement);
@@ -197,7 +202,7 @@ function placeOne(
   frameWidth: number,
   frameHeight: number,
   placed: readonly ScreenRect[],
-): TagPlacement {
+): TagPlacement | null {
   const inFrame = (rect: ScreenRect): boolean => rect.y >= 0 && rect.y + rect.h <= frameHeight;
   const free = (placement: TagPlacement): boolean => {
     const chip = tagRect(request, placement, frameWidth);
@@ -212,6 +217,7 @@ function placeOne(
     return true;
   };
   for (const attempt of ATTEMPTS) if (free(attempt)) return attempt;
+  if (request.droppable === true) return null;
   const corner: TagPlacement = { side: "above", compact: true, step: 0 };
   return inFrame(tagRect(request, corner, frameWidth)) ? corner : { side: "below", compact: true, step: 0 };
 }

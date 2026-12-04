@@ -970,6 +970,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
   const detect = facts.props.detect;
   if (detect === undefined || facts.parked || (facts.pending && !retryable(facts.session))) return null;
   const blocked = detect.blocker !== null;
+  const prompt = facts.props.heldClass;
   return (
     <>
       <Button
@@ -977,6 +978,7 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
         size="sm"
         className="h-8 shrink-0"
         data-testid="suggest-detect"
+        title={prompt === null || blocked ? undefined : `Detect all asks for “${prompt}”`}
         disabled={blocked}
         aria-describedby={blocked ? DETECT_REASON_ID : undefined}
         onMouseDown={keepCanvasFocus}
