@@ -311,3 +311,12 @@ def test_a_stopped_selection_starts_no_further_job(world: Fixture) -> None:
 
     assert ran == []
     assert JobService(world.workspace).latest_pre_label_run(world.job_id) is None
+
+
+def test_cancelling_by_job_reaches_every_live_run_on_it(world: Fixture) -> None:
+    older, newer = enqueue(world), enqueue(world)
+
+    JobService(world.workspace).cancel_pre_label(world.job_id)
+
+    assert settled(world, older).state is BackgroundJobState.CANCELLED
+    assert settled(world, newer).state is BackgroundJobState.CANCELLED

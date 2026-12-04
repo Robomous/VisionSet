@@ -177,13 +177,17 @@ class JobService:
         whole. With no live run this changes nothing and answers the latest
         settled one, or ``None``: cancelling twice is not an error.
 
+        Every live run is asked, not only the newest: an inline run does not join
+        a live row the way a REST launch does, so a job can have two.
+
         Raises:
             JobNotFound: no such job in this workspace.
         """
         self.get(job_id)
-        live = self.live_job(job_id, job_type=PRE_LABEL_JOB_TYPE)
-        if live is not None:
-            self._workspace.job_queue.request_cancel(live.id)
+        queue = self._workspace.job_queue
+        for row in queue.list(states=LIVE_JOB_STATES, types={PRE_LABEL_JOB_TYPE}):
+            if row.payload.get(ANNOTATION_JOB_KEY) == str(job_id):
+                queue.request_cancel(row.id)
         return self.latest_pre_label_run(job_id)
 
     def next_pending(self, job_id: UUID, count: int) -> list[Asset]:
