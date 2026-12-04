@@ -758,6 +758,25 @@ describe("which connection a click goes through, in the bar", () => {
     expect(onConfigure).toHaveBeenCalledTimes(1);
   });
 
+  it("opens the list on one model when another is there that cannot answer, so its reason is reachable", async () => {
+    const user = userEvent.setup();
+    const unset = connection("not_set_up", { id: "u1", name: "unset sam", allowed_actions: ["download_weights"] });
+    render(
+      mount({
+        candidates: [SAM],
+        connectionId: "c1",
+        onChooseConnection: vi.fn(),
+        unavailableModels: [{ connection: unset, reason: { why: "not-set-up", canDownload: true } }],
+      }),
+    );
+    expect(screen.queryByTestId("suggest-connection")).toBeNull();
+    await user.click(screen.getByTestId("suggest-connection-select"));
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-model-reason-u1").textContent).toBe(
+      "Not set up yet. Download its weights from Models.",
+    );
+  });
+
   it("names the active one rather than a dead control when the host cannot honour a choice", () => {
     // `onConfigure`'s standing rule, applied to the second control this tool
     // grew: an explanation with no control beats a control that does nothing.
