@@ -37,6 +37,12 @@ evidence ids and no `target` report.
   mapping. A YOLO pose export writes only x, y and visibility per joint, so joint names, skeleton,
   provenance and confidence are lost; no pose model is available for pre-labeling or suggestion. See
   [annotator](ui/annotator.md).
+- **Precision editing is deliberately narrow.** Merge joins two polygons only along shared edges:
+  overlapping polygons are refused rather than unioned, and a result that would be disjoint or
+  enclose a hole is refused, because a polygon holds neither — paint such a region as a mask. A
+  dragged or nudged polygon vertex is not checked for self-intersection (simplify and split are).
+  Snapping applies to dragged polygon vertices only; boxes and rotated boxes do not snap. See
+  [annotator](ui/annotator.md).
 - **3D labels on calibrated images are drawn read-only.** They are created through REST, MCP or
   the SDK, and no format reads or writes them.
 - **3D paths on point-cloud scans are a generic path, not a lane task.** No format reads or writes

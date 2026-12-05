@@ -55,6 +55,7 @@ import {
   DEFAULT_BINDINGS,
   POSE_BINDINGS,
   POSE_NUDGE_BINDINGS,
+  SELECTION_NUDGE_BINDINGS,
   classAction,
   defaultRegistry,
   classHotkeys,
@@ -376,6 +377,24 @@ describe("the pose overrides", () => {
 
   it("covers every override row", () => {
     expect(ROWS).toHaveLength(POSE_BINDINGS.length + POSE_NUDGE_BINDINGS.length);
+  });
+});
+
+describe("the selection nudge overrides", () => {
+  const host = (name: string): Action => ({ kind: "host", name });
+
+  it("takes the arrows from the frame stepper while bound", () => {
+    const nudging = registryOf([...DEFAULT_BINDINGS, ...SELECTION_NUDGE_BINDINGS]);
+    expect(resolve(nudging, keystroke("ArrowLeft"))).toEqual(host("nudge-selection-left"));
+    expect(resolve(nudging, keystroke("ArrowDown", { shiftKey: true }))).toEqual(host("nudge-selection-down-far"));
+    expect(resolve(nudging, keystroke("Home"))).toEqual(host("first-frame"));
+  });
+
+  it("yields the arrows to a selected joint, which is folded after it", () => {
+    const both = registryOf([...DEFAULT_BINDINGS, ...SELECTION_NUDGE_BINDINGS, ...POSE_BINDINGS, ...POSE_NUDGE_BINDINGS]);
+    for (const { chord } of SELECTION_NUDGE_BINDINGS) {
+      expect((both.get(chord) as { name: string }).name).toMatch(/^nudge-joint-/);
+    }
   });
 });
 

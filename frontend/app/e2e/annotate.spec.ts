@@ -171,7 +171,9 @@ test("Enter closes a ring while one is open and does nothing when none is; → s
   await expect(page.getByTestId("asset-position")).toContainText("Frame 1 of 2");
   await expect(page.getByTestId("object-count")).toHaveText("1");
 
-  // The stepping key saves first, then moves.
+  // The stepping key saves first, then moves. The drawn ring is still selected, and
+  // a selection takes the arrows as a nudge, so it is let go first.
+  await page.keyboard.press("Escape");
   await page.keyboard.press("ArrowRight");
   await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
   const post = sent.find((r) => r.method() === "POST" && r.url().endsWith("/annotations"));

@@ -155,7 +155,7 @@ chips are flat, and the row never warns.
 tooltips; the hotkey goes on ghost and outline controls, from `core/input/bindings.ts`. `enter`
 closes a polygon ring, finishes a line and accepts a suggestion, and does nothing with nothing in
 progress; `←` / `→` step between frames, `shift+←` / `shift+→` ten at a time and `Home` / `End`
-to the ends, `g` opens the job's frames, `-` / `=` zoom, `r` opens the review, `t` the frame's
+to the ends (while a movable selection exists the arrows nudge it instead; see *Precision*), `g` opens the job's frames, `-` / `=` zoom, `r` opens the review, `t` the frame's
 tags and `i` the frame's information. All are in
 the shortcut sheet, which derives its rows from the live binding registry.
 
@@ -438,6 +438,37 @@ A newly drawn polyline records every vertex `visible`. Edits keep the list align
 points: a moved lane or vertex keeps it, an inserted vertex takes the state of the vertex
 before it — so a vertex added inside an occluded run stays occluded — and a deleted vertex
 takes its own state with it.
+
+**Precision, under the object rows while the selection holds a box, a rotated box, a polygon or a
+line.** A `Precision` header names how many shapes are selected. What applies is read off
+`selectionTransforms`; a control that does not apply to this selection stays in place,
+`aria-disabled`, with the reason in its name and tooltip. Every edit is one undoable step and
+changes geometry only, so a model's proposal keeps its provenance, model and confidence.
+
+| Control | Shown for | Effect |
+| --- | --- | --- |
+| X, Y, W, H | One box | Typed in image pixels. Enter or leaving the field commits, Escape puts the value back. A value that is not a number, under 3 px, or past the image edge is refused, not clamped, with the reason under the fields |
+| Centre X, Centre Y, W, H, Angle | One rotated box | The same, the angle in degrees. The box is stored canonical — the width is the longer side, the angle from −90° to 90° — so typing a height above the width swaps the two and turns the angle 90°. Only the centre must lie on the image |
+| Move (arrows) | Any selection | Moves every selected shape one image pixel, ten with Shift, by the same amount, cut short so each stays in frame. On the canvas the arrows do this while such a selection exists, instead of stepping frames; Escape lets the selection go and the arrows step again. A selected joint keeps the arrows. Refused while a tag is selected |
+| Rotate − / + with a 1°, 15° or 90° step | A selection with a rotated box | Turns each rotated box about its own centre onto the next multiple of the step. Refused unless every selected shape is a rotated box |
+| Merge | Two polygons | Joins two polygons of one class that share a run of edges into the first; the second is removed. Overlapping polygons are refused, and a pair that would be disjoint or enclose a hole is refused with a pointer to the mask brush, which holds both |
+
+**One polygon selected** adds its vertex list and tools below. The vertex list is the lane's
+toolbar (arrows, Home, End and Page keys move; Alt+arrows nudge, Shift for ten; Insert adds;
+Delete removes), with a press picking the vertex in hand instead of marking it occluded; the
+vertex in hand is ringed on the canvas. Previous and next wrap round the ring. Delete is refused
+at three vertices. *Cut from vertex n to…* lists only the vertices a cut can reach — not a
+neighbour, and not one whose chord leaves the polygon or runs along its edge — and *Split* makes
+two polygons that share the chord, the new one copying every other field. *Snap dragged vertices
+to other shapes* makes a dragged polygon vertex land on another shape's vertex, else its edge,
+within the grab tolerance. *Simplify* takes a tolerance in pixels (slider or number) and states
+`7 → 4 vertices`; *Preview* draws the result on the canvas without entering the history or
+letting the autosave fire, *Apply* keeps it as one step, *Cancel* drops it and leaves the history
+as it was. A tolerance that would remove nothing, leave fewer than three vertices or make the
+polygon cross itself is refused with that reason.
+
+In the read-only mode the values stay readable, the fields are read-only, and every edit is
+disabled with *Viewing only*. The arrows step frames there.
 
 **Tracks (a popover), on a frame of a sequence source.** A [track](../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
 follows one object through the frame occurrences of one video, image-sequence or point-cloud-sequence source. The

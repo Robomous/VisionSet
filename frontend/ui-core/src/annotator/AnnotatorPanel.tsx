@@ -107,6 +107,8 @@ import type { TrackMark } from "./objectRowModel";
 import { CuboidRow, Label3DRow, ObjectRow } from "./ObjectRows";
 import type { ClassLock } from "./reassignChoices";
 import { listedInPanel } from "./toolChoices";
+import type { Snapping } from "./PolygonTools";
+import { PrecisionTools } from "./PrecisionTools";
 import { VertexRegion } from "./VertexRegion";
 import type { WireAnnotation } from "./jobQueries";
 
@@ -209,6 +211,8 @@ export interface AnnotatorPanelProps {
    * state and one set of rules about when it follows the selection.
    */
   readonly attributesHandle?: RefObject<AttributesHandle | null>;
+  /** The page's snapping switch for dragged polygon vertices, which the canvas reads too. Absent hides the switch. */
+  readonly snapping?: Snapping;
 }
 
 export type { TrackMark } from "./objectRowModel";
@@ -240,6 +244,7 @@ export function AnnotatorPanel({
   classLocks = NO_CLASS_LOCKS,
   savedRecords = NO_SAVED_RECORDS,
   attributesHandle,
+  snapping,
 }: AnnotatorPanelProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
   const scanSnapshot = useAnnotatorSnapshot(scan?.store ?? null);
@@ -388,6 +393,16 @@ export function AnnotatorPanel({
           annotationId={lane.id}
           geometry={lane.geometry}
           readOnly={readOnly}
+        />
+      )}
+
+      {snapshot.document.asset.modality !== "point_cloud" && (
+        <PrecisionTools
+          store={store}
+          document={snapshot.document}
+          selection={snapshot.selection}
+          readOnly={readOnly}
+          {...(snapping === undefined ? {} : { snapping })}
         />
       )}
       </div>

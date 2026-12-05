@@ -171,6 +171,14 @@ import {
   NUDGE_JOINT_RIGHT_FAR,
   NUDGE_JOINT_UP_FAR,
   NUDGE_JOINT_DOWN_FAR,
+  NUDGE_SELECTION_LEFT,
+  NUDGE_SELECTION_RIGHT,
+  NUDGE_SELECTION_UP,
+  NUDGE_SELECTION_DOWN,
+  NUDGE_SELECTION_LEFT_FAR,
+  NUDGE_SELECTION_RIGHT_FAR,
+  NUDGE_SELECTION_UP_FAR,
+  NUDGE_SELECTION_DOWN_FAR,
 } from "./actions";
 import type { Action } from "./actions";
 import { chordOf } from "./keys";
@@ -309,6 +317,23 @@ export const POSE_NUDGE_BINDINGS: readonly Binding[] = [
   { chord: "shift+arrowright", action: { kind: "host", name: NUDGE_JOINT_RIGHT_FAR } },
   { chord: "shift+arrowup", action: { kind: "host", name: NUDGE_JOINT_UP_FAR } },
   { chord: "shift+arrowdown", action: { kind: "host", name: NUDGE_JOINT_DOWN_FAR } },
+];
+
+/**
+ * The arrows, while the scene selection can be translated and no joint is
+ * selected: they nudge the selection one image pixel, ten with Shift, instead
+ * of stepping frames. Passed before the mask and pose overrides, so a selected
+ * joint keeps them.
+ */
+export const SELECTION_NUDGE_BINDINGS: readonly Binding[] = [
+  { chord: "arrowleft", action: { kind: "host", name: NUDGE_SELECTION_LEFT } },
+  { chord: "arrowright", action: { kind: "host", name: NUDGE_SELECTION_RIGHT } },
+  { chord: "arrowup", action: { kind: "host", name: NUDGE_SELECTION_UP } },
+  { chord: "arrowdown", action: { kind: "host", name: NUDGE_SELECTION_DOWN } },
+  { chord: "shift+arrowleft", action: { kind: "host", name: NUDGE_SELECTION_LEFT_FAR } },
+  { chord: "shift+arrowright", action: { kind: "host", name: NUDGE_SELECTION_RIGHT_FAR } },
+  { chord: "shift+arrowup", action: { kind: "host", name: NUDGE_SELECTION_UP_FAR } },
+  { chord: "shift+arrowdown", action: { kind: "host", name: NUDGE_SELECTION_DOWN_FAR } },
 ];
 
 /**
