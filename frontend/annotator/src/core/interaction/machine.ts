@@ -172,6 +172,7 @@ import {
   translatePolyline,
 } from "../geometry/polygon";
 import { polygonCloseAttempt } from "../geometry/hitTest";
+import { extendedLaneTo, isDegenerateLane, laneEndToward } from "../geometry/lane";
 import { canonicalObb, moveObb, obbFromBox, resizeObb, rotateObb } from "../geometry/obb";
 import { clampPoint, distance } from "../geometry/primitives";
 import type { Tolerances } from "../geometry/tolerance";
@@ -194,7 +195,7 @@ import type {
   VertexEditableGeometry,
 } from "./state";
 import { nearestInsertion, resolveTarget } from "./target";
-import type { Scene } from "./target";
+import type { Scene, Target } from "./target";
 import type { Tool } from "./tool";
 
 /** Everything a transition needs that is not the state or the event. */
@@ -461,6 +462,26 @@ function hasVertices(geometry: Geometry): geometry is VertexEditableGeometry {
   return geometry.type === "polygon" || geometry.type === "polyline";
 }
 
+/**
+ * Alt+press with one lane selected: a vertex appended at the nearer end, at the
+ * press. `null` hands the press back to the ordinary rules — no single selected
+ * lane, or a press on one of its vertices, which stays a drag. A press on the
+ * lane's own body is consumed and does nothing: it is not beyond an end, and
+ * selecting or dragging under a held Alt would be a different gesture.
+ */
+function extendFromPress(context: InteractionContext, point: Point, target: Target): Transition | null {
+  if (context.selection.size !== 1) return null;
+  const [id] = context.selection;
+  const annotation = annotationById(context.document, id);
+  if (annotation === undefined || annotation.geometry.type !== "polyline") return null;
+  if (target.kind === "vertex" && target.id === id) return null;
+  const end = laneEndToward(annotation.geometry, point, context.tolerances.edge);
+  if (end === null) return idle();
+  const next = extendedLaneTo(annotation.geometry, end, point, context.document.asset);
+  if (next === null || isDegenerateLane(next)) return idle();
+  return idle({ kind: "replace", annotation: { ...annotation, geometry: next } });
+}
+
 const IDLE_ROW: Row<"idle"> = {
   "pointer-down": (turn) => {
     const { context, event } = turn;
@@ -507,6 +528,11 @@ const IDLE_ROW: Row<"idle"> = {
         state: { type: "drawing-polygon", labelClass: context.labelClass, points: [at], cursor: at },
         effects: cleared,
       };
+    }
+
+    if (event.modifiers.alt) {
+      const extended = extendFromPress(context, event.point, target);
+      if (extended !== null) return extended;
     }
 
     if (target.kind === "rotate") {
@@ -558,7 +584,8 @@ const IDLE_ROW: Row<"idle"> = {
 
   "double-click": (turn) => {
     const { context, event } = turn;
-    if (context.tool !== "select") return stay(turn);
+    // Alt is the extend gesture; its second press must not also insert.
+    if (context.tool !== "select" || event.modifiers.alt) return stay(turn);
     const insertion = nearestInsertion(sceneOf(context), event.point);
     if (insertion === null) return stay(turn);
     const annotation = annotationById(context.document, insertion.id);

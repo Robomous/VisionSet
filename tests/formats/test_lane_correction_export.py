@@ -9,6 +9,7 @@ exporters are judged by what a downstream reader of each format would see.
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,9 @@ import pytest
 from tests.formats.test_lanes import _asset, _export, _lane
 
 from visionset.formats.lanes import (
+    Bdd100kLaneExporter,
     CuLaneExporter,
+    CurveLanesExporter,
     OpenLane2dExporter,
     OpenLane2dImporter,
     TuSimpleExporter,
@@ -212,3 +215,76 @@ def test_the_declared_loss_of_each_format() -> None:
     assert GeometryType.POLYLINE not in TuSimpleExporter.supported_geometries
     assert GeometryType.POLYLINE in CuLaneExporter.supported_geometries
     assert GeometryType.POLYLINE in OpenLane2dExporter.supported_geometries
+
+
+def test_tusimple_refuses_a_lane_that_doubles_back_part_way(tmp_path: Path) -> None:
+    doubling = [(600.0, 300.0), (580.0, 420.0), (570.0, 380.0), (560.0, 600.0)]
+    with pytest.raises(ExportSourceUnreadable, match="ascending Y"):
+        _export(TuSimpleExporter(), _asset(_lane(doubling), size=SIZE), tmp_path)
+
+
+LONG = [
+    (round(640.375 + 180.0 * math.sin(index / 37.0), 4), 200.25 + index * 2.0)
+    for index in range(240)
+]
+LONG_OCCLUDED = range(90, 150)
+LONG_VISIBILITY = tuple(
+    OCCLUDED if index in LONG_OCCLUDED else VISIBLE for index in range(len(LONG))
+)
+
+
+def _long_asset() -> ManifestAsset:
+    return _asset(_lane(LONG, visibility=LONG_VISIBILITY), size=SIZE)
+
+
+def test_a_long_curved_lane_samples_onto_tusimple_rows_as_interpolated(tmp_path: Path) -> None:
+    record = _tusimple_record(_export(TuSimpleExporter(), _long_asset(), tmp_path))
+
+    (row,) = record["lanes"]
+    _assert_tusimple_row(row, record["h_samples"], LONG)
+    assert sum(x != -2 for x in row) == len(
+        [y for y in record["h_samples"] if LONG[0][1] <= y <= LONG[-1][1]]
+    )
+
+
+def test_a_long_curved_lane_keeps_every_vertex_in_order_in_culane(tmp_path: Path) -> None:
+    (line,) = _culane_lines(_export(CuLaneExporter(), _long_asset(), tmp_path))
+
+    assert len(line) == len(LONG)
+    for (x, y), (source_x, source_y) in zip(line, LONG, strict=True):
+        assert abs(x - source_x) <= 0.5
+        assert abs(y - source_y) <= 0.5
+
+
+def test_a_long_curved_lane_keeps_every_vertex_in_order_in_curvelanes(tmp_path: Path) -> None:
+    dest = _export(CurveLanesExporter(), _long_asset(), tmp_path)
+    (path,) = dest.rglob("*.lines.json")
+    (line,) = json.loads(path.read_text(encoding="utf-8"))["Lines"]
+
+    assert [(point["x"], point["y"]) for point in line] == LONG
+
+
+def test_a_long_curved_lane_keeps_every_vertex_in_order_in_bdd100k(tmp_path: Path) -> None:
+    dest = _export(Bdd100kLaneExporter(), _long_asset(), tmp_path)
+    (path,) = (dest / "labels").rglob("*.json")
+    (label,) = json.loads(path.read_text(encoding="utf-8"))["labels"]
+    (poly,) = label["poly2d"]
+
+    assert [tuple(vertex) for vertex in poly["vertices"]] == LONG
+    assert poly["types"] == "L" * len(LONG)
+
+
+def test_a_long_curved_lane_keeps_its_occluded_stretch_in_openlane(tmp_path: Path) -> None:
+    dest = _export(OpenLane2dExporter(), _long_asset(), tmp_path)
+    (line,) = _openlane_document(dest)["lane_lines"]
+
+    assert list(zip(*line["uv"], strict=True)) == LONG
+    hidden = [index for index, flag in enumerate(line["visibility"]) if flag == 0.0]
+    assert hidden == list(LONG_OCCLUDED)
+    assert len(line["visibility"]) == len(LONG)
+
+    (image,) = OpenLane2dImporter().read(dest).images
+    (label,) = image.labels
+    assert isinstance(label.geometry, PolylineGeometry)
+    assert label.geometry.points == LONG
+    assert label.geometry.visibility == LONG_VISIBILITY

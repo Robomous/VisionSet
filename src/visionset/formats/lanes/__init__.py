@@ -37,8 +37,11 @@ carries an optional ``visibility``, one ``VertexVisibility`` per point. OpenLane
 says how three states land on its binary flag. TuSimple, CurveLanes, BDD100K
 and CULane have no per-vertex slot, so they drop it, and say so: their ``loses``
 names every facet, so a release holding a polyline that records visibility
-reports ``vertex_visibility`` as uncarried and needs consent. OpenLane 2D
-declares no ``loses`` and so asks every time.
+reports ``vertex_visibility`` as uncarried and needs consent. OpenLane 2D's
+``loses`` names every facet but the three it writes (vertex visibility, tracks,
+sequences), so a release holding an ``unlabeled`` vertex reports
+``unjudged_vertices``; ``loses_in`` adds tracks and sequences when a sequence
+cannot be laid out as a segment.
 """
 
 from __future__ import annotations
@@ -298,11 +301,50 @@ class OpenLane2dExporter:
     format_name = "openlane-2d"
 
     lossy = True
+    loses = frozenset(ExportFacet) - {
+        ExportFacet.VERTEX_VISIBILITY,
+        ExportFacet.TRACKS,
+        ExportFacet.SEQUENCES,
+    }
     supported_geometries = frozenset({GeometryType.POLYLINE})
     degraded_geometries: frozenset[GeometryType] = frozenset()
     supported_modalities = frozenset({"image"})
 
     targets = self_target(format_name, supported_geometries)
+
+    def loses_in(self, manifest: Manifest) -> frozenset[ExportFacet]:
+        """Tracks and sequences of a sequence not written as a segment, which do not survive."""
+        segments = _openlane_segment_stems(manifest)
+        held = {asset.asset_id for asset in manifest.assets}
+        lost: set[ExportFacet] = set()
+        for source in manifest.sources:
+            if source.source_id in segments:
+                continue
+            if any(one.asset_id in held for one in source.occurrences):
+                lost.add(ExportFacet.SEQUENCES)
+        polylines = _polyline_ids(manifest)
+        if any(
+            track.source_id not in segments
+            and any(one.annotation_id in polylines for one in track.observations)
+            for track in manifest.tracks
+        ):
+            lost.add(ExportFacet.TRACKS)
+        return frozenset(lost)
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        """The flag a lane recording no visibility is given, when the release holds one."""
+        if not any(
+            isinstance(annotation.geometry, PolylineGeometry)
+            and annotation.geometry.visibility is None
+            for asset in manifest.assets
+            for annotation in asset.annotations
+        ):
+            return ()
+        return (
+            "openlane-2d writes every point of a lane that records no per-vertex "
+            "visibility as visible (1.0), the flag OpenLane gives a point nobody "
+            "marked, and its importer reads that back as visible.",
+        )
 
     def export(
         self,
@@ -463,24 +505,35 @@ def _openlane_segments(manifest: Manifest) -> list[_OpenLaneFrame]:
     }
     frames = []
     placed: set[UUID] = set()
-    for source in manifest.sources:
-        if source.kind != "image_sequence":
-            continue
-        held = held_frames(manifest, source.source_id)
-        stems = _openlane_stems(source)
-        if stems is None or not any(lanes_of(asset) for asset in held.values()):
-            continue
-        for position, asset in sorted(held.items()):
+    for source_id, stems in _openlane_segment_stems(manifest).items():
+        for position, asset in sorted(held_frames(manifest, source_id).items()):
             lanes: list[tuple[Lane, int | None]] = []
             for lane in lanes_of(asset):
                 at = observed.get(lane.annotation.id)
                 if at is None and lane.annotation.id not in placed:
                     placed.add(lane.annotation.id)
                     lanes.append((lane, None))
-                elif at is not None and at[:2] == (source.source_id, position):
+                elif at is not None and at[:2] == (source_id, position):
                     lanes.append((lane, at[2]))
-            frames.append(_OpenLaneFrame(source.source_id, stems[position], asset, lanes))
+            frames.append(_OpenLaneFrame(source_id, stems[position], asset, lanes))
     return frames
+
+
+def _openlane_segment_stems(manifest: Manifest) -> dict[UUID, dict[int, str]]:
+    """Each image sequence written as a segment, and its frames' names.
+
+    A sequence is one when it holds a lane and every frame has a timestamp of
+    its own; any other is written as single frames.
+    """
+    segments: dict[UUID, dict[int, str]] = {}
+    for source in manifest.sources:
+        if source.kind != "image_sequence":
+            continue
+        stems = _openlane_stems(source)
+        held = held_frames(manifest, source.source_id)
+        if stems is not None and any(lanes_of(asset) for asset in held.values()):
+            segments[source.source_id] = stems
+    return segments
 
 
 def _openlane_stems(source: ManifestSource) -> dict[int, str] | None:
@@ -500,12 +553,7 @@ def _openlane_stems(source: ManifestSource) -> dict[int, str] | None:
 
 def _openlane_identities(tracks: list[ManifestTrack], manifest: Manifest) -> dict[UUID, int]:
     """Each lane track's integer: its imported id when that is one, else the next free."""
-    polylines = {
-        annotation.id
-        for asset in manifest.assets
-        for annotation in asset.annotations
-        if isinstance(annotation.geometry, PolylineGeometry)
-    }
+    polylines = _polyline_ids(manifest)
     kept: dict[UUID, int] = {}
     others: list[UUID] = []
     for track in tracks:
@@ -525,6 +573,15 @@ def _openlane_identities(tracks: list[ManifestTrack], manifest: Manifest) -> dic
     for offset, track_id in enumerate(others, 1):
         kept[track_id] = following + offset
     return kept
+
+
+def _polyline_ids(manifest: Manifest) -> set[UUID]:
+    return {
+        annotation.id
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if isinstance(annotation.geometry, PolylineGeometry)
+    }
 
 
 def _write_openlane(
@@ -555,10 +612,11 @@ def _openlane_lines(lanes: list[tuple[Lane, int | None]]) -> list[dict[str, Any]
 
     ``visibility`` is OpenLane's per-point flag, 1 visible and 0 not.
     ``VISIBLE`` writes 1 and ``OCCLUDED`` writes 0. ``UNLABELED`` writes 1, and
-    so does a lane with no visibility at all: OpenLane has no "unknown", and an
-    unjudged vertex carries no claim that anything hid it, so it is written the
-    way the format reads a point nobody flagged rather than as an occlusion
-    nobody observed.
+    so does a lane with no visibility at all: OpenLane has no "unknown", and 1
+    is how the format reads a point nobody flagged, where 0 would be an
+    occlusion nobody observed. Either way the importer reads it back as
+    visible, so an ``UNLABELED`` vertex is reported as ``unjudged_vertices``
+    and a lane with none is named in the report's notes.
     """
     written = []
     edges = 0

@@ -146,10 +146,16 @@ class Exporter(Protocol):
     # everything ``lossy = True`` covers beyond the geometry sets. Consent is
     # then asked only when the written labels hold one of them; a lossy format
     # declaring none asks every time, since its loss cannot be checked.
+    # ``loses_in(manifest: Manifest) -> frozenset[ExportFacet]`` adds the facets
+    # only some releases lose, such as tracks of a sequence the format cannot
+    # lay out; the report reads it beside ``loses``. A loss of
+    # ``vertex_visibility`` reports ``unjudged_vertices`` with it, not beside it.
 
     # Optional, read with ``getattr``: ``export_notes: tuple[str, ...]`` are
     # sentences the compatibility report carries as ``format_notes``, for what
     # every export of the format writes in place of something no release holds.
+    # ``notes_in(manifest: Manifest) -> tuple[str, ...]`` adds the ones only
+    # some releases earn, after ``export_notes``.
 
     # Optional, read with ``getattr``: ``tracked_only: bool`` says the format
     # writes a label only as an observation of a released track, as a MOT

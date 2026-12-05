@@ -35,11 +35,8 @@
  * `ctrlKey || metaKey` — the Mac/Windows fold v1 wrote out at four separate call
  * sites — is `isToggleModifier`, written once.
  *
- * `alt` is carried and unused. An adapter that had to remember which subset of
- * the modifiers this core accepts is a worse boundary than a four-field record,
- * and a rule about multi-select modifiers that could not express "alt" would be
- * one the input layer has to widen. That is a deliberate exception to the discipline that
- * refuses a field nobody reads, and it is stated rather than left to be noticed.
+ * `alt` has one reader: a press with exactly one lane selected extends that
+ * lane (`machine.ts`). It is not a selection modifier.
  *
  * ## There is no clock
  *
@@ -70,7 +67,7 @@ import type { Point } from "../types";
 /** Which button, named rather than numbered. */
 export type PointerButton = "primary" | "secondary" | "auxiliary";
 
-/** The four modifier keys, normalized. `alt` is carried; see the note above. */
+/** The four modifier keys, normalized. */
 export interface Modifiers {
   readonly shift: boolean;
   readonly ctrl: boolean;

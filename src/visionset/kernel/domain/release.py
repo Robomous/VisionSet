@@ -64,7 +64,7 @@ from visionset.kernel.domain.calibration import (
     geometry_needs_calibration,
 )
 from visionset.kernel.domain.export_target import ResizeStrategy
-from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.geometry import Geometry, VertexVisibility
 from visionset.kernel.domain.media import PointCloudMetadata
 from visionset.kernel.domain.schema import AttributeValue, GeometryType, LabelClass
 from visionset.kernel.errors import UnserializableManifest
@@ -1800,6 +1800,10 @@ class ExportFacet(StrEnum):
     #: A polyline recording a ``VertexVisibility`` per point, which a format
     #: with no per-vertex slot drops.
     VERTEX_VISIBILITY = "vertex_visibility"
+    #: A polyline recording ``UNLABELED`` for a point: nobody judged it, which a
+    #: format with only a seen-or-hidden flag per point cannot say. A format
+    #: dropping ``VERTEX_VISIBILITY`` whole is reported for that alone.
+    UNJUDGED_VERTICES = "unjudged_vertices"
 
 
 def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[ExportFacet]:
@@ -1818,6 +1822,8 @@ def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[Expor
                 held.add(ExportFacet.KEYPOINT_NAMES)
             if one.geometry.type == GeometryType.POLYLINE and one.geometry.visibility is not None:
                 held.add(ExportFacet.VERTEX_VISIBILITY)
+                if VertexVisibility.UNLABELED in one.geometry.visibility:
+                    held.add(ExportFacet.UNJUDGED_VERTICES)
         if asset.group_label is not None:
             held.add(ExportFacet.GROUPS)
         if asset.calibration is not None or asset.frame is not None:

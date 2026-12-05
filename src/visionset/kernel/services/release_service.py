@@ -3208,11 +3208,17 @@ def _compatibility(
         for annotation in asset.annotations
         if annotation.id not in unwritten
     )
-    uncarried = (
-        tuple(sorted(held_facets(manifest, written) & loses))
-        if exporter.lossy and loses is not None
-        else ()
-    )
+    notes_here = getattr(exporter, "notes_in", None)
+    notes: tuple[str, ...] = () if notes_here is None else tuple(notes_here(manifest))
+    uncarried: tuple[ExportFacet, ...] = ()
+    if exporter.lossy and loses is not None:
+        loses_here = getattr(exporter, "loses_in", None)
+        if loses_here is not None:
+            loses = loses | loses_here(manifest)
+        lost = held_facets(manifest, written) & loses
+        if ExportFacet.VERTEX_VISIBILITY in lost:
+            lost -= {ExportFacet.UNJUDGED_VERTICES}
+        uncarried = tuple(sorted(lost))
     return ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
@@ -3231,7 +3237,7 @@ def _compatibility(
         dropped_modalities=dropped_modalities,
         untagged_assets=untagged_assets,
         uncarried=uncarried,
-        format_notes=tuple(getattr(exporter, "export_notes", ())),
+        format_notes=(*getattr(exporter, "export_notes", ()), *notes),
     )
 
 

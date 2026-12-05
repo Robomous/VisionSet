@@ -33,8 +33,10 @@ class name when the attribute is absent, so a schema whose classes *are* the pos
 COCO's 0/1/2), added in #352 as a domain and wire change rather than a format's business.
 OpenLane 2D is the one lane format with a slot for it: occluded writes `0`, visible writes `1`,
 and unlabeled — like a lane with no visibility at all — writes `1`, because OpenLane has no
-"unknown" and an unjudged vertex is no claim of occlusion. TuSimple, CurveLanes, BDD100K and
-CULane have no per-vertex field and drop it; their `lossy` flag already says so.
+"unknown" and an unjudged vertex is no claim of occlusion. The importer reads that `1` back as
+visible, so the export report names an unlabeled vertex as `unjudged_vertices`, which needs
+consent, and notes a lane with no visibility. TuSimple, CurveLanes, BDD100K and CULane have no
+per-vertex field and drop it, reported as `vertex_visibility`.
 
 OpenLane 2D writes upstream's layout: `uv` as `[[u...], [v...]]`, an upstream `category` (a class
 named after one writes it back), `attribute` as the lane's position (`1` to `4`, else `0`), and

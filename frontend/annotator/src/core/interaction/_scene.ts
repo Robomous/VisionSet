@@ -240,6 +240,7 @@ export const EVENT_SAMPLES: Readonly<Record<InteractionEventType, readonly Inter
     down(POLY_VERTEX, "secondary"),
     down(POLY_VERTEX, "primary", held("ctrl")),
     down(BOX_BODY, "primary", held("shift")),
+    down(EMPTY_POINT, "primary", held("alt")),
     down(BOX_BODY, "auxiliary"),
   ],
   "pointer-move": [move(EMPTY_POINT), move([210, 220])],
