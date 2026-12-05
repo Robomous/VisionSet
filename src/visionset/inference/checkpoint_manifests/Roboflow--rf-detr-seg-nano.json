@@ -1,0 +1,39 @@
+{
+  "model_id": "Roboflow/rf-detr-seg-nano",
+  "revision": "472badbc863609789ce1f69311244c670bdfd2b9",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/Roboflow/rf-detr-seg-nano",
+    "revision": "472badbc863609789ce1f69311244c670bdfd2b9"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5778,
+      "sha256": "b35addc90a2c9e919c2f381d777024315e3ba203df8f11ec76bcab4e70aa85ce"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 134376252,
+      "sha256": "769bf8c0d180f3a4d0dc7fedfbfe561023d1b00754e669b6aac16d713b8c4050"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 442,
+      "sha256": "3482ec4d8f229bcbcc49a9f8483d731bb691cd6907bacbaffd8123ca20877e46"
+    }
+  ],
+  "adapter": {
+    "name": "rf_detr.RfDetrForInstanceSegmentation",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

@@ -85,9 +85,11 @@ NOT_ADMITTED = (
     "Roboflow/rf-detr-xlarge",
     "Roboflow/rf-detr-2xlarge",
     "Roboflow/rf-detr-base",
-    "Roboflow/rf-detr-seg-nano",
 )
-"""PML 1.0 sizes, the older base whose licence was never verified, and a mask model."""
+"""PML 1.0 sizes, and the older base whose licence was never verified.
+
+The segmentation checkpoints are curated under their own family, and held by
+``test_rfdetr_segmentation``."""
 
 #: The COCO head's labels: index k is COCO category k, and the gaps are ``N/A``.
 COCO_HEAD: dict[int, str] = {
@@ -108,7 +110,6 @@ def test_the_driver_is_registered_under_its_own_id() -> None:
 
 def test_it_declares_one_offer_detect_from_a_class_list_in_boxes() -> None:
     (offer,) = RfDetrProvider.families[RF_DETR_FAMILY].offers
-    assert set(RfDetrProvider.families) == {RF_DETR_FAMILY}
     assert (offer.task, offer.prompt, offer.produces) == (
         Task.DETECT,
         ModelCapability.CLASS_LIST,
@@ -116,13 +117,13 @@ def test_it_declares_one_offer_detect_from_a_class_list_in_boxes() -> None:
     )
 
 
-def test_it_curates_exactly_the_four_apache_checkpoints_at_their_commits() -> None:
-    assert {entry.model_id: entry.model_revision for entry in CURATED} == {
+def test_it_curates_exactly_the_four_apache_detection_checkpoints_at_their_commits() -> None:
+    detection = [entry for entry in CURATED if entry.family == RF_DETR_FAMILY]
+    assert {entry.model_id: entry.model_revision for entry in detection} == {
         model_id: pinned[0] for model_id, pinned in PINNED.items()
     }
     assert not {entry.model_id for entry in CURATED} & set(NOT_ADMITTED)
-    for entry in CURATED:
-        assert entry.family == RF_DETR_FAMILY
+    for entry in detection:
         assert entry.admission.state is AdmissionState.ADMITTED, entry.admission.reason
 
 
@@ -142,7 +143,11 @@ def test_each_manifest_pins_the_published_weights(model_id: str) -> None:
 
 def test_no_other_checkpoint_of_the_family_has_a_manifest() -> None:
     declared = {model_id for model_id, _ in manifests._declared()}
-    family = {model_id for model_id in declared if "rf-detr" in model_id.lower()}
+    family = {
+        model_id
+        for model_id in declared
+        if "rf-detr" in model_id.lower() and "rf-detr-seg" not in model_id.lower()
+    }
     assert family == set(PINNED)
     assert not declared & set(NOT_ADMITTED)
 
@@ -343,7 +348,7 @@ def test_a_selection_without_boxes_is_refused() -> None:
         list(a_detector().predict(request))
 
 
-def test_a_segmentation_checkpoint_of_the_family_is_not_run() -> None:
+def test_the_detection_gate_does_not_run_a_segmentation_checkpoint() -> None:
     with pytest.raises(InferenceConnectionNotRunnable, match="RfDetrForInstanceSegmentation"):
         require_detection_checkpoint(
             SimpleNamespace(architectures=["RfDetrForInstanceSegmentation"]), model_ref="m@r"

@@ -102,6 +102,7 @@ What ships today, as offers:
 | `sam` | `sam`, `sam2`, `sam2_video`, `sam3_video` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `(detect, text_detect, {bbox})` |
 | `rf-detr` | `rf_detr` | `(detect, class_list, {bbox})` |
+| `rf-detr` | `rf_detr.RfDetrForInstanceSegmentation` | `(segment, class_list, {mask})` |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |
@@ -301,6 +302,15 @@ literally out of the snapshot on disk and never resolved through `transformers` 
 name a type it registers itself, and would read a third-party family back as `""`. That literal
 read is exactly what lets a driver from outside this distribution serve a family nothing here has
 heard of.
+
+Where one `model_type` ships several heads that answer different questions, a driver may serve a
+single head as `<model_type>.<Architecture>`, joining the type to one of the names the config lists
+under `architectures`. A config resolves to that qualified family when an installed driver serves
+it for exactly one of its listed architectures, and to the bare `model_type` otherwise. RF-DETR is
+the case today: its detector and instance segmenter both declare `rf_detr`, so `rf_detr` is the
+detector and `rf_detr.RfDetrForInstanceSegmentation` the segmenter, and a detection request
+against a segmenter is refused before anything loads. The `.` is chosen because an `http`
+offer-set family is spelled with `:`, `/` and `;`.
 
 A curated entry pins a **40-character commit**, never a branch or a tag: an immutable snapshot has
 one config, one family and one size, and an entry pinned to a moving pointer would describe

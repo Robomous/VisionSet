@@ -1,0 +1,39 @@
+{
+  "model_id": "Roboflow/rf-detr-seg-large",
+  "revision": "ae012d516cf1fedb21df93fb384debe15df68f29",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/Roboflow/rf-detr-seg-large",
+    "revision": "ae012d516cf1fedb21df93fb384debe15df68f29"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5778,
+      "sha256": "76d1e45708f8f87d6d48d3033b20c08daae22dbda4c8a7c5491474468e86eca1"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 144917628,
+      "sha256": "bbb71fab0e669e4f31a38fbbc44eced73ba1217ea2e731565897b1b7620cddf1"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 442,
+      "sha256": "b15339bf32be68cf4aa1905e14d7755aaf20457aa8c33dc15b38e837fa41393b"
+    }
+  ],
+  "adapter": {
+    "name": "rf_detr.RfDetrForInstanceSegmentation",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "segment",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

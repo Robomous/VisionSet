@@ -28,6 +28,12 @@ The RF-DETR checkpoints detect COCO categories only, so they need a photograph a
 fixture holds none and is skipped for them. They are asked with the schema's class list:
 one proposal on the first image is accepted through ``inference propose`` and
 ``inference accept --only``, and ``batch pre-label`` labels the rest.
+
+The RF-DETR-Seg checkpoints run the same flow and answer in masks. With no answer key
+for a photograph, each mask is checked to be the picture's size and non-empty, the
+proposals to be distinct instances, and the best mask of the phrase's class on the
+transpose, transposed back, to cover the photograph's best one at mask IoU of at
+least 0.8, which a swapped axis in the upsampling could not reach.
 """
 
 from __future__ import annotations
@@ -58,6 +64,7 @@ REPO = Path(__file__).resolve().parent.parent
 FIXTURE_MODULE = REPO / "scripts" / "browser_models" / "efficientsam" / "fixture.py"
 SAM_IOU_FLOOR = 0.8
 DINO_IOU_FLOOR = 0.5
+SEG_TRANSPOSE_IOU_FLOOR = 0.8
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,7 @@ class ModelSpec:
     model_id: str
     capability: str
     access: str
+    produces: str = "bbox"
 
 
 MODELS: tuple[ModelSpec, ...] = (
@@ -82,6 +90,12 @@ MODELS: tuple[ModelSpec, ...] = (
     ModelSpec("rf-detr-small", "Roboflow/rf-detr-small", "class_list", "open"),
     ModelSpec("rf-detr-medium", "Roboflow/rf-detr-medium", "class_list", "open"),
     ModelSpec("rf-detr-large", "Roboflow/rf-detr-large", "class_list", "open"),
+    *(
+        ModelSpec(
+            f"rf-detr-seg-{size}", f"Roboflow/rf-detr-seg-{size}", "class_list", "open", "mask"
+        )
+        for size in ("nano", "small", "medium", "large", "xlarge", "xxlarge")
+    ),
 )
 
 
@@ -209,6 +223,16 @@ def raster(geometry: Any, width: int, height: int) -> np.ndarray:
     elif geometry.type == "bbox":
         x, y, w, h = geometry.x, geometry.y, geometry.width, geometry.height
         draw.rectangle([x, y, x + w - 1, y + h - 1], fill=1)
+    elif geometry.type == "mask":
+        from visionset.kernel.domain import mask_rows
+
+        if tuple(geometry.size) != (height, width):
+            raise Check(f"a {geometry.size} mask on a {height}x{width} picture")
+        return (
+            np.frombuffer(b"".join(mask_rows(geometry)), dtype=np.uint8)
+            .reshape(height, width)
+            .astype(bool)
+        )
     else:
         raise Check(f"unexpected geometry {geometry.type!r}")
     return np.asarray(canvas, dtype=bool)
@@ -579,7 +603,10 @@ def propose_and_accept(
     project: Project,
     image: FixtureImage,
     expected_ref: str,
+    produces: str = "bbox",
 ) -> dict[str, Any]:
+    from visionset.kernel.domain import MaskGeometry
+
     asset = str(project.assets[image.name])
     start = time.perf_counter()
     document = cli.run("inference", "propose", str(project.job_id), asset, connection)
@@ -588,9 +615,13 @@ def propose_and_accept(
     require(bool(proposals), f"{image.name}: nothing proposed")
     for proposal in proposals:
         require(
-            proposal["geometry"]["type"] == "bbox",
+            proposal["geometry"]["type"] == produces,
             f"{image.name}: a {proposal['geometry']['type']} proposal",
         )
+    require(
+        len({proposal["id"] for proposal in proposals}) == len(proposals),
+        f"{image.name}: two proposals share an id",
+    )
     require(
         document["origin"]["model_ref"] == expected_ref,
         f"{image.name}: proposal model_ref {document['origin']['model_ref']!r}",
@@ -608,14 +639,64 @@ def propose_and_accept(
             {
                 "label": proposal["label_class"],
                 "confidence": round(proposal["confidence"], 4),
-                "box": [
-                    round(proposal["geometry"][key], 1) for key in ("x", "y", "width", "height")
-                ],
+                **(
+                    _mask_summary(MaskGeometry.model_validate(proposal["geometry"]), image)
+                    if produces == "mask"
+                    else {
+                        "box": [
+                            round(proposal["geometry"][key], 1)
+                            for key in ("x", "y", "width", "height")
+                        ]
+                    }
+                ),
             }
             for proposal in proposals
         ],
         "accepted": 1,
     }
+
+
+def _mask_summary(geometry: Any, image: FixtureImage) -> dict[str, Any]:
+    pixels = raster(geometry, image.width, image.height)
+    area = int(pixels.sum())
+    require(area > 0, f"{image.name}: an empty mask")
+    ys, xs = np.nonzero(pixels)
+    return {
+        "mask_area": area,
+        "mask_box": [
+            int(xs.min()),
+            int(ys.min()),
+            int(xs.max() - xs.min() + 1),
+            int(ys.max() - ys.min() + 1),
+        ],
+    }
+
+
+def transposed_mask_agreement(
+    workspace_root: Path, project: Project, images: Sequence[FixtureImage], phrase: str
+) -> dict[str, Any]:
+    """The best mask of ``phrase`` on the transpose, transposed back, against the photograph's."""
+    from visionset.kernel.services import AnnotationService, WorkspaceService
+
+    original, transposed = images
+    best: list[np.ndarray] = []
+    with WorkspaceService.open(workspace_root) as workspace:
+        annotations = AnnotationService(workspace)
+        for image in (original, transposed):
+            labels = [
+                label
+                for label in annotations.for_asset(project.job_id, project.assets[image.name])
+                if label.label_class == phrase and label.geometry.type == "mask"
+            ]
+            require(bool(labels), f"{image.name}: no {phrase} mask")
+            top = max(labels, key=lambda label: label.confidence or 0.0)
+            best.append(raster(top.geometry, image.width, image.height))
+    agreement = iou(best[0], best[1].T)
+    require(
+        agreement >= SEG_TRANSPOSE_IOU_FLOOR,
+        f"the transpose's {phrase} mask covers the photograph's at IoU {agreement:.3f}",
+    )
+    return {"transpose_mask_iou": round(agreement, 4)}
 
 
 def pre_label_batch(
@@ -661,6 +742,12 @@ def pre_label_batch(
                     ]
                     for label in labels
                     if label.geometry.type == "bbox"
+                ],
+                "masks": [
+                    [label.label_class, round(label.confidence or 0.0, 4)]
+                    + list(_mask_summary(label.geometry, image).values())
+                    for label in labels
+                    if label.geometry.type == "mask"
                 ],
             }
             if known:
@@ -749,7 +836,9 @@ def run_model(
             )
             run["files_checked"] = files
             geometry = (
-                GeometryType.POLYGON if spec.capability == "point_suggest" else GeometryType.BBOX
+                GeometryType.POLYGON
+                if spec.capability == "point_suggest"
+                else GeometryType(spec.produces)
             )
             project = make_project(workspace_root, f"{spec.key}-{device}", images, geometry)
             if spec.capability == "point_suggest":
@@ -759,7 +848,12 @@ def run_model(
             else:
                 if spec.capability == "class_list":
                     run["proposal"] = propose_and_accept(
-                        cli, f"{spec.key}-{device}", project, images[0], expected_ref
+                        cli,
+                        f"{spec.key}-{device}",
+                        project,
+                        images[0],
+                        expected_ref,
+                        spec.produces,
                     )
                 else:
                     run["detections"] = detect_interactive(
@@ -779,6 +873,10 @@ def run_model(
                     expected_ref,
                     detection_known,
                 )
+                if spec.produces == "mask":
+                    run["masks"] = transposed_mask_agreement(
+                        workspace_root, project, images, images[0].regions[0].label
+                    )
             run["release"] = review_and_release(
                 workspace_root, project, expected_ref, f"evidence-{device.replace(':', '-')}"
             )
