@@ -23,6 +23,12 @@ only when ``--detection-image`` names one and ``--detection-licence`` states its
 ``--detection-image fixture`` runs it on the synthetic fixture instead, which proves the
 pipeline and coordinate mapping, not detection quality.
 
+OWLv2 and OWL-ViT run the same flow as Grounding DINO. Their sigmoid scores run lower
+than Grounding DINO's, so ``--detection-floor`` sets the ``minimum_confidence`` the
+interactive detection and ``batch pre-label`` ask with (default: each surface's own).
+``--detection-absent PHRASE`` names something the photograph does not show; every
+text-prompted model must then answer it with no candidate on every image.
+
 The RF-DETR checkpoints detect COCO categories only, so they need a photograph and a
 ``--detection-phrase`` that names a COCO category (``cup``, ``person``); the synthetic
 fixture holds none and is skipped for them. They are asked with the schema's class list:
@@ -118,6 +124,8 @@ MODELS: tuple[ModelSpec, ...] = (
         "open",
         "classification_tag",
     ),
+    ModelSpec("owlv2-base", "google/owlv2-base-patch16-ensemble", "text_detect", "open"),
+    ModelSpec("owlvit-base", "google/owlvit-base-patch32", "text_detect", "open"),
 )
 
 
@@ -601,6 +609,8 @@ def detect_interactive(
     images: Sequence[FixtureImage],
     expected_ref: str,
     known: bool,
+    floor: float | None = None,
+    absent: str | None = None,
 ) -> list[dict[str, Any]]:
     from visionset.inference import detect
     from visionset.kernel.domain import BboxGeometry, GeometryType
@@ -611,6 +621,7 @@ def detect_interactive(
         for image in images:
             for region in image.regions:
                 start = time.perf_counter()
+                floor_kwargs = {} if floor is None else {"minimum_confidence": floor}
                 answer = detect(
                     workspace,
                     project_id=project.project_id,
@@ -618,6 +629,7 @@ def detect_interactive(
                     connection_id=connection_id,
                     label_class=region.label,
                     allowed=(GeometryType.BBOX,),
+                    **floor_kwargs,
                 )
                 seconds = round(time.perf_counter() - start, 3)
                 where = f"{image.name} detect {region.label!r}"
@@ -646,6 +658,28 @@ def detect_interactive(
                     "top_box": [round(v, 1) for v in (box.x, box.y, box.width, box.height)],
                     "seconds": seconds,
                 }
+                if absent is not None:
+                    start = time.perf_counter()
+                    nothing = detect(
+                        workspace,
+                        project_id=project.project_id,
+                        asset_id=project.assets[image.name],
+                        connection_id=connection_id,
+                        label_class=region.label,
+                        allowed=(GeometryType.BBOX,),
+                        phrase=absent,
+                        **floor_kwargs,
+                    )
+                    entry["absent"] = {
+                        "phrase": absent,
+                        "candidates": len(nothing.candidates),
+                        "seconds": round(time.perf_counter() - start, 3),
+                    }
+                    require(
+                        not nothing.candidates,
+                        f"{image.name} detect {absent!r}: {len(nothing.candidates)} candidates "
+                        f"for a phrase the picture does not show",
+                    )
                 if known:
                     best = max(
                         iou(raster(c.geometry, image.width, image.height), region.box_mask())
@@ -770,12 +804,14 @@ def pre_label_batch(
     images: Sequence[FixtureImage],
     expected_ref: str,
     known: bool,
+    floor: float | None = None,
 ) -> dict[str, Any]:
     from visionset.kernel.domain import AssetProgress
     from visionset.kernel.services import AnnotationService, JobService, WorkspaceService
 
     start = time.perf_counter()
-    outcome = cli.run("batch", "pre-label", str(project.batch_id), connection)
+    floor_args = () if floor is None else ("--minimum-confidence", str(floor))
+    outcome = cli.run("batch", "pre-label", str(project.batch_id), connection, *floor_args)
     seconds = round(time.perf_counter() - start, 3)
     require(outcome["annotations_written"] > 0, f"pre-label wrote nothing: {outcome}")
     per_asset: list[dict[str, Any]] = []
@@ -1186,6 +1222,8 @@ def run_model(
     detection_known: bool,
     secrets: tuple[str, ...],
     classification: tuple[tuple[FixtureImage, ...], ClassificationKey] | None = None,
+    floor: float | None = None,
+    absent: str | None = None,
 ) -> Record:
     from visionset.kernel.domain import GeometryType
     from visionset.kernel.services import WorkspaceService
@@ -1288,6 +1326,8 @@ def run_model(
                         images,
                         expected_ref,
                         detection_known,
+                        floor,
+                        absent,
                     )
                 run["pre_label"] = pre_label_batch(
                     cli,
@@ -1297,6 +1337,7 @@ def run_model(
                     images,
                     expected_ref,
                     detection_known,
+                    floor if spec.capability == "text_detect" else None,
                 )
                 if spec.produces == "mask":
                     run["masks"] = transposed_mask_agreement(
@@ -1354,6 +1395,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--detection-licence", help="the photograph's licence and source")
     parser.add_argument("--detection-phrase", default="object", help="what to detect in it")
     parser.add_argument(
+        "--detection-floor",
+        type=float,
+        help="minimum_confidence for text-prompted detection and its pre-label",
+    )
+    parser.add_argument(
+        "--detection-absent", help="a phrase the photograph does not show, asked for no box"
+    )
+    parser.add_argument(
         "--classification-key", type=Path, help="an answer key for photographs to classify"
     )
     parser.add_argument("--keep", action="store_true", help="keep the throwaway workspaces")
@@ -1403,6 +1452,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.detection_image == "fixture",
                 secrets,
                 classification,
+                args.detection_floor,
+                args.detection_absent,
             )
             images = images_for(spec, detection, classification) or ()
             document = {
