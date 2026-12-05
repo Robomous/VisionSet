@@ -10,6 +10,8 @@
 export {
   AnnotatorCanvas,
   type AnnotatorCanvasProps,
+  type MaskBrushSettings,
+  type MaskCanvasLayer,
   type MenuPoint,
   type AnnotatorView,
 } from "./AnnotatorCanvas";
@@ -31,6 +33,7 @@ export { AnnotationLayer, type AnnotationLayerProps } from "./AnnotationLayer";
 export { Overlay3DLayer, type Overlay3DLayerProps } from "./Overlay3DLayer";
 export { KEYPOINT_PX, KeypointLayer, type KeypointLayerProps } from "./KeypointLayer";
 export { TransientLayer, type TransientLayerProps } from "./TransientLayer";
+export { MaskBrushCursor, MaskLayer, SELECTED_MASK_BOOST, type MaskLayerHandle, type MaskLayerProps } from "./MaskLayer";
 export { ShapeTags, type ShapeTagsProps } from "./ShapeTags";
 export {
   SUGGESTION_TAG_PX,
