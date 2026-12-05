@@ -22,6 +22,12 @@ Grounding DINO needs a photograph and the repository holds no licensed one, so i
 only when ``--detection-image`` names one and ``--detection-licence`` states its terms.
 ``--detection-image fixture`` runs it on the synthetic fixture instead, which proves the
 pipeline and coordinate mapping, not detection quality.
+
+The RF-DETR checkpoints detect COCO categories only, so they need a photograph and a
+``--detection-phrase`` that names a COCO category (``cup``, ``person``); the synthetic
+fixture holds none and is skipped for them. They are asked with the schema's class list:
+one proposal on the first image is accepted through ``inference propose`` and
+``inference accept --only``, and ``batch pre-label`` labels the rest.
 """
 
 from __future__ import annotations
@@ -72,6 +78,10 @@ MODELS: tuple[ModelSpec, ...] = (
         "gated: accept the SAM licence on the model page, then set HF_TOKEN",
     ),
     ModelSpec("grounding-dino", "IDEA-Research/grounding-dino-tiny", "text_detect", "open"),
+    ModelSpec("rf-detr-nano", "Roboflow/rf-detr-nano", "class_list", "open"),
+    ModelSpec("rf-detr-small", "Roboflow/rf-detr-small", "class_list", "open"),
+    ModelSpec("rf-detr-medium", "Roboflow/rf-detr-medium", "class_list", "open"),
+    ModelSpec("rf-detr-large", "Roboflow/rf-detr-large", "class_list", "open"),
 )
 
 
@@ -563,6 +573,51 @@ def detect_interactive(
     return results
 
 
+def propose_and_accept(
+    cli: Cli,
+    connection: str,
+    project: Project,
+    image: FixtureImage,
+    expected_ref: str,
+) -> dict[str, Any]:
+    asset = str(project.assets[image.name])
+    start = time.perf_counter()
+    document = cli.run("inference", "propose", str(project.job_id), asset, connection)
+    seconds = round(time.perf_counter() - start, 3)
+    proposals = document.get("proposals", [])
+    require(bool(proposals), f"{image.name}: nothing proposed")
+    for proposal in proposals:
+        require(
+            proposal["geometry"]["type"] == "bbox",
+            f"{image.name}: a {proposal['geometry']['type']} proposal",
+        )
+    require(
+        document["origin"]["model_ref"] == expected_ref,
+        f"{image.name}: proposal model_ref {document['origin']['model_ref']!r}",
+    )
+    source = cli.workspace.parent / f"proposal-{connection}.json"
+    source.write_text(json.dumps(document), encoding="utf-8")
+    top = max(proposals, key=lambda proposal: proposal["confidence"])
+    accepted = cli.run("inference", "accept", str(source), "--only", top["id"])
+    written = accepted.get("written", [])
+    require([one["id"] for one in written] == [top["id"]], f"{image.name}: accept wrote {accepted}")
+    return {
+        "image": image.name,
+        "seconds": seconds,
+        "proposed": [
+            {
+                "label": proposal["label_class"],
+                "confidence": round(proposal["confidence"], 4),
+                "box": [
+                    round(proposal["geometry"][key], 1) for key in ("x", "y", "width", "height")
+                ],
+            }
+            for proposal in proposals
+        ],
+        "accepted": 1,
+    }
+
+
 def pre_label_batch(
     cli: Cli,
     connection: str,
@@ -595,7 +650,19 @@ def pre_label_batch(
             for label in labels:
                 require(label.provenance == "model", f"{image.name}: provenance {label.provenance}")
                 require(label.model_ref == expected_ref, f"{image.name}: {label.model_ref!r}")
-            entry: dict[str, Any] = {"image": image.name, "labels": len(labels)}
+            entry: dict[str, Any] = {
+                "image": image.name,
+                "labels": len(labels),
+                "boxes": [
+                    [label.label_class, round(label.confidence or 0.0, 4)]
+                    + [
+                        round(getattr(label.geometry, key), 1)
+                        for key in ("x", "y", "width", "height")
+                    ]
+                    for label in labels
+                    if label.geometry.type == "bbox"
+                ],
+            }
             if known:
                 for region in image.regions:
                     mine = [label for label in labels if label.label_class == region.label]
@@ -644,6 +711,12 @@ def run_model(
 
     record = Record(spec)
     images = fixture_images() if spec.capability == "point_suggest" else detection
+    if spec.capability == "class_list" and detection_known:
+        record.skipped = (
+            "the synthetic fixture holds no COCO category: pass --detection-image PATH "
+            "--detection-licence TEXT --detection-phrase CATEGORY"
+        )
+        return record
     if images is None:
         record.skipped = (
             "no licensed photograph: pass --detection-image PATH --detection-licence TEXT, "
@@ -684,9 +757,19 @@ def run_model(
                     workspace_root, project, connection_id, images, expected_ref
                 )
             else:
-                run["detections"] = detect_interactive(
-                    workspace_root, project, connection_id, images, expected_ref, detection_known
-                )
+                if spec.capability == "class_list":
+                    run["proposal"] = propose_and_accept(
+                        cli, f"{spec.key}-{device}", project, images[0], expected_ref
+                    )
+                else:
+                    run["detections"] = detect_interactive(
+                        workspace_root,
+                        project,
+                        connection_id,
+                        images,
+                        expected_ref,
+                        detection_known,
+                    )
                 run["pre_label"] = pre_label_batch(
                     cli,
                     f"{spec.key}-{device}",
