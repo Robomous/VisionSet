@@ -486,13 +486,22 @@ function planLayerSave<A extends MaskAnnotation | PoseAnnotation>(
     }
     kept.add(serverId);
     const addressed = serverId === annotation.id ? annotation : { ...annotation, id: serverId };
-    if (JSON.stringify(toAnnotationUpdate(addressed)) !== JSON.stringify(projected(original))) {
+    if (canonicalJson(toAnnotationUpdate(addressed)) !== canonicalJson(projected(original))) {
       updated.push(addressed);
     }
   }
 
   const deleted = [...before.keys()].filter((id) => !kept.has(id));
   return { created, updated, deleted };
+}
+
+/** JSON with every object's keys sorted: the same label serialized in another key order compares equal. */
+function canonicalJson(value: unknown): string {
+  return JSON.stringify(value, (_key, inner: unknown) =>
+    inner !== null && typeof inner === "object" && !Array.isArray(inner)
+      ? Object.fromEntries(Object.entries(inner as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : inner,
+  );
 }
 
 function withKernelYaw(annotation: ScanAnnotation): ScanAnnotation {

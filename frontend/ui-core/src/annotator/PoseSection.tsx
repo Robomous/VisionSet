@@ -78,7 +78,13 @@ export function PoseSection({
     );
 
   return (
-    <section className="flex shrink-0 flex-col gap-1 px-2 py-2" aria-label="Poses" data-testid="pose-section">
+    // Scrolls inside itself, and gives way before the regions above it: a person's
+    // seventeen joints must not push the panel past the window.
+    <section
+      className="flex max-h-[45%] min-h-24 shrink flex-col gap-1 overflow-y-auto px-2 py-2 [scrollbar-width:thin]"
+      aria-label="Poses"
+      data-testid="pose-section"
+    >
       <h3 className="flex items-baseline gap-1.5 px-1 text-xs font-medium text-muted-foreground">
         Poses <span className="tabular-nums">{poses.rows.length}</span>
       </h3>
@@ -240,7 +246,7 @@ function PoseInspector({
         </p>
       )}
       {row.joints !== null && (
-        <ol className="flex flex-col gap-0.5" aria-label="Joints" data-testid="pose-joints">
+        <ol className="-ml-8 flex flex-col gap-0.5" aria-label="Joints" data-testid="pose-joints">
           {row.joints.map((joint) => (
             <JointLine
               key={joint.slot}
@@ -313,18 +319,19 @@ function JointLine({
       {unlabeled ? (
         <Button
           variant="ghost"
-          size="sm"
-          className={cn("h-6 shrink-0 gap-1 px-1.5 text-[11px] text-muted-foreground", placingNext && "bg-accent text-accent-foreground")}
+          size="icon"
+          className={cn("size-6 shrink-0 text-muted-foreground", placingNext && "bg-accent text-accent-foreground")}
           data-testid={`pose-joint-place-${joint.slot}`}
           aria-disabled={!editable || undefined}
+          aria-pressed={placingNext}
           aria-label={placingNext ? `${joint.name} is placed by the next press` : `Place ${joint.name}`}
+          title={placingNext ? "The next press places this joint" : `Place ${joint.name} on the image`}
           onMouseDown={keepCanvasFocus}
           onClick={() => {
             if (editable) onPlace();
           }}
         >
-          <Crosshair className="size-3" aria-hidden="true" />
-          {placingNext ? "Next" : "Place"}
+          <Crosshair className="size-3.5" aria-hidden="true" />
         </Button>
       ) : null}
       <ToggleGroup
