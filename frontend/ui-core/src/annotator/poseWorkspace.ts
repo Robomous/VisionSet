@@ -16,7 +16,7 @@
  * but the schema.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   DELETE_POSE,
   FINISH_POSE,
@@ -181,6 +181,76 @@ function rowsOf(document: PoseDocument): readonly PoseRow[] {
   });
 }
 
+/**
+ * The selected row. A selection that undo took away, the scene's selection
+ * replaced, or another tool superseded, is let go of.
+ */
+function useHeldPoseSelection(
+  rows: readonly PoseRow[],
+  selection: PoseSelection | null,
+  setSelection: (selection: PoseSelection | null) => void,
+  sceneSelected: boolean,
+  poseTool: boolean,
+): PoseRow | null {
+  if (selection === null) return null;
+  const selected = rows.find((row) => row.annotation.id === selection.id) ?? null;
+  if (selected === null || sceneSelected || !poseTool) setSelection(null);
+  return selected;
+}
+
+/** The joint in hand. Placing ends with the tool put down, the class switched, or the pose gone. */
+function useHeldPlacing(
+  placing: PlacingJoint | null,
+  setPlacing: (placing: PlacingJoint | null) => void,
+  document: PoseDocument | null,
+  placingTool: boolean,
+  activeClass: string | null,
+): void {
+  if (placing === null) return;
+  const pose = document?.annotations.get(placing.id);
+  if (!placingTool || pose === undefined || pose.label_class !== activeClass) setPlacing(null);
+}
+
+interface PoseKeyboardInput {
+  readonly document: PoseDocument | null;
+  readonly readOnly: boolean;
+  readonly placingTool: boolean;
+  readonly poseTool: boolean;
+  readonly selected: PoseRow | null;
+  readonly selectedSlot: number | null;
+  readonly placing: PlacingJoint | null;
+  readonly suggesting: boolean;
+}
+
+function usePoseBindings({
+  document,
+  readOnly,
+  placingTool,
+  poseTool,
+  selected,
+  selectedSlot,
+  placing,
+  suggesting,
+}: PoseKeyboardInput): readonly Binding[] {
+  const jointSelected =
+    selected !== null && selectedSlot !== null && isJointPlaced(selected.annotation.geometry, selectedSlot) && selected.locked === null;
+  const keyed = document !== null && !readOnly && (placingTool || (selected !== null && poseTool));
+  // Enter and Escape are claimed only while there is something of the pose's to
+  // finish or let go of, so a polygon's close and a suggestion's discard keep them.
+  const finishes = placing !== null && !suggesting;
+  const escapes = (placing !== null || selected !== null) && !suggesting;
+  return useMemo(() => {
+    if (!keyed) return NO_BINDINGS;
+    const own = POSE_BINDINGS.filter(
+      ({ action }) =>
+        action?.kind !== "host" ||
+        (action.name !== FINISH_POSE && action.name !== POSE_ESCAPE) ||
+        (action.name === FINISH_POSE ? finishes : escapes),
+    );
+    return jointSelected ? [...own, ...POSE_NUDGE_BINDINGS] : own;
+  }, [keyed, jointSelected, finishes, escapes]);
+}
+
 export function usePoseWorkspace({
   store,
   tool,
@@ -197,21 +267,11 @@ export function usePoseWorkspace({
   const document = snapshot?.document ?? null;
 
   const rows = useMemo(() => (document === null ? [] : rowsOf(document)), [document]);
-  const selected = rows.find((row) => row.annotation.id === selection?.id) ?? null;
   const placingTool = tool === "keypoints" && !readOnly && document !== null;
   // Only these tools act on a pose; reaching for any other puts the pose down.
   const poseTool = tool === "keypoints" || tool === "select";
-
-  // A selection that undo took away, the scene's selection replaced, or another tool superseded, is let go of.
-  useEffect(() => {
-    if (selection !== null && (selected === null || sceneSelected || !poseTool)) setSelection(null);
-  }, [selection, selected, sceneSelected, poseTool]);
-  // Placing ends with the tool put down, the class switched, or the pose gone.
-  useEffect(() => {
-    if (placing === null) return;
-    const pose = document?.annotations.get(placing.id);
-    if (!placingTool || pose === undefined || pose.label_class !== activeClass) setPlacing(null);
-  }, [placing, placingTool, document, activeClass]);
+  const selected = useHeldPoseSelection(rows, selection, setSelection, sceneSelected, poseTool);
+  useHeldPlacing(placing, setPlacing, document, placingTool, activeClass);
 
   const toolBlocked = useMemo(() => {
     if (!placingTool || document === null || activeClass === null) return null;
@@ -274,7 +334,7 @@ export function usePoseWorkspace({
   const finishPlacing = useCallback(() => setPlacing(null), []);
 
   // Set even before the tool is in hand: a host arms the pose's class in the
-  // same event, and the effect above drops it if the tool never arrives.
+  // same event, and `useHeldPlacing` drops it if the tool never arrives.
   const placeJointNext = useCallback(
     (id: string, slot: number): boolean => {
       setSelection({ id, slot });
@@ -339,23 +399,7 @@ export function usePoseWorkspace({
   );
 
   const selectedSlot = selected === null ? null : (selection?.slot ?? null);
-  const jointSelected =
-    selected !== null && selectedSlot !== null && isJointPlaced(selected.annotation.geometry, selectedSlot) && selected.locked === null;
-  const keyed = document !== null && !readOnly && (placingTool || (selected !== null && poseTool));
-  // Enter and Escape are claimed only while there is something of the pose's to
-  // finish or let go of, so a polygon's close and a suggestion's discard keep them.
-  const finishes = placing !== null && !suggesting;
-  const escapes = (placing !== null || selected !== null) && !suggesting;
-  const bindings = useMemo(() => {
-    if (!keyed) return NO_BINDINGS;
-    const own = POSE_BINDINGS.filter(
-      ({ action }) =>
-        action?.kind !== "host" ||
-        (action.name !== FINISH_POSE && action.name !== POSE_ESCAPE) ||
-        (action.name === FINISH_POSE ? finishes : escapes),
-    );
-    return jointSelected ? [...own, ...POSE_NUDGE_BINDINGS] : own;
-  }, [keyed, jointSelected, finishes, escapes]);
+  const bindings = usePoseBindings({ document, readOnly, placingTool, poseTool, selected, selectedSlot, placing, suggesting });
 
   const hostAction = useCallback(
     (name: string): boolean => {

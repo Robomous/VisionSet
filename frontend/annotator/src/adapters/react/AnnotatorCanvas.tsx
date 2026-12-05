@@ -727,7 +727,9 @@ export function AnnotatorCanvas({
   const finishBrushNow = useRef<(how: "commit" | "cancel") => void>(() => undefined);
   const [maskCache] = useState(() => new MaskCache());
   const posesNow = useRef(poses);
-  posesNow.current = poses;
+  useLayoutEffect(() => {
+    posesNow.current = poses;
+  }, [poses]);
   const poseDragNow = useRef<{
     readonly store: AnnotatorStore<PoseDocument>;
     readonly id: string;
