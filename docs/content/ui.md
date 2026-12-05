@@ -1210,19 +1210,16 @@ schema declares, built from `drawableGeometry`. A `classification_tag` gets no
 button and never will: there is nothing to draw, because the label is about the
 whole image, and the Labels tab is where it is toggled.
 
-**Four tools**: box, rotated box (#1160), polygon and polyline. `polyline` spent one release
+**Six tools**: box, rotated box (#1160), polygon, polyline, the mask brush and the keypoints tool. `polyline` spent one release
 as this section's worked example of declared-but-not-drawable - #223 shipped the
 geometry end to end and stopped short of the tool - and it is a live button now.
 
 The rule that example demonstrated is kept as a mechanism, and `PENDING_TOOLS` holds it
-with `mask` and `keypoints` in it: **a geometry listed there that a schema declares gets a disabled
-button carrying the reason**, placed after every usable tool, never a gap. A missing
+(empty now, since `mask` and `keypoints` both have a tool): **a geometry listed there that a schema
+declares gets a disabled button carrying the reason**, placed after every usable tool, never a gap. A missing
 control would say "this schema has no lanes", which is false, and it is exactly the
 ambiguity `ui-capabilities` forbids: absent and not-yet-available look identical and
-only one of them is true. A schema declaring `mask` gets that button, with the reason that
-masks cannot be drawn or edited here yet and stored masks are kept as they are. A schema
-declaring `keypoints` gets one too: there is no tool to place or move keypoints yet, and
-stored keypoints are drawn read-only and kept as they are. A class declaring `polyline_3d` or `cuboid_3d` gets **no** button on
+only one of them is true. A class declaring `polyline_3d` or `cuboid_3d` gets **no** button on
 an image - those two are drawn on a scan, in its own
 [editor](ui/annotator.md#editing-cuboids-and-polylines-on-a-scan), and drawn read-only
 on an image (see [below](#3d-labels-are-drawn-not-edited)).

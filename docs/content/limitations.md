@@ -31,9 +31,12 @@ evidence ids and no `target` report.
 
 ## Labels
 
-- **No mask tool and no keypoint tool in the browser.** Masks and keypoints arrive through an
-  import, REST, MCP or the SDK. The browser draws keypoints read-only and keeps stored masks as
-  they are. See [annotator](ui/annotator.md).
+- **A pose is edited joint by joint, and only against a named skeleton.** A class with no named
+  keypoints cannot be placed on in the browser, and a stored pose whose point count is not its
+  class's is shown locked and kept as stored. There is no whole-person move or mirror, and no left/right
+  mapping. A YOLO pose export writes only x, y and visibility per joint, so joint names, skeleton,
+  provenance and confidence are lost; no pose model is available for pre-labeling or suggestion. See
+  [annotator](ui/annotator.md).
 - **3D labels on calibrated images are drawn read-only.** They are created through REST, MCP or
   the SDK, and no format reads or writes them.
 - **3D paths on point-cloud scans are a generic path, not a lane task.** No format reads or writes

@@ -117,13 +117,11 @@ and `parseGeometry` refuses it explicitly. It is edited, like the scan's labels,
 document; see [Raster masks](#raster-masks). A host that does not load that document carries it
 past unchanged.
 
-A `keypoints` annotation (`{type: "keypoints", points, visibility?}`, pixel points in order) is
-carried the same way and rendered read-only: `parseLabelClass` reads the class's keypoint spec
-(`LabelClass.keypoints`, `null` when unset), `keypointLabels` (pure, in core) turns the carried
-annotations into the points and spec edges to draw, and the React adapter's `KeypointLayer` draws
-them beneath the committed annotations, as `Overlay3DLayer` draws projected 3D labels. Nothing
-hit-tests, selects or edits a keypoint; there is no keypoint drawing tool yet. It goes back
-unchanged on save, and `parseGeometry` refuses it explicitly.
+A `keypoints` annotation (`{type: "keypoints", points, visibility?}`, pixel points in order) never
+enters the scene either: `parseGeometry` refuses it explicitly and `documentFromWire` leaves it out.
+`parseLabelClass` reads the class's keypoint spec (`LabelClass.keypoints`, `null` when unset), and a
+pose is edited in a sibling document, like a mask; see [Poses](#poses). A host that does not load
+that document carries it past unchanged.
 
 | Piece | Image engine | Scan editor |
 | --- | --- | --- |
@@ -228,15 +226,13 @@ flowchart TB
     Table["GEOMETRY_CAPABILITIES\none row per GeometryType"]
     Tool["drawing tool\nbbox · obb · polygon · polyline"]
     Tag["tag panel\nclassification_tag"]
-    Overlay["read-only overlay\nkeypoints"]
-    Layer["mask layer and brush\nmask"]
+    Layer["mask and pose layers\nmask · keypoints"]
     Carried["carried, untouched\n3D"]
 
     Class --> Resolve
     Table --> Resolve
     Resolve -->|"create: tool"| Tool
     Resolve -->|"create: tag"| Tag
-    Resolve -->|"residence: overlay"| Overlay
     Resolve -->|"residence: layer"| Layer
     Resolve -->|"residence: carried"| Carried
 ```
@@ -349,15 +345,15 @@ avoid a pointless round trip, and the kernel refuses what it must regardless.
 | `polyline` (lane) | tool | scene | yes | full | yes | authored | by task and format |
 | `classification_tag` | tag | scene | yes | full | yes | authored | by task and format |
 | `mask` (raster) | brush | layer | yes | repaint | yes | authored | by task and format |
-| `keypoints` / skeleton | none | overlay, read-only | no | none | yes | round trip | by task and format |
+| `keypoints` / skeleton | joint tool | layer | yes | joint by joint | yes | authored | by task and format |
 | `polyline_3d`, `cuboid_3d` | none | no (a host may project them read-only) | no | none (the scan editor edits them) | no | round trip | by task and format |
 
 Export is a kernel and format concern; which formats take which task is in
 [`support-matrix.md`](../../support-matrix.md).
 
-**Native editing of keypoints is not implemented.** A mask is painted and erased, not reshaped:
-there is no merge, split or polygon-region control in the editor. The table states what a person
-can do in the editor today.
+A mask is painted and erased, not reshaped: there is no merge, split or polygon-region control in
+the editor. A pose is placed and corrected joint by joint, never reshaped as a whole. The table
+states what a person can do in the editor today.
 
 ### Raster masks
 
@@ -430,20 +426,66 @@ The host (`ui-core`) keeps the mask document in the frame session beside the sce
 `CommandLog`, and `planMaskSave` folds it into the frame's one save plan. A corrected model or
 imported mask keeps its provenance: the save sends the stored provenance unchanged, never `human`.
 
+### Poses
+
+The headless half lives in `core/pose/`, in the asset's native pixels. A pose is a `keypoints`
+annotation whose points are the joints in the order the class's `KeypointSpec` names them, so a
+joint is addressed by its slot and no edit adds, drops or reorders one.
+
+```mermaid
+flowchart LR
+    Class["arm a keypoints class\nposeEditability"]
+    Place["press: placeJointCommand\nnext unplaced slot, schema order"]
+    Edit["drag · nudge · visibility\nskip, finish, new person"]
+    Doc["PoseDocument\nAnnotatorStore of its own"]
+    Log["CommandLog\none step per edit"]
+    Plan["planPoseSave\ncreated · updated · deleted"]
+    Review["proposal review\nkeep or discard unticked"]
+
+    Class -->|"editable"| Place
+    Place --> Doc
+    Edit --> Doc
+    Doc --> Log
+    Doc --> Plan
+    Review -->|"discard: one command"| Doc
+```
+
+- **Document.** `PoseDocument` holds the image's poses in draw order, the last on top, disjoint
+  from the scene's and the mask document's by geometry type. `partitionPoses` splits a carried
+  ledger, and `poseDocumentFromWire` parses a payload.
+- **Placing.** `newPoseCommand` starts a person with every joint unlabeled, stored at `[0, 0]` as
+  COCO writes it. `placeJointCommand` places the joint in hand and the host moves on to the next
+  unlabeled slot (`nextUnplacedJoint`). Skipping leaves a joint unlabeled; `stepJoint` selects the
+  previous or next slot. `moveJointCommand`, `nudgeJointCommand` (one pixel, ten with Shift) and
+  `setJointVisibilityCommand` correct a placed joint, and `topmostJointAt` picks one under a
+  pointer. Points are clamped into the frame and never rounded.
+- **Visibility and confidence.** A joint is visible (2), occluded (1) or unlabeled (0). A model's
+  confidence belongs to the whole annotation, is never read or written by a joint edit, and is
+  shown read-only.
+- **Refusals.** `poseEditability(class, asset, geometry?)` answers a reason and a message:
+  `class-has-no-keypoints`, `class-has-no-skeleton` (the class declares no named keypoints, so
+  there is no joint order to place), `not-an-image`, `required-attribute` (creating a pose whose
+  class requires an attribute with no default, which the tool cannot set) or `slot-count-mismatch`.
+  A stored pose whose point count is not the spec's is locked: it is shown with a lock and kept
+  exactly as stored, because correcting it would mean guessing which point is which joint.
+- **Display.** The adapter's `PoseLayer` draws the document above the scene with `KeypointLayer`'s
+  marks, heavier edges for the selected person and a wider ring and name for the selected joint. It
+  takes no pointer: the pane hit-tests in core, and a drag shows live from the store.
+- **Keys.** `POSE_BINDINGS` and `POSE_NUDGE_BINDINGS` are host overrides, passed while the keypoints
+  tool is in hand or a pose is selected, on the terms of `MASK_BINDINGS`; the key table is in
+  [annotations](../../annotations.md#keys-are-bound-in-one-place-and-the-table-is-data).
+
+The host (`ui-core`) keeps the pose document in the frame session beside the scene's and the
+mask document, with its own `CommandLog`, and `planPoseSave` folds it into the frame's one save
+plan. A corrected model or imported pose keeps its stored provenance and confidence: the save never
+sends `human` for it. A proposal review keeps the ticked poses and discards the rest as one command.
+
 ### Remaining work
 
 Raster masks:
 
 - a merge, split or polygon-region control on `maskRegionCommand`
 - panoptic ownership, once thing and stuff ownership is decided
-
-Keypoints:
-
-- a placement and drag tool, on `nearestKeypoint` and `moveKeypoint`
-- a visibility toggle
-- skeleton controls driven by the class's spec
-- host effects to save the result
-- keyboard bindings
 
 ## Zero runtime dependencies
 
