@@ -101,6 +101,7 @@ What ships today, as offers:
 | --- | --- | --- |
 | `sam` | `sam`, `sam2`, `sam2_video`, `sam3_video` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `(detect, text_detect, {bbox})` |
+| `rf-detr` | `rf_detr` | `(detect, class_list, {bbox})` |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |

@@ -405,6 +405,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `sam3_video` | `point_suggest` | `facebook/sam3` | SAM License, access granted by request | denied |
 | `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | admitted |
 | `mm-grounding-dino` | `text_detect` | none | - | - |
+| `rf_detr` | `class_list` | `Roboflow/rf-detr-{nano,small,medium,large}` | Apache-2.0 | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).

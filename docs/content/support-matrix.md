@@ -79,7 +79,7 @@ dataset-review or label-quality tooling is claimed for any task.
 **Inference assist.** What a connection can produce is in
 [inference](inference.md#what-a-connection-can-be-asked-for): boxes and polygons today. Tests:
 `tests/inference/test_detections.py`, `tests/inference/test_sam_provider.py`,
-`tests/inference/test_http_provider.py` and `frontend/app/e2e/browserSuggestion.spec.ts`. Batch pre-labeling is text detection only: the SAM families refuse it, so point suggestion is interactive only.
+`tests/inference/test_http_provider.py`, `tests/inference/test_rfdetr_provider.py` and `frontend/app/e2e/browserSuggestion.spec.ts`. Batch pre-labeling asks a schema as words (Grounding DINO) or as a COCO class list (RF-DETR, boxes only); the SAM families refuse it, so point suggestion is interactive only.
 
 ### Evidence and status
 
