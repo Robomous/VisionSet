@@ -65,6 +65,11 @@ function defaultAttributes(
   return attributesFor(classNamed(document, labelClass), {});
 }
 
+/** {@link defaultAttributes} for a class in hand, for a document that is not an `AnnotationDocument`. */
+export function defaultAttributesOf(labelClass: LabelClass | undefined): Record<string, AttributeValue> {
+  return attributesFor(labelClass, {});
+}
+
 /**
  * The one seeding rule: for each attribute the class declares, in order, a carried
  * value that still fits, else the default (no key for a `null` one). Drawing carries
