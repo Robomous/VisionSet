@@ -23,17 +23,15 @@ import { useState, type JSX } from "react";
 
 import { useConnections, useProviders } from "../data/inferenceQueries";
 import { entriesOf } from "./inferenceCatalog";
-import { CLASSIFY, preLabelModels, schemaGeometries } from "./preLabelModels";
+import { CLASSIFY, DEFAULT_LABEL_POLICY, floorValue, preLabelModels, schemaGeometries } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError } from "@robomous/ui-core";
 import {
   DEFAULT_CONFIDENCE,
-  DEFAULT_LABEL_POLICY,
   NO_MODEL_REASON_ID,
   PreLabelSettings,
   PromptClasses,
-  floorValue,
   type LabelPolicy,
 } from "./PreLabelDialog";
 import { NO_SHAPES, selectedShapes } from "./preLabelShapes";

@@ -94,7 +94,7 @@ import { producesProse } from "../data/geometryCategory";
 import { useConnections, useProviders, type Connection } from "../data/inferenceQueries";
 import { entriesOf } from "./inferenceCatalog";
 import { unavailableProse } from "./modelAvailability";
-import { CLASSIFY, preLabelModels, schemaGeometries, type PreLabelModels } from "./preLabelModels";
+import { CLASSIFY, DEFAULT_LABEL_POLICY, floorValue, preLabelModels, schemaGeometries, type PreLabelModels } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { Alert, AlertDescription, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldDescription, FieldError, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@robomous/ui-core";
 import { ProgressReadout } from "../patterns/ProgressRing";
@@ -126,17 +126,6 @@ export const TEXT_DETECT = "text_detect" as const;
 export const DEFAULT_CONFIDENCE = "0.35";
 
 export type LabelPolicy = ClassificationRun["labelPolicy"];
-
-/** The server's own default for `label_policy`, so a run that never touches the choice behaves as one sent without it. */
-export const DEFAULT_LABEL_POLICY: LabelPolicy = "multi_label";
-
-/** Valid when empty (the server picks its floor) or a number from 0 to 1. */
-export function floorValue(text: string): number | null | undefined {
-  if (text.trim() === "") return null;
-  const value = Number(text);
-  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
-}
-
 
 function isSettled(state: BackgroundJob["state"]): boolean {
   return state === "succeeded" || state === "failed" || state === "cancelled";
