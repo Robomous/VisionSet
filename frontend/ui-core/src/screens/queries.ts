@@ -1200,12 +1200,14 @@ export const batchKeys = {
   // dialog naming the classes of a schema this batch no longer carries, a change
   // of model must not leave it naming classes that model cannot answer, and an
   // unticked shape must move the classes only that shape could hold out of the
-  // prompt. The selection is sorted so two spellings of one choice share a read.
+  // prompt, and the task decides which classes a classifier's name collisions
+  // take out. The selection is sorted so two spellings of one choice share a read.
   preLabelPlan: (
     batchId: string,
     schemaVersion: number | null,
     connectionId: string | null,
     geometries: readonly GeometryType[] | null,
+    task: string | null,
   ) =>
     [
       "batches",
@@ -1214,6 +1216,7 @@ export const batchKeys = {
       schemaVersion,
       connectionId,
       geometries === null ? null : [...geometries].sort(),
+      task,
     ] as const,
 };
 
@@ -1540,7 +1543,8 @@ export function useFinishBatch(batchId: string) {
  */
 export interface PreLabelInput {
   readonly connectionId: string;
-  readonly minimumConfidence: number;
+  /** `null` leaves the field off the body, so the server applies its own floor for the task. */
+  readonly minimumConfidence: number | null;
   readonly replaceModelLabels: boolean;
   /**
    * Which of the model's shapes the run writes — exactly the shapes the person
@@ -1549,6 +1553,18 @@ export interface PreLabelInput {
    * body, and the server writes every shape the model produces.
    */
   readonly geometries: readonly GeometryType[] | null;
+  /** A whole-image run names its task and policy; every other run sends neither. */
+  readonly classification?: ClassificationRun;
+}
+
+/** The two fields only a run that tags whole images sends. */
+export interface ClassificationRun {
+  readonly task: "classify";
+  readonly labelPolicy: "single_label" | "multi_label";
+}
+
+function classificationBody(run: ClassificationRun | undefined): { task?: string; label_policy?: ClassificationRun["labelPolicy"] } {
+  return run === undefined ? {} : { task: run.task, label_policy: run.labelPolicy };
 }
 
 /**
@@ -1565,9 +1581,10 @@ export function usePreLabelJob(batchId: string, jobId: string) {
           params: { path: { job_id: jobId } },
           body: {
             connection_id: input.connectionId,
-            minimum_confidence: input.minimumConfidence,
+            ...(input.minimumConfidence === null ? {} : { minimum_confidence: input.minimumConfidence }),
             replace_model_labels: input.replaceModelLabels,
             ...(input.geometries === null ? {} : { geometries: [...input.geometries] }),
+            ...classificationBody(input.classification),
           },
         }),
         checkPreLabelJob,
@@ -1585,11 +1602,12 @@ export type PreLabelFanOutOut = components["schemas"]["PreLabelFanOutOut"];
 
 export interface ProjectPreLabelInput {
   readonly connectionId: string;
-  readonly minimumConfidence: number;
+  readonly minimumConfidence: number | null;
   /** Exactly the batches the person saw checked — always sent, never left to the server's default. */
   readonly batchIds: readonly string[];
   /** The shapes the person saw ticked, on `PreLabelInput.geometries`'s terms. */
   readonly geometries: readonly GeometryType[] | null;
+  readonly classification?: ClassificationRun;
 }
 
 /**
@@ -1608,9 +1626,10 @@ export function usePreLabelProject(projectId: string) {
           params: { path: { project_id: projectId } },
           body: {
             connection_id: input.connectionId,
-            minimum_confidence: input.minimumConfidence,
+            ...(input.minimumConfidence === null ? {} : { minimum_confidence: input.minimumConfidence }),
             batch_ids: [...input.batchIds],
             ...(input.geometries === null ? {} : { geometries: [...input.geometries] }),
+            ...classificationBody(input.classification),
           },
         }),
         checkPreLabelProjectBatches,
@@ -1629,6 +1648,7 @@ async function readPreLabelPlan(
   batchId: string,
   connectionId: string,
   geometries: readonly GeometryType[] | null,
+  task: string | null,
 ): Promise<PreLabelPlan> {
   return unwrap(
     await client.GET("/batches/{batch_id}/pre-label", {
@@ -1637,6 +1657,7 @@ async function readPreLabelPlan(
         query: {
           connection_id: connectionId,
           ...(geometries === null ? {} : { geometries: [...geometries] }),
+          ...(task === null ? {} : { task }),
         },
       },
     }),
@@ -1667,6 +1688,7 @@ export function usePreLabelPlan(
   connectionId: string | undefined,
   enabled: boolean,
   geometries: readonly GeometryType[] | null = null,
+  task: string | null = null,
 ): UseQueryResult<PreLabelPlan, Error> {
   const client = useApiClient();
   return useQuery({
@@ -1675,9 +1697,10 @@ export function usePreLabelPlan(
       schemaVersion ?? null,
       connectionId ?? null,
       geometries,
+      task,
     ),
     enabled: enabled && batchId !== undefined && connectionId !== undefined,
-    queryFn: () => readPreLabelPlan(client, batchId ?? "", connectionId ?? "", geometries),
+    queryFn: () => readPreLabelPlan(client, batchId ?? "", connectionId ?? "", geometries, task),
   });
 }
 
@@ -1693,6 +1716,7 @@ export function usePreLabelPlans(
   connectionId: string | undefined,
   enabled: boolean,
   geometries: readonly GeometryType[] | null,
+  task: string | null = null,
 ): UseQueryResult<PreLabelPlan, Error>[] {
   const client = useApiClient();
   return useQueries({
@@ -1702,9 +1726,10 @@ export function usePreLabelPlans(
         batch.schema_version ?? null,
         connectionId ?? null,
         geometries,
+        task,
       ),
       enabled: enabled && connectionId !== undefined,
-      queryFn: () => readPreLabelPlan(client, batch.id, connectionId ?? "", geometries),
+      queryFn: () => readPreLabelPlan(client, batch.id, connectionId ?? "", geometries, task),
     })),
   });
 }

@@ -367,6 +367,7 @@ class PreLabelRun(TypedDict):
 class ExcludedClass(TypedDict):
     name: str
     reasons: list[str]
+    conflicts_with: list[str]
 
 
 @closed

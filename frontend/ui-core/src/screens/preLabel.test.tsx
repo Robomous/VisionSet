@@ -13,14 +13,14 @@
  * and the job panel it hangs from is `gallery.test.tsx`'s subject.
  */
 
-import { withOffers } from "../testing/offers";
+import { CLASSIFY_OFFERS, withOffers } from "../testing/offers";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { JSX } from "react";
 
 import { PreLabelButton } from "./PreLabelDialog";
-import { useBatch, useBatchJobs } from "./queries";
+import { batchKeys, useBatch, useBatchJobs } from "./queries";
 import { renderWithData } from "../testing/dataHarness";
 import { batchActions, jobActions, settledOf } from "../testing/wire.fixtures.js";
 import type { Segment } from "./batchState";
@@ -205,9 +205,9 @@ function planOf(overrides: Record<string, unknown> = {}): Record<string, unknown
     asked_classes: ["person", "car"],
     produces: ["bbox"],
     excluded_classes: [
-      { name: "vehicle", reasons: ["required_attribute"] },
-      { name: "lane", reasons: ["no_producible_geometry"] },
-      { name: "crossing", reasons: ["no_producible_geometry", "required_attribute"] },
+      { name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] },
+      { name: "lane", reasons: ["no_producible_geometry"], conflicts_with: [] },
+      { name: "crossing", reasons: ["no_producible_geometry", "required_attribute"], conflicts_with: [] },
     ],
     prompt: "text_detect",
     tasks: ["detect"],
@@ -242,6 +242,8 @@ interface Extra {
   readonly preLabel?: Answer;
   readonly plan?: Answer;
   readonly connectionsAnswer?: Answer;
+  /** The geometries of the pinned schema's classes, one class each; unread when left out. */
+  readonly schema?: readonly (readonly string[])[];
 }
 
 /** What the gallery's job panel hands the button, read off the wire exactly as it is there. */
@@ -277,6 +279,21 @@ function renderDialog(
             pre_labeled: counts.pre_labeled ?? 0,
           },
   });
+  if (extra.schema !== undefined) {
+    on("GET", /\/schema\/versions$/, {
+      status: 200,
+      body: {
+        items: [
+          {
+            project_id: PROJECT,
+            version: 3,
+            classes: extra.schema.map((geometries, index) => ({ name: `class-${index}`, attributes: [], geometries })),
+          },
+        ],
+        total: 1,
+      },
+    });
+  }
   const connections = extra.connections ?? [DETECTOR];
   on("GET", /\/inference\/connections$/, extra.connectionsAnswer ?? {
     status: 200,
@@ -401,8 +418,8 @@ it("still names a class whose reason this build has never compiled against", asy
         status: 200,
         body: planOf({
           excluded_classes: [
-            { name: "vehicle", reasons: ["something_this_build_never_saw"] },
-            { name: "lane", reasons: ["no_producible_geometry"] },
+            { name: "vehicle", reasons: ["something_this_build_never_saw"], conflicts_with: [] },
+            { name: "lane", reasons: ["no_producible_geometry"], conflicts_with: [] },
           ],
         }),
       },
@@ -1092,13 +1109,13 @@ function planFollowsSelection(): void {
     const selected = geometriesOf(request);
     const produces = selected.length === 0 ? ["bbox", "polygon"] : selected;
     const asked = produces.includes("bbox") ? ["person", "car"] : [];
-    const lane = produces.includes("polygon") ? [] : [{ name: "lane", reasons: ["no_producible_geometry"] }];
+    const lane = produces.includes("polygon") ? [] : [{ name: "lane", reasons: ["no_producible_geometry"], conflicts_with: [] }];
     return {
       status: 200,
       body: planOf({
         produces,
         asked_classes: produces.includes("polygon") ? [...asked, "lane"] : asked,
-        excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"] }, ...lane],
+        excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] }, ...lane],
       }),
     };
   });
@@ -1225,3 +1242,169 @@ it("forgets an unticked shape when the model changes", async () => {
   );
 });
 
+
+const TAGGER = connectionOf({
+  id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  name: "siglip-2",
+  model_id: "google/siglip2-base-patch16-224",
+  produces: ["classification_tag"],
+  offers: CLASSIFY_OFFERS,
+});
+
+const TAG_SCHEMA = [["classification_tag"], ["classification_tag"]];
+
+async function openDialog(): Promise<void> {
+  await userEvent.click(await screen.findByRole("button", { name: /pre-label/i }));
+}
+
+async function postedBody(): Promise<Record<string, unknown>> {
+  await waitFor(() => expect(sent.some((r) => r.method === "POST")).toBe(true));
+  const post = sent.find((r) => r.method === "POST" && r.url.endsWith("/pre-label"));
+  return JSON.parse(await post!.clone().text());
+}
+
+it("asks a whole-image model for a policy and an optional score floor, not an affinity", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
+  await openDialog();
+
+  expect(await screen.findByTestId("prelabel-policy")).not.toBeNull();
+  expect(screen.queryByText(/minimum prompt affinity/i)).toBeNull();
+  expect((screen.getByTestId("prelabel-confidence") as HTMLInputElement).value).toBe("");
+  const dialog = screen.getByTestId("pre-label-dialog").textContent ?? "";
+  expect(dialog).toMatch(/raw similarity, not probabilities/i);
+  expect(dialog).toMatch(/higher floor returns fewer labels/i);
+  expect(dialog).toMatch(/never overwritten/i);
+  expect(screen.getByTestId("prelabel-policy-multi_label").getAttribute("data-state")).toBe("on");
+});
+
+it("sends task and the default policy and leaves the floor off, so the server applies its own", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
+  await openDialog();
+  await userEvent.click(await screen.findByRole("button", { name: /start/i }));
+
+  expect(await postedBody()).toEqual({
+    connection_id: TAGGER.id,
+    replace_model_labels: false,
+    task: "classify",
+    label_policy: "multi_label",
+  });
+});
+
+it("reads the plan for the classify task", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
+  await openDialog();
+  await screen.findByTestId("prelabel-asked-classes");
+
+  const plan = sent.find((r) => r.method === "GET" && r.url.includes("/pre-label?"));
+  expect(new URL(plan!.url).searchParams.get("task")).toBe("classify");
+});
+
+it("keys a cached plan by task so a classify plan never answers a detect read", () => {
+  expect(batchKeys.preLabelPlan("b", 1, "c", null, "classify")).not.toEqual(
+    batchKeys.preLabelPlan("b", 1, "c", null, null),
+  );
+});
+
+it("sends the chosen policy and a typed floor", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
+  await openDialog();
+  await userEvent.click(await screen.findByTestId("prelabel-policy-single_label"));
+  await userEvent.type(screen.getByTestId("prelabel-confidence"), "0.02");
+  await userEvent.click(screen.getByRole("button", { name: /start/i }));
+
+  expect(await postedBody()).toEqual({
+    connection_id: TAGGER.id,
+    minimum_confidence: 0.02,
+    replace_model_labels: false,
+    task: "classify",
+    label_policy: "single_label",
+  });
+});
+
+it("says what single-label keeps, and refuses a floor outside 0 to 1", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: TAG_SCHEMA });
+  await openDialog();
+  await userEvent.click(await screen.findByTestId("prelabel-policy-single_label"));
+  expect(screen.getByTestId("pre-label-dialog").textContent).toMatch(/only the top label.*none on an image that already has a tag/i);
+
+  await userEvent.type(screen.getByTestId("prelabel-confidence"), "1.5");
+  expect((screen.getByTestId("prelabel-submit") as HTMLButtonElement).disabled).toBe(true);
+  await userEvent.clear(screen.getByTestId("prelabel-confidence"));
+  expect((screen.getByTestId("prelabel-submit") as HTMLButtonElement).disabled).toBe(false);
+});
+
+it("keeps a region model's body free of task, policy and any new key on a mixed schema", async () => {
+  renderDialog({}, { connections: [DETECTOR], schema: [["bbox"], ["classification_tag"]] });
+  await openDialog();
+  await screen.findByText(/minimum prompt affinity/i);
+  expect(screen.queryByTestId("prelabel-policy")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: /start/i }));
+
+  expect(await postedBody()).toEqual({
+    connection_id: DETECTOR.id,
+    minimum_confidence: 0.35,
+    replace_model_labels: false,
+  });
+  const plan = sent.find((r) => r.method === "GET" && r.url.includes("/pre-label?"));
+  expect(new URL(plan!.url).searchParams.has("task")).toBe(false);
+});
+
+it("makes the run explicit on a mixed schema: choosing the tagger switches the dialog to a classify run", async () => {
+  renderDialog({}, { connections: [DETECTOR, TAGGER], schema: [["bbox"], ["classification_tag"]] });
+  await openDialog();
+  await screen.findByText(/minimum prompt affinity/i);
+
+  await userEvent.click(screen.getByTestId("prelabel-model"));
+  await userEvent.click(await screen.findByRole("option", { name: new RegExp(TAGGER.name) }));
+
+  expect(await screen.findByTestId("prelabel-policy")).not.toBeNull();
+  expect(screen.queryByText(/minimum prompt affinity/i)).toBeNull();
+});
+
+it("will not offer a whole-image model for a schema with no image-level class", async () => {
+  renderDialog({}, { connections: [TAGGER], schema: [["bbox"]] });
+  await openDialog();
+
+  expect(await screen.findByTestId("prelabel-no-connections")).not.toBeNull();
+  expect((await screen.findByTestId("prelabel-unavailable")).textContent).toContain("It answers: Classify from words.");
+  expect((screen.getByTestId("prelabel-submit") as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByTestId("prelabel-policy")).toBeNull();
+});
+
+it("will not offer a detector for a schema of image-level classes alone", async () => {
+  renderDialog({}, { connections: [DETECTOR], schema: TAG_SCHEMA });
+  await openDialog();
+
+  expect(await screen.findByTestId("prelabel-no-connections")).not.toBeNull();
+  expect((screen.getByTestId("prelabel-submit") as HTMLButtonElement).disabled).toBe(true);
+});
+
+it("names the classes whose words collide, beside a classify run", async () => {
+  renderDialog(
+    {},
+    {
+      connections: [TAGGER],
+      schema: [["classification_tag"], ["classification_tag"], ["bbox"]],
+      plan: {
+        status: 200,
+        body: planOf({
+          asked_classes: ["scene"],
+          produces: ["classification_tag"],
+          excluded_classes: [
+            { name: "Car", reasons: ["name_collision"], conflicts_with: ["car"] },
+            { name: "car", reasons: ["name_collision"], conflicts_with: ["Car"] },
+            { name: "truck", reasons: ["no_producible_geometry"], conflicts_with: [] },
+          ],
+          prompt: "text_detect",
+          tasks: ["classify"],
+        }),
+      },
+    },
+  );
+  await openDialog();
+
+  expect((await screen.findByTestId("prelabel-excluded-classes")).textContent).toBe(
+    "Not asked for: Car (reads as the same word as car); car (reads as the same word as Car); " +
+      "truck (no shape this model produces).",
+  );
+});

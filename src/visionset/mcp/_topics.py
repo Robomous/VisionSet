@@ -57,8 +57,10 @@ before anything runs.
   polygon-only class out.
 - `excluded_classes` names the rest, each with every reason: `no_producible_geometry`
   (the class admits no shape the model produces) and `required_attribute` (the class
-  demands an attribute value and a model's answer carries none). Both can hold at
-  once, which is why `reasons` is a list.
+  demands an attribute value and a model's answer carries none), and, for a
+  classifier only, `name_collision` (another class's name reads as the same prompt
+  word, so every class of the group is left out and `conflicts_with` names the
+  others). More than one can hold, which is why `reasons` is a list.
 - Every class of the pinned schema is in exactly one of the two lists;
   `schema_version` is the pin both came from, and a re-pin changes both.
 

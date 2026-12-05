@@ -858,8 +858,12 @@ Asking it for `detect` or `segment`, or for any other shape, is refused with `UN
 or `GEOMETRY_NOT_PRODUCED`, and a class list, points or no prompt with `UNSUPPORTED_PROMPT`,
 before a model is loaded. Each class name is read as the sentence `this is a photo of
 {class}.`, lower-cased, with `_` and `-` read as spaces, and tokenized to exactly 64 tokens, as
-SigLIP 2 was trained; class names that differ only in case or separators are asked once, and
-tagged under the first spelling. The template is the one Google's examples and the
+SigLIP 2 was trained. Class names that read the same, differing only in case, `_`, `-` or
+spacing (`traffic_light` and `traffic light`), would be one prompt, and no answer could say which
+class it meant, so a pre-label run asks for none of them: each is left out of the plan as
+`name_collision`, with `conflicts_with` naming the others, and a schema in which every
+askable class collides is refused with `SCHEMA_HAS_NO_DETECTABLE_CLASS`. Rename them apart to tag
+them. The template is the one Google's examples and the
 `transformers` pipeline use, and it is the only one: on six COCO photographs it raised the right
 class's score over the bare name on five (a bear 0.19 to 0.41, a stop sign 0.89 to 0.96, a bed
 0.007 to 0.019) and left every wrong class below 0.002. **The score is not a probability.** Each

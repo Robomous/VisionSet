@@ -45,7 +45,6 @@ wherever one is wanted.
 from __future__ import annotations
 
 import math
-import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
@@ -59,6 +58,7 @@ from visionset.inference._extra import imported
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.families import architecture_family
 from visionset.inference.hub_cache import hub_cache_dir
+from visionset.inference.names import normalized
 from visionset.inference.weights import HuggingFaceWeights, not_cached
 from visionset.kernel.domain import (
     AssetPrediction,
@@ -102,13 +102,6 @@ MASK_LOGIT_THRESHOLD: Final = 0.0
 
 NOT_A_CATEGORY: Final = "n/a"
 """How the COCO head names a slot that is no category, after :func:`normalized`."""
-
-_SEPARATORS: Final = re.compile(r"[\s_-]+")
-
-
-def normalized(name: str) -> str:
-    """The spelling a schema class and a model category are compared in."""
-    return _SEPARATORS.sub(" ", name.casefold()).strip()
 
 
 def vocabulary(id2label: Mapping[int, str]) -> dict[str, int]:

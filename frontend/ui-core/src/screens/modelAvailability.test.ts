@@ -4,7 +4,7 @@ import type { Connection, CuratedEntry } from "../data/inferenceQueries";
 import { modelsFor } from "../data/modelOffers";
 import { entriesOf } from "./inferenceCatalog";
 import fixture from "../testing/serverOffers.fixture.json";
-import { withOffers } from "../testing/offers";
+import { CLASSIFY_OFFERS, withOffers } from "../testing/offers";
 import {
   admissionProse,
   admissionSentence,
@@ -94,6 +94,43 @@ describe("preLabelModels", () => {
     const listing = preLabelModels([closed, bare, click], ["bbox", "mask"], []);
     expect(listing.candidates).toEqual([closed, bare]);
     expect(listing.unavailable.map((one) => [one.connection.id, one.reason.why])).toEqual([["c6", "wrong-offer"]]);
+  });
+
+  describe("a whole-image model", () => {
+    const tagger = row({ id: "c7", name: "siglip", produces: ["classification_tag"], offers: CLASSIFY_OFFERS });
+
+    it("is a classify run, and a detector's is not", () => {
+      const listing = preLabelModels([detector, tagger], ["bbox", "classification_tag"], []);
+      expect(listing.candidates).toEqual([detector, tagger]);
+      expect(listing.classifies(tagger)).toBe(true);
+      expect(listing.classifies(detector)).toBe(false);
+      expect(listing.writes(tagger)).toEqual(["classification_tag"]);
+    });
+
+    it("is not offered for a schema with no image-level class, and says what it answers", () => {
+      const listing = preLabelModels([detector, tagger], ["bbox"], []);
+      expect(listing.candidates).toEqual([detector]);
+      expect(listing.unavailable.map((one) => [one.connection.id, one.reason.why])).toEqual([["c7", "wrong-offer"]]);
+      expect(unavailableProse(listing.unavailable[0]!.reason)).toBe("Not for this. It answers: Classify from words.");
+    });
+
+    it("is the only candidate for a schema of image-level classes alone", () => {
+      const listing = preLabelModels([detector, tagger], ["classification_tag"], []);
+      expect(listing.candidates).toEqual([tagger]);
+      expect(listing.unavailable.map((one) => one.connection.id)).toEqual(["c1"]);
+    });
+
+    it("is a classify run only when every offer that answers the schema classifies", () => {
+      const both = row({
+        id: "c8",
+        offers: [
+          ...CLASSIFY_OFFERS,
+          { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" },
+        ],
+      });
+      expect(preLabelModels([both], ["classification_tag"], []).classifies(both)).toBe(true);
+      expect(preLabelModels([both], ["bbox", "classification_tag"], []).classifies(both)).toBe(false);
+    });
   });
 
   it("asks nothing of the shapes while the schema is unread", () => {

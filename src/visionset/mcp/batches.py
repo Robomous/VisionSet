@@ -635,6 +635,7 @@ def pre_label_project(
             resolved.id,
             offers.produces,
             None if batch_ids is None else [identifier(one, what="batch_id") for one in batch_ids],
+            offers.tasks,
         )
         counted = PreLabelProgress(report, None)
         ran = pre_label_selection(

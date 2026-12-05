@@ -6417,6 +6417,13 @@
       "PreLabelExclusionOut": {
         "description": "A class in a batch's pinned schema that a pre-labeling run will not ask for.\n\nBoth reasons are properties of the class as the schema declares it read\nagainst the model's `produces`, so the remedy is a schema edit or a\ndifferent model: give the class one of the shapes the model answers in, or\ndrop the `required` flag from the attribute a prediction cannot supply.\n\n`reasons` can carry both at once, and every reason that holds is listed \u2014\na class told only that it admits no shape the model produces, then given\none, would otherwise stay silently absent from the next run's prompt.",
         "properties": {
+          "conflicts_with": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Conflicts With",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6431,7 +6438,8 @@
         },
         "required": [
           "name",
-          "reasons"
+          "reasons",
+          "conflicts_with"
         ],
         "title": "PreLabelExclusionOut",
         "type": "object"
@@ -6440,7 +6448,8 @@
         "description": "Why a schema's class is not among the words a run asks for.\n\nOpen because it travels as a list a client renders member by member rather\nthan switches on: a release that finds a third way a class cannot hold a\ndetection must not cost an older client the whole plan, and the class it\nnames is visibly left out whether or not that client can word the reason.",
         "enum": [
           "no_producible_geometry",
-          "required_attribute"
+          "required_attribute",
+          "name_collision"
         ],
         "title": "PreLabelExclusionReason",
         "type": "string",

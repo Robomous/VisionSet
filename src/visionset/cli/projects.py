@@ -172,7 +172,7 @@ def project_pre_label(
                 label_policy=label_policy,
             ),
         )
-        selected = select_pre_labelable(service, resolved.id, offers.produces, batch)
+        selected = select_pre_labelable(service, resolved.id, offers.produces, batch, offers.tasks)
         ran = pre_label_selection(
             service,
             selected,

@@ -94,10 +94,11 @@ import { producesProse } from "../data/geometryCategory";
 import { useConnections, useProviders, type Connection } from "../data/inferenceQueries";
 import { entriesOf } from "./inferenceCatalog";
 import { unavailableProse } from "./modelAvailability";
-import { preLabelModels, schemaGeometries, type PreLabelModels } from "./preLabelModels";
+import { CLASSIFY, preLabelModels, schemaGeometries, type PreLabelModels } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { Alert, AlertDescription, Badge, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Input, Label, FieldDescription, FieldError, Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@robomous/ui-core";
 import { ProgressReadout } from "../patterns/ProgressRing";
+import { Segmented } from "../patterns/Segmented";
 import type { BadgeTone, Segment } from "./batchState";
 import type { KnownMembers } from "../generated/api";
 import { jobKeys, useJobProgress } from "../annotator/jobQueries";
@@ -115,6 +116,7 @@ import {
   type PreLabelExclusion,
   type PreLabelPlan,
   type PreLabelRun,
+  type ClassificationRun,
 } from "./queries";
 import { NO_SHAPES, selectedShapes } from "./preLabelShapes";
 
@@ -122,6 +124,18 @@ import { NO_SHAPES, selectedShapes } from "./preLabelShapes";
 export const TEXT_DETECT = "text_detect" as const;
 
 export const DEFAULT_CONFIDENCE = "0.35";
+
+export type LabelPolicy = ClassificationRun["labelPolicy"];
+
+/** The server's own default for `label_policy`, so a run that never touches the choice behaves as one sent without it. */
+export const DEFAULT_LABEL_POLICY: LabelPolicy = "multi_label";
+
+/** Valid when empty (the server picks its floor) or a number from 0 to 1. */
+export function floorValue(text: string): number | null | undefined {
+  if (text.trim() === "") return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
+}
 
 
 function isSettled(state: BackgroundJob["state"]): boolean {
@@ -340,6 +354,7 @@ function DoneSummary({
 const EXCLUSION_PROSE: Record<KnownMembers["PreLabelExclusionReason"], string> = {
   no_producible_geometry: "no shape this model produces",
   required_attribute: "requires an attribute a prediction cannot supply",
+  name_collision: "reads as the same word as another class",
 };
 
 /**
@@ -353,7 +368,11 @@ const EXCLUSION_PROSE: Record<KnownMembers["PreLabelExclusionReason"], string> =
  */
 function excludedProse(excluded: PreLabelExclusion): string {
   const said = excluded.reasons
-    .map((one) => EXCLUSION_PROSE[one as KnownMembers["PreLabelExclusionReason"]])
+    .map((one) =>
+      one === "name_collision" && excluded.conflicts_with.length > 0
+        ? `reads as the same word as ${excluded.conflicts_with.join(", ")}`
+        : EXCLUSION_PROSE[one as KnownMembers["PreLabelExclusionReason"]],
+    )
     .filter((one) => one !== undefined);
   return said.length === 0 ? excluded.name : `${excluded.name} (${said.join(", ")})`;
 }
@@ -443,8 +462,13 @@ export interface PreLabelSettingsProps {
   readonly modelsError?: Error | null;
   readonly activeId: string;
   readonly onConnectionChange: (id: string) => void;
+  /** The text of the score field: the affinity for a region run, the optional floor for a classify run. */
   readonly confidence: string;
   readonly onConfidenceChange: (value: string) => void;
+  /** The active model tags whole images, so the affinity field becomes a policy choice and an optional score floor. */
+  readonly classify?: boolean;
+  readonly policy?: LabelPolicy;
+  readonly onPolicyChange?: (policy: LabelPolicy) => void;
   /** The shapes the active model produces — one checkbox each when there are several. */
   readonly shapes: readonly GeometryType[];
   readonly unticked: ReadonlySet<GeometryType>;
@@ -462,6 +486,9 @@ export function PreLabelSettings({
   onConnectionChange,
   confidence,
   onConfidenceChange,
+  classify = false,
+  policy = DEFAULT_LABEL_POLICY,
+  onPolicyChange,
   shapes,
   unticked,
   onToggleShape,
@@ -524,7 +551,50 @@ export function PreLabelSettings({
       </div>
 
       {/* With no model to run there is no run to tune: the reason above is all the dialog says. */}
-      {candidates.length > 0 && (
+      {candidates.length > 0 && classify && (
+        <>
+          <div className="flex flex-col gap-1.5">
+            <Label>Labels per image</Label>
+            <Segmented
+              value={policy}
+              onChange={(next) => onPolicyChange?.(next)}
+              label="Labels per image"
+              testId="prelabel-policy"
+              options={[
+                { value: "multi_label", label: "Several", testId: "prelabel-policy-multi_label", disabled },
+                { value: "single_label", label: "One", testId: "prelabel-policy-single_label", disabled },
+              ]}
+            />
+            <FieldDescription>
+              {policy === "single_label"
+                ? "Keeps only the top label on each image, and none on an image that already has a tag."
+                : "Keeps every label whose score clears the floor."}{" "}
+              A class an image already has, and any image someone has reviewed, is never overwritten.
+            </FieldDescription>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="prelabel-confidence">Minimum score</Label>
+            <Input
+              id="prelabel-confidence"
+              data-testid="prelabel-confidence"
+              type="number"
+              min="0"
+              max="1"
+              step="0.01"
+              placeholder="Model default"
+              value={confidence}
+              disabled={disabled}
+              onChange={(event) => onConfidenceChange(event.target.value)}
+            />
+            <FieldDescription>
+              Scores are raw similarity, not probabilities, so a good match can score low. A
+              higher floor returns fewer labels. Leave it empty to use the model&rsquo;s own.
+            </FieldDescription>
+          </div>
+        </>
+      )}
+
+      {candidates.length > 0 && !classify && (
       <div className="flex flex-col gap-1.5">
         <Label htmlFor="prelabel-confidence">Minimum prompt affinity</Label>
         <Input
@@ -643,13 +713,15 @@ function PreLabelDialog({
   const providers = useProviders(job !== null);
   const schemas = useSchemaVersions(batch.project_id);
   const pinned = schemas.data?.items.find((one) => one.version === batch.schema_version);
-  const { candidates, unavailable, writes } = preLabelModels(
+  const { candidates, unavailable, writes, classifies } = preLabelModels(
     connections.data?.items ?? [],
     schemaGeometries(pinned),
     providers.data === undefined ? [] : entriesOf(providers.data.items),
   );
   const [connectionId, setConnectionId] = useState("");
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
+  const [floor, setFloor] = useState("");
+  const [policy, setPolicy] = useState<LabelPolicy>(DEFAULT_LABEL_POLICY);
   const [replace, setReplace] = useState(false);
   // The shapes left *out*, so "everything ticked" is the empty set on every
   // model and a change of model starts from every shape again.
@@ -667,6 +739,7 @@ function PreLabelDialog({
   );
   const preLabel = usePreLabelJob(batch.id, job?.id ?? "");
   const active = candidates.find((row) => row.id === connectionId) ?? candidates[0];
+  const classify = active !== undefined && classifies(active);
   const shapes = active === undefined ? [] : writes(active);
   const selection = selectedShapes(shapes, unticked);
   const noShape = selection !== null && selection.length === 0;
@@ -682,6 +755,7 @@ function PreLabelDialog({
     active?.id,
     job !== null && !noShape,
     selection,
+    classify ? CLASSIFY : null,
   );
   // The run this session launched if there is one, otherwise the job's own
   // remembered run — watched by its id so a run still genuinely in flight,
@@ -714,11 +788,13 @@ function PreLabelDialog({
   // valid range, so an emptied field would otherwise read as a valid `0` and
   // leave Start enabled — posting a floor that writes every region the model
   // returns rather than refusing to submit.
-  const validConfidence =
-    confidence.trim() !== "" &&
-    Number.isFinite(confidenceValue) &&
-    confidenceValue >= 0 &&
-    confidenceValue <= 1;
+  const floorNumber = floorValue(floor);
+  const validConfidence = classify
+    ? floorNumber !== undefined
+    : confidence.trim() !== "" &&
+      Number.isFinite(confidenceValue) &&
+      confidenceValue >= 0 &&
+      confidenceValue <= 1;
   const running = preLabel.isPending || mode === "running";
   // `Start`'s own twins — `Continue`, `Run again`, `Try again` — share this: a
   // launch with no untouched asset left is a guaranteed no-op, whichever mode
@@ -757,9 +833,10 @@ function PreLabelDialog({
     preLabel.mutate(
       {
         connectionId: active.id,
-        minimumConfidence: confidenceValue,
+        minimumConfidence: classify ? (floorNumber ?? null) : confidenceValue,
         replaceModelLabels: replacing,
         geometries: selection,
+        ...(classify ? { classification: { task: CLASSIFY, labelPolicy: policy } } : {}),
       },
       { onSuccess: (queued) => setRunId(queued.id) },
     );
@@ -810,7 +887,9 @@ function PreLabelDialog({
             // Model and threshold are context here, not choices: nothing is
             // about to run, so one line replaces the two live fields above.
             <p className="text-xs text-muted-foreground" data-testid="prelabel-config-summary">
-              {active.name} · minimum prompt affinity {confidence}
+              {classify
+                ? `${active.name} · tags whole images, ${policy === "single_label" ? "one label" : "several labels"}${floor.trim() === "" ? "" : ` · minimum score ${floor}`}`
+                : `${active.name} · minimum prompt affinity ${confidence}`}
             </p>
           )}
 
@@ -876,8 +955,11 @@ function PreLabelDialog({
                 modelsError={connections.error}
                 activeId={active?.id ?? ""}
                 onConnectionChange={chooseConnection}
-                confidence={confidence}
-                onConfidenceChange={setConfidence}
+                confidence={classify ? floor : confidence}
+                onConfidenceChange={classify ? setFloor : setConfidence}
+                classify={classify}
+                policy={policy}
+                onPolicyChange={setPolicy}
                 shapes={shapes}
                 unticked={unticked}
                 onToggleShape={toggleShape}

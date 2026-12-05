@@ -22,7 +22,7 @@ lists first. Tags come highest score first, ties in schema order.
 
 **The text the model reads is one fixed sentence around the label.** Labels that
 spell the same class — equal after casefolding, with ``_`` and ``-`` read as
-spaces and whitespace collapsed (:func:`~visionset.inference.rfdetr_provider.normalized`)
+spaces and whitespace collapsed (:func:`~visionset.inference.names.normalized`)
 — are one label, under the first spelling asked, so no class is tagged twice. The
 model reads that normalized spelling in :data:`PROMPT_TEMPLATE`, lower case,
 tokenized to exactly 64 tokens with ``max_length`` padding and an end-of-sequence
@@ -56,7 +56,7 @@ from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
 from visionset.inference.availability import require_safetensors_snapshot
 from visionset.inference.hub_cache import hub_cache_dir
-from visionset.inference.rfdetr_provider import normalized
+from visionset.inference.names import normalized
 from visionset.inference.weights import HuggingFaceWeights, not_cached
 from visionset.kernel.domain import (
     AssetPrediction,

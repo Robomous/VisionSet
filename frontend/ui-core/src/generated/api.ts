@@ -7429,6 +7429,8 @@ export interface components {
          *     one, would otherwise stay silently absent from the next run's prompt.
          */
         PreLabelExclusionOut: {
+            /** Conflicts With */
+            conflicts_with: string[];
             /** Name */
             name: string;
             /** Reasons */
@@ -7444,7 +7446,7 @@ export interface components {
          *     names is visibly left out whether or not that client can word the reason.
          * @enum {string}
          */
-        PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | (string & {});
+        PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | (string & {});
         /**
          * PreLabelFanOutItemOut
          * @description One job's row in a launch that fanned out over several.
@@ -20066,7 +20068,7 @@ export interface KnownMembers {
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
   ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted";
-  PreLabelExclusionReason: "no_producible_geometry" | "required_attribute";
+  PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";
   SuggestParameter: "tolerance";
   Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth";

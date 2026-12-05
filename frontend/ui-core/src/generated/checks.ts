@@ -424,10 +424,10 @@ export const checkPreLabelClassGeometryOut: Check<Schemas["PreLabelClassGeometry
   /*#__PURE__*/ object({ "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
 
 export const checkPreLabelExclusionReason: Check<Schemas["PreLabelExclusionReason"]> =
-  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute"] as const);
+  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute", "name_collision"] as const);
 
 export const checkPreLabelExclusionOut: Check<Schemas["PreLabelExclusionOut"]> =
-  /*#__PURE__*/ object({ "name": [true, isString], "reasons": [true, arrayOf(checkPreLabelExclusionReason)] } as const);
+  /*#__PURE__*/ object({ "conflicts_with": [true, arrayOf(isString)], "name": [true, isString], "reasons": [true, arrayOf(checkPreLabelExclusionReason)] } as const);
 
 export const checkPreLabelPlanOut: Check<Schemas["PreLabelPlanOut"]> =
   /*#__PURE__*/ object({ "asked_classes": [true, arrayOf(isString)], "class_geometries": [true, arrayOf(checkPreLabelClassGeometryOut)], "excluded_classes": [true, arrayOf(checkPreLabelExclusionOut)], "produces": [true, arrayOf(checkGeometryType)], "prompt": [true, isString], "schema_version": [true, isInteger], "tasks": [true, arrayOf(isString)] } as const);

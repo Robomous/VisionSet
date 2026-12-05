@@ -39,6 +39,7 @@ from uuid import UUID
 from pydantic import JsonValue
 
 from visionset.inference.families import WORDS
+from visionset.inference.names import colliding_names
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
@@ -58,6 +59,7 @@ from visionset.kernel.domain import (
     ClassificationGeometry,
     ClassListPrompt,
     CompatibilityQuestion,
+    Geometry,
     GeometryType,
     InferenceProvenance,
     KeypointsGeometry,
@@ -167,6 +169,24 @@ def held_to_policy(
     )
 
 
+def tag_already_carried(
+    geometry: Geometry, label_class: str, carried: set[str], policy: LabelPolicy
+) -> bool:
+    """Whether a whole-image tag is redundant beside the tags carried; otherwise records it.
+
+    A class already tagged is never tagged twice, and under ``SINGLE_LABEL`` an
+    asset carrying any tag takes no other. ``carried`` grows as tags are kept,
+    so a duplicate within one answer is dropped too. Shared by proposals and
+    the batch run so the two apply one rule.
+    """
+    if not isinstance(geometry, ClassificationGeometry):
+        return False
+    if label_class in carried or (carried and policy is LabelPolicy.SINGLE_LABEL):
+        return True
+    carried.add(label_class)
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class PreLabelOutcome:
     """What one run did, in the terms a job row publishes."""
@@ -186,7 +206,8 @@ class PreLabelOutcome:
     #: naming no phrase asked for, or a shape the class does not admit or the
     #: model never declared. Discarded before an annotation is built rather
     #: than written and refused, so a run that drops a meaningful share of the
-    #: model's output says so instead of reporting a clean success.
+    #: model's output says so instead of reporting a clean success. A
+    #: whole-image tag the asset already carries is counted here too.
     regions_discarded: int = 0
     #: Regions whose geometry has no overlap with a measured asset. Kept
     #: separate from unmappable labels because their class mapping succeeded.
@@ -294,6 +315,10 @@ class PreLabelExclusionReason(OpenVocabulary):
     #: The class declares a required attribute. A model's answer carries no
     #: attribute values, so a bare prediction has nothing to satisfy it with.
     REQUIRED_ATTRIBUTE = "required_attribute"
+    #: A zero-shot classifier reads the class names as words, and another class
+    #: reads as the same word, so an answer could not say which one it meant.
+    #: Every class of the group is left out, each naming the others.
+    NAME_COLLISION = "name_collision"
 
 
 @dataclass(frozen=True, slots=True)
@@ -307,6 +332,8 @@ class PreLabelExcludedClass:
 
     name: str
     reasons: tuple[PreLabelExclusionReason, ...]
+    #: The classes whose names read as this one's, set with ``NAME_COLLISION``.
+    conflicts_with: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -377,17 +404,48 @@ def prompt_plan(
     ``per_class`` narrows a named class to some of its shapes; a class it does
     not name keeps every shape it admits of ``produces``. It is validated by
     :func:`per_class_selection` before it reaches here.
+
+    A classifier reads each name as a prompt word, so classes whose names read
+    the same (``traffic_light`` and ``traffic light``) are all left out, each
+    naming the others, rather than one being asked under a guess. Only classes
+    a whole-image tag can be written as are judged, so a connection that also
+    detects keeps the box classes whose names happen to collide.
     """
     asked: list[str] = []
     excluded: list[PreLabelExcludedClass] = []
     writes: list[PreLabelClassGeometry] = []
+    allowed_for: dict[str, frozenset[GeometryType]] = {}
+    reasons_for: dict[str, tuple[PreLabelExclusionReason, ...]] = {}
     for label_class in schema.classes:
         allowed = produces
         if per_class is not None and label_class.name in per_class:
             allowed = produces & per_class[label_class.name]
-        reasons = _exclusions(label_class, allowed)
+        allowed_for[label_class.name] = allowed
+        reasons_for[label_class.name] = _exclusions(label_class, allowed)
+    collisions = (
+        colliding_names(
+            label_class.name
+            for label_class in schema.classes
+            if not reasons_for[label_class.name]
+            and GeometryType.CLASSIFICATION_TAG
+            in set(label_class.geometries) & allowed_for[label_class.name]
+        )
+        if Task.CLASSIFY in tasks
+        else {}
+    )
+    for label_class in schema.classes:
+        allowed = allowed_for[label_class.name]
+        reasons = reasons_for[label_class.name]
+        if label_class.name in collisions:
+            reasons = (PreLabelExclusionReason.NAME_COLLISION,)
         if reasons:
-            excluded.append(PreLabelExcludedClass(name=label_class.name, reasons=reasons))
+            excluded.append(
+                PreLabelExcludedClass(
+                    name=label_class.name,
+                    reasons=reasons,
+                    conflicts_with=collisions.get(label_class.name, ()),
+                )
+            )
         else:
             asked.append(label_class.name)
             writes.append(
@@ -438,7 +496,9 @@ def per_class_selection(
 
 
 def detectable_classes(
-    schema: AnnotationSchema, produces: frozenset[GeometryType]
+    schema: AnnotationSchema,
+    produces: frozenset[GeometryType],
+    tasks: tuple[Task, ...] = (),
 ) -> tuple[str, ...]:
     """The class names a shape the model produces can be written as, which are also the prompt.
 
@@ -448,11 +508,14 @@ def detectable_classes(
     :func:`prompt_plan` for the same reason: the list a dialog shows and the
     list a run prompts with are one derivation, never two.
     """
-    return prompt_plan(schema, produces).asked
+    return prompt_plan(schema, produces, tasks=tasks).asked
 
 
 def require_detectable_schema(
-    workspace: WorkspaceService, batch: Batch, produces: frozenset[GeometryType]
+    workspace: WorkspaceService,
+    batch: Batch,
+    produces: frozenset[GeometryType],
+    tasks: tuple[Task, ...] = (),
 ) -> AnnotationSchema:
     """The pinned schema of a batch already established as pre-labelable, or the refusal.
 
@@ -475,8 +538,7 @@ def require_detectable_schema(
             "approval is what pins one, and it is never unset"
         )
     schema = SchemaService(workspace).get(batch.project_id, batch.schema_version)
-    if not detectable_classes(schema, produces):
-        raise SchemaHasNoDetectableClass(no_detectable_class_message(schema.version, produces))
+    _require_asked(prompt_plan(schema, produces, tasks=tasks))
     return schema
 
 
@@ -485,6 +547,7 @@ def select_pre_labelable(
     project_id: UUID,
     produces: frozenset[GeometryType],
     batch_ids: Sequence[UUID] | None = None,
+    tasks: tuple[Task, ...] = (),
 ) -> list[Batch]:
     """The batches a project-wide run fans out over, or the refusal.
 
@@ -528,7 +591,7 @@ def select_pre_labelable(
         )
     for batch in selected:
         try:
-            require_detectable_schema(workspace, batch, produces)
+            require_detectable_schema(workspace, batch, produces, tasks)
         except SchemaHasNoDetectableClass as refusal:
             raise SchemaHasNoDetectableClass(f"batch {batch.name!r}: {refusal}") from refusal
     return selected
@@ -754,6 +817,17 @@ def resolved_for(
     return resolve_offers(declared, selection, connection_name=connection.name)
 
 
+def _require_asked(plan: PreLabelPlan) -> None:
+    if plan.asked:
+        return
+    message = no_detectable_class_message(plan.schema_version, plan.produces)
+    collided = [one for one in plan.excluded if one.conflicts_with]
+    if collided:
+        names = ", ".join(repr(one.name) for one in collided)
+        message += f"; the names {names} read as the same prompt word, so rename them apart"
+    raise SchemaHasNoDetectableClass(message)
+
+
 def plan_for(
     schema: AnnotationSchema,
     offers: ResolvedOffers,
@@ -769,8 +843,7 @@ def plan_for(
     plan = prompt_plan(
         schema, offers.produces, prompt=offers.prompt, tasks=offers.tasks, per_class=chosen
     )
-    if not plan.asked:
-        raise SchemaHasNoDetectableClass(no_detectable_class_message(schema.version, plan.produces))
+    _require_asked(plan)
     return plan
 
 
@@ -817,7 +890,7 @@ def planned(
         pool=pool,
     )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     return plan_for(schema, offers)
 
 
@@ -930,7 +1003,7 @@ def pre_label(
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
 
     job, batch = JobService(workspace).require_pre_labelable(job_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     # Announced from inside the run rather than derived by the caller, so the
     # plan a surface reports is the one this run is about to prompt with and the
     # order the refusals above arrive in is left alone.
@@ -1024,6 +1097,27 @@ def pre_label(
                 )
             ]
             out_of_bounds += len(proposed) - len(in_bounds)
+            if any(isinstance(one.geometry, ClassificationGeometry) for one in in_bounds):
+                carried = {
+                    stored.label_class
+                    for stored in annotations_service.for_asset(job.id, asset_id)
+                    if isinstance(stored.geometry, ClassificationGeometry)
+                    and not (replacing and stored.provenance == "model")
+                }
+                kept = [
+                    one
+                    for one in in_bounds
+                    if not tag_already_carried(one.geometry, one.label_class, carried, label_policy)
+                ]
+                if replacing and len(kept) < len(in_bounds):
+                    # Somebody tagged this frame since the run began; replacing
+                    # would wipe the model's labels for a partial answer.
+                    skipped += 1
+                    if on_progress is not None:
+                        on_progress(considered, total)
+                    continue
+                discarded += len(in_bounds) - len(kept)
+                in_bounds = kept
         if in_bounds or replacing:
             # A replacing frame goes through the door even with nothing to land:
             # the stale labels have to go, and only the door may take them.

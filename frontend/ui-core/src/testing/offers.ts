@@ -25,3 +25,8 @@ export function withOffers<T extends { capabilities: readonly string[]; produces
   const ready = row.setup_state === undefined || row.setup_state === "ready";
   return { ...row, offers: ready ? offersFrom(row.capabilities, row.produces) : [] };
 }
+
+/** What a SigLIP 2 connection declares: whole-image tags from the schema's class names, and nothing else. */
+export const CLASSIFY_OFFERS: Offer[] = [
+  { task: "classify", prompt: "text_detect", produces: ["classification_tag"], modality: "image" } as Offer,
+];

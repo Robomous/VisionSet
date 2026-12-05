@@ -398,10 +398,11 @@ whose geometry has no overlap with a measured asset is discarded separately, and
 class is refused up front; see
 [inference.md](inference.md#what-a-connection-can-be-asked-for).
 
-**A class is left out of the prompt for either of two reasons, and both are published.** It admits
-no shape the model produces (`no_producible_geometry`); or it declares a required attribute, which
-a bare prediction carries no value for (`required_attribute`). Neither is visible in the counters a
-run reports - a schema whose `vehicle` requires a `color` completes a run, labels no vehicles, and
+**A class is left out of the prompt for any of three reasons, and all are published.** It admits
+no shape the model produces (`no_producible_geometry`); it declares a required attribute, which
+a bare prediction carries no value for (`required_attribute`); or, for a classifier, another class
+name reads as the same prompt word (`name_collision`, with `conflicts_with` naming the rest).
+None is visible in the counters a run reports - a schema whose `vehicle` requires a `color` completes a run, labels no vehicles, and
 the counts say nothing about why - so `GET /batches/{id}/pre-label` answers both halves before a
 run starts: `asked_classes` is the prompt, and `excluded_classes` names the rest with every reason
 that holds against each. Every class the pinned schema declares appears in exactly one of the two
@@ -611,8 +612,10 @@ the model's own label, the confidence and the geometry in the asset's native pix
 nothing and moving no progress. A whole-image tag the asset already carries, whoever wrote it, is
 not proposed again, because accepting it would be `DUPLICATE_CLASSIFICATION_TAG`; under
 `single_label` an asset already carrying any tag gets no proposal, so a person's tag is never
-met by a competing one. Both are counted in `regions_already_tagged`. A run never meets the
-case: it writes only on frames nothing has touched.
+met by a competing one. Both are counted in `regions_already_tagged`. A run applies the same
+rule to a frame tagged since it began, and to a second tag of one class in one answer; it counts
+what it drops in `regions_discarded`. A frame a replacing run finds tagged since it began is
+skipped, keeping the model's labels it would have replaced.
 
 Accepting stores a selection in one write, or none of it: `.../proposals/accept` (`inference
 accept`, `accept_proposals`) takes the proposal set's `origin` and the chosen proposals back

@@ -381,7 +381,7 @@ def pre_label_plan(
         workspace, connection_id, geometries=geometries, task=task, prompt=prompt
     )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     return PreLabelPlanOut.of(plan_for(schema, offers))
 
 
@@ -499,7 +499,7 @@ def pre_label_batch(
         label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    require_detectable_schema(workspace, batch, offers.produces)
+    require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
 
     geometries = None if body.geometries is None else frozenset(body.geometries)
     items: list[PreLabelFanOutItemOut] = []
@@ -586,7 +586,9 @@ def pre_label_project_batches(
         prompt=body.prompt,
         label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
-    selected = select_pre_labelable(workspace, project_id, offers.produces, body.batch_ids)
+    selected = select_pre_labelable(
+        workspace, project_id, offers.produces, body.batch_ids, offers.tasks
+    )
     geometries = None if body.geometries is None else frozenset(body.geometries)
     items: list[PreLabelFanOutItemOut] = []
     for batch in selected:
