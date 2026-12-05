@@ -112,9 +112,10 @@ dispatch over them stays exhaustive without a 3D arm; the 3D variants never ente
 `AnnotationDocument`.
 
 A raster `mask` annotation (`{type: "mask", size: [height, width], counts}`, COCO compressed RLE)
-is carried untouched in the same way: it parses as a `StoredGeometry`, `documentFromWire` leaves it
-out of the scene, nothing draws, selects or edits it, and it goes back unchanged on save;
-`parseGeometry` refuses it explicitly.
+never enters the scene either: it parses as a `StoredGeometry`, `documentFromWire` leaves it out,
+and `parseGeometry` refuses it explicitly. It is edited, like the scan's labels, in a sibling
+document; see [Raster masks](#raster-masks). A host that does not load that document carries it
+past unchanged.
 
 A `keypoints` annotation (`{type: "keypoints", points, visibility?}`, pixel points in order) is
 carried the same way and rendered read-only: `parseLabelClass` reads the class's keypoint spec
@@ -352,17 +353,66 @@ avoid a pointless round trip, and the kernel refuses what it must regardless.
 Export is a kernel and format concern; which formats take which task is in
 [`support-matrix.md`](../../support-matrix.md).
 
-**Native editing of masks and keypoints is not implemented.** The table states the contract those
-tools will be built against, not a capability that exists.
+**Native editing of keypoints is not implemented, and mask editing has a headless core but no UI
+yet.** The table states what a person can do in the editor today.
+
+### Raster masks
+
+The headless half lives in `core/mask/`, and every step works in the asset's native pixels.
+
+```mermaid
+flowchart LR
+    Wire["stored masks"]
+    Doc["MaskDocument\nAnnotatorStore of its own"]
+    Stroke["MaskStroke\nprivate raster copy"]
+    Cmd["one command\nreplaces whole annotations"]
+    Log["CommandLog\nmaxCost = counts bytes"]
+    Overlay["maskOverlay\nRGBA bytes to blit"]
+
+    Wire -->|"maskDocumentFromWire"| Doc
+    Doc -->|"beginMaskStroke"| Stroke
+    Stroke -->|"commit"| Cmd
+    Cmd --> Log
+    Stroke -.->|"raster, dirty extent"| Overlay
+```
+
+- **Codec.** `rle.ts` decodes and encodes counts byte for byte as `kernel/domain/rle.py` does.
+  Output is canonical, so equal masks have equal counts, and the kernel's limits apply. Every refusal
+  is a `MaskEncodingError`. `tests/fixtures/wire_rle.json`, written by
+  `scripts/export_wire_fixtures.py`, holds the two encoders to each other.
+- **Document.** `MaskDocument` holds the image's masks in draw order, the last on top. Its
+  annotations and the scene's are disjoint by geometry type, so a host plans their saves separately,
+  as it does for scans. `partitionMasks` splits a carried ledger. For a save, the document's current
+  masks plus what is still carried go wherever `mergeCarried` and `deletedIds` take a carried list.
+- **Strokes.** `beginMaskStroke` decodes one mask into a private raster. `extend` sweeps a round
+  brush (diameter in image pixels, clamped to 1 to 1024) along each pointer segment, with no gaps,
+  clipped at the image edges. Non-finite points change nothing. `commit` re-encodes and returns one
+  command whose snapshots are counts strings and whose `cost` is the encoded bytes it adds, so a
+  `maxCost` bounds raster history. `maskRegionCommand` adds or subtracts a polygon or another mask
+  in one command.
+- **Ownership.** `instance` masks may overlap, and a stroke changes only its own mask. Under
+  `semantic` ownership, a pixel added to one mask is taken from every other mask on the image in
+  the same command, so one undo restores all of them. An erase only clears. `panoptic` is refused
+  (`panoptic-unsupported`) until thing and stuff ownership is decided.
+- **Refusals.** `maskEditability(class, mode, asset, geometry?)` answers a reason and a message for
+  the UI: `class-has-no-mask`, `panoptic-unsupported`, `not-an-image`, `size-mismatch` (an existing
+  mask whose size is not the image's) or `unreadable-mask`. A commit can also refuse with
+  `too-complex`, when the counts would pass the kernel's length limit, or `unknown-annotation`.
+- **Empty masks.** Erasing every pixel keeps the annotation with an empty mask (`isMaskEmpty`). It is
+  never deleted implicitly; deleting it is an explicit `removeMaskAnnotationsCommand`.
+- **Picking.** `topmostMaskAt` is pixel-accurate and topmost in draw order. It tests the foreground's
+  extent first, then binary-searches the runs, without decoding a raster. `MaskCache` keeps those
+  indexes and decoded rasters, bounded and keyed by size and counts. The vector scene's
+  `topmostAnnotationAt` is unchanged, so a host asks it first and the masks beneath second.
+- **Display.** `maskOverlay` writes a mask as straight-alpha RGBA bytes in a class colour and opacity,
+  optionally only inside a dirty extent, for the adapter to blit.
 
 ### Remaining work
 
 Raster masks:
 
-- decode and encode COCO RLE
-- painting and erasing, with the raster tools
-- a hit test for a mask
-- use of `maxCost` so raster history stays bounded
+- the brush, eraser and new-mask controls in the React adapter, and the host's mask save plan
+- a mask row in `GEOMETRY_CAPABILITIES` once a tool exists
 
 Keypoints:
 
