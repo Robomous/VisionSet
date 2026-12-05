@@ -1,0 +1,952 @@
+{
+  "annotations": [
+    {
+      "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
+      "attributes": {},
+      "confidence": null,
+      "geometry": {
+        "points": [
+          [
+            140.0,
+            90.0
+          ],
+          [
+            146.0,
+            84.0
+          ],
+          [
+            134.0,
+            84.0
+          ],
+          [
+            153.0,
+            88.0
+          ],
+          [
+            127.0,
+            88.0
+          ],
+          [
+            168.0,
+            130.0
+          ],
+          [
+            112.0,
+            130.0
+          ],
+          [
+            176.0,
+            175.0
+          ],
+          [
+            104.0,
+            175.0
+          ],
+          [
+            180.0,
+            215.0
+          ],
+          [
+            100.0,
+            215.0
+          ],
+          [
+            158.0,
+            230.0
+          ],
+          [
+            122.0,
+            230.0
+          ],
+          [
+            160.0,
+            295.0
+          ],
+          [
+            120.0,
+            295.0
+          ],
+          [
+            161.0,
+            355.0
+          ],
+          [
+            119.0,
+            355.0
+          ]
+        ],
+        "type": "keypoints",
+        "visibility": [
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2,
+          2
+        ]
+      },
+      "id": "fc6ab6fc-4d27-58b0-bd80-c72bb546e32b",
+      "inference": null,
+      "job_id": null,
+      "label_class": "person",
+      "model_ref": null,
+      "provenance": "human",
+      "schema_version": 1
+    },
+    {
+      "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
+      "attributes": {},
+      "confidence": null,
+      "geometry": {
+        "points": [
+          [
+            40.0,
+            40.0
+          ],
+          [
+            60.0,
+            44.0
+          ],
+          [
+            52.0,
+            70.0
+          ],
+          [
+            30.0,
+            90.0
+          ],
+          [
+            70.0,
+            92.0
+          ]
+        ],
+        "type": "keypoints"
+      },
+      "id": "ecf55128-2763-52be-ba97-8c7f39dc5df4",
+      "inference": null,
+      "job_id": null,
+      "label_class": "landmarks",
+      "model_ref": null,
+      "provenance": "import",
+      "schema_version": 1
+    }
+  ],
+  "asset": {
+    "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+    "format": "png",
+    "frame_index": 4,
+    "frame_timestamp": 0.8,
+    "group_label": "drive-01",
+    "height": 480,
+    "id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
+    "ingested_at": "2026-08-03T12:30:45.123456Z",
+    "modality": "image",
+    "point_cloud": null,
+    "project_id": "7ea854f2-431a-54a0-b09c-ab53adb21f5b",
+    "source_id": "2f655c84-f276-5c65-b67a-0974558a5673",
+    "thumbnail_hash": "1111111111111111111111111111111111111111111111111111111111111111",
+    "width": 640
+  },
+  "proposal_set": {
+    "origin": {
+      "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
+      "connection_id": "3eb342f9-3a8a-5ffb-af65-b18430fb57b5",
+      "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "job_id": "fdb58140-6035-55f3-8f16-9ec55159ed66",
+      "model_id": "simulated/pose-fixture",
+      "model_ref": "simulated/pose-fixture@0",
+      "model_revision": "0",
+      "prompt": "class_list",
+      "runtime": "simulated",
+      "schema_version": 1,
+      "task": "pose"
+    },
+    "plan": {
+      "asked_classes": [
+        "person",
+        "landmarks"
+      ],
+      "class_geometries": [
+        {
+          "geometries": [
+            "keypoints"
+          ],
+          "name": "person"
+        },
+        {
+          "geometries": [
+            "keypoints"
+          ],
+          "name": "landmarks"
+        }
+      ],
+      "excluded_classes": [],
+      "produces": [
+        "keypoints"
+      ],
+      "prompt": "class_list",
+      "schema_version": 1,
+      "tasks": [
+        "pose"
+      ]
+    },
+    "proposals": [
+      {
+        "confidence": 0.91,
+        "geometry": {
+          "points": [
+            [
+              330.0,
+              100.0
+            ],
+            [
+              336.0,
+              94.0
+            ],
+            [
+              324.0,
+              94.0
+            ],
+            [
+              343.0,
+              98.0
+            ],
+            [
+              317.0,
+              98.0
+            ],
+            [
+              358.0,
+              140.0
+            ],
+            [
+              302.0,
+              140.0
+            ],
+            [
+              366.0,
+              185.0
+            ],
+            [
+              294.0,
+              185.0
+            ],
+            [
+              370.0,
+              225.0
+            ],
+            [
+              290.0,
+              225.0
+            ],
+            [
+              348.0,
+              240.0
+            ],
+            [
+              312.0,
+              240.0
+            ],
+            [
+              350.0,
+              305.0
+            ],
+            [
+              310.0,
+              305.0
+            ],
+            [
+              351.0,
+              365.0
+            ],
+            [
+              309.0,
+              365.0
+            ]
+          ],
+          "type": "keypoints",
+          "visibility": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            0,
+            0
+          ]
+        },
+        "id": "4ac40199-ab85-5acd-a327-a9c71268eb18",
+        "label": "person",
+        "label_class": "person",
+        "task": "pose"
+      },
+      {
+        "confidence": 0.47,
+        "geometry": {
+          "points": [
+            [
+              520.0,
+              120.0
+            ],
+            [
+              526.0,
+              114.0
+            ],
+            [
+              514.0,
+              114.0
+            ],
+            [
+              533.0,
+              118.0
+            ],
+            [
+              507.0,
+              118.0
+            ],
+            [
+              548.0,
+              160.0
+            ],
+            [
+              492.0,
+              160.0
+            ],
+            [
+              556.0,
+              205.0
+            ],
+            [
+              484.0,
+              205.0
+            ],
+            [
+              560.0,
+              245.0
+            ],
+            [
+              480.0,
+              245.0
+            ],
+            [
+              538.0,
+              260.0
+            ],
+            [
+              502.0,
+              260.0
+            ],
+            [
+              540.0,
+              325.0
+            ],
+            [
+              500.0,
+              325.0
+            ],
+            [
+              541.0,
+              385.0
+            ],
+            [
+              499.0,
+              385.0
+            ]
+          ],
+          "type": "keypoints",
+          "visibility": [
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "id": "56200c9f-8a16-5cd4-b658-8d3c6f0c4450",
+        "label": "person",
+        "label_class": "person",
+        "task": "pose"
+      }
+    ],
+    "regions_discarded": 0,
+    "regions_out_of_bounds": 0
+  },
+  "schema": {
+    "classes": [
+      {
+        "attributes": [],
+        "color": "#e8590c",
+        "geometries": [
+          "keypoints"
+        ],
+        "keypoints": {
+          "names": [
+            "nose",
+            "left_eye",
+            "right_eye",
+            "left_ear",
+            "right_ear",
+            "left_shoulder",
+            "right_shoulder",
+            "left_elbow",
+            "right_elbow",
+            "left_wrist",
+            "right_wrist",
+            "left_hip",
+            "right_hip",
+            "left_knee",
+            "right_knee",
+            "left_ankle",
+            "right_ankle"
+          ],
+          "skeleton": [
+            [
+              15,
+              13
+            ],
+            [
+              13,
+              11
+            ],
+            [
+              16,
+              14
+            ],
+            [
+              14,
+              12
+            ],
+            [
+              11,
+              12
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              7,
+              9
+            ],
+            [
+              8,
+              10
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              4,
+              6
+            ]
+          ]
+        },
+        "name": "person"
+      },
+      {
+        "attributes": [],
+        "color": null,
+        "geometries": [
+          "keypoints"
+        ],
+        "keypoints": null,
+        "name": "landmarks"
+      }
+    ],
+    "created_at": "2026-12-04T12:00:00Z",
+    "description": "simulated pose fixture: a named 17-point person and a class with no spec",
+    "project_id": "7ea854f2-431a-54a0-b09c-ab53adb21f5b",
+    "provenance": "curated",
+    "version": 1
+  },
+  "seed": {
+    "annotations": [
+      {
+        "asset_id": "<asset_id>",
+        "attributes": {},
+        "geometry": {
+          "points": [
+            [
+              140.0,
+              90.0
+            ],
+            [
+              146.0,
+              84.0
+            ],
+            [
+              134.0,
+              84.0
+            ],
+            [
+              153.0,
+              88.0
+            ],
+            [
+              127.0,
+              88.0
+            ],
+            [
+              168.0,
+              130.0
+            ],
+            [
+              112.0,
+              130.0
+            ],
+            [
+              176.0,
+              175.0
+            ],
+            [
+              104.0,
+              175.0
+            ],
+            [
+              180.0,
+              215.0
+            ],
+            [
+              100.0,
+              215.0
+            ],
+            [
+              158.0,
+              230.0
+            ],
+            [
+              122.0,
+              230.0
+            ],
+            [
+              160.0,
+              295.0
+            ],
+            [
+              120.0,
+              295.0
+            ],
+            [
+              161.0,
+              355.0
+            ],
+            [
+              119.0,
+              355.0
+            ]
+          ],
+          "type": "keypoints",
+          "visibility": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ]
+        },
+        "label_class": "person",
+        "provenance": "human"
+      },
+      {
+        "asset_id": "<asset_id>",
+        "attributes": {},
+        "confidence": 0.91,
+        "geometry": {
+          "points": [
+            [
+              330.0,
+              100.0
+            ],
+            [
+              336.0,
+              94.0
+            ],
+            [
+              324.0,
+              94.0
+            ],
+            [
+              343.0,
+              98.0
+            ],
+            [
+              317.0,
+              98.0
+            ],
+            [
+              358.0,
+              140.0
+            ],
+            [
+              302.0,
+              140.0
+            ],
+            [
+              366.0,
+              185.0
+            ],
+            [
+              294.0,
+              185.0
+            ],
+            [
+              370.0,
+              225.0
+            ],
+            [
+              290.0,
+              225.0
+            ],
+            [
+              348.0,
+              240.0
+            ],
+            [
+              312.0,
+              240.0
+            ],
+            [
+              350.0,
+              305.0
+            ],
+            [
+              310.0,
+              305.0
+            ],
+            [
+              351.0,
+              365.0
+            ],
+            [
+              309.0,
+              365.0
+            ]
+          ],
+          "type": "keypoints",
+          "visibility": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            1,
+            2,
+            2,
+            2,
+            2,
+            2,
+            0,
+            0
+          ]
+        },
+        "label_class": "person",
+        "model_ref": "simulated/pose-fixture@0",
+        "provenance": "model"
+      },
+      {
+        "asset_id": "<asset_id>",
+        "attributes": {},
+        "confidence": 0.47,
+        "geometry": {
+          "points": [
+            [
+              520.0,
+              120.0
+            ],
+            [
+              526.0,
+              114.0
+            ],
+            [
+              514.0,
+              114.0
+            ],
+            [
+              533.0,
+              118.0
+            ],
+            [
+              507.0,
+              118.0
+            ],
+            [
+              548.0,
+              160.0
+            ],
+            [
+              492.0,
+              160.0
+            ],
+            [
+              556.0,
+              205.0
+            ],
+            [
+              484.0,
+              205.0
+            ],
+            [
+              560.0,
+              245.0
+            ],
+            [
+              480.0,
+              245.0
+            ],
+            [
+              538.0,
+              260.0
+            ],
+            [
+              502.0,
+              260.0
+            ],
+            [
+              540.0,
+              325.0
+            ],
+            [
+              500.0,
+              325.0
+            ],
+            [
+              541.0,
+              385.0
+            ],
+            [
+              499.0,
+              385.0
+            ]
+          ],
+          "type": "keypoints",
+          "visibility": [
+            2,
+            2,
+            2,
+            2,
+            1,
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        "label_class": "person",
+        "model_ref": "simulated/pose-fixture@0",
+        "provenance": "model"
+      }
+    ],
+    "classes": [
+      {
+        "attributes": [],
+        "color": "#e8590c",
+        "geometries": [
+          "keypoints"
+        ],
+        "keypoints": {
+          "names": [
+            "nose",
+            "left_eye",
+            "right_eye",
+            "left_ear",
+            "right_ear",
+            "left_shoulder",
+            "right_shoulder",
+            "left_elbow",
+            "right_elbow",
+            "left_wrist",
+            "right_wrist",
+            "left_hip",
+            "right_hip",
+            "left_knee",
+            "right_knee",
+            "left_ankle",
+            "right_ankle"
+          ],
+          "skeleton": [
+            [
+              15,
+              13
+            ],
+            [
+              13,
+              11
+            ],
+            [
+              16,
+              14
+            ],
+            [
+              14,
+              12
+            ],
+            [
+              11,
+              12
+            ],
+            [
+              5,
+              11
+            ],
+            [
+              6,
+              12
+            ],
+            [
+              5,
+              6
+            ],
+            [
+              5,
+              7
+            ],
+            [
+              6,
+              8
+            ],
+            [
+              7,
+              9
+            ],
+            [
+              8,
+              10
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              1
+            ],
+            [
+              0,
+              2
+            ],
+            [
+              1,
+              3
+            ],
+            [
+              2,
+              4
+            ],
+            [
+              3,
+              5
+            ],
+            [
+              4,
+              6
+            ]
+          ]
+        },
+        "name": "person"
+      },
+      {
+        "attributes": [],
+        "color": null,
+        "geometries": [
+          "keypoints"
+        ],
+        "name": "landmarks"
+      }
+    ]
+  },
+  "simulated": "Hand-drawn pose labels standing in for a model's output. No model produced them, and simulated/pose-fixture@0 is not a checkpoint VisionSet offers."
+}

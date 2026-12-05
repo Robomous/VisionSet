@@ -29,6 +29,9 @@ fixture would be the second spelling this whole arrangement exists to prevent.
 The filename stays `wire_annotations.json`: renaming a committed artifact for
 tidiness would churn three paths for nothing.
 
+`wire_pose.json` carries simulated pose labels and proposals for the browser
+suites; `build_pose_fixture` says how to seed a real server with them.
+
 Usage: uv run python scripts/export_wire_fixtures.py
 """
 
@@ -51,6 +54,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from tests.fixtures import pose  # noqa: E402
 from tests.fixtures.samples import (  # noqa: E402
     ANNOTATION,
     ASSET,
@@ -60,6 +64,12 @@ from tests.fixtures.samples import (  # noqa: E402
     SCHEMA_VERSION,
 )
 
+from visionset.inference.prelabel import (  # noqa: E402
+    OutputSelection,
+    plan_for,
+    resolve_offers,
+)
+from visionset.inference.proposals import ProposalSet  # noqa: E402
 from visionset.kernel.domain import (  # noqa: E402
     IMPLEMENTED_GEOMETRIES,
     Annotation,
@@ -72,16 +82,22 @@ from visionset.kernel.domain import (  # noqa: E402
     CameraIntrinsics,
     GeometryType,
     InferenceProvenance,
+    KeypointsGeometry,
     LabelClass,
     ModelCapability,
     PlumbBobDistortion,
+    Proposal,
+    ProposalOrigin,
     SchemaProvenance,
     SensorExtrinsics,
+    ServedCapability,
+    ServedFamily,
     Task,
     asset_actions,
     asset_withheld,
     batch_actions,
     job_actions,
+    proposal_id,
 )
 from visionset.kernel.domain.rle import (  # noqa: E402
     MAX_MASK_COUNTS_LENGTH,
@@ -94,10 +110,13 @@ from visionset.kernel.domain.rle import (  # noqa: E402
 )
 from visionset.kernel.error_codes import ERROR_CODES  # noqa: E402
 from visionset.server.models import (  # noqa: E402
+    AnnotationCreate,
     AnnotationOut,
     AssetOut,
     CalibrationOut,
+    ProposalSetOut,
     SchemaVersionOut,
+    geometry_of,
 )
 
 OUTPUT_PATH = "tests/fixtures/wire_annotations.json"
@@ -411,10 +430,140 @@ def build_rle_vectors() -> dict[str, Any]:
     }
 
 
+POSE_PATH = "tests/fixtures/wire_pose.json"
+POSE_ASSET_PLACEHOLDER = "<asset_id>"
+_POSE_ASSET_ID = uuid5(NAMESPACE_URL, "visionset/wire-fixture/pose-asset")
+_POSE_JOB_ID = uuid5(NAMESPACE_URL, "visionset/wire-fixture/pose-job")
+_POSE_CONNECTION_ID = uuid5(NAMESPACE_URL, "visionset/wire-fixture/pose-connection")
+
+
+def build_pose_fixture() -> dict[str, Any]:
+    """SIMULATED pose labels and proposals for the browser suites, as the server answers them.
+
+    No model produced any of it: ``tests.fixtures.pose`` draws the people by hand
+    and the model reference names no real checkpoint. ``proposal_set`` is what
+    ``POST /jobs/{job_id}/assets/{asset_id}/proposals`` answers, for a stubbed
+    review; ``seed`` is request bodies a suite against a real server sends to
+    build the same state: ``POST /projects/{project_id}/schema/versions`` with
+    ``{"classes": seed.classes}``, then ``POST /jobs/{job_id}/annotations`` with
+    ``seed.annotations`` once each ``<asset_id>`` is a real asset's id.
+    """
+    schema = AnnotationSchema(
+        project_id=_PROJECT_ID,
+        version=1,
+        description="simulated pose fixture: a named 17-point person and a class with no spec",
+        created_at=datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC),
+        provenance=SchemaProvenance.CURATED,
+        classes=(pose.PERSON, pose.LOOSE),
+    )
+    asset = ASSET.model_copy(
+        update={
+            "id": _POSE_ASSET_ID,
+            "project_id": _PROJECT_ID,
+            "source_id": _SOURCE_ID,
+            "width": pose.WIDTH,
+            "height": pose.HEIGHT,
+        }
+    )
+    carried = KeypointsGeometry(
+        points=[(40.0, 40.0), (60.0, 44.0), (52.0, 70.0), (30.0, 90.0), (70.0, 92.0)]
+    )
+    annotations = [
+        Annotation(
+            id=_annotation_id("pose-complete"),
+            asset_id=_POSE_ASSET_ID,
+            label_class=pose.PERSON.name,
+            schema_version=1,
+            geometry=pose.PEOPLE["complete"],
+            provenance="human",
+        ),
+        Annotation(
+            id=_annotation_id("pose-loose"),
+            asset_id=_POSE_ASSET_ID,
+            label_class=pose.LOOSE.name,
+            schema_version=1,
+            geometry=carried,
+            provenance="import",
+        ),
+    ]
+    poses = ServedFamily(
+        offers=(
+            ServedCapability(
+                task=Task.POSE,
+                prompt=ModelCapability.CLASS_LIST,
+                produces=frozenset({GeometryType.KEYPOINTS}),
+            ),
+        )
+    )
+    plan = plan_for(
+        schema, resolve_offers(poses, OutputSelection(), connection_name="simulated pose")
+    )
+    origin = ProposalOrigin(
+        job_id=_POSE_JOB_ID,
+        asset_id=_POSE_ASSET_ID,
+        content_hash=asset.content_hash,
+        schema_version=1,
+        connection_id=_POSE_CONNECTION_ID,
+        model_id=pose.SIMULATED_MODEL_ID,
+        model_revision=pose.SIMULATED_MODEL_REVISION,
+        model_ref=pose.SIMULATED_MODEL_REF,
+        prompt=ModelCapability.CLASS_LIST,
+        task=Task.POSE,
+        runtime="simulated",
+    )
+    proposals = tuple(
+        Proposal(
+            id=proposal_id(
+                origin,
+                label_class=pose.PERSON.name,
+                confidence=confidence,
+                geometry=pose.PEOPLE[role],
+                task=Task.POSE,
+            ),
+            label_class=pose.PERSON.name,
+            confidence=confidence,
+            geometry=pose.PEOPLE[role],
+            task=Task.POSE,
+            label=pose.PERSON.name,
+        )
+        for role, confidence in pose.PROPOSED.items()
+    )
+    seed = [
+        AnnotationCreate(
+            asset_id=_POSE_ASSET_ID,
+            label_class=pose.PERSON.name,
+            geometry=geometry_of(pose.PEOPLE[role]),
+            provenance="human" if role not in pose.PROPOSED else "model",
+            model_ref=pose.SIMULATED_MODEL_REF if role in pose.PROPOSED else None,
+            confidence=pose.PROPOSED.get(role),
+        ).model_dump(mode="json", exclude_none=True)
+        for role in pose.PEOPLE
+    ]
+    for body in seed:
+        body["asset_id"] = POSE_ASSET_PLACEHOLDER
+    return {
+        "simulated": (
+            "Hand-drawn pose labels standing in for a model's output. No model produced "
+            f"them, and {pose.SIMULATED_MODEL_REF} is not a checkpoint VisionSet offers."
+        ),
+        "asset": AssetOut.of(asset).model_dump(mode="json"),
+        "schema": SchemaVersionOut.of(schema).model_dump(mode="json"),
+        "annotations": [AnnotationOut.of(a).model_dump(mode="json") for a in annotations],
+        "proposal_set": ProposalSetOut.of(
+            ProposalSet(origin=origin, proposals=proposals, plan=plan)
+        ).model_dump(mode="json"),
+        "seed": {
+            "classes": [one.model_dump(mode="json") for one in (pose.PERSON, pose.LOOSE)],
+            "annotations": seed,
+        },
+    }
+
+
 OUTPUTS: dict[str, Callable[[], Any]] = {
     OUTPUT_PATH: build_fixture,
     CAPABILITIES_PATH: build_capabilities,
     RLE_PATH: build_rle_vectors,
+    POSE_PATH: build_pose_fixture,
 }
 
 
