@@ -5,7 +5,7 @@
  * stored provenance, slot for slot.
  */
 
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
@@ -36,6 +36,8 @@ const SCHEMA = {
       attributes: [],
       keypoints: { names: ["head", "hip", "knee"], skeleton: [[0, 1], [1, 2]] },
     },
+    { name: "zone", geometries: ["polygon"], color: null, attributes: [] },
+    { name: "blob", geometries: ["mask"], color: null, attributes: [] },
   ],
   description: null,
   created_at: null,
@@ -285,5 +287,66 @@ describe("poses on the annotation page (#1508)", () => {
 
     await userEvent.click(screen.getByTestId("class-row-loose"));
     expect((await screen.findByTestId("pose-tool-refusal")).textContent).toContain("declares no named keypoints");
+  });
+});
+
+describe("the pose keys after a pose was selected (#1508)", () => {
+  const pane = (): HTMLElement => screen.getByTestId("annotator-pane");
+  /** A click at an asset pixel: jsdom's rect is all zeros and the first view is the identity. */
+  function clickAt(x: number, y: number): void {
+    fireEvent.pointerDown(pane(), { button: 0, pointerId: 1, clientX: x, clientY: y });
+    fireEvent.pointerUp(pane(), { button: 0, pointerId: 1, clientX: x, clientY: y });
+  }
+
+  async function selectAPoseThenArm(className: string): Promise<void> {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+    await userEvent.click(screen.getByRole("button", { name: /^Person 1, person/ }));
+    expect(screen.getByTestId("pose-inspector")).toBeTruthy();
+    await userEvent.click(screen.getByTestId(`class-row-${className}`));
+    screen.getByTestId("annotator-root").focus();
+  }
+
+  it("lets Enter close a polygon drawn after a pose was selected", async () => {
+    await selectAPoseThenArm("zone");
+    expect(screen.queryByTestId("pose-inspector")).toBeNull();
+    clickAt(400, 300);
+    clickAt(500, 300);
+    clickAt(500, 400);
+    expect(screen.getByTestId("pending-polygon")).toBeTruthy();
+
+    await userEvent.keyboard("{Enter}");
+    expect(screen.queryByTestId("pending-polygon")).toBeNull();
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(writes().some((one) => one.method === "POST")).toBe(true));
+    const created = JSON.parse(writes().find((one) => one.method === "POST")!.body) as { label_class: string }[];
+    expect(created.map((one) => one.label_class)).toEqual(["zone"]);
+  });
+
+  it("lets Escape take back a polygon draft after a pose was selected", async () => {
+    await selectAPoseThenArm("zone");
+    clickAt(400, 300);
+    clickAt(500, 300);
+    expect(screen.getByTestId("pending-polygon")).toBeTruthy();
+
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("pending-polygon")).toBeNull();
+  });
+
+  it("leaves the mask tool's undo alone after a pose was corrected and selected", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+    await userEvent.click(screen.getByRole("button", { name: /^Person 1, person/ }));
+    await userEvent.click(screen.getByTestId("pose-joint-1-visible"));
+    await userEvent.click(screen.getByTestId("class-row-blob"));
+    screen.getByTestId("annotator-root").focus();
+
+    await userEvent.keyboard("{Control>}z{/Control}");
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(sent.some((one) => one.method === "PATCH")).toBe(true));
+    expect(JSON.parse(writes().find((one) => one.method === "PATCH")!.body)).toEqual([
+      expect.objectContaining({ id: "kp-1", geometry: expect.objectContaining({ visibility: [2, 2, 0] }) }),
+    ]);
   });
 });

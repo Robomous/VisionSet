@@ -60,6 +60,13 @@ const SCHEMA = {
     // `suggestClassFor`'s "the schema's first suggestible class" fallback still
     // answers `vehicle` and no existing expectation moves.
     { name: "sign", geometries: ["bbox", "polygon"], color: null, attributes: [] },
+    {
+      name: "person",
+      geometries: ["keypoints"],
+      color: null,
+      attributes: [],
+      keypoints: { names: ["head", "hip"], skeleton: [[0, 1]] },
+    },
   ],
 };
 
@@ -868,6 +875,35 @@ describe("the preview is outside the document and outside the history", () => {
     // Armed still, not put away: somebody who cleared a preview is about to
     // click again.
     expect(screen.getByTestId("suggest-bar")).toBeTruthy();
+  });
+});
+
+describe("a pose selected before the suggestion (#1508)", () => {
+  it("leaves Esc the suggestion's discard", async () => {
+    stored = [
+      {
+        id: "kp-1",
+        asset_id: ASSET,
+        label_class: "person",
+        schema_version: 1,
+        geometry: { type: "keypoints", points: [[300, 300], [300, 400]], visibility: [2, 2] },
+        attributes: {},
+        provenance: "human",
+        model_ref: null,
+        confidence: null,
+        job_id: JOB,
+        inference: null,
+      },
+    ];
+    await open();
+    await userEvent.click(await screen.findByRole("button", { name: /^Person 1, person/ }));
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
   });
 });
 

@@ -48,11 +48,23 @@ function storeWith(...poses: PoseAnnotation[]): AnnotatorStore<PoseDocument> {
 
 function mount(store: AnnotatorStore<PoseDocument>, tool: Tool = "keypoints", activeClass: string | null = "person") {
   return renderHook(
-    (props: { tool: Tool; activeClass: string | null }) =>
-      usePoseWorkspace({ store, tool: props.tool, activeClass: props.activeClass, readOnly: false, hiddenIds: new Set(), sceneSelected: false }),
-    { initialProps: { tool, activeClass } },
+    (props: { tool: Tool; activeClass: string | null; suggesting?: boolean }) =>
+      usePoseWorkspace({
+        store,
+        tool: props.tool,
+        activeClass: props.activeClass,
+        readOnly: false,
+        hiddenIds: new Set(),
+        sceneSelected: false,
+        suggesting: props.suggesting ?? false,
+      }),
+    { initialProps: { tool, activeClass } as { tool: Tool; activeClass: string | null; suggesting?: boolean } },
   );
 }
+
+const chordsOf = (bindings: readonly { readonly chord: string }[]): string[] => bindings.map(({ chord }) => chord);
+const JOINT_CHORDS = chordsOf(POSE_BINDINGS).filter((chord) => chord !== "enter" && chord !== "escape");
+const NUDGE_CHORDS = chordsOf(POSE_NUDGE_BINDINGS);
 
 const only = (store: AnnotatorStore<PoseDocument>): PoseAnnotation => [...store.document.annotations.values()][0]!;
 
@@ -61,7 +73,8 @@ describe("placing a person with the keypoints tool", () => {
     const store = storeWith();
     const { result } = mount(store);
     expect(result.current!.nextJointName).toBe("head — new person");
-    expect(result.current!.bindings).toEqual(POSE_BINDINGS);
+    // Nothing placed yet: Enter and Escape are not the pose's to claim.
+    expect(chordsOf(result.current!.bindings)).toEqual(JOINT_CHORDS);
 
     act(() => result.current!.place([10, 10]));
     const id = only(store).id;
@@ -135,7 +148,7 @@ describe("correcting with the keyboard", () => {
     expect(result.current!.selectedSlot).toBe(0);
     act(() => void result.current!.hostAction(PREV_JOINT));
     expect(result.current!.selectedSlot).toBe(2);
-    expect(result.current!.bindings).toEqual([...POSE_BINDINGS, ...POSE_NUDGE_BINDINGS]);
+    expect(chordsOf(result.current!.bindings)).toEqual([...JOINT_CHORDS, "escape", ...NUDGE_CHORDS]);
 
     act(() => void result.current!.hostAction(NUDGE_JOINT_LEFT_FAR));
     expect(only(store).geometry.points[2]).toEqual([50, 50]);
@@ -152,7 +165,7 @@ describe("correcting with the keyboard", () => {
     act(() => void result.current!.hostAction(SKIP_JOINT));
     expect(only(store).geometry.visibility).toEqual([2, 2, 0]);
     // An unlabeled joint is not nudged, and the arrows fall through to the frame steps.
-    expect(result.current!.bindings).toEqual(POSE_BINDINGS);
+    expect(chordsOf(result.current!.bindings)).toEqual([...JOINT_CHORDS, "escape"]);
 
     act(() => void result.current!.hostAction(POSE_ESCAPE));
     expect(result.current!.selected).toBeNull();
@@ -166,5 +179,43 @@ describe("correcting with the keyboard", () => {
     expect([...store.document.annotations.keys()]).toEqual(["p1", "p3"]);
     act(() => result.current!.undo());
     expect(store.document.annotations.size).toBe(3);
+  });
+});
+
+describe("the pose keys belong to the pose tools only", () => {
+  const POSE: PoseAnnotation = {
+    id: "p1",
+    asset_id: "a",
+    label_class: "person",
+    schema_version: 2,
+    geometry: { type: "keypoints", points: [[50, 20], [40, 50], [60, 50]], visibility: [2, 2, 2] },
+    attributes: {},
+    provenance: "human",
+    model_ref: null,
+    confidence: null,
+    job_id: null,
+    inference: null,
+  };
+
+  it.each(["polygon", "bbox", "mask", "polyline"] as const)("puts the pose down and gives every key back when the %s tool is picked", (tool) => {
+    const store = storeWith(POSE);
+    const { result, rerender } = mount(store, "select", null);
+    act(() => result.current!.select({ id: "p1", slot: 0 }));
+    expect(result.current!.bindings.length).toBeGreaterThan(0);
+
+    rerender({ tool, activeClass: "other" });
+    expect(result.current!.bindings).toEqual([]);
+    expect(result.current!.selected).toBeNull();
+  });
+
+  it("leaves Enter and Escape to a live suggestion session", () => {
+    const store = storeWith(POSE);
+    const { result, rerender } = mount(store);
+    act(() => result.current!.placeJointNext("p1", 1));
+    expect(chordsOf(result.current!.bindings)).toEqual(expect.arrayContaining(["enter", "escape"]));
+
+    rerender({ tool: "keypoints", activeClass: "person", suggesting: true });
+    expect(chordsOf(result.current!.bindings)).not.toContain("enter");
+    expect(chordsOf(result.current!.bindings)).not.toContain("escape");
   });
 });

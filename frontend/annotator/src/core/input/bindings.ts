@@ -49,8 +49,8 @@
  * cause 1 — so it names none.
  *
  * **`k`, `l`** (keypoint, polyline). v1's tool keys; a tool is a class choice
- * here, and keypoints have no drawing tool. A binding for a tool that cannot
- * exist is one somebody has to remove later.
+ * here, so the keypoints and polyline tools are reached through their classes'
+ * keys like every other drawing tool.
  *
  * **`1`–`6`, `q`/`w`/`e`/`r`, `o`/`e`** — v1's lane-attribute hotkeys. Attributes
  * are schema-declared and an attribute editor is a panel, not a canvas binding.
@@ -277,8 +277,11 @@ export const MASK_BINDINGS: readonly Binding[] = [
 
 /**
  * The overrides a host passes while poses have the keyboard — the keypoints
- * tool in hand or a pose selected — on `MASK_BINDINGS`' terms: undo, redo and
- * delete reach the pose document's history, and the joint keys are live.
+ * tool in hand, or a pose selected under the select tool — on `MASK_BINDINGS`'
+ * terms: undo, redo and delete reach the pose document's history, and the joint
+ * keys are live. A host passes `enter` and `escape` only while the pose has
+ * something to finish or let go of, so a polygon's close and a suggestion's
+ * discard keep them otherwise.
  */
 export const POSE_BINDINGS: readonly Binding[] = [
   { chord: "mod+z", action: { kind: "host", name: POSE_UNDO } },

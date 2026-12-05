@@ -157,6 +157,8 @@ export interface PoseWorkspaceInput {
   readonly hiddenIds: ReadonlySet<string>;
   /** Whether the scene has shapes selected: selecting one lets go of the pose. */
   readonly sceneSelected: boolean;
+  /** A suggestion session is live: Enter and Escape stay its accept and discard. */
+  readonly suggesting?: boolean;
 }
 
 function rowsOf(document: PoseDocument): readonly PoseRow[] {
@@ -185,6 +187,7 @@ export function usePoseWorkspace({
   readOnly,
   hiddenIds,
   sceneSelected,
+  suggesting = false,
 }: PoseWorkspaceInput): PoseWorkspace | null {
   const snapshot = useAnnotatorSnapshot(store);
   const [selection, setSelection] = useState<PoseSelection | null>(null);
@@ -195,11 +198,13 @@ export function usePoseWorkspace({
   const rows = useMemo(() => (document === null ? [] : rowsOf(document)), [document]);
   const selected = rows.find((row) => row.annotation.id === selection?.id) ?? null;
   const placingTool = tool === "keypoints" && !readOnly && document !== null;
+  // Only these tools act on a pose; reaching for any other puts the pose down.
+  const poseTool = tool === "keypoints" || tool === "select";
 
-  // A selection that undo took away, or the scene's selection replaced, is let go of.
+  // A selection that undo took away, the scene's selection replaced, or another tool superseded, is let go of.
   useEffect(() => {
-    if (selection !== null && (selected === null || sceneSelected)) setSelection(null);
-  }, [selection, selected, sceneSelected]);
+    if (selection !== null && (selected === null || sceneSelected || !poseTool)) setSelection(null);
+  }, [selection, selected, sceneSelected, poseTool]);
   // Placing ends with the tool put down, the class switched, or the pose gone.
   useEffect(() => {
     if (placing === null) return;
@@ -327,11 +332,21 @@ export function usePoseWorkspace({
   const selectedSlot = selected === null ? null : (selection?.slot ?? null);
   const jointSelected =
     selected !== null && selectedSlot !== null && isJointPlaced(selected.annotation.geometry, selectedSlot) && selected.locked === null;
-  const keyed = document !== null && !readOnly && (placingTool || selected !== null);
-  const bindings = useMemo(
-    () => (keyed ? (jointSelected ? [...POSE_BINDINGS, ...POSE_NUDGE_BINDINGS] : POSE_BINDINGS) : NO_BINDINGS),
-    [keyed, jointSelected],
-  );
+  const keyed = document !== null && !readOnly && (placingTool || (selected !== null && poseTool));
+  // Enter and Escape are claimed only while there is something of the pose's to
+  // finish or let go of, so a polygon's close and a suggestion's discard keep them.
+  const finishes = placing !== null && !suggesting;
+  const escapes = (placing !== null || selected !== null) && !suggesting;
+  const bindings = useMemo(() => {
+    if (!keyed) return NO_BINDINGS;
+    const own = POSE_BINDINGS.filter(
+      ({ action }) =>
+        action?.kind !== "host" ||
+        (action.name !== FINISH_POSE && action.name !== POSE_ESCAPE) ||
+        (action.name === FINISH_POSE ? finishes : escapes),
+    );
+    return jointSelected ? [...own, ...POSE_NUDGE_BINDINGS] : own;
+  }, [keyed, jointSelected, finishes, escapes]);
 
   const hostAction = useCallback(
     (name: string): boolean => {

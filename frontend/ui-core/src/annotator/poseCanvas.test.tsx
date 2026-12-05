@@ -55,7 +55,6 @@ function mount(tool: "select" | "keypoints"): { readonly poses: AnnotatorStore<P
       imageSrc="blob:frame"
       activeClass={tool === "keypoints" ? "person" : null}
       onActivateClass={vi.fn()}
-      tool={tool}
       poses={{ store: poses, selected: null, onSelect, onPlace: vi.fn() }}
     />,
   );

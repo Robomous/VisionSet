@@ -1115,26 +1115,6 @@ function Workspace({
     sceneSelected: snapshot.selection.size > 0,
   });
   /**
-   * The image's poses (keypoints annotations): their own document in the frame
-   * session, their own history, and the keypoints tool's state
-   * (`poseWorkspace.ts`). `null` on a scan.
-   */
-  const poses = usePoseWorkspace({
-    store: frame.poseStore,
-    tool: toolFor(store.document, activeClass, activeTool),
-    activeClass,
-    readOnly: !declares(asset, ASSET_ACTION.annotate),
-    hiddenIds,
-    sceneSelected: snapshot.selection.size > 0,
-  });
-  const maskKeys = masks?.bindings;
-  const poseKeys = poses?.bindings;
-  // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
-  const maskBindings = useMemo(
-    () => (maskKeys === undefined && poseKeys === undefined ? undefined : [...(maskKeys ?? []), ...(poseKeys ?? [])]),
-    [maskKeys, poseKeys],
-  );
-  /**
    * Reaching for a drawing class puts the hand away.
    *
    * The two are modes over the same canvas and only one of them can be true of a
@@ -1246,6 +1226,27 @@ function Workspace({
    * It does survive a **class** switch — see the effect below.
    */
   const [session, setSession] = useState<SuggestionState | null>(null);
+  /**
+   * The image's poses (keypoints annotations): their own document in the frame
+   * session, their own history, and the keypoints tool's state
+   * (`poseWorkspace.ts`). `null` on a scan.
+   */
+  const poses = usePoseWorkspace({
+    store: frame.poseStore,
+    tool: toolFor(store.document, activeClass, activeTool),
+    activeClass,
+    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    hiddenIds,
+    sceneSelected: snapshot.selection.size > 0,
+    suggesting: session !== null,
+  });
+  const maskKeys = masks?.bindings;
+  const poseKeys = poses?.bindings;
+  // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
+  const maskBindings = useMemo(
+    () => (maskKeys === undefined && poseKeys === undefined ? undefined : [...(maskKeys ?? []), ...(poseKeys ?? [])]),
+    [maskKeys, poseKeys],
+  );
   /** Accepted labels' claims about the connection that suggested them, sent with their first save. */
   const suggestedBy = useRef(new Map<string, SuggestedBy>());
   const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
