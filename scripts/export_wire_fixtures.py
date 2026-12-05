@@ -1,12 +1,14 @@
 """Export kernel-produced payloads to tests/fixtures/wire_*.json.
 
-Two committed artifacts, one mechanism: the kernel's own answer written as bytes
+Three committed artifacts, one mechanism: the kernel's own answer written as bytes
 so a gate that installs no Python can hold a hand-written transcription against
 it. `wire_annotations.json` is how the TypeScript annotator proves its mirror of
 the wire contract still matches this one; `wire_capabilities.json` is how
 `tests/scripts/wire_rosters.test.mjs` proves the two test doubles of
 `allowed_actions` still say what `kernel/domain/capabilities.py` says — holding
-them only against each other let a member they both lacked pass.
+them only against each other let a member they both lacked pass;
+`wire_rle.json` is how the annotator's mask codec proves it writes the kernel's
+canonical counts byte for byte.
 
 The annotator cannot read the Python models, and `frontend/annotator` must not
 depend on `@visionset/ui-core` at all: the annotator is headless and
@@ -80,6 +82,15 @@ from visionset.kernel.domain import (  # noqa: E402
     asset_withheld,
     batch_actions,
     job_actions,
+)
+from visionset.kernel.domain.rle import (  # noqa: E402
+    MAX_MASK_COUNTS_LENGTH,
+    MAX_MASK_PIXELS,
+    MAX_MASK_SIDE,
+    MaskEncodingError,
+    decode_counts,
+    encode_counts,
+    runs_from_bitmap,
 )
 from visionset.kernel.error_codes import ERROR_CODES  # noqa: E402
 from visionset.server.models import (  # noqa: E402
@@ -306,9 +317,104 @@ def build_capabilities() -> dict[str, dict[str, list[str]]]:
     }
 
 
+RLE_PATH = "tests/fixtures/wire_rle.json"
+
+
+def _rows(lit: Callable[[int, int], bool], height: int, width: int) -> list[str]:
+    return ["".join("1" if lit(x, y) else "0" for x in range(width)) for y in range(height)]
+
+
+def _lcg_bits(seed: int, count: int, threshold: int) -> list[bool]:
+    state = seed
+    out: list[bool] = []
+    for _ in range(count):
+        state = (state * 1103515245 + 12345) % (1 << 31)
+        out.append((state >> 16) % 100 < threshold)
+    return out
+
+
+def build_rle_vectors() -> dict[str, Any]:
+    """Masks with the kernel's canonical counts, and inputs its decoder refuses.
+
+    `frontend/annotator/src/core/mask/rle.test.ts` holds the TypeScript codec
+    byte for byte against these, so the two encoders cannot drift apart.
+    """
+    noise = _lcg_bits(1505, 23 * 31, 45)
+    shapes: dict[str, tuple[int, int, Callable[[int, int], bool]]] = {
+        "empty": (3, 4, lambda x, y: False),
+        "full": (3, 4, lambda x, y: True),
+        "top_left_pixel": (5, 6, lambda x, y: x == 0 and y == 0),
+        "bottom_right_pixel": (5, 6, lambda x, y: x == 5 and y == 4),
+        "hole": (5, 5, lambda x, y: 0 < x < 4 and 0 < y < 4 and not (x == 2 and y == 2)),
+        "disconnected": (6, 8, lambda x, y: (x < 2 and y < 2) or (x > 5 and y > 3)),
+        "one_row": (1, 9, lambda x, y: 2 <= x <= 5 or x == 8),
+        "one_column": (9, 1, lambda x, y: y in (0, 3, 4, 8)),
+        "checkerboard": (6, 7, lambda x, y: (x + y) % 2 == 0),
+        "noise": (23, 31, lambda x, y: noise[y * 31 + x]),
+        "large_rect": (70, 90, lambda x, y: 37 <= x < 81 and 11 <= y < 64),
+    }
+    masks = []
+    for name, (height, width, lit) in shapes.items():
+        bitmap = bytearray(1 if lit(x, y) else 0 for x in range(width) for y in range(height))
+        runs = runs_from_bitmap(bitmap)
+        masks.append(
+            {
+                "name": name,
+                "height": height,
+                "width": width,
+                "rows": _rows(lit, height, width),
+                "runs": list(runs),
+                "counts": encode_counts(runs),
+            }
+        )
+    non_canonical = []
+    for raw, height, width in (([2, 0, 3, 1, 0, 0, 2], 2, 4), ([0, 0, 4, 2], 2, 3)):
+        counts = encode_counts(raw)
+        runs = decode_counts(counts, height, width)
+        non_canonical.append(
+            {
+                "counts": counts,
+                "height": height,
+                "width": width,
+                "runs": list(runs),
+                "canonical": encode_counts(runs),
+            }
+        )
+    refused = []
+    for name, counts, height, width in (
+        ("empty_string", "", 2, 2),
+        ("character_out_of_range", "p", 2, 2),
+        ("truncated_value", "P", 2, 2),
+        ("too_few_pixels", encode_counts([1, 2]), 2, 2),
+        ("too_many_pixels", encode_counts([3, 2]), 2, 2),
+        ("negative_run", encode_counts([1, 1, 1, -1]), 2, 2),
+        ("zero_height", "4", 0, 4),
+        ("side_over_limit", "0", MAX_MASK_SIDE + 1, 1),
+        ("pixels_over_limit", "0", 20_000, 20_000),
+        ("too_many_groups", "Q" * 8 + "0", 2, 2),
+    ):
+        try:
+            decode_counts(counts, height, width)
+        except MaskEncodingError:
+            refused.append({"name": name, "counts": counts, "height": height, "width": width})
+        else:
+            raise AssertionError(f"the kernel accepted the refusal vector {name}")
+    return {
+        "limits": {
+            "max_side": MAX_MASK_SIDE,
+            "max_pixels": MAX_MASK_PIXELS,
+            "max_counts_length": MAX_MASK_COUNTS_LENGTH,
+        },
+        "masks": masks,
+        "non_canonical": non_canonical,
+        "refused": refused,
+    }
+
+
 OUTPUTS: dict[str, Callable[[], Any]] = {
     OUTPUT_PATH: build_fixture,
     CAPABILITIES_PATH: build_capabilities,
+    RLE_PATH: build_rle_vectors,
 }
 
 
