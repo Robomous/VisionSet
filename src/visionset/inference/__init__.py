@@ -99,6 +99,7 @@ from visionset.inference.masks import (
     simplified,
 )
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
+from visionset.inference.owl_provider import OwlDetector, OwlProvider
 from visionset.inference.prelabel import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
     DEFAULT_MINIMUM_CONFIDENCE,
@@ -192,6 +193,8 @@ __all__ = [
     "HttpProvider",
     "HuggingFaceWeights",
     "RfDetrDetector",
+    "OwlDetector",
+    "OwlProvider",
     "RfDetrProvider",
     "RfDetrSegmenter",
     "SamProvider",

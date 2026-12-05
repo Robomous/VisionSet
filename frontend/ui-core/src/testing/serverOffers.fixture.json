@@ -228,6 +228,87 @@
             "reason": null,
             "state": "admitted"
           },
+          "capability": "text_detect",
+          "family": "owlv2",
+          "hint": "OWLv2 base \u2014 960 px padded input, open-vocabulary boxes from class names",
+          "model_id": "google/owlv2-base-patch16-ensemble",
+          "model_revision": "cfd3195ba4ea9592eec887ded089f4c08eff231d",
+          "provider_id": "owl",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "text_detect",
+          "family": "owlvit",
+          "hint": "OWL-ViT base \u2014 768 px input, the faster and less accurate open-vocabulary boxes",
+          "model_id": "google/owlvit-base-patch32",
+          "model_revision": "cbc355fb364588351c5d51c7f74465e8e7ec6f72",
+          "provider_id": "owl",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "owlv2": "text_detect",
+        "owlvit": "text_detect"
+      },
+      "offers": {
+        "owlv2": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "text_detect",
+            "task": "detect"
+          }
+        ],
+        "owlvit": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "text_detect",
+            "task": "detect"
+          }
+        ]
+      },
+      "provider_id": "owl",
+      "runtime": {
+        "owlv2": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "owlvit": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "nano \u2014 384 px input, the fastest COCO detector here",
