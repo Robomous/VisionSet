@@ -272,8 +272,7 @@ a project with none changes the spec freely.
 declare it, and `GET /geometries`, the CLI and MCP list it, since each reads the union. One `mask`
 annotation is one instance of one class; see
 [annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset). It is a 2D
-shape: a scan refuses it, and the annotator does not draw or edit masks. For 1.0 a mask is import- and SDK-only, and that is the
-stable support, not a gap awaiting a tool.
+shape: a scan refuses it, and the annotator paints, erases and reviews masks with its brush.
 
 **`obb` (#1160) is a rotated box in pixels**, a centre, two side lengths and an
 angle, stored in one canonical spelling (see

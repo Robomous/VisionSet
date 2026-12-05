@@ -1477,8 +1477,9 @@ radius where the lens model starts to fold back, radially or tangentially; a lab
 the camera draws nothing.
 Under distortion a straight segment is sampled so it bends as the lens bends it.
 
-A raster `mask` annotation is carried the same way, minus the drawing: the annotator loads it,
-never draws, selects or edits it, and sends it back unchanged on save.
+A raster `mask` annotation is not part of this overlay: on an image the brush paints, erases and
+reviews it in a layer of its own (see the tool strip in [the annotator](ui/annotator.md#the-tool-strip)),
+and a mask the editor did not change is sent back byte for byte.
 
 A `cuboid_3d` is drawn as its twelve edges, each projected and clipped exactly as a two-point
 segment of a path is: an edge that crosses the near plane is cut at it rather than dropped, an

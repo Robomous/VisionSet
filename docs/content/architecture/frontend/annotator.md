@@ -229,13 +229,15 @@ flowchart TB
     Tool["drawing tool\nbbox · obb · polygon · polyline"]
     Tag["tag panel\nclassification_tag"]
     Overlay["read-only overlay\nkeypoints"]
-    Carried["carried, untouched\nmask · 3D"]
+    Layer["mask layer and brush\nmask"]
+    Carried["carried, untouched\n3D"]
 
     Class --> Resolve
     Table --> Resolve
     Resolve -->|"create: tool"| Tool
     Resolve -->|"create: tag"| Tag
     Resolve -->|"residence: overlay"| Overlay
+    Resolve -->|"residence: layer"| Layer
     Resolve -->|"residence: carried"| Carried
 ```
 
@@ -346,15 +348,16 @@ avoid a pointless round trip, and the kernel refuses what it must regardless.
 | `polygon` | tool | scene | yes | full | yes | authored | by task and format |
 | `polyline` (lane) | tool | scene | yes | full | yes | authored | by task and format |
 | `classification_tag` | tag | scene | yes | full | yes | authored | by task and format |
-| `mask` (raster) | none | no | no | none | no | round trip | by task and format |
+| `mask` (raster) | brush | layer | yes | repaint | yes | authored | by task and format |
 | `keypoints` / skeleton | none | overlay, read-only | no | none | yes | round trip | by task and format |
 | `polyline_3d`, `cuboid_3d` | none | no (a host may project them read-only) | no | none (the scan editor edits them) | no | round trip | by task and format |
 
 Export is a kernel and format concern; which formats take which task is in
 [`support-matrix.md`](../../support-matrix.md).
 
-**Native editing of keypoints is not implemented, and mask editing has a headless core but no UI
-yet.** The table states what a person can do in the editor today.
+**Native editing of keypoints is not implemented.** A mask is painted and erased, not reshaped:
+there is no merge, split or polygon-region control in the editor. The table states what a person
+can do in the editor today.
 
 ### Raster masks
 
@@ -406,13 +409,28 @@ flowchart LR
   `topmostAnnotationAt` is unchanged, so a host asks it first and the masks beneath second.
 - **Display.** `maskOverlay` writes a mask as straight-alpha RGBA bytes in a class colour and opacity,
   optionally only inside a dirty extent, for the adapter to blit.
+- **Brush.** `beginMaskBrush` is the press: it picks the mask a stroke paints (`maskBrushTarget`:
+  the selected mask when its class is the class in hand, otherwise a new one for add and the topmost
+  mask under the press for erase) and, for a new mask, folds its creation into the stroke's one
+  command, so a single undo takes back both. `stepBrushDiameter` is the bracket keys' step.
+
+The capability table gives `mask` its own residence, `layer`: it is authored and held like a scene
+shape, but the vector scene never sees it. The machine stays idle under the mask tool, and the
+adapter's `MaskLayer` takes the press instead. It composites one cached canvas per mask under the
+vector scene, repaints the stroke's dirty extent only, and reports the gesture so a host holds its
+autosave until the stroke commits. A blur, a pan or `pointercancel` commits the stroke; a second
+finger, `Escape` or unmounting cancels it; a commit whose document changed underneath is refused.
+
+The host (`ui-core`) keeps the mask document in the frame session beside the scene's, with its own
+`CommandLog`, and `planMaskSave` folds it into the frame's one save plan. A corrected model or
+imported mask keeps its provenance: the save sends the stored provenance unchanged, never `human`.
 
 ### Remaining work
 
 Raster masks:
 
-- the brush, eraser and new-mask controls in the React adapter, and the host's mask save plan
-- a mask row in `GEOMETRY_CAPABILITIES` once a tool exists
+- a merge, split or polygon-region control on `maskRegionCommand`
+- panoptic ownership, once thing and stuff ownership is decided
 
 Keypoints:
 
