@@ -85,7 +85,9 @@ export function MaskLayer({ store, selectedId, hiddenIds, opacity, cache, zoom, 
   const [strokingId, setStrokingId] = useState<string | null>(null);
 
   const documentNow = useRef(document);
-  documentNow.current = document;
+  useLayoutEffect(() => {
+    documentNow.current = document;
+  }, [document]);
 
   function scratchOf(context: CanvasRenderingContext2D, w: number, h: number): ImageData {
     const current = scratch.current;

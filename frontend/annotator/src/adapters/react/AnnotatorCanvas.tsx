@@ -682,7 +682,11 @@ export function AnnotatorCanvas({
     readonly document: MaskDocument;
   } | null>(null);
   const masksNow = useRef(masks);
-  masksNow.current = masks;
+  // Layout, not passive: the brush-withdrawal effect below and the pointer
+  // handlers must read this render's layer.
+  useLayoutEffect(() => {
+    masksNow.current = masks;
+  }, [masks]);
   const maskLayerRef = useRef<MaskLayerHandle | null>(null);
   const finishBrushNow = useRef<(how: "commit" | "cancel") => void>(() => undefined);
   const [maskCache] = useState(() => new MaskCache());
@@ -1425,7 +1429,9 @@ export function AnnotatorCanvas({
     gestureReportNow.current?.(false);
   }
 
-  finishBrushNow.current = finishBrush;
+  useLayoutEffect(() => {
+    finishBrushNow.current = finishBrush;
+  });
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
     // (7) Named or nothing: a side button forwards no event at all.

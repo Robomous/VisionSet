@@ -10,7 +10,7 @@
  * `mod+shift+z` and `Delete` act on masks (`MASK_BINDINGS`).
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   DELETE_MASK,
   MASK_BINDINGS,
@@ -79,6 +79,21 @@ export interface MaskRow {
   readonly locked: string | null;
   /** A model's or an import's mask: one a person reviews. */
   readonly reviewable: boolean;
+}
+
+/**
+ * The selected row. A selection that undo or a rebuild took away is let go of;
+ * so is one the scene's selection replaced.
+ */
+function useHeldSelection(
+  rows: readonly MaskRow[],
+  selectedId: string | null,
+  setSelectedId: (id: string | null) => void,
+  sceneSelected: boolean,
+): MaskRow | null {
+  const selected = rows.find((row) => row.annotation.id === selectedId) ?? null;
+  if (selectedId !== null && (selected === null || sceneSelected)) setSelectedId(null);
+  return selected;
 }
 
 export interface MaskWorkspace {
@@ -188,12 +203,7 @@ export function useMaskWorkspace({
     });
   }, [document, ownership]);
 
-  // A selection that undo or a rebuild took away is let go of; so is one the
-  // scene's selection replaced.
-  const selected = rows.find((row) => row.annotation.id === selectedId) ?? null;
-  useEffect(() => {
-    if (selectedId !== null && (selected === null || sceneSelected)) setSelectedId(null);
-  }, [selectedId, selected, sceneSelected]);
+  const selected = useHeldSelection(rows, selectedId, setSelectedId, sceneSelected);
 
   const brushing = tool === "mask" && !readOnly && document !== null;
   const brushBlocked = useMemo(() => {
