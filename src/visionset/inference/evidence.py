@@ -427,6 +427,31 @@ _DINOV2_COMMIT: Final = "7764ea0f912e53c92e82eb78a2a1631e92725fc8"
 _RFDETR_APACHE_SIZES: Final = frozenset({"Nano", "Small", "Medium", "Large"})
 
 
+def _dinov2_backbone() -> Evidence:
+    return _read(
+        f"https://github.com/facebookresearch/dinov2/blob/{_DINOV2_COMMIT}/README.md#license",
+        _DINOV2_COMMIT,
+        _PERMITTED,
+        "the backbone is initialised from DINOv2 pre-trained weights (arXiv 2511.09554v2, "
+        "section 3); 'DINOv2 code and model weights are released under the Apache "
+        "License 2.0'",
+        license="Apache-2.0",
+        on=RFDETR_READ_ON,
+    )
+
+
+def _rfdetr_repository() -> Evidence:
+    return _read(
+        f"https://github.com/roboflow/rf-detr/blob/{_RFDETR_COMMIT}/LICENSE",
+        _RFDETR_COMMIT,
+        _PERMITTED,
+        "Roboflow's own repository, whose LICENSE is Apache-2.0; the Hub checkpoints are "
+        "the transformers-format conversion published in Roboflow's own organisation",
+        license="Apache-2.0",
+        on=RFDETR_READ_ON,
+    )
+
+
 def rf_detr(model_id: str, revision: str, size: str) -> AdmissionEvidence:
     """An RF-DETR COCO detector: Apache-2.0 in Roboflow's own Hub organisation and README.
 
@@ -451,18 +476,7 @@ def rf_detr(model_id: str, revision: str, size: str) -> AdmissionEvidence:
                 on=RFDETR_READ_ON,
             ),
         ),
-        base_model=(
-            _read(
-                f"https://github.com/facebookresearch/dinov2/blob/{_DINOV2_COMMIT}/README.md#license",
-                _DINOV2_COMMIT,
-                _PERMITTED,
-                "the backbone is initialised from DINOv2 pre-trained weights (arXiv 2511.09554v2, "
-                "section 3); 'DINOv2 code and model weights are released under the Apache "
-                "License 2.0'",
-                license="Apache-2.0",
-                on=RFDETR_READ_ON,
-            ),
-        ),
+        base_model=(_dinov2_backbone(),),
         training_data=(
             _read(
                 _RFDETR_PAPER,
@@ -491,15 +505,71 @@ def rf_detr(model_id: str, revision: str, size: str) -> AdmissionEvidence:
                 license="Apache-2.0",
                 on=RFDETR_READ_ON,
             ),
+            _rfdetr_repository(),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=RFDETR_READ_ON),),
+    )
+
+
+_RFDETR_SEG_SIZES: Final = frozenset({"Nano", "Small", "Medium", "Large", "XLarge", "2XLarge"})
+
+
+def rf_detr_seg(model_id: str, revision: str, size: str) -> AdmissionEvidence:
+    """An RF-DETR-Seg COCO instance segmenter, Apache-2.0 in every size.
+
+    The README's licence table names RF-DETR-Seg "every size (Nano through
+    2XLarge)" Apache 2.0, unlike the detectors, whose XL and 2XL are under the
+    Platform Model License; :func:`rf_detr` keeps that exclusion. The deprecated
+    ``Preview`` segmenter is not a size here.
+
+    Raises:
+        ValueError: ``size`` is not one of the six.
+    """
+    if size not in _RFDETR_SEG_SIZES:
+        raise ValueError(f"{size!r} is not an Apache-2.0 RF-DETR-Seg size")
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, in Roboflow's own Hub "
+                f"organisation; the publisher's README names every RF-DETR-Seg size, {size} "
+                "among them, Apache-2.0 (provenance)",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        base_model=(_dinov2_backbone(),),
+        training_data=(
             _read(
-                f"https://github.com/roboflow/rf-detr/blob/{_RFDETR_COMMIT}/LICENSE",
+                _RFDETR_PAPER,
+                "v2",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: pre-trained on Objects365 pseudo-labelled with SAM 2 instance "
+                "masks (section 3 and appendix A; the paper names no SAM 2 checkpoint), then "
+                "trained on the COCO 2017 label space (the model card's training data). "
+                "Objects365 is 'available for the academic purpose only'; COCO's annotations "
+                "are CC BY 4.0 and its images are under Flickr's terms of use; neither speaks "
+                "of trained models, and the publisher's explicit Apache-2.0 for these weights "
+                "settles them",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=RFDETR_READ_ON),
+            _read(
+                _RFDETR_README,
                 _RFDETR_COMMIT,
                 _PERMITTED,
-                "Roboflow's own repository, whose LICENSE is Apache-2.0; the Hub checkpoints are "
-                "the transformers-format conversion published in Roboflow's own organisation",
+                "the publisher's licence table: 'RF-DETR-Seg, every size (Nano through "
+                f"2XLarge)' is Apache 2.0; this is {size}. The PML 1.0 rows of the same table "
+                "are detection sizes and the NAS models, none of them a segmenter",
                 license="Apache-2.0",
                 on=RFDETR_READ_ON,
             ),
+            _rfdetr_repository(),
         ),
         integrity=(manifest_integrity(model_id, revision, on=RFDETR_READ_ON),),
     )

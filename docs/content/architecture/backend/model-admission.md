@@ -187,7 +187,7 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 
 ### Verdicts recorded today
 
-Read on 2026-12-03; the RF-DETR entries on 2026-12-04. The evidence itself is in
+Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -206,11 +206,17 @@ sources behind each verdict are in the next table.
 | `Roboflow/rf-detr-small` | `3bdc465063270f99769da5a1b4c00c68bd2d439d` | server | admitted | as nano |
 | `Roboflow/rf-detr-medium` | `1b5b672408f86dd38e05dd3cf3f2e0834e545a59` | server | admitted | as nano |
 | `Roboflow/rf-detr-large` | `f62f7dd5252b61097cbace33886045816dadbde9` | server | admitted | as nano |
+| `Roboflow/rf-detr-seg-nano` | `472badbc863609789ce1f69311244c670bdfd2b9` | server | admitted | Apache-2.0 in Roboflow's own Hub organisation, and the README of its Apache-2.0 repository names every RF-DETR-Seg size, Nano through 2XLarge, Apache-2.0; DINOv2 backbone Apache-2.0; Objects365 (pseudo-labelled with SAM 2 masks) and COCO lineage a caveat; every file pinned by a manifest |
+| `Roboflow/rf-detr-seg-small` | `f4dbd7b1421861b638a68ceb50dbde7d64395307` | server | admitted | as seg nano |
+| `Roboflow/rf-detr-seg-medium` | `f9bac6edd3c55fb39f765c3425464dccfde0d503` | server | admitted | as seg nano |
+| `Roboflow/rf-detr-seg-large` | `ae012d516cf1fedb21df93fb384debe15df68f29` | server | admitted | as seg nano |
+| `Roboflow/rf-detr-seg-xlarge` | `f8279a8b62d262ccea3d901485a71a84235c38ae` | server | admitted | as seg nano |
+| `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0213deba48a862e16d9e8a69b176cf3df` | server | admitted | as seg nano |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR rows on 2026-12-04.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -231,6 +237,9 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR rows on 2026-12-
 | RF-DETR | provenance | [`roboflow/rf-detr@1ca07c78` README](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/README.md#license) and [LICENSE](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/LICENSE) | "RF-DETR Nano, Small, Medium and Large detection" are Apache 2.0; Atto, Femto, Pico, XL, 2XL detection and the NAS models are under the Roboflow Platform Model License (PML 1.0), and none of those is curated. The repository is Apache-2.0 |
 | RF-DETR | base model | [`facebookresearch/dinov2@7764ea0f` README](https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#license) | "DINOv2 code and model weights are released under the Apache License 2.0"; the backbone is initialised from DINOv2 pre-trained weights ([arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2), section 3) |
 | RF-DETR | training data | [arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2); the model card | Objects365 pre-training, then the COCO 2017 detection label space. Objects365 "available for the academic purpose only"; COCO annotations CC BY 4.0, images under Flickr's terms of use |
+| RF-DETR-Seg (all six) | weights | Hub model card at each pinned commit | `license: apache-2.0`, in Roboflow's own `Roboflow` organisation; `datasets: coco`; `architectures: [RfDetrForInstanceSegmentation]` |
+| RF-DETR-Seg | provenance | the same README and LICENSE at `1ca07c78` | "RF-DETR-Seg, every size (Nano through 2XLarge)" is Apache 2.0. The PML 1.0 rows are detection sizes and the NAS models; none is a segmenter. [`src/rfdetr/__init__.py`](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/src/rfdetr/__init__.py) marks `RFDETRSegPreview` deprecated, so `Roboflow/rf-detr-seg-preview` is not curated, and neither is `Roboflow/rf-detr-segmentation`, whose config and weights are byte-identical to the preview's (SHA-256 `9f70cd41...`) |
+| RF-DETR-Seg | training data | [arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2), section 3 and appendix A; the model card | Objects365 pseudo-labelled with SAM 2 instance masks (no SAM 2 checkpoint named), then COCO 2017. Same terms as the detectors' |
 | RF-DETR | runtime | `uv.lock` and torchvision 0.29.2's wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision (`BSD`, its LICENSE the BSD 3-Clause License), which `RfDetrImageProcessor` resizes and normalises with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
@@ -262,6 +271,7 @@ in the item's note in `inference/evidence.py`.
 | Grounding DINO tiny and base | base model | Swin-T / Swin-B ImageNet pre-trained backbone, no weights licence stated by Swin | ImageNet: non-commercial research and education |
 | Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
 | RF-DETR nano, small, medium and large | training data | Objects365 pre-training, COCO 2017 | Objects365 "available for the academic purpose only"; COCO images under Flickr's terms of use |
+| RF-DETR-Seg, all six sizes | training data | Objects365 pseudo-labelled with SAM 2 instance masks, then COCO 2017 | as the detectors; the paper does not name the SAM 2 checkpoint that labelled Objects365 |
 
 ## The artifact manifest
 
@@ -326,7 +336,8 @@ its five files arrived, the integrity check passed against the manifest and the 
 `available`, and the model loaded offline from it. The small, base-plus and large manifests were
 not exercised against real bytes. On 2026-12-04 the four RF-DETR manifests were each downloaded
 through `visionset inference download` into an empty cache: exactly their three files arrived,
-`check-integrity` matched all three, and each model loaded offline from that cache.
+`check-integrity` matched all three, and each model loaded offline from that cache. The six
+RF-DETR-Seg manifests were built the same way and have not yet been exercised against a download.
 
 Every consumer of a curated revision's files reads its manifest, through one function,
 `manifest_for(model_id, revision)`:

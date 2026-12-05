@@ -296,10 +296,125 @@
             "reason": null,
             "supported": true
           }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg nano \u2014 312 px input, the fastest COCO instance masks here",
+          "model_id": "Roboflow/rf-detr-seg-nano",
+          "model_revision": "472badbc863609789ce1f69311244c670bdfd2b9",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg small \u2014 384 px input",
+          "model_id": "Roboflow/rf-detr-seg-small",
+          "model_revision": "f4dbd7b1421861b638a68ceb50dbde7d64395307",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg medium \u2014 432 px input",
+          "model_id": "Roboflow/rf-detr-seg-medium",
+          "model_revision": "f9bac6edd3c55fb39f765c3425464dccfde0d503",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg large \u2014 504 px input",
+          "model_id": "Roboflow/rf-detr-seg-large",
+          "model_revision": "ae012d516cf1fedb21df93fb384debe15df68f29",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg xlarge \u2014 624 px input",
+          "model_id": "Roboflow/rf-detr-seg-xlarge",
+          "model_revision": "f8279a8b62d262ccea3d901485a71a84235c38ae",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr.RfDetrForInstanceSegmentation",
+          "hint": "seg 2xlarge \u2014 768 px input, the most accurate COCO instance masks here",
+          "model_id": "Roboflow/rf-detr-seg-xxlarge",
+          "model_revision": "4a183fe0213deba48a862e16d9e8a69b176cf3df",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
         }
       ],
       "families": {
-        "rf_detr": "class_list"
+        "rf_detr": "class_list",
+        "rf_detr.RfDetrForInstanceSegmentation": "class_list"
       },
       "offers": {
         "rf_detr": [
@@ -311,11 +426,26 @@
             "prompt": "class_list",
             "task": "detect"
           }
+        ],
+        "rf_detr.RfDetrForInstanceSegmentation": [
+          {
+            "modality": "image",
+            "produces": [
+              "mask"
+            ],
+            "prompt": "class_list",
+            "task": "segment"
+          }
         ]
       },
       "provider_id": "rf-detr",
       "runtime": {
         "rf_detr": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        },
+        "rf_detr.RfDetrForInstanceSegmentation": {
           "code": null,
           "reason": null,
           "supported": true

@@ -95,7 +95,8 @@ the offers, never into them.
 **Nothing is stored and nothing migrates.** Offers are derived from the driver's
 declaration at read time. The one recorded fact they depend on is the column that
 already existed: `model_family`, which for a local connection is the config's
-`model_type` and for an `http` connection is what the endpoint declared - a
+`model_type` (qualified by its architecture where a driver serves one head of the type, see
+[`providers.md`](providers.md)) and for an `http` connection is what the endpoint declared - a
 capability name as before, or the canonical spelling of a negotiated offer set,
 which the `http` driver reads back. Every row written before offers existed reads
 as it did.
@@ -406,6 +407,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `grounding-dino` | `text_detect` | `IDEA-Research/grounding-dino-{tiny,base}` | Apache-2.0 | admitted |
 | `mm-grounding-dino` | `text_detect` | none | - | - |
 | `rf_detr` | `class_list` | `Roboflow/rf-detr-{nano,small,medium,large}` | Apache-2.0 | admitted |
+| `rf_detr.RfDetrForInstanceSegmentation` | `class_list` | `Roboflow/rf-detr-seg-{nano,small,medium,large,xlarge,xxlarge}` | Apache-2.0 | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).

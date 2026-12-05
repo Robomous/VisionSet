@@ -33,7 +33,7 @@ from typing import Final
 
 from visionset.inference._extra import imported
 from visionset.inference.hub_cache import hub_cache_dir
-from visionset.inference.registry import declared, registered
+from visionset.inference.registry import declared, families_served, registered
 from visionset.kernel.domain import (
     CompatibilityQuestion,
     GeometryType,
@@ -48,6 +48,39 @@ from visionset.kernel.domain import (
 CONFIG_FILE: Final = "config.json"
 """The file in a snapshot that declares what the model is. The hub's own name for
 it, and the one every published checkpoint carries."""
+
+ARCHITECTURE_SEPARATOR: Final = "."
+"""Joins a ``model_type`` to one of its architectures in a family name.
+
+Neither ``:``, ``/`` nor ``;``, which spell an HTTP endpoint's offer-set family."""
+
+
+def architecture_family(model_type: str, architecture: str) -> str:
+    """The family of one head of a ``model_type`` that ships more than one."""
+    return f"{model_type}{ARCHITECTURE_SEPARATOR}{architecture}"
+
+
+def declared_family(model_type: str, architectures: object) -> str:
+    """The family a config declaring that type and those architectures belongs to.
+
+    Usually the ``model_type`` alone. Some publishers ship several heads under one
+    type — RF-DETR's detector and its instance segmenter both declare ``rf_detr``
+    — and those heads answer different questions, so a family that names only the
+    type could not tell a caller, before a model is built, which one it may ask.
+    Where an installed driver serves :func:`architecture_family` of the type and
+    exactly one architecture the config lists, that is the family. Both halves are
+    what the publisher wrote; nothing is inferred from a name.
+    """
+    if not model_type or not isinstance(architectures, list):
+        return model_type
+    served = families_served(registered().providers)
+    named = {
+        family
+        for architecture in architectures
+        if isinstance(architecture, str)
+        and (family := architecture_family(model_type, architecture)) in served
+    }
+    return named.pop() if len(named) == 1 else model_type
 
 
 WORDS: Final = CompatibilityQuestion(prompt=ModelCapability.TEXT_DETECT)
@@ -98,6 +131,9 @@ def produces_of(
 def family_of(connection: InferenceConnection) -> str:
     """The ``model_type`` the downloaded config declares, or ``""`` if it cannot say.
 
+    Qualified by architecture where a driver serves one head of the type on its
+    own; see :func:`declared_family`.
+
     Read from the Hub cache rather than from the network — ``local_files_only`` — for
     the same reason every other load in this package is: this product downloads
     weights when somebody asks it to and at no other time.
@@ -144,4 +180,4 @@ def family_of(connection: InferenceConnection) -> str:
         return ""
     if not isinstance(declared, dict):
         return ""
-    return str(declared.get("model_type", "") or "")
+    return declared_family(str(declared.get("model_type", "") or ""), declared.get("architectures"))

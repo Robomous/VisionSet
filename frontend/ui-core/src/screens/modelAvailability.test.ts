@@ -122,6 +122,23 @@ describe("a payload serialized by the real server (stub and sam drivers, python 
     const reason = unavailableFor(unset!, [{ prompt: "point_suggest" }], entries);
     expect(reason).toEqual({ why: "not-set-up", canDownload: true });
   });
+
+  it("reads an RF-DETR-Seg catalog entry as masks from a class list, never boxes", () => {
+    const seg = row({
+      model_id: "Roboflow/rf-detr-seg-nano",
+      model_revision: "472badbc863609789ce1f69311244c670bdfd2b9",
+      setup_state: "not_set_up",
+      capabilities: [],
+      produces: [],
+      allowed_actions: ["download_weights"],
+    });
+    const masks = unavailableFor(seg, [{ task: "segment", prompt: "class_list", geometries: ["mask"] }], entries);
+    expect(masks).toEqual({ why: "not-set-up", canDownload: true });
+    const boxes = unavailableFor(seg, [{ task: "detect", prompt: "class_list" }], entries);
+    expect(boxes?.why).toBe("wrong-offer");
+    const polygons = unavailableFor(seg, [{ prompt: "class_list", geometries: ["polygon"] }], entries);
+    expect(polygons?.why).toBe("wrong-offer");
+  });
 });
 
 describe("weights and connection kind", () => {

@@ -22,7 +22,7 @@ from visionset.inference import families as families_module
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
-from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES
+from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES, RF_DETR_SEG_FAMILY
 from visionset.inference.sam_provider import SAM_FAMILIES
 from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
 from visionset.inference.transformers_provider import DINO_FAMILIES
@@ -242,6 +242,30 @@ def test_a_family_no_library_here_registers_is_still_read(
     require_local_inference()
     a_snapshot(hub_cache, {"model_type": "acme_seg"})
     assert family_of(a_local(connections)) == "acme_seg"
+
+
+@pytest.mark.parametrize(
+    ("architectures", "family"),
+    [
+        (["RfDetrForInstanceSegmentation"], RF_DETR_SEG_FAMILY),
+        (["RfDetrForObjectDetection"], "rf_detr"),
+        (["RfDetrForAnythingElse"], "rf_detr"),
+        (None, "rf_detr"),
+    ],
+)
+def test_a_type_with_several_heads_is_read_with_the_architecture_a_driver_serves(
+    connections: InferenceConnectionService,
+    hub_cache: Path,
+    architectures: list[str] | None,
+    family: str,
+) -> None:
+    """RF-DETR's detector and segmenter both declare ``rf_detr``; architectures split them."""
+    require_local_inference()
+    declaring: dict[str, object] = {"model_type": "rf_detr"}
+    if architectures is not None:
+        declaring["architectures"] = architectures
+    a_snapshot(hub_cache, declaring)
+    assert family_of(a_local(connections)) == family
 
 
 def test_a_build_without_the_runtime_cannot_look_and_says_so(
