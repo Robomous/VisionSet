@@ -29,9 +29,6 @@ minimumReleaseAgeExclude:
   # First-party package, released from our own CI minutes before it is
   # consumed here — the supply-chain cool-down guards third-party releases.
   - "@robomous/ui-core"
-  # GHSA-ghv9-86vm-4v8m (critical): every release that fixes it is younger than the
-  # cool-down. Security fixes are never delayed; 7.1.0 is the oldest patched release.
-  - "cross-spawn@7.1.0"
 
 # Packages permitted to run an install script. pnpm runs none by default, because a
 # postinstall is arbitrary code executing with your credentials at install time —
@@ -58,15 +55,15 @@ allowBuilds:
 # makes the fix reach every consumer of it in the tree rather than only the one that
 # happened to be updated.
 #
-# minimatch: GHSA-g3hv-75wg-m249 is fixed only in 11.0.1, with no 10.x backport; the floor is 11.0.8 for the
-# quadratic-compile (<=11.0.6) and escape() (<=11.0.7) advisories, and
+# minimatch: GHSA-g3hv-75wg-m249 is fixed only in 11.0.1, with no 10.x backport; the floor is 11.0.10 for the
+# quadratic-compile (<=11.0.6), escape() (<=11.0.7) and <=11.0.9 advisories, and
 # every consumer here (eslint, @eslint/config-array, @typescript-eslint/typescript-estree)
 # still declares ^10. Those three use nothing but `new Minimatch()`, `.match()` and
 # `.pattern`, all of which 11 keeps, so the major bump is safe for them. Drop the entry
 # once eslint declares ^11 itself.
 overrides:
   js-yaml@4.3.0: 4.3.2
-  minimatch@^10: ^11.0.8
-  # cross-spawn: GHSA-ghv9-86vm-4v8m, fixed in 7.1.0; eslint declares ^7.0.6.
+  minimatch@^10: ^11.0.10
+  # cross-spawn: GHSA-ghv9-86vm-4v8m, fixed in 7.1.1; eslint declares ^7.0.6.
   # Drop the entry once the lockfile resolves a patched release on its own.
-  cross-spawn@7.0.6: 7.1.0
+  cross-spawn@7.0.6: 7.1.1
