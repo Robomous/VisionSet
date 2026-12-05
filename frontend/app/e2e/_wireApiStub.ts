@@ -9,6 +9,7 @@
 
 import { expect, type Page, type Request } from "@playwright/test";
 import { assetActions, assetWithheld, batchActions, geometryPage, jobActions, offersFor, type Wire } from "./_wire";
+import { LANDMARKS, PERSON } from "./_poseFixture";
 
 export const PROJECT = "11111111-1111-4111-8111-111111111111";
 export const BATCH = "22222222-2222-4222-8222-222222222222";
@@ -162,6 +163,8 @@ export interface SchemaSize {
   readonly obb?: boolean;
   /** Append a `road` mask class, after the rest. */
   readonly mask?: boolean;
+  /** Append `wire_pose.json`'s `person` (COCO-17 skeleton) and `landmarks` (no skeleton) keypoints classes, after the rest. */
+  readonly pose?: boolean;
 }
 
 const CENTERLINE = {
@@ -193,6 +196,7 @@ function schemaOfSize(size: SchemaSize | undefined): Wire["SchemaVersionOut"] {
       ...(size?.polyline === true ? [CENTERLINE] : []),
       ...(size?.obb === true ? [CRATE] : []),
       ...(size?.mask === true ? [ROAD] : []),
+      ...(size?.pose === true ? [PERSON, LANDMARKS] : []),
     ],
   };
   const want = size?.classes ?? base.classes.length;
