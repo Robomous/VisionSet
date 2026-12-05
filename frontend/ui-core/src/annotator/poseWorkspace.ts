@@ -40,6 +40,7 @@ import {
   TOGGLE_OCCLUDED,
   VERTEX_VISIBILITY,
   classOfPose,
+  drawableGeometries,
   isJointPlaced,
   jointState,
   newPoseCommand,
@@ -131,8 +132,8 @@ export interface PoseWorkspace {
   readonly place: (at: Point) => void;
   readonly skipJoint: () => void;
   readonly finishPlacing: () => void;
-  /** Place this joint of this pose with the next press. */
-  readonly placeJointNext: (id: string, slot: number) => void;
+  /** Place this joint of this pose with the next press; `false`, with a refusal said, where it cannot be. */
+  readonly placeJointNext: (id: string, slot: number) => boolean;
   readonly setVisibility: (id: string, slot: number, state: VertexVisibility) => void;
   readonly stepSelectedJoint: (step: 1 | -1) => void;
   readonly undo: () => void;
@@ -275,11 +276,19 @@ export function usePoseWorkspace({
   // Set even before the tool is in hand: a host arms the pose's class in the
   // same event, and the effect above drops it if the tool never arrives.
   const placeJointNext = useCallback(
-    (id: string, slot: number) => {
+    (id: string, slot: number): boolean => {
       setSelection({ id, slot });
-      if (!readOnly) setPlacing({ id, slot });
+      if (readOnly || document === null) return false;
+      const pose = document.annotations.get(id);
+      if (pose === undefined) return false;
+      if (!drawableGeometries(classOfPose(document, pose.label_class)).includes("keypoints")) {
+        setRefusal(`${pose.label_class} does not offer the keypoints tool, so a joint cannot be placed here.`);
+        return false;
+      }
+      setPlacing({ id, slot });
+      return true;
     },
-    [readOnly],
+    [readOnly, document],
   );
 
   const setVisibility = useCallback(

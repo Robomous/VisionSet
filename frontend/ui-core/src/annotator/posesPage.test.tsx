@@ -38,6 +38,13 @@ const SCHEMA = {
     },
     { name: "zone", geometries: ["polygon"], color: null, attributes: [] },
     { name: "blob", geometries: ["mask"], color: null, attributes: [] },
+    {
+      name: "athlete",
+      geometries: ["bbox", "keypoints"],
+      color: null,
+      attributes: [],
+      keypoints: { names: ["head", "hip", "knee"], skeleton: [[0, 1], [1, 2]] },
+    },
   ],
   description: null,
   created_at: null,
@@ -96,6 +103,9 @@ const ANNOTATIONS = [
   stored("kp-3", "person", POSE, { provenance: "model", model_ref: "rtmpose-m", confidence: 0.83 }),
 ];
 
+/** Annotations one test adds to the frame's ledger, after the shared four. */
+let extra: Record<string, unknown>[] = [];
+
 const sent: { method: string; path: string; search: string; body: string }[] = [];
 
 function answer(path: string): unknown {
@@ -128,7 +138,8 @@ function answer(path: string): unknown {
   }
   if (path.endsWith("/schema/versions/1") || path.endsWith("/schema")) return SCHEMA;
   if (path === `/jobs/${JOB}/assets/${FIRST}/annotations`) {
-    return { items: ANNOTATIONS, total: ANNOTATIONS.length };
+    const items = [...ANNOTATIONS, ...extra];
+    return { items, total: items.length };
   }
   if (path.endsWith("/assets")) {
     return { items: [asset(FIRST, "aaaaaaaa"), asset(SECOND, "bbbbbbbb")], total: 2 };
@@ -149,6 +160,7 @@ beforeEach(() => {
     removeEventListener: () => {},
   }));
   sent.length = 0;
+  extra = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -156,7 +168,7 @@ beforeEach(() => {
     if (request.method === "DELETE") return new Response(null, { status: 204 });
     if (request.method === "PATCH") {
       const body = JSON.parse(sent.at(-1)?.body ?? "[]") as { id: string }[];
-      const items = body.map((update) => ({ ...(ANNOTATIONS.find((one) => one.id === update.id) ?? {}), ...update }));
+      const items = body.map((update) => ({ ...([...ANNOTATIONS, ...extra].find((one) => one.id === update.id) ?? {}), ...update }));
       return new Response(JSON.stringify({ items, total: items.length }), {
         status: 200,
         headers: { "content-type": "application/json" },
@@ -348,5 +360,34 @@ describe("the pose keys after a pose was selected (#1508)", () => {
     expect(JSON.parse(writes().find((one) => one.method === "PATCH")!.body)).toEqual([
       expect.objectContaining({ id: "kp-1", geometry: expect.objectContaining({ visibility: [2, 2, 0] }) }),
     ]);
+  });
+});
+
+describe("placing a missing joint from the inspector (#1508)", () => {
+  it("arms the keypoints tool for a class that also takes a box, and the next press places the joint", async () => {
+    extra = [stored("kp-4", "athlete", POSE)];
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(4));
+
+    await userEvent.click(screen.getByRole("button", { name: "Person 4, athlete" }));
+    await userEvent.click(screen.getByTestId("pose-joint-place-2"));
+    expect(screen.getByTestId("tool-keypoints").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("false");
+    expect(screen.getByTestId("pose-next-joint").textContent).toContain("knee");
+
+    fireEvent.pointerDown(screen.getByTestId("annotator-pane"), { button: 0, pointerId: 1, clientX: 130, clientY: 310 });
+    fireEvent.pointerUp(screen.getByTestId("annotator-pane"), { button: 0, pointerId: 1, clientX: 130, clientY: 310 });
+    expect(screen.getByTestId("pose-joint-2").dataset["state"]).toBe("visible");
+  });
+});
+
+describe("a locked person's row (#1508)", () => {
+  it("says why it is locked in its accessible name", async () => {
+    extra = [stored("kp-4", "person", { type: "keypoints", points: [[10, 10], [20, 20]], visibility: [2, 2] })];
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(4));
+
+    const row = screen.getByRole("button", { name: /^Person 4, person, locked: / });
+    expect(row.getAttribute("aria-label")).toMatch(/3/);
   });
 });

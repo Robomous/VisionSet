@@ -3636,8 +3636,10 @@ function Workspace({
                     hiddenIds={hiddenIds}
                     onHiddenChange={setHiddenIds}
                     onPlaceJoint={(row, slot) => {
+                      if (!poses.placeJointNext(row.annotation.id, slot)) return;
+                      // A class that also takes a box would otherwise arm its first shape.
+                      onActivateTool("keypoints");
                       activateClass(row.annotation.label_class);
-                      poses.placeJointNext(row.annotation.id, slot);
                     }}
                   />
                 ),

@@ -35,6 +35,7 @@ const SCHEMA: AnnotationSchema = {
       keypoints: { names: ["head", "left_hand", "right_hand"], skeleton: [[0, 1], [0, 2]] },
     },
     { name: "loose", geometries: ["keypoints"], color: null, attributes: [], keypoints: null },
+    { name: "car", geometries: ["bbox"], color: null, attributes: [] },
   ],
   description: null,
   created_at: null,
@@ -217,5 +218,31 @@ describe("the pose keys belong to the pose tools only", () => {
     rerender({ tool: "keypoints", activeClass: "person", suggesting: true });
     expect(chordsOf(result.current!.bindings)).not.toContain("enter");
     expect(chordsOf(result.current!.bindings)).not.toContain("escape");
+  });
+});
+
+describe("placing a joint from the inspector", () => {
+  it("says why, and arms nothing, where the pose's class offers no keypoints tool", () => {
+    const store = storeWith({
+      id: "c1",
+      asset_id: "a",
+      label_class: "car",
+      schema_version: 2,
+      geometry: { type: "keypoints", points: [[1, 1]], visibility: [0] },
+      attributes: {},
+      provenance: "import",
+      model_ref: null,
+      confidence: null,
+      job_id: null,
+      inference: null,
+    });
+    const { result } = mount(store, "select", null);
+    let armed = true;
+    act(() => {
+      armed = result.current!.placeJointNext("c1", 0);
+    });
+    expect(armed).toBe(false);
+    expect(result.current!.placing).toBeNull();
+    expect(result.current!.refusal).toContain("does not offer the keypoints tool");
   });
 });
