@@ -479,6 +479,9 @@ const IDLE_ROW: Row<"idle"> = {
       // A drawing tool needs a class to draw with; `toolFor` cannot return a
       // drawing tool without one, so this is unreachable and stated anyway.
       if (context.labelClass === null) return stay(turn);
+      // The brush paints the host's mask document, never the scene: the adapter
+      // routes its presses away from the machine, and one that arrives anyway draws nothing.
+      if (context.tool === "mask") return stay(turn);
       const at = inFrame(context, event.point);
       const cleared: readonly Effect[] = [{ kind: "select", selection: clearSelection() }];
       if (context.tool === "bbox" || context.tool === "obb") {

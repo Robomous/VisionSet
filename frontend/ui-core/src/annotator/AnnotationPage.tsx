@@ -89,6 +89,7 @@
 
 import {
   ACCEPT_SUGGESTION,
+  type MaskDocument,
   DISCARD_SUGGESTION,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -245,11 +246,15 @@ import { NO_KEYPOINTS, keypointOverlayFor } from "./keypointOverlay";
 import type { AssetProgress, WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
 import { FrameSession } from "./frameSession";
+import { useMaskWorkspace } from "./maskWorkspace";
+import { MaskOptions, MaskStrokeRefusal } from "./MaskOptions";
+import { MaskSection } from "./MaskSection";
 import {
   jobKeys,
   assetPositionOf,
   isEmptyPlan,
   mergePlans,
+  planMaskSave,
   planSave,
   useAssetAnnotations,
   useAssetCalibration,
@@ -354,6 +359,7 @@ interface TrackArrival {
 interface EditedDocuments {
   readonly image: AnnotationDocument;
   readonly scan: ScanDocument | null;
+  readonly masks: MaskDocument | null;
 }
 
 /** A settled promise's outcome, when it belongs to somebody else. */
@@ -1097,6 +1103,19 @@ function Workspace({
    */
   const [handTool, setHandTool] = useState(false);
   /**
+   * The image's raster masks: their own document in the frame session, their
+   * own history, and the brush's state (`maskWorkspace.ts`). `null` on a scan.
+   */
+  const masks = useMaskWorkspace({
+    store: frame.maskStore,
+    tool: toolFor(store.document, activeClass, activeTool),
+    activeClass,
+    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    hiddenIds,
+    sceneSelected: snapshot.selection.size > 0,
+  });
+  const maskBindings = masks?.bindings;
+  /**
    * Reaching for a drawing class puts the hand away.
    *
    * The two are modes over the same canvas and only one of them can be true of a
@@ -1782,6 +1801,9 @@ function Workspace({
     // has not declared the tolerance as applying here — a box class — so the
     // chord falls through to the browser rather than being swallowed by a
     // control that is not on screen.
+    // The brush's rows first: the mask history's undo, redo and delete, `e`,
+    // `n`, and the brackets when no suggestion is showing to step instead.
+    if (masks?.hostAction(name, suggesting !== null) === true) return true;
     if (name === COARSER_SUGGESTION) return stepTolerance(-1);
     if (name === FINER_SUGGESTION) return stepTolerance(1);
     return false;
@@ -1790,7 +1812,7 @@ function Workspace({
   // The map the canvas itself resolves against, so the sheet cannot list a chord
   // the engine does not answer to. `AnnotatorCanvas` builds its own from the same
   // function and no overrides are passed here, so the two agree by construction.
-  const registry = useMemo(() => defaultRegistry(store.document.schema), [store]);
+  const registry = useMemo(() => defaultRegistry(store.document.schema, maskBindings ?? []), [store, maskBindings]);
 
   const save = useSaveAnnotations(jobId, asset.id, (id) => suggestedBy.current.get(id) ?? null);
   // The add-a-class chain. The *active* schema, not this batch's pin: the next version is
@@ -1898,10 +1920,15 @@ function Workspace({
    * cuboids are planned by the scan workspace against the same record.
    */
   const scanPlan = scan?.plan ?? null;
+  const maskDocument = masks?.snapshotDocument ?? null;
   const plan = useMemo(() => {
     const image = planSave(snapshot.document, frame.server, frame.minted);
-    return scanPlan === null ? image : mergePlans(image, scanPlan);
-  }, [snapshot.document, frame.server, frame.minted, scanPlan]);
+    return mergePlans(
+      image,
+      ...(scanPlan === null ? [] : [scanPlan]),
+      ...(maskDocument === null ? [] : [planMaskSave(maskDocument, frame.server, frame.minted)]),
+    );
+  }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument]);
   const dirty = !isEmptyPlan(plan);
 
   /**
@@ -2451,6 +2478,7 @@ function Workspace({
   const busy =
     gesturing ||
     snapshot.preview !== null ||
+    masks?.snapshotPreview === true ||
     (suggesting !== null && hasPending(suggesting)) ||
     scan?.busy === true;
 
@@ -2468,7 +2496,7 @@ function Workspace({
   const image = snapshot.document;
   const scanned = scan?.snapshot.document ?? null;
   const isCurrent = (edited: EditedDocuments | null): boolean =>
-    edited !== null && edited.image === image && edited.scan === scanned;
+    edited !== null && edited.image === image && edited.scan === scanned && edited.masks === maskDocument;
   /**
    * The document whose wait ran out while somebody was mid-gesture. It is held,
    * not dropped: the save goes the moment the gesture ends, unless the gesture
@@ -2483,8 +2511,8 @@ function Workspace({
   useEffect(() => {
     if (readOnly || !dirty || save.isPending) return;
     const tried = autosavedFor.current;
-    if (tried !== null && tried.image === image && tried.scan === scanned) return;
-    const current: EditedDocuments = { image, scan: scanned };
+    if (tried !== null && tried.image === image && tried.scan === scanned && tried.masks === maskDocument) return;
+    const current: EditedDocuments = { image, scan: scanned, masks: maskDocument };
     const send = (): void => {
       autosavedFor.current = current;
       // The refusal renders off `save.error`, as every save's does.
@@ -2501,7 +2529,7 @@ function Workspace({
       else send();
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [image, scanned, dirty, readOnly, save.isPending, busy, held, commit]);
+  }, [image, scanned, maskDocument, dirty, readOnly, save.isPending, busy, held, commit]);
 
   /**
    * Every read of the frame's annotations goes to the session, which takes it
@@ -2716,8 +2744,9 @@ function Workspace({
    * settled frame inside an open job, absent once the whole job is closed. On a
    * scan they are the scan workspace's undo and redo, the ones its keys send.
    */
+  const maskHistory = masks !== null && masks.bindings.length > 0 ? masks : null;
   const contextEnd = (
-    <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end">
+    <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end" data-history={maskHistory === null ? "shapes" : "masks"}>
       {confirmMove !== undefined && !readOnly && (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -2765,9 +2794,14 @@ function Workspace({
           ) : null}
           {(
             [
-              { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
-            ] as const
+              // While masks have the keyboard the island steps the mask history, as the keys do.
+              maskHistory !== null
+                ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
+                : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
+              maskHistory !== null
+                ? { testId: "tool-redo", can: maskHistory.canRedo, label: maskHistory.redoLabel === null ? "Redo mask edit" : `Redo ${maskHistory.redoLabel}`, empty: "No mask edit to redo", keys: `⇧${modKey()}Z`, run: maskHistory.redo, Icon: Redo2 }
+                : { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
+            ]
           ).map(({ testId, can, label, empty, keys, run, Icon }) => (
             <Tooltip key={testId}>
               <TooltipTrigger asChild>
@@ -2986,6 +3020,9 @@ function Workspace({
           suggesting={suggesting !== null}
           heldClass={heldClass}
           end={contextEnd}
+          mask={(classSlot) =>
+            masks === null || !masks.brushing || suggesting !== null ? null : <MaskOptions masks={masks} classSlot={classSlot} />
+          }
           suggest={(classSlot) =>
             suggesting === null ? null : (
               /*
@@ -3204,6 +3241,8 @@ function Workspace({
                   // its own and lose it on every navigation.
                   clipboard={clipboard}
                   onHostAction={hostAction}
+                  masks={masks?.canvas ?? null}
+                  {...(maskBindings === undefined ? {} : { bindings: maskBindings })}
                   onImageReady={(image) => {
                     /*
                       The **descriptor's** frame, never the decoded image's
@@ -3367,6 +3406,7 @@ function Workspace({
           </div>
 
           <EditorNotices>
+            {masks !== null && <MaskStrokeRefusal masks={masks} />}
             {openingRefusal !== null && openingRefusal !== undefined && (
               <EditorNotice
                 testId="opening-refusal"
@@ -3536,6 +3576,19 @@ function Workspace({
           classLocks={classLocks}
           savedRecords={savedRecords}
           attributesHandle={attributesHandle}
+          {...(masks === null || masks.rows.length === 0
+            ? {}
+            : {
+                masks: (
+                  <MaskSection
+                    masks={masks}
+                    schema={store.document.schema}
+                    readOnly={readOnly}
+                    hiddenIds={hiddenIds}
+                    onHiddenChange={setHiddenIds}
+                  />
+                ),
+              })}
         />
 
       </aside>
@@ -3698,6 +3751,7 @@ const TOOL_WORD: Readonly<Record<Tool, string>> = {
   obb: "Rotated box",
   polygon: "Polygon",
   polyline: "Polyline",
+  mask: "Brush",
 };
 
 
@@ -3718,6 +3772,7 @@ function ToolOptions({
   suggesting,
   heldClass,
   suggest,
+  mask,
   end,
 }: {
   readonly tool: Tool;
@@ -3726,6 +3781,8 @@ function ToolOptions({
   readonly heldClass: { readonly name: string; readonly color: string } | null;
   /** The armed suggest tool's options, handed the class chip to place among them. */
   readonly suggest: (classSlot: ReactNode) => ReactNode;
+  /** The brush's options, the same way, while the brush is in hand. */
+  readonly mask?: (classSlot: ReactNode) => ReactNode;
   /** The bar's far end: frame-wide moves, then undo and redo. */
   readonly end?: ReactNode;
 }): JSX.Element {
@@ -3738,7 +3795,7 @@ function ToolOptions({
         <span className="max-w-40 truncate">{heldClass.name}</span>
       </span>
     ) : null;
-  const options = suggest(held);
+  const options = suggest(held) ?? (hand ? null : mask?.(held));
   return (
     <div
       className="@container flex h-12 shrink-0 items-center gap-3 overflow-x-auto border-b border-border bg-card px-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"

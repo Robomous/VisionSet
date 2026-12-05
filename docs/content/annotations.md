@@ -300,8 +300,8 @@ COCO RLE masks are imported and exported by `coco`, class-index PNG maps by `seg
 and COCO panoptic segment maps by `coco-panoptic` (see [import](import.md#formats),
 [releases](releases.md#the-segmentation-png-format) and
 [releases](releases.md#the-coco-panoptic-format)); the
-annotator does not draw or edit masks: for 1.0 a mask is import- and SDK-only, and that is the
-stable support, not a gap awaiting a tool. See [releases](releases.md#the-manifests-own-format-version) for the
+annotator paints, erases and reviews them with its brush (see
+[the tool strip](ui/annotator.md#the-tool-strip)), and never turns one into a polygon. See [releases](releases.md#the-manifests-own-format-version) for the
 manifest and [pre-processing](preprocessing.md) for how a step treats one.
 
 ## Keypoints are an ordered list of named positions
@@ -749,8 +749,9 @@ These are the stable behaviour, checked end to end by
   after approval `DELETE /batches/{id}/assets` is 409 `BATCH_NOT_EDITABLE`, and the way to exclude
   a frame is the job review's Exclude (the `skip` move). Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
   without `?confirm=true` is 409 `CONFIRMATION_REQUIRED`, and the browser asks first.
-- **Masks and keypoints are import- and SDK-authored.** The editor stores and draws them but has
-  no tool to create or move either (see [the tool strip](ui/annotator.md#the-tool-strip)).
+- **Keypoints are import- and SDK-authored.** The editor stores and draws them but has no tool to
+  create or move them. Masks are painted and erased, not reshaped: there is no merge, split or
+  polygon-region control (see [the tool strip](ui/annotator.md#the-tool-strip)).
 
 ## Keys are bound in one place, and the table is data
 
@@ -783,7 +784,13 @@ thing that turns one into a store call.
 | `t` | ask the host for the frame's tags | **new** |
 | `i` | ask the host to open or close the frame's information | **new** |
 | `s` | toggle Suggest, where the host has a model connection | **new** |
-| `[` / `]` | coarser or finer suggestion, while one is showing | **new** |
+| `[` / `]` | coarser or finer suggestion, while one is showing; otherwise the brush's size, while the brush is in hand | **new** |
+| `e` | toggle the brush between paint and erase, while the brush is in hand | **#1505** |
+| `n` | the brush's next stroke starts a new mask | **#1505** |
+
+While the brush is in hand or a mask is selected, `MASK_BINDINGS` overrides `mod+z`,
+`mod+shift+z` and `delete` so they act on the mask document's own history and selection, not the
+scene's.
 
 The three-part fold - defaults, then `classHotkeys(schema)`, then a host's overrides - is
 **`defaultRegistry(schema, overrides)`**, exported so the adapter that resolves a keystroke and

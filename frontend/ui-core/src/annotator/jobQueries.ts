@@ -47,6 +47,8 @@ import {
   wrapYaw,
   type Annotation,
   type AnnotationDocument,
+  type MaskAnnotation,
+  type MaskDocument,
   type ScanAnnotation,
   type ScanDocument,
   type SuggestedBy,
@@ -311,20 +313,23 @@ export function useAssetCalibration(
  * editor's plan holds `Annotation`s and the scan editor's `ScanAnnotation`s;
  * both travel through the same three calls.
  */
-export interface SavePlan<A extends Annotation | ScanAnnotation = Annotation> {
+/** Any annotation a save plan can carry: the scene's, a scan's, or a raster mask. */
+export type PlannedAnnotation = Annotation | ScanAnnotation | MaskAnnotation;
+
+export interface SavePlan<A extends PlannedAnnotation = Annotation> {
   readonly created: readonly A[];
   readonly updated: readonly A[];
   readonly deleted: readonly string[];
 }
 
-export function isEmptyPlan(plan: SavePlan<Annotation | ScanAnnotation>): boolean {
+export function isEmptyPlan(plan: SavePlan<PlannedAnnotation>): boolean {
   return plan.created.length === 0 && plan.updated.length === 0 && plan.deleted.length === 0;
 }
 
 /** One plan from the image document's and the scan document's; the two are disjoint by geometry. */
 export function mergePlans(
-  ...plans: readonly SavePlan<Annotation | ScanAnnotation>[]
-): SavePlan<Annotation | ScanAnnotation> {
+  ...plans: readonly SavePlan<PlannedAnnotation>[]
+): SavePlan<PlannedAnnotation> {
   return {
     created: plans.flatMap((plan) => plan.created),
     updated: plans.flatMap((plan) => plan.updated),
@@ -429,6 +434,43 @@ export function planScanSave(
 
 const SCAN_EDITED: ReadonlySet<unknown> = new Set(["cuboid_3d", "polyline_3d"]);
 
+/**
+ * The mask document against what was loaded: `planSave`'s rules over raster
+ * masks, which `planSave` leaves out. Every other label is another document's,
+ * so the plans are disjoint and travel together.
+ *
+ * A mask travels as the document holds it: its counts, and its stored
+ * provenance — a model's mask corrected here is still the model's, which the
+ * kernel requires of an update.
+ */
+export function planMaskSave(
+  document: MaskDocument,
+  loaded: readonly WireAnnotation[],
+  minted: ReadonlyMap<string, string> = NOTHING_MINTED,
+): SavePlan<MaskAnnotation> {
+  const before = new Map(loaded.filter((one) => geometryType(one.geometry) === "mask").map((one) => [one.id, one]));
+  const created: MaskAnnotation[] = [];
+  const updated: MaskAnnotation[] = [];
+  const kept = new Set<string>();
+
+  for (const annotation of document.annotations.values()) {
+    const serverId = minted.get(annotation.id) ?? annotation.id;
+    const original = before.get(serverId);
+    if (original === undefined) {
+      created.push(annotation);
+      continue;
+    }
+    kept.add(serverId);
+    const addressed = serverId === annotation.id ? annotation : { ...annotation, id: serverId };
+    if (JSON.stringify(toAnnotationUpdate(addressed)) !== JSON.stringify(projected(original))) {
+      updated.push(addressed);
+    }
+  }
+
+  const deleted = [...before.keys()].filter((id) => !kept.has(id));
+  return { created, updated, deleted };
+}
+
 function withKernelYaw(annotation: ScanAnnotation): ScanAnnotation {
   if (!isCuboidScanAnnotation(annotation)) return annotation;
   const yaw = wrapYaw(annotation.geometry.yaw);
@@ -463,7 +505,7 @@ export interface SaveResult {
 export function settledSave(
   server: readonly WireAnnotation[],
   minted: ReadonlyMap<string, string>,
-  plan: SavePlan<Annotation | ScanAnnotation>,
+  plan: SavePlan<PlannedAnnotation>,
   result: SaveResult,
 ): { readonly server: readonly WireAnnotation[]; readonly minted: ReadonlyMap<string, string> } {
   const gone = new Set(plan.deleted);
@@ -527,7 +569,7 @@ export function useSaveAnnotations(
   const queries = useQueryClient();
 
   return useMutation({
-    mutationFn: async (plan: SavePlan<Annotation | ScanAnnotation>): Promise<SaveResult> => {
+    mutationFn: async (plan: SavePlan<PlannedAnnotation>): Promise<SaveResult> => {
       let updated: readonly WireAnnotation[] = [];
       let created: readonly WireAnnotation[] = [];
       if (plan.deleted.length > 0) {

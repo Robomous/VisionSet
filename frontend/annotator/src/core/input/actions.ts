@@ -335,3 +335,24 @@ export const FINER_SUGGESTION = "finer-suggestion";
  * decides.
  */
 export const TOGGLE_HAND = "toggle-hand";
+
+/**
+ * The mask brush's host rows. The brush's mode, size and selected mask are the
+ * host's, like the suggest session, so the host answers these and answers
+ * `false` (the chord falls through) where the brush is not in hand.
+ *
+ * - `TOGGLE_ERASER`, `e`: switch the brush between adding and erasing.
+ * - `NEW_MASK`, `n`: let go of the selected mask, so the next stroke starts a new one.
+ * - `MASK_UNDO`, `MASK_REDO`, `DELETE_MASK`: the mask document keeps a history
+ *   of its own, so while masks have the keyboard a host binds `mod+z`,
+ *   `mod+shift+z` and `delete` to these (`MASK_BINDINGS`) rather than to the
+ *   scene's undo, redo and delete.
+ *
+ * The brackets keep their rows (`COARSER_SUGGESTION`, `FINER_SUGGESTION`): a
+ * host with the brush in hand and no suggestion showing steps the brush size on them.
+ */
+export const TOGGLE_ERASER = "toggle-eraser";
+export const NEW_MASK = "new-mask";
+export const MASK_UNDO = "mask-undo";
+export const MASK_REDO = "mask-redo";
+export const DELETE_MASK = "delete-mask";

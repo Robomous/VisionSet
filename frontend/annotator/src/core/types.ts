@@ -245,8 +245,9 @@ export interface Calibration {
 
 /**
  * A raster mask: `size` is `[height, width]` in asset pixels and `counts` the
- * COCO compressed RLE string, kept opaque. This engine neither draws nor edits
- * it; it is carried past the scene and sent back unchanged.
+ * COCO compressed RLE string. The scene never holds it; `mask/maskDocument.ts`
+ * edits it in a document of its own, and a host that does not load one carries
+ * it past unchanged.
  */
 export interface MaskGeometry {
   readonly type: "mask";
@@ -300,6 +301,15 @@ export type CuboidScanAnnotation = Omit<Annotation, "geometry"> & {
 export type PolylineScanAnnotation = Omit<Annotation, "geometry"> & {
   readonly geometry: Polyline3DGeometry;
 };
+
+/** A stored annotation whose geometry is a raster mask: what a `MaskDocument` holds. */
+export type MaskAnnotation = Omit<Annotation, "geometry"> & {
+  readonly geometry: MaskGeometry;
+};
+
+export function isMaskAnnotation(annotation: StoredAnnotation): annotation is MaskAnnotation {
+  return annotation.geometry.type === "mask";
+}
 
 /** A stored annotation the scan editor holds: a cuboid or a polyline in the scan's declared frame. */
 export type ScanAnnotation = CuboidScanAnnotation | PolylineScanAnnotation;
@@ -384,7 +394,7 @@ export interface Annotation {
 export interface AnnotationCreate {
   readonly asset_id: string;
   readonly label_class: string;
-  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry;
+  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry;
   readonly attributes: Readonly<Record<string, AttributeValue>>;
   readonly provenance: Provenance;
   readonly model_ref: string | null;
@@ -402,7 +412,7 @@ export interface AnnotationCreate {
 export interface AnnotationUpdate {
   readonly id: string;
   readonly label_class: string;
-  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry;
+  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry;
   readonly attributes: Readonly<Record<string, AttributeValue>>;
   readonly provenance: Provenance;
   readonly model_ref: string | null;

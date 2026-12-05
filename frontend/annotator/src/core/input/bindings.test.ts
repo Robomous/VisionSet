@@ -45,6 +45,8 @@ import {
   COARSER_SUGGESTION,
   FINER_SUGGESTION,
   TOGGLE_HAND,
+  TOGGLE_ERASER,
+  NEW_MASK,
   TOGGLE_SUGGEST,
 } from "./actions";
 import type { Action } from "./actions";
@@ -139,6 +141,8 @@ const DISPATCH: readonly DispatchRow[] = [
   // `space` is absent from this pair for the reason `enter` is absent above it:
   // the hand's transient twin is a *held* key, and a keystroke is a press.
   { chord: "h", key: "h", action: { kind: "host", name: TOGGLE_HAND } },
+  { chord: "e", key: "e", action: { kind: "host", name: TOGGLE_ERASER } },
+  { chord: "n", key: "n", action: { kind: "host", name: NEW_MASK } },
   { chord: "v", key: "v", action: { kind: "activate-class", labelClass: null } },
 ];
 

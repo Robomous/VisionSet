@@ -196,6 +196,12 @@ import { clearSelection, selectAlso, selectOnly, toggleSelection } from "../../c
 import type { Selection } from "../../core/state/selection";
 import type { AnnotatorStore } from "../../core/state/store";
 import type { Point } from "../../core/types";
+import { beginMaskBrush, type MaskBrushStroke } from "../../core/mask/maskBrush";
+import type { MaskDocument } from "../../core/mask/maskDocument";
+import type { MaskEditRefused } from "../../core/mask/maskEdit";
+import { MaskCache, topmostMaskAt } from "../../core/mask/maskHit";
+import type { MaskEditingMode } from "../../core/mask/maskPolicy";
+import type { PaintMode } from "../../core/mask/paint";
 import { randomUuid } from "../ids";
 import {
   IDENTITY_VIEWPORT,
@@ -227,6 +233,7 @@ import { chipAt, tagPlan, type TagFacts } from "./tagFacts";
 import { layoutZoom } from "./tagLayout";
 import { keypointsWithoutHidden, withoutHidden } from "./visibility";
 import { TransientLayer } from "./TransientLayer";
+import { MaskBrushCursor, MaskLayer, type MaskLayerHandle } from "./MaskLayer";
 
 /** The states a press must hold the pointer for. `drawing-polygon` is not one. */
 const DRAG_STATES: ReadonlySet<InteractionStateType> = new Set([
@@ -255,6 +262,38 @@ const MULTI_TOUCH = "touch";
 export interface MenuPoint {
   readonly clientX: number;
   readonly clientY: number;
+}
+
+/** The brush the host has in hand. */
+export interface MaskBrushSettings {
+  readonly mode: PaintMode;
+  /** In image pixels. */
+  readonly diameter: number;
+  readonly ownership: MaskEditingMode;
+}
+
+/**
+ * The image's raster masks: a document of their own, beside the scene's.
+ *
+ * The host holds the document, the selection, the brush and the opacity; the
+ * canvas draws the masks, picks one under a press in select mode (after the
+ * scene's shapes, which are on top), and routes the presses of the `mask` tool
+ * to `beginMaskBrush`. A stroke reports through `onGestureChange` like any
+ * drag, and lands as one command on `store`.
+ */
+export interface MaskCanvasLayer {
+  readonly store: AnnotatorStore<MaskDocument>;
+  readonly selectedId: string | null;
+  readonly onSelect: (id: string | null) => void;
+  readonly hiddenIds?: ReadonlySet<string>;
+  /** The fill opacity of an unselected mask, in `[0, 1]`. */
+  readonly opacity: number;
+  /** The brush, or `null` where it cannot paint here — the host says why. */
+  readonly brush: MaskBrushSettings | null;
+  /** A press or a commit the mask rules refused; nothing was changed. */
+  readonly onRefused?: (refusal: Pick<MaskEditRefused, "reason" | "message">) => void;
+  /** A stroke landed and changed these masks; `created` when it made the first of them. */
+  readonly onPainted?: (changed: readonly string[], created: boolean) => void;
 }
 
 export interface AnnotatorCanvasProps {
@@ -563,6 +602,8 @@ export interface AnnotatorCanvasProps {
    * will never be reported.
    */
   readonly onGestureChange?: (active: boolean) => void;
+  /** The image's raster masks, when the host edits them. See {@link MaskCanvasLayer}. */
+  readonly masks?: MaskCanvasLayer | null;
 }
 
 /** What a host can do to the stage. Read the position through `onViewChange`. */
@@ -608,6 +649,7 @@ export function AnnotatorCanvas({
   preciseDeviceSeen = false,
   onPreciseDevice,
   onGestureChange,
+  masks = null,
 }: AnnotatorCanvasProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
   const { asset, schema } = snapshot.document;
@@ -634,6 +676,17 @@ export function AnnotatorCanvas({
     };
   }, []);
 
+  const maskStrokeNow = useRef<{
+    readonly stroke: MaskBrushStroke;
+    readonly store: AnnotatorStore<MaskDocument>;
+    readonly document: MaskDocument;
+  } | null>(null);
+  const masksNow = useRef(masks);
+  masksNow.current = masks;
+  const maskLayerRef = useRef<MaskLayerHandle | null>(null);
+  const finishBrushNow = useRef<(how: "commit" | "cancel") => void>(() => undefined);
+  const [maskCache] = useState(() => new MaskCache());
+
   // A canvas torn down mid-gesture says the gesture is over — see
   // `onGestureChange`. The ref objects are taken here and read at teardown on
   // purpose: what matters is the state the component dies in, not the one it
@@ -641,8 +694,13 @@ export function AnnotatorCanvas({
   useEffect(() => {
     const interactionAtTeardown = interactionNow;
     const reportAtTeardown = gestureReportNow;
+    const strokeAtTeardown = maskStrokeNow;
     return () => {
-      if (interactionAtTeardown.current.type !== "idle") reportAtTeardown.current?.(false);
+      const stroke = strokeAtTeardown.current;
+      strokeAtTeardown.current = null;
+      // A frame torn down mid-stroke records nothing: its document is going away.
+      stroke?.stroke.cancel();
+      if (interactionAtTeardown.current.type !== "idle" || stroke !== null) reportAtTeardown.current?.(false);
     };
   }, []);
 
@@ -733,6 +791,12 @@ export function AnnotatorCanvas({
   }, []);
 
   const tool: Tool = toolFor(snapshot.document, activeClass, activeTool);
+  const brushInHand = tool === "mask" && masks !== null && masks.brush !== null;
+  // The brush put down mid-stroke — another tool, or the host withdrawing it —
+  // ends the stroke with what it painted.
+  useEffect(() => {
+    if (!brushInHand) finishBrushNow.current("commit");
+  }, [brushInHand]);
   const tolerances = assetTolerances(view.zoom);
 
   // `defaultRegistry` rather than the fold spelled out here: the help sheet lists
@@ -1065,6 +1129,15 @@ export function AnnotatorCanvas({
       return;
     }
 
+    // Mid-stroke the keyboard waits, except Escape, which takes the stroke back:
+    // an undo or a tool change landing under a running stroke would edit a
+    // document the stroke no longer matches.
+    if (maskStrokeNow.current !== null) {
+      if (event.key === "Escape") finishBrush("cancel");
+      event.preventDefault();
+      return;
+    }
+
     const keystroke = keystrokeOf({
       // (6) The digit row is a row of positions, not of characters.
       key: digitFromCode(event.code) ?? event.key,
@@ -1197,6 +1270,7 @@ export function AnnotatorCanvas({
    * gesture was in flight when the pan began it cancels it first.
    */
   function beginPan(event: ReactPointerEvent<HTMLDivElement>): void {
+    finishBrush("commit");
     if (interactionNow.current.type !== "idle") dispatch({ type: "pointer-cancel" });
     panNow.current = { x: event.clientX, y: event.clientY };
     if (handNow()) setPanning(true);
@@ -1250,6 +1324,108 @@ export function AnnotatorCanvas({
     else if (modifiers.shift) store.select(selectAlso(current, id));
     else store.select(selectOnly(id));
   }
+
+  /** The masks a press can land on: the hidden ones are not there. */
+  function visibleMasks(layer: MaskCanvasLayer): MaskDocument {
+    const { document } = layer.store;
+    const hidden = layer.hiddenIds;
+    if (hidden === undefined || hidden.size === 0) return document;
+    return { ...document, annotations: new Map([...document.annotations].filter(([id]) => !hidden.has(id))) };
+  }
+
+  /**
+   * Select mode: a press the scene's shapes do not answer picks the mask on top
+   * under it. Answers whether it did, so the machine hears nothing of it.
+   */
+  function pickMask(point: Point, sceneHit: boolean): boolean {
+    const layer = masksNow.current;
+    if (layer === null) return false;
+    const hit = sceneHit ? null : topmostMaskAt(visibleMasks(layer), point, maskCache);
+    if (hit === null) {
+      if (layer.selectedId !== null) layer.onSelect(null);
+      return false;
+    }
+    if (store.selection.size > 0) store.select(clearSelection());
+    layer.onSelect(hit.id);
+    return true;
+  }
+
+  /** The `mask` tool's press: a stroke starts, or the press is refused, or (erasing nothing) ignored. */
+  function beginBrush(event: ReactPointerEvent<HTMLDivElement>, point: Point): void {
+    const layer = masksNow.current;
+    if (layer === null || layer.brush === null || activeClass === null) return;
+    const document = layer.store.document;
+    const started = beginMaskBrush(document, point, {
+      ...layer.brush,
+      selectedId: layer.selectedId,
+      labelClass: activeClass,
+      mint,
+      cache: maskCache,
+      hiddenIds: layer.hiddenIds,
+    });
+    if (started === null) return;
+    if ("kind" in started) {
+      layer.onRefused?.(started);
+      return;
+    }
+    const existing = document.annotations.get(started.annotationId);
+    let bounds = null;
+    if (existing !== undefined) bounds = maskCache.index(existing.geometry).bounds;
+    maskStrokeNow.current = { stroke: started, store: layer.store, document };
+    const labelClass = existing?.label_class ?? activeClass;
+    maskLayerRef.current?.begin(
+      { annotationId: started.annotationId, labelClass, raster: started.raster, dirty: started.dirty },
+      bounds,
+    );
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gestureReportNow.current?.(true);
+  }
+
+  function extendBrush(event: ReactPointerEvent<HTMLDivElement>): void {
+    const held = maskStrokeNow.current;
+    if (held === null) return;
+    // A pen or a finger reports several samples per frame; each is a segment.
+    const samples = event.nativeEvent.getCoalescedEvents?.() ?? [];
+    for (const sample of samples.length > 0 ? samples : [event]) {
+      const point = imagePoint(sample);
+      if (point === null) continue;
+      const region = held.stroke.extend(point);
+      if (region !== null) maskLayerRef.current?.repaint(region);
+    }
+  }
+
+  /**
+   * End the stroke in flight. `commit` lands it as one command — unless the
+   * mask document moved under it (a rebuilt frame), when nothing is written
+   * rather than a stale edit; `cancel` records nothing.
+   */
+  function finishBrush(how: "commit" | "cancel"): void {
+    const held = maskStrokeNow.current;
+    if (held === null) return;
+    maskStrokeNow.current = null;
+    const layer = masksNow.current;
+    if (how === "cancel") {
+      held.stroke.cancel();
+    } else if (layer === null || layer.store !== held.store || held.store.document !== held.document) {
+      held.stroke.cancel();
+      layer?.onRefused?.({
+        reason: "unknown-annotation",
+        message: "The masks changed while you were painting, so that stroke was not applied.",
+      });
+    } else {
+      const result = held.stroke.commit();
+      if (result.kind === "command") {
+        held.store.execute(result.command);
+        layer.onPainted?.(result.changed, held.stroke.creating);
+      } else if (result.kind === "refused") {
+        layer.onRefused?.(result);
+      }
+    }
+    maskLayerRef.current?.end();
+    gestureReportNow.current?.(false);
+  }
+
+  finishBrushNow.current = finishBrush;
 
   function handlePointerDown(event: ReactPointerEvent<HTMLDivElement>): void {
     // (7) Named or nothing: a side button forwards no event at all.
@@ -1338,6 +1514,7 @@ export function AnnotatorCanvas({
         point,
         assetTolerances(viewNow.current.zoom).shape,
       );
+      if (pickMask(point, hit !== null)) return;
       store.select(hit === null ? clearSelection() : selectOnly(hit.id));
       return;
     }
@@ -1378,6 +1555,24 @@ export function AnnotatorCanvas({
       return;
     }
 
+    if (masks !== null && maskStrokeNow.current === null) {
+      if (tool === "mask") {
+        beginBrush(event, point);
+        return;
+      }
+      if (tool === "select" && interactionNow.current.type === "idle") {
+        const target = resolveTarget(
+          {
+            document: withoutHidden(store.document, hiddenNow.current),
+            selection: store.selection,
+            tolerances: assetTolerances(viewNow.current.zoom),
+          },
+          point,
+        );
+        if (pickMask(point, target.kind !== "empty")) return;
+      }
+    }
+
     dispatch({ type: "pointer-down", point, button, modifiers: modifiersOf(event) });
     // After the dispatch, and only for a drag — see the note above.
     if (DRAG_STATES.has(interactionNow.current.type)) {
@@ -1391,6 +1586,8 @@ export function AnnotatorCanvas({
     const first = down[0];
     const second = down[1];
     if (first === undefined || second === undefined) return;
+    // A second finger means a pinch: the first finger's dab is not a stroke.
+    finishBrush("cancel");
     if (interactionNow.current.type !== "idle") dispatch({ type: "pointer-cancel" });
     panNow.current = null;
     gestureNow.current = {
@@ -1455,6 +1652,10 @@ export function AnnotatorCanvas({
     const point = imagePoint(event);
     if (point === null) return;
     setHover(point);
+    if (maskStrokeNow.current !== null) {
+      extendBrush(event);
+      return;
+    }
     setChipHotId(chipsLive() ? (chipUnder(event)?.request.id ?? null) : null);
     dispatch({ type: "pointer-move", point });
   }
@@ -1481,6 +1682,11 @@ export function AnnotatorCanvas({
       setPanning(false);
       return;
     }
+    if (maskStrokeNow.current !== null) {
+      extendBrush(event);
+      finishBrush("commit");
+      return;
+    }
     const button = pointerButton(event.button);
     if (button === null) return;
     const point = imagePoint(event);
@@ -1492,6 +1698,8 @@ export function AnnotatorCanvas({
     if (event !== undefined) releaseTouch(event);
     panNow.current = null;
     setPanning(false);
+    // An interrupted stroke keeps what was painted, as a lifted one does.
+    finishBrush("commit");
     dispatch({ type: "pointer-cancel" });
   }
 
@@ -1803,6 +2011,17 @@ export function AnnotatorCanvas({
               imageRendering: imageRenderingAt(view.zoom),
             }}
           />
+          {masks !== null && (
+            <MaskLayer
+              store={masks.store}
+              selectedId={masks.selectedId}
+              hiddenIds={masks.hiddenIds}
+              opacity={masks.opacity}
+              cache={maskCache}
+              zoom={view.zoom}
+              handle={maskLayerRef}
+            />
+          )}
           <svg
             data-testid="annotator-canvas"
             width={asset.width}
@@ -1843,6 +2062,14 @@ export function AnnotatorCanvas({
               highlightedVertex={highlightedVertex}
               {...(suggestion === null ? {} : { promptPoints: suggestion.points })}
             />
+            {brushInHand && hover !== null && activeClass !== null && masks.brush !== null && (
+              <MaskBrushCursor
+                at={hover}
+                diameter={masks.brush.diameter}
+                color={classColor(schema.classes.find((one) => one.name === activeClass), activeClass)}
+                erasing={masks.brush.mode === "erase"}
+              />
+            )}
           </svg>
           {/* The tags — HTML beside the picture, inert and screen-sized through
               `--vs-tag-scale`. Fed the committed document like the layer that

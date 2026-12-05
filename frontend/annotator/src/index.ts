@@ -46,7 +46,13 @@ export {
   toggleSelection,
   type Selection,
 } from "./core/state/selection";
-export { CommandLog, type Command } from "./core/state/commandLog";
+export { CommandLog, type Command, type CommandLogOptions } from "./core/state/commandLog";
+export {
+  deletedIds,
+  mergeCarried,
+  partitionStored,
+  type PartitionedAnnotations,
+} from "./core/state/carried";
 export {
   addAnnotationCommand,
   addAnnotationsCommand,
@@ -345,6 +351,104 @@ export {
   type BinaryMask,
   type ShapedGeometry,
 } from "./core/mask/shapes";
+// Native mask authoring: the lossless codec, raster edits, the mask document and its policy
+export {
+  MAX_MASK_COUNTS_LENGTH,
+  MAX_MASK_PIXELS,
+  MAX_MASK_SIDE,
+  MaskEncodingError,
+  checkMaskSize,
+  decodeMask,
+  decodeMaskCounts,
+  emptyMaskGeometry,
+  encodeMask,
+  encodeMaskRuns,
+  isMaskEmpty,
+  runsArea,
+} from "./core/mask/rle";
+export {
+  MAX_BRUSH_DIAMETER,
+  MIN_BRUSH_DIAMETER,
+  MaskEditError,
+  brushDiameter,
+  paintDisc,
+  paintMask,
+  paintPolygon,
+  paintRect,
+  paintSegment,
+  unionExtent,
+  type PaintMode,
+} from "./core/mask/paint";
+export {
+  addMaskAnnotation,
+  addMaskAnnotationCommand,
+  createMaskDocument,
+  isMaskAnnotation,
+  maskDocumentFromWire,
+  masksInDrawOrder,
+  partitionMasks,
+  removeMaskAnnotations,
+  removeMaskAnnotationsCommand,
+  replaceMaskAnnotations,
+  type MaskAnnotation,
+  type MaskDocument,
+} from "./core/mask/maskDocument";
+export {
+  maskEditability,
+  maskModeForTask,
+  type MaskEditability,
+  type MaskEditingMode,
+  type MaskRefusal,
+} from "./core/mask/maskPolicy";
+export {
+  MaskStroke,
+  beginMaskStroke,
+  maskRegionCommand,
+  newMaskCommand,
+  type MaskEditRefusal,
+  type MaskEditRefused,
+  type MaskEditResult,
+  type MaskRegion,
+  type MaskStrokeOptions,
+} from "./core/mask/maskEdit";
+export {
+  MaskCache,
+  indexContains,
+  indexMask,
+  maskContains,
+  topmostMaskAt,
+  type MaskCacheOptions,
+  type MaskIndex,
+} from "./core/mask/maskHit";
+export {
+  MaskBrushStroke,
+  beginMaskBrush,
+  maskBrushTarget,
+  stepBrushDiameter,
+  type MaskBrushPress,
+} from "./core/mask/maskBrush";
+export { maskOverlay, parseHexColor, type Rgb } from "./core/mask/maskOverlay";
+// The editor capability contract: what each geometry can do here, and how one is authored
+export {
+  ANNOTATION_TASK_NAMES,
+  ANNOTATION_TASKS,
+  GEOMETRY_CAPABILITIES,
+  capabilitiesForClass,
+  type AnnotationTask,
+  type ClassCapabilities,
+  type CreateMode,
+  type GeometryCapability,
+  type Residence,
+} from "./core/capabilities/geometry";
+export {
+  keypointsAuthoring,
+  keypointsMatchSpec,
+  maskAuthoring,
+  moveKeypoint,
+  nearestKeypoint,
+  type Extent,
+  type GeometryAuthoring,
+} from "./core/capabilities/authoring";
 // Interaction — the state machine: states, events, effects, and the runner
 export {
   IDLE,
@@ -495,6 +599,12 @@ export {
   TOGGLE_HAND,
   TOGGLE_HELP,
   TOGGLE_SUGGEST,
+  TOGGLE_ERASER,
+  NEW_MASK,
+  MASK_UNDO,
+  MASK_REDO,
+  DELETE_MASK,
+  MASK_BINDINGS,
   chordOf,
   classAction,
   classHotkeys,

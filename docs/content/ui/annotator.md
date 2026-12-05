@@ -629,9 +629,8 @@ it from there.
 
 The rail lists the project's whole set of tools whatever class is held: arming a box never hides
 the polygon another class draws, and pressing a shape the held class cannot produce arms the first
-class that can. A `mask` class can be declared, and the strip lists a disabled
-Mask button carrying the reason, because the annotator has no tool to draw or edit one - masks are import- and SDK-only for 1.0,
-and that is the stable support - and stored masks are kept as they are. A `keypoints` class gets a disabled Keypoints button likewise: the annotator
+class that can. A `mask` class gets the **brush** (below), reached by its digit like any shape. A
+`keypoints` class gets a disabled Keypoints button carrying the reason: the annotator
 draws its labels read-only and has no tool to place or move their points - keypoints are
 import- and SDK-only for 1.0, and that is the stable support. A visible keypoint is
 a filled dot in the class colour, an occluded one a hollow dot whose outline is six even dashes,
@@ -732,6 +731,44 @@ never wraps and never widens the page. None of its buttons takes the focus on pr
 canvas keeps the keyboard; a panel it opens (where it runs, the model list, the shape,
 Detail) gives the canvas the keyboard back when it closes after a pointer opened it, and
 returns focus to its trigger when the keyboard did.
+
+**While the brush is in hand, the tool's bar carries the brush** (`MaskOptions`), in one row:
+Paint and Erase (`E` toggles them), the size as a slider and a number in image pixels (`[` and
+`]` step it, unless a suggestion is open and owns the brackets), which mask the next stroke paints
+(*A stroke starts a new mask* or *Painting mask N*), *New mask* (`N`), and a settings button for
+the overlay's opacity and *One mask per pixel*. Below 48rem of bar the words, the slider and the
+bracket hint drop; the number stays. A class that takes no mask, or a frame that is not an image,
+replaces the controls with the reason; so does a class with a required attribute that has no
+default, while the next stroke would start a new mask, because the brush cannot set attributes and
+the kernel would refuse the new mask. Its stored masks can still be selected and painted, and
+erased. The cursor is a circle the brush's size.
+
+A stroke paints the selected mask when its class is the class in hand; otherwise an add stroke
+starts a new mask, and an erase stroke clears the topmost visible mask under the press (a mask hidden with its eye is never painted or erased). Masks may overlap
+by default; with *One mask per pixel* on, painting a pixel takes it from every other mask in the
+same undo step. That setting is per browser and is the only thing that decides ownership: the
+project's annotation task does not. Masks draw under the vector shapes in their class colour,
+the selected one brighter. With Select, a click picks the topmost mask under it once no shape
+answers there.
+
+A stroke that cannot land (a stored mask whose size is not the image's, a mask whose counts do not
+decode, a mask the kernel's length limit would refuse) changes nothing and says why in a notice at
+the stage's top right. Such a mask is shown with a lock and kept exactly as stored. Erasing every
+pixel keeps an empty mask; only *Delete mask* (or `Delete` while it is selected) removes it.
+
+**Masks have their own undo history.** While the brush is in hand or a mask is selected, `Mod+Z`,
+`Mod+Shift+Z` and `Delete` act on masks, and the bar's undo and redo do too. A stroke is one step,
+and a stroke that starts a mask undoes the mask with it. A save, by `Mod+S` or the autosave, sends
+the frame's masks with its shapes, and the autosave waits for a stroke to finish. Switching tool,
+a pan, or the window losing focus mid-stroke lands what was painted; switching frame mid-stroke
+discards the stroke, as `Escape` or a second finger does.
+
+**The panel lists the frame's masks** (`MaskSection`), below the annotations, in draw order: class,
+area and an eye each. Selecting one opens its class, state and who made it, with the model's lines
+for a model's mask. Masks a model or an import made carry a tick box: untick the ones to throw away
+and press *Keep N, discard M*. That deletes the unticked ones as one undo step and keeps the rest
+exactly as they were, provenance included; nothing is written until the frame saves. A model's mask
+the brush corrects stays the model's.
 
 **At the rail's foot, the two controls about looking rather than drawing**: hide/show all
 objects (`Eye` / `EyeOff`, pressed while everything is hidden), which writes the same hidden

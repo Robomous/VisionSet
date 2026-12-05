@@ -69,6 +69,13 @@ import {
   ZOOM_IN,
   ZOOM_OUT,
   TOGGLE_HAND,
+  TOGGLE_ERASER,
+  NEW_MASK,
+  MASK_UNDO,
+  MASK_REDO,
+  DELETE_MASK,
+  COARSER_SUGGESTION,
+  FINER_SUGGESTION,
   TOGGLE_HELP,
   TOGGLE_TAGS,
   TOGGLE_INFO,
@@ -137,6 +144,13 @@ function hostPhrase(name: string): string {
   if (name === TOGGLE_TAGS) return "Open or close the frame's tags";
   if (name === TOGGLE_INFO) return "Open or close the frame's information";
   if (name === TOGGLE_HAND) return "Turn the hand on or off — with it on, any drag pans";
+  if (name === TOGGLE_ERASER) return "Brush: switch between painting and erasing";
+  if (name === NEW_MASK) return "Brush: let go of the mask, so the next stroke starts a new one";
+  if (name === MASK_UNDO) return "Undo the last mask edit — masks keep their own history";
+  if (name === MASK_REDO) return "Redo the last mask edit";
+  if (name === DELETE_MASK) return "Delete the selected mask";
+  if (name === COARSER_SUGGESTION) return "A smaller brush, or a coarser suggested outline";
+  if (name === FINER_SUGGESTION) return "A larger brush, or a finer suggested outline";
   return name;
 }
 

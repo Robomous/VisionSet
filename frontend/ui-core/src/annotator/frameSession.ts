@@ -43,6 +43,9 @@
  * save of a box. The two plans are disjoint by geometry and travel as one;
  * `minted` maps local ids from either, since a local id is unique across both.
  *
+ * An image's raster masks are a third document of the same kind: built and
+ * rebuilt with the others, planned by `planMaskSave`, sent in the same save.
+ *
  * ## Plain TypeScript with a subscription
  *
  * The rules are a handful of moves on three values, and they have to be
@@ -55,20 +58,22 @@
 import {
   AnnotatorStore,
   documentFromWire,
+  maskDocumentFromWire,
   parseAssetDescriptor,
   scanDocumentFromWire,
-  type Annotation,
   type AssetDescriptor,
-  type ScanAnnotation,
+  type MaskDocument,
   type ScanDocument,
 } from "@visionset/annotator";
 
 import {
   mergePlans,
+  planMaskSave,
   planSave,
   planScanSave,
   sameAnnotations,
   settledSave,
+  type PlannedAnnotation,
   type SavePlan,
   type SaveResult,
   type WireAnnotation,
@@ -80,6 +85,8 @@ export interface FrameState {
   readonly store: AnnotatorStore;
   /** A scan's cuboids, in their own store; `null` on an image. Replaced with `store`. */
   readonly scanStore: AnnotatorStore<ScanDocument> | null;
+  /** An image's raster masks, in their own store and history; `null` on a scan. Replaced with `store`. */
+  readonly maskStore: AnnotatorStore<MaskDocument> | null;
   /** The frame's rows as the server holds them, as far as this page knows. */
   readonly server: readonly WireAnnotation[];
   /** Local id → the server's id, for each shape created here and stored. */
@@ -100,13 +107,37 @@ function scanStoreOf(
     : null;
 }
 
-/** Both stores, from one read or one document's worth of annotations. */
+/**
+ * What one mask history may keep, in counts characters: each step holds the
+ * counts it wrote, so this bounds raster history rather than a number of
+ * strokes. A JavaScript string keeps a character in two bytes, so this is
+ * 64 MiB of strings.
+ */
+export const MASK_HISTORY_CHARACTERS = 32 * 1024 * 1024;
+
+function maskStoreOf(
+  asset: AssetDescriptor,
+  schema: unknown,
+  annotations: readonly unknown[],
+): AnnotatorStore<MaskDocument> | null {
+  return asset.modality === "point_cloud"
+    ? null
+    : new AnnotatorStore<MaskDocument>(maskDocumentFromWire({ asset, schema, annotations }), undefined, {
+        maxCost: MASK_HISTORY_CHARACTERS,
+      });
+}
+
+/** Every store, from one read or one document's worth of annotations. */
 function storesOf(
   asset: AssetDescriptor,
   schema: unknown,
   annotations: readonly unknown[],
-): Pick<FrameState, "store" | "scanStore"> {
-  return { store: storeOf(asset, schema, annotations), scanStore: scanStoreOf(asset, schema, annotations) };
+): Pick<FrameState, "store" | "scanStore" | "maskStore"> {
+  return {
+    store: storeOf(asset, schema, annotations),
+    scanStore: scanStoreOf(asset, schema, annotations),
+    maskStore: maskStoreOf(asset, schema, annotations),
+  };
 }
 
 export class FrameSession {
@@ -136,14 +167,17 @@ export class FrameSession {
   readonly getSnapshot = (): FrameState => this.state;
 
   /** What a save sent now would carry — read live, never from a render. */
-  plan(): SavePlan<Annotation | ScanAnnotation> {
-    const { store, scanStore, server, minted } = this.state;
-    const image = planSave(store.document, server, minted);
-    return scanStore === null ? image : mergePlans(image, planScanSave(scanStore.document, server, minted));
+  plan(): SavePlan<PlannedAnnotation> {
+    const { store, scanStore, maskStore, server, minted } = this.state;
+    return mergePlans(
+      planSave(store.document, server, minted),
+      ...(scanStore === null ? [] : [planScanSave(scanStore.document, server, minted)]),
+      ...(maskStore === null ? [] : [planMaskSave(maskStore.document, server, minted)]),
+    );
   }
 
   /** A save landed: the server holds what it answered. The document is untouched. */
-  saved(plan: SavePlan<Annotation | ScanAnnotation>, result: SaveResult): void {
+  saved(plan: SavePlan<PlannedAnnotation>, result: SaveResult): void {
     const { server, minted } = settledSave(this.state.server, this.state.minted, plan, result);
     this.set({ ...this.state, server, minted });
   }
@@ -178,10 +212,12 @@ export class FrameSession {
     this.schema = schema;
     const { document } = this.state.store;
     const scanAnnotations = [...(this.state.scanStore?.document.annotations.values() ?? [])];
+    const masks = [...(this.state.maskStore?.document.annotations.values() ?? [])];
     this.set({
       ...this.state,
       store: storeOf(document.asset, schema, [...document.annotations.values()]),
       scanStore: scanStoreOf(document.asset, schema, scanAnnotations),
+      maskStore: maskStoreOf(document.asset, schema, masks),
     });
   }
 

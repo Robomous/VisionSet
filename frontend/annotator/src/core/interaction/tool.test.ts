@@ -25,13 +25,14 @@ function classOf(name: string, ...geometries: LabelClass["geometries"]): LabelCl
   return { name, geometries, color: null, attributes: [] };
 }
 
-/** A box, a box-or-polygon, a pure tag, a tag that is also drawable, and a mask. */
+/** A box, a box-or-polygon, a pure tag, a tag that is also drawable, a mask, and keypoints. */
 const CLASSES = [
   classOf("box-only", "bbox"),
   classOf("either", "bbox", "polygon"),
   classOf("tag-only", "classification_tag"),
   classOf("tag-and-box", "bbox", "classification_tag"),
-  classOf("unbuildable", "mask"),
+  classOf("painted", "mask"),
+  classOf("unbuildable", "keypoints"),
 ];
 
 const SCHEMA: AnnotationSchema = {
@@ -48,11 +49,13 @@ const DOCUMENT: AnnotationDocument = createDocument(ASSET, SCHEMA);
 describe("which of a class's geometries can be drawn", () => {
   it("lists only the ones with a tool behind them", () => {
     expect(drawableGeometries(classOf("x", "bbox", "polygon"))).toEqual(["bbox", "polygon"]);
-    // `classification_tag` has no canvas gesture and `mask` has no model at all,
+    // `classification_tag` has no canvas gesture and `keypoints` no tool yet,
     // so both drop out — and the class is still drawable through what is left.
-    expect(drawableGeometries(classOf("x", "mask", "polyline", "classification_tag"))).toEqual([
+    expect(drawableGeometries(classOf("x", "keypoints", "polyline", "classification_tag"))).toEqual([
       "polyline",
     ]);
+    // A mask is painted with the brush, after every shape tool.
+    expect(drawableGeometries(classOf("x", "mask", "polygon"))).toEqual(["polygon", "mask"]);
   });
 
   it("draws a rotated box with its own tool, after the axis-aligned one", () => {
@@ -61,7 +64,7 @@ describe("which of a class's geometries can be drawn", () => {
 
   it("is empty for a class that draws nothing, whichever reason", () => {
     expect(drawableGeometries(classOf("x", "classification_tag"))).toEqual([]);
-    expect(drawableGeometries(classOf("x", "mask"))).toEqual([]);
+    expect(drawableGeometries(classOf("x", "keypoints"))).toEqual([]);
   });
 
   it("answers in one order, whatever order the class was written in", () => {
@@ -105,6 +108,10 @@ describe("resolving the tool", () => {
       expect(toolFor(DOCUMENT, "tag-only", preferred)).toBe("select");
       expect(toolFor(DOCUMENT, "unbuildable", preferred)).toBe("select");
     }
+  });
+
+  it("answers the brush for a mask class", () => {
+    expect(toolFor(DOCUMENT, "painted", "bbox")).toBe("mask");
   });
 
   it("draws with a class that is both taggable and drawable", () => {
