@@ -160,6 +160,8 @@ export interface SchemaSize {
   readonly polyline?: boolean;
   /** Append a `crate` rotated-box class, after any lane class. */
   readonly obb?: boolean;
+  /** Append a `road` mask class, after the rest. */
+  readonly mask?: boolean;
 }
 
 const CENTERLINE = {
@@ -176,6 +178,13 @@ const CRATE = {
   attributes: [],
 } satisfies Wire["SchemaVersionOut"]["classes"][number];
 
+const ROAD = {
+  name: "road",
+  geometries: ["mask"],
+  color: "#a855f7",
+  attributes: [],
+} satisfies Wire["SchemaVersionOut"]["classes"][number];
+
 function schemaOfSize(size: SchemaSize | undefined): Wire["SchemaVersionOut"] {
   const base = {
     ...SCHEMA,
@@ -183,6 +192,7 @@ function schemaOfSize(size: SchemaSize | undefined): Wire["SchemaVersionOut"] {
       ...SCHEMA.classes,
       ...(size?.polyline === true ? [CENTERLINE] : []),
       ...(size?.obb === true ? [CRATE] : []),
+      ...(size?.mask === true ? [ROAD] : []),
     ],
   };
   const want = size?.classes ?? base.classes.length;
