@@ -300,8 +300,8 @@ error, because quietly fetching something else would produce weights whose ident
 misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
-lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py` and
-`rfdetr_provider.py`. Licence and
+lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py`,
+`rfdetr_provider.py`, `siglip_provider.py` and `owl_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -330,6 +330,8 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | RF-DETR-Seg xlarge | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b` | Roboflow | apache-2.0 | Open | Admitted |
 | RF-DETR-Seg 2xlarge | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0` | Roboflow | apache-2.0 | Open | Admitted |
 | SigLIP 2 base | `google/siglip2-base-patch16-224` | `75de2d55` | Google | apache-2.0 | Open | Admitted |
+| OWLv2 base | `google/owlv2-base-patch16-ensemble` | `cfd3195b` | Google | apache-2.0 | Open | Admitted |
+| OWL-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
@@ -346,7 +348,9 @@ release assets the checkpoints were converted from), Roboflow for RF-DETR (its H
 and the README of its Apache-2.0 repository naming Nano, Small, Medium and Large as the
 Apache-2.0 detection sizes and every RF-DETR-Seg size, Nano through 2XLarge, as Apache-2.0),
 Google for SigLIP 2 (its Hub organisation, linked from the SigLIP 2 README of its Apache-2.0
-`big_vision` repository), and SlimSAM's first author for SlimSAM. The
+`big_vision` repository), Google for OWLv2 and OWL-ViT (its Hub organisation, and the OWL-ViT
+README of its Apache-2.0 `scenic` repository, which licenses the checkpoints Apache 2.0), and
+SlimSAM's first author for SlimSAM. The
 CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
 Their lineage includes data published for research or academic use only - ImageNet, Objects365,
 Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
@@ -782,8 +786,9 @@ and drivers are found
 through an entry-point group, so one somebody `pip`-installed serves families this repository
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
 `point_suggest`, the Grounding DINO families for `text_detect`, and RF-DETR (`rf_detr` for
-boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) for `class_list`, and SigLIP 2
-(`siglip`) for `text_detect` answered as whole-image tags.
+boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) for `class_list`, SigLIP 2
+(`siglip`) for `text_detect` answered as whole-image tags, and OWLv2 and OWL-ViT (`owlv2`,
+`owlvit`) for `text_detect` answered in boxes.
 
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
@@ -874,6 +879,29 @@ recall is not measured. Only `google/siglip2-base-patch16-224` at 224 px is cura
 apart, so a connection to any of them reads as `siglip`; the load refuses one whose config names
 an architecture other than `SiglipModel`, or whose tokenizer is not SigLIP 2's Gemma tokenizer,
 with `INFERENCE_CONNECTION_NOT_RUNNABLE`.
+
+**OWLv2 and OWL-ViT find what words name, in boxes.** The `owl` driver runs OWLv2
+(`owlv2`) and OWL-ViT (`owlvit`) detectors, two families with their own post-processing. Each is
+asked with words (`text_detect`) for `detect` and answers only in `bbox`; asking for `segment`,
+`classify` or any other task, for another shape, or with a class list, points or no prompt is
+refused before a model is loaded. Each class name is its own text query, read lower-cased with
+`_` and `-` as spaces and no prompt template, and every box answers under the one query it
+scores highest, so a label is always exactly one class asked for, never two run together. Names
+that differ only in case are asked once, under the first spelling; two different names that
+would read as the same text (`traffic_light` and `traffic light`) are refused with
+`UNSUPPORTED_PROMPT` rather than merged, and so is a name longer than the 16 tokens OWL's text
+encoder reads, start and end included, which is refused once the tokenizer is loaded and before
+the weights are, never cut short. The score is the query's sigmoid, the floor is inclusive, and
+overlapping boxes are suppressed across classes as for Grounding DINO. A name the picture does
+not show scores low and gets no box. **Scores run lower than Grounding DINO's**: on COCO
+photographs OWLv2's right answers scored 0.37 to 0.73 and OWL-ViT's 0.16 to 0.64, with a cup below
+0.1, so the default floor of `0.35` drops many OWL-ViT boxes; lower it, as the runs below did with `0.2`. OWLv2 pads
+the picture to a square at the bottom and right before resizing, so its boxes are scaled by the
+longer side and clipped to the picture; OWL-ViT resizes without padding, so each axis scales by
+its own side. Image-guided (one-shot) detection is not offered. `google/owlvit-large-patch14` is
+Apache-2.0 but publishes only `pytorch_model.bin`, which safetensors-only loading refuses, so it
+is not offered; typed in as a connection, its download is refused with
+`INFERENCE_SECURITY_RESTRICTED`.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - qualified by one of its declared `architectures` where an installed
@@ -1481,6 +1509,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
 | RF-DETR (`rf-detr`) | class list detect | cpu | Class mapping, `N/A`-slot suppression, per-axis scaling, clamping, the score floor, no suppression and every refusal on literals; the real `RfDetrImageProcessor` and post-processor over hand-written logits (`test_rfdetr_provider.py`) | In CI, any forward pass. On demand: all four checkpoints on five photographs, recorded below; detection quality is not measured |
 | SigLIP 2 (`siglip`) | text classify | cpu | Admission, manifest, every refusal and the load gates; the score, the floor, single- and multi-label and de-duplication on literals; a randomly initialised `SiglipModel` with the real `SiglipImageProcessor`, compared with the model's own forward pass (`test_siglip_provider.py`) | In CI, any forward pass. On demand: the curated checkpoint on cpu and two CUDA GPUs on six COCO photographs, recorded below; classification quality and recall are not measured |
+| OWLv2, OWL-ViT (`owl`) | text detect | cpu | Admission, manifests, the safetensors refusal of OWL-ViT large, family resolution and every refusal; the query rules, padded and unpadded coordinate restoration, clipping, the floor and suppression on literals; the real OWL image processors over hand-written outputs, EXIF orientation, a phrase that matches nothing (`test_owl_provider.py`) | In CI, any forward pass. On demand: both checkpoints on cpu and two CUDA GPUs on a COCO photograph and its transpose, and a CLI flow through export, recorded below; detection quality is not measured |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
@@ -1738,8 +1767,45 @@ admitted ones but with different SHA-256s; the admitted graphs were built with t
 1.22.0. `parity.py` passed on the fresh graphs and wrote a `reference.json` with the same masks and
 confidences. The browser runs above used the admitted graphs, which match the registry.
 
+**OWLv2 and OWL-ViT on photographs, 2026-12-05.** The script ran
+`google/owlv2-base-patch16-ensemble` @ `cfd3195ba4ea9592eec887ded089f4c08eff231d` and
+`google/owlvit-base-patch32` @ `cbc355fb364588351c5d51c7f74465e8e7ec6f72` on COCO val2017
+`000000039769` (640 x 480, two cats and two remotes) and its transpose, asking for `cat`, with
+`--detection-absent giraffe` and `--detection-floor 0.2`, on `cpu`, `cuda` (RTX 4070) and `cuda:1`
+(RTX 5070 Ti), from a wheel built at this change with `uv build --wheel` and installed with the
+locked constraints: Python 3.13.12, torch 2.15.0+cu132, transformers 5.24.1. Every connection ran
+in fp32 and all six runs passed: 8 and 7 files downloaded and integrity-checked, both cats found
+on both images, `giraffe` answered with no candidate on every image, two labels pre-labeled per
+image, reviewed, released and verified with the pinned `model_ref`. The box is x, y, width,
+height; the seconds are a warm interactive detection on `cuda:1`; memory is peak allocated.
+
+| Model | Photograph, top cat | Transpose, top cat | Warm detect | Peak memory |
+| --- | --- | --- | --- | --- |
+| OWLv2 base | 0.68, 6.6, 51.3, 322.8 x 425.7 | 0.65, 55.3, 6.7, 422.2 x 311.8 | 0.09 s (cpu 2.2 s) | 771 MiB |
+| OWL-ViT base | 0.29, 325.0, 20.4, 315.0 x 352.8 | 0.64, 53.8, 3.5, 421.8 x 296.1 | 0.03 s (cpu 0.28 s) | 620 MiB |
+
+OWLv2's transpose box is the photograph's with its axes swapped, within 11 pixels, on a picture
+padded at the bottom in one orientation and at the right in the other; scaling by the picture's
+own sides instead of the padded square would have shrunk it by a quarter on one axis. The second
+cat scored 0.62 (OWLv2) and 0.25 (OWL-ViT). The same day, from the source tree, both ran on
+`coffee.png` and COCO `000000000785` (a skier): OWLv2 found the cup at 0.45 and the person at
+0.37, OWL-ViT the person at 0.33 and the cup below 0.1; boxes matched transformers' own
+`post_process_object_detection` to the decimal before clipping. fp16 on `cuda:1` answered within
+0.01 in confidence of fp32, and within 1 pixel except one OWLv2 cat box whose width changed by
+10.5 pixels. A
+full CLI flow ran with each on a throwaway workspace (OWLv2 on `cuda:1`, OWL-ViT on `cuda`) at a
+floor of 0.2: a schema of `cat`, `remote_control`, `Person`, `cup` and `giraffe`, three
+photographs ingested, `inference propose` on the cats with the proposals accepted through
+`inference accept --only`, `batch pre-label` on the rest, `annotation list` reading every label
+back from a fresh process, review to `accepted`, `batch finish --promote`, `release publish` and
+`release verify`, and `coco` and `ultralytics` exports. OWLv2 wrote 6 labels and OWL-ViT 4;
+neither wrote a `giraffe`. Every COCO `bbox` equalled its stored label to the four decimals COCO
+writes (largest difference 4.9e-5 px), and every YOLO line, scaled back to pixels, to within
+6.4e-4 px. `--task segment` was refused before a model loaded. Not compared: parity with Google's
+own scenic implementation; image-guided detection.
+
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
-phrase, and RF-DETR on five photographs; RF-DETR-Seg's masks were checked against the library's
+phrase, RF-DETR on five photographs, OWLv2 and OWL-ViT on three; RF-DETR-Seg's masks were checked against the library's
 own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and

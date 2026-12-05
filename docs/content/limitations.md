@@ -146,6 +146,15 @@ evidence ids and no `target` report.
   returns mostly nothing; lower the floor in the dialog, or use the CLI, MCP, REST or the SDK.
   SigLIP 1 and fine-tuned classification heads share the family `siglip` and are refused at load.
   Only `google/siglip2-base-patch16-224` is admitted.
+- **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
+  weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.
+  Their sigmoid scores run lower than Grounding DINO's - OWL-ViT's right answers scored 0.16 to
+  0.64 and a cup below 0.1 - so the default floor of `0.35` drops many of their boxes; pass a
+  lower `minimum_confidence`, such as `0.2`. A class name longer than 16 text tokens is refused,
+  not shortened. Image-guided (one-shot) detection is not offered. Only
+  `google/owlv2-base-patch16-ensemble` and `google/owlvit-base-patch32` are admitted;
+  `google/owlvit-large-patch14` publishes only `pytorch_model.bin` and is refused by
+  safetensors-only loading.
 
 ## Platforms
 

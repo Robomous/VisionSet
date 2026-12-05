@@ -187,7 +187,8 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 
 ### Verdicts recorded today
 
-Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04. The evidence itself is in
+Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04; the SigLIP 2, OWLv2 and
+OWL-ViT entries on 2026-12-05. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -213,11 +214,14 @@ sources behind each verdict are in the next table.
 | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b62d262ccea3d901485a71a84235c38ae` | server | admitted | as seg nano |
 | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0213deba48a862e16d9e8a69b176cf3df` | server | admitted | as seg nano |
 | `google/siglip2-base-patch16-224` | `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2` | server | admitted | Apache-2.0 in Google's own Hub organisation, linked from the SigLIP 2 README of Google's Apache-2.0 big_vision repository; no third-party base model; WebLI lineage a caveat; every file pinned by a manifest |
+| `google/owlv2-base-patch16-ensemble` | `cfd3195ba4ea9592eec887ded089f4c08eff231d` | server | admitted | Apache-2.0 in Google's own Hub organisation, and the OWL-ViT README of Google's Apache-2.0 scenic repository licenses its checkpoints Apache 2.0; CLIP ViT-B/16 base (MIT) a caveat; WebLI pseudo-annotations, LVIS base and COCO-image lineage a caveat; every file pinned by a manifest |
+| `google/owlvit-base-patch32` | `cbc355fb364588351c5d51c7f74465e8e7ec6f72` | server | admitted | as OWLv2 base; CLIP ViT-B/32 base; Objects365 and Visual Genome lineage a caveat |
+| `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2 rows on 2026-12-05.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -246,6 +250,13 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | SigLIP 2 | provenance | [`google-research/big_vision@7f662cea` SigLIP 2 README](https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/configs/proj/image_text/README_siglip2.md) | links the `google/siglip2` Hub collection as the transformers release. Its licence section: "All software is licensed under the Apache License, Version 2.0" and "All other materials are licensed under" CC BY 4.0; it names neither for the checkpoints, and both are permissive. The repository is Apache-2.0 |
 | SigLIP 2 | base model, training data | [arXiv 2502.14786](https://arxiv.org/abs/2502.14786), sections 2 and 2.5 | no external initialisation named; B/16 refined by active data curation with Google's own SigLIP 2 So400m as teacher, fine-tuned on the curated dataset of Evans et al. 2024; WebLI (10 billion images) never published |
 | SigLIP 2 | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus tokenizers (the Gemma tokenizer loads from `tokenizer.json`; neither sentencepiece nor protobuf is imported) and torchvision, which `SiglipImageProcessor` resizes and normalises with |
+| OWLv2 base, OWL-ViT base | weights | Hub model cards at the pinned commits ([OWLv2](https://huggingface.co/google/owlv2-base-patch16-ensemble/blob/cfd3195ba4ea9592eec887ded089f4c08eff231d/README.md), [OWL-ViT](https://huggingface.co/google/owlvit-base-patch32/blob/cbc355fb364588351c5d51c7f74465e8e7ec6f72/README.md)) | `license: apache-2.0`, in Google's own `google` organisation, ungated |
+| OWLv2, OWL-ViT | provenance | [`google-research/scenic@77d19427` OWL-ViT README](https://github.com/google-research/scenic/blob/77d19427a71d9fb8318b656d9710d4dfd7af0ba7/scenic/projects/owl_vit/README.md) | lists OWLv1 CLIP ViT-B/32 (`clip_vit_b32_b0203fc`) and OWLv2 CLIP B/16 ST/FT ens (`owl2-b16-960-st-ngrams-curated-ft-lvisbase-ens-cold-weight-05`) among the public checkpoints; "Both the code and the model checkpoints are licensed under the Apache 2.0 license". The repository is Apache-2.0 |
+| OWLv2, OWL-ViT | base model | [`openai/CLIP@d05afc43`](https://github.com/openai/CLIP/blob/d05afc436d78f1c48dc0dbf8e5980a9d471f35f6/clip/clip.py), its LICENSE and model card | both towers start from OpenAI's CLIP ViT-B/32 (OWL-ViT) or ViT-B/16 (OWLv2), published by URL from an MIT repository; the model card says the training data will not be released and is not meant as the basis of a commercial model, and states no terms for the weights. OWLv2's pseudo-labels were made by OWL-ViT CLIP L/14, Google's own, listed as Apache-2.0 in the scenic README |
+| OWL-ViT base | training data | [arXiv 2205.06230v2](https://arxiv.org/abs/2205.06230v2), table 1 row 14 | ViT-B/32 with a CLIP backbone, detection-trained on Objects365 and Visual Genome at 768 px. Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
+| OWLv2 base | training data | [arXiv 2306.09683v3](https://arxiv.org/abs/2306.09683v3), sections 3.1 and 3.2; the scenic config name | self-trained on OWL-ViT pseudo-annotations of WebLI (about 10 billion images, never published), then fine-tuned on LVIS base and weight-averaged with the self-trained checkpoint. LVIS annotates COCO images, which the [COCO terms](https://github.com/cocodataset/cocodataset.github.io/blob/5e1c4da72464b1c6f068df0c02c91e3000ea62c4/dataset/termsofuse.htm) leave to the Flickr Terms of Use |
+| OWLv2, OWL-ViT | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus tokenizers (the CLIP tokenizer loads from `vocab.json` and `merges.txt`) and torchvision, which the OWL image processors resize and normalise with |
+| OWL-ViT large | weights format | [Hub tree at `faf39bb4`](https://huggingface.co/google/owlvit-large-patch14/tree/faf39bb4c1f3ff75544daacd5fd327e9101ecff7) | `license: apache-2.0`, but the only weights file is `pytorch_model.bin`, SHA-256 `9be84226...`; no `model.safetensors` at this revision |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
@@ -277,6 +288,8 @@ in the item's note in `inference/evidence.py`.
 | Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
 | RF-DETR nano, small, medium and large | training data | Objects365 pre-training, COCO 2017 | Objects365 "available for the academic purpose only"; COCO images under Flickr's terms of use |
 | RF-DETR-Seg, all six sizes | training data | Objects365 pseudo-labelled with SAM 2 instance masks, then COCO 2017 | as the detectors; the paper does not name the SAM 2 checkpoint that labelled Objects365 |
+| OWL-ViT base | base model, training data | OpenAI CLIP ViT-B/32 (unreleased image-caption data); Objects365 and Visual Genome | CLIP's model card: the data will not be released and is not meant as the basis of a commercial model; Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
+| OWLv2 base | base model, training data | OpenAI CLIP ViT-B/16; WebLI pseudo-annotations; LVIS base on COCO images | as OWL-ViT for CLIP; WebLI never published, so there are no terms to read; COCO images under Flickr's terms of use |
 
 ## The artifact manifest
 
