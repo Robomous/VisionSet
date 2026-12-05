@@ -522,6 +522,29 @@ export {
   reassignedAttributes,
 } from "./core/interaction/draft";
 export { setVertexOccludedCommand } from "./core/interaction/vertexVisibility";
+export {
+  DEFAULT_SMOOTH_STRENGTH,
+  MAX_SMOOTH_STRENGTH,
+  MIN_SMOOTH_STRENGTH,
+  NUDGE_STEP,
+  NUDGE_STEP_FAR,
+  nearestEnds,
+  steppedVertex,
+  type LaneEnd,
+} from "./core/geometry/lane";
+export {
+  applySmoothedLaneCommand,
+  deleteVertexCommand,
+  extendLaneCommand,
+  insertVertexAfterCommand,
+  joinLanesCommand,
+  joinRefusal,
+  nudgeVertexCommand,
+  reverseLaneCommand,
+  smoothedLanePreview,
+  splitLaneCommand,
+  type JoinRefusal,
+} from "./core/interaction/laneCommands";
 // The suggest session — ephemeral by construction: no effects, no store,
 // nothing in the command log until `acceptedAnnotations` are added like any shape
 export {

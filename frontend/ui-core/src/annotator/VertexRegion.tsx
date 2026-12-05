@@ -15,8 +15,13 @@
 import {
   DEFAULT_BINDINGS,
   VERTEX_VISIBILITY,
+  NUDGE_STEP,
+  NUDGE_STEP_FAR,
+  deleteVertexCommand,
+  insertVertexAfterCommand,
   isVertexOccluded,
   keystrokeOf,
+  nudgeVertexCommand,
   registryOf,
   resolve,
   setVertexOccludedCommand,
@@ -28,6 +33,8 @@ import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { Toggle } from "@robomous/ui-core";
+
+import { LaneTools } from "./LaneTools";
 
 /** Cells per row, matching `grid-cols-5`: five fit three-digit numbers in the 288px panel. */
 const VERTEX_COLUMNS = 5;
@@ -48,6 +55,18 @@ const MOVES: Readonly<Record<string, (at: number, last: number) => number>> = {
   ArrowUp: (at) => (at - VERTEX_COLUMNS >= 0 ? at - VERTEX_COLUMNS : at),
   Home: () => 0,
   End: (_at, last) => last,
+  PageDown: (at, last) => Math.min(at + PAGE, last),
+  PageUp: (at) => Math.max(at - PAGE, 0),
+};
+
+/** Vertices a Page key skips, so a long lane is crossed in a few presses. */
+const PAGE = 10;
+
+const NUDGE_KEYS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
 };
 
 export function VertexRegion({
@@ -75,18 +94,48 @@ export function VertexRegion({
     if (command !== null) store.execute(command);
   }
 
+  function execute(command: ReturnType<typeof nudgeVertexCommand>): void {
+    if (command !== null) store.execute(command);
+  }
+
+  function select(index: number): void {
+    const next = Math.max(0, index);
+    setActive(next);
+    highlight(next);
+    toolbar.current?.querySelector<HTMLElement>(`[data-vertex-index="${next}"]`)?.focus();
+  }
+
   function highlight(index: number | null): void {
     store.highlightVertex(index === null ? null : { id: annotationId, index });
   }
 
   function handleKeyDown(event: ReactKeyboardEvent<HTMLDivElement>): void {
     if (event.nativeEvent.isComposing) return;
+    const at = focused.current ?? tabStop;
+    const nudge = NUDGE_KEYS[event.key];
+    if (nudge !== undefined && event.altKey && !event.ctrlKey && !event.metaKey) {
+      event.preventDefault();
+      const step = event.shiftKey ? NUDGE_STEP_FAR : NUDGE_STEP;
+      if (!readOnly) execute(nudgeVertexCommand(store.document, annotationId, at, nudge[0] * step, nudge[1] * step));
+      return;
+    }
+    if (!readOnly && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      if (event.key === "Delete" || event.key === "Backspace") {
+        event.preventDefault();
+        execute(deleteVertexCommand(store.document, annotationId, at));
+        select(Math.min(at, last - 1));
+        return;
+      }
+      if (event.key === "Insert") {
+        event.preventDefault();
+        execute(insertVertexAfterCommand(store.document, annotationId, at));
+        return;
+      }
+    }
     const move = MOVES[event.key];
     if (move !== undefined && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
-      const next = move(focused.current ?? tabStop, last);
-      setActive(next);
-      toolbar.current?.querySelector<HTMLElement>(`[data-vertex-index="${next}"]`)?.focus();
+      select(move(at, last));
       return;
     }
     const keystroke = keystrokeOf({
@@ -124,7 +173,8 @@ export function VertexRegion({
       </div>
       {!readOnly && (
         <p className="px-1 text-xs text-muted-foreground" data-testid="vertex-hint">
-          Press a vertex to mark it occluded.
+          Press a vertex to mark it occluded. Arrows, Home, End and Page keys move between vertices;
+          Alt+arrows nudge, Insert adds and Delete removes one.
         </p>
       )}
       {/* About seven rows of the foundation's `sm` toggle (24px), and a part of the
@@ -177,6 +227,9 @@ export function VertexRegion({
           })}
         </div>
       </div>
+      {!readOnly && (
+        <LaneTools store={store} annotationId={annotationId} geometry={geometry} vertex={tabStop} onVertex={select} />
+      )}
     </div>
   );
 }

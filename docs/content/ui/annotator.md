@@ -384,6 +384,28 @@ is found on a lane. Only the pointed-at vertex is numbered: forty numbers over t
 would hide the lane they label. Ctrl/⌘+Z and Shift+Ctrl/⌘+Z on a focused toggle undo and
 redo; see the keyboard note under the pinned version.
 
+**Lane corrections, under the toggles while a lane is selected and the page is writable.** The
+vertex in hand is the toolbar's tab stop, numbered as `3 / 6` between previous and next
+buttons; Page Up and Page Down skip ten vertices on a long lane. Each control is one undoable
+edit, and a control that cannot act stays in place, `aria-disabled`, with the reason in its
+name.
+
+| Control | Effect |
+| --- | --- |
+| Add (Insert) | A vertex at the middle of the segment after the vertex in hand; it takes that vertex's visibility |
+| Delete (Delete) | Removes the vertex in hand and its visibility; refused at two vertices |
+| Nudge (Alt+arrows, Shift for ten) | Moves the vertex one image pixel, clamped to the image; fractional coordinates are kept |
+| Extend start / end | One vertex continuing the last segment's direction and length, recorded `visible` when the lane records visibility; refused when the image edge would clamp it onto the end |
+| Reverse | Walks the lane from its other end, visibility turned with its points. Never done implicitly; `tusimple` refuses a lane whose Y does not ascend, and this is the explicit way to fix its direction |
+| Split | Cuts at an interior vertex into two lanes of the same class, attributes and provenance; both keep the cut vertex, so nothing is lost |
+| Join | Merges a chosen lane into this one at their nearest ends. Refused unless class, provenance, model and attributes match. A coinciding vertex is kept once; a lane that recorded no visibility joins as `unlabeled`, never as a guess |
+| Smooth (Preview, Apply, Cancel) | Pulls each interior vertex toward its neighbours' midpoint. Ends, vertex count, order and visibility stay; the preview is drawn but not in the history until Apply |
+
+A lane is never closed and vertex order is never changed by any of them. Correcting a model's
+lane edits geometry only: its provenance, model, confidence and class stay, so it is still
+reviewed as a proposal. Endpoint extension is by button, not by a canvas click: a press on
+the canvas under the select tool is already a selection or a drag.
+
 In the read-only mode the toggles stay, **disabled rather than hidden** — `aria-disabled`,
 so they keep the tab stop, the arrows and the canvas highlight — and the hint goes, because
 nothing can be pressed: what is recorded is still worth reading there.

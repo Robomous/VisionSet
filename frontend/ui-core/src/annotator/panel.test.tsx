@@ -1162,10 +1162,61 @@ describe("the selected lane's vertices", () => {
   it("lists one toggle per vertex, none pressed while nothing is recorded", () => {
     render(mount(laneStore()));
     expect(screen.getByTestId("vertex-occluded-count").textContent).toBe("Not recorded");
-    const toggles = within(screen.getByTestId("vertex-region")).getAllByRole("button");
+    const toggles = within(screen.getByRole("toolbar", { name: "Vertex occlusion" })).getAllByRole("button");
     expect(toggles).toHaveLength(3);
     expect(toggles.map((one) => one.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
     expect(screen.getByRole("button", { name: "Vertex 2 occluded" })).toBe(toggles[1]);
+  });
+
+  it("corrects the lane from its panel, each press one undoable edit", async () => {
+    const store = laneStore();
+    render(mount(store));
+    const pointsOf = (document: AnnotatorStore["document"]) => (document.annotations.get("b")?.geometry as unknown as { points: number[][] }).points;
+    const lane = () => ({ points: pointsOf(store.document) });
+    const before = store.document;
+
+    await userEvent.click(screen.getByTestId("lane-next"));
+    expect(screen.getByTestId("lane-vertex-status").textContent).toBe("2 / 3");
+    await userEvent.click(screen.getByTestId("lane-nudge-right"));
+    const origin = pointsOf(before)[1][0];
+    expect(lane().points[1][0]).toBeCloseTo(origin + 1);
+    await userEvent.click(screen.getByTestId("lane-extend-end"));
+    expect(lane().points).toHaveLength(4);
+    await userEvent.click(screen.getByTestId("lane-insert"));
+    expect(lane().points).toHaveLength(5);
+
+    store.undo();
+    store.undo();
+    store.undo();
+    expect(store.document).toBe(before);
+  });
+
+  it("refuses a split at an end vertex, with the reason in its name, and does nothing", async () => {
+    const store = laneStore();
+    render(mount(store));
+    const before = store.document;
+    const split = screen.getByTestId("lane-split");
+    expect(split.getAttribute("aria-disabled")).toBe("true");
+    expect(split.getAttribute("aria-label")).toMatch(/not an end/);
+    await userEvent.click(split);
+    expect(store.document).toBe(before);
+  });
+
+  it("stages a smoothing preview outside the history, and Cancel drops it", async () => {
+    const store = laneStore();
+    render(mount(store));
+    const before = store.document;
+    await userEvent.click(screen.getByTestId("lane-smooth-preview"));
+    expect(store.document).toBe(before);
+    expect(screen.getByTestId("lane-smooth-apply").getAttribute("aria-disabled")).toBeNull();
+    await userEvent.click(screen.getByTestId("lane-smooth-cancel"));
+    expect(screen.getByTestId("lane-smooth-apply").getAttribute("aria-disabled")).toBe("true");
+    expect(store.document).toBe(before);
+  });
+
+  it("offers the lane tools only while the page is writable", () => {
+    render(mount(laneStore(), { readOnly: true }));
+    expect(screen.queryByTestId("lane-tools")).toBeNull();
   });
 
   it("marks a vertex occluded from the keyboard, as one undoable edit", async () => {

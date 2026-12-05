@@ -751,8 +751,9 @@ for consent.
 something: a label dropped or reduced, an asset left out, or a facet its written labels hold that
 the format's `lossy` declaration covers. A format says what that declaration covers in
 `loses`, a set of `ExportFacet`s - attributes, confidence, provenance (anything but `human`, or a
-`model_ref`), tracks, sequences, groups, calibration and keypoint names - and the report lists the
-ones this release holds in `uncarried`. `ultralytics`, `yolo-obb` and `coco-panoptic` declare all
+`model_ref`), tracks, sequences, groups, calibration, keypoint names and vertex visibility (a polyline that records one state per
+point) - and the report lists the ones this release holds in `uncarried`. `ultralytics`,
+`yolo-obb`, `coco-panoptic`, `tusimple`, `culane`, `curvelanes` and `bdd100k-lane` declare all
 of them, so a pure rotated-box release of human labels exports to `yolo11-obb` without asking.
 A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
 format declaring itself lossless still cannot silently drop a geometry it never claimed to write.

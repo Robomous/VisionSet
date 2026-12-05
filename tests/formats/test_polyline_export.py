@@ -17,7 +17,14 @@ from tests.formats.test_report_agreement import COUNTERS, LANE_CLASSES, LANE_COU
 from tests.formats.test_ultralytics import Fixture
 
 from visionset.formats.registry import exporters
-from visionset.kernel.domain import ClassExportStatus, GeometryType
+from visionset.kernel.domain import (
+    Annotation,
+    ClassExportStatus,
+    ExportFacet,
+    GeometryType,
+    PolylineGeometry,
+    VertexVisibility,
+)
 from visionset.kernel.errors import ExportSourceUnreadable, LossyExportNotConsented
 
 SHIPPED = sorted(
@@ -50,8 +57,18 @@ PATHS = [
 @pytest.fixture
 def released(tmp_path: Path) -> tuple[Fixture, UUID]:
     fixture = Fixture(tmp_path, images=2, classes=LANE_CLASSES)
-    fixture.label({0: [_polyline(PATHS[0])], 1: [_polyline(PATHS[1])]})
+    fixture.label({0: [_lane(PATHS[0])], 1: [_lane(PATHS[1])]})
     return fixture, fixture.publish()
+
+
+def _lane(points: list[tuple[float, float]]) -> Annotation:
+    """A lane recording visibility, which the formats with no per-vertex slot drop."""
+    lane = _polyline(points)
+    lane.geometry = PolylineGeometry(
+        points=points,
+        visibility=(VertexVisibility.VISIBLE, VertexVisibility.OCCLUDED, VertexVisibility.VISIBLE),
+    )
+    return lane
 
 
 def _written(format_name: str, dest: Path) -> int:
@@ -132,3 +149,25 @@ def test_cvat_images_writes_each_polyline_vertex_by_vertex(
         for line in root.iter("polyline")
     )
     assert written == sorted(PATHS)
+
+
+NO_VERTEX_SLOT = ("tusimple", "culane", "curvelanes", "bdd100k-lane")
+
+
+@pytest.mark.parametrize("format_name", NO_VERTEX_SLOT)
+def test_a_format_with_no_vertex_slot_reports_the_visibility_it_drops(
+    released: tuple[Fixture, UUID], format_name: str
+) -> None:
+    fixture, release_id = released
+    report = fixture.releases.check_export(release_id, exporters()[format_name])
+    assert ExportFacet.VERTEX_VISIBILITY in report.uncarried
+    assert report.consent_required
+    fixture.close()
+
+
+def test_a_lane_that_records_no_visibility_holds_no_such_facet(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=LANE_CLASSES)
+    fixture.label({0: [_polyline(PATHS[0])]})
+    report = fixture.releases.check_export(fixture.publish(), exporters()["culane"])
+    assert ExportFacet.VERTEX_VISIBILITY not in report.uncarried
+    fixture.close()

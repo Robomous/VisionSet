@@ -1797,6 +1797,9 @@ class ExportFacet(StrEnum):
     GROUPS = "groups"
     CALIBRATION = "calibration"
     KEYPOINT_NAMES = "keypoint_names"
+    #: A polyline recording a ``VertexVisibility`` per point, which a format
+    #: with no per-vertex slot drops.
+    VERTEX_VISIBILITY = "vertex_visibility"
 
 
 def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[ExportFacet]:
@@ -1813,6 +1816,8 @@ def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[Expor
                 held.add(ExportFacet.PROVENANCE)
             if one.geometry.type == GeometryType.KEYPOINTS and one.label_class in named:
                 held.add(ExportFacet.KEYPOINT_NAMES)
+            if one.geometry.type == GeometryType.POLYLINE and one.geometry.visibility is not None:
+                held.add(ExportFacet.VERTEX_VISIBILITY)
         if asset.group_label is not None:
             held.add(ExportFacet.GROUPS)
         if asset.calibration is not None or asset.frame is not None:
