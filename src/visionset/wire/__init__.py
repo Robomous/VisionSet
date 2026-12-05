@@ -942,6 +942,7 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
         "plan": pre_label_plan(value.plan),
         "regions_discarded": value.regions_discarded,
         "regions_out_of_bounds": value.regions_out_of_bounds,
+        "regions_already_tagged": value.regions_already_tagged,
     }
 
 

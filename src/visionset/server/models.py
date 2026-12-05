@@ -60,7 +60,6 @@ from pydantic import (
 
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelExclusionReason,
     PreLabelPlan,
     ProposalSet,
@@ -134,6 +133,7 @@ from visionset.kernel.domain import (
     KeypointSpec,
     LabelClass,
     LabelKind,
+    LabelPolicy,
     LossPolicy,
     MaskGeometry,
     MembershipChange,
@@ -2162,7 +2162,10 @@ class PreLabelRequest(BaseModel):
     #: model scores *prompt affinity* — how well a region matches the words it was
     #: asked for — which is a different scale from a point-prompt model's mask
     #: quality, so a threshold tuned for one does not transfer to the other.
-    minimum_confidence: float = Field(default=DEFAULT_MINIMUM_CONFIDENCE, ge=0.0, le=1.0)
+    #: Absent or `null`: 0.35, or 0.001 for a run that only classifies, whose tag
+    #: scores are raw image-text similarities rather than probabilities. The run
+    #: row records the floor applied.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: Also rewrite the model labels on frames that are still `pre_labeled` —
     #: labels a model wrote and nobody has edited, confirmed or skipped. Those
     #: labels are superseded by this run's answer, one frame per transaction,
@@ -2185,6 +2188,11 @@ class PreLabelRequest(BaseModel):
     #: `class_list` or `unprompted`. Absent: the first the model answers, in
     #: that order. Any other is 422 `UNSUPPORTED_PROMPT`.
     prompt: str | None = None
+    #: How many whole-image tags a frame gets: `multi_label`, every class at or
+    #: above the floor, or `single_label`, at most the top-scoring one. Absent or
+    #: `null`: `multi_label`.
+    #: `single_label` for a run that does not only classify is 422 `UNSUPPORTED_TASK`.
+    label_policy: LabelPolicy | None = None
 
 
 class ProjectPreLabelRequest(BaseModel):
@@ -2203,8 +2211,8 @@ class ProjectPreLabelRequest(BaseModel):
     #: point-prompt-only connection is refused.
     connection_id: UUID
     #: The floor a prediction must clear to be written, in [0, 1] — prompt
-    #: affinity, the same scale `PreLabelRequest.minimum_confidence` names.
-    minimum_confidence: float = Field(default=DEFAULT_MINIMUM_CONFIDENCE, ge=0.0, le=1.0)
+    #: affinity, the same scale and default `PreLabelRequest.minimum_confidence` names.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: Exactly these batches, in this order. Absent: every open batch.
     batch_ids: list[UUID] | None = None
     #: Which of the model's shapes every run writes — `PreLabelRequest.geometries`,
@@ -2217,6 +2225,8 @@ class ProjectPreLabelRequest(BaseModel):
     #: `class_list` or `unprompted`. Absent: the first the model answers, in
     #: that order. Any other is 422 `UNSUPPORTED_PROMPT`.
     prompt: str | None = None
+    #: `PreLabelRequest.label_policy`, applied to every run.
+    label_policy: LabelPolicy | None = None
 
 
 class PreLabelFanOutItemOut(BaseModel):
@@ -2995,8 +3005,11 @@ class ProposalRequest(BaseModel):
     #: shape it admits of the run's. Naming a class the pinned schema does not
     #: declare, or a shape it cannot be written in, is 422 `GEOMETRY_NOT_PRODUCED`.
     class_geometries: dict[str, list[GeometryType]] | None = None
-    #: Regions scored below this are not proposed; the pre-label default.
-    minimum_confidence: float = Field(default=DEFAULT_MINIMUM_CONFIDENCE, ge=0.0, le=1.0)
+    #: Regions scored below this are not proposed. Absent or `null`: the
+    #: pre-label default, `PreLabelRequest.minimum_confidence`.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: `PreLabelRequest.label_policy`.
+    label_policy: LabelPolicy | None = None
 
 
 class ProposalOriginBody(BaseModel):
@@ -3111,6 +3124,9 @@ class ProposalSetOut(BaseModel):
     regions_discarded: int
     #: Regions with no overlap with the asset.
     regions_out_of_bounds: int
+    #: Whole-image tags not proposed because the asset already carries that tag,
+    #: or, under `single_label`, any tag.
+    regions_already_tagged: int
 
     @classmethod
     def of(cls, proposed: ProposalSet) -> Self:
@@ -3130,6 +3146,7 @@ class ProposalSetOut(BaseModel):
             plan=PreLabelPlanOut.of(proposed.plan),
             regions_discarded=proposed.regions_discarded,
             regions_out_of_bounds=proposed.regions_out_of_bounds,
+            regions_already_tagged=proposed.regions_already_tagged,
         )
 
 

@@ -37,6 +37,7 @@ from visionset.kernel.domain import (
     ConnectionType,
     GeometryType,
     InferenceConnection,
+    LabelPolicy,
     ModelCapability,
     ServedFamily,
 )
@@ -122,6 +123,7 @@ def pre_label_offers(
     geometries: list[GeometryType] | None,
     task: str | None,
     prompt: str | None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
 ) -> ResolvedOffers:
     """What a run of that connection asks and writes for this selection, refused up front.
 
@@ -155,6 +157,7 @@ def pre_label_offers(
             task=named_task(task),
             prompt=named_prompt(prompt),
             geometries=None if geometries is None else frozenset(geometries),
+            label_policy=label_policy,
         ),
         connection_name=connection.name,
     )
@@ -171,6 +174,7 @@ def launch(
     geometries: frozenset[GeometryType] | None,
     task: str | None = None,
     prompt: str | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
 ) -> tuple[BackgroundJob, bool]:
     """The run for this job: joined if one is live, queued otherwise.
 
@@ -190,6 +194,7 @@ def launch(
                 geometries,
                 task=named_task(task),
                 prompt=named_prompt(prompt),
+                label_policy=label_policy,
             ),
             idempotent=True,
         )

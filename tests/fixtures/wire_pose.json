@@ -401,6 +401,7 @@
         "task": "pose"
       }
     ],
+    "regions_already_tagged": 0,
     "regions_discarded": 0,
     "regions_out_of_bounds": 0
   },

@@ -55,6 +55,7 @@ from visionset.kernel.domain.offers import (
     canonical_offers,
     legacy_offers,
 )
+from visionset.kernel.domain.prediction import LabelPolicy
 from visionset.kernel.domain.schema import GeometryType
 
 
@@ -892,6 +893,9 @@ PRE_LABEL_TASK_KEY: Final = "task"
 PRE_LABEL_PROMPT_KEY: Final = "prompt"
 """The prompt kind a run was asked with, inside its payload. Absent when the launch named none."""
 
+PRE_LABEL_LABEL_POLICY_KEY: Final = "label_policy"
+"""How many tags a run writes per frame, inside its payload. Absent means ``multi_label``."""
+
 
 def pre_label_job_payload(
     job_id: UUID,
@@ -903,14 +907,16 @@ def pre_label_job_payload(
     *,
     task: Task | None = None,
     prompt: ModelCapability | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
 ) -> dict[str, JsonValue]:
     """The payload a pre-labeling job carries. Built here, read here.
 
     Which annotation job, which batch it is a segment of, which connection
     answers, the floor the run applies, whether it may supersede its own earlier
     labels, and which of the model's shapes it writes — and, only when the
-    launch named them, the task and the prompt kind it chose, so a row launched
-    without either is the row it always was. The batch is carried beside the job
+    launch named them, the task and the prompt kind it chose, and a
+    ``single_label`` policy, so a row launched without any of them is the row it
+    always was. The batch is carried beside the job
     so a batch listing can find its runs without a join; the job is the unit the
     run is over.
     """
@@ -926,6 +932,11 @@ def pre_label_job_payload(
         PRE_LABEL_GEOMETRIES_KEY: selected,
         **({} if task is None else {PRE_LABEL_TASK_KEY: task.value}),
         **({} if prompt is None else {PRE_LABEL_PROMPT_KEY: prompt.value}),
+        **(
+            {}
+            if label_policy is LabelPolicy.MULTI_LABEL
+            else {PRE_LABEL_LABEL_POLICY_KEY: label_policy.value}
+        ),
     }
 
 

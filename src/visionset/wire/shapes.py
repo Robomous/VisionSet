@@ -554,6 +554,7 @@ class ProposalSet(TypedDict):
     plan: PreLabelPlan
     regions_discarded: int
     regions_out_of_bounds: int
+    regions_already_tagged: int
 
 
 @closed

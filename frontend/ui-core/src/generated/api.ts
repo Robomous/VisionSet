@@ -560,7 +560,8 @@ export interface paths {
          *     a connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
          *     weights not here, or its endpoint not yet asked what it answers; a
          *     connection whose model answers places rather than words is 422
-         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`, as is a
+         *     `label_policy` of `single_label` for a run that does not only classify;
          *     a `geometries` naming a shape the model does not
          *     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
          *     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
@@ -1425,7 +1426,8 @@ export interface paths {
          *     connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
          *     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
          *     409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than
-         *     words is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`
+         *     words is 422 `UNSUPPORTED_PROMPT`; one whose model only tags whole images (`classify`) is
+         *     422 `UNSUPPORTED_TASK`; a model that answers in no shape `allowed_geometries`
          *     names, a `label_class` the schema does not declare, or a shape that class does not admit
          *     is 422 `GEOMETRY_NOT_PRODUCED`; a project with no schema is 404
          *     `SCHEMA_NOT_FOUND`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
@@ -1919,6 +1921,10 @@ export interface paths {
          *     /batches/{batch_id}/pre-label` returns for the same connection and selection;
          *     geometry is in the asset's native pixels. Proposals are ephemeral: keep the
          *     response and send selected ones, unchanged, with `origin` to `.../accept`.
+         *
+         *     A whole-image tag the asset already carries, from anyone, is not proposed again;
+         *     under `label_policy` `single_label` an asset already carrying any tag gets none.
+         *     Both are counted in `regions_already_tagged`.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -2144,7 +2150,8 @@ export interface paths {
          *     connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
          *     weights not here, or its endpoint not yet asked what it answers; a
          *     connection whose model answers places rather than words is 422
-         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+         *     `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`,
+         *     as is a `label_policy` of `single_label` for a run that does not only classify;
          *     a `geometries` naming a shape the model does not
          *     produce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404
          *     `JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409
@@ -2845,7 +2852,8 @@ export interface paths {
          *     connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is
          *     409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather
          *     than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
-         *     `UNSUPPORTED_TASK`, and a `geometries` naming a shape
+         *     `UNSUPPORTED_TASK`, as is a `label_policy` of `single_label` for a run that
+         *     does not only classify, and a `geometries` naming a shape
          *     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
          *     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
          *     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
@@ -6894,6 +6902,17 @@ export interface components {
          */
         LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic" | (string & {});
         /**
+         * LabelPolicy
+         * @description How many whole-image tags a classifier may answer per image.
+         *
+         *     ``MULTI_LABEL`` answers every class scoring at least the floor.
+         *     ``SINGLE_LABEL`` answers at most one: the highest-scoring class, only if it
+         *     reaches the floor, ties going to the class asked first. A model that does
+         *     not classify ignores it.
+         * @enum {string}
+         */
+        LabelPolicy: "single_label" | "multi_label";
+        /**
          * LossPolicy
          * @description Whether an augmentation can cut a label it supports down or away.
          *
@@ -7502,11 +7521,9 @@ export interface components {
             connection_id: string;
             /** Geometries */
             geometries?: components["schemas"]["GeometryType"][] | null;
-            /**
-             * Minimum Confidence
-             * @default 0.35
-             */
-            minimum_confidence: number;
+            label_policy?: components["schemas"]["LabelPolicy"] | null;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Prompt */
             prompt?: string | null;
             /**
@@ -7992,11 +8009,9 @@ export interface components {
             connection_id: string;
             /** Geometries */
             geometries?: components["schemas"]["GeometryType"][] | null;
-            /**
-             * Minimum Confidence
-             * @default 0.35
-             */
-            minimum_confidence: number;
+            label_policy?: components["schemas"]["LabelPolicy"] | null;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Prompt */
             prompt?: string | null;
             /** Task */
@@ -8210,11 +8225,9 @@ export interface components {
             connection_id: string;
             /** Geometries */
             geometries?: components["schemas"]["GeometryType"][] | null;
-            /**
-             * Minimum Confidence
-             * @default 0.35
-             */
-            minimum_confidence: number;
+            label_policy?: components["schemas"]["LabelPolicy"] | null;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
             /** Prompt */
             prompt?: string | null;
             /** Task */
@@ -8232,6 +8245,8 @@ export interface components {
             plan: components["schemas"]["PreLabelPlanOut"];
             /** Proposals */
             proposals: components["schemas"]["ProposalOut"][];
+            /** Regions Already Tagged */
+            regions_already_tagged: number;
             /** Regions Discarded */
             regions_discarded: number;
             /** Regions Out Of Bounds */

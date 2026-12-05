@@ -43,6 +43,8 @@ ATTRIBUTE_GATED = {
 #: Nothing here admits `bbox`, so a schema of only this has nowhere for a
 #: detection to land.
 POLYGON_ONLY = {"name": "lane", "geometries": ["polygon"]}
+#: A whole-image tag class: the one shape a classify-only family answers in.
+TAG_ONLY = {"name": "night", "geometries": ["classification_tag"]}
 #: A box class failing both tests at once: no `bbox` among its geometries *and*
 #: an attribute it demands. Neither reason alone is the whole answer for it.
 DOUBLY_EXCLUDED = {
@@ -1203,7 +1205,7 @@ def test_selecting_everything_a_family_produces_is_the_same_run_as_selecting_not
         runner,
         tmp_path,
         monkeypatch,
-        classes=[DETECTABLE, POLYGON_ONLY],
+        classes=[DETECTABLE, POLYGON_ONLY, TAG_ONLY],
         family=family,
         capability="text_detect",
     )

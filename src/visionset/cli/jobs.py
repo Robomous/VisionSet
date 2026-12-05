@@ -32,17 +32,28 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.cli.batches import GeometryOption, PromptOption, TaskOption, announce_plan
+from visionset.cli.batches import (
+    GeometryOption,
+    LabelPolicyOption,
+    MinimumConfidenceOption,
+    PromptOption,
+    TaskOption,
+    announce_plan,
+)
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     geometry_selection,
     named_prompt,
     named_task,
     pre_label_recorded,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
-from visionset.kernel.domain import MARK_TRANSITIONS, AssetProgress, BackgroundJobState
+from visionset.kernel.domain import (
+    MARK_TRANSITIONS,
+    AssetProgress,
+    BackgroundJobState,
+    LabelPolicy,
+)
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
 
 job_app = typer.Typer(help="Drive annotation jobs.", no_args_is_help=True)
@@ -319,15 +330,8 @@ def job_cancel_pre_label(
 def job_pre_label(
     job: JobArgument,
     connection: ConnectionArgument,
-    minimum_confidence: Annotated[
-        float,
-        typer.Option(
-            "--minimum-confidence",
-            min=0.0,
-            max=1.0,
-            help="The floor a prediction must clear to be written, in [0, 1].",
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceOption = None,
+    label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     replace_model_labels: Annotated[
         bool,
         typer.Option(
@@ -356,6 +360,7 @@ def job_pre_label(
             geometries=geometry_selection(geometry),
             task=named_task(task),
             prompt=named_prompt(prompt),
+            label_policy=label_policy,
             on_plan=announce_plan,
             on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
             observer=pre_label_observer(Surface.CLI),

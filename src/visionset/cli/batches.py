@@ -52,7 +52,6 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelExclusionReason,
     PreLabelOutcome,
     PreLabelPlan,
@@ -73,6 +72,7 @@ from visionset.kernel.domain import (
     BySize,
     DatasetActor,
     GeometryType,
+    LabelPolicy,
     Partition,
 )
 from visionset.kernel.services import (
@@ -128,6 +128,29 @@ PromptOption = Annotated[
     ),
 ]
 """How a schema-prompted run asks. Shared by every launch and plan."""
+
+MinimumConfidenceOption = Annotated[
+    float | None,
+    typer.Option(
+        "--minimum-confidence",
+        min=0.0,
+        max=1.0,
+        help="The floor a prediction must clear to be written, in [0, 1]. Omit for 0.35, or "
+        "0.001 for a run that only classifies: tag scores are raw image-text similarities, "
+        "not probabilities.",
+    ),
+]
+"""The floor a run or a proposal applies. Shared by every launch and ``inference propose``."""
+
+LabelPolicyOption = Annotated[
+    LabelPolicy,
+    typer.Option(
+        "--label-policy",
+        help="multi_label tags every class at or above the floor; single_label tags at most "
+        "the top-scoring one. single_label is refused unless the run only classifies.",
+    ),
+]
+"""How many whole-image tags a frame gets. Shared by every launch and ``inference propose``."""
 
 
 _COLUMNS: Final = (
@@ -422,15 +445,8 @@ def announce_plan(plan: PreLabelPlan) -> None:
 def batch_pre_label(
     batch: BatchArgument,
     connection: ConnectionArgument,
-    minimum_confidence: Annotated[
-        float,
-        typer.Option(
-            "--minimum-confidence",
-            min=0.0,
-            max=1.0,
-            help="The floor a prediction must clear to be written, in [0, 1].",
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceOption = None,
+    label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     replace_model_labels: Annotated[
         bool,
         typer.Option(
@@ -468,6 +484,7 @@ def batch_pre_label(
                 geometries=geometries,
                 task=chosen_task,
                 prompt=chosen_prompt,
+                label_policy=label_policy,
                 on_plan=announce_plan if not items else None,
                 on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
                 observer=observer,

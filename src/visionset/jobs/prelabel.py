@@ -36,10 +36,12 @@ from visionset.kernel.domain import (
     PRE_LABEL_CONFIDENCE_KEY,
     PRE_LABEL_GEOMETRIES_KEY,
     PRE_LABEL_JOB_TYPE,
+    PRE_LABEL_LABEL_POLICY_KEY,
     PRE_LABEL_PROMPT_KEY,
     PRE_LABEL_REPLACE_KEY,
     PRE_LABEL_TASK_KEY,
     GeometryType,
+    LabelPolicy,
     ModelCapability,
     Task,
     pre_label_job_payload,
@@ -67,6 +69,7 @@ def payload_for(
     *,
     task: Task | None = None,
     prompt: ModelCapability | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
 ) -> dict[str, JsonValue]:
     """The payload this handler expects, built where the type is known."""
     return pre_label_job_payload(
@@ -78,6 +81,7 @@ def payload_for(
         geometries,
         task=task,
         prompt=prompt,
+        label_policy=label_policy,
     )
 
 
@@ -125,7 +129,8 @@ def run(
     narrows the run to those of the model's shapes; absent, or a row enqueued
     before the key existed, it writes every shape the model produces. ``task``
     and ``prompt``, when the launch named them, choose among the model's offers;
-    absent, the run asks what it always asked.
+    absent, the run asks what it always asked. ``label_policy`` absent is
+    ``multi_label``.
     """
     if reporter.is_cancelled():
         return {}
@@ -148,11 +153,14 @@ def run(
     )
     named_task = payload.get(PRE_LABEL_TASK_KEY)
     named_prompt = payload.get(PRE_LABEL_PROMPT_KEY)
-    chosen: dict[str, Task | ModelCapability] = {}
+    chosen: dict[str, Task | ModelCapability | LabelPolicy] = {}
     if named_task is not None:
         chosen["task"] = Task(str(named_task))
     if named_prompt is not None:
         chosen["prompt"] = ModelCapability(str(named_prompt))
+    named_policy = payload.get(PRE_LABEL_LABEL_POLICY_KEY)
+    if named_policy is not None:
+        chosen["label_policy"] = LabelPolicy(str(named_policy))
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)

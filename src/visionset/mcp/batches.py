@@ -49,7 +49,6 @@ from typing_extensions import TypedDict
 
 from visionset import wire
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     OutputSelection,
     PreLabelOutcome,
     PreLabelPlan,
@@ -70,6 +69,7 @@ from visionset.kernel.domain import (
     BySize,
     DatasetActor,
     GeometryType,
+    LabelPolicy,
     Partition,
 )
 from visionset.kernel.services import (
@@ -420,6 +420,31 @@ PromptChoice = Annotated[
     ),
 ]
 
+MinimumConfidenceChoice = Annotated[
+    float | None,
+    Field(
+        ge=0.0,
+        le=1.0,
+        description=(
+            "The floor a prediction must clear, in [0, 1]. Omit for 0.35, tuned for a "
+            "text-prompt model's prompt-affinity score, or 0.001 for a run that only "
+            "classifies: whole-image tag scores are raw image-text similarities, not "
+            "probabilities. A point-prompt model's mask quality is another scale again."
+        ),
+    ),
+]
+
+LabelPolicyChoice = Annotated[
+    LabelPolicy,
+    Field(
+        description=(
+            "How many whole-image tags an image gets: `multi_label` every class at or above "
+            "the floor, `single_label` at most the top-scoring one. `single_label` is refused "
+            "with UNSUPPORTED_TASK unless the run only classifies."
+        )
+    ),
+]
+
 
 def get_pre_label_plan(
     batch_id: BatchRef,
@@ -476,18 +501,7 @@ def _pre_label_outcome(outcome: PreLabelOutcome, plan: PreLabelPlan) -> PreLabel
 def pre_label_batch(
     batch_id: BatchRef,
     connection: ConnectionRef,
-    minimum_confidence: Annotated[
-        float,
-        Field(
-            ge=0.0,
-            le=1.0,
-            description=(
-                "The floor a prediction must clear to be written, in [0, 1]. Tuned for a "
-                "text-prompt model's prompt-affinity score — a point-prompt model's mask "
-                "quality is a different scale and does not share a threshold with this."
-            ),
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceChoice = None,
     replace_model_labels: Annotated[
         StrictBool,
         Field(
@@ -504,6 +518,7 @@ def pre_label_batch(
     geometries: Geometries = None,
     task: TaskChoice = None,
     prompt: PromptChoice = None,
+    label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
     ctx: Context[Any, Any] | None = None,
 ) -> BatchPreLabeled:
     """Ask a model to label every untouched asset in a batch, one run per open job.
@@ -549,6 +564,7 @@ def pre_label_batch(
                 geometries=geometry_selection(geometries),
                 task=named_task(task),
                 prompt=named_prompt(prompt),
+                label_policy=label_policy,
                 on_plan=counted.planned,
                 on_progress=counted.asset_done,
                 should_stop=call_cancelled,
@@ -562,15 +578,7 @@ def pre_label_batch(
 def pre_label_project(
     project: ProjectRef,
     connection: ConnectionRef,
-    minimum_confidence: Annotated[
-        float,
-        Field(
-            ge=0.0,
-            le=1.0,
-            description="The floor a prediction must clear to be written, in [0, 1] — prompt "
-            "affinity.",
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceChoice = None,
     batch_ids: Annotated[
         list[str] | None,
         Field(
@@ -581,6 +589,7 @@ def pre_label_project(
     geometries: Geometries = None,
     task: TaskChoice = None,
     prompt: PromptChoice = None,
+    label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
     ctx: Context[Any, Any] | None = None,
 ) -> ProjectPreLabeled:
     """Ask a model to label untouched assets across a project's open batches. Blocks until done.
@@ -618,6 +627,7 @@ def pre_label_project(
                 task=named_task(task),
                 prompt=named_prompt(prompt),
                 geometries=geometry_selection(geometries),
+                label_policy=label_policy,
             ),
         )
         selected = select_pre_labelable(
@@ -635,6 +645,7 @@ def pre_label_project(
             geometries=geometry_selection(geometries),
             task=named_task(task),
             prompt=named_prompt(prompt),
+            label_policy=label_policy,
             on_plan=lambda _batch, _index, plan: counted.planned(plan),
             on_progress=lambda _batch, done, total: counted.asset_done(done, total),
             should_stop=call_cancelled,

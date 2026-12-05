@@ -55,12 +55,14 @@ from visionset.kernel.domain import (
     BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
+    ClassificationGeometry,
     ClassListPrompt,
     CompatibilityQuestion,
     GeometryType,
     InferenceProvenance,
     KeypointsGeometry,
     LabelClass,
+    LabelPolicy,
     ModelCapability,
     NoPrompt,
     PredictedRegion,
@@ -83,6 +85,7 @@ from visionset.kernel.errors import (
     AssetNotWritable,
     BatchNotFound,
     BatchNotInAnnotation,
+    DuplicateClassificationTag,
     GeometryNotProduced,
     SchemaHasNoDetectableClass,
     UnsupportedPrompt,
@@ -115,6 +118,53 @@ actually sees instead of an empty batch that reads as a broken feature. It is a
 different scale from a point-prompted segmenter's mask quality, and the two must
 never share a threshold.
 """
+
+DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE: Final = 0.001
+"""The floor a run applies when somebody sets none and the run only classifies.
+
+A zero-shot classifier's tag score is a raw image-text similarity squashed into
+``[0, 1]``, not a calibrated probability, and it lives on another scale from a
+detector's prompt affinity. On SigLIP 2 base over six COCO photographs and twelve
+class names, every image's right class scored between 0.0024 and 0.96, while no
+absent class scored above 0.00034; 0.001 sits near the geometric middle of that
+gap. :data:`DEFAULT_MINIMUM_CONFIDENCE` would have dropped five of the six right
+answers.
+"""
+
+
+def minimum_confidence_for(requested: float | None, tasks: Iterable[Task]) -> float:
+    """The floor a run applies: the one asked for, else the default for what it asks.
+
+    The classification default applies only when every task the run asks is
+    ``classify``; anything that also finds regions keeps the detector default.
+    """
+    if requested is not None:
+        return requested
+    asked = set(tasks)
+    if asked and asked <= {Task.CLASSIFY}:
+        return DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE
+    return DEFAULT_MINIMUM_CONFIDENCE
+
+
+def held_to_policy(
+    regions: Sequence[PredictedRegion], policy: LabelPolicy
+) -> tuple[PredictedRegion, ...]:
+    """``regions`` with at most one whole-image tag under ``SINGLE_LABEL``: the top-scoring one.
+
+    Ties go to the tag answered first. A model that ignored the policy it was
+    sent is held to it here, as it is to the floor.
+    """
+    if policy is not LabelPolicy.SINGLE_LABEL:
+        return tuple(regions)
+    tagged = [region for region in regions if isinstance(region.geometry, ClassificationGeometry)]
+    if len(tagged) <= 1:
+        return tuple(regions)
+    top = max(tagged, key=lambda region: region.confidence)
+    return tuple(
+        region
+        for region in regions
+        if region is top or not isinstance(region.geometry, ClassificationGeometry)
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -513,6 +563,7 @@ class OutputSelection:
     task: Task | None = None
     prompt: ModelCapability | None = None
     geometries: frozenset[GeometryType] | None = None
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL
 
 
 @dataclass(frozen=True, slots=True)
@@ -544,8 +595,9 @@ def resolve_offers(
     kinds that answer, one whose offers produce a selected shape is preferred.
 
     Raises:
-        UnsupportedTask: the task is not one a model may be asked for, or this
-            model has no offer for it.
+        UnsupportedTask: the task is not one a model may be asked for, this
+            model has no offer for it, or ``single_label`` is asked of offers
+            that do not only classify.
         UnsupportedPrompt: the prompt kind cannot be derived from a schema, or no
             offer answers the task with a prompt a schema can be turned into.
         GeometryNotProduced: the selection names a shape the chosen offers do not
@@ -586,11 +638,20 @@ def resolve_offers(
         answering[0],
     )
     produces = effective_produces(shapes_of(offers), wanted)
-    return ResolvedOffers(
+    resolved = ResolvedOffers(
         prompt=kind,
         offers=tuple(offer for offer in offers if offer.produces & produces),
         produces=produces,
     )
+    if selection.label_policy is LabelPolicy.SINGLE_LABEL and set(resolved.tasks) != {
+        Task.CLASSIFY
+    }:
+        raise UnsupportedTask(
+            f"single_label asks for at most one whole-image tag per image, and connection "
+            f"{connection_name!r} is asked here for {', '.join(t.value for t in resolved.tasks)}; "
+            "ask a model for classify only, or leave label_policy at multi_label"
+        )
+    return resolved
 
 
 def _prompts_by_task(declared: ServedFamily, task: Task | None) -> str:
@@ -765,11 +826,12 @@ def pre_label(
     *,
     job_id: UUID,
     connection_id: UUID,
-    minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: float | None = None,
     replace_model_labels: bool = False,
     geometries: frozenset[GeometryType] | None = None,
     task: Task | None = None,
     prompt: ModelCapability | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -822,6 +884,11 @@ def pre_label(
     plan this run asks under is :func:`plan_for` over the same resolution
     :func:`planned` reads, so the two cannot differ.
 
+    ``minimum_confidence`` ``None`` is :func:`minimum_confidence_for` the
+    resolved offers' tasks. ``label_policy`` ``single_label`` writes at most one
+    whole-image tag per frame and is refused unless every resolved offer
+    classifies. A model that ignores either is held to it here.
+
     ``on_plan`` is handed the prompt and the classes left out of it, once, after
     every refusal has passed and before the first forward pass — what a surface
     needs to say which classes a run will and will not ask for.
@@ -830,7 +897,8 @@ def pre_label(
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
         InferenceConnectionNotRunnable: nothing here runs that kind.
-        UnsupportedTask: the model has no offer for ``task``.
+        UnsupportedTask: the model has no offer for ``task``, or ``single_label``
+            is asked of offers that do not only classify.
         UnsupportedPrompt: that connection's model answers places, not words.
         GeometryNotProduced: ``geometries`` names a shape the model does not
             produce, or no shape at all.
@@ -845,12 +913,15 @@ def pre_label(
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     resolved = pool or resident()
-    selection = OutputSelection(task=task, prompt=prompt, geometries=geometries)
+    selection = OutputSelection(
+        task=task, prompt=prompt, geometries=geometries, label_policy=label_policy
+    )
     offers = resolve_offers(
         resolved.served(connection, workspace_root=workspace.root),
         selection,
         connection_name=connection.name,
     )
+    floor = minimum_confidence_for(minimum_confidence, offers.tasks)
     runner = resolved.get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
         # Refused here rather than inside the adapter, because the adapter it
@@ -918,9 +989,10 @@ def pre_label(
                 ),
             ),
             prompt=asked,
-            minimum_confidence=minimum_confidence,
+            minimum_confidence=floor,
             task=task,
             geometries=geometries,
+            label_policy=label_policy,
         )
         answer = next(iter(runner.predict(request)), None)
         considered += 1
@@ -928,7 +1000,14 @@ def pre_label(
         if answer is not None:
             model_ref = answer.model_ref
             proposed, dropped = _annotations_from(
-                answer,
+                answer.model_copy(
+                    update={
+                        "regions": held_to_policy(
+                            [one for one in answer.regions if one.confidence >= floor],
+                            label_policy,
+                        )
+                    }
+                ),
                 asset_id=asset_id,
                 schema_version=schema.version,
                 class_by_answer=classes,
@@ -961,7 +1040,9 @@ def pre_label(
                 annotations_service.enter_unreviewed(
                     job.id, in_bounds, replacing={asset_id} if replacing else ()
                 )
-            except AssetNotWritable:
+            except (AssetNotWritable, DuplicateClassificationTag):
+                # A tag a person added to this asset in another batch since the
+                # run began is the same kind of move: pass over the frame.
                 # The batch is `in_annotation`, so somebody working in it
                 # while this run is in flight is the normal case, not a
                 # race to report as a failure. Passing over an asset that
@@ -1036,11 +1117,12 @@ def pre_label_recorded(
     *,
     job_id: UUID,
     connection_id: UUID,
-    minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: float | None = None,
     replace_model_labels: bool = False,
     geometries: frozenset[GeometryType] | None = None,
     task: Task | None = None,
     prompt: ModelCapability | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     on_plan: Callable[[PreLabelPlan], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
@@ -1087,11 +1169,12 @@ def pre_label_recorded(
                         job_id,
                         batch[0],
                         connection_id,
-                        minimum_confidence,
+                        minimum_confidence_for(minimum_confidence, plan.tasks),
                         replace_model_labels,
                         geometries,
                         task=task,
                         prompt=prompt,
+                        label_policy=label_policy,
                     ),
                     state=BackgroundJobState.RUNNING,
                     idempotent=False,
@@ -1137,6 +1220,7 @@ def pre_label_recorded(
             geometries=geometries,
             task=task,
             prompt=prompt,
+            label_policy=label_policy,
             on_plan=begin,
             on_progress=progress,
             should_stop=stop,
@@ -1194,10 +1278,11 @@ def _pre_label_one(
     job_id: UUID,
     *,
     connection_id: UUID,
-    minimum_confidence: float,
+    minimum_confidence: float | None,
     geometries: frozenset[GeometryType] | None,
     task: Task | None,
     prompt: ModelCapability | None,
+    label_policy: LabelPolicy,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None,
     on_progress: Callable[[Batch, int, int], None] | None,
     should_stop: Callable[[], bool] | None,
@@ -1223,6 +1308,7 @@ def _pre_label_one(
         geometries=geometries,
         task=task,
         prompt=prompt,
+        label_policy=label_policy,
         on_plan=record,
         on_progress=progress,
         should_stop=should_stop,
@@ -1237,10 +1323,11 @@ def pre_label_selection(
     selected: Sequence[Batch],
     *,
     connection_id: UUID,
-    minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: float | None = None,
     geometries: frozenset[GeometryType] | None = None,
     task: Task | None = None,
     prompt: ModelCapability | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     on_batch: Callable[[Batch], None] | None = None,
     on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
     on_progress: Callable[[Batch, int, int], None] | None = None,
@@ -1275,6 +1362,7 @@ def pre_label_selection(
                     geometries=geometries,
                     task=task,
                     prompt=prompt,
+                    label_policy=label_policy,
                     on_plan=on_plan,
                     on_progress=on_progress,
                     should_stop=should_stop,

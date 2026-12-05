@@ -35,12 +35,13 @@ from uuid import UUID
 from fastapi import Query, status
 
 from visionset.inference import (
+    minimum_confidence_for,
     open_jobs_of,
     plan_for,
     require_detectable_schema,
     select_pre_labelable,
 )
-from visionset.kernel.domain import AssetSort, DatasetActor, MembershipChange
+from visionset.kernel.domain import AssetSort, DatasetActor, LabelPolicy, MembershipChange
 from visionset.kernel.services import (
     BatchService,
     DatasetService,
@@ -463,7 +464,8 @@ def pre_label_batch(
     a connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
     weights not here, or its endpoint not yet asked what it answers; a
     connection whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`, as is a
+    `label_policy` of `single_label` for a run that does not only classify;
     a `geometries` naming a shape the model does not
     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
@@ -494,6 +496,7 @@ def pre_label_batch(
         geometries=body.geometries,
         task=body.task,
         prompt=body.prompt,
+        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
     require_detectable_schema(workspace, batch, offers.produces)
@@ -506,11 +509,12 @@ def pre_label_batch(
             job,
             batch,
             connection_id=body.connection_id,
-            minimum_confidence=body.minimum_confidence,
+            minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
             replace_model_labels=body.replace_model_labels,
             geometries=geometries,
             task=body.task,
             prompt=body.prompt,
+            label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
         )
         items.append(
             PreLabelFanOutItemOut(
@@ -558,7 +562,8 @@ def pre_label_project_batches(
     connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`, one not set up yet is
     409 `INFERENCE_CONNECTION_NOT_SET_UP`, a model that answers places rather
     than words is 422 `UNSUPPORTED_PROMPT`, a `task` it has no offer for is 422
-    `UNSUPPORTED_TASK`, and a `geometries` naming a shape
+    `UNSUPPORTED_TASK`, as is a `label_policy` of `single_label` for a run that
+    does not only classify, and a `geometries` naming a shape
     the model does not produce is 422 `GEOMETRY_NOT_PRODUCED`. Then the
     selection: an unknown project is 404 `PROJECT_NOT_FOUND`; a named batch
     outside this project is 404 `BATCH_NOT_FOUND`; a named batch not
@@ -579,6 +584,7 @@ def pre_label_project_batches(
         geometries=body.geometries,
         task=body.task,
         prompt=body.prompt,
+        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     selected = select_pre_labelable(workspace, project_id, offers.produces, body.batch_ids)
     geometries = None if body.geometries is None else frozenset(body.geometries)
@@ -590,11 +596,12 @@ def pre_label_project_batches(
                 job,
                 batch,
                 connection_id=body.connection_id,
-                minimum_confidence=body.minimum_confidence,
+                minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
                 replace_model_labels=False,
                 geometries=geometries,
                 task=body.task,
                 prompt=body.prompt,
+                label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
             )
             items.append(
                 PreLabelFanOutItemOut(

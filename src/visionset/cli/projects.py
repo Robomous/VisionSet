@@ -32,10 +32,16 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.cli.batches import GeometryOption, PromptOption, TaskOption, announce_plan
+from visionset.cli.batches import (
+    GeometryOption,
+    LabelPolicyOption,
+    MinimumConfidenceOption,
+    PromptOption,
+    TaskOption,
+    announce_plan,
+)
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     OutputSelection,
     geometry_selection,
     named_prompt,
@@ -45,6 +51,7 @@ from visionset.inference import (
     select_pre_labelable,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
+from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.services import (
     InferenceConnectionService,
     ProjectService,
@@ -131,15 +138,8 @@ def project_pre_label(
             help="Only this batch, by id; repeat for several. Omit for every open batch.",
         ),
     ] = None,
-    minimum_confidence: Annotated[
-        float,
-        typer.Option(
-            "--minimum-confidence",
-            min=0.0,
-            max=1.0,
-            help="The floor a prediction must clear to be written, in [0, 1].",
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceOption = None,
+    label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     geometry: GeometryOption = None,
     task: TaskOption = None,
     prompt: PromptOption = None,
@@ -165,7 +165,12 @@ def project_pre_label(
         offers = resolved_for(
             service,
             connection_id,
-            OutputSelection(task=chosen_task, prompt=chosen_prompt, geometries=geometries),
+            OutputSelection(
+                task=chosen_task,
+                prompt=chosen_prompt,
+                geometries=geometries,
+                label_policy=label_policy,
+            ),
         )
         selected = select_pre_labelable(service, resolved.id, offers.produces, batch)
         ran = pre_label_selection(
@@ -176,6 +181,7 @@ def project_pre_label(
             geometries=geometries,
             task=chosen_task,
             prompt=chosen_prompt,
+            label_policy=label_policy,
             on_batch=lambda one: note(f"Batch {one.name!r}:"),
             on_plan=lambda _one, index, plan: announce_plan(plan) if index == 0 else None,
             on_progress=lambda one, done, total: note(

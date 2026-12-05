@@ -593,13 +593,26 @@ is refused later, with `UNSUPPORTED_PROMPT` on the run's first image once the mo
 the run fails and writes nothing. `point_suggest` cannot be asked over a schema; it answers one click
 at a time.
 
+A run or a proposal that only classifies also takes `label_policy`: `multi_label`, the default,
+writes every class whose tag scores at least the floor; `single_label` writes at most one tag per
+image, the top-scoring class. `single_label` for a run that also finds regions is refused with
+`UNSUPPORTED_TASK` before a model is loaded. When `minimum_confidence` is left out, a run that
+only classifies applies `0.001` rather than `0.35`: a zero-shot tag score is a raw image-text
+similarity, not a probability, and right answers sit far below a detector's floor (see
+[inference.md](inference.md#what-a-connection-can-be-asked-for)). The run row records the floor
+applied. A model that returns more than the policy or the floor allows is held to both.
+
 ### Proposing before writing
 
 A run writes what the model finds. A proposal does not: `POST
 /jobs/{job_id}/assets/{asset_id}/proposals` (`inference propose`, `propose_annotations`) asks the
 model about one asset of a job under the same plan and returns what it would write - the class,
 the model's own label, the confidence and the geometry in the asset's native pixels - storing
-nothing and moving no progress.
+nothing and moving no progress. A whole-image tag the asset already carries, whoever wrote it, is
+not proposed again, because accepting it would be `DUPLICATE_CLASSIFICATION_TAG`; under
+`single_label` an asset already carrying any tag gets no proposal, so a person's tag is never
+met by a competing one. Both are counted in `regions_already_tagged`. A run never meets the
+case: it writes only on frames nothing has touched.
 
 Accepting stores a selection in one write, or none of it: `.../proposals/accept` (`inference
 accept`, `accept_proposals`) takes the proposal set's `origin` and the chosen proposals back
@@ -742,7 +755,8 @@ GET  /batches/{id}/pre-label?connection_id=&geometries=   → 200 PreLabelPlanOu
                                                         every class left out of it, and
                                                         `produces` (the selection, if one)
 POST /batches/{id}/pre-label { "connection_id": …, "minimum_confidence": …,
-                               "replace_model_labels": …, "geometries": … }
+                               "replace_model_labels": …, "geometries": …,
+                               "label_policy": … }
                                                      → 202 PreLabelFanOutOut, one row per open
                                                         job; `POST /jobs/{id}/pre-label` is the
                                                         same launch over a single job

@@ -21,7 +21,14 @@ from uuid import UUID
 
 from fastapi import Query, Response, status
 
-from visionset.inference import named_prompt, named_task, propose, require_detectable_schema
+from visionset.inference import (
+    minimum_confidence_for,
+    named_prompt,
+    named_task,
+    propose,
+    require_detectable_schema,
+)
+from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.errors import ProposalMismatch
 from visionset.kernel.services import JobService, ProposalService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
@@ -171,7 +178,8 @@ def pre_label_job(
     connection not set up yet is 409 `INFERENCE_CONNECTION_NOT_SET_UP` — its
     weights not here, or its endpoint not yet asked what it answers; a
     connection whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
+    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`,
+    as is a `label_policy` of `single_label` for a run that does not only classify;
     a `geometries` naming a shape the model does not
     produce is 422 `GEOMETRY_NOT_PRODUCED`. An unknown job is 404
     `JOB_NOT_FOUND`; a job whose batch is not `in_annotation` is 409
@@ -205,6 +213,7 @@ def pre_label_job(
         geometries=body.geometries,
         task=body.task,
         prompt=body.prompt,
+        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     require_detectable_schema(workspace, batch, offers.produces)
@@ -213,11 +222,12 @@ def pre_label_job(
         job,
         batch,
         connection_id=body.connection_id,
-        minimum_confidence=body.minimum_confidence,
+        minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
         replace_model_labels=body.replace_model_labels,
         geometries=None if body.geometries is None else frozenset(body.geometries),
         task=body.task,
         prompt=body.prompt,
+        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     # Woken even when the answer is a run that already existed: what came back
     # may be `queued`, and the dispatcher it waits for sleeps on its own interval.
@@ -345,6 +355,10 @@ def propose_annotations(
     /batches/{batch_id}/pre-label` returns for the same connection and selection;
     geometry is in the asset's native pixels. Proposals are ephemeral: keep the
     response and send selected ones, unchanged, with `origin` to `.../accept`.
+
+    A whole-image tag the asset already carries, from anyone, is not proposed again;
+    under `label_policy` `single_label` an asset already carrying any tag gets none.
+    Both are counted in `regions_already_tagged`.
     """
     proposed = propose(
         workspace,
@@ -360,6 +374,7 @@ def propose_annotations(
             else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
         ),
         minimum_confidence=body.minimum_confidence,
+        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     return ProposalSetOut.of(proposed)
 

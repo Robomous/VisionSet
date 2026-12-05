@@ -546,7 +546,8 @@ def detect_instances(workspace: WorkspaceDep, body: DetectRequest) -> DetectionO
     connection is 404 — `PROJECT_NOT_FOUND`, `ASSET_NOT_FOUND` or
     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
     409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than
-    words is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`
+    words is 422 `UNSUPPORTED_PROMPT`; one whose model only tags whole images (`classify`) is
+    422 `UNSUPPORTED_TASK`; a model that answers in no shape `allowed_geometries`
     names, a `label_class` the schema does not declare, or a shape that class does not admit
     is 422 `GEOMETRY_NOT_PRODUCED`; a project with no schema is 404
     `SCHEMA_NOT_FOUND`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an

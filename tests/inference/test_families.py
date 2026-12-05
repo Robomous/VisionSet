@@ -24,6 +24,7 @@ from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
 from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES, RF_DETR_SEG_FAMILY
 from visionset.inference.sam_provider import SAM_FAMILIES
+from visionset.inference.siglip_provider import SIGLIP_FAMILIES
 from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
 from visionset.inference.transformers_provider import DINO_FAMILIES
 from visionset.kernel.domain import ConnectionType, GeometryType, ModelCapability
@@ -48,8 +49,9 @@ SEGMENTER_FAMILIES = (
 )
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES
 CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES)
+CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
-"""The five drivers' declarations, read back from what is installed.
+"""The six drivers' declarations, read back from what is installed.
 
 Named so the assertions below read as they always did, while what they are *about*
 has moved: no longer constants this module owns, but the union of what the
@@ -154,8 +156,16 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
     assert not SEGMENTER_FAMILIES & DETECTOR_FAMILIES
     assert not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES) & MULTI_TASK_FAMILIES
     assert not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES) & CLOSED_SET_FAMILIES
+    assert (
+        not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES | CLOSED_SET_FAMILIES)
+        & CLASSIFIER_FAMILIES
+    )
     assert SUPPORTED_FAMILIES == (
-        SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES | CLOSED_SET_FAMILIES
+        SEGMENTER_FAMILIES
+        | DETECTOR_FAMILIES
+        | MULTI_TASK_FAMILIES
+        | CLOSED_SET_FAMILIES
+        | CLASSIFIER_FAMILIES
     )
 
 
@@ -266,6 +276,23 @@ def test_a_type_with_several_heads_is_read_with_the_architecture_a_driver_serves
         declaring["architectures"] = architectures
     a_snapshot(hub_cache, declaring)
     assert family_of(a_local(connections)) == family
+
+
+@pytest.mark.parametrize("architectures", [None, ["SiglipModel"], ["SiglipForImageClassification"]])
+def test_every_siglip_config_reads_as_the_one_siglip_family(
+    connections: InferenceConnectionService,
+    hub_cache: Path,
+    architectures: list[str] | None,
+) -> None:
+    """SigLIP 2 declares no architecture; a head it does not serve is refused at load instead."""
+    require_local_inference()
+    declaring: dict[str, object] = {"model_type": "siglip"}
+    if architectures is not None:
+        declaring["architectures"] = architectures
+    a_snapshot(hub_cache, declaring)
+    assert family_of(a_local(connections)) == "siglip"
+    assert capabilities_of("siglip") == [ModelCapability.TEXT_DETECT]
+    assert produces_of("siglip") == frozenset({GeometryType.CLASSIFICATION_TAG})
 
 
 def test_a_build_without_the_runtime_cannot_look_and_says_so(
