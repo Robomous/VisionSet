@@ -4,5 +4,21 @@
   "license": "Apache-2.0",
   "repository": "https://github.com/Robomous/VisionSet",
   "publisher": "Robomous",
-  "compatibility": "=={VERSION}"
+  "compatibility": "=={VERSION}",
+  "keywords": [
+    "computer-vision",
+    "dataset",
+    "annotation",
+    "labeling",
+    "mcp",
+    "local-first"
+  ],
+  "documentation_url": "https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md",
+  "support_url": "https://github.com/Robomous/VisionSet/issues",
+  "privacy_policy_url": "https://github.com/Robomous/VisionSet/blob/main/docs/content/security.md#telemetry",
+  "network_hosts": [
+    "pypi.org",
+    "files.pythonhosted.org",
+    "api.github.com"
+  ]
 }

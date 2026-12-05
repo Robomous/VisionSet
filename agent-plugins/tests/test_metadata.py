@@ -98,12 +98,37 @@ class MetadataSchemaTest(unittest.TestCase):
             lambda data: data.update(name="VisionSet"),
             lambda data: data.pop("license"),
             lambda data: data.update(publisher=" "),
+            lambda data: data.update(privacy_policy_url="http://example.com/privacy"),
+            lambda data: data.pop("support_url"),
+            lambda data: data.update(keywords=[]),
+            lambda data: data.update(network_hosts=[""]),
         ]
         for index, mutate in enumerate(mutations):
             data = metadata_data()
             mutate(data)
             with self.subTest(mutation=index), self.assertRaises(BundleError):
                 parse_metadata(data)
+
+
+class DirectoryListingTest(unittest.TestCase):
+    def test_the_claude_manifest_carries_the_listing_fields_the_directory_reads(self) -> None:
+        manifest = generated(CLAUDE_MANIFEST)
+        data = metadata_data()
+        self.assertEqual(manifest["supportUrl"], data["support_url"])
+        self.assertEqual(manifest["privacyPolicyUrl"], data["privacy_policy_url"])
+        self.assertEqual(manifest["documentationUrl"], data["documentation_url"])
+        self.assertEqual(manifest["network"], {"hosts": data["network_hosts"]})
+        self.assertNotIn("icon", generated(CODEX_MANIFEST))
+
+    def test_the_icon_and_readme_the_directory_requires_ship_with_the_plugin(self) -> None:
+        icon = PLUGIN_ROOT / generated(CLAUDE_MANIFEST)["icon"]
+        header = icon.read_bytes()[:24]
+        self.assertEqual(header[:8], b"\x89PNG\r\n\x1a\n")
+        width, height = int.from_bytes(header[16:20], "big"), int.from_bytes(header[20:24], "big")
+        self.assertEqual(width, height)
+        self.assertTrue(512 <= width <= 2048)
+        self.assertLess(icon.stat().st_size, 2 * 1024 * 1024)
+        self.assertGreaterEqual(len((PLUGIN_ROOT / "README.md").read_text().split()), 40)
 
 
 if __name__ == "__main__":
