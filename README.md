@@ -346,6 +346,6 @@ synchronized multisensor data, LeRobot, RLDS and VLA formats, dataset embeddings
 search and curation, and advanced 3D segmentation.
 
 **Approved future work**, deferred past 0.1.0 by the maintainer: Mosaic (#1250), MixUp, CutMix and
-Copy-Paste (#1251), advanced geometric augmentation (#1252) and plugin directory submissions (#1269).
+Copy-Paste (#1251), advanced geometric augmentation (#1252) and plugin directory submissions (#1269; the materials are prepared, nothing is submitted).
 
 Read the [limitations](docs/content/limitations.md) for the full list.

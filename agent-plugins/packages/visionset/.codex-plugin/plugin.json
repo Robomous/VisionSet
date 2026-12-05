@@ -8,6 +8,14 @@
   "homepage": "https://github.com/Robomous/VisionSet",
   "repository": "https://github.com/Robomous/VisionSet",
   "license": "Apache-2.0",
+  "keywords": [
+    "computer-vision",
+    "dataset",
+    "annotation",
+    "labeling",
+    "mcp",
+    "local-first"
+  ],
   "skills": "./skills/",
   "mcpServers": "./codex.mcp.json"
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$comment": "Hand-written for the fields this bundle emits, from https://code.claude.com/docs/en/plugins/manifest-reference (read 2026-11-27). Claude Code publishes no machine-readable schema for .claude-plugin/plugin.json; `claude plugin validate` is authoritative. Both clients accepted a PEP 440 version during the 2026-11-27 install check; the semver pattern is this bundle's own rule.",
+  "$comment": "Hand-written for the fields this bundle emits, from https://code.claude.com/docs/en/plugins/manifest-reference (read 2026-11-27). Claude Code publishes no machine-readable schema for .claude-plugin/plugin.json; `claude plugin validate` is authoritative. Both clients accepted a PEP 440 version during the 2026-11-27 install check; the semver pattern is this bundle's own rule. documentationUrl, supportUrl and privacyPolicyUrl are read only for an Anthropic-directory listing (https://code.claude.com/docs/en/plugins-reference, read 2026-12-05).",
   "type": "object",
   "required": [
     "name",
@@ -55,6 +55,45 @@
     "license": {
       "type": "string",
       "minLength": 1
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "documentationUrl": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "supportUrl": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "privacyPolicyUrl": {
+      "type": "string",
+      "pattern": "^https://"
+    },
+    "icon": {
+      "type": "string",
+      "pattern": "^\\./"
+    },
+    "network": {
+      "type": "object",
+      "required": [
+        "hosts"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "hosts": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
     }
   }
 }

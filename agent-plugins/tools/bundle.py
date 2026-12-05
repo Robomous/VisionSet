@@ -109,6 +109,10 @@ _PEP440 = re.compile(r"^(\d+\.\d+\.\d+)(?:\.?(dev|a|b|rc)(\d+))?$")
 _PRERELEASE = {"a": "alpha", "b": "beta", "rc": "rc", "dev": "dev"}
 
 _FIELDS = ("name", "description", "license", "repository", "publisher", "compatibility")
+# Listing fields Claude Code reads only for an Anthropic-directory listing; each must be https.
+_URL_FIELDS = ("support_url", "documentation_url", "privacy_policy_url")
+_OPTIONAL = (*_URL_FIELDS, "keywords", "network_hosts")
+ICON = "./assets/icon.png"
 
 
 class BundleError(ValueError):
@@ -123,6 +127,11 @@ class Metadata:
     repository: str
     publisher: str
     compatibility: str
+    support_url: str
+    documentation_url: str
+    privacy_policy_url: str
+    keywords: tuple[str, ...]
+    network_hosts: tuple[str, ...]
 
 
 def plugin_version(pep440: str) -> str:
@@ -142,7 +151,7 @@ def read_version(path: Path = VERSION_FILE) -> str:
 def parse_metadata(data: Any) -> Metadata:
     if not isinstance(data, dict):
         raise BundleError("metadata.json: expected an object")
-    extra = set(data) - set(_FIELDS)
+    extra = set(data) - set(_FIELDS) - set(_OPTIONAL)
     if extra:
         raise BundleError(f"metadata.json: unknown key(s) {sorted(extra)}")
     for key in _FIELDS:
@@ -155,7 +164,25 @@ def parse_metadata(data: Any) -> Metadata:
         )
     if not re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", data["name"]):
         raise BundleError("metadata.json: name must be kebab-case")
-    return Metadata(**{key: data[key] for key in _FIELDS})
+    for key in _URL_FIELDS:
+        value = data.get(key)
+        if not isinstance(value, str) or not value.startswith("https://"):
+            raise BundleError(f"metadata.json: {key} must be an https URL")
+    lists: dict[str, tuple[str, ...]] = {}
+    for key in ("keywords", "network_hosts"):
+        items = data.get(key)
+        if (
+            not isinstance(items, list)
+            or not items
+            or not all(isinstance(item, str) and item.strip() for item in items)
+        ):
+            raise BundleError(f"metadata.json: {key} must be a non-empty list of strings")
+        lists[key] = tuple(items)
+    return Metadata(
+        **{key: data[key] for key in (*_FIELDS, *_URL_FIELDS)},
+        keywords=lists["keywords"],
+        network_hosts=lists["network_hosts"],
+    )
 
 
 def load_metadata(path: Path = METADATA) -> Metadata:
@@ -208,7 +235,21 @@ def render(metadata: Metadata, pep440: str) -> dict[str, str]:
         "repository": metadata.repository,
         "license": metadata.license,
     }
-    codex = dict(manifest, skills="./skills/", mcpServers=f"./{CODEX_MCP}")
+    codex = dict(
+        manifest,
+        keywords=list(metadata.keywords),
+        skills="./skills/",
+        mcpServers=f"./{CODEX_MCP}",
+    )
+    manifest = dict(
+        manifest,
+        keywords=list(metadata.keywords),
+        documentationUrl=metadata.documentation_url,
+        supportUrl=metadata.support_url,
+        privacyPolicyUrl=metadata.privacy_policy_url,
+        icon=ICON,
+        network={"hosts": list(metadata.network_hosts)},
+    )
     # Claude Code substitutes ${CLAUDE_PLUGIN_ROOT} in args and starts the server in the
     # project directory. Codex substitutes nothing and resolves `cwd` against its cached
     # copy of the plugin root, so its launcher path is relative to that.

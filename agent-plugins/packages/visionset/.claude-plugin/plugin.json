@@ -7,5 +7,24 @@
   },
   "homepage": "https://github.com/Robomous/VisionSet",
   "repository": "https://github.com/Robomous/VisionSet",
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "keywords": [
+    "computer-vision",
+    "dataset",
+    "annotation",
+    "labeling",
+    "mcp",
+    "local-first"
+  ],
+  "documentationUrl": "https://github.com/Robomous/VisionSet/blob/main/agent-plugins/README.md",
+  "supportUrl": "https://github.com/Robomous/VisionSet/issues",
+  "privacyPolicyUrl": "https://github.com/Robomous/VisionSet/blob/main/docs/content/security.md#telemetry",
+  "icon": "./assets/icon.png",
+  "network": {
+    "hosts": [
+      "pypi.org",
+      "files.pythonhosted.org",
+      "api.github.com"
+    ]
+  }
 }
