@@ -22,9 +22,11 @@ import type { GeometryType, LabelClass } from "../types";
  *
  * - `scene`: in `AnnotationDocument`, hit-tested, selectable, undoable.
  * - `overlay`: drawn read-only over the scene, never in the document.
+ * - `layer`: in a document of its own beside the scene (`MaskDocument`), with its
+ *   own history; selectable and edited by its own tool.
  * - `carried`: kept by the host beside the document and sent back unchanged.
  */
-export type Residence = "scene" | "overlay" | "carried";
+export type Residence = "scene" | "layer" | "overlay" | "carried";
 
 /** How an annotation of this geometry comes to exist in the editor. */
 export type CreateMode = "tool" | "tag" | "none";
@@ -73,7 +75,7 @@ export const GEOMETRY_CAPABILITIES: Readonly<Record<GeometryType, GeometryCapabi
   polyline: SCENE_SHAPE,
   classification_tag: { ...SCENE_SHAPE, create: "tag" },
   keypoints: { ...CARRIED, residence: "overlay", display: true, review: true },
-  mask: CARRIED,
+  mask: { ...SCENE_SHAPE, residence: "layer" },
   polyline_3d: CARRIED,
   cuboid_3d: CARRIED,
 };

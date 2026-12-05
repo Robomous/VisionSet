@@ -148,6 +148,11 @@ import {
   FINER_SUGGESTION,
   TOGGLE_HAND,
   TOGGLE_SUGGEST,
+  TOGGLE_ERASER,
+  NEW_MASK,
+  MASK_UNDO,
+  MASK_REDO,
+  DELETE_MASK,
 } from "./actions";
 import type { Action } from "./actions";
 import { chordOf } from "./keys";
@@ -234,6 +239,22 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   // `TOGGLE_HAND`, which also says why holding `Space` cannot be a row beside it.
   { chord: "h", action: { kind: "host", name: TOGGLE_HAND } },
   { chord: "v", action: { kind: "activate-class", labelClass: null } },
+  // The mask brush's two letters, bare on `s`'s terms. A host without the brush
+  // in hand answers `false`, so neither is swallowed elsewhere.
+  { chord: "e", action: { kind: "host", name: TOGGLE_ERASER } },
+  { chord: "n", action: { kind: "host", name: NEW_MASK } },
+];
+
+/**
+ * The overrides a host passes while masks have the keyboard — the brush is in
+ * hand or a mask is selected — so undo, redo and delete reach the mask
+ * document's own history instead of the scene's. Passed to `defaultRegistry`
+ * like any override, so the help sheet lists what the keys do right now.
+ */
+export const MASK_BINDINGS: readonly Binding[] = [
+  { chord: "mod+z", action: { kind: "host", name: MASK_UNDO } },
+  { chord: "mod+shift+z", action: { kind: "host", name: MASK_REDO } },
+  { chord: "delete", action: { kind: "host", name: DELETE_MASK } },
 ];
 
 /**

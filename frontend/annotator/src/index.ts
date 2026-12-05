@@ -420,6 +420,13 @@ export {
   type MaskCacheOptions,
   type MaskIndex,
 } from "./core/mask/maskHit";
+export {
+  MaskBrushStroke,
+  beginMaskBrush,
+  maskBrushTarget,
+  stepBrushDiameter,
+  type MaskBrushPress,
+} from "./core/mask/maskBrush";
 export { maskOverlay, parseHexColor, type Rgb } from "./core/mask/maskOverlay";
 // The editor capability contract: what each geometry can do here, and how one is authored
 export {
@@ -592,6 +599,12 @@ export {
   TOGGLE_HAND,
   TOGGLE_HELP,
   TOGGLE_SUGGEST,
+  TOGGLE_ERASER,
+  NEW_MASK,
+  MASK_UNDO,
+  MASK_REDO,
+  DELETE_MASK,
+  MASK_BINDINGS,
   chordOf,
   classAction,
   classHotkeys,

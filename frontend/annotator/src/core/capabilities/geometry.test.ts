@@ -31,27 +31,28 @@ describe("the capability table", () => {
     expect([...withTool].sort()).toEqual([...DRAWING_TOOLS].sort());
   });
 
-  it("lets nothing be edited without being authored in the scene", () => {
+  it("lets nothing be edited without being authored in a document the editor holds", () => {
     for (const type of GEOMETRY_TYPES) {
       const row = GEOMETRY_CAPABILITIES[type];
+      const held = row.residence === "scene" || row.residence === "layer";
       if (row.edit === "full") {
-        expect(row.residence).toBe("scene");
+        expect(held).toBe(true);
         expect(row.persist).toBe("authored");
       }
-      if (row.residence !== "scene") {
+      if (!held) {
         expect(row.create).toBe("none");
         expect(row.persist).toBe("roundtrip");
       }
     }
   });
 
-  it("says plainly that mask, keypoints and 3D are not edited here", () => {
-    for (const type of ["mask", "keypoints", "polyline_3d", "cuboid_3d"] as const) {
+  it("paints masks in a layer of their own, and leaves keypoints and 3D unedited", () => {
+    expect(GEOMETRY_CAPABILITIES.mask).toMatchObject({ residence: "layer", create: "tool", edit: "full", display: true, select: true });
+    for (const type of ["keypoints", "polyline_3d", "cuboid_3d"] as const) {
       expect(GEOMETRY_CAPABILITIES[type].edit).toBe("none");
       expect(GEOMETRY_CAPABILITIES[type].create).toBe("none");
     }
     expect(GEOMETRY_CAPABILITIES.keypoints.display).toBe(true);
-    expect(GEOMETRY_CAPABILITIES.mask.display).toBe(false);
   });
 });
 
@@ -68,11 +69,11 @@ describe("the task table", () => {
 });
 
 describe("capabilitiesForClass", () => {
-  it("reports a mask beside a box as carried only, and the box as authorable", () => {
-    const resolved = capabilitiesForClass(classOf("bbox", "mask"));
-    expect(resolved.authorable).toEqual(["bbox"]);
-    expect(resolved.carriedOnly).toEqual(["mask"]);
-    expect(resolved.geometries.map((g) => g.type)).toEqual(["bbox", "mask"]);
+  it("reports a mask beside a box as authorable, and 3D beside them as carried only", () => {
+    const resolved = capabilitiesForClass(classOf("bbox", "mask", "cuboid_3d"));
+    expect(resolved.authorable).toEqual(["bbox", "mask"]);
+    expect(resolved.carriedOnly).toEqual(["cuboid_3d"]);
+    expect(resolved.geometries.map((g) => g.type)).toEqual(["bbox", "mask", "cuboid_3d"]);
   });
 
   it("treats a tag as authorable and keypoints as not", () => {

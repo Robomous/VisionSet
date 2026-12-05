@@ -58,10 +58,10 @@
  * 3. **A `classification_tag` class.** Whole-asset tags have no coordinates;
  *    v1's classification never entered its canvas machine either, and this belongs
  *    to a panel — `tags.ts`, beside this file, is that panel's engine.
- * 4. **A class declaring `keypoints`, `mask`, `cuboid_3d` or `polyline_3d`.**
+ * 4. **A class declaring only `keypoints`, `cuboid_3d` or `polyline_3d`.**
  *    Legal in a schema, and not drawable — the eight-names/four-variants split
- *    `types.ts` keeps. `polyline` is not in this list, because it has a tool;
- *    the ones left have no `Geometry` variant, and `polyline_3d` and `cuboid_3d`
+ *    `types.ts` keeps. `polyline` and `mask` are not in this list, because each
+ *    has a tool (a mask is painted, into a document of its own); the ones left have no `Geometry` variant, and `polyline_3d` and `cuboid_3d`
  *    are carried and only drawn read-only, as a projected overlay.
  *
  * `drawableGeometries` is exported separately so a class palette can distinguish
@@ -80,11 +80,15 @@ import { classNamed } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
 import type { LabelClass } from "../types";
 
-/** The five modes the canvas has. Four draw; one edits what is already there. */
-export type Tool = "select" | "bbox" | "obb" | "polygon" | "polyline";
+/**
+ * The six modes the canvas has. Four draw into the scene, one paints masks into
+ * the host's `MaskDocument` (the machine never draws with it: the adapter routes
+ * its presses to the brush), and one edits what is already there.
+ */
+export type Tool = "select" | "bbox" | "obb" | "polygon" | "polyline" | "mask";
 
 /** The tools that draw, in the order a strip filtered by one class offers them. */
-export const DRAWING_TOOLS = ["bbox", "obb", "polygon", "polyline"] as const satisfies readonly Tool[];
+export const DRAWING_TOOLS = ["bbox", "obb", "polygon", "polyline", "mask"] as const satisfies readonly Tool[];
 
 type DrawingTool = (typeof DRAWING_TOOLS)[number];
 
