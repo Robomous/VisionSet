@@ -37,6 +37,7 @@ A provider that cannot serve a prompt kind refuses it; it does not guess.
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -176,6 +177,19 @@ union, and no existing payload stops parsing.
 """
 
 
+class LabelPolicy(StrEnum):
+    """How many whole-image tags a classifier may answer per image.
+
+    ``MULTI_LABEL`` answers every class scoring at least the floor.
+    ``SINGLE_LABEL`` answers at most one: the highest-scoring class, only if it
+    reaches the floor, ties going to the class asked first. A model that does
+    not classify ignores it.
+    """
+
+    SINGLE_LABEL = "single_label"
+    MULTI_LABEL = "multi_label"
+
+
 class PredictionRequest(BaseModel):
     """One question, over one batch of images.
 
@@ -202,6 +216,8 @@ class PredictionRequest(BaseModel):
     #: offers produce. A provider may answer in fewer; it never needs to answer
     #: in more, since anything else is discarded before a write.
     geometries: frozenset[GeometryType] | None = Field(default=None, min_length=1)
+    #: How many tags a classifier answers per image; see :class:`LabelPolicy`.
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL
 
 
 class PredictedRegion(BaseModel):

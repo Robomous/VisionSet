@@ -43,8 +43,8 @@ visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
 visionset batch list --project P
 visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]...
 visionset batch approve BATCH_ID [--jobs-of N] [--start]
-visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
+visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset batch start|promote BATCH_ID
 visionset batch complete|finish BATCH_ID [--promote]
 
@@ -53,7 +53,7 @@ visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
-visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND]
+visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset job cancel-pre-label JOB_ID
 
 visionset annotation list JOB_ID ASSET_ID
@@ -104,7 +104,7 @@ visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
 visionset inference plan BATCH_ID CONNECTION [--geometry SHAPE]... [--task TASK] [--prompt KIND]
-visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND]
+visionset inference propose JOB_ID ASSET_ID CONNECTION [--geometry SHAPE]... [--class-geometry CLASS=SHAPES]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset inference accept FILE|- [--only PROPOSAL_ID]... [--reviewed]
 visionset settings                                       # no --workspace: version, tracking, executor
 visionset server [--host] [--port 1-65535] [--reload]    # no --json; exit 1 if it cannot bind
@@ -537,14 +537,16 @@ dataset. Stdout stays the batch id alone in every composed form, so `BATCH=$(vis
 ./incoming --project P --start)` hands the next command an open batch.
 
 `pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry
-SHAPE]...` blocks and calls `visionset.inference.pre_label` inline because a terminal has no
+SHAPE]... [--label-policy POLICY]` blocks and calls `visionset.inference.pre_label` inline because a terminal has no
 dispatcher, once per open job of the batch: a run is over one job's assets, so the batch command
 is a loop, each job announced by id on stderr and reported on its own line, with the total
 `annotations_written` on stdout. A batch whose every job is finished says so and writes `0`.
 Before the first job's first forward pass it names the classes it is about to ask for, the shape
 or shapes what it finds will land as, and every class of the pinned schema it is leaving out with
 the reason - a class the prompt omits labels nothing, and afterwards there is only the silence to
-explain. `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
+explain. `--label-policy` (`multi_label`, the default, or `single_label`) and the floor a run that only
+classifies applies when `--minimum-confidence` is left out are in
+[batches](batches.md#pre-labeling). `--replace-model-labels` widens the run to frames a previous run labeled and nobody has
 touched since, superseding those labels - except on an asset another batch, open or completed, holds
 `annotated`, `review_pending` or `accepted`, or one already in the dataset, whose confirmed labels
 are never replaced - and the summary then reads `, replaced K earlier model label(s)`, plus

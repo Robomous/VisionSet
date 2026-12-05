@@ -329,6 +329,7 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | RF-DETR-Seg large | `Roboflow/rf-detr-seg-large` | `ae012d51` | Roboflow | apache-2.0 | Open | Admitted |
 | RF-DETR-Seg xlarge | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b` | Roboflow | apache-2.0 | Open | Admitted |
 | RF-DETR-Seg 2xlarge | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0` | Roboflow | apache-2.0 | Open | Admitted |
+| SigLIP 2 base | `google/siglip2-base-patch16-224` | `75de2d55` | Google | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
@@ -343,8 +344,9 @@ Each is admitted on the licence its publisher declares for the weights: Meta for
 IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub repository whose
 release assets the checkpoints were converted from), Roboflow for RF-DETR (its Hub organisation,
 and the README of its Apache-2.0 repository naming Nano, Small, Medium and Large as the
-Apache-2.0 detection sizes and every RF-DETR-Seg size, Nano through 2XLarge, as Apache-2.0), and
-SlimSAM's first author for SlimSAM. The
+Apache-2.0 detection sizes and every RF-DETR-Seg size, Nano through 2XLarge, as Apache-2.0),
+Google for SigLIP 2 (its Hub organisation, linked from the SigLIP 2 README of its Apache-2.0
+`big_vision` repository), and SlimSAM's first author for SlimSAM. The
 CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
 Their lineage includes data published for research or academic use only - ImageNet, Objects365,
 Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
@@ -780,7 +782,8 @@ and drivers are found
 through an entry-point group, so one somebody `pip`-installed serves families this repository
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
 `point_suggest`, the Grounding DINO families for `text_detect`, and RF-DETR (`rf_detr` for
-boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) for `class_list`.
+boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) for `class_list`, and SigLIP 2
+(`siglip`) for `text_detect` answered as whole-image tags.
 
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
@@ -842,6 +845,35 @@ This is instance segmentation only; no semantic or panoptic output is claimed. N
 `Roboflow/rf-detr-seg-preview`, which the upstream package marks deprecated, and
 `Roboflow/rf-detr-segmentation`, an unversioned repository whose files are the preview's,
 byte for byte.
+
+**SigLIP 2 tags whole images from the class names, zero shot.** The `siglip` driver runs
+SigLIP 2 image-text dual encoders. It is asked with words (`text_detect`) for the `classify` task
+and answers only in `classification_tag`: one tag per class it judges present, never a region.
+Asking it for `detect` or `segment`, or for any other shape, is refused with `UNSUPPORTED_TASK`
+or `GEOMETRY_NOT_PRODUCED`, and a class list, points or no prompt with `UNSUPPORTED_PROMPT`,
+before a model is loaded. Each class name is read as the sentence `this is a photo of
+{class}.`, lower-cased, with `_` and `-` read as spaces, and tokenized to exactly 64 tokens, as
+SigLIP 2 was trained; class names that differ only in case or separators are asked once, and
+tagged under the first spelling. The template is the one Google's examples and the
+`transformers` pipeline use, and it is the only one: on six COCO photographs it raised the right
+class's score over the bare name on five (a bear 0.19 to 0.41, a stop sign 0.89 to 0.96, a bed
+0.007 to 0.019) and left every wrong class below 0.002. **The score is not a probability.** Each
+class is scored on its own, `sigmoid(exp(t) * cos(image, text) + b)` with the checkpoint's own `t`
+and `b`, and that raw sigmoid is the tag's `confidence`. Nothing calibrates it for an arbitrary
+class list, and the checkpoint's bias is conservative: right answers on real photographs scored
+anywhere from 0.002 to 0.96, so a floor that suits a detector drops most of them. A request may
+be multi-label - every class at or above the floor, the default - or single-label - at most one
+tag, the top-scoring class, only if it reaches the floor, ties to the class listed first; every
+pre-label launch and proposal takes it as `label_policy` (`--label-policy` on the command line).
+A run that only classifies and names no `minimum_confidence` applies `0.001` instead of the
+detector default of `0.35`: on the same six photographs every right class scored between 0.0024
+and 0.96 and no class that none of them shows above 3.9e-5; `0.001` sits below the lowest right answer
+and above every absent class. It is a starting point for this checkpoint, not a calibration, and
+recall is not measured. Only `google/siglip2-base-patch16-224` at 224 px is curated. Its `model_type`, `siglip`, is also SigLIP 1's and that of fine-tuned
+`SiglipForImageClassification` heads, and SigLIP 2 declares no `architectures` to tell them
+apart, so a connection to any of them reads as `siglip`; the load refuses one whose config names
+an architecture other than `SiglipModel`, or whose tokenizer is not SigLIP 2's Gemma tokenizer,
+with `INFERENCE_CONNECTION_NOT_RUNNABLE`.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - qualified by one of its declared `architectures` where an installed
@@ -1336,7 +1368,8 @@ POST /inference/detect
 
 **One class, one phrase.** The model is asked for `phrase`, which defaults to the class's own name -
 the phrase a [pre-label run](batches.md#pre-labeling) asks that class under. `minimum_confidence` defaults
-to the pre-label default, `0.35`, because both read the same detector score.
+to the pre-label default, `0.35`, because both read the same detector score. A connection whose
+model only classifies, such as SigLIP 2, finds no instances and is refused with `UNSUPPORTED_TASK`.
 
 **A candidate is a region the class can hold.** Its label must name the phrase asked for,
 case-insensitively; its shape must be one of `allowed_geometries` that the model declares; it must
@@ -1447,6 +1480,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | In CI, any forward pass and SAM 3's gated download. On demand: SAM 2.1 verified as SlimSAM is; SAM 3 as recorded below |
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
 | RF-DETR (`rf-detr`) | class list detect | cpu | Class mapping, `N/A`-slot suppression, per-axis scaling, clamping, the score floor, no suppression and every refusal on literals; the real `RfDetrImageProcessor` and post-processor over hand-written logits (`test_rfdetr_provider.py`) | In CI, any forward pass. On demand: all four checkpoints on five photographs, recorded below; detection quality is not measured |
+| SigLIP 2 (`siglip`) | text classify | cpu | Admission, manifest, every refusal and the load gates; the score, the floor, single- and multi-label and de-duplication on literals; a randomly initialised `SiglipModel` with the real `SiglipImageProcessor`, compared with the model's own forward pass (`test_siglip_provider.py`) | In CI, any forward pass. On demand: the curated checkpoint on cpu and two CUDA GPUs on six COCO photographs, recorded below; classification quality and recall are not measured |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
@@ -1635,6 +1669,62 @@ With one byte of `model.safetensors` flipped in a separate cache, `check-integri
 Not compared: parity with the upstream `rfdetr` package's own checkpoints and predictor; mask
 quality against an answer key.
 
+**SigLIP 2 on photographs, 2026-12-05.** The script ran `google/siglip2-base-patch16-224` @
+`75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2` with `--classification-key` on six COCO val2017
+photographs (139, 285, 632, 724, 1000 and 39769), over a schema of 14 classes of which each
+photograph shows some and `dog`, `bicycle`, `airplane`, `violin` and `giraffe` none (9 are shown).
+It ran on `cpu`, an RTX 4070 and an RTX 5070 Ti, in fp32, on Python 3.13.12, torch 2.15.0+cu132 and
+transformers 5.24.1, and every run passed. On every device:
+
+- `detect`, `segment` and `bbox`-only requests were refused with `UNSUPPORTED_TASK` or
+  `GEOMETRY_NOT_PRODUCED` before any weights loaded.
+- Every photograph's top label was one it shows: a television 0.0080, a bear 0.405, a bed 0.0186, a
+  stop sign 0.961, a tennis racket 0.0024 and a cat 0.0063. No absent class scored above 3.9e-5.
+- At a floor of 0.001, 8 tags were written; at 0.3 only the bear and the stop sign. `single_label`
+  answered the top class or nothing.
+- Four spellings of each label were tagged once.
+- A second runner reproduced the scores exactly. CUDA differed from the CPU by at most 1e-6 on one
+  GPU and 1.6e-4 on the other; fp16 differed from fp32 by at most 0.0074, with the same top labels.
+- `batch pre-label --task classify` wrote exactly the tags the runner returned, and the release
+  verified with the pinned `model_ref`.
+
+Not measured: recall. A person in photograph 1000 scored 0.0001, and the refrigerator in photograph
+139 stayed untagged at 0.001. The answer key was written by the engineer who ran the check, and each
+photograph's COCO licence was not recorded individually.
+
+**SigLIP 2 as ONNX graphs: a feasibility check, 2026-12-05.** Nothing ONNX ships in the product, and
+no browser runtime was built; that work belongs to
+[#1486](https://github.com/Robomous/VisionSet/issues/1486). The same checkpoint and photographs
+were exported to ONNX in a throwaway environment and compared with PyTorch fp32 on the CPU, with
+tokenization and image preprocessing left in Python. Observations only:
+
+- Both exporters worked: `torch.onnx.export` with `dynamo=True` (opset 20) and the legacy
+  TorchScript one (opset 18, deprecated in this torch). The image graph is 372.9 MB and the text
+  graph 1130.6 MB, each a single file under the 2 GB protobuf limit, with a dynamic batch axis and a
+  fixed 64-token sequence. Attention exports as plain `MatMul` and `Softmax`.
+- The text encoder is 75% of the total, and about 786 MB of its 1.13 GB is the 256k-token
+  embedding table.
+
+| Variant | Execution provider | Largest score difference | Top class agrees |
+| --- | --- | --- | --- |
+| fp32, dynamo | CPU | 9.5e-7 | 6 of 6 |
+| fp32, dynamo | CUDA | 4.1e-4 | 6 of 6 |
+| fp32, legacy | CPU | 1.4e-6 | 6 of 6 |
+| fp32, legacy | CUDA | 4.8e-5 | 6 of 6 |
+| fp16 | CPU | 5.9e-4 | 6 of 6 |
+| fp16 | CUDA | 2.2e-4 | 6 of 6 |
+| int8, `quantize_dynamic` | CPU | 0.81 | 5 of 6 |
+
+fp16 halves the sizes (187.1 MB and 566.0 MB). Naive dynamic int8 is not usable: image embeddings
+fall to a cosine of 0.60 against the reference, and one top class changes; static or calibrated
+quantization was not tried. What this does not settle: the tokenizer is the 34 MB Gemma
+SentencePiece one and stayed in Python, with no JavaScript tokenizer checked for token-for-token
+parity; the image preprocessing (bilinear resize to 224 x 224 without keeping the aspect ratio,
+mean and standard deviation 0.5) was not ported, so a browser resize's effect on the scores is
+unmeasured; the score head `sigmoid(exp(logit_scale) * cos + logit_bias)` lies outside the graphs,
+so both constants must ship with the model; and `onnxruntime-web` (WebAssembly or WebGPU), a browser
+memory ceiling and graph fusion passes were not run.
+
 **A GPU number past the last one.** On the same machine, a SlimSAM connection on `cuda:2` with the
 `aa45e1be` wheel failed on its first suggestion with torch's `AcceleratorError: CUDA error: invalid
 device ordinal`. That is fixed: device resolution now counts the GPUs, so with the `2ea6ee7a` wheel
@@ -1650,7 +1740,7 @@ confidences. The browser runs above used the admitted graphs, which match the re
 
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
 phrase, and RF-DETR on five photographs; RF-DETR-Seg's masks were checked against the library's
-own post-processing, not against an answer key. Also unverified: fp16 (except RF-DETR's and
+own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and
 EfficientViT-SAM-L0 in the browser. An earlier run found a fault in a test. In

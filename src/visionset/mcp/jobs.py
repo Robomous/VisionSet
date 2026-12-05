@@ -33,7 +33,6 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, with_config
 
 from visionset import wire
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     geometry_selection,
     named_prompt,
     named_task,
@@ -46,6 +45,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     Geometry,
     GeometryType,
+    LabelPolicy,
     Proposal,
     ProposalOrigin,
 )
@@ -63,6 +63,8 @@ from visionset.mcp._workspace import opened_workspace
 from visionset.mcp.batches import (
     Geometries,
     JobPreLabelOutcome,
+    LabelPolicyChoice,
+    MinimumConfidenceChoice,
     PromptChoice,
     TaskChoice,
     _pre_label_outcome,
@@ -146,18 +148,7 @@ def get_job(job_id: JobRef) -> JobDetail:
 def pre_label_job(
     job_id: JobRef,
     connection: ConnectionRef,
-    minimum_confidence: Annotated[
-        float,
-        Field(
-            ge=0.0,
-            le=1.0,
-            description=(
-                "The floor a prediction must clear to be written, in [0, 1]. Tuned for a "
-                "text-prompt model's prompt-affinity score — a point-prompt model's mask "
-                "quality is a different scale and does not share a threshold with this."
-            ),
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceChoice = None,
     replace_model_labels: Annotated[
         StrictBool,
         Field(
@@ -174,6 +165,7 @@ def pre_label_job(
     geometries: Geometries = None,
     task: TaskChoice = None,
     prompt: PromptChoice = None,
+    label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
     ctx: Context[Any, Any] | None = None,
 ) -> JobPreLabelOutcome:
     """Ask a model to label every untouched asset in one job. This blocks until it is done.
@@ -209,6 +201,7 @@ def pre_label_job(
             geometries=geometry_selection(geometries),
             task=named_task(task),
             prompt=named_prompt(prompt),
+            label_policy=label_policy,
             on_plan=counted.planned,
             on_progress=counted.asset_done,
             should_stop=call_cancelled,
@@ -430,10 +423,8 @@ def propose_annotations(
             )
         ),
     ] = None,
-    minimum_confidence: Annotated[
-        float,
-        Field(ge=0.0, le=1.0, description="The floor a proposal must clear, in [0, 1]."),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceChoice = None,
+    label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
 ) -> shapes.ProposalSet:
     """Ask a model what it would label on one asset of a job. Writes nothing.
 
@@ -442,7 +433,9 @@ def propose_annotations(
     `confidence` and a geometry in the asset's native pixel frame (not the preview
     `get_asset_image` sends). `plan` is the plan `pre_label_job` with the same
     `task`, `prompt` and `geometries` would run under; `regions_discarded` counts
-    answers naming no asked class or a shape the class does not take.
+    answers naming no asked class or a shape the class does not take, and
+    `regions_already_tagged` whole-image tags the asset already carries (under
+    `single_label`, every tag on an asset that carries any).
 
     The batch's pinned schema is the prompt: `text_detect` sends class names as
     words, `class_list` names them from the model's closed class list,
@@ -470,6 +463,7 @@ def propose_annotations(
                 else {name: frozenset(shapes) for name, shapes in class_geometries.items()}
             ),
             minimum_confidence=minimum_confidence,
+            label_policy=label_policy,
         )
     return wire.proposal_set(proposed)
 

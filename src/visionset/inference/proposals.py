@@ -17,13 +17,14 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from visionset.inference.prelabel import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     OutputSelection,
     PreLabelPlan,
     RegionDrop,
     class_by_answer,
+    held_to_policy,
     keypoint_slots,
     mapped_class,
+    minimum_confidence_for,
     plan_for,
     prompt_for,
     require_detectable_schema,
@@ -32,7 +33,9 @@ from visionset.inference.prelabel import (
 )
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
+    ClassificationGeometry,
     GeometryType,
+    LabelPolicy,
     ModelCapability,
     PredictionRequest,
     PredictionTarget,
@@ -47,6 +50,7 @@ from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.errors import AssetNotInJob, UnsupportedPrompt
 from visionset.kernel.ports import ModelProvider
 from visionset.kernel.services import (
+    AnnotationService,
     InferenceConnectionService,
     IngestService,
     JobService,
@@ -68,6 +72,9 @@ class ProposalSet:
     regions_discarded: int = 0
     #: Regions with no overlap with a measured asset.
     regions_out_of_bounds: int = 0
+    #: Whole-image tags not proposed because the asset already carries a tag they
+    #: would duplicate or, under ``single_label``, compete with.
+    regions_already_tagged: int = 0
 
 
 def propose(
@@ -80,7 +87,8 @@ def propose(
     prompt: ModelCapability | None = None,
     geometries: frozenset[GeometryType] | None = None,
     class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
-    minimum_confidence: float = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: float | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
     pool: ProviderPool | None = None,
 ) -> ProposalSet:
     """What the connection's model proposes for one asset of a job, written nowhere.
@@ -89,7 +97,13 @@ def propose(
     connection and its offers, then the job, the asset, the schema and
     ``class_geometries``. The plan is the one a pre-label run would use. ``class_geometries``
     narrows named classes to some of their shapes; the rest keep every shape the
-    run writes.
+    run writes. ``minimum_confidence`` and ``label_policy`` are :func:`pre_label`'s.
+
+    A whole-image tag is never proposed where accepting it would make a second
+    tag of its class on the asset, whoever wrote the first. Under
+    ``single_label`` an asset already carrying any tag gets none: a competing
+    tag would make it a two-tag image. Both are counted in
+    ``regions_already_tagged``.
 
     Raises:
         InferenceConnectionNotFound: no such connection.
@@ -102,7 +116,8 @@ def propose(
         InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
             the cached snapshot holds no safetensors weights.
         InferenceDeviceUnavailable: the connection's device is not on this machine.
-        UnsupportedTask: the model has no offer for ``task``.
+        UnsupportedTask: the model has no offer for ``task``, or ``single_label``
+            is asked of offers that do not only classify.
         UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
         GeometryNotProduced: ``geometries`` or ``class_geometries`` names a shape
             the run cannot write, or a class the schema does not declare.
@@ -118,9 +133,10 @@ def propose(
     resolved = pool or resident()
     offers = resolve_offers(
         resolved.served(connection, workspace_root=workspace.root),
-        OutputSelection(task=task, prompt=prompt, geometries=geometries),
+        OutputSelection(task=task, prompt=prompt, geometries=geometries, label_policy=label_policy),
         connection_name=connection.name,
     )
+    floor = minimum_confidence_for(minimum_confidence, offers.tasks)
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
@@ -142,9 +158,10 @@ def propose(
             ),
         ),
         prompt=prompt_for(plan.prompt, plan.asked),
-        minimum_confidence=minimum_confidence,
+        minimum_confidence=floor,
         task=task,
         geometries=geometries,
+        label_policy=label_policy,
     )
     answer = next(iter(runner.predict(request)), None)
     origin = ProposalOrigin(
@@ -168,10 +185,15 @@ def propose(
     classes = class_by_answer({name: name for name in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
     slots = keypoint_slots(schema)
+    tagged = {
+        stored.label_class
+        for stored in AnnotationService(workspace).for_asset(job.id, asset.id)
+        if isinstance(stored.geometry, ClassificationGeometry)
+    }
     proposals: dict[UUID, Proposal] = {}
-    discarded = out_of_bounds = 0
-    for region in answer.regions:
-        if region.confidence < minimum_confidence:
+    discarded = out_of_bounds = already_tagged = 0
+    for region in held_to_policy(answer.regions, label_policy):
+        if region.confidence < floor:
             continue
         label_class = mapped_class(region, classes=classes, admits=admits, slots=slots)
         if isinstance(label_class, RegionDrop):
@@ -179,6 +201,11 @@ def propose(
             continue
         if not geometry_intersects_asset(region.geometry, width=asset.width, height=asset.height):
             out_of_bounds += 1
+            continue
+        if isinstance(region.geometry, ClassificationGeometry) and (
+            label_class in tagged or (tagged and label_policy is LabelPolicy.SINGLE_LABEL)
+        ):
+            already_tagged += 1
             continue
         produced_by = offers.task_of(region.geometry.type)
         identity = proposal_id(
@@ -207,4 +234,5 @@ def propose(
         plan=plan,
         regions_discarded=discarded,
         regions_out_of_bounds=out_of_bounds,
+        regions_already_tagged=already_tagged,
     )

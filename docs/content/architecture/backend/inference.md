@@ -408,6 +408,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `mm-grounding-dino` | `text_detect` | none | - | - |
 | `rf_detr` | `class_list` | `Roboflow/rf-detr-{nano,small,medium,large}` | Apache-2.0 | admitted |
 | `rf_detr.RfDetrForInstanceSegmentation` | `class_list` | `Roboflow/rf-detr-seg-{nano,small,medium,large,xlarge,xxlarge}` | Apache-2.0 | admitted |
+| `siglip` | `text_detect`, answered as `classification_tag` | `google/siglip2-base-patch16-224` | Apache-2.0 | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).
@@ -465,12 +466,12 @@ adapter on top of the vocabulary itself.
 
 | Candidate | `model_type` | Publisher | License |
 | --- | --- | --- | --- |
-| `google/siglip2-base-patch16-224` | `siglip` | Google | `apache-2.0` |
 | `facebook/dinov2-base` | `dinov2` | Meta | `apache-2.0` |
 
-The SigLIP 2 checkpoints declare `model_type: siglip` - the generation is in the
-name and not in the config, which is the same trap the per-checkpoint rule exists
-for.
+SigLIP 2 base is no longer a candidate: it ships as the `siglip` family. Its
+`model_type: siglip` is shared with SigLIP 1 and fine-tuned heads - the generation is in
+the name and not in the config, which is the trap the per-checkpoint rule exists for, so
+the driver refuses any other architecture at load.
 
 ### Multi-task VLM assist - exploratory
 

@@ -203,6 +203,7 @@ pillow-augment = "visionset.preprocessing.pillow:PillowAugmentDriver"
 sam = "visionset.inference.sam_provider:SamProvider"
 grounding-dino = "visionset.inference.transformers_provider:GroundingDinoProvider"
 rf-detr = "visionset.inference.rfdetr_provider:RfDetrProvider"
+siglip = "visionset.inference.siglip_provider:SiglipProvider"
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 

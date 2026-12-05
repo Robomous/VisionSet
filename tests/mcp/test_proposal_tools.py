@@ -95,7 +95,11 @@ def test_an_unprompted_task_answers_the_whole_image(
 
 @pytest.mark.parametrize(
     ("argument", "code"),
-    [({"task": "pose"}, "UNSUPPORTED_TASK"), ({"prompt": "point_suggest"}, "UNSUPPORTED_PROMPT")],
+    [
+        ({"task": "pose"}, "UNSUPPORTED_TASK"),
+        ({"prompt": "point_suggest"}, "UNSUPPORTED_PROMPT"),
+        ({"label_policy": "single_label"}, "UNSUPPORTED_TASK"),
+    ],
 )
 def test_a_question_the_model_does_not_answer_is_refused_by_code(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argument: dict[str, str], code: str
@@ -138,3 +142,34 @@ def test_an_edited_proposal_is_refused_and_nothing_is_stored(
 
     assert refused["code"] == "PROPOSAL_MISMATCH"
     assert _stored(job_id, asset_id) == []
+
+
+def test_a_single_label_tag_is_proposed_once_and_not_again_once_accepted(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(
+        monkeypatch, tmp_path, classes=[{"name": "car", "geometries": ["classification_tag"]}]
+    )
+    connection = _multi_task_connection()
+    asset_id = _first_asset(batch_id)
+    ask = {
+        "job_id": job_id,
+        "asset_id": asset_id,
+        "connection": connection,
+        "task": "classify",
+        "label_policy": "single_label",
+    }
+
+    proposed = payload(call("propose_annotations", **ask))
+    payload(
+        call(
+            "accept_proposals",
+            job_id=job_id,
+            origin=proposed["origin"],
+            proposals=proposed["proposals"],
+        )
+    )
+    again = payload(call("propose_annotations", **ask))
+
+    assert [one["label_class"] for one in proposed["proposals"]] == ["car"]
+    assert (again["proposals"], again["regions_already_tagged"]) == ([], 1)

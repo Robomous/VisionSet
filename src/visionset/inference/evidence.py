@@ -573,3 +573,81 @@ def rf_detr_seg(model_id: str, revision: str, size: str) -> AdmissionEvidence:
         ),
         integrity=(manifest_integrity(model_id, revision, on=RFDETR_READ_ON),),
     )
+
+
+SIGLIP2_READ_ON: Final = date(2026, 12, 5)
+"""When the SigLIP 2 entry's own sources were read."""
+
+_BIG_VISION_COMMIT: Final = "7f662cea36eedf97ec34719202edfe3f1953de5b"
+_SIGLIP2_README: Final = (
+    f"https://github.com/google-research/big_vision/blob/{_BIG_VISION_COMMIT}/"
+    "big_vision/configs/proj/image_text/README_siglip2.md"
+)
+_SIGLIP2_PAPER: Final = "https://arxiv.org/abs/2502.14786"
+
+
+def siglip2(model_id: str, revision: str) -> AdmissionEvidence:
+    """A SigLIP 2 image-text dual encoder, in Google's own Hub organisation.
+
+    The card at the pinned commit says Apache-2.0, and that is the weights licence.
+    The upstream README licenses software Apache-2.0 and "all other materials" CC
+    BY 4.0 without naming the checkpoints; it is recorded as provenance, with no
+    licence of its own. WebLI, the training data, was never published.
+    """
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, in Google's own Hub "
+                "organisation, which publishes the transformers-format SigLIP 2 checkpoints "
+                "linked from the upstream README (provenance)",
+                on=SIGLIP2_READ_ON,
+            ),
+        ),
+        base_model=(
+            _read(
+                _SIGLIP2_PAPER,
+                "v1",
+                _PERMITTED,
+                "no third-party base: the paper names no external initialisation for either "
+                "tower, and the B/16 checkpoints are refined by active data curation (section "
+                "2.5) with the SigLIP 2 So400m model, Google's own model from the same release "
+                "and under the same terms, as the teacher; the decoder and self-distillation "
+                "heads used in training are not part of the released dual encoder",
+                on=SIGLIP2_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                _SIGLIP2_PAPER,
+                "v1",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: trained on WebLI (the model card's training data), Google's "
+                "own web image-text collection of 10 billion images, and the teacher of the B/16 "
+                "refinement was fine-tuned on the curated dataset of Evans et al. 2024 (section "
+                "2.5); neither was published, so no terms for them exist to read, and the "
+                "publisher's explicit permissive licence for these weights settles them",
+                on=SIGLIP2_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TOKENIZERS, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=SIGLIP2_READ_ON),
+            _read(
+                _SIGLIP2_README,
+                _BIG_VISION_COMMIT,
+                _PERMITTED,
+                "Google's own big_vision repository links the google/siglip2 Hub collection as "
+                "the transformers release of these checkpoints. Its licence section reads 'All "
+                "software is licensed under the Apache License, Version 2.0' and 'All other "
+                "materials are licensed under the Creative Commons Attribution 4.0 International "
+                "License'; it names neither for the checkpoints, and either is permissive. The "
+                "Hub card at the pinned commit states Apache-2.0 (weights licence)",
+                on=SIGLIP2_READ_ON,
+            ),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=SIGLIP2_READ_ON),),
+    )

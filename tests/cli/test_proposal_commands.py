@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 import pytest
 from tests.cli._flow import jobs_of, ok, payload, run, started_batch, workspace
 
+from visionset.cli import proposals
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.services import WORKSPACE_ENV_VAR, AnnotationService, WorkspaceService
 
 
@@ -115,3 +118,36 @@ def test_propose_narrows_a_class_to_some_of_its_shapes(root: Path, tmp_path: Pat
     assert narrowed["plan"]["class_geometries"] == [{"name": "sign", "geometries": ["bbox"]}]
     assert refused.exit_code == 1
     assert malformed.exit_code == 2
+
+
+def test_label_policy_reaches_propose_and_single_label_is_refused_for_boxes(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, job, asset = _opened(root, tmp_path)
+
+    refused = run(
+        root,
+        "inference",
+        "propose",
+        job,
+        asset,
+        "multi",
+        "--label-policy",
+        "single_label",
+        "--json",
+    )
+    unknown = run(root, "inference", "propose", job, asset, "multi", "--label-policy", "few")
+    asked: dict[str, Any] = {}
+    real = proposals.propose
+
+    def recording(workspace: Any, **options: Any) -> Any:
+        asked.update(options)
+        return real(workspace, **{**options, "label_policy": LabelPolicy.MULTI_LABEL})
+
+    monkeypatch.setattr(proposals, "propose", recording)
+    ok(root, "inference", "propose", job, asset, "multi", "--label-policy", "single_label")
+
+    assert refused.exit_code == 1
+    assert json.loads(refused.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
+    assert unknown.exit_code == 2
+    assert (asked["label_policy"], asked["minimum_confidence"]) == (LabelPolicy.SINGLE_LABEL, None)

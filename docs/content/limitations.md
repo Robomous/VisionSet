@@ -136,6 +136,16 @@ evidence ids and no `target` report.
   GPUs and nano in fp16 on one, on five photographs; their masks matched the library's own
   post-processing pixel for pixel, but no CI job runs real weights and mask quality against an
   answer key is unmeasured.
+- **SigLIP 2 zero-shot classification is measured for consistency, not for quality.** It ran on
+  real weights on 2026-12-05, on six photographs, on CPU and two CUDA GPUs. Its scores are
+  uncalibrated sigmoid similarity scores, not probabilities, and right answers ranged from 0.002 to
+  0.96. A run that only classifies and names no `minimum_confidence` applies a floor of `0.001`,
+  not the detector default of `0.35`; a run that also finds regions keeps `0.35`. Recall is
+  unmeasured: a person scored 0.0001 and a refrigerator stayed untagged at the floor. The
+  browser's pre-label dialog still sends its own default of 0.35, so a SigLIP 2 run started there
+  returns mostly nothing; lower the floor in the dialog, or use the CLI, MCP, REST or the SDK.
+  SigLIP 1 and fine-tuned classification heads share the family `siglip` and are refused at load.
+  Only `google/siglip2-base-patch16-224` is admitted.
 
 ## Platforms
 

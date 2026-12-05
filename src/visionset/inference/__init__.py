@@ -100,6 +100,7 @@ from visionset.inference.masks import (
 )
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.prelabel import (
+    DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
     DEFAULT_MINIMUM_CONFIDENCE,
     OutputSelection,
     PreLabelClassGeometry,
@@ -112,6 +113,7 @@ from visionset.inference.prelabel import (
     detectable_classes,
     effective_produces,
     geometry_selection,
+    minimum_confidence_for,
     named_prompt,
     named_task,
     no_detectable_class_message,
@@ -152,6 +154,7 @@ from visionset.inference.registry import (
 )
 from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider, RfDetrSegmenter
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
+from visionset.inference.siglip_provider import SiglipClassifier, SiglipProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
     STUB_MODEL_ID,
@@ -192,6 +195,8 @@ __all__ = [
     "RfDetrProvider",
     "RfDetrSegmenter",
     "SamProvider",
+    "SiglipClassifier",
+    "SiglipProvider",
     "StubProvider",
     "capabilities",
     "families_served",
@@ -203,6 +208,7 @@ __all__ = [
     "enable_mps_fallback",
     "DEFAULT_EMBEDDING_CAPACITY",
     "DEFAULT_IOU_THRESHOLD",
+    "DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE",
     "DEFAULT_MINIMUM_CONFIDENCE",
     "DEFAULT_PROVIDER_CAPACITY",
     "DEFAULT_SIZE_CAPACITY",
@@ -278,6 +284,7 @@ __all__ = [
     "ProposalSet",
     "ResolvedOffers",
     "plan_for",
+    "minimum_confidence_for",
     "named_prompt",
     "named_task",
     "planned",

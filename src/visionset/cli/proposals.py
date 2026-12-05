@@ -26,20 +26,27 @@ from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import (
     BatchArgument,
     GeometryOption,
+    LabelPolicyOption,
+    MinimumConfidenceOption,
     PromptOption,
     TaskOption,
     announce_plan,
 )
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
-    DEFAULT_MINIMUM_CONFIDENCE,
     geometry_selection,
     named_prompt,
     named_task,
     planned,
     propose,
 )
-from visionset.kernel.domain import AcceptIntent, GeometryType, Proposal, ProposalOrigin
+from visionset.kernel.domain import (
+    AcceptIntent,
+    GeometryType,
+    LabelPolicy,
+    Proposal,
+    ProposalOrigin,
+)
 from visionset.kernel.services import InferenceConnectionService, ProposalService
 
 _COLUMNS = ("ID", "CLASS", "LABEL", "CONFIDENCE", "SHAPE")
@@ -90,15 +97,8 @@ def inference_propose(
             "for several classes. Classes not named keep every shape the run writes.",
         ),
     ] = None,
-    minimum_confidence: Annotated[
-        float,
-        typer.Option(
-            "--minimum-confidence",
-            min=0.0,
-            max=1.0,
-            help="The floor a proposal must clear, in [0, 1].",
-        ),
-    ] = DEFAULT_MINIMUM_CONFIDENCE,
+    minimum_confidence: MinimumConfidenceOption = None,
+    label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -119,6 +119,7 @@ def inference_propose(
             geometries=geometry_selection(geometry),
             class_geometries=_class_geometries(class_geometry),
             minimum_confidence=minimum_confidence,
+            label_policy=label_policy,
         )
     if json_out:
         document(wire.proposal_set(proposed))
@@ -139,7 +140,8 @@ def inference_propose(
     )
     note(
         f"Proposed {len(proposed.proposals)}; discarded {proposed.regions_discarded} "
-        f"unmappable and {proposed.regions_out_of_bounds} off-frame region(s). Nothing written."
+        f"unmappable, {proposed.regions_out_of_bounds} off-frame and "
+        f"{proposed.regions_already_tagged} already-tagged region(s). Nothing written."
     )
 
 

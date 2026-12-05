@@ -47,6 +47,7 @@ from visionset.kernel.domain import (
     PredictedRegion,
     PredictionRequest,
     PredictionTarget,
+    Task,
     TextPrompt,
     compatible_offers,
     media_type_of,
@@ -58,7 +59,7 @@ from visionset.kernel.domain.geometry import (
     geometry_intersects_asset,
     mask_enclosing_box,
 )
-from visionset.kernel.errors import GeometryNotProduced, UnsupportedPrompt
+from visionset.kernel.errors import GeometryNotProduced, UnsupportedPrompt, UnsupportedTask
 from visionset.kernel.ports import ModelProvider
 from visionset.kernel.services import InferenceConnectionService, IngestService, WorkspaceService
 
@@ -206,6 +207,7 @@ def detect(
         InferenceDeviceUnavailable: the connection's device is not on this machine.
         InferenceOutOfMemory: the device ran out of memory loading or running the model.
         UnsupportedPrompt: that connection's model answers places, not words.
+        UnsupportedTask: that connection's model only classifies whole images.
         GeometryNotProduced: the model answers in no shape ``allowed`` names, the schema
             declares no ``label_class``, or ``allowed`` names a shape that class does not admit.
         SchemaNotFound: the project has no schema to bound the request by.
@@ -221,7 +223,14 @@ def detect(
     if not isinstance(runner, ModelProvider):
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     declared = resolved.served(connection, workspace_root=workspace.root)
-    produces = shapes_of(compatible_offers(declared, WORDS))
+    words = compatible_offers(declared, WORDS)
+    finding = tuple(offer for offer in words if offer.task is not Task.CLASSIFY)
+    if words and not finding:
+        raise UnsupportedTask(
+            f"connection {connection.name!r} runs a model that answers classify only: it tags "
+            "whole images and finds no instances; pre-label or propose for a tag class instead"
+        )
+    produces = shapes_of(finding)
     admits = frozenset(allowed) & produces
     if not admits:
         raise GeometryNotProduced(

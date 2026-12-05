@@ -5,16 +5,23 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from tests.server._api import api_client
-from tests.server._flow import asset_ids, open_job
+from tests.server._flow import asset_ids, batch_from_ingest, open_job, project_with_schema
 from tests.server._jobs import InlineDispatcher
 
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
-from visionset.kernel.domain import ModelCapability, ProposalOrigin, Task
+from visionset.inference import (
+    DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
+    STUB_MODEL_ID,
+    STUB_MULTI_REVISION,
+    PreLabelOutcome,
+)
+from visionset.jobs import prelabel as prelabel_handler
+from visionset.kernel.domain import LabelPolicy, ModelCapability, ProposalOrigin, Task
 from visionset.server.models import ProposalOriginBody
 
 #: How the stand-in's box was made, as every surface reports it once accepted. The
@@ -40,6 +47,7 @@ class World:
     job_id: str
     asset_id: str
     connection_id: str
+    runner: InlineDispatcher
 
 
 @pytest.fixture()
@@ -61,7 +69,7 @@ def world(tmp_path: Path) -> Iterator[World]:
         runner.wait()
         batch_id, job_id = open_job(client, runner, tmp_path, images=2, classes=CLASSES)
         asset_id = asset_ids(client, batch_id)[0]
-        yield World(client, batch_id, job_id, asset_id, connection["id"])
+        yield World(client, batch_id, job_id, asset_id, connection["id"], runner)
 
 
 def _stored(world: World) -> list[object]:
@@ -191,3 +199,82 @@ def test_an_origin_survives_the_round_trip_through_its_body() -> None:
         runtime="grounding-dino",
     )
     assert ProposalOriginBody.of(origin).to_domain() == origin
+
+
+def _tag_job(world: World, tmp_path: Path) -> tuple[str, str]:
+    """A job over one image whose only class is the tag the stand-in answers with."""
+    project_id = project_with_schema(
+        world.client, "tags", classes=[{"name": "car", "geometries": ["classification_tag"]}]
+    )
+    batch_id = batch_from_ingest(
+        world.client, world.runner, tmp_path / "tags", project_id, images=1
+    )
+    world.client.post(f"/batches/{batch_id}/approve")
+    world.client.post(f"/batches/{batch_id}/start")
+    job_id: str = world.client.get(f"/batches/{batch_id}/jobs").json()["items"][0]["id"]
+    world.client.post(f"/jobs/{job_id}/start")
+    return job_id, asset_ids(world.client, batch_id)[0]
+
+
+def test_single_label_is_422_unsupported_task_unless_the_run_only_classifies(
+    world: World, tmp_path: Path
+) -> None:
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/assets/{world.asset_id}/proposals",
+        json={"connection_id": world.connection_id, "label_policy": "single_label"},
+    )
+    job_id, asset_id = _tag_job(world, tmp_path)
+    proposals_url = f"/jobs/{job_id}/assets/{asset_id}/proposals"
+    tagged = world.client.post(
+        proposals_url,
+        json={
+            "connection_id": world.connection_id,
+            "task": "classify",
+            "label_policy": "single_label",
+        },
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "UNSUPPORTED_TASK")
+    assert tagged.status_code == 200, tagged.text
+    body = tagged.json()
+    assert [one["label_class"] for one in body["proposals"]] == ["car"]
+    assert body["regions_already_tagged"] == 0
+
+    accepted = world.client.post(
+        f"{proposals_url}/accept", json={"origin": body["origin"], "proposals": body["proposals"]}
+    )
+    assert accepted.status_code == 200, accepted.text
+    again = world.client.post(
+        proposals_url, json={"connection_id": world.connection_id, "task": "classify"}
+    ).json()
+    assert (again["proposals"], again["regions_already_tagged"]) == ([], 1)
+
+
+def test_a_classify_launch_without_a_floor_queues_the_classify_floor_and_its_policy(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def fake_pre_label(workspace: object, **kwargs: Any) -> PreLabelOutcome:
+        captured.update(kwargs)
+        return PreLabelOutcome(assets_considered=0, assets_labeled=0, annotations_written=0)
+
+    monkeypatch.setattr(prelabel_handler, "pre_label", fake_pre_label)
+    refused = world.client.post(
+        f"/jobs/{world.job_id}/pre-label",
+        json={"connection_id": world.connection_id, "label_policy": "single_label"},
+    )
+    launched = world.client.post(
+        f"/jobs/{world.job_id}/pre-label",
+        json={
+            "connection_id": world.connection_id,
+            "task": "classify",
+            "label_policy": "single_label",
+        },
+    )
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "UNSUPPORTED_TASK")
+    assert launched.status_code == 202, launched.text
+    world.runner.wait()
+    assert captured["minimum_confidence"] == DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE
+    assert captured["label_policy"] is LabelPolicy.SINGLE_LABEL

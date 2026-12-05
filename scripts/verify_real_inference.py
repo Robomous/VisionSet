@@ -34,6 +34,18 @@ for a photograph, each mask is checked to be the picture's size and non-empty, t
 proposals to be distinct instances, and the best mask of the phrase's class on the
 transpose, transposed back, to cover the photograph's best one at mask IoU of at
 least 0.8, which a swapped axis in the upsampling could not reach.
+
+SigLIP 2 tags whole images, so it needs photographs with an answer key:
+``--classification-key KEY.json`` names images in its own directory, the labels each
+one shows (``present``), labels none of them shows (``absent``) and their ``licence``.
+The schema is every label named. On each device, before any weights load, ``detect``,
+``segment`` and a bbox-only ask are refused with typed errors; then each image's top
+label must be one it shows and every absent label must score under
+``CLASSIFY_LOW_FLOOR``; raising the floor must shrink the tag set; ``single_label``
+answers at most the argmax; case and separator variants of a label are tagged once,
+under the schema's spelling; a second runner reproduces the scores within
+``CLASSIFY_REPEAT_TOLERANCE``; an fp16 connection is measured against fp32 on CUDA;
+``propose`` and ``batch pre-label`` write exactly the runner's tags.
 """
 
 from __future__ import annotations
@@ -65,6 +77,9 @@ FIXTURE_MODULE = REPO / "scripts" / "browser_models" / "efficientsam" / "fixture
 SAM_IOU_FLOOR = 0.8
 DINO_IOU_FLOOR = 0.5
 SEG_TRANSPOSE_IOU_FLOOR = 0.8
+CLASSIFY_LOW_FLOOR = 0.001
+CLASSIFY_HIGH_FLOOR = 0.3
+CLASSIFY_REPEAT_TOLERANCE = 1e-5
 
 
 @dataclass(frozen=True)
@@ -95,6 +110,13 @@ MODELS: tuple[ModelSpec, ...] = (
             f"rf-detr-seg-{size}", f"Roboflow/rf-detr-seg-{size}", "class_list", "open", "mask"
         )
         for size in ("nano", "small", "medium", "large", "xlarge", "xxlarge")
+    ),
+    ModelSpec(
+        "siglip2-base",
+        "google/siglip2-base-patch16-224",
+        "text_classify",
+        "open",
+        "classification_tag",
     ),
 )
 
@@ -210,6 +232,37 @@ def detection_images(path: str, licence: str | None, phrase: str) -> tuple[Fixtu
     return original, mirrored
 
 
+@dataclass(frozen=True)
+class ClassificationKey:
+    present: dict[str, tuple[str, ...]]
+    absent: tuple[str, ...]
+
+    @property
+    def labels(self) -> tuple[str, ...]:
+        named = {label for shown in self.present.values() for label in shown}
+        return tuple(sorted(named | set(self.absent)))
+
+
+def classification_images(key_path: Path) -> tuple[tuple[FixtureImage, ...], ClassificationKey]:
+    document = json.loads(key_path.read_text(encoding="utf-8"))
+    licence = document.get("licence")
+    if not licence:
+        raise SystemExit(f"{key_path} states no licence")
+    images: list[FixtureImage] = []
+    present: dict[str, tuple[str, ...]] = {}
+    for filename, shown in sorted(document["present"].items()):
+        with Image.open(key_path.parent / filename) as opened:
+            pixels = np.asarray(opened.convert("RGB"))
+        name = f"{Path(filename).stem}.png"
+        images.append(FixtureImage(name, pixels, (), licence))
+        present[name] = tuple(shown)
+    key = ClassificationKey(present, tuple(document["absent"]))
+    overlap = set(key.absent) & {label for shown in present.values() for label in shown}
+    if overlap:
+        raise SystemExit(f"{key_path}: {sorted(overlap)} both present and absent")
+    return tuple(images), key
+
+
 def iou(a: np.ndarray, b: np.ndarray) -> float:
     union = int(np.logical_or(a, b).sum())
     return int(np.logical_and(a, b).sum()) / union if union else 0.0
@@ -313,9 +366,14 @@ def curated_revision(cli: Cli, model_id: str) -> str:
 
 
 def connection_for(
-    cli: Cli, spec: ModelSpec, revision: str, device: str, timings: dict[str, float]
+    cli: Cli,
+    spec: ModelSpec,
+    revision: str,
+    device: str,
+    timings: dict[str, float],
+    precision: str = "fp32",
 ) -> tuple[UUID, int]:
-    name = f"{spec.key}-{device}"
+    name = f"{spec.key}-{device}" + ("" if precision == "fp32" else f"-{precision}")
     created = cli.run(
         "inference",
         "create",
@@ -329,7 +387,7 @@ def connection_for(
         "--device",
         device,
         "--precision",
-        "fp32",
+        precision,
     )
     with timed(timings, "download_s"):
         ready = cli.run("inference", "download", name)
@@ -354,7 +412,11 @@ class Project:
 
 
 def make_project(
-    workspace_root: Path, name: str, images: Sequence[FixtureImage], geometry: Any
+    workspace_root: Path,
+    name: str,
+    images: Sequence[FixtureImage],
+    geometry: Any,
+    labels: Sequence[str] | None = None,
 ) -> Project:
     from visionset.kernel.domain import BySize, LabelClass
     from visionset.kernel.services import (
@@ -371,7 +433,8 @@ def make_project(
     incoming.mkdir(parents=True)
     for image in images:
         Image.fromarray(image.pixels).save(incoming / image.name)
-    labels = sorted({region.label for image in images for region in image.regions})
+    if labels is None:
+        labels = sorted({region.label for image in images for region in image.regions})
     with WorkspaceService.open(workspace_root) as workspace:
         projects = ProjectService(workspace)
         project = projects.create(name)
@@ -770,6 +833,324 @@ def pre_label_batch(
     }
 
 
+def classify_checks(
+    workspace_root: Path,
+    project: Project,
+    connections: dict[str, tuple[str, UUID]],
+    images: Sequence[FixtureImage],
+    key: ClassificationKey,
+    expected_ref: str,
+    device: str,
+) -> dict[str, Any]:
+    import torch
+
+    from visionset.inference import ProviderPool, propose, resident
+    from visionset.inference.rfdetr_provider import normalized
+    from visionset.kernel.domain import (
+        GeometryType,
+        LabelPolicy,
+        PredictionRequest,
+        PredictionTarget,
+        Task,
+        TextPrompt,
+    )
+    from visionset.kernel.errors import GeometryNotProduced, UnsupportedTask
+    from visionset.kernel.services import (
+        InferenceConnectionService,
+        IngestService,
+        WorkspaceService,
+    )
+
+    cuda = device.startswith("cuda")
+    index = torch.device(device).index or 0
+    labels = key.labels
+    result: dict[str, Any] = {"labels": list(labels)}
+    with WorkspaceService.open(workspace_root) as workspace:
+        connected = InferenceConnectionService(workspace)
+        connection = connected.get(connections["fp32"][1])
+        ingest = IngestService(workspace)
+        targets = []
+        for image in images:
+            asset = ingest.asset(project.project_id, project.assets[image.name])
+            with ingest.open_content(asset) as handle:
+                content = handle.read()
+            targets.append(
+                PredictionTarget(asset_id=asset.id, content=content, media_type="image/png")
+            )
+
+        def ask(
+            runner: Any,
+            phrases: Sequence[str],
+            floor: float,
+            policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+        ) -> list[dict[str, float]]:
+            request = PredictionRequest(
+                targets=tuple(targets),
+                prompt=TextPrompt(phrases=tuple(phrases)),
+                minimum_confidence=floor,
+                label_policy=policy,
+            )
+            answers = list(runner.predict(request))
+            require(
+                [a.asset_id for a in answers] == [t.asset_id for t in targets],
+                "answers out of order",
+            )
+            for answer in answers:
+                require(answer.model_ref == expected_ref, f"model_ref {answer.model_ref!r}")
+                for tag in answer.regions:
+                    require(tag.geometry.type == "classification_tag", f"a {tag.geometry.type}")
+                    require(tag.confidence >= floor, f"{tag.label} {tag.confidence} under {floor}")
+            return [{tag.label: tag.confidence for tag in answer.regions} for answer in answers]
+
+        first = project.assets[images[0].name]
+        isolated = ProviderPool()
+        allocated = torch.cuda.memory_allocated(index) if cuda else None
+        refusals: dict[str, str] = {}
+        asks: tuple[tuple[str, dict[str, Any], type[Exception]], ...] = (
+            ("propose task=detect", {"task": Task.DETECT}, UnsupportedTask),
+            ("propose task=segment", {"task": Task.SEGMENT}, UnsupportedTask),
+            (
+                "propose geometries=bbox",
+                {"geometries": frozenset({GeometryType.BBOX})},
+                GeometryNotProduced,
+            ),
+        )
+        for name, extra, expected in asks:
+            try:
+                propose(
+                    workspace,
+                    job_id=project.job_id,
+                    asset_id=first,
+                    connection_id=connection.id,
+                    pool=isolated,
+                    **extra,
+                )
+            except expected as exc:
+                refusals[name] = type(exc).__name__
+            else:
+                raise Check(f"{name} was not refused")
+        require(isolated.builds == 0, f"a refused propose built {isolated.builds} runner(s)")
+        unloaded: Any = isolated.get(connection, workspace_root=workspace.root)
+        for task in (Task.DETECT, Task.SEGMENT):
+            request = PredictionRequest(
+                targets=tuple(targets[:1]), prompt=TextPrompt(phrases=labels), task=task
+            )
+            try:
+                next(iter(unloaded.predict(request)))
+            except UnsupportedTask as exc:
+                refusals[f"predict task={task.value}"] = type(exc).__name__
+            else:
+                raise Check(f"predict task={task.value} was not refused")
+        if cuda:
+            after = torch.cuda.memory_allocated(index)
+            require(after == allocated, f"refusals allocated {after - (allocated or 0)} bytes")
+        result["refusals"] = refusals
+        result["refusal_memory_delta_bytes"] = 0 if cuda else None
+
+        live = resident().get(connection, workspace_root=workspace.root)
+        start = time.perf_counter()
+        scores = ask(live, labels, 0.0)
+        result["first_predict_s"] = round(time.perf_counter() - start, 3)
+        start = time.perf_counter()
+        repeated = ask(live, labels, 0.0)
+        result["warm_predict_s"] = round(time.perf_counter() - start, 3)
+        reloaded = ask(unloaded, labels, 0.0)
+        del unloaded, isolated
+        if cuda:
+            torch.cuda.empty_cache()
+
+        def deviation(a: list[dict[str, float]], b: list[dict[str, float]]) -> float:
+            return max(
+                abs(x[label] - y[label]) for x, y in zip(a, b, strict=True) for label in labels
+            )
+
+        result["repeat_max_abs_diff"] = deviation(scores, repeated)
+        result["reload_max_abs_diff"] = deviation(scores, reloaded)
+        require(
+            result["repeat_max_abs_diff"] <= CLASSIFY_REPEAT_TOLERANCE
+            and result["reload_max_abs_diff"] <= CLASSIFY_REPEAT_TOLERANCE,
+            f"scores moved between runs: {result['repeat_max_abs_diff']}, "
+            f"{result['reload_max_abs_diff']}",
+        )
+
+        table = []
+        for image, row in zip(images, scores, strict=True):
+            top = next(iter(row))
+            table.append(
+                {
+                    "image": image.name,
+                    "top": top,
+                    "scores": {label: round(row[label], 6) for label in labels},
+                }
+            )
+            require(top in key.present[image.name], f"{image.name}: top label {top!r}")
+            for label in key.absent:
+                require(row[label] < CLASSIFY_LOW_FLOOR, f"{image.name}: {label} {row[label]}")
+        result["scores"] = table
+
+        tagged: dict[float, list[dict[str, float]]] = {}
+        for floor in (CLASSIFY_LOW_FLOOR, CLASSIFY_HIGH_FLOOR):
+            tagged[floor] = ask(live, labels, floor)
+            single = ask(live, labels, floor, LabelPolicy.SINGLE_LABEL)
+            for image, row, multi, one in zip(images, scores, tagged[floor], single, strict=True):
+                above = {label for label, score in row.items() if score >= floor}
+                require(set(multi) == above, f"{image.name} at {floor}: {sorted(multi)}")
+                top = next(iter(row))
+                require(
+                    list(one) == ([top] if row[top] >= floor else []),
+                    f"{image.name} single_label at {floor}: {list(one)}",
+                )
+            result[f"tags_at_{floor}"] = {
+                image.name: list(multi) for image, multi in zip(images, tagged[floor], strict=True)
+            }
+            result[f"single_label_at_{floor}"] = {
+                image.name: list(one) for image, one in zip(images, single, strict=True)
+            }
+        low, high = tagged[CLASSIFY_LOW_FLOOR], tagged[CLASSIFY_HIGH_FLOOR]
+        require(
+            all(set(h) <= set(lo) for h, lo in zip(high, low, strict=True)),
+            "a higher floor added a tag",
+        )
+        require(
+            any(set(h) != set(lo) for h, lo in zip(high, low, strict=True)),
+            "the floor changed nothing",
+        )
+
+        variants = [
+            *labels,
+            *(label.upper() for label in labels),
+            *(label.title().replace(" ", "_") for label in labels),
+            *(label.replace(" ", "-") for label in labels),
+        ]
+        doubled = ask(live, variants, CLASSIFY_LOW_FLOOR)
+        for image, row, plain in zip(images, doubled, low, strict=True):
+            require(
+                len({normalized(label) for label in row}) == len(row),
+                f"{image.name}: a class tagged twice: {list(row)}",
+            )
+            require(list(row) == list(plain), f"{image.name}: variants gave {list(row)}")
+        result["variant_phrases"] = len(variants)
+
+        if "fp16" in connections:
+            half = resident().get(
+                connected.get(connections["fp16"][1]), workspace_root=workspace.root
+            )
+            halved = ask(half, labels, 0.0)
+            agree = sum(next(iter(a)) == next(iter(b)) for a, b in zip(scores, halved, strict=True))
+            result["fp16"] = {
+                "max_abs_score_diff": deviation(scores, halved),
+                "top_label_agrees": f"{agree}/{len(images)}",
+                "scores": {
+                    image.name: {label: round(row[label], 6) for label in labels}
+                    for image, row in zip(images, halved, strict=True)
+                },
+            }
+            require(agree == len(images), f"fp16 changed the top label on {len(images) - agree}")
+
+        proposed: dict[str, list[str]] = {}
+        for image, expected_tags in zip(images, low, strict=True):
+            answer = propose(
+                workspace,
+                job_id=project.job_id,
+                asset_id=project.assets[image.name],
+                connection_id=connection.id,
+                task=Task.CLASSIFY,
+                minimum_confidence=CLASSIFY_LOW_FLOOR,
+            )
+            require(answer.origin.model_ref == expected_ref, f"{answer.origin.model_ref!r}")
+            names = [proposal.label_class for proposal in answer.proposals]
+            require(
+                sorted(names) == sorted(expected_tags),
+                f"{image.name}: proposed {names}, the runner tagged {list(expected_tags)}",
+            )
+            require(
+                all(p.geometry.type == "classification_tag" for p in answer.proposals),
+                f"{image.name}: a proposal that is not a tag",
+            )
+            proposed[image.name] = names
+            sole = propose(
+                workspace,
+                job_id=project.job_id,
+                asset_id=project.assets[image.name],
+                connection_id=connection.id,
+                task=Task.CLASSIFY,
+                minimum_confidence=CLASSIFY_LOW_FLOOR,
+                label_policy=LabelPolicy.SINGLE_LABEL,
+            )
+            chosen = [proposal.label_class for proposal in sole.proposals]
+            require(
+                chosen == result[f"single_label_at_{CLASSIFY_LOW_FLOOR}"][image.name],
+                f"{image.name}: single_label proposed {chosen}",
+            )
+        result["proposed_at_low_floor"] = proposed
+        default = propose(
+            workspace,
+            job_id=project.job_id,
+            asset_id=project.assets[images[0].name],
+            connection_id=connection.id,
+            task=Task.CLASSIFY,
+        )
+        result["proposed_at_default_floor"] = {
+            images[0].name: [p.label_class for p in default.proposals]
+        }
+    return result
+
+
+def pre_label_tags(
+    cli: Cli,
+    connection: str,
+    workspace_root: Path,
+    project: Project,
+    images: Sequence[FixtureImage],
+    expected_ref: str,
+    expected: Sequence[Sequence[str]],
+) -> dict[str, Any]:
+    from visionset.kernel.domain import AssetProgress
+    from visionset.kernel.services import AnnotationService, JobService, WorkspaceService
+
+    start = time.perf_counter()
+    outcome = cli.run(
+        "batch",
+        "pre-label",
+        str(project.batch_id),
+        connection,
+        "--task",
+        "classify",
+        "--minimum-confidence",
+        str(CLASSIFY_LOW_FLOOR),
+    )
+    seconds = round(time.perf_counter() - start, 3)
+    written: dict[str, list[list[Any]]] = {}
+    with WorkspaceService.open(workspace_root) as workspace:
+        progress = JobService(workspace).get(project.job_id).progress
+        annotations = AnnotationService(workspace)
+        for image, tags in zip(images, expected, strict=True):
+            asset_id = project.assets[image.name]
+            labels = annotations.for_asset(project.job_id, asset_id)
+            require(
+                progress[asset_id] is AssetProgress.PRE_LABELED,
+                f"{image.name} is {progress[asset_id].value} after pre-label",
+            )
+            for label in labels:
+                require(label.provenance == "model", f"{image.name}: provenance {label.provenance}")
+                require(label.model_ref == expected_ref, f"{image.name}: {label.model_ref!r}")
+                require(label.geometry.type == "classification_tag", f"a {label.geometry.type}")
+            names = [label.label_class for label in labels]
+            require(
+                sorted(names) == sorted(tags),
+                f"{image.name}: pre-labeled {names}, the runner tagged {list(tags)}",
+            )
+            written[image.name] = sorted(
+                ([label.label_class, round(label.confidence or 0.0, 6)] for label in labels),
+                key=lambda one: -one[1],
+            )
+    return {
+        "seconds": seconds,
+        "annotations_written": outcome["annotations_written"],
+        "tags": written,
+    }
+
+
 # --- per model --------------------------------------------------------------
 
 
@@ -785,6 +1166,18 @@ def gpu_memory(device: str) -> dict[str, Any] | None:
     }
 
 
+def images_for(
+    spec: ModelSpec,
+    detection: tuple[FixtureImage, ...] | None,
+    classification: tuple[tuple[FixtureImage, ...], ClassificationKey] | None,
+) -> tuple[FixtureImage, ...] | None:
+    if spec.capability == "point_suggest":
+        return fixture_images()
+    if spec.capability == "text_classify":
+        return classification[0] if classification is not None else None
+    return detection
+
+
 def run_model(
     spec: ModelSpec,
     devices: Sequence[str],
@@ -792,12 +1185,16 @@ def run_model(
     detection: tuple[FixtureImage, ...] | None,
     detection_known: bool,
     secrets: tuple[str, ...],
+    classification: tuple[tuple[FixtureImage, ...], ClassificationKey] | None = None,
 ) -> Record:
     from visionset.kernel.domain import GeometryType
     from visionset.kernel.services import WorkspaceService
 
     record = Record(spec)
-    images = fixture_images() if spec.capability == "point_suggest" else detection
+    images = images_for(spec, detection, classification)
+    if spec.capability == "text_classify" and classification is None:
+        record.skipped = "no answer key: pass --classification-key KEY.json"
+        return record
     if spec.capability == "class_list" and detection_known:
         record.skipped = (
             "the synthetic fixture holds no COCO category: pass --detection-image PATH "
@@ -840,8 +1237,36 @@ def run_model(
                 if spec.capability == "point_suggest"
                 else GeometryType(spec.produces)
             )
-            project = make_project(workspace_root, f"{spec.key}-{device}", images, geometry)
-            if spec.capability == "point_suggest":
+            key = classification[1] if classification is not None else None
+            project = make_project(
+                workspace_root,
+                f"{spec.key}-{device}",
+                images,
+                geometry,
+                key.labels if key is not None else None,
+            )
+            if spec.capability == "text_classify":
+                assert key is not None
+                connections = {"fp32": (f"{spec.key}-{device}", connection_id)}
+                if device.startswith("cuda"):
+                    half_id, _ = connection_for(
+                        cli, spec, record.revision, device, run["timings"], "fp16"
+                    )
+                    connections["fp16"] = (f"{spec.key}-{device}-fp16", half_id)
+                run["classify"] = classify_checks(
+                    workspace_root, project, connections, images, key, expected_ref, device
+                )
+                tagged = run["classify"][f"tags_at_{CLASSIFY_LOW_FLOOR}"]
+                run["pre_label"] = pre_label_tags(
+                    cli,
+                    connections["fp32"][0],
+                    workspace_root,
+                    project,
+                    images,
+                    expected_ref,
+                    [tagged[image.name] for image in images],
+                )
+            elif spec.capability == "point_suggest":
                 run["suggestions"] = suggest_and_accept(
                     workspace_root, project, connection_id, images, expected_ref
                 )
@@ -928,6 +1353,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--detection-image", help="a photograph path, or 'fixture'")
     parser.add_argument("--detection-licence", help="the photograph's licence and source")
     parser.add_argument("--detection-phrase", default="object", help="what to detect in it")
+    parser.add_argument(
+        "--classification-key", type=Path, help="an answer key for photographs to classify"
+    )
     parser.add_argument("--keep", action="store_true", help="keep the throwaway workspaces")
     args = parser.parse_args(argv)
 
@@ -949,6 +1377,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         if args.detection_image
         else None
     )
+    classification = (
+        classification_images(args.classification_key) if args.classification_key else None
+    )
     secrets = tuple(
         value for name, value in os.environ.items() if "TOKEN" in name or "SECRET" in name
     )
@@ -965,9 +1396,15 @@ def main(argv: Sequence[str] | None = None) -> int:
             print(f"== {spec.key} ({spec.model_id})", file=sys.stderr)
             started = time.perf_counter()
             record = run_model(
-                spec, devices, root, detection, args.detection_image == "fixture", secrets
+                spec,
+                devices,
+                root,
+                detection,
+                args.detection_image == "fixture",
+                secrets,
+                classification,
             )
-            images = fixture_images() if spec.capability == "point_suggest" else detection or ()
+            images = images_for(spec, detection, classification) or ()
             document = {
                 "model_key": spec.key,
                 "model_id": spec.model_id,

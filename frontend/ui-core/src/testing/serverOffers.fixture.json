@@ -674,6 +674,52 @@
       }
     },
     {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "text_detect",
+          "family": "siglip",
+          "hint": "base \u2014 224 px input, zero-shot whole-image tags from class names",
+          "model_id": "google/siglip2-base-patch16-224",
+          "model_revision": "75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2",
+          "provider_id": "siglip",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "siglip": "text_detect"
+      },
+      "offers": {
+        "siglip": [
+          {
+            "modality": "image",
+            "produces": [
+              "classification_tag"
+            ],
+            "prompt": "text_detect",
+            "task": "classify"
+          }
+        ]
+      },
+      "provider_id": "siglip",
+      "runtime": {
+        "siglip": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
       "curated": [],
       "families": {
         "visionset_stub": "point_suggest",

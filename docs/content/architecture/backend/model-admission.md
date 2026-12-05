@@ -212,11 +212,12 @@ sources behind each verdict are in the next table.
 | `Roboflow/rf-detr-seg-large` | `ae012d516cf1fedb21df93fb384debe15df68f29` | server | admitted | as seg nano |
 | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b62d262ccea3d901485a71a84235c38ae` | server | admitted | as seg nano |
 | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0213deba48a862e16d9e8a69b176cf3df` | server | admitted | as seg nano |
+| `google/siglip2-base-patch16-224` | `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2` | server | admitted | Apache-2.0 in Google's own Hub organisation, linked from the SigLIP 2 README of Google's Apache-2.0 big_vision repository; no third-party base model; WebLI lineage a caveat; every file pinned by a manifest |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2 rows on 2026-12-05.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -241,6 +242,10 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | RF-DETR-Seg | provenance | the same README and LICENSE at `1ca07c78` | "RF-DETR-Seg, every size (Nano through 2XLarge)" is Apache 2.0. The PML 1.0 rows are detection sizes and the NAS models; none is a segmenter. [`src/rfdetr/__init__.py`](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/src/rfdetr/__init__.py) marks `RFDETRSegPreview` deprecated, so `Roboflow/rf-detr-seg-preview` is not curated, and neither is `Roboflow/rf-detr-segmentation`, whose config and weights are byte-identical to the preview's (SHA-256 `9f70cd41...`) |
 | RF-DETR-Seg | training data | [arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2), section 3 and appendix A; the model card | Objects365 pseudo-labelled with SAM 2 instance masks (no SAM 2 checkpoint named), then COCO 2017. Same terms as the detectors' |
 | RF-DETR | runtime | `uv.lock` and torchvision 0.29.2's wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision (`BSD`, its LICENSE the BSD 3-Clause License), which `RfDetrImageProcessor` resizes and normalises with |
+| SigLIP 2 base | weights | [Hub model card at the pinned commit](https://huggingface.co/google/siglip2-base-patch16-224/blob/75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2/README.md) | `license: apache-2.0`, in Google's own `google` organisation; training data WebLI |
+| SigLIP 2 | provenance | [`google-research/big_vision@7f662cea` SigLIP 2 README](https://github.com/google-research/big_vision/blob/7f662cea36eedf97ec34719202edfe3f1953de5b/big_vision/configs/proj/image_text/README_siglip2.md) | links the `google/siglip2` Hub collection as the transformers release. Its licence section: "All software is licensed under the Apache License, Version 2.0" and "All other materials are licensed under" CC BY 4.0; it names neither for the checkpoints, and both are permissive. The repository is Apache-2.0 |
+| SigLIP 2 | base model, training data | [arXiv 2502.14786](https://arxiv.org/abs/2502.14786), sections 2 and 2.5 | no external initialisation named; B/16 refined by active data curation with Google's own SigLIP 2 So400m as teacher, fine-tuned on the curated dataset of Evans et al. 2024; WebLI (10 billion images) never published |
+| SigLIP 2 | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus tokenizers (the Gemma tokenizer loads from `tokenizer.json`; neither sentencepiece nor protobuf is imported) and torchvision, which `SiglipImageProcessor` resizes and normalises with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
