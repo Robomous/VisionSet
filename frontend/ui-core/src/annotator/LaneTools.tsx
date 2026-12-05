@@ -41,6 +41,8 @@ import {
   Minus,
   Plus,
   ArrowLeftRight,
+  ArrowLeftToLine,
+  ArrowRightToLine,
   Scissors,
   Spline,
   StepBack,
@@ -161,6 +163,9 @@ export function LaneTools({
         >
           <Minus className="size-4" aria-hidden="true" />
         </OptionButton>
+        <OptionButton label="Reverse the lane's direction" testId="lane-reverse" onPress={() => run(reverseLaneCommand(store.document, annotationId))}>
+          <ArrowLeftRight className="size-4" aria-hidden="true" />
+        </OptionButton>
       </div>
 
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Move the vertex">
@@ -175,19 +180,18 @@ export function LaneTools({
             <Icon className="size-4" aria-hidden="true" />
           </OptionButton>
         ))}
-        <span className="text-xs text-muted-foreground">Shift: {NUDGE_STEP_FAR} px</span>
+        <span className="text-xs text-muted-foreground">Shift: {NUDGE_STEP_FAR}px</span>
       </div>
 
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Extend or cut the lane">
+        <span className="text-xs text-muted-foreground">Extend</span>
         <OptionButton label="Extend the lane at its first end" testId="lane-extend-start" onPress={() => run(extendLaneCommand(store.document, annotationId, "start"))}>
-          <span className="text-xs">Extend start</span>
+          <ArrowLeftToLine className="size-4" aria-hidden="true" />
+          <span className="text-xs">Start</span>
         </OptionButton>
         <OptionButton label="Extend the lane at its last end" testId="lane-extend-end" onPress={() => run(extendLaneCommand(store.document, annotationId, "end"))}>
-          <span className="text-xs">Extend end</span>
-        </OptionButton>
-        <OptionButton label="Reverse the lane's direction" testId="lane-reverse" onPress={() => run(reverseLaneCommand(store.document, annotationId))}>
-          <ArrowLeftRight className="size-4" aria-hidden="true" />
-          <span className="text-xs">Reverse</span>
+          <ArrowRightToLine className="size-4" aria-hidden="true" />
+          <span className="text-xs">End</span>
         </OptionButton>
         <OptionButton
           label="Split the lane at this vertex"
@@ -249,16 +253,16 @@ export function LaneTools({
           </OptionButton>
           <OptionButton label="Apply the previewed smoothing" disabled={previewing ? null : "Preview it first"} testId="lane-smooth-apply" onPress={applyPreview}>
             <Check className="size-4" aria-hidden="true" />
-            <span className="text-xs">Apply</span>
+            <span className="sr-only">Apply</span>
           </OptionButton>
           <OptionButton label="Cancel the preview" disabled={previewing ? null : "Nothing is previewed"} testId="lane-smooth-cancel" onPress={cancelPreview}>
             <X className="size-4" aria-hidden="true" />
-            <span className="text-xs">Cancel</span>
+            <span className="sr-only">Cancel</span>
           </OptionButton>
         </div>
-        <p className="text-xs text-muted-foreground">
-          {own?.provenance === "model" ? "Model proposal: edits keep its model and confidence." : "Smoothing keeps every vertex and its visibility."}
-        </p>
+        {own?.provenance === "model" && (
+          <p className="text-xs text-muted-foreground">Model proposal: edits keep its model and confidence.</p>
+        )}
       </div>
     </div>
   );
