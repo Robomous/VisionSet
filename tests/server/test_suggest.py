@@ -27,7 +27,7 @@ from tests.fixtures.local_inference import without_the_extra
 from tests.fixtures.media import write_image
 from tests.fixtures.point_clouds import write_scans
 from tests.server._api import api_client
-from tests.server._flow import a_box, asset_ids, open_job
+from tests.server._flow import a_box, asset_ids, open_job, project_with_schema
 from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import suggestions as suggestions_module
@@ -90,8 +90,14 @@ def client(tmp_path: Path, runner: InlineDispatcher) -> Iterator[TestClient]:
 
 @pytest.fixture()
 def project(client: TestClient) -> str:
-    made = client.post("/projects", json={"name": "suggesting"})
-    return str(made.json()["id"])
+    return project_with_schema(
+        client,
+        "suggesting",
+        classes=[
+            {"name": "thing", "geometries": ["bbox", "polygon"]},
+            {"name": "tag", "geometries": ["classification_tag"]},
+        ],
+    )
 
 
 def a_connection(
@@ -951,3 +957,66 @@ def test_a_point_cloud_asset_has_no_pixels_to_click(
     assert answer.status_code == 422, answer.text
     assert answer.json()["code"] == "UNSUPPORTED_MEDIA"
     assert answering == []
+
+
+def a_box_only_project(client: TestClient) -> str:
+    return project_with_schema(client, "boxes", classes=[{"name": "thing", "geometries": ["bbox"]}])
+
+
+def test_a_shape_no_class_admits_is_refused_rather_than_answered(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, answering: list[Any]
+) -> None:
+    """Widening ``allowed_geometries`` past the schema is the bypass this refuses."""
+    project = a_box_only_project(client)
+    connection = a_connection(client)
+    asset = an_asset(client, runner, project, tmp_path)
+
+    refused = ask(
+        client, project=project, asset=asset, connection=connection, allowed=["bbox", "polygon"]
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "GEOMETRY_NOT_PRODUCED"
+    assert answering == [], "the model must not run for a request the schema would refuse"
+    compatible = ask(client, project=project, asset=asset, connection=connection, allowed=["bbox"])
+    assert compatible.status_code == 200, compatible.text
+
+
+def test_a_project_without_a_schema_has_nothing_to_suggest_against(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, answering: list[Any]
+) -> None:
+    project = str(client.post("/projects", json={"name": "bare"}).json()["id"])
+    connection = a_connection(client)
+    asset = an_asset(client, runner, project, tmp_path)
+
+    refused = ask(client, project=project, asset=asset, connection=connection)
+
+    assert refused.status_code == 404, refused.text
+    assert refused.json()["code"] == "SCHEMA_NOT_FOUND"
+    assert answering == []
+
+
+def test_a_batch_pin_keeps_its_own_shapes_after_the_schema_narrows(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, answering: list[Any]
+) -> None:
+    """The editor judges work against the pin, so the pin's shapes stay suggestible."""
+    batch_id, _ = open_job(
+        client,
+        runner,
+        tmp_path,
+        images=1,
+        classes=[{"name": "thing", "geometries": ["polygon"]}],
+    )
+    project = client.get(f"/batches/{batch_id}").json()["project_id"]
+    narrowed = client.post(
+        f"/projects/{project}/schema/versions",
+        json={"classes": [{"name": "thing", "geometries": ["bbox"]}]},
+        params={"allow_destructive": True},
+    )
+    assert narrowed.status_code == 201, narrowed.text
+    connection = a_connection(client)
+    asset = asset_ids(client, batch_id)[0]
+
+    pinned = ask(client, project=project, asset=asset, connection=connection, allowed=["polygon"])
+
+    assert pinned.status_code == 200, pinned.text

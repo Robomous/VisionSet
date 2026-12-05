@@ -1093,8 +1093,11 @@ and that confidence is about nowhere.
 **`allowed_geometries` is bounded by your schema, and chosen within it.** The answer comes back
 in one of the kinds you named or not at all: name `polygon` and you get the outline; name only
 `bbox` and you get that outline's extent; name a kind that holds no shape and `regions` is empty.
-Every kind you send must be one the class admits — answering in a kind your schema would refuse
-would hand you a suggestion that cannot be accepted.
+Every kind you send must be one a class of your schema admits — answering in a kind your schema
+would refuse would hand you a suggestion that cannot be accepted. The server checks this against
+the project's schema (the active version and the version pinned by any batch holding the asset),
+not against what the request claims: a kind no class admits is refused with 422
+`GEOMETRY_NOT_PRODUCED`, and a project with no schema is 404 `SCHEMA_NOT_FOUND`.
 
 **Which of them to send is yours to decide, and it matters**, because this route prefers the
 polygon whenever both are named. A class accepting a box *and* a polygon, asked for both, always
@@ -1272,7 +1275,8 @@ overlap the asset; and it must score at least `minimum_confidence`. Every other 
 and counted in `discarded` by reason - never relabeled, and never redrawn in a shape it was not
 answered in. A model that draws boxes answers boxes, whatever else the class admits; a request
 where none of `allowed_geometries` is a shape the model draws is refused with
-`GEOMETRY_NOT_PRODUCED` rather than answered empty.
+`GEOMETRY_NOT_PRODUCED` rather than answered empty. So is a `label_class` the schema does not
+declare, and an `allowed_geometries` naming a shape that class does not admit.
 
 **Each candidate carries its own score.** `confidence` is the model's own number for that
 candidate, and an accepted candidate is written with it. A detection is not reduced from an

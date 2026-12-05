@@ -29,6 +29,7 @@ from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
 
+from visionset.inference.compatibility import require_detectable, schemas_in_force
 from visionset.inference.families import WORDS
 from visionset.inference.prelabel import (
     DEFAULT_MINIMUM_CONFIDENCE,
@@ -205,7 +206,9 @@ def detect(
         InferenceDeviceUnavailable: the connection's device is not on this machine.
         InferenceOutOfMemory: the device ran out of memory loading or running the model.
         UnsupportedPrompt: that connection's model answers places, not words.
-        GeometryNotProduced: the model answers in no shape ``allowed`` names.
+        GeometryNotProduced: the model answers in no shape ``allowed`` names, the schema
+            declares no ``label_class``, or ``allowed`` names a shape that class does not admit.
+        SchemaNotFound: the project has no schema to bound the request by.
         ProjectNotFound: no such project.
         AssetNotFound: no such asset in that project.
         UnsupportedMedia: the asset is a point cloud, which a detector cannot read.
@@ -229,6 +232,7 @@ def detect(
 
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(project_id, asset_id))
+    require_detectable(schemas_in_force(workspace, project_id, asset_id), label_class, allowed)
     with ingest.open_content(asset) as handle:
         content = handle.read()
 
