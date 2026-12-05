@@ -203,6 +203,9 @@ export function LaneTools({
           <span className="text-xs">Split</span>
         </OptionButton>
       </div>
+      <p className="text-xs text-muted-foreground" data-testid="lane-canvas-hint">
+        On the canvas: double-click a segment to add a vertex there, Alt+click past an end to extend it.
+      </p>
 
       <div className="flex items-center gap-1" role="group" aria-label="Join another lane">
         <select

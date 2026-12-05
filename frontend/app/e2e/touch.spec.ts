@@ -43,7 +43,7 @@
 
 import { expect, test, type CDPSession, type Page } from "@playwright/test";
 
-import { canvasOrigin, frameOf, SHOWCASE, type Point } from "./_frame";
+import { canvasOrigin, focusCanvas, frameOf, SHOWCASE, wire, type Point } from "./_frame";
 
 test.use({ hasTouch: true });
 
@@ -260,4 +260,24 @@ test("lifting one finger and putting another down continues the pinch", async ({
 
   await expect.poll(async () => (await frameOf(page)).zoom).toBeGreaterThan(afterFirst * 1.2);
   await touch(client, "touchEnd", [staying, spreadFurther]);
+});
+
+test("a double tap on a lane's segment inserts a vertex there, as a double-click does", async ({ page }) => {
+  const frame = await frameOf(page);
+  await focusCanvas(page);
+  await page.keyboard.press("5");
+  for (const [x, y] of [[500, 600], [570, 420], [760, 330]] as const) {
+    const at = frame.at(x, y);
+    await page.mouse.click(at.x, at.y);
+  }
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("v");
+
+  const mid = frame.at(665, 375);
+  await page.touchscreen.tap(mid.x, mid.y);
+  await page.touchscreen.tap(mid.x, mid.y);
+
+  const points = async (): Promise<number> =>
+    ((await wire(page))[0] as { geometry: { points: unknown[] } }).geometry.points.length;
+  await expect.poll(points).toBe(4);
 });

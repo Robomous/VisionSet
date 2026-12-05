@@ -1909,6 +1909,8 @@ export function AnnotatorCanvas({
   }
 
   function handleDoubleClick(event: ReactMouseEvent<HTMLDivElement>): void {
+    // A double-click inserts a vertex; read-only input never reaches the machine.
+    if (readOnly) return;
     // Both presses were a chip's, so the double-click is too: it inserts no
     // vertex into an edge that happens to run under the chip.
     if (chipsLive() && chipUnder(event) !== null) return;

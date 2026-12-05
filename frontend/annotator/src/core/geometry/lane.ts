@@ -55,9 +55,6 @@ export function steppedVertex(index: number, count: number, delta: number): numb
  * The lane lengthened by one vertex at `end`, continuing the last segment's
  * direction and length and clamped into `bounds`. `null` when the lane has no
  * direction to continue or the clamp lands on the end vertex itself.
- *
- * The new vertex is placed by this edit, so it is `VISIBLE` in a lane that
- * records visibility, exactly as a drawn vertex is; a lane that records none stays so.
  */
 export function extendedLane(
   lane: PolylineGeometry,
@@ -68,7 +65,26 @@ export function extendedLane(
   if (points.length < MIN_POLYLINE_POINTS) return null;
   const tip = end === "end" ? points[points.length - 1] : points[0];
   const prev = end === "end" ? points[points.length - 2] : points[1];
-  const next = clampPoint([tip[0] + (tip[0] - prev[0]), tip[1] + (tip[1] - prev[1])], bounds);
+  return extendedLaneTo(lane, end, [tip[0] + (tip[0] - prev[0]), tip[1] + (tip[1] - prev[1])], bounds);
+}
+
+/**
+ * The lane lengthened by one vertex at `end`, placed at `point` clamped into
+ * `bounds`. `null` when the clamped point is the end vertex itself.
+ *
+ * The new vertex is placed by this edit, so it is `VISIBLE` in a lane that
+ * records visibility, exactly as a drawn vertex is; a lane that records none stays so.
+ */
+export function extendedLaneTo(
+  lane: PolylineGeometry,
+  end: LaneEnd,
+  point: Point,
+  bounds: Bounds,
+): PolylineGeometry | null {
+  const points = lane.points;
+  if (points.length < MIN_POLYLINE_POINTS) return null;
+  const tip = end === "end" ? points[points.length - 1] : points[0];
+  const next = clampPoint(point, bounds);
   if (next[0] === tip[0] && next[1] === tip[1]) return null;
   const mark = VERTEX_VISIBILITY.VISIBLE;
   if (end === "end") {
@@ -83,6 +99,39 @@ export function extendedLane(
     points: [next, ...points],
     visibility: lane.visibility === undefined ? undefined : [mark, ...lane.visibility],
   };
+}
+
+/**
+ * The end a press at `point` extends: the nearer end vertex, ties to `end`.
+ * `null` when the press lies within `tolerance` of the lane anywhere but past
+ * one of its two ends — a press on the lane itself is not beyond it.
+ */
+export function laneEndToward(lane: PolylineGeometry, point: Point, tolerance: number): LaneEnd | null {
+  const points = lane.points;
+  if (points.length < MIN_POLYLINE_POINTS) return null;
+  const last = points.length - 2;
+  let nearest = Infinity;
+  let pastAnEnd = false;
+  for (let index = 0; index <= last; index += 1) {
+    const a = points[index];
+    const b = points[index + 1];
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const lengthSquared = dx * dx + dy * dy;
+    const raw = lengthSquared === 0 ? 0 : ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / lengthSquared;
+    const t = clamp(raw, 0, 1);
+    const away = Math.hypot(point[0] - (a[0] + t * dx), point[1] - (a[1] + t * dy));
+    if (away < nearest) {
+      nearest = away;
+      pastAnEnd = (index === 0 && t === 0) || (index === last && t === 1);
+    }
+  }
+  if (nearest <= tolerance && !pastAnEnd) return null;
+  const first = points[0];
+  const final = points[points.length - 1];
+  const toStart = Math.hypot(point[0] - first[0], point[1] - first[1]);
+  const toEnd = Math.hypot(point[0] - final[0], point[1] - final[1]);
+  return toStart < toEnd ? "start" : "end";
 }
 
 /**

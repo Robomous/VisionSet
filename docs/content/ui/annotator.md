@@ -403,8 +403,24 @@ name.
 
 A lane is never closed and vertex order is never changed by any of them. Correcting a model's
 lane edits geometry only: its provenance, model, confidence and class stay, so it is still
-reviewed as a proposal. Endpoint extension is by button, not by a canvas click: a press on
-the canvas under the select tool is already a selection or a drag.
+reviewed as a proposal.
+
+**The same corrections on the canvas, under the select tool.** A line under the extend
+buttons names the two canvas gestures.
+
+| Gesture | Effect | Without the gesture |
+| --- | --- | --- |
+| Drag a vertex of the selected lane | Moves that vertex alone, clamped to the image; its visibility stays | Nudge (Alt+arrows) |
+| Double-click a segment (a double tap on a touchscreen) | A vertex at the point of the segment nearest the click, after the segment's first vertex; it takes that vertex's visibility, and a lane that records none still records none. Refused on a vertex and more than 15 screen pixels from the line | Add (Insert), at the middle of the segment |
+| Alt+click past an end, one lane selected | A vertex at the pointer, clamped to the image, added to the nearer end; recorded `visible` when the lane records visibility | Extend start / end |
+
+Each is one undoable edit. Alt+click on the selected lane's own line, short of an end, does
+nothing; on one of its vertices it is an ordinary drag; with no lane or several shapes
+selected Alt changes nothing. A touchscreen has no Alt, so extension there is the panel's
+buttons. Double-click is the plain gesture because a single press under the select tool is
+already a selection or a drag, and Alt because it is the one modifier the select tool did not
+use: Ctrl/⌘ and Shift change the selection. A read-only page does neither: a press there only
+selects.
 
 In the read-only mode the toggles stay, **disabled rather than hidden** — `aria-disabled`,
 so they keep the tab stop, the arrows and the canvas highlight — and the hint goes, because
