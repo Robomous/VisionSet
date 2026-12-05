@@ -45,7 +45,7 @@
  * is an infinite loop in somebody else's component.
  */
 
-import { CommandLog } from "./commandLog";
+import { CommandLog, type CommandLogOptions } from "./commandLog";
 import type { Command } from "./commandLog";
 import { documentCommand } from "./commands";
 import type { AnnotationDocument } from "./document";
@@ -110,8 +110,8 @@ export class AnnotatorStore<D = AnnotationDocument> {
   private snapshot: StoreSnapshot<D> | null = null;
   private guard: HistoryGuard<D> | null = null;
 
-  constructor(document: D, selection: Selection = EMPTY_SELECTION) {
-    this.log = new CommandLog<D>(document);
+  constructor(document: D, selection: Selection = EMPTY_SELECTION, history: CommandLogOptions = {}) {
+    this.log = new CommandLog<D>(document, history);
     this.picked = selection;
   }
 

@@ -39,10 +39,15 @@
  * of annotations) pointer slots: a thousand commands over two hundred annotations
  * is a few megabytes, and it is bounded by the session.
  *
- * There is deliberately **no cap**, because nothing has asked for one. If it ever
- * bites, the remedies are a bound on the entry count (dropping the oldest, which
- * makes the oldest `before` unreachable and therefore collectable) or a persistent
- * map with structural sharing. Written down here so that stays a choice.
+ * By default there is **no cap**, because nothing has asked for one. A log built
+ * with `maxEntries` and/or `maxCost` evicts its **oldest** entries once either is
+ * exceeded, which makes the oldest `before` unreachable and therefore collectable.
+ * Undo then stops at the oldest retained entry. Redo is untouched, since eviction
+ * only runs as a command is recorded, after the redo tail has been dropped, and
+ * the entry just recorded is never evicted. `maxCost` sums `Command.cost`, a
+ * caller's estimate in bytes, for edits whose snapshots are large (a raster
+ * layer) rather than a pointer slot. The other remedy, a persistent map with
+ * structural sharing, is still open.
  */
 
 import type { AnnotationDocument } from "./document";
@@ -57,11 +62,20 @@ import type { AnnotationDocument } from "./document";
 export interface Command<D = AnnotationDocument> {
   /** Human-readable, for a menu item and for a test. E.g. `"move sign"`. */
   readonly label: string;
+  /** What keeping this step's snapshot costs, in bytes. Counted against `maxCost`; absent counts as 0. */
+  readonly cost?: number;
   apply(document: D): D;
+}
+
+/** Bounds on retained history. Absent means unbounded. */
+export interface CommandLogOptions {
+  readonly maxEntries?: number;
+  readonly maxCost?: number;
 }
 
 interface LogEntry<D> {
   readonly label: string;
+  readonly cost: number;
   readonly before: D;
   readonly after: D;
 }
@@ -76,9 +90,17 @@ export class CommandLog<D = AnnotationDocument> {
   /** How many entries are applied. Everything past it is the redo tail. */
   private cursor = 0;
   private current: D;
+  private retainedCost = 0;
+  private readonly maxEntries: number;
+  private readonly maxCost: number;
 
-  constructor(document: D) {
+  constructor(document: D, options: CommandLogOptions = {}) {
+    const { maxEntries = Infinity, maxCost = Infinity } = options;
+    if (!(maxEntries >= 1)) throw new RangeError(`maxEntries must be at least 1, got ${maxEntries}`);
+    if (!(maxCost >= 0)) throw new RangeError(`maxCost must not be negative, got ${maxCost}`);
     this.current = document;
+    this.maxEntries = maxEntries;
+    this.maxCost = maxCost;
   }
 
   /** The document as of the cursor. */
@@ -141,8 +163,16 @@ export class CommandLog<D = AnnotationDocument> {
     if (after === before) {
       return before;
     }
-    this.entries.length = this.cursor;
-    this.entries.push({ label: command.label, before, after });
+    for (const dropped of this.entries.splice(this.cursor)) this.retainedCost -= dropped.cost;
+    const cost = command.cost ?? 0;
+    this.entries.push({ label: command.label, cost, before, after });
+    this.retainedCost += cost;
+    while (
+      this.entries.length > 1 &&
+      (this.entries.length > this.maxEntries || this.retainedCost > this.maxCost)
+    ) {
+      this.retainedCost -= this.entries.shift()!.cost;
+    }
     this.cursor = this.entries.length;
     this.current = after;
     return after;
