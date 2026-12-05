@@ -153,6 +153,24 @@ import {
   MASK_UNDO,
   MASK_REDO,
   DELETE_MASK,
+  POSE_UNDO,
+  POSE_REDO,
+  DELETE_POSE,
+  NEXT_JOINT,
+  PREV_JOINT,
+  SKIP_JOINT,
+  TOGGLE_OCCLUDED,
+  NEW_POSE,
+  FINISH_POSE,
+  POSE_ESCAPE,
+  NUDGE_JOINT_LEFT,
+  NUDGE_JOINT_RIGHT,
+  NUDGE_JOINT_UP,
+  NUDGE_JOINT_DOWN,
+  NUDGE_JOINT_LEFT_FAR,
+  NUDGE_JOINT_RIGHT_FAR,
+  NUDGE_JOINT_UP_FAR,
+  NUDGE_JOINT_DOWN_FAR,
 } from "./actions";
 import type { Action } from "./actions";
 import { chordOf } from "./keys";
@@ -255,6 +273,39 @@ export const MASK_BINDINGS: readonly Binding[] = [
   { chord: "mod+z", action: { kind: "host", name: MASK_UNDO } },
   { chord: "mod+shift+z", action: { kind: "host", name: MASK_REDO } },
   { chord: "delete", action: { kind: "host", name: DELETE_MASK } },
+];
+
+/**
+ * The overrides a host passes while poses have the keyboard — the keypoints
+ * tool in hand or a pose selected — on `MASK_BINDINGS`' terms: undo, redo and
+ * delete reach the pose document's history, and the joint keys are live.
+ */
+export const POSE_BINDINGS: readonly Binding[] = [
+  { chord: "mod+z", action: { kind: "host", name: POSE_UNDO } },
+  { chord: "mod+shift+z", action: { kind: "host", name: POSE_REDO } },
+  { chord: "delete", action: { kind: "host", name: DELETE_POSE } },
+  { chord: ".", action: { kind: "host", name: NEXT_JOINT } },
+  { chord: ",", action: { kind: "host", name: PREV_JOINT } },
+  { chord: "u", action: { kind: "host", name: SKIP_JOINT } },
+  { chord: "o", action: { kind: "host", name: TOGGLE_OCCLUDED } },
+  { chord: "n", action: { kind: "host", name: NEW_POSE } },
+  { chord: "enter", action: { kind: "host", name: FINISH_POSE } },
+  { chord: "escape", action: { kind: "host", name: POSE_ESCAPE } },
+];
+
+/**
+ * The arrows, while a joint is selected: they nudge it one image pixel, ten
+ * with Shift, instead of stepping frames. Passed after `POSE_BINDINGS`.
+ */
+export const POSE_NUDGE_BINDINGS: readonly Binding[] = [
+  { chord: "arrowleft", action: { kind: "host", name: NUDGE_JOINT_LEFT } },
+  { chord: "arrowright", action: { kind: "host", name: NUDGE_JOINT_RIGHT } },
+  { chord: "arrowup", action: { kind: "host", name: NUDGE_JOINT_UP } },
+  { chord: "arrowdown", action: { kind: "host", name: NUDGE_JOINT_DOWN } },
+  { chord: "shift+arrowleft", action: { kind: "host", name: NUDGE_JOINT_LEFT_FAR } },
+  { chord: "shift+arrowright", action: { kind: "host", name: NUDGE_JOINT_RIGHT_FAR } },
+  { chord: "shift+arrowup", action: { kind: "host", name: NUDGE_JOINT_UP_FAR } },
+  { chord: "shift+arrowdown", action: { kind: "host", name: NUDGE_JOINT_DOWN_FAR } },
 ];
 
 /**

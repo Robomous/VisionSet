@@ -96,14 +96,15 @@ export const STOP: LabelClass = {
  *
  * The role — "a class the palette must let you arm and the canvas must refuse to
  * draw with" — is a real state and needs an occupant, so it sits on a geometry
- * that genuinely has no `Geometry` variant behind it.
+ * that genuinely has no tool behind it: `cuboid_3d`, which only a scan's own
+ * editor edits. (It was `keypoints` until poses gained a placing tool.)
  *
  * Appended rather than inserted: the digits are palette rows in order, and
  * `bindings.test.ts` names four of them.
  */
 export const POSE: LabelClass = {
   name: "pose",
-  geometries: ["keypoints"],
+  geometries: ["cuboid_3d"],
   color: null,
   attributes: [],
 };

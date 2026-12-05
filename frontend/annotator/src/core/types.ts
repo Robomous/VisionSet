@@ -311,6 +311,15 @@ export function isMaskAnnotation(annotation: StoredAnnotation): annotation is Ma
   return annotation.geometry.type === "mask";
 }
 
+/** A stored annotation whose geometry is keypoints: what a `PoseDocument` holds. */
+export type PoseAnnotation = Omit<Annotation, "geometry"> & {
+  readonly geometry: KeypointsGeometry;
+};
+
+export function isPoseAnnotation(annotation: StoredAnnotation): annotation is PoseAnnotation {
+  return annotation.geometry.type === "keypoints";
+}
+
 /** A stored annotation the scan editor holds: a cuboid or a polyline in the scan's declared frame. */
 export type ScanAnnotation = CuboidScanAnnotation | PolylineScanAnnotation;
 
@@ -394,7 +403,7 @@ export interface Annotation {
 export interface AnnotationCreate {
   readonly asset_id: string;
   readonly label_class: string;
-  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry;
+  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry | KeypointsGeometry;
   readonly attributes: Readonly<Record<string, AttributeValue>>;
   readonly provenance: Provenance;
   readonly model_ref: string | null;
@@ -412,7 +421,7 @@ export interface AnnotationCreate {
 export interface AnnotationUpdate {
   readonly id: string;
   readonly label_class: string;
-  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry;
+  readonly geometry: Geometry | Polyline3DGeometry | Cuboid3DGeometry | MaskGeometry | KeypointsGeometry;
   readonly attributes: Readonly<Record<string, AttributeValue>>;
   readonly provenance: Provenance;
   readonly model_ref: string | null;

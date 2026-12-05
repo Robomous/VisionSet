@@ -46,13 +46,14 @@ describe("the capability table", () => {
     }
   });
 
-  it("paints masks in a layer of their own, and leaves keypoints and 3D unedited", () => {
-    expect(GEOMETRY_CAPABILITIES.mask).toMatchObject({ residence: "layer", create: "tool", edit: "full", display: true, select: true });
-    for (const type of ["keypoints", "polyline_3d", "cuboid_3d"] as const) {
+  it("paints masks and places poses in layers of their own, and leaves 3D unedited", () => {
+    for (const type of ["mask", "keypoints"] as const) {
+      expect(GEOMETRY_CAPABILITIES[type]).toMatchObject({ residence: "layer", create: "tool", edit: "full", display: true, select: true });
+    }
+    for (const type of ["polyline_3d", "cuboid_3d"] as const) {
       expect(GEOMETRY_CAPABILITIES[type].edit).toBe("none");
       expect(GEOMETRY_CAPABILITIES[type].create).toBe("none");
     }
-    expect(GEOMETRY_CAPABILITIES.keypoints.display).toBe(true);
   });
 });
 
@@ -76,10 +77,10 @@ describe("capabilitiesForClass", () => {
     expect(resolved.geometries.map((g) => g.type)).toEqual(["bbox", "mask", "cuboid_3d"]);
   });
 
-  it("treats a tag as authorable and keypoints as not", () => {
-    const resolved = capabilitiesForClass(classOf("classification_tag", "keypoints"));
-    expect(resolved.authorable).toEqual(["classification_tag"]);
-    expect(resolved.carriedOnly).toEqual(["keypoints"]);
+  it("treats a tag and keypoints as authorable and a 3D polyline as not", () => {
+    const resolved = capabilitiesForClass(classOf("classification_tag", "keypoints", "polyline_3d"));
+    expect(resolved.authorable).toEqual(["classification_tag", "keypoints"]);
+    expect(resolved.carriedOnly).toEqual(["polyline_3d"]);
   });
 
   it("agrees with the drawing tools about what a class can be drawn with", () => {

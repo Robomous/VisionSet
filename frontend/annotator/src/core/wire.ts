@@ -85,6 +85,7 @@ import {
   type KeypointsGeometry,
   type LabelClass,
   type MaskAnnotation,
+  type PoseAnnotation,
   type MaskGeometry,
   type Point,
   type Point3D,
@@ -860,7 +861,7 @@ function parseDistortion(value: unknown): Calibration["distortion"] {
  * inventing a local id safe.
  */
 export function toAnnotationCreate(
-  annotation: Annotation | ScanAnnotation | MaskAnnotation,
+  annotation: Annotation | ScanAnnotation | MaskAnnotation | PoseAnnotation,
   suggestedBy: SuggestedBy | null = null,
 ): AnnotationCreate {
   return {
@@ -881,7 +882,7 @@ export function toAnnotationCreate(
  * No `asset_id` — the stored one wins, so moving a label to another asset is a
  * delete and an add. No `schema_version` either, for `toAnnotationCreate`'s reason.
  */
-export function toAnnotationUpdate(annotation: Annotation | ScanAnnotation | MaskAnnotation): AnnotationUpdate {
+export function toAnnotationUpdate(annotation: Annotation | ScanAnnotation | MaskAnnotation | PoseAnnotation): AnnotationUpdate {
   return {
     id: annotation.id,
     label_class: annotation.label_class,

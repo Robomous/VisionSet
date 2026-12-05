@@ -356,3 +356,36 @@ export const NEW_MASK = "new-mask";
 export const MASK_UNDO = "mask-undo";
 export const MASK_REDO = "mask-redo";
 export const DELETE_MASK = "delete-mask";
+
+/**
+ * The pose tool's host rows. The joint being placed, the selected joint and the
+ * pose document's history are the host's, so a host binds these
+ * (`POSE_BINDINGS`) only while poses have the keyboard — the keypoints tool in
+ * hand or a pose selected — and answers `false` where they do not apply.
+ *
+ * - `POSE_UNDO`, `POSE_REDO`, `DELETE_POSE`: the pose document's own history.
+ * - `NEXT_JOINT`, `PREV_JOINT`, `.` and `,`: the named next or previous joint, in the skeleton's order.
+ * - `SKIP_JOINT`, `u`: while placing, leave the joint unlabeled and go on; otherwise mark the selected joint unlabeled.
+ * - `TOGGLE_OCCLUDED`, `o`: switch the selected joint between visible and occluded.
+ * - `NEW_POSE`, `n`: stop placing, so the next press starts another person.
+ * - `FINISH_POSE`, `enter`, and `POSE_ESCAPE`, `escape`: stop placing; Escape also lets go of the selection.
+ * - `NUDGE_JOINT_*`, the arrows (ten pixels with Shift): move the selected joint (`POSE_NUDGE_BINDINGS`).
+ */
+export const POSE_UNDO = "pose-undo";
+export const POSE_REDO = "pose-redo";
+export const DELETE_POSE = "delete-pose";
+export const NEXT_JOINT = "next-joint";
+export const PREV_JOINT = "prev-joint";
+export const SKIP_JOINT = "skip-joint";
+export const TOGGLE_OCCLUDED = "toggle-occluded";
+export const NEW_POSE = "new-pose";
+export const FINISH_POSE = "finish-pose";
+export const POSE_ESCAPE = "pose-escape";
+export const NUDGE_JOINT_LEFT = "nudge-joint-left";
+export const NUDGE_JOINT_RIGHT = "nudge-joint-right";
+export const NUDGE_JOINT_UP = "nudge-joint-up";
+export const NUDGE_JOINT_DOWN = "nudge-joint-down";
+export const NUDGE_JOINT_LEFT_FAR = "nudge-joint-left-far";
+export const NUDGE_JOINT_RIGHT_FAR = "nudge-joint-right-far";
+export const NUDGE_JOINT_UP_FAR = "nudge-joint-up-far";
+export const NUDGE_JOINT_DOWN_FAR = "nudge-joint-down-far";
