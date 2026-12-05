@@ -427,7 +427,10 @@ def suggest_region(workspace: WorkspaceDep, body: SuggestRequest) -> SuggestionO
     polygon gets the outline of the piece under the click, naming only box gets
     one box over every piece the mask kept, and naming neither gets no regions.
     Answering in a kind the schema would refuse would produce a suggestion that
-    cannot be accepted, so every kind sent must be one the active class admits.
+    cannot be accepted, so every kind sent must be one a class of the schema admits. The server
+    checks that against the project's schema — the active version and the version pinned by any
+    batch holding the asset — rather than trusting the request: a kind no class admits is 422
+    `GEOMETRY_NOT_PRODUCED`, and a project with no schema is 404 `SCHEMA_NOT_FOUND`.
 
     Which of them to send is the caller's decision, and it matters because **this
     route prefers the polygon whenever both are named**. A client whose user is
@@ -544,7 +547,9 @@ def detect_instances(workspace: WorkspaceDep, body: DetectRequest) -> DetectionO
     `INFERENCE_CONNECTION_NOT_FOUND`; a connection whose weights or endpoint are not set up is
     409 `INFERENCE_CONNECTION_NOT_SET_UP`; a connection whose model answers places rather than
     words is 422 `UNSUPPORTED_PROMPT`; a model that answers in no shape `allowed_geometries`
-    names is 422 `GEOMETRY_NOT_PRODUCED`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
+    names, a `label_class` the schema does not declare, or a shape that class does not admit
+    is 422 `GEOMETRY_NOT_PRODUCED`; a project with no schema is 404
+    `SCHEMA_NOT_FOUND`; a point-cloud asset is 422 `UNSUPPORTED_MEDIA`; an
     `http` endpoint that does not answer the contract is 502 `INFERENCE_ENDPOINT_UNAVAILABLE`.
     Failures about this installation answer 500 with the message that names the remedy:
     `INFERENCE_CONNECTION_NOT_RUNNABLE`, `LOCAL_INFERENCE_UNAVAILABLE` and

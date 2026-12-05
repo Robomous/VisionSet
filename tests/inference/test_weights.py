@@ -161,12 +161,14 @@ class _RecordingHub:
     def __init__(self) -> None:
         self.caches: list[str] = []
         self.ignored: list[list[str]] = []
+        self.requested: list[tuple[str, str]] = []
 
     def snapshot_download(
         self, *, repo_id: str, revision: str, cache_dir: str, ignore_patterns: list[str]
     ) -> str:
         self.caches.append(cache_dir)
         self.ignored.append(ignore_patterns)
+        self.requested.append((repo_id, revision))
         return str(Path(cache_dir) / "snapshot")
 
     def model_info(self, *_: object, **__: object) -> object:
@@ -196,6 +198,40 @@ def test_every_workspace_downloads_into_the_one_hub_cache(
     for root in roots:
         assert not (root / "models").exists()
         assert not [one for one in root.rglob("*") if one.is_symlink()]
+
+
+def test_two_connections_on_one_checkpoint_are_two_rows_over_one_cache(
+    connections: InferenceConnectionService,
+    workspace: WorkspaceService,
+    hub_cache: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A connection is a configuration, not a checkpoint: one checkpoint may back several."""
+    hub = _RecordingHub()
+    monkeypatch.setattr(weights_module, "imported", lambda _name: hub)
+    monkeypatch.setattr(weights_module, "require", lambda: None)
+    monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: DOWNLOADED_FAMILY)
+    first = a_local(connections, "gpu")
+    second = connections.create(
+        "cpu",
+        connection_type=ConnectionType.LOCAL,
+        model_id=first.model_id,
+        model_revision=first.model_revision,
+        device="cpu",
+        precision="fp32",
+    )
+
+    fetch_weights(workspace, first.id)
+    fetch_weights(workspace, second.id)
+
+    assert first.id != second.id
+    assert hub.requested == [("some/model", "abc123")] * 2
+    assert hub.caches == [str(hub_cache)] * 2
+    ready = {one.name: one for one in connections.list()}
+    assert {name: (one.device, one.setup_state) for name, one in ready.items()} == {
+        "gpu": ("cuda", ConnectionSetupState.READY),
+        "cpu": ("cpu", ConnectionSetupState.READY),
+    }
 
 
 # --- the sequence -------------------------------------------------------------

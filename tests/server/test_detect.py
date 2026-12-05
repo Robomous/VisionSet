@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from tests.fixtures.media import write_image
 from tests.fixtures.runtime_profiles import profile
 from tests.server._api import api_client
+from tests.server._flow import project_with_schema
 from tests.server._jobs import InlineDispatcher
 
 from visionset.inference import detections as detections_module
@@ -122,7 +123,9 @@ def client(tmp_path: Path, runner: InlineDispatcher) -> Iterator[TestClient]:
 
 @pytest.fixture()
 def project(client: TestClient) -> str:
-    return str(client.post("/projects", json={"name": "detecting"}).json()["id"])
+    return project_with_schema(
+        client, "detecting", classes=[{"name": "car", "geometries": ["bbox", "polygon"]}]
+    )
 
 
 def a_connection(
@@ -310,3 +313,51 @@ def test_suggest_takes_none_of_the_detect_fields(client: TestClient, project: st
     )
 
     assert response.status_code == 422
+
+
+def test_a_shape_the_class_does_not_admit_is_refused(
+    client: TestClient,
+    runner: InlineDispatcher,
+    tmp_path: Path,
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project = project_with_schema(
+        client, "boxes", classes=[{"name": "car", "geometries": ["bbox"]}]
+    )
+    connection = a_connection(client, monkeypatch)
+    asset = an_asset(client, runner, project, tmp_path)
+
+    refused = ask(client, project_id=project, asset_id=asset, connection_id=connection)
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "GEOMETRY_NOT_PRODUCED"
+    assert provider.requests == []
+    admitted = ask(
+        client,
+        project_id=project,
+        asset_id=asset,
+        connection_id=connection,
+        allowed_geometries=["bbox"],
+    )
+    assert admitted.status_code == 200, admitted.text
+
+
+def test_a_class_the_schema_does_not_declare_is_refused(
+    client: TestClient,
+    runner: InlineDispatcher,
+    project: str,
+    tmp_path: Path,
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    connection = a_connection(client, monkeypatch)
+    asset = an_asset(client, runner, project, tmp_path)
+
+    refused = ask(
+        client, project_id=project, asset_id=asset, connection_id=connection, label_class="boat"
+    )
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "GEOMETRY_NOT_PRODUCED"
+    assert provider.requests == []

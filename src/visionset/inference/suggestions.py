@@ -29,6 +29,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
+from visionset.inference.compatibility import require_suggestible, schemas_in_force
 from visionset.inference.masks import Point, Shaped, shapes_from, target_kind
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
@@ -123,6 +124,8 @@ def suggest(
         AssetNotFound: no such asset in that project.
         PromptPointOutOfBounds: a point in the gesture is not on that asset.
         UnsupportedMedia: the asset is a point cloud, which has no pixels to click.
+        SchemaNotFound: the project has no schema to bound the request by.
+        GeometryNotProduced: ``allowed`` names a shape no class of the schema admits.
     """
     kind = target_kind(allowed)
     # Read from what was *asked for*, not from what came back: an answer with
@@ -148,6 +151,7 @@ def suggest(
     # asset is refused whether or not the file opens, and reading an image to
     # answer that would be work nobody asked for.
     require_points_on_asset(prompt, width=asset.width, height=asset.height)
+    require_suggestible(schemas_in_force(workspace, project_id, asset_id), allowed)
     with ingest.open_content(asset) as handle:
         content = handle.read()
 
