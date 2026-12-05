@@ -26,6 +26,7 @@ Python distribution.
 | `packages/visionset/.claude-plugin/plugin.json`, `.mcp.json` | Claude Code manifest and server declaration, **generated** |
 | `packages/visionset/.codex-plugin/plugin.json`, `codex.mcp.json` | Codex manifest and server declaration, **generated** |
 | `packages/visionset/gemini-extension.json` | Gemini CLI manifest and server declaration, **generated**; it must sit at the root of the release archive, so only the archive installs it |
+| `packages/visionset/README.md`, `assets/icon.png` | The plugin's own README, with the disclosure a directory listing needs, and its listing icon. Hand-written |
 | `packages/visionset/runtime/` | The launcher, standard library only; `bundle.json` in it is **generated** and carries the rendered compatibility range |
 | `packages/visionset/runtime/launch.py` | The command both clients run (`python3 -I runtime/launch.py`): a prelude that parses on any Python 3, which refuses a Python older than 3.11 and runs `launcher.py` |
 | `packages/visionset/runtime/launcher.py` | Finds or builds the runtime within a bounded time, re-checks it and supervises `visionset mcp` |
@@ -171,6 +172,78 @@ The Gemini row is the 0.71.1 evidence above; no Gemini or Copilot CLI was availa
 Release maintainers: the archive is checked
 by `python3 agent-plugins/tools/build_archive.py --out-dir <empty dir>`, which the PyPI workflow runs;
 it packs only git-tracked files and refuses a symlink, an untracked file or a non-empty directory.
+
+## Directory submissions
+
+Installing from this repository's own marketplaces (see "Install") is the only distribution that
+exists today. This section records what each provider's official documentation, read on
+2026-12-05, says about listing the plugin in a provider-run directory, what is prepared, and what
+only a maintainer can do. **Nothing has been submitted, no listing exists and no provider has
+reviewed the plugin.** External acceptance is not part of 0.1.0.
+
+| Provider and route | Open to this plugin? | Prepared here | Remaining external gate | Next maintainer action |
+| --- | --- | --- | --- | --- |
+| **Claude Code, this repository's marketplace** | Yes, no review: "Once the file is in the repository, the plugin is published, with no submission form" ([publish](https://code.claude.com/docs/en/plugins/publish.md)) | Marketplace and manifest, validated by `claude plugin validate` | None | None; it is the `claude plugin marketplace add Robomous/VisionSet` route above |
+| **Anthropic plugin directory** ("Plugin bundle" in the developer portal, `https://claude.ai/directory/manage`) | Yes in principle: third-party plugins are accepted, and a local stdio server is eligible when bundled in a plugin ([directory publish](https://claude.com/docs/directory/publish.md)). Needs a paid Claude plan and a claude.ai account with a connected GitHub account that has push access | Listing fields in `plugin.json`, a 512 px PNG icon, `README.md` that states what the plugin runs, sends and fetches, `network.hosts`, license; `claude plugin validate` reports no directory warning | A human review of a new listing, and an automated security scan that `claude plugin validate` does not run. The launcher runs `pip` and installs a package, which the published checklist says is held for a reviewer, so expect a manual review rather than auto-publish. The portal's data-handling and compliance answers, and a contact email | A maintainer submits at the portal, from the plugin folder, and answers the data-handling step from the plugin `README.md`. Confirm there that a plugin in the subfolder `agent-plugins/packages/visionset` is accepted as one submission; the docs do not say so, and `claude plugin validate` assumes the repository root is the plugin folder |
+| **Anthropic connectors directory** | No. Remote HTTPS MCP servers only: "A local server can't be submitted on its own; include it in a plugin instead", and local MCPB desktop extensions are no longer accepted ([submission](https://claude.com/docs/connectors/building/submission.md)) | Nothing, by design: VisionSet's MCP server stays local | Not applicable | None. Do not add a remote server |
+| **Codex CLI, this repository's marketplace** | Yes, no review: `codex plugin marketplace add Robomous/VisionSet` ([build](https://developers.openai.com/codex/plugins/build)) | Marketplace and manifest, verified by an install below | None | None |
+| **OpenAI public plugin directory** (`https://platform.openai.com/plugins`, shared by ChatGPT and Codex) | No, for this plugin. The self-serve route is for remote HTTPS MCP servers or skills-only plugins ([submission](https://developers.openai.com/plugins/deploy/submission.md)); this one runs a local stdio server | Nothing prepared: its required `interface` fields, `composerIcon`, `logo` and capabilities are not written, because no route accepts them | The route needs a remote server, which VisionSet will not provide | None unless the desktop-only route below opens |
+| **OpenAI desktop-only plugin with a local MCP server** | Not self-serve: "Local MCP submissions are limited to approved partners", confirmed through an OpenAI representative ([desktop-only](https://developers.openai.com/plugins/deploy/desktop-only.md)). No public application or criteria were found | Nothing prepared: the route's own package (a `mcp.json` with `${PLUGIN_ROOT}`, `requires_local_executor`, a ZIP) differs from this plugin's, and building it for a program this project is not in would be speculative | An OpenAI organization verification and allowlisting by an OpenAI representative; the page also says a ZIP with lifecycle hooks cannot currently be submitted | If a maintainer wants this route, contact OpenAI and ask for partner eligibility first; start the packaging only after an answer |
+| **Gemini CLI, release archive** | Yes, no review; unchanged | Built and validated in CI, as in "Gemini CLI" | None | None; first published release still needs checking |
+| **Copilot CLI** | Reads the Claude Code marketplace file; no directory route evidenced | Unchanged | Not assessed | None |
+
+### Anthropic submission checklist
+
+Done, and each checked by `claude plugin validate agent-plugins/packages/visionset` (2.1.337),
+which also runs the directory's metadata checks:
+
+- [x] `plugin.json` carries `name`, `description`, `version`, `author`, `license`, `homepage`,
+  `repository`, `keywords`, `documentationUrl`, `supportUrl`, `privacyPolicyUrl`, `icon` and
+  `network.hosts`, all generated from `metadata.json`.
+- [x] A square PNG icon of 512 px, under 2 MB, at `assets/icon.png` (the validator refuses SVG).
+  The directory takes the file as the listing icon only the first time the plugin is saved or
+  submitted, so a later change does not change the listing.
+- [x] `README.md` in the plugin folder (at least 40 words) says what the plugin runs, fetches and
+  sends, and its permissions.
+- [x] MCP server declared by `command` and `args`, launching a file inside the plugin through
+  `${CLAUDE_PLUGIN_ROOT}`; no `.mcpb`, no `python3 -c`, no `npx` or `uvx`.
+- [x] No file over 256 KiB, fewer than 512 files, no compiled or minified code in the plugin.
+- [x] Tools are annotated read-only or destructive by the server, and the four deletion tools are
+  withheld unless `--allow-destructive` is passed, which the plugin never does.
+
+Left for a maintainer, because only the portal can answer them:
+
+- [ ] The data-handling answers: no personal data is read or stored by the plugin, nothing is
+  sent to a service other than the hosts in `network.hosts`, and the plugin keeps no data of its
+  own beyond the runtime under its data directory.
+- [ ] A contact email, the four acknowledgements, and the Anthropic Software Directory Terms and
+  Policy ([policy](https://support.claude.com/en/articles/13145358-anthropic-software-directory-policy)).
+- [ ] Whether the portal wants a standalone privacy page. `privacyPolicyUrl` points at the
+  [telemetry section](../docs/content/security.md#telemetry) of the security page, which says
+  VisionSet sends none; the policy requires a link where software collects user data or connects
+  to a remote service, which a local plugin arguably does not.
+- [ ] The security scan, the human review and a verified-organization status, none of which can be
+  run or requested from here.
+
+### What was verified for #1269
+
+On Linux x86_64 (Python 3.13), Claude Code 2.1.337 and Codex CLI 0.172.0, in isolated profiles
+(`CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `HOME` and `VISIONSET_PLUGIN_DATA` in a temporary directory),
+with this branch as a local-directory marketplace and `visionset` 0.1.0 reused through
+`VISIONSET_PLUGIN_EXECUTABLE`:
+
+| | Result |
+| --- | --- |
+| `claude plugin validate` on the marketplace and the plugin | passed, with no directory warning |
+| Claude Code: marketplace added, plugin installed | 0.1.0, enabled |
+| Claude Code: `claude mcp list` in a folder with a workspace, and in an empty folder (both marked trusted in the profile) | `Connected` in both |
+| Codex CLI: marketplace added, plugin installed from its cache | 0.1.0, manifest with the keywords accepted |
+| An MCP client over the generated launch command: `initialize`, `tools/list`, `tools/call list_projects` | 96 tools, none of the four withheld deletions; the workspace answered `{"items": [], "total": 0}`; an empty folder answered `NOT_A_WORKSPACE` with a hint and no `retry_with` |
+| Uninstall: `claude plugin uninstall` and `marketplace remove`, `codex plugin remove` | both removed; the workspace was unchanged |
+
+Not run, so not claimed: a model choosing the tools or skills, Codex starting the server (the
+launch command was run by an MCP client, not by Codex), the Claude Code and Codex GitHub forms of
+the install commands, the launcher's own runtime build, and any directory scan or review.
 
 ## Working on it
 

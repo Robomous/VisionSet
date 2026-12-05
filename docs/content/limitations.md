@@ -163,4 +163,6 @@ Each is absent today, and approval sets no date or release.
 - Mosaic augmentation (#1250)
 - MixUp, CutMix and Copy-Paste augmentation (#1251)
 - Advanced geometric augmentation packs (#1252)
-- Plugin directory submissions (#1269)
+- Plugin directory submissions (#1269): the listing materials and the provider routes are
+  prepared and recorded in [Agent plugins](../../agent-plugins/README.md#directory-submissions),
+  but nothing has been submitted and no listing exists
