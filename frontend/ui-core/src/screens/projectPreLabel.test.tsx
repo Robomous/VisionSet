@@ -8,7 +8,7 @@
  * so the two suites stay independent files.
  */
 
-import { withOffers } from "../testing/offers";
+import { CLASSIFY_OFFERS, withOffers } from "../testing/offers";
 import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -126,14 +126,14 @@ function batch(id: string, name: string, state: "in_annotation" | "draft", unann
 function planFor(request: Request): Answer {
   const selected = new URL(request.url).searchParams.getAll("geometries");
   const produces = selected.length === 0 ? ["bbox", "polygon"] : selected;
-  const lane = produces.includes("polygon") ? [] : [{ name: "lane", reasons: ["no_producible_geometry"] }];
+  const lane = produces.includes("polygon") ? [] : [{ name: "lane", reasons: ["no_producible_geometry"], conflicts_with: [] }];
   return {
     status: 200,
     body: {
       schema_version: 1,
       asked_classes: produces.includes("polygon") ? ["person", "lane"] : ["person"],
       produces,
-      excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"] }, ...lane],
+      excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] }, ...lane],
       prompt: "text_detect",
       tasks: ["detect"],
       class_geometries: [],
@@ -530,3 +530,86 @@ it("renders one row per job when a batch fans out to more than one, without a du
   errorSpy.mockRestore();
 });
 
+
+const TAGGER = connectionOf({
+  id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  name: "siglip-2",
+  produces: ["classification_tag"],
+  offers: CLASSIFY_OFFERS,
+});
+
+function stubSchema(geometries: readonly (readonly string[])[]): void {
+  on("GET", new RegExp(`/projects/${PROJECT}/schema$`), {
+    status: 200,
+    body: {
+      project_id: PROJECT,
+      version: 1,
+      classes: geometries.map((one, index) => ({ name: `class-${index}`, attributes: [], geometries: one })),
+    },
+  });
+}
+
+async function openProjectDialog(): Promise<void> {
+  await userEvent.click(await screen.findByTestId("prelabel-offer-start"));
+  await screen.findByTestId("project-prelabel-dialog");
+}
+
+it("asks a whole-image model for a policy and an optional floor, and posts task, policy and no floor", async () => {
+  stubSchema([["classification_tag"]]);
+  stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)], [TAGGER]);
+  on("POST", new RegExp(`/projects/${PROJECT}/batches/pre-label$`), { status: 202, body: { items: [], total: 0 } });
+  renderBatches();
+  await openProjectDialog();
+
+  expect(await screen.findByTestId("prelabel-policy")).toBeTruthy();
+  expect(screen.queryByText(/minimum prompt affinity/i)).toBeNull();
+  expect((screen.getByTestId("prelabel-confidence") as HTMLInputElement).value).toBe("");
+  await userEvent.click(screen.getByTestId("prelabel-policy-single_label"));
+  await waitFor(() => expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(false));
+  await userEvent.click(screen.getByTestId("project-prelabel-start"));
+
+  const posted = sent.find((request) => request.method === "POST" && request.url.endsWith("/batches/pre-label"));
+  expect(await posted!.clone().json()).toEqual({
+    connection_id: TAGGER.id,
+    batch_ids: [OPEN],
+    task: "classify",
+    label_policy: "single_label",
+  });
+  const plan = sent.find((request) => request.method === "GET" && request.url.includes("/pre-label?"));
+  expect(new URL(plan!.url).searchParams.get("task")).toBe("classify");
+});
+
+it("posts a typed floor and refuses one outside 0 to 1", async () => {
+  stubSchema([["classification_tag"]]);
+  stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)], [TAGGER]);
+  on("POST", new RegExp(`/projects/${PROJECT}/batches/pre-label$`), { status: 202, body: { items: [], total: 0 } });
+  renderBatches();
+  await openProjectDialog();
+
+  await userEvent.type(await screen.findByTestId("prelabel-confidence"), "2");
+  expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(true);
+  await userEvent.clear(screen.getByTestId("prelabel-confidence"));
+  await userEvent.type(screen.getByTestId("prelabel-confidence"), "0.01");
+  await waitFor(() => expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(false));
+  await userEvent.click(screen.getByTestId("project-prelabel-start"));
+
+  const posted = sent.find((request) => request.method === "POST" && request.url.endsWith("/batches/pre-label"));
+  expect(await posted!.clone().json()).toEqual({
+    connection_id: TAGGER.id,
+    minimum_confidence: 0.01,
+    batch_ids: [OPEN],
+    task: "classify",
+    label_policy: "multi_label",
+  });
+});
+
+it("will not offer a whole-image model for a schema with no image-level class", async () => {
+  stubSchema([["bbox"]]);
+  stubBatches([batch(OPEN, "drive-01", "in_annotation", 8)], [TAGGER]);
+  renderBatches();
+  await openProjectDialog();
+
+  expect(await screen.findByTestId("prelabel-no-connections")).toBeTruthy();
+  expect(screen.getByTestId("project-prelabel-start").hasAttribute("disabled")).toBe(true);
+  expect(screen.queryByTestId("prelabel-policy")).toBeNull();
+});

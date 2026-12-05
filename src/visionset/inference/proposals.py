@@ -29,6 +29,7 @@ from visionset.inference.prelabel import (
     prompt_for,
     require_detectable_schema,
     resolve_offers,
+    tag_already_carried,
     unsupported_prompt_message,
 )
 from visionset.inference.providers import ProviderPool, resident
@@ -140,7 +141,7 @@ def propose(
     job, batch = JobService(workspace).require_pre_labelable(job_id)
     if asset_id not in job.progress:
         raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
-    schema = require_detectable_schema(workspace, batch, offers.produces)
+    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers, class_geometries)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
@@ -202,9 +203,7 @@ def propose(
         if not geometry_intersects_asset(region.geometry, width=asset.width, height=asset.height):
             out_of_bounds += 1
             continue
-        if isinstance(region.geometry, ClassificationGeometry) and (
-            label_class in tagged or (tagged and label_policy is LabelPolicy.SINGLE_LABEL)
-        ):
+        if tag_already_carried(region.geometry, label_class, tagged, label_policy):
             already_tagged += 1
             continue
         produced_by = offers.task_of(region.geometry.type)

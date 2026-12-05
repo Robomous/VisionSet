@@ -1849,6 +1849,9 @@ class PreLabelExclusionOut(BaseModel):
     #: Every reason this class is not askable, in a stable order: geometry
     #: first, then attributes.
     reasons: list[PreLabelExclusionReason]
+    #: With `name_collision`: the other classes whose names read as this one's
+    #: to a classifier. Empty for every other reason.
+    conflicts_with: list[str]
 
 
 class PreLabelClassGeometryOut(BaseModel):
@@ -1901,7 +1904,11 @@ class PreLabelPlanOut(BaseModel):
             asked_classes=list(plan.asked),
             produces=sorted(plan.produces, key=lambda shape: shape.value),
             excluded_classes=[
-                PreLabelExclusionOut(name=one.name, reasons=list(one.reasons))
+                PreLabelExclusionOut(
+                    name=one.name,
+                    reasons=list(one.reasons),
+                    conflicts_with=list(one.conflicts_with),
+                )
                 for one in plan.excluded
             ],
             prompt=plan.prompt.value,

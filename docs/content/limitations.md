@@ -145,10 +145,17 @@ evidence ids and no `target` report.
   0.96. A run that only classifies and names no `minimum_confidence` applies a floor of `0.001`,
   not the detector default of `0.35`; a run that also finds regions keeps `0.35`. Recall is
   unmeasured: a person scored 0.0001 and a refrigerator stayed untagged at the floor. The
-  browser's pre-label dialog still sends its own default of 0.35, so a SigLIP 2 run started there
-  returns mostly nothing; lower the floor in the dialog, or use the CLI, MCP, REST or the SDK.
+  browser's auto-label dialog leaves the floor empty for a classification model, so that floor
+  applies unless a value is typed.
   SigLIP 1 and fine-tuned classification heads share the family `siglip` and are refused at load.
-  Only `google/siglip2-base-patch16-224` is admitted.
+  Only `google/siglip2-base-patch16-224` is admitted. Two classes whose names read as the same
+  prompt word (`traffic_light` and `traffic light`) cannot be told apart by a zero-shot
+  classifier, so a SigLIP 2 run leaves every class of such a group untagged and the plan lists each
+  as `name_collision`, naming the others; rename them apart to tag them. The model's tokenizer is
+  Gemma's (`tokenizer_config.json` declares `GemmaTokenizer`), but the checkpoint's recorded licence
+  is `apache-2.0` and neither its card nor its files mention the Gemma terms of use, so admission
+  rests on that recorded licence; it is the publisher's statement, not a legal review of the
+  tokenizer.
 - **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
   weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.
   Their sigmoid scores run lower than Grounding DINO's - OWL-ViT's right answers scored 0.16 to

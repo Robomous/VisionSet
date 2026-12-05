@@ -908,8 +908,12 @@ def test_a_run_that_labeled_nothing_says_what_it_asked_about(
     assert item["assets_labeled"] == 0
     assert item["plan"]["asked_classes"] == ["sign"]
     assert item["plan"]["excluded_classes"] == [
-        {"name": "centerline", "reasons": ["no_producible_geometry"]},
-        {"name": "crossing", "reasons": ["no_producible_geometry", "required_attribute"]},
+        {"name": "centerline", "reasons": ["no_producible_geometry"], "conflicts_with": []},
+        {
+            "name": "crossing",
+            "reasons": ["no_producible_geometry", "required_attribute"],
+            "conflicts_with": [],
+        },
     ]
 
 
@@ -932,8 +936,12 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
         "asked_classes": ["sign"],
         "produces": ["bbox"],
         "excluded_classes": [
-            {"name": "centerline", "reasons": ["no_producible_geometry"]},
-            {"name": "crossing", "reasons": ["no_producible_geometry", "required_attribute"]},
+            {"name": "centerline", "reasons": ["no_producible_geometry"], "conflicts_with": []},
+            {
+                "name": "crossing",
+                "reasons": ["no_producible_geometry", "required_attribute"],
+                "conflicts_with": [],
+            },
         ],
         "prompt": "text_detect",
         "tasks": ["detect"],
@@ -1060,7 +1068,9 @@ def test_the_plan_reports_the_selected_shapes_and_what_they_leave_out(
     assert every["asked_classes"] == ["sign", "lane"]
     assert boxes["produces"] == ["bbox"]
     assert boxes["asked_classes"] == ["sign"]
-    assert boxes["excluded_classes"] == [{"name": "lane", "reasons": ["no_producible_geometry"]}]
+    assert boxes["excluded_classes"] == [
+        {"name": "lane", "reasons": ["no_producible_geometry"], "conflicts_with": []}
+    ]
 
 
 def test_a_selection_writes_only_those_shapes_and_the_run_reports_it(

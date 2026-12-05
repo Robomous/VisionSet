@@ -23,7 +23,7 @@ import { useState, type JSX } from "react";
 
 import { useConnections, useProviders } from "../data/inferenceQueries";
 import { entriesOf } from "./inferenceCatalog";
-import { preLabelModels, schemaGeometries } from "./preLabelModels";
+import { CLASSIFY, DEFAULT_LABEL_POLICY, floorValue, preLabelModels, schemaGeometries } from "./preLabelModels";
 import { refusalProse } from "../data/refusals";
 import { formatCount } from "../lib/format";
 import { Alert, AlertDescription, Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle, Label, FieldError } from "@robomous/ui-core";
@@ -32,6 +32,7 @@ import {
   NO_MODEL_REASON_ID,
   PreLabelSettings,
   PromptClasses,
+  type LabelPolicy,
 } from "./PreLabelDialog";
 import { NO_SHAPES, selectedShapes } from "./preLabelShapes";
 import {
@@ -83,13 +84,15 @@ export function ProjectPreLabelDialog({
   const connections = useConnections(true);
   const providers = useProviders(true);
   const schema = useActiveSchema(projectId);
-  const { candidates, unavailable, writes } = preLabelModels(
+  const { candidates, unavailable, writes, classifies } = preLabelModels(
     connections.data?.items ?? [],
     schemaGeometries(schema.data),
     providers.data === undefined ? [] : entriesOf(providers.data.items),
   );
   const [connectionId, setConnectionId] = useState("");
   const [confidence, setConfidence] = useState(DEFAULT_CONFIDENCE);
+  const [floor, setFloor] = useState("");
+  const [policy, setPolicy] = useState<LabelPolicy>(DEFAULT_LABEL_POLICY);
   const [unticked, setUnticked] = useState<ReadonlySet<GeometryType>>(NO_SHAPES);
   // Checked where there is something to reach: a batch nothing is untouched in
   // would contribute a guaranteed no-op run, which is the per-job dialog's
@@ -100,10 +103,11 @@ export function ProjectPreLabelDialog({
   const [result, setResult] = useState<PreLabelFanOutOut | null>(null);
   const launch = usePreLabelProject(projectId);
   const active = candidates.find((row) => row.id === connectionId) ?? candidates[0];
+  const classify = active !== undefined && classifies(active);
   const shapes = active === undefined ? [] : writes(active);
   const selection = selectedShapes(shapes, unticked);
   const noShape = selection !== null && selection.length === 0;
-  const plans = usePreLabelPlans(batches, active?.id, result === null && !noShape, selection);
+  const plans = usePreLabelPlans(batches, active?.id, result === null && !noShape, selection, classify ? CLASSIFY : null);
   // What Start will reach: the untouched images of the checked batches.
   const checkedImages = batches.reduce((sum, one) => sum + (checked.has(one.id) ? one.progress.unannotated : 0), 0);
   const refused = batches.filter((one, index) => checked.has(one.id) && plans[index]?.isError);
@@ -111,11 +115,13 @@ export function ProjectPreLabelDialog({
   // `confidence.trim() !== ""` first, on `PreLabelDialog`'s reasoning: `Number("")`
   // is `0`, inside the valid range, so an emptied field would otherwise post a
   // floor that writes every region the model returns.
-  const validConfidence =
-    confidence.trim() !== "" &&
-    Number.isFinite(confidenceValue) &&
-    confidenceValue >= 0 &&
-    confidenceValue <= 1;
+  const floorNumber = floorValue(floor);
+  const validConfidence = classify
+    ? floorNumber !== undefined
+    : confidence.trim() !== "" &&
+      Number.isFinite(confidenceValue) &&
+      confidenceValue >= 0 &&
+      confidenceValue <= 1;
   const canStart =
     active !== undefined &&
     validConfidence &&
@@ -152,9 +158,10 @@ export function ProjectPreLabelDialog({
     launch.mutate(
       {
         connectionId: active.id,
-        minimumConfidence: confidenceValue,
+        minimumConfidence: classify ? (floorNumber ?? null) : confidenceValue,
         batchIds: batches.filter((one) => checked.has(one.id)).map((one) => one.id),
         geometries: selection,
+        ...(classify ? { classification: { task: CLASSIFY, labelPolicy: policy } } : {}),
       },
       { onSuccess: setResult },
     );
@@ -165,7 +172,7 @@ export function ProjectPreLabelDialog({
       <DialogContent data-testid="project-prelabel-dialog">
         <DialogTitle>{batches.length === 1 && batches[0] !== undefined ? `Auto-label ${batches[0].name}` : "Auto-label batches"}</DialogTitle>
         <DialogDescription>
-          A model draws boxes on every image nothing has touched yet, one run per batch. What it finds
+          A model {classify ? "tags" : "draws boxes on"} every image nothing has touched yet, one run per batch. What it finds
           lands <strong>pre-labeled and editable</strong> for someone to check, never as somebody&rsquo;s
           own annotation.
         </DialogDescription>
@@ -179,8 +186,11 @@ export function ProjectPreLabelDialog({
               modelsError={connections.error}
               activeId={active?.id ?? ""}
               onConnectionChange={chooseConnection}
-              confidence={confidence}
-              onConfidenceChange={setConfidence}
+              confidence={classify ? floor : confidence}
+              onConfidenceChange={classify ? setFloor : setConfidence}
+              classify={classify}
+              policy={policy}
+              onPolicyChange={setPolicy}
               shapes={shapes}
               unticked={unticked}
               onToggleShape={toggleShape}

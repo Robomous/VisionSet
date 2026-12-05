@@ -690,7 +690,11 @@ def pre_label_plan(value: PreLabelPlan) -> shapes.PreLabelPlan:
         "asked_classes": list(value.asked),
         "produces": sorted(shape.value for shape in value.produces),
         "excluded_classes": [
-            {"name": one.name, "reasons": [reason.value for reason in one.reasons]}
+            {
+                "name": one.name,
+                "reasons": [reason.value for reason in one.reasons],
+                "conflicts_with": list(one.conflicts_with),
+            }
             for one in value.excluded
         ],
         "prompt": value.prompt.value,

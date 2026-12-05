@@ -216,7 +216,7 @@ def pre_label_job(
         label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
     )
     job, batch = JobService(workspace).require_pre_labelable(job_id)
-    require_detectable_schema(workspace, batch, offers.produces)
+    require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     row, _ = launch(
         workspace,
         job,

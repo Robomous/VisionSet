@@ -26,6 +26,7 @@ from visionset.inference.prelabel import (
     pre_label_recorded,
     pre_label_selection,
     prompt_plan,
+    require_detectable_schema,
     select_pre_labelable,
     served_for,
 )
@@ -53,10 +54,12 @@ from visionset.kernel.domain import (
     Batch,
     BboxGeometry,
     BySize,
+    ClassificationGeometry,
     ConnectionType,
     GeometryType,
     InferenceConnection,
     LabelClass,
+    LabelPolicy,
     ModelCapability,
     PointCloudBounds,
     PointCloudFormat,
@@ -66,6 +69,8 @@ from visionset.kernel.domain import (
     PredictionRequest,
     Prompt,
     ServedFamily,
+    Task,
+    TextPrompt,
 )
 from visionset.kernel.services import (
     AnnotationService,
@@ -2350,3 +2355,433 @@ def test_a_point_cloud_asset_is_passed_over_and_counted(prelabel_fixture: Fixtur
 
     assert (outcome.assets_considered, outcome.assets_skipped) == (2, 1)
     assert prelabel_fixture.annotations_on(prelabel_fixture.assets[0]) == []
+
+
+TAGS: Final = frozenset({GeometryType.CLASSIFICATION_TAG})
+
+
+def _tag_class(name: str) -> LabelClass:
+    return LabelClass(name=name, geometries=(GeometryType.CLASSIFICATION_TAG,))
+
+
+def _tag_region(label: str, confidence: float = 0.9) -> PredictedRegion:
+    return PredictedRegion(label=label, confidence=confidence, geometry=ClassificationGeometry())
+
+
+def _tag_schema(*names: str) -> AnnotationSchema:
+    return AnnotationSchema(
+        project_id=uuid4(), version=1, classes=tuple(_tag_class(name) for name in names)
+    )
+
+
+def test_a_classifier_leaves_out_every_class_whose_name_reads_the_same() -> None:
+    schema = _tag_schema("traffic_light", "cat", "traffic light", "Traffic-Light")
+
+    plan = prompt_plan(schema, TAGS, tasks=(Task.CLASSIFY,))
+
+    assert plan.asked == ("cat",)
+    assert plan.excluded == (
+        PreLabelExcludedClass(
+            name="traffic_light",
+            reasons=(PreLabelExclusionReason.NAME_COLLISION,),
+            conflicts_with=("traffic light", "Traffic-Light"),
+        ),
+        PreLabelExcludedClass(
+            name="traffic light",
+            reasons=(PreLabelExclusionReason.NAME_COLLISION,),
+            conflicts_with=("traffic_light", "Traffic-Light"),
+        ),
+        PreLabelExcludedClass(
+            name="Traffic-Light",
+            reasons=(PreLabelExclusionReason.NAME_COLLISION,),
+            conflicts_with=("traffic_light", "traffic light"),
+        ),
+    )
+    assert [one.name for one in plan.class_geometries] == ["cat"]
+
+
+def test_a_classifier_asks_every_class_when_no_two_names_read_the_same() -> None:
+    schema = _tag_schema("traffic_light", "cat", "street light")
+
+    plan = prompt_plan(schema, TAGS, tasks=(Task.CLASSIFY,))
+
+    assert plan.asked == ("traffic_light", "cat", "street light")
+    assert plan.excluded == ()
+
+
+def test_a_class_that_cannot_be_asked_anyway_collides_with_nothing() -> None:
+    needs_color = LabelClass(
+        name="traffic light",
+        geometries=(GeometryType.CLASSIFICATION_TAG,),
+        attributes=(Attribute(name="color", kind="boolean", required=True),),
+    )
+    schema = AnnotationSchema(
+        project_id=uuid4(), version=1, classes=(_tag_class("traffic_light"), needs_color)
+    )
+
+    plan = prompt_plan(schema, TAGS, tasks=(Task.CLASSIFY,))
+
+    assert plan.asked == ("traffic_light",)
+    assert plan.excluded == (
+        PreLabelExcludedClass(
+            name="traffic light", reasons=(PreLabelExclusionReason.REQUIRED_ATTRIBUTE,)
+        ),
+    )
+
+
+def test_a_detector_still_asks_classes_whose_names_differ_only_in_separators() -> None:
+    schema = AnnotationSchema(
+        project_id=uuid4(),
+        version=1,
+        classes=(
+            LabelClass(name="traffic_light", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="traffic light", geometries=(GeometryType.BBOX,)),
+        ),
+    )
+
+    plan = prompt_plan(schema, BOXES, tasks=(Task.DETECT,))
+
+    assert plan.asked == ("traffic_light", "traffic light")
+    assert plan.excluded == ()
+
+
+@pytest.fixture
+def colliding_tags_fixture(tmp_path: Path) -> Iterator[Fixture]:
+    fixture = Fixture(
+        tmp_path,
+        "colliding-tags",
+        classes=(_tag_class("traffic_light"), _tag_class("traffic light"), _tag_class("cat")),
+        regions=(_tag_region("cat"),),
+        produces=TAGS,
+    )
+    yield fixture
+    fixture.close()
+
+
+def test_the_plan_a_classifier_run_reports_names_the_collision(
+    colliding_tags_fixture: Fixture,
+) -> None:
+    fixture = colliding_tags_fixture
+    plan = planned(
+        fixture.workspace,
+        batch_id=fixture.batch.id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert plan.asked == ("cat",)
+    assert {one.name: one.conflicts_with for one in plan.excluded} == {
+        "traffic_light": ("traffic light",),
+        "traffic light": ("traffic_light",),
+    }
+
+
+def test_a_classifier_run_asks_and_tags_only_the_classes_that_do_not_collide(
+    colliding_tags_fixture: Fixture,
+) -> None:
+    fixture = colliding_tags_fixture
+    announced: list[PreLabelPlan] = []
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        on_plan=announced.append,
+        pool=fixture.pool,
+    )
+
+    assert announced[0].asked == ("cat",)
+    assert isinstance(fixture.pool.last_prompt, TextPrompt)
+    assert fixture.pool.last_prompt.phrases == ("cat",)
+    assert outcome.assets_labeled == 3
+    for asset_id in fixture.assets:
+        assert [one.label_class for one in fixture.annotations_on(asset_id)] == ["cat"]
+
+
+def test_a_classifier_run_refuses_a_schema_whose_every_class_collides(tmp_path: Path) -> None:
+    fixture = Fixture(
+        tmp_path,
+        "all-colliding",
+        classes=(_tag_class("traffic_light"), _tag_class("traffic light")),
+        regions=(_tag_region("traffic light"),),
+        produces=TAGS,
+    )
+    try:
+        with pytest.raises(SchemaHasNoDetectableClass, match="read as the same prompt word"):
+            pre_label(
+                fixture.workspace,
+                job_id=fixture.job_id,
+                connection_id=fixture.connection.id,
+                pool=fixture.pool,
+            )
+    finally:
+        fixture.close()
+
+
+def test_a_replacing_run_skips_a_frame_that_gains_a_classification_tag_mid_run(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(
+        tmp_path,
+        "tag-race",
+        classes=(_tag_class("cat"), _tag_class("dog")),
+        regions=(_tag_region("cat"),),
+        produces=TAGS,
+    )
+    try:
+        pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            pool=fixture.pool,
+        )
+        raced = fixture.assets[1]
+        human_tag = Annotation(
+            asset_id=raced,
+            label_class="dog",
+            schema_version=1,
+            geometry=ClassificationGeometry(),
+            provenance="human",
+        )
+
+        def tag_it(asset_id: UUID) -> None:
+            if asset_id == raced:
+                with fixture.workspace.unit_of_work() as uow:
+                    uow.annotations.add_many([human_tag])
+
+        fixture.pool.on_asset = tag_it
+        fixture.pool.regions = (_tag_region("dog"),)
+
+        again = pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            replace_model_labels=True,
+            pool=fixture.pool,
+        )
+
+        assert again.assets_considered == 3
+        assert again.assets_skipped == 1
+        assert again.assets_labeled == 2
+        assert again.annotations_replaced == 2
+        tags = [(one.label_class, one.provenance) for one in fixture.annotations_on(raced)]
+        assert sorted(tags) == [("cat", "model"), ("dog", "human")]
+        for other in (fixture.assets[0], fixture.assets[2]):
+            assert [one.label_class for one in fixture.annotations_on(other)] == ["dog"]
+    finally:
+        fixture.close()
+
+
+def test_a_connection_offering_detect_and_classify_keeps_box_classes_whose_names_collide() -> None:
+    schema = AnnotationSchema(
+        project_id=uuid4(),
+        version=1,
+        classes=(
+            LabelClass(name="traffic_light", geometries=(GeometryType.BBOX,)),
+            LabelClass(name="traffic light", geometries=(GeometryType.BBOX,)),
+            _tag_class("night"),
+            _tag_class("night sky"),
+        ),
+    )
+
+    plan = prompt_plan(schema, BOXES | TAGS, tasks=(Task.CLASSIFY, Task.DETECT), per_class=None)
+
+    assert plan.asked == ("traffic_light", "traffic light", "night", "night sky")
+    assert plan.excluded == ()
+
+
+def test_a_class_taking_both_shapes_still_collides_for_a_classifier_that_tags_it() -> None:
+    schema = AnnotationSchema(
+        project_id=uuid4(),
+        version=1,
+        classes=(
+            LabelClass(
+                name="traffic_light",
+                geometries=(GeometryType.BBOX, GeometryType.CLASSIFICATION_TAG),
+            ),
+            _tag_class("traffic light"),
+        ),
+    )
+
+    plan = prompt_plan(schema, BOXES | TAGS, tasks=(Task.CLASSIFY, Task.DETECT))
+
+    assert plan.asked == ()
+    assert {one.name for one in plan.excluded} == {"traffic_light", "traffic light"}
+
+
+def _colliding_fixture(tmp_path: Path, name: str, *classes: str) -> Fixture:
+    return Fixture(
+        tmp_path,
+        name,
+        classes=tuple(_tag_class(one) for one in classes),
+        regions=(_tag_region(classes[-1]),),
+        produces=TAGS,
+    )
+
+
+def test_the_launch_check_refuses_a_schema_whose_every_class_collides(tmp_path: Path) -> None:
+    fixture = _colliding_fixture(tmp_path, "launch-all", "traffic_light", "traffic light")
+    try:
+        batch = fixture.batches.get(fixture.batch.id)
+
+        with pytest.raises(SchemaHasNoDetectableClass, match="read as the same prompt word"):
+            require_detectable_schema(fixture.workspace, batch, TAGS, (Task.CLASSIFY,))
+
+        require_detectable_schema(fixture.workspace, batch, TAGS)
+    finally:
+        fixture.close()
+
+
+def test_the_launch_check_accepts_a_schema_that_only_partly_collides(tmp_path: Path) -> None:
+    fixture = _colliding_fixture(tmp_path, "launch-part", "traffic_light", "traffic light", "cat")
+    try:
+        batch = fixture.batches.get(fixture.batch.id)
+
+        schema = require_detectable_schema(fixture.workspace, batch, TAGS, (Task.CLASSIFY,))
+
+        assert schema.version == 1
+    finally:
+        fixture.close()
+
+
+def test_the_project_fan_out_refuses_an_all_colliding_pin_naming_the_batch(
+    tmp_path: Path,
+) -> None:
+    fixture = _colliding_fixture(tmp_path, "fan-all", "traffic_light", "traffic light")
+    try:
+        with pytest.raises(SchemaHasNoDetectableClass, match="batch 'first'"):
+            select_pre_labelable(
+                fixture.workspace, fixture.project.id, TAGS, None, (Task.CLASSIFY,)
+            )
+
+        assert [
+            one.id for one in select_pre_labelable(fixture.workspace, fixture.project.id, TAGS)
+        ] == [fixture.batch.id]
+    finally:
+        fixture.close()
+
+
+def test_the_project_fan_out_accepts_a_partly_colliding_pin(tmp_path: Path) -> None:
+    fixture = _colliding_fixture(tmp_path, "fan-part", "traffic_light", "traffic light", "cat")
+    try:
+        selected = select_pre_labelable(
+            fixture.workspace, fixture.project.id, TAGS, None, (Task.CLASSIFY,)
+        )
+
+        assert [one.id for one in selected] == [fixture.batch.id]
+    finally:
+        fixture.close()
+
+
+def _tagging_fixture(tmp_path: Path, name: str, *regions: PredictedRegion) -> Fixture:
+    return Fixture(
+        tmp_path,
+        name,
+        classes=(_tag_class("cat"), _tag_class("dog")),
+        regions=regions,
+        produces=TAGS,
+    )
+
+
+def _tag_by_hand_when_asked(fixture: Fixture, raced: UUID, label_class: str) -> None:
+    human_tag = Annotation(
+        asset_id=raced,
+        label_class=label_class,
+        schema_version=1,
+        geometry=ClassificationGeometry(),
+        provenance="human",
+    )
+
+    def tag_it(asset_id: UUID) -> None:
+        if asset_id == raced:
+            with fixture.workspace.unit_of_work() as uow:
+                uow.annotations.add_many([human_tag])
+
+    fixture.pool.on_asset = tag_it
+
+
+def test_a_single_label_run_writes_no_tag_on_a_frame_already_tagged_elsewhere(
+    tmp_path: Path,
+) -> None:
+    fixture = _tagging_fixture(tmp_path, "single-carried", _tag_region("cat"))
+    try:
+        raced = fixture.assets[1]
+        _tag_by_hand_when_asked(fixture, raced, "dog")
+
+        outcome = pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            label_policy=LabelPolicy.SINGLE_LABEL,
+            pool=fixture.pool,
+        )
+
+        assert outcome.assets_labeled == 2
+        assert outcome.annotations_written == 2
+        assert outcome.regions_discarded == 1
+        assert [(one.label_class, one.provenance) for one in fixture.annotations_on(raced)] == [
+            ("dog", "human")
+        ]
+    finally:
+        fixture.close()
+
+
+def test_a_multi_label_run_drops_only_the_duplicate_tag_and_keeps_the_rest(
+    tmp_path: Path,
+) -> None:
+    fixture = _tagging_fixture(
+        tmp_path,
+        "multi-duplicate",
+        _tag_region("cat", 0.9),
+        _tag_region("cat", 0.8),
+        _tag_region("dog", 0.7),
+    )
+    try:
+        outcome = pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            pool=fixture.pool,
+        )
+
+        assert outcome.assets_labeled == 3
+        assert outcome.assets_skipped == 0
+        assert outcome.annotations_written == 6
+        assert outcome.regions_discarded == 3
+        for asset_id in fixture.assets:
+            assert sorted(one.label_class for one in fixture.annotations_on(asset_id)) == [
+                "cat",
+                "dog",
+            ]
+    finally:
+        fixture.close()
+
+
+def test_a_replacing_single_label_run_replaces_its_own_model_tags(tmp_path: Path) -> None:
+    fixture = _tagging_fixture(tmp_path, "replace-own", _tag_region("cat"))
+    try:
+        pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            label_policy=LabelPolicy.SINGLE_LABEL,
+            pool=fixture.pool,
+        )
+        fixture.pool.regions = (_tag_region("dog"),)
+
+        again = pre_label(
+            fixture.workspace,
+            job_id=fixture.job_id,
+            connection_id=fixture.connection.id,
+            replace_model_labels=True,
+            label_policy=LabelPolicy.SINGLE_LABEL,
+            pool=fixture.pool,
+        )
+
+        assert again.annotations_replaced == 3
+        assert again.annotations_written == 3
+        assert again.regions_discarded == 0
+        for asset_id in fixture.assets:
+            assert [one.label_class for one in fixture.annotations_on(asset_id)] == ["dog"]
+    finally:
+        fixture.close()

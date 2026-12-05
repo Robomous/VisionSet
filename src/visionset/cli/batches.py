@@ -52,6 +52,7 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
+    PreLabelExcludedClass,
     PreLabelExclusionReason,
     PreLabelOutcome,
     PreLabelPlan,
@@ -417,7 +418,15 @@ def batch_start(
 _EXCLUSION_PROSE: Final = {
     PreLabelExclusionReason.NO_PRODUCIBLE_GEOMETRY: "no shape this model produces",
     PreLabelExclusionReason.REQUIRED_ATTRIBUTE: "requires an attribute a prediction cannot supply",
+    PreLabelExclusionReason.NAME_COLLISION: "reads as the same word as another class",
 }
+
+
+def _exclusion_prose(reason: PreLabelExclusionReason, one: PreLabelExcludedClass) -> str:
+    prose = _EXCLUSION_PROSE[reason]
+    if reason is PreLabelExclusionReason.NAME_COLLISION:
+        return f"{prose}: {', '.join(one.conflicts_with)}"
+    return prose
 
 
 def announce_plan(plan: PreLabelPlan) -> None:
@@ -435,7 +444,7 @@ def announce_plan(plan: PreLabelPlan) -> None:
     if not plan.excluded:
         return
     left_out = "; ".join(
-        f"{one.name} ({', '.join(_EXCLUSION_PROSE[reason] for reason in one.reasons)})"
+        f"{one.name} ({', '.join(_exclusion_prose(reason, one) for reason in one.reasons)})"
         for one in plan.excluded
     )
     note(f"Not asking for {len(plan.excluded)} class(es): {left_out}.")

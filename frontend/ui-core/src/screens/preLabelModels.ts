@@ -10,17 +10,22 @@
  */
 
 import { isUsable, type Connection } from "../data/inferenceQueries";
-import { modelsFor, shapesOf, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
-import type { GeometryType, SchemaVersion } from "./queries";
+import { modelsFor, shapesOf, tasksOf, type ModelQuestion, type OfferedEntry } from "../data/modelOffers";
+import type { ClassificationRun, GeometryType, SchemaVersion } from "./queries";
 import { unavailableFor, type Unavailable } from "./modelAvailability";
 
 /** The prompt kinds the server turns a schema into (`SCHEMA_PROMPTS` in `visionset.inference.prelabel`). */
 export const SCHEMA_PROMPTS = ["text_detect", "class_list", "unprompted"] as const;
 
+/** The task of a run that tags whole images. */
+export const CLASSIFY = "classify" as const;
+
 export interface PreLabelModels {
   readonly candidates: readonly Connection[];
   /** The shapes a run over this model writes: those of the first prompt kind it answers, never another offer's. */
   readonly writes: (connection: Connection) => readonly GeometryType[];
+  /** Whether every offer of this model that answers the schema is a whole-image one, so its run is a classify run. */
+  readonly classifies: (connection: Connection) => boolean;
   readonly unavailable: readonly { readonly connection: Connection; readonly reason: Unavailable }[];
 }
 
@@ -52,5 +57,19 @@ export function preLabelModels(
     const first = questions.map((question) => shapesOf(connection, question)).find((shapes) => shapes.length > 0);
     return (first ?? []) as GeometryType[];
   };
-  return { candidates, unavailable, writes };
+  const classifies = (connection: Connection): boolean => {
+    const tasks = new Set(questions.flatMap((question) => tasksOf(connection, question)));
+    return tasks.size > 0 && [...tasks].every((task) => task === CLASSIFY);
+  };
+  return { candidates, unavailable, writes, classifies };
+}
+
+/** The server's own default for `label_policy`, so a run that never touches the choice behaves as one sent without it. */
+export const DEFAULT_LABEL_POLICY: ClassificationRun["labelPolicy"] = "multi_label";
+
+/** Valid when empty (the server picks its floor) or a number from 0 to 1. */
+export function floorValue(text: string): number | null | undefined {
+  if (text.trim() === "") return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
 }

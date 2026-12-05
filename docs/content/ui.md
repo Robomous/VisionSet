@@ -1776,6 +1776,25 @@ are shown again under a settled run's summary, which is where a run that labeled
 actually read. A schema with no askable class at all refuses this read, and the dialog renders
 that refusal and leaves `Start` dead rather than waiting for the press to produce it.
 
+**A model that tags whole images runs a different kind of run.** The dialog reads the model's
+`offers`: when every offer that answers the pinned schema is `classify` (SigLIP 2's only one), the
+run is a classify run, and the dialog says so by what it asks. The prompt-affinity field gives way
+to **Labels per image**, a segmented choice of *Several* (`multi_label`, the default, the server's
+own) or *One* (`single_label`: the top label only, and nothing on an image that already has a tag),
+and **Minimum score**, empty by default. Empty omits `minimum_confidence`, so the server applies
+its classify floor of `0.001` rather than the detector `0.35`; a typed value from 0 to 1 is sent.
+The copy says that scores are raw similarity, not probabilities, that a higher floor returns fewer
+labels, and that a class an image already has and any image someone has reviewed are never
+overwritten. The launch sends `task: "classify"` and `label_policy`, and the plan read carries
+`task=classify`. A detection or segmentation model sends neither key and keeps `0.35`. Which run a
+model takes is decided by the model chosen, never guessed: a schema mixing boxes and image-level
+classes offers both kinds of model, a classify model's plan lists the box classes as *no shape this
+model produces*, and choosing a model switches the controls. A classify model is not a candidate for
+a schema with no image-level class, nor a detector for a schema of image-level classes alone; each
+stays in the select, disabled, naming what it answers. Classes whose names read as the same word
+are listed as *reads as the same word as ...*. A model that offers both kinds over one schema is
+treated as a region run.
+
 **Replacing an earlier pass is a tick, off by default.** The live configuration - the model,
 the minimum prompt affinity, the prompt classes, and the count of what a run would consider -
 sits below whichever summary the mode wrote, in every mode with something left to reach:
@@ -1830,7 +1849,7 @@ waiting simply shows it. Put away, its button travels into the band and becomes 
 ([`DESIGN.md`](../../DESIGN.md#a-line-that-offers-work)).
 
 The dialog takes the same model and prompt-affinity controls as the per-job dialog
-(one component, one copy of the prose), then a checklist of the batches that declare the action,
+(one component, one copy of the prose, including the classify controls above), then a checklist of the batches that declare the action,
 each with its untouched count and checked by default when that count is above zero. Its start
 button says what it will reach - *Auto-label · 233 images*, the untouched images of the checked
 batches - and posts `POST /projects/{id}/batches/pre-label` with exactly the checked ids, so what

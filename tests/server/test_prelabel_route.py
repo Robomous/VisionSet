@@ -547,8 +547,12 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
     assert body["schema_version"] == 1
     assert body["asked_classes"] == ["sign", "post"]
     assert body["excluded_classes"] == [
-        {"name": "lane", "reasons": ["no_producible_geometry"]},
-        {"name": "crossing", "reasons": ["no_producible_geometry", "required_attribute"]},
+        {"name": "lane", "reasons": ["no_producible_geometry"], "conflicts_with": []},
+        {
+            "name": "crossing",
+            "reasons": ["no_producible_geometry", "required_attribute"],
+            "conflicts_with": [],
+        },
     ]
 
 
@@ -1120,7 +1124,9 @@ def test_the_plan_reports_the_selected_shapes_and_excludes_what_they_cannot_hold
     assert unselected["asked_classes"] == ["sign", "lane"]
     assert selected["produces"] == ["bbox"]
     assert selected["asked_classes"] == ["sign"]
-    assert selected["excluded_classes"] == [{"name": "lane", "reasons": ["no_producible_geometry"]}]
+    assert selected["excluded_classes"] == [
+        {"name": "lane", "reasons": ["no_producible_geometry"], "conflicts_with": []}
+    ]
     assert _pre_label_job_count(client) == 0
 
 
@@ -1287,3 +1293,59 @@ def test_the_project_launch_narrows_the_selection_gate_to_the_selected_shapes(
     assert response.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
     assert "a box can be written as" in response.json()["message"]
     assert _pre_label_job_count(client) == before
+
+
+def _tag(name: str) -> dict[str, Any]:
+    return {"name": name, "geometries": ["classification_tag"]}
+
+
+def test_every_launch_refuses_a_schema_whose_every_tag_class_collides_before_a_job_exists(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    batch = _open_batch(
+        client,
+        runner,
+        tmp_path,
+        monkeypatch,
+        classes=[_tag("traffic_light"), _tag("traffic light")],
+        family="siglip",
+    )
+    body = {"connection_id": batch.connection_id, "task": "classify"}
+
+    launches = [
+        client.post(f"/batches/{batch.id}/pre-label", json=body),
+        client.post(f"/jobs/{batch.job_id}/pre-label", json=body),
+        _launch(client, batch.project_id, batch.connection_id, task="classify"),
+    ]
+
+    for response in launches:
+        assert response.status_code == 409, response.text
+        assert response.json()["code"] == "SCHEMA_HAS_NO_DETECTABLE_CLASS"
+        assert "read as the same prompt word" in response.json()["message"]
+    assert _pre_label_job_count(client) == 0
+
+
+def test_every_launch_accepts_a_schema_whose_tag_classes_only_partly_collide(
+    client: TestClient,
+    runner: ManualDispatcher | InlineDispatcher,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    batch = _open_batch(
+        client,
+        runner,
+        tmp_path,
+        monkeypatch,
+        classes=[_tag("traffic_light"), _tag("traffic light"), _tag("cat")],
+        family="siglip",
+    )
+    monkeypatch.setattr(prelabel_handler, "pre_label", lambda *_, **__: PreLabelOutcome(0, 0, 0))
+
+    batch_launch = client.post(
+        f"/batches/{batch.id}/pre-label",
+        json={"connection_id": batch.connection_id, "task": "classify"},
+    )
+    project_launch = _launch(client, batch.project_id, batch.connection_id, task="classify")
+
+    assert batch_launch.status_code == 202, batch_launch.text
+    assert project_launch.status_code == 202, project_launch.text
