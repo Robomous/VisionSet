@@ -6,7 +6,7 @@
  * A stroke paints into a private copy of the mask while the pointer moves;
  * nothing reaches the document until `commit`, which re-encodes and answers one
  * command. The command replaces whole annotations, so the history keeps counts
- * strings, never rasters, and its `cost` is the encoded size it adds — what
+ * strings, never rasters, and its `cost` is the counts characters it adds — what
  * `CommandLogOptions.maxCost` bounds. `cancel` leaves no trace.
  *
  * ## Ownership

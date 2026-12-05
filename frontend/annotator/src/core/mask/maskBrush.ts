@@ -3,6 +3,7 @@
  * and a stroke that may also create that mask, still as one command.
  *
  * - A press paints the **selected** mask when its class is the class in hand.
+ * - A hidden mask is never a target: not when selected, not under an erase.
  * - Otherwise painting starts a **new** mask of that class: created and painted
  *   in one command, so one undo takes the whole stroke back, mask and all.
  * - Otherwise erasing takes pixels from the mask on top under the press.
@@ -33,18 +34,25 @@ export interface MaskBrushPress extends MaskStrokeOptions {
   readonly labelClass: string;
   readonly mint: IdFactory;
   readonly cache?: MaskCache;
+  /** Masks the person has hidden: a press never paints or erases one. */
+  readonly hiddenIds?: ReadonlySet<string>;
 }
 
 /** The mask a press at `at` paints, or `null` for a new one (or, erasing, for nothing). */
 export function maskBrushTarget(
   document: MaskDocument,
   at: Point,
-  press: Pick<MaskBrushPress, "selectedId" | "labelClass" | "mode" | "cache">,
+  press: Pick<MaskBrushPress, "selectedId" | "labelClass" | "mode" | "cache" | "hiddenIds">,
 ): string | null {
-  const selected = press.selectedId === null ? undefined : document.annotations.get(press.selectedId);
+  const hidden = press.hiddenIds;
+  const visible =
+    hidden === undefined || hidden.size === 0
+      ? document
+      : { ...document, annotations: new Map([...document.annotations].filter(([id]) => !hidden.has(id))) };
+  const selected = press.selectedId === null ? undefined : visible.annotations.get(press.selectedId);
   if (selected !== undefined && selected.label_class === press.labelClass) return selected.id;
   if (press.mode === "add") return null;
-  return topmostMaskAt(document, at, press.cache)?.id ?? null;
+  return topmostMaskAt(visible, at, press.cache)?.id ?? null;
 }
 
 /** A brush stroke in progress: a {@link MaskStroke}, plus the mask it created if it created one. */

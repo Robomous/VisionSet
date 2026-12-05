@@ -53,6 +53,15 @@ function areaOf(annotation: MaskAnnotation): number | null {
   }
 }
 
+function emptyOf(annotation: MaskAnnotation): boolean {
+  try {
+    return isMaskEmpty(annotation.geometry);
+  } catch (error) {
+    if (error instanceof MaskEncodingError) return false;
+    throw error;
+  }
+}
+
 function readNumber(key: string, fallback: number, min: number, max: number): number {
   const stored = Number(readPref(key));
   return readPref(key) !== null && Number.isFinite(stored) ? Math.min(max, Math.max(min, stored)) : fallback;
@@ -171,7 +180,7 @@ export function useMaskWorkspace({
       return {
         annotation,
         number: index + 1,
-        empty: isMaskEmpty(annotation.geometry),
+        empty: emptyOf(annotation),
         area: areaOf(annotation),
         locked: verdict.editable ? null : verdict.message,
         reviewable: annotation.provenance !== "human",
@@ -192,8 +201,18 @@ export function useMaskWorkspace({
     const declared = document.schema.classes.find((one) => one.name === activeClass);
     if (declared === undefined) return null;
     const verdict = maskEditability(declared, ownership, document.asset);
-    return verdict.editable ? null : verdict.message;
-  }, [brushing, document, activeClass, ownership]);
+    if (verdict.editable) return null;
+    // Only creating is refused: the selected mask of the class, or an erase,
+    // still paints a mask that already exists.
+    if (verdict.reason === "required-attribute") {
+      const paintsSelected =
+        selectedId !== null &&
+        !hiddenIds.has(selectedId) &&
+        document.annotations.get(selectedId)?.label_class === activeClass;
+      if (mode === "erase" || paintsSelected) return null;
+    }
+    return verdict.message;
+  }, [brushing, document, activeClass, ownership, mode, selectedId, hiddenIds]);
 
   const undo = useCallback(() => {
     if (store === null || readOnly) return;

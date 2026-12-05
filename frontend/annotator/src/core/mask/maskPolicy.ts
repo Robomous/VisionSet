@@ -22,7 +22,8 @@ export type MaskRefusal =
   | "panoptic-unsupported"
   | "not-an-image"
   | "size-mismatch"
-  | "unreadable-mask";
+  | "unreadable-mask"
+  | "required-attribute";
 
 export type MaskEditability =
   | { readonly editable: true }
@@ -45,7 +46,9 @@ function refuse(reason: MaskRefusal, message: string): MaskEditability {
  * Whether a mask of `labelClass` may be created or painted on `asset` under
  * `mode`. Given an existing `geometry`, also whether that mask is one this
  * editor can repaint without loss: its size must be the asset's, and its counts
- * must decode.
+ * must decode. Without one, whether a new mask may be created: the brush sets
+ * no attributes, so a class with a required attribute that has no default
+ * would make a mask the kernel refuses to save.
  */
 export function maskEditability(
   labelClass: LabelClass,
@@ -62,7 +65,14 @@ export function maskEditability(
   if (asset.modality === "point_cloud" || !(asset.width >= 1 && asset.height >= 1)) {
     return refuse("not-an-image", "Masks are painted on images only.");
   }
-  if (geometry === undefined) return EDITABLE;
+  if (geometry === undefined) {
+    const unset = labelClass.attributes.find((attribute) => attribute.required && attribute.default === null);
+    if (unset === undefined) return EDITABLE;
+    return refuse(
+      "required-attribute",
+      `The class "${labelClass.name}" requires the attribute "${unset.name}", which has no default and cannot be set while painting, so a new mask cannot be created.`,
+    );
+  }
   const [height, width] = geometry.size;
   if (height !== asset.height || width !== asset.width) {
     return refuse(

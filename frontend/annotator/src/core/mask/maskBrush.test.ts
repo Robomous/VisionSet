@@ -48,6 +48,19 @@ describe("which mask a press paints", () => {
     expect(maskBrushTarget(document, [1, 1], { selectedId: null, labelClass: "road", mode: "erase" })).toBe("s");
     expect(maskBrushTarget(document, [15, 1], { selectedId: null, labelClass: "road", mode: "erase" })).toBeNull();
   });
+
+  it("never lands on a hidden mask, selected or under an erase", () => {
+    expect(maskBrushTarget(document, [1, 1], { selectedId: null, labelClass: "road", mode: "erase", hiddenIds: new Set(["s"]) })).toBe("r");
+    expect(maskBrushTarget(document, [7, 1], { selectedId: null, labelClass: "road", mode: "erase", hiddenIds: new Set(["s"]) })).toBeNull();
+    expect(maskBrushTarget(document, [1, 1], { selectedId: "r", labelClass: "road", mode: "add", hiddenIds: new Set(["r"]) })).toBeNull();
+  });
+
+  it("leaves a hidden mask's pixels alone when erasing over it", () => {
+    const store = new AnnotatorStore<MaskDocument>(document);
+    const stroke = beginMaskBrush(store.document, [7, 1], { ...BRUSH, mode: "erase", selectedId: null, labelClass: "road", hiddenIds: new Set(["s"]) });
+    expect(stroke).toBeNull();
+    expect(lit(store.document, "s", 7, 1)).toBe(true);
+  });
 });
 
 describe("a brush stroke", () => {
@@ -96,6 +109,21 @@ describe("a brush stroke", () => {
       reason: "class-has-no-mask",
     });
     expect(beginMaskBrush(document, [2, 2], { ...BRUSH, mode: "erase", selectedId: null, labelClass: "road" })).toBeNull();
+  });
+
+  it("refuses to create a mask whose class requires an attribute without a default", () => {
+    const schema = {
+      ...SCHEMA,
+      classes: [
+        ...SCHEMA.classes,
+        { name: "lane", geometries: ["mask" as const], color: null, attributes: [{ name: "kind", kind: "string" as const, required: true, options: null, default: null }] },
+      ],
+    };
+    const document = createMaskDocument(ASSET, schema);
+    expect(beginMaskBrush(document, [2, 2], { ...BRUSH, mode: "add", selectedId: null, labelClass: "lane" })).toMatchObject({
+      kind: "refused",
+      reason: "required-attribute",
+    });
   });
 
   it("refuses panoptic ownership without touching the document", () => {

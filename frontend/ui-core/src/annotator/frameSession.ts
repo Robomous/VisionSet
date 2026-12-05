@@ -108,10 +108,12 @@ function scanStoreOf(
 }
 
 /**
- * What one mask history may keep, in encoded bytes: each step holds the counts
- * it wrote, so this bounds raster history rather than a number of strokes.
+ * What one mask history may keep, in counts characters: each step holds the
+ * counts it wrote, so this bounds raster history rather than a number of
+ * strokes. A JavaScript string keeps a character in two bytes, so this is
+ * 64 MiB of strings.
  */
-export const MASK_HISTORY_BYTES = 64 * 1024 * 1024;
+export const MASK_HISTORY_CHARACTERS = 32 * 1024 * 1024;
 
 function maskStoreOf(
   asset: AssetDescriptor,
@@ -121,7 +123,7 @@ function maskStoreOf(
   return asset.modality === "point_cloud"
     ? null
     : new AnnotatorStore<MaskDocument>(maskDocumentFromWire({ asset, schema, annotations }), undefined, {
-        maxCost: MASK_HISTORY_BYTES,
+        maxCost: MASK_HISTORY_CHARACTERS,
       });
 }
 

@@ -185,3 +185,23 @@ test("a mask the image cannot hold is shown locked, and a stroke on it is refuse
   expect(writes(sent, "PATCH")).toHaveLength(0);
   expect(writes(sent, "POST")).toHaveLength(0);
 });
+
+test("the eraser passes over a hidden mask and leaves it as stored", async ({ page }) => {
+  const sent: Request[] = [];
+  await openJob(page, sent, undefined, undefined, SIZE, [MODEL_MASK]);
+  const frame = await frameOf(page, ASSET);
+
+  await page.getByTestId("mask-visibility-1").click();
+  await focusCanvas(page);
+  await page.keyboard.press("4");
+  await page.keyboard.press("e");
+  await expect(page.getByTestId("mask-mode-erase")).toHaveAttribute("aria-pressed", "true");
+  await page.getByTestId("mask-size-input").fill("30");
+  await drag(page, frame.at(400, 340), frame.at(480, 340));
+  await page.getByTestId("mask-visibility-1").click();
+  expect(await litAt(page, [[440, 340]])).toEqual([true]);
+
+  await saveNow(page);
+  await expect(page.getByTestId("save-state")).not.toContainText(/unsaved|Saving/);
+  expect(writes(sent, "PATCH")).toHaveLength(0);
+});

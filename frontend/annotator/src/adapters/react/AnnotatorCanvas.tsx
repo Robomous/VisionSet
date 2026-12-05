@@ -1361,6 +1361,7 @@ export function AnnotatorCanvas({
       labelClass: activeClass,
       mint,
       cache: maskCache,
+      hiddenIds: layer.hiddenIds,
     });
     if (started === null) return;
     if ("kind" in started) {

@@ -113,6 +113,28 @@ describe("a new mask", () => {
     expect(newMaskCommand(document, "nope", "instance", () => "x")).toMatchObject({ reason: "class-has-no-mask" });
     expect(newMaskCommand(document, "road", "panoptic", () => "x")).toMatchObject({ reason: "panoptic-unsupported" });
   });
+
+  it("is refused for a class with a required attribute that has no default, while its stored masks stay paintable", () => {
+    const lane = {
+      name: "lane",
+      geometries: ["mask" as const],
+      color: null,
+      attributes: [
+        { name: "kind", kind: "select" as const, required: true, options: ["solid", "dashed"], default: null },
+        { name: "worn", kind: "boolean" as const, required: true, options: null, default: false },
+      ],
+    };
+    const schema = { ...SCHEMA, classes: [...SCHEMA.classes, lane] };
+    const stored = { ...maskOf("l", "lane", (x) => x < 3), attributes: { kind: "solid", worn: false } };
+    const document = createMaskDocument(ASSET, schema, [stored]);
+    const refusal = newMaskCommand(document, "lane", "instance", () => "x");
+    expect(refusal).toMatchObject({ kind: "refused", reason: "required-attribute" });
+    expect((refusal as { message: string }).message).toContain('"kind"');
+    expect(maskEditability(lane, "instance", ASSET, stored.geometry)).toEqual({ editable: true });
+    const log = new CommandLog(document);
+    log.execute(commandOf(strokeOf(document, "l", [[8, 2]], "add")));
+    expect(pixel(log.document.annotations.get("l"), 8, 2)).toBe(1);
+  });
 });
 
 describe("a stroke", () => {

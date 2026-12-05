@@ -369,7 +369,7 @@ flowchart LR
     Doc["MaskDocument\nAnnotatorStore of its own"]
     Stroke["MaskStroke\nprivate raster copy"]
     Cmd["one command\nreplaces whole annotations"]
-    Log["CommandLog\nmaxCost = counts bytes"]
+    Log["CommandLog\nmaxCost = counts characters"]
     Overlay["maskOverlay\nRGBA bytes to blit"]
 
     Wire -->|"maskDocumentFromWire"| Doc
@@ -390,8 +390,9 @@ flowchart LR
 - **Strokes.** `beginMaskStroke` decodes one mask into a private raster. `extend` sweeps a round
   brush (diameter in image pixels, clamped to 1 to 1024) along each pointer segment, with no gaps,
   clipped at the image edges. Non-finite points change nothing. `commit` re-encodes and returns one
-  command whose snapshots are counts strings and whose `cost` is the encoded bytes it adds, so a
-  `maxCost` bounds raster history. `maskRegionCommand` adds or subtracts a polygon or another mask
+  command whose snapshots are counts strings and whose `cost` is the counts characters it adds,
+  so a `maxCost` bounds raster history. The editor's host keeps 32 Mi characters per frame, which a
+  JavaScript string holds in 64 MiB. `maskRegionCommand` adds or subtracts a polygon or another mask
   in one command.
 - **Ownership.** `instance` masks may overlap, and a stroke changes only its own mask. Under
   `semantic` ownership, a pixel added to one mask is taken from every other mask on the image in
@@ -399,7 +400,9 @@ flowchart LR
   (`panoptic-unsupported`) until thing and stuff ownership is decided.
 - **Refusals.** `maskEditability(class, mode, asset, geometry?)` answers a reason and a message for
   the UI: `class-has-no-mask`, `panoptic-unsupported`, `not-an-image`, `size-mismatch` (an existing
-  mask whose size is not the image's) or `unreadable-mask`. A commit can also refuse with
+  mask whose size is not the image's), `unreadable-mask`, or `required-attribute` (creating a mask
+  whose class requires an attribute with no default, which the brush cannot set; a stored mask of
+  that class stays paintable). A commit can also refuse with
   `too-complex`, when the counts would pass the kernel's length limit, or `unknown-annotation`.
 - **Empty masks.** Erasing every pixel keeps the annotation with an empty mask (`isMaskEmpty`). It is
   never deleted implicitly; deleting it is an explicit `removeMaskAnnotationsCommand`.
@@ -411,15 +414,17 @@ flowchart LR
   optionally only inside a dirty extent, for the adapter to blit.
 - **Brush.** `beginMaskBrush` is the press: it picks the mask a stroke paints (`maskBrushTarget`:
   the selected mask when its class is the class in hand, otherwise a new one for add and the topmost
-  mask under the press for erase) and, for a new mask, folds its creation into the stroke's one
+  mask under the press for erase, never a mask in `hiddenIds`) and, for a new mask, folds its
+  creation into the stroke's one
   command, so a single undo takes back both. `stepBrushDiameter` is the bracket keys' step.
 
 The capability table gives `mask` its own residence, `layer`: it is authored and held like a scene
 shape, but the vector scene never sees it. The machine stays idle under the mask tool, and the
 adapter's `MaskLayer` takes the press instead. It composites one cached canvas per mask under the
 vector scene, repaints the stroke's dirty extent only, and reports the gesture so a host holds its
-autosave until the stroke commits. A blur, a pan or `pointercancel` commits the stroke; a second
-finger, `Escape` or unmounting cancels it; a commit whose document changed underneath is refused.
+autosave until the stroke commits. A blur, a pan, `pointercancel` or putting the brush down commits
+the stroke; a second finger, `Escape` or unmounting cancels it; a commit whose document changed
+underneath is refused, so a frame switch mid-stroke discards the stroke.
 
 The host (`ui-core`) keeps the mask document in the frame session beside the scene's, with its own
 `CommandLog`, and `planMaskSave` folds it into the frame's one save plan. A corrected model or

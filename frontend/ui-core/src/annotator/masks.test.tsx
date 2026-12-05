@@ -166,6 +166,34 @@ describe("the brush's gating", () => {
     expect(refused.result.current?.canvas.brush).toBeNull();
   });
 
+  it("will not create a mask whose class requires an attribute it cannot set, yet paints a stored one", () => {
+    const schema = {
+      ...SCHEMA,
+      classes: [
+        ...SCHEMA.classes,
+        { name: "lane", geometries: ["mask"], color: null, attributes: [{ name: "kind", kind: "string", required: true, options: null, default: null }] },
+      ],
+    };
+    const stored = { ...wireMask("l"), label_class: "lane", attributes: { kind: "solid" } };
+    const store = new AnnotatorStore<MaskDocument>(maskDocumentFromWire({ asset: ASSET, schema, annotations: [stored] }));
+    const view = workspace({ store, activeClass: "lane" });
+    expect(view.result.current?.brushBlocked).toContain('requires the attribute "kind"');
+    expect(view.result.current?.canvas.brush).toBeNull();
+    expect(view.result.current?.rows[0]?.locked).toBeNull();
+    act(() => view.result.current?.select("l"));
+    expect(view.result.current?.brushBlocked).toBeNull();
+    expect(view.result.current?.canvas.brush).toMatchObject({ mode: "add" });
+    act(() => view.result.current?.setMode("erase"));
+    act(() => view.result.current?.select(null));
+    expect(view.result.current?.brushBlocked).toBeNull();
+  });
+
+  it("lists a mask whose data cannot be read as locked and kept, instead of failing to render", () => {
+    const corrupt = { ...wireMask("bad"), geometry: { type: "mask", size: [ASSET.height, ASSET.width], counts: "!!" } } as WireAnnotation;
+    const view = workspace({ store: maskStoreOf([corrupt]) });
+    expect(view.result.current?.rows[0]).toMatchObject({ empty: false, area: null, locked: "This mask's data cannot be read; it is kept as it is." });
+  });
+
   it("offers no brush and no mask keys on a read-only frame", () => {
     const view = workspace({ store: maskStoreOf([wireMask("m")]), readOnly: true });
     expect(view.result.current?.brushing).toBe(false);

@@ -738,12 +738,16 @@ Paint and Erase (`E` toggles them), the size as a slider and a number in image p
 (*A stroke starts a new mask* or *Painting mask N*), *New mask* (`N`), and a settings button for
 the overlay's opacity and *One mask per pixel*. Below 48rem of bar the words, the slider and the
 bracket hint drop; the number stays. A class that takes no mask, or a frame that is not an image,
-replaces the controls with the reason. The cursor is a circle the brush's size.
+replaces the controls with the reason; so does a class with a required attribute that has no
+default, while the next stroke would start a new mask, because the brush cannot set attributes and
+the kernel would refuse the new mask. Its stored masks can still be selected and painted, and
+erased. The cursor is a circle the brush's size.
 
 A stroke paints the selected mask when its class is the class in hand; otherwise an add stroke
-starts a new mask, and an erase stroke clears the topmost mask under the press. Masks may overlap
-by default; with *One mask per pixel* on (a per-browser setting), painting a pixel takes it from
-every other mask in the same undo step. Masks draw under the vector shapes in their class colour,
+starts a new mask, and an erase stroke clears the topmost visible mask under the press (a mask hidden with its eye is never painted or erased). Masks may overlap
+by default; with *One mask per pixel* on, painting a pixel takes it from every other mask in the
+same undo step. That setting is per browser and is the only thing that decides ownership: the
+project's annotation task does not. Masks draw under the vector shapes in their class colour,
 the selected one brighter. With Select, a click picks the topmost mask under it once no shape
 answers there.
 
@@ -755,8 +759,9 @@ pixel keeps an empty mask; only *Delete mask* (or `Delete` while it is selected)
 **Masks have their own undo history.** While the brush is in hand or a mask is selected, `Mod+Z`,
 `Mod+Shift+Z` and `Delete` act on masks, and the bar's undo and redo do too. A stroke is one step,
 and a stroke that starts a mask undoes the mask with it. A save, by `Mod+S` or the autosave, sends
-the frame's masks with its shapes, and the autosave waits for a stroke to finish. Switching frame
-or tool mid-stroke finishes the stroke first; `Escape` or a second finger abandons it.
+the frame's masks with its shapes, and the autosave waits for a stroke to finish. Switching tool,
+a pan, or the window losing focus mid-stroke lands what was painted; switching frame mid-stroke
+discards the stroke, as `Escape` or a second finger does.
 
 **The panel lists the frame's masks** (`MaskSection`), below the annotations, in draw order: class,
 area and an eye each. Selecting one opens its class, state and who made it, with the model's lines
