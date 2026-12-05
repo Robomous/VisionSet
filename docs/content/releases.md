@@ -751,10 +751,14 @@ for consent.
 something: a label dropped or reduced, an asset left out, or a facet its written labels hold that
 the format's `lossy` declaration covers. A format says what that declaration covers in
 `loses`, a set of `ExportFacet`s - attributes, confidence, provenance (anything but `human`, or a
-`model_ref`), tracks, sequences, groups, calibration, keypoint names and vertex visibility (a polyline that records one state per
-point) - and the report lists the ones this release holds in `uncarried`. `ultralytics`,
+`model_ref`), tracks, sequences, groups, calibration, keypoint names, vertex visibility (a polyline that records one state per
+point) and unjudged vertices (a polyline recording `unlabeled` for a point) - and the report lists the ones this release holds in `uncarried`. `ultralytics`,
 `yolo-obb`, `coco-panoptic`, `tusimple`, `culane`, `curvelanes` and `bdd100k-lane` declare all
-of them, so a pure rotated-box release of human labels exports to `yolo11-obb` without asking.
+of them, so a pure rotated-box release of human labels exports to `yolo11-obb` without asking;
+a format losing vertex visibility whole reports it alone, not unjudged vertices beside it.
+`openlane-2d` declares every facet but the vertex visibility, tracks and sequences it writes, and
+adds tracks and sequences for a release holding a sequence it cannot lay out as a segment, so
+the facets a format loses only for some releases are named only for those.
 A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
 format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
@@ -1596,8 +1600,11 @@ state - carried, but reduced - and it is why `tusimple` declares `polyline` unde
 A polyline's per-vertex `visibility` reaches **only `openlane-2d`**, the one lane format with a
 per-point slot. OpenLane's flag is binary, so `visible` writes `1`, `occluded` writes `0`, and
 `unlabeled` writes `1` - as does a lane with no visibility recorded at all, because OpenLane has no
-"unknown" and an unjudged vertex is no claim that anything hid it. The other four have no
-per-vertex field and drop it, which their `lossy = True` already covers. `openlane-2d` is also
+"unknown" and an unjudged vertex is no claim that anything hid it. That `1` reads back as visible,
+a judgement nobody made, so an `unlabeled` vertex is reported in `uncarried` as
+`unjudged_vertices` and needs consent, and a release holding a lane with no visibility gets a
+`format_notes` sentence saying every point of it is written visible. The other four have no
+per-vertex field and drop it, reported as `vertex_visibility`. `openlane-2d` is also
 the one lane format with an importer, which reads `0` back as occluded and `1` as visible; see
 [import](import.md#formats).
 
@@ -1615,7 +1622,8 @@ non-negative integer, otherwise the next free one in its segment. A lane no trac
 position holding its asset, so a frame whose bytes repeat another's does not repeat its labels.
 OpenLane names a segment's frames by their timestamp, so a sequence with a frame of unknown timing,
 or two frames of one timestamp, is written as single frames instead, every `track_id` `null`, and
-its tracks do not survive the export. Every other image is `labels/<fold>/<hash>.json`. No `xyz` is written, and `intrinsic`
+its tracks do not survive the export; the report names `tracks` and `sequences` in `uncarried`
+for such a release, as it names `sequences` for a sequence holding no lane. Every other image is `labels/<fold>/<hash>.json`. No `xyz` is written, and `intrinsic`
 and `extrinsic` are `null` because VisionSet records no calibration.
 
 The lane vocabulary is a convention on attribute names - `style`, `color`, `position_role`, each
@@ -1626,8 +1634,11 @@ name, so a schema whose classes *are* the road positions needs no attributes at 
 [`src/visionset/formats/lanes/README.md`](../../src/visionset/formats/lanes/README.md).
 
 Two of the five refuse rather than invent: TuSimple will not write a lane whose points are not
-sorted by ascending Y - its row sampling has no meaning for a path that doubles back - and CULane
-will not write two lanes claiming the same one of its four mask slots. Both name the asset, and
+sorted by ascending Y - its row sampling has no meaning for a path that doubles back, anywhere
+along it - and CULane will not write two lanes claiming the same one of its four mask slots.
+Equal consecutive Y passes TuSimple's check, and a row landing on such a flat step takes the X of
+its first point. CULane writes every vertex rounded to whole pixels, and paints only lanes whose
+position is one of its four slots into the mask; any other lane is in `.lines.txt` alone. Both name the asset, and
 both are the same `ExportSourceUnreadable` the YOLO exporter raises for a class the schema does
 not declare. The refusal comes after the writer has begun, so through `ReleaseService.export` the
 destination is restored to what it was (see [The destination is the caller's](#the-destination-is-the-callers)).

@@ -127,7 +127,10 @@ part:
 - `lossy` - a blanket statement about everything a capability list cannot see:
   attributes, confidence, provenance, and a polyline's per-vertex `visibility`
   where the format has no slot for it (every lane format but `openlane-2d`).
-  True or false for the format, forever.
+  True or false for the format, forever. An optional `loses` names the
+  `ExportFacet`s it covers, so the report asks consent only for those a
+  release holds; `loses_in(manifest)` adds what only some releases lose, as
+  `openlane-2d` adds tracks and sequences of a sequence it cannot lay out.
 - `supported_geometries` - what it writes **intact**.
 - `degraded_geometries` - what it writes **having lost something**, such as a
   polygon or a rotated box (`obb`) arriving as its axis-aligned bounding box. A

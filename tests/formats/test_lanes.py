@@ -60,6 +60,7 @@ from visionset.formats.lanes._core import (
 from visionset.kernel.domain import (
     BboxGeometry,
     ClassificationGeometry,
+    ExportFacet,
     GeometryType,
     LabelClass,
     Manifest,
@@ -810,6 +811,48 @@ def test_a_sequence_its_timing_cannot_name_is_written_as_single_frames_untracked
     written = _openlane_written(_sequenced(asset, timestamps, tracked), tmp_path)
 
     assert written == {f"train/{asset.content_hash}.json": [None]}
+
+
+def test_openlane_loses_no_track_or_sequence_of_a_segment_it_can_name() -> None:
+    tracked = _lane([(1.0, 1.0), (2.0, 40.0)])
+    manifest = _sequenced(_asset(tracked), (0.0, 0.5), tracked)
+
+    assert OpenLane2dExporter().loses_in(manifest) == frozenset()
+
+
+@pytest.mark.parametrize("timestamps", [(0.0, None), (0.0, 0.0)], ids=["untimed", "one-time"])
+def test_openlane_names_the_tracks_and_sequence_its_single_frames_lose(
+    timestamps: tuple[float | None, ...],
+) -> None:
+    tracked = _lane([(1.0, 1.0), (2.0, 40.0)])
+    manifest = _sequenced(_asset(tracked), timestamps, tracked)
+
+    assert OpenLane2dExporter().loses_in(manifest) == {ExportFacet.TRACKS, ExportFacet.SEQUENCES}
+
+
+def test_openlane_names_a_sequence_holding_no_lane_as_lost() -> None:
+    box = _other(BboxGeometry(x=1.0, y=1.0, width=4.0, height=4.0))
+    lane = _lane([(1.0, 1.0), (2.0, 40.0)])
+    manifest = _sequenced(_asset(box), (0.0, 0.5), box)
+    manifest = manifest.model_copy(update={"assets": (*manifest.assets, _asset(lane))})
+
+    assert OpenLane2dExporter().loses_in(manifest) == {ExportFacet.SEQUENCES}
+
+
+@pytest.mark.parametrize(
+    ("visibility", "noted"),
+    [(None, True), ((VertexVisibility.VISIBLE, VertexVisibility.UNLABELED), False)],
+    ids=["none-recorded", "recorded"],
+)
+def test_openlane_notes_a_lane_with_no_visibility_written_as_visible(
+    visibility: tuple[VertexVisibility, ...] | None, noted: bool
+) -> None:
+    manifest = _manifest(_asset(_lane([(1.0, 1.0), (2.0, 40.0)], visibility=visibility)))
+
+    notes = OpenLane2dExporter().notes_in(manifest)
+
+    assert bool(notes) is noted
+    assert all("visible (1.0)" in note for note in notes)
 
 
 # --- every format, one property each ------------------------------------------

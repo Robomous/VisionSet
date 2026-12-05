@@ -116,7 +116,11 @@ def test_each_exporter_writes_reduces_or_drops_polylines_as_pinned(
         assert lane.reason is not None and "polyline" in lane.reason
 
 
-@pytest.mark.parametrize("format_name", SHIPPED)
+#: Writes everything these human, judged polylines hold, so it asks nothing.
+CARRIES_ALL = frozenset({"openlane-2d"})
+
+
+@pytest.mark.parametrize("format_name", sorted(set(SHIPPED) - CARRIES_ALL))
 def test_every_exporter_needs_lossy_consent_for_a_polyline_release(
     tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
 ) -> None:
@@ -130,6 +134,19 @@ def test_every_exporter_needs_lossy_consent_for_a_polyline_release(
     fixture.close()
 
     assert not dest.exists()
+
+
+@pytest.mark.parametrize("format_name", sorted(CARRIES_ALL))
+def test_a_format_carrying_every_judged_vertex_exports_without_consent(
+    tmp_path: Path, released: tuple[Fixture, UUID], format_name: str
+) -> None:
+    fixture, release_id = released
+    report = fixture.releases.check_export(release_id, exporters()[format_name])
+    fixture.releases.export(release_id, exporters()[format_name], tmp_path / "out")
+    fixture.close()
+
+    assert report.uncarried == ()
+    assert not report.consent_required
 
 
 def test_cvat_images_writes_each_polyline_vertex_by_vertex(
@@ -171,3 +188,46 @@ def test_a_lane_that_records_no_visibility_holds_no_such_facet(tmp_path: Path) -
     report = fixture.releases.check_export(fixture.publish(), exporters()["culane"])
     assert ExportFacet.VERTEX_VISIBILITY not in report.uncarried
     fixture.close()
+
+
+@pytest.fixture
+def unjudged(tmp_path: Path) -> tuple[Fixture, UUID]:
+    fixture = Fixture(tmp_path, images=1, classes=LANE_CLASSES)
+    lane = _polyline(PATHS[0])
+    lane.geometry = PolylineGeometry(
+        points=PATHS[0],
+        visibility=(
+            VertexVisibility.VISIBLE,
+            VertexVisibility.UNLABELED,
+            VertexVisibility.OCCLUDED,
+        ),
+    )
+    fixture.label({0: [lane]})
+    return fixture, fixture.publish()
+
+
+def test_openlane_reports_an_unjudged_vertex_its_binary_flag_writes_as_visible(
+    tmp_path: Path, unjudged: tuple[Fixture, UUID]
+) -> None:
+    fixture, release_id = unjudged
+    exporter = exporters()["openlane-2d"]
+    report = fixture.releases.check_export(release_id, exporter)
+    with pytest.raises(LossyExportNotConsented):
+        fixture.releases.export(release_id, exporter, tmp_path / "refused")
+    fixture.close()
+
+    assert report.uncarried == (ExportFacet.UNJUDGED_VERTICES,)
+    assert report.consent_required
+    assert not (tmp_path / "refused").exists()
+
+
+@pytest.mark.parametrize("format_name", NO_VERTEX_SLOT)
+def test_a_format_dropping_visibility_whole_does_not_also_report_the_unjudged_vertex(
+    unjudged: tuple[Fixture, UUID], format_name: str
+) -> None:
+    fixture, release_id = unjudged
+    report = fixture.releases.check_export(release_id, exporters()[format_name])
+    fixture.close()
+
+    assert ExportFacet.VERTEX_VISIBILITY in report.uncarried
+    assert ExportFacet.UNJUDGED_VERTICES not in report.uncarried

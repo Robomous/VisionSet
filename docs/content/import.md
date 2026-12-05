@@ -576,7 +576,8 @@ earlier exports wrote as `13` or `14`, is now written as the curbside `20` or `2
 as `left-curbside` or `right-curbside`. `visibility` reads `1` as
 visible and `0` as occluded, so a lane exported with occluded vertices imports back with the same
 `visibility`. OpenLane has no "unknown", so an import never produces an unlabeled vertex, and a
-lane exported without visibility comes back all-visible. A lane's `uv` is read in upstream
+lane exported without visibility, or with unlabeled vertices, comes back all-visible there; the
+export report says so before writing. A lane's `uv` is read in upstream
 OpenLane's layout, `[[u...], [v...]]`, which the exporter writes. Earlier VisionSet exports wrote
 `[[u, v], ...]` points with a `track_id` of `lane_<n>` at the lane's own position `n`, and a lane
 carrying that marker is read the old way: its points as points, its category `13` or `14` as the
