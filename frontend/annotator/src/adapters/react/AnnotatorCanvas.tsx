@@ -732,6 +732,11 @@ export function AnnotatorCanvas({
     readonly store: AnnotatorStore<PoseDocument>;
     readonly id: string;
     readonly slot: number;
+    readonly pressedAt: Point;
+    /** Joint minus press: the joint keeps its place under the pointer instead of jumping to it. */
+    readonly grab: Point;
+    readonly from: Point;
+    moved: boolean;
     label: string | null;
   } | null>(null);
 
@@ -1425,7 +1430,17 @@ export function AnnotatorCanvas({
     if (masksNow.current?.selectedId != null) masksNow.current.onSelect(null);
     layer.onSelect(hit);
     if (drag) {
-      poseDragNow.current = { store: layer.store, id: hit.id, slot: hit.slot, label: null };
+      const from = layer.store.document.annotations.get(hit.id)?.geometry.points[hit.slot] ?? point;
+      poseDragNow.current = {
+        store: layer.store,
+        id: hit.id,
+        slot: hit.slot,
+        pressedAt: point,
+        grab: [from[0] - point[0], from[1] - point[1]],
+        from,
+        moved: false,
+        label: null,
+      };
       event.currentTarget.setPointerCapture(event.pointerId);
       gestureReportNow.current?.(true);
     }
@@ -1435,7 +1450,12 @@ export function AnnotatorCanvas({
   function dragJoint(point: Point): void {
     const held = poseDragNow.current;
     if (held === null) return;
-    const result = moveJointCommand(held.store.document, held.id, held.slot, point);
+    // A press that stays within the click slop is a click: it selects, and moves nothing.
+    const slop = assetTolerances(viewNow.current.zoom).click;
+    if (!held.moved && Math.hypot(point[0] - held.pressedAt[0], point[1] - held.pressedAt[1]) <= slop) return;
+    held.moved = true;
+    const to: Point = [point[0] + held.grab[0], point[1] + held.grab[1]];
+    const result = moveJointCommand(held.store.document, held.id, held.slot, to);
     if (result.kind !== "command") {
       if (result.kind === "refused") posesNow.current?.onRefused?.(result.message);
       return;
@@ -1449,7 +1469,9 @@ export function AnnotatorCanvas({
     const held = poseDragNow.current;
     if (held === null) return;
     poseDragNow.current = null;
-    if (how === "commit" && held.label !== null) held.store.commit(held.label);
+    const landed = held.store.rendered.annotations.get(held.id)?.geometry.points[held.slot];
+    const unchanged = landed !== undefined && landed[0] === held.from[0] && landed[1] === held.from[1];
+    if (how === "commit" && held.label !== null && !unchanged) held.store.commit(held.label);
     else held.store.discard();
     gestureReportNow.current?.(false);
   }
