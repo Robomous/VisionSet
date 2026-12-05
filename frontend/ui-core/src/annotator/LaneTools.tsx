@@ -53,10 +53,10 @@ import type { JSX } from "react";
 import { OptionButton } from "./MaskOptions";
 
 const NUDGES = [
-  { label: "Nudge left", dx: -1, dy: 0, Icon: ArrowLeft },
-  { label: "Nudge up", dx: 0, dy: -1, Icon: ArrowUp },
-  { label: "Nudge down", dx: 0, dy: 1, Icon: ArrowDown },
-  { label: "Nudge right", dx: 1, dy: 0, Icon: ArrowRight },
+  { name: "Left", label: "Nudge left", dx: -1, dy: 0, Icon: ArrowLeft },
+  { name: "Up", label: "Nudge up", dx: 0, dy: -1, Icon: ArrowUp },
+  { name: "Down", label: "Nudge down", dx: 0, dy: 1, Icon: ArrowDown },
+  { name: "Right", label: "Nudge right", dx: 1, dy: 0, Icon: ArrowRight },
 ] as const;
 
 export function LaneTools({
@@ -164,12 +164,12 @@ export function LaneTools({
       </div>
 
       <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Move the vertex">
-        {NUDGES.map(({ label, dx, dy, Icon }) => (
+        {NUDGES.map(({ name, label, dx, dy, Icon }) => (
           <OptionButton
             key={label}
             label={`${label} ${NUDGE_STEP} px`}
-            shortcut={`Alt+${label.split(" ")[1]}`}
-            testId={`lane-nudge-${label.split(" ")[1].toLowerCase()}`}
+            shortcut={`Alt+${name}`}
+            testId={`lane-nudge-${name.toLowerCase()}`}
             onPress={() => run(nudgeVertexCommand(store.document, annotationId, vertex, dx * NUDGE_STEP, dy * NUDGE_STEP))}
           >
             <Icon className="size-4" aria-hidden="true" />
