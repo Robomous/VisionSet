@@ -86,8 +86,8 @@ function toolChoices(schema: AnnotationSchema): readonly ToolChoice[] {
   ];
   for (const declared of schema.classes) {
     for (const geometry of drawableGeometries(declared)) {
-      // The showcase canvas is given no mask layer, so the brush would paint nothing.
-      if (geometry === "mask") continue;
+      // The showcase canvas is given no mask or pose layer, so either tool would draw nothing.
+      if (geometry === "mask" || geometry === "keypoints") continue;
       if (choices.some((choice) => choice.tool === geometry)) continue;
       choices.push({
         tool: geometry,

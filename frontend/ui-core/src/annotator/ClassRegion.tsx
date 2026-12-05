@@ -35,13 +35,12 @@
  * the rule does not know which rows those are. Knowing would take a measurement;
  * a wrapped row is absorbed by the scroller instead, exactly as a ninth class is.
  *
- * ## Only classes something can be drawn with, and keypoints
+ * ## Only classes something can be drawn with
  *
  * A class declaring nothing but `classification_tag` is not listed here: it has
  * no canvas gesture, and the Tags section below is where it is assigned. The
  * height rule reads the same count, so it does not size a region it has no row in.
- * A keypoints class is listed and counted, though nothing draws one: its labels are
- * on the canvas, so its row is there disabled, carrying the tool strip's reason.
+ * A keypoints class is drawn with the pose tool, so it is an ordinary row.
  *
  * ## Hotkeys are the schema's order and nothing else's
  *
@@ -63,7 +62,7 @@ import { useState, type JSX, type RefObject } from "react";
 import { classColor } from "../palette";
 import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { MAX_CLASS_ROWS, MIN_CLASS_ROWS, classListHeight } from "./classRegionLayout";
-import { listedInPanel, readOnlyClassReason } from "./toolChoices";
+import { listedInPanel } from "./toolChoices";
 
 export interface ClassRegionProps {
   readonly schema: AnnotationSchema;
@@ -93,7 +92,7 @@ export interface ClassRegionProps {
   readonly counts?: ReadonlyMap<string, number>;
   /**
    * Which of the schema's classes the region lists; absent, the classes a picture
-   * can draw and the keypoints ones. A scan hands over its own — the 3D classes.
+   * can draw. A scan hands over its own — the 3D classes.
    */
   readonly listed?: (declared: LabelClass) => boolean;
 }
@@ -110,8 +109,7 @@ export function ClassRegion({
   const [filter, setFilter] = useState("");
 
   /**
-   * The classes this region is about: the ones something can be drawn with, and
-   * keypoints classes, listed read-only.
+   * The classes this region is about: the ones something can be drawn with.
    *
    * A tag-only class has no canvas gesture, so a row here would arm a tool the
    * canvas cannot answer. Everything below counts from this, so it does not size
@@ -147,7 +145,7 @@ export function ClassRegion({
   function onKeyDown(event: React.KeyboardEvent<HTMLInputElement>): void {
     if (event.key !== "Enter") return;
     event.preventDefault();
-    const first = shown.find((declared) => readOnlyClassReason(declared) === null);
+    const first = shown[0];
     // Nothing matched what was typed, so Enter means the row that is actually
     // on screen — creating it. The same fallthrough the top-bar field had, and
     // the reason the create row is a row rather than a button underneath: it is
@@ -276,7 +274,6 @@ function ClassRow({
   readonly count: number | undefined;
   readonly onSelect: () => void;
 }): JSX.Element {
-  const refusal = readOnlyClassReason(declared);
   const hotkey = hotkeyForClass(schema, declared.name);
   const row = (
     <button
@@ -284,15 +281,11 @@ function ClassRow({
       data-testid={`class-row-${declared.name}`}
       aria-current={selected ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
-      aria-disabled={refusal !== null || undefined}
-      onClick={() => {
-        if (refusal === null) onSelect();
-      }}
+      onClick={onSelect}
       className={cn(
         "flex h-7 w-full items-center gap-2 rounded-md px-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring",
         "transition-[background-color] duration-100 ease-out motion-reduce:transition-none",
         selected ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]",
-        refusal !== null && "cursor-not-allowed opacity-50",
       )}
     >
       <span className="w-3 shrink-0 text-center text-[11px] tabular-nums text-muted-foreground">{hotkey ?? ""}</span>
@@ -319,12 +312,5 @@ function ClassRow({
       )}
     </button>
   );
-  if (refusal === null) return row;
-  // The reason opens on hover and focus; the press is refused in the handler.
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>{row}</TooltipTrigger>
-      <TooltipContent side="left">{refusal}</TooltipContent>
-    </Tooltip>
-  );
+  return row;
 }

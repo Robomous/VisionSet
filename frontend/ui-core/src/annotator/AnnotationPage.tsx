@@ -90,6 +90,7 @@
 import {
   ACCEPT_SUGGESTION,
   type MaskDocument,
+  type PoseDocument,
   DISCARD_SUGGESTION,
   MAX_ZOOM,
   MIN_ZOOM,
@@ -242,19 +243,22 @@ import { AssetImage } from "./AssetImage";
 import { PointCloudStage } from "./PointCloudStage";
 import { scanSchemaOf, useScanWorkspace } from "./scanWorkspace";
 import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3DWithheld } from "./overlay3d";
-import { NO_KEYPOINTS, keypointOverlayFor } from "./keypointOverlay";
 import type { AssetProgress, WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
 import { FrameSession } from "./frameSession";
 import { useMaskWorkspace } from "./maskWorkspace";
 import { MaskOptions, MaskStrokeRefusal } from "./MaskOptions";
 import { MaskSection } from "./MaskSection";
+import { usePoseWorkspace } from "./poseWorkspace";
+import { PoseEditRefusal, PoseOptions } from "./PoseOptions";
+import { PoseSection } from "./PoseSection";
 import {
   jobKeys,
   assetPositionOf,
   isEmptyPlan,
   mergePlans,
   planMaskSave,
+  planPoseSave,
   planSave,
   useAssetAnnotations,
   useAssetCalibration,
@@ -360,6 +364,7 @@ interface EditedDocuments {
   readonly image: AnnotationDocument;
   readonly scan: ScanDocument | null;
   readonly masks: MaskDocument | null;
+  readonly poses: PoseDocument | null;
 }
 
 /** A settled promise's outcome, when it belongs to somebody else. */
@@ -1084,11 +1089,6 @@ function Workspace({
   const overlay3dNotice = overlay3DNotice(carries3d, calibration, overlay3d);
 
   const snapshot = useAnnotatorSnapshot(store);
-  const schemaClasses = snapshot.document.schema.classes;
-  const keypoints = useMemo(
-    () => (isScan ? NO_KEYPOINTS : keypointOverlayFor(loaded, schemaClasses)),
-    [isScan, loaded, schemaClasses],
-  );
   const [hiddenIds, setHiddenIds] = useState<ReadonlySet<string>>(() => new Set());
   const [view, setView] = useState<Viewport | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -1114,7 +1114,26 @@ function Workspace({
     hiddenIds,
     sceneSelected: snapshot.selection.size > 0,
   });
-  const maskBindings = masks?.bindings;
+  /**
+   * The image's poses (keypoints annotations): their own document in the frame
+   * session, their own history, and the keypoints tool's state
+   * (`poseWorkspace.ts`). `null` on a scan.
+   */
+  const poses = usePoseWorkspace({
+    store: frame.poseStore,
+    tool: toolFor(store.document, activeClass, activeTool),
+    activeClass,
+    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    hiddenIds,
+    sceneSelected: snapshot.selection.size > 0,
+  });
+  const maskKeys = masks?.bindings;
+  const poseKeys = poses?.bindings;
+  // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
+  const maskBindings = useMemo(
+    () => (maskKeys === undefined && poseKeys === undefined ? undefined : [...(maskKeys ?? []), ...(poseKeys ?? [])]),
+    [maskKeys, poseKeys],
+  );
   /**
    * Reaching for a drawing class puts the hand away.
    *
@@ -1804,6 +1823,8 @@ function Workspace({
     // The brush's rows first: the mask history's undo, redo and delete, `e`,
     // `n`, and the brackets when no suggestion is showing to step instead.
     if (masks?.hostAction(name, suggesting !== null) === true) return true;
+    // The pose rows: the pose history's undo, redo and delete, and the joint keys.
+    if (poses?.hostAction(name) === true) return true;
     if (name === COARSER_SUGGESTION) return stepTolerance(-1);
     if (name === FINER_SUGGESTION) return stepTolerance(1);
     return false;
@@ -1921,14 +1942,16 @@ function Workspace({
    */
   const scanPlan = scan?.plan ?? null;
   const maskDocument = masks?.snapshotDocument ?? null;
+  const poseDocument = poses?.snapshotDocument ?? null;
   const plan = useMemo(() => {
     const image = planSave(snapshot.document, frame.server, frame.minted);
     return mergePlans(
       image,
       ...(scanPlan === null ? [] : [scanPlan]),
       ...(maskDocument === null ? [] : [planMaskSave(maskDocument, frame.server, frame.minted)]),
+      ...(poseDocument === null ? [] : [planPoseSave(poseDocument, frame.server, frame.minted)]),
     );
-  }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument]);
+  }, [snapshot.document, frame.server, frame.minted, scanPlan, maskDocument, poseDocument]);
   const dirty = !isEmptyPlan(plan);
 
   /**
@@ -2159,11 +2182,11 @@ function Workspace({
   const objects = annotationsInDrawOrder(snapshot.document).filter(
     (annotation) => !isTagAnnotation(annotation),
   );
-  /** What the rail's hide-all hides: the drawn objects, a scan's 3D labels and the read-only keypoints, never a tag. */
+  /** What the rail's hide-all hides: the drawn objects, a scan's 3D labels and the poses, never a tag. */
   const hideable = [
     ...objects.map((one) => one.id),
     ...[...(scan?.snapshot.document.annotations.keys() ?? [])],
-    ...keypoints.map((one) => one.id),
+    ...[...(poseDocument?.annotations.keys() ?? [])],
   ];
   const allObjectsHidden = hideable.length > 0 && hideable.every((id) => hiddenIds.has(id));
   /** Whether the pinned schema declares a tag class — the rail's tag button and `t` exist only then. */
@@ -2479,6 +2502,7 @@ function Workspace({
     gesturing ||
     snapshot.preview !== null ||
     masks?.snapshotPreview === true ||
+    poses?.snapshotPreview === true ||
     (suggesting !== null && hasPending(suggesting)) ||
     scan?.busy === true;
 
@@ -2496,7 +2520,7 @@ function Workspace({
   const image = snapshot.document;
   const scanned = scan?.snapshot.document ?? null;
   const isCurrent = (edited: EditedDocuments | null): boolean =>
-    edited !== null && edited.image === image && edited.scan === scanned && edited.masks === maskDocument;
+    edited !== null && edited.image === image && edited.scan === scanned && edited.masks === maskDocument && edited.poses === poseDocument;
   /**
    * The document whose wait ran out while somebody was mid-gesture. It is held,
    * not dropped: the save goes the moment the gesture ends, unless the gesture
@@ -2511,8 +2535,8 @@ function Workspace({
   useEffect(() => {
     if (readOnly || !dirty || save.isPending) return;
     const tried = autosavedFor.current;
-    if (tried !== null && tried.image === image && tried.scan === scanned && tried.masks === maskDocument) return;
-    const current: EditedDocuments = { image, scan: scanned, masks: maskDocument };
+    if (tried !== null && tried.image === image && tried.scan === scanned && tried.masks === maskDocument && tried.poses === poseDocument) return;
+    const current: EditedDocuments = { image, scan: scanned, masks: maskDocument, poses: poseDocument };
     const send = (): void => {
       autosavedFor.current = current;
       // The refusal renders off `save.error`, as every save's does.
@@ -2529,7 +2553,7 @@ function Workspace({
       else send();
     }, AUTOSAVE_MS);
     return () => window.clearTimeout(timer);
-  }, [image, scanned, maskDocument, dirty, readOnly, save.isPending, busy, held, commit]);
+  }, [image, scanned, maskDocument, poseDocument, dirty, readOnly, save.isPending, busy, held, commit]);
 
   /**
    * Every read of the frame's annotations goes to the session, which takes it
@@ -2744,9 +2768,10 @@ function Workspace({
    * settled frame inside an open job, absent once the whole job is closed. On a
    * scan they are the scan workspace's undo and redo, the ones its keys send.
    */
-  const maskHistory = masks !== null && masks.bindings.length > 0 ? masks : null;
+  const poseHistory = poses !== null && poses.bindings.length > 0 ? poses : null;
+  const maskHistory = poseHistory === null && masks !== null && masks.bindings.length > 0 ? masks : null;
   const contextEnd = (
-    <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end" data-history={maskHistory === null ? "shapes" : "masks"}>
+    <div className="ml-auto flex shrink-0 items-center gap-1 pl-2" data-testid="context-end" data-history={poseHistory !== null ? "poses" : maskHistory === null ? "shapes" : "masks"}>
       {confirmMove !== undefined && !readOnly && (
         <Tooltip>
           <TooltipTrigger asChild>
@@ -2794,11 +2819,15 @@ function Workspace({
           ) : null}
           {(
             [
-              // While masks have the keyboard the island steps the mask history, as the keys do.
-              maskHistory !== null
+              // While poses or masks have the keyboard the island steps their history, as the keys do.
+              poseHistory !== null
+                ? { testId: "tool-undo", can: poseHistory.canUndo, label: poseHistory.undoLabel === null ? "Undo pose edit" : `Undo ${poseHistory.undoLabel}`, empty: "No pose edit to undo", keys: `${modKey()}Z`, run: poseHistory.undo, Icon: Undo2 }
+                : maskHistory !== null
                 ? { testId: "tool-undo", can: maskHistory.canUndo, label: maskHistory.undoLabel === null ? "Undo mask edit" : `Undo ${maskHistory.undoLabel}`, empty: "No mask edit to undo", keys: `${modKey()}Z`, run: maskHistory.undo, Icon: Undo2 }
                 : { testId: "tool-undo", can: !readOnly && (scan === null ? snapshot.canUndo : scan.canUndo), label: scan === null || scan.undoLabel === null ? "Undo" : `Undo ${scan.undoLabel}`, empty: readOnly ? "Viewing only — nothing here can be undone" : scan === null && snapshot.undoRefusal !== null ? `Undo ${snapshot.undoRefusal}` : "Nothing to undo", keys: `${modKey()}Z`, run: () => (scan === null ? store.undo() : scan.undo()), Icon: Undo2 },
-              maskHistory !== null
+              poseHistory !== null
+                ? { testId: "tool-redo", can: poseHistory.canRedo, label: poseHistory.redoLabel === null ? "Redo pose edit" : `Redo ${poseHistory.redoLabel}`, empty: "No pose edit to redo", keys: `⇧${modKey()}Z`, run: poseHistory.redo, Icon: Redo2 }
+                : maskHistory !== null
                 ? { testId: "tool-redo", can: maskHistory.canRedo, label: maskHistory.redoLabel === null ? "Redo mask edit" : `Redo ${maskHistory.redoLabel}`, empty: "No mask edit to redo", keys: `⇧${modKey()}Z`, run: maskHistory.redo, Icon: Redo2 }
                 : { testId: "tool-redo", can: !readOnly && (scan === null ? snapshot.canRedo : scan.canRedo), label: scan === null || scan.redoLabel === null ? "Redo" : `Redo ${scan.redoLabel}`, empty: readOnly ? "Viewing only — nothing here can be redone" : scan === null && snapshot.redoRefusal !== null ? `Redo ${snapshot.redoRefusal}` : "Nothing to redo", keys: `⇧${modKey()}Z`, run: () => (scan === null ? store.redo() : scan.redo()), Icon: Redo2 },
             ]
@@ -3021,7 +3050,13 @@ function Workspace({
           heldClass={heldClass}
           end={contextEnd}
           mask={(classSlot) =>
-            masks === null || !masks.brushing || suggesting !== null ? null : <MaskOptions masks={masks} classSlot={classSlot} />
+            suggesting !== null
+              ? null
+              : masks !== null && masks.brushing
+                ? <MaskOptions masks={masks} classSlot={classSlot} />
+                : poses !== null && poses.placingTool
+                  ? <PoseOptions poses={poses} classSlot={classSlot} />
+                  : null
           }
           suggest={(classSlot) =>
             suggesting === null ? null : (
@@ -3233,7 +3268,6 @@ function Workspace({
                   onViewChange={setView}
                   hiddenIds={hiddenIds}
                   overlay3d={overlay3d.labels}
-                  keypoints={keypoints}
                   viewRef={viewRef}
                   // The frame dock stands on the stage's bottom edge; a fit ends above it.
                   fitReserveBottom={DOCK_RESERVE_PX}
@@ -3242,6 +3276,7 @@ function Workspace({
                   clipboard={clipboard}
                   onHostAction={hostAction}
                   masks={masks?.canvas ?? null}
+                  poses={poses?.canvas ?? null}
                   {...(maskBindings === undefined ? {} : { bindings: maskBindings })}
                   onImageReady={(image) => {
                     /*
@@ -3407,6 +3442,7 @@ function Workspace({
 
           <EditorNotices>
             {masks !== null && <MaskStrokeRefusal masks={masks} />}
+            {poses !== null && <PoseEditRefusal poses={poses} />}
             {openingRefusal !== null && openingRefusal !== undefined && (
               <EditorNotice
                 testId="opening-refusal"
@@ -3550,7 +3586,6 @@ function Workspace({
           store={store}
           readOnly={readOnly}
           labels3D={scanLabels}
-          keypoints={keypoints}
           scan={
             scan === null
               ? null
@@ -3586,6 +3621,23 @@ function Workspace({
                     readOnly={readOnly}
                     hiddenIds={hiddenIds}
                     onHiddenChange={setHiddenIds}
+                  />
+                ),
+              })}
+          {...(poses === null || poses.rows.length === 0
+            ? {}
+            : {
+                poses: (
+                  <PoseSection
+                    poses={poses}
+                    schema={store.document.schema}
+                    readOnly={readOnly}
+                    hiddenIds={hiddenIds}
+                    onHiddenChange={setHiddenIds}
+                    onPlaceJoint={(row, slot) => {
+                      activateClass(row.annotation.label_class);
+                      poses.placeJointNext(row.annotation.id, slot);
+                    }}
                   />
                 ),
               })}
@@ -3752,6 +3804,7 @@ const TOOL_WORD: Readonly<Record<Tool, string>> = {
   polygon: "Polygon",
   polyline: "Polyline",
   mask: "Brush",
+  keypoints: "Keypoints",
 };
 
 

@@ -49,6 +49,8 @@ import {
   type AnnotationDocument,
   type MaskAnnotation,
   type MaskDocument,
+  type PoseAnnotation,
+  type PoseDocument,
   type ScanAnnotation,
   type ScanDocument,
   type SuggestedBy,
@@ -313,8 +315,8 @@ export function useAssetCalibration(
  * editor's plan holds `Annotation`s and the scan editor's `ScanAnnotation`s;
  * both travel through the same three calls.
  */
-/** Any annotation a save plan can carry: the scene's, a scan's, or a raster mask. */
-export type PlannedAnnotation = Annotation | ScanAnnotation | MaskAnnotation;
+/** Any annotation a save plan can carry: the scene's, a scan's, a raster mask, or a pose. */
+export type PlannedAnnotation = Annotation | ScanAnnotation | MaskAnnotation | PoseAnnotation;
 
 export interface SavePlan<A extends PlannedAnnotation = Annotation> {
   readonly created: readonly A[];
@@ -448,12 +450,34 @@ export function planMaskSave(
   loaded: readonly WireAnnotation[],
   minted: ReadonlyMap<string, string> = NOTHING_MINTED,
 ): SavePlan<MaskAnnotation> {
-  const before = new Map(loaded.filter((one) => geometryType(one.geometry) === "mask").map((one) => [one.id, one]));
-  const created: MaskAnnotation[] = [];
-  const updated: MaskAnnotation[] = [];
+  return planLayerSave("mask", document.annotations.values(), loaded, minted);
+}
+
+/**
+ * The pose document against what was loaded, on `planMaskSave`'s terms: a pose
+ * travels as the document holds it, slot for slot, with its stored provenance
+ * and confidence — a model's pose corrected here is still the model's.
+ */
+export function planPoseSave(
+  document: PoseDocument,
+  loaded: readonly WireAnnotation[],
+  minted: ReadonlyMap<string, string> = NOTHING_MINTED,
+): SavePlan<PoseAnnotation> {
+  return planLayerSave("keypoints", document.annotations.values(), loaded, minted);
+}
+
+function planLayerSave<A extends MaskAnnotation | PoseAnnotation>(
+  type: A["geometry"]["type"],
+  current: Iterable<A>,
+  loaded: readonly WireAnnotation[],
+  minted: ReadonlyMap<string, string>,
+): SavePlan<A> {
+  const before = new Map(loaded.filter((one) => geometryType(one.geometry) === type).map((one) => [one.id, one]));
+  const created: A[] = [];
+  const updated: A[] = [];
   const kept = new Set<string>();
 
-  for (const annotation of document.annotations.values()) {
+  for (const annotation of current) {
     const serverId = minted.get(annotation.id) ?? annotation.id;
     const original = before.get(serverId);
     if (original === undefined) {

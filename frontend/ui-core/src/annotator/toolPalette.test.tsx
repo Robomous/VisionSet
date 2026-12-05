@@ -164,7 +164,7 @@ describe("the tools a schema can reach", () => {
     });
   });
 
-  it("gives a schema declaring keypoints a disabled keypoints choice with its reason", () => {
+  it("gives a schema declaring keypoints a live keypoints tool that arms the pose class", () => {
     const withPose = {
       ...SCHEMA,
       classes: [...SCHEMA.classes, { name: "face", geometries: ["keypoints"], color: null, attributes: [] }],
@@ -172,19 +172,12 @@ describe("the tools a schema can reach", () => {
     const onActivateClass = vi.fn();
     render(mount({ schema: withPose, onActivateClass }));
 
-    expect(toolChoices(withPose).filter((choice) => choice.unavailable !== null)).toEqual([
-      {
-        tool: "keypoints",
-        label: "Keypoints",
-        labelClass: null,
-        hotkey: "—",
-        unavailable: "Keypoints can't be drawn or edited here yet; stored keypoints are shown as they are.",
-      },
-    ]);
+    expect(toolChoices(withPose).filter((choice) => choice.unavailable !== null)).toEqual([]);
+    expect(toolChoices(withPose).at(-1)).toMatchObject({ tool: "keypoints", label: "Keypoints", labelClass: "face", unavailable: null });
     const button = screen.getByTestId("tool-keypoints");
-    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(button);
-    expect(onActivateClass).not.toHaveBeenCalled();
+    expect(onActivateClass).toHaveBeenCalledWith("face");
   });
 
   it("names each geometry's first declaring class, in authored order", () => {
@@ -656,7 +649,7 @@ describe("a viewer gets the strip, carrying only what does not draw (#576)", () 
 });
 
 describe("the rail's runs and its lit tool", () => {
-  it("orders moving, drawing, the frame and the foot, with the shapes it cannot draw after Suggest", () => {
+  it("orders moving, drawing, the frame and the foot, the pose tool among the shapes", () => {
     const pose = {
       ...SCHEMA,
       classes: [...SCHEMA.classes, { name: "walker", geometries: ["keypoints"], color: null, attributes: [] }],
@@ -681,8 +674,8 @@ describe("the rail's runs and its lit tool", () => {
       "tool-bbox",
       "tool-polygon",
       "tool-polyline",
-      "tool-suggest",
       "tool-keypoints",
+      "tool-suggest",
       "tool-tags",
       "tool-tracks",
       "tool-visibility",

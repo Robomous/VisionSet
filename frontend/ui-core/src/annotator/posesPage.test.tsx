@@ -1,10 +1,11 @@
 /**
- * The frame's keypoints on the annotation page: listed and counted beside the
- * drawn objects, hidden by the rail and by their own rows, and never sent by a
- * save, since they are not in the document.
+ * The frame's poses on the annotation page (#1508): their own section and
+ * layer, hidden by the rail and by their own rows, corrected joint by joint in
+ * the inspector, and sent by a save only when a person changed them — with the
+ * stored provenance, slot for slot.
  */
 
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
@@ -27,6 +28,7 @@ const SCHEMA = {
   version: 1,
   classes: [
     { name: "vehicle", geometries: ["bbox"], color: null, attributes: [] },
+    { name: "loose", geometries: ["keypoints"], color: null, attributes: [], keypoints: null },
     {
       name: "person",
       geometries: ["keypoints"],
@@ -67,7 +69,7 @@ function asset(id: string, hash: string): unknown {
   };
 }
 
-function stored(id: string, labelClass: string, geometry: unknown): unknown {
+function stored(id: string, labelClass: string, geometry: unknown, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     id,
     asset_id: FIRST,
@@ -80,6 +82,7 @@ function stored(id: string, labelClass: string, geometry: unknown): unknown {
     confidence: null,
     job_id: JOB,
     inference: null,
+    ...extra,
   };
 }
 
@@ -88,7 +91,7 @@ const ANNOTATIONS = [
   stored("box-1", "vehicle", { type: "bbox", x: 10, y: 10, width: 40, height: 30 }),
   stored("kp-1", "person", POSE),
   stored("kp-2", "person", POSE),
-  stored("kp-3", "person", POSE),
+  stored("kp-3", "person", POSE, { provenance: "model", model_ref: "rtmpose-m", confidence: 0.83 }),
 ];
 
 const sent: { method: string; path: string; search: string; body: string }[] = [];
@@ -149,6 +152,14 @@ beforeEach(() => {
     const path = url.pathname;
     sent.push({ method: request.method, path, search: url.search, body: await request.text() });
     if (request.method === "DELETE") return new Response(null, { status: 204 });
+    if (request.method === "PATCH") {
+      const body = JSON.parse(sent.at(-1)?.body ?? "[]") as { id: string }[];
+      const items = body.map((update) => ({ ...(ANNOTATIONS.find((one) => one.id === update.id) ?? {}), ...update }));
+      return new Response(JSON.stringify({ items, total: items.length }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
     return new Response(JSON.stringify(answer(path)), {
       status: 200,
       headers: { "content-type": "application/json" },
@@ -167,18 +178,20 @@ function mount(node: ReactNode): JSX.Element {
 
 
 const drawnGroups = (): string[] =>
-  [...document.querySelectorAll("[data-keypoints-id]")].map((group) => group.getAttribute("data-keypoints-id") ?? "");
+  [...document.querySelectorAll("[data-pose-id]")].map((group) => group.getAttribute("data-pose-id") ?? "");
 
-describe("keypoints on the annotation page (#1158)", () => {
-  it("counts them in the panel's objects region, one row each", async () => {
+const writes = () => sent.filter((one) => one.method !== "GET" && one.path.endsWith("/annotations"));
+
+describe("poses on the annotation page (#1508)", () => {
+  it("lists each person in the pose section and draws it in the pose layer", async () => {
     renderWithData(mount(<AnnotationPage jobId={JOB} />));
 
-    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("4"));
-    for (const index of [0, 1, 2, 3]) {
-      expect(screen.getByTestId(`object-row-${index}`)).toBeDefined();
-    }
-    expect(screen.getByTestId("class-row-person")).toBeDefined();
-    expect(drawnGroups()).toEqual(["kp-1", "kp-2", "kp-3"]);
+    await waitFor(() => expect(drawnGroups()).toEqual(["kp-1", "kp-2", "kp-3"]));
+    expect(screen.getByTestId("pose-section").textContent).toContain("Poses 3");
+    expect(screen.getByTestId("pose-words-1").textContent).toBe("2/3 joints · imported");
+    expect(screen.getByTestId("pose-words-3").textContent).toBe("2/3 joints · model");
+    // The pose class is an ordinary class row now: the keypoints tool draws it.
+    expect(screen.getByTestId("class-row-person").getAttribute("aria-disabled")).toBeNull();
   });
 
   it("hides them with the rail's hide-all, and shows them again", async () => {
@@ -187,9 +200,6 @@ describe("keypoints on the annotation page (#1158)", () => {
 
     await userEvent.click(screen.getByTestId("tool-visibility"));
     expect(drawnGroups()).toEqual([]);
-    for (const index of [0, 1, 2, 3]) {
-      expect(screen.getByTestId(`object-row-${index}`).dataset["hidden"]).toBe("true");
-    }
 
     await userEvent.click(screen.getByTestId("tool-visibility"));
     expect(drawnGroups()).toEqual(["kp-1", "kp-2", "kp-3"]);
@@ -199,11 +209,11 @@ describe("keypoints on the annotation page (#1158)", () => {
     renderWithData(mount(<AnnotationPage jobId={JOB} />));
     await waitFor(() => expect(drawnGroups()).toHaveLength(3));
 
-    await userEvent.click(screen.getByTestId("object-visibility-2"));
+    await userEvent.click(screen.getByTestId("pose-visibility-2"));
     expect(drawnGroups()).toEqual(["kp-1", "kp-3"]);
   });
 
-  it("never sends them with a save, even one that deletes the rest of the frame", async () => {
+  it("never sends an untouched pose with a save, even one that deletes the rest of the frame", async () => {
     renderWithData(mount(<AnnotationPage jobId={JOB} />));
     await waitFor(() => expect(drawnGroups()).toHaveLength(3));
 
@@ -211,10 +221,69 @@ describe("keypoints on the annotation page (#1158)", () => {
     await userEvent.click(screen.getByTestId("next-asset"));
 
     await waitFor(() => expect(sent.some((one) => one.method === "DELETE")).toBe(true));
-    const writes = sent.filter((one) => one.method !== "GET" && one.path.endsWith("/annotations"));
-    expect(writes.map(({ method, search }) => [method, search])).toEqual([["DELETE", "?id=box-1"]]);
+    expect(writes().map(({ method, search }) => [method, search])).toEqual([["DELETE", "?id=box-1"]]);
     for (const one of sent.filter((request) => request.method !== "GET")) {
       expect(`${one.search} ${one.body}`).not.toMatch(/kp-\d|keypoints/);
     }
+  });
+
+  it("names each joint with its state, and keeps a model's confidence apart from visibility", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "Person 3, person" }));
+    const inspector = screen.getByTestId("pose-inspector");
+    expect(within(inspector).getByTestId("pose-inspector-provenance").textContent).toBe("A model (proposal)");
+    expect(within(inspector).getByTestId("pose-inspector-confidence").textContent).toBe("0.83 for the person");
+    expect(inspector.textContent).toContain("rtmpose-m");
+    expect(["head", "hip", "knee"].map((_, slot) => screen.getByTestId(`pose-joint-${slot}`).dataset["state"])).toEqual([
+      "visible",
+      "occluded",
+      "unlabeled",
+    ]);
+    expect(screen.getByTestId("pose-joint-0").textContent).toContain("head");
+  });
+
+  it("corrects an occluded joint to visible and saves it with the stored provenance, slot for slot", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "Person 1, person" }));
+    await userEvent.click(screen.getByTestId("pose-joint-1-visible"));
+    expect(screen.getByTestId("pose-joint-1").dataset["state"]).toBe("visible");
+    // An unlabeled joint cannot be made visible without a position.
+    expect(screen.getByTestId("pose-joint-2-visible").hasAttribute("disabled")).toBe(true);
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(sent.some((one) => one.method === "PATCH")).toBe(true));
+    const patch = writes().find((one) => one.method === "PATCH")!;
+    expect(JSON.parse(patch.body)).toEqual([
+      expect.objectContaining({
+        id: "kp-1",
+        provenance: "import",
+        geometry: { type: "keypoints", points: [[100, 100], [100, 200], [120, 300]], visibility: [2, 2, 0] },
+      }),
+    ]);
+  });
+
+  it("rejects a model's person from the inspector, deleted when the frame saves", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+
+    await userEvent.click(screen.getByRole("button", { name: "Person 3, person" }));
+    await userEvent.click(screen.getByTestId("pose-delete"));
+    expect(drawnGroups()).toEqual(["kp-1", "kp-2"]);
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(sent.some((one) => one.method === "DELETE")).toBe(true));
+    expect(writes().map(({ method, search }) => [method, search])).toEqual([["DELETE", "?id=kp-3"]]);
+  });
+
+  it("says why a class with no skeleton cannot place a pose", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+
+    await userEvent.click(screen.getByTestId("class-row-loose"));
+    expect((await screen.findByTestId("pose-tool-refusal")).textContent).toContain("declares no named keypoints");
   });
 });

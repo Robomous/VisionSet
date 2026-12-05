@@ -30,7 +30,7 @@ import type { MaskWorkspace } from "./maskWorkspace";
 const toSlider = (diameter: number): number => Math.round(Math.sqrt(diameter) * 10);
 const fromSlider = (value: number): number => Math.round((value / 10) ** 2);
 
-function OptionButton({
+export function OptionButton({
   label,
   shortcut,
   pressed,
