@@ -21,6 +21,7 @@ from tests.fixtures.local_inference import require_local_inference
 from visionset.inference import families as families_module
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_FAMILIES
+from visionset.inference.owl_provider import OWL_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
 from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES, RF_DETR_SEG_FAMILY
 from visionset.inference.sam_provider import SAM_FAMILIES
@@ -47,11 +48,11 @@ SEGMENTER_FAMILIES = (
     | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES)
     | _HTTP_POINT_FAMILIES
 )
-DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES
+DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | frozenset(OWL_FAMILIES) | _HTTP_TEXT_FAMILIES
 CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES)
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
-"""The six drivers' declarations, read back from what is installed.
+"""The seven drivers' declarations, read back from what is installed.
 
 Named so the assertions below read as they always did, while what they are *about*
 has moved: no longer constants this module owns, but the union of what the
@@ -293,6 +294,32 @@ def test_every_siglip_config_reads_as_the_one_siglip_family(
     assert family_of(a_local(connections)) == "siglip"
     assert capabilities_of("siglip") == [ModelCapability.TEXT_DETECT]
     assert produces_of("siglip") == frozenset({GeometryType.CLASSIFICATION_TAG})
+
+
+@pytest.mark.parametrize(
+    ("model_type", "architectures"),
+    [
+        ("owlv2", ["Owlv2ForObjectDetection"]),
+        ("owlv2", None),
+        ("owlvit", ["OwlViTForObjectDetection"]),
+        ("owlvit", None),
+    ],
+)
+def test_an_owl_config_reads_as_its_own_detection_family(
+    connections: InferenceConnectionService,
+    hub_cache: Path,
+    model_type: str,
+    architectures: list[str] | None,
+) -> None:
+    """OWLv2 and OWL-ViT are two families, each read from the type its config declares."""
+    require_local_inference()
+    declaring: dict[str, object] = {"model_type": model_type}
+    if architectures is not None:
+        declaring["architectures"] = architectures
+    a_snapshot(hub_cache, declaring)
+    assert family_of(a_local(connections)) == model_type
+    assert capabilities_of(model_type) == [ModelCapability.TEXT_DETECT]
+    assert produces_of(model_type) == frozenset({GeometryType.BBOX})
 
 
 def test_a_build_without_the_runtime_cannot_look_and_says_so(

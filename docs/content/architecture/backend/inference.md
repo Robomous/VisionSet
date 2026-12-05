@@ -409,6 +409,8 @@ the verdicts are published in [model admission](model-admission.md).
 | `rf_detr` | `class_list` | `Roboflow/rf-detr-{nano,small,medium,large}` | Apache-2.0 | admitted |
 | `rf_detr.RfDetrForInstanceSegmentation` | `class_list` | `Roboflow/rf-detr-seg-{nano,small,medium,large,xlarge,xxlarge}` | Apache-2.0 | admitted |
 | `siglip` | `text_detect`, answered as `classification_tag` | `google/siglip2-base-patch16-224` | Apache-2.0 | admitted |
+| `owlv2` | `text_detect` | `google/owlv2-base-patch16-ensemble` | Apache-2.0 | admitted |
+| `owlvit` | `text_detect` | `google/owlvit-base-patch32` | Apache-2.0 | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).
@@ -439,13 +441,18 @@ from MM-Grounding-DINO, but the checkpoint declares that family.
 | Candidate | `model_type` | Publisher | License | Cost |
 | --- | --- | --- | --- | --- |
 | `omlab/omdet-turbo-swin-tiny-hf` | `omdet-turbo` | OmLab | `apache-2.0` tag; read the LICENSE file before curating | family entry + post-processing check |
-| `google/owlv2-base-patch16-ensemble` | `owlv2` | Google | `apache-2.0` | family entry + post-processing check |
 
-Both take a different post-processor from the Grounding DINO family - no
+It takes a different post-processor from the Grounding DINO family - no
 `input_ids`, no `text_threshold` - which is exactly the failure the narrow family
-set exists to prevent, so neither is a one-line addition however similar the
-interface looks. OWLv2 additionally accepts image-guided queries, which is the
-nearest existing thing to exemplar-guided labeling.
+set exists to prevent, so it is not a one-line addition however similar the
+interface looks.
+
+OWLv2 and OWL-ViT are no longer candidates: they ship as the `owlv2` and `owlvit`
+families, in their own driver (`owl`) with their own post-processing, because OWLv2
+pads the picture to a square before resizing it and OWL-ViT does not, so the two
+restore coordinates differently. Image-guided queries are not offered.
+`google/owlvit-large-patch14` is not curated: it publishes only `pytorch_model.bin`
+([model admission](model-admission.md#verdicts-recorded-today)).
 
 ### `point_suggest` - lightweight alternatives
 

@@ -253,6 +253,7 @@ class TestTheKeptScan:
             "grounding-dino",
             "rf-detr",
             "siglip",
+            "owl",
             "stub",
             "http",
         }

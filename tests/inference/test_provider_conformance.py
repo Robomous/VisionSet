@@ -264,6 +264,7 @@ def test_the_group_records_the_drivers_this_distribution_ships() -> None:
         "grounding-dino",
         "rf-detr",
         "siglip",
+        "owl",
         "stub",
         "http",
     }
@@ -822,7 +823,7 @@ def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
 
 # --- what a runner answers -----------------------------------------------------
 
-NEEDS_WEIGHTS = frozenset({"sam", "grounding-dino", "rf-detr", "siglip"})
+NEEDS_WEIGHTS = frozenset({"sam", "grounding-dino", "rf-detr", "siglip", "owl"})
 """The installed drivers whose runner cannot answer without a checkpoint.
 
 Each needs a downloaded checkpoint to produce an answer at all, so the two

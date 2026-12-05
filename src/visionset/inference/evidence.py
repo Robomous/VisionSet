@@ -651,3 +651,141 @@ def siglip2(model_id: str, revision: str) -> AdmissionEvidence:
         ),
         integrity=(manifest_integrity(model_id, revision, on=SIGLIP2_READ_ON),),
     )
+
+
+OWL_READ_ON: Final = date(2026, 12, 5)
+"""When the OWLv2 and OWL-ViT entries' own sources were read."""
+
+_SCENIC_COMMIT: Final = "77d19427a71d9fb8318b656d9710d4dfd7af0ba7"
+_SCENIC_OWL_README: Final = (
+    f"https://github.com/google-research/scenic/blob/{_SCENIC_COMMIT}/"
+    "scenic/projects/owl_vit/README.md"
+)
+_OWLVIT_PAPER: Final = "https://arxiv.org/abs/2205.06230v2"
+_OWLV2_PAPER: Final = "https://arxiv.org/abs/2306.09683v3"
+_CLIP_COMMIT: Final = "d05afc436d78f1c48dc0dbf8e5980a9d471f35f6"
+_COCO_TERMS: Final = (
+    "https://github.com/cocodataset/cocodataset.github.io/blob/"
+    "5e1c4da72464b1c6f068df0c02c91e3000ea62c4/dataset/termsofuse.htm"
+)
+
+
+def _owl_weights(model_id: str, revision: str, variant: str) -> tuple[Evidence, ...]:
+    return (
+        apache_card(
+            model_id,
+            revision,
+            "the model card's license metadata at the pinned commit, in Google's own Hub "
+            f"organisation; the {variant} checkpoint it converts is listed in the OWL-ViT README "
+            "of Google's scenic repository, whose licence section reads 'Both the code and the "
+            "model checkpoints are licensed under the Apache 2.0 license' (provenance)",
+            on=OWL_READ_ON,
+        ),
+    )
+
+
+def _clip_base(size: str) -> Evidence:
+    return _read(
+        f"https://github.com/openai/CLIP/blob/{_CLIP_COMMIT}/clip/clip.py",
+        _CLIP_COMMIT,
+        _PERMITTED,
+        f"{LINEAGE_CAVEAT}: both towers are initialised from OpenAI's CLIP {size}, whose "
+        "weights are published by URL from OpenAI's repository, MIT-licensed "
+        f"(https://github.com/openai/CLIP/blob/{_CLIP_COMMIT}/LICENSE). CLIP's model card says "
+        "its image-caption training data will not be released and is not meant as the basis "
+        "of a commercial model; it states no terms for the trained weights, and the "
+        "publisher's explicit Apache-2.0 for these weights settles them",
+        license="MIT",
+        on=OWL_READ_ON,
+    )
+
+
+def _owl_provenance(model_id: str, revision: str, checkpoint: str) -> tuple[Evidence, ...]:
+    return (
+        hub_publisher(model_id, revision, on=OWL_READ_ON),
+        _read(
+            _SCENIC_OWL_README,
+            _SCENIC_COMMIT,
+            _PERMITTED,
+            f"Google's own scenic repository lists {checkpoint} among the public OWL-ViT "
+            "checkpoints; its licence section reads 'Both the code and the model checkpoints "
+            "are licensed under the Apache 2.0 license', and the repository's LICENSE is "
+            "Apache-2.0",
+            license="Apache-2.0",
+            on=OWL_READ_ON,
+        ),
+    )
+
+
+def owlvit(model_id: str, revision: str) -> AdmissionEvidence:
+    """OWL-ViT CLIP B/32, in Google's own Hub organisation."""
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=_owl_weights(model_id, revision, "OWL-ViT CLIP ViT-B/32"),
+        base_model=(_clip_base("ViT-B/32"),),
+        training_data=(
+            _read(
+                _OWLVIT_PAPER,
+                "v2",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: table 1 row 14, OWL-ViT ViT-B/32 with a CLIP backbone, is "
+                "detection-trained on Objects365 and Visual Genome at 768 px. Objects365 is "
+                "'available for the academic purpose only' and Visual Genome is CC BY 4.0; "
+                "neither speaks of trained models, and the publisher's explicit Apache-2.0 for "
+                "these weights settles them",
+                on=OWL_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TOKENIZERS, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=_owl_provenance(
+            model_id, revision, "OWLv1 CLIP ViT-B/32 (clip_vit_b32_b0203fc)"
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=OWL_READ_ON),),
+    )
+
+
+def owlv2(model_id: str, revision: str) -> AdmissionEvidence:
+    """OWLv2 CLIP B/16, the self-trained and fine-tuned weight ensemble, from Google."""
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=_owl_weights(model_id, revision, "OWLv2 CLIP B/16 ST/FT ensemble"),
+        base_model=(
+            _clip_base("ViT-B/16"),
+            _read(
+                _OWLV2_PAPER,
+                "v3",
+                _PERMITTED,
+                "the pseudo-annotations it self-trains on were made by OWL-ViT CLIP L/14 "
+                "(section 3.1), Google's own model, listed as Apache-2.0 in the same scenic "
+                "README; it contributes labels, not weights",
+                on=OWL_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                _OWLV2_PAPER,
+                "v3",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: self-trained on OWL-ViT pseudo-annotations of WebLI "
+                "(sections 3.1 and 3.2), Google's own web image-text collection of about 10 "
+                "billion images, never published, with a label space drawn from LVIS, "
+                "Objects365, OpenImages V4 and Visual Genome class names; then fine-tuned on LVIS "
+                "base and weight-averaged with the self-trained checkpoint, as the scenic config "
+                "names it (owl2-b16-960-st-ngrams-curated-ft-lvisbase-ens-cold-weight-05). LVIS "
+                f"annotates COCO images, whose terms ({_COCO_TERMS}) leave image use to the "
+                "Flickr Terms of Use. None of the terms read speaks of trained models, and the "
+                "publisher's explicit Apache-2.0 for these weights settles them",
+                on=OWL_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TOKENIZERS, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=_owl_provenance(
+            model_id,
+            revision,
+            "OWLv2 CLIP B/16 ST/FT ens "
+            "(owl2-b16-960-st-ngrams-curated-ft-lvisbase-ens-cold-weight-05)",
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=OWL_READ_ON),),
+    )
