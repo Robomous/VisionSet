@@ -429,7 +429,9 @@ in any other shape is discarded and counted in `regions_discarded`, and a class 
 when it admits one of the named shapes, so a polygon-only class leaves the prompt the moment
 polygons do. Omitted, every surface behaves as it did before the field existed. The selection is
 per run rather than per class, it is checked right after the connection on every surface, and it
-is kept on the queued row, so a run claimed later executes what was asked. Naming a shape the
+is kept on the queued row, so a run claimed later executes what was asked. A `keypoints` region whose
+point count is not its class's keypoint spec's is discarded and counted the same way, in a run
+and in a proposal set, never padded, truncated or reordered onto the skeleton. Naming a shape the
 model does not produce is refused before anything runs - 422 `GEOMETRY_NOT_PRODUCED`, with the
 shapes it does answer in - and an empty list is a validation error; neither becomes a run that
 writes nothing and reports success. The plan reports the effective set: `produces` is the

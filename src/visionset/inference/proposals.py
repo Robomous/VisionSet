@@ -22,6 +22,7 @@ from visionset.inference.prelabel import (
     PreLabelPlan,
     RegionDrop,
     class_by_answer,
+    keypoint_slots,
     mapped_class,
     plan_for,
     prompt_for,
@@ -166,12 +167,13 @@ def propose(
 
     classes = class_by_answer({name: name for name in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
+    slots = keypoint_slots(schema)
     proposals: dict[UUID, Proposal] = {}
     discarded = out_of_bounds = 0
     for region in answer.regions:
         if region.confidence < minimum_confidence:
             continue
-        label_class = mapped_class(region, classes=classes, admits=admits)
+        label_class = mapped_class(region, classes=classes, admits=admits, slots=slots)
         if isinstance(label_class, RegionDrop):
             discarded += 1
             continue
