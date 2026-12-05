@@ -262,6 +262,7 @@ def test_the_group_records_the_drivers_this_distribution_ships() -> None:
     assert {registration.name for registration in REGISTRATIONS} >= {
         "sam",
         "grounding-dino",
+        "rf-detr",
         "stub",
         "http",
     }
@@ -820,10 +821,10 @@ def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
 
 # --- what a runner answers -----------------------------------------------------
 
-NEEDS_WEIGHTS = frozenset({"sam", "grounding-dino"})
+NEEDS_WEIGHTS = frozenset({"sam", "grounding-dino", "rf-detr"})
 """The installed drivers whose runner cannot answer without a checkpoint.
 
-Both need a multi-gigabyte snapshot to produce an answer at all, so the two
+Each needs a downloaded checkpoint to produce an answer at all, so the two
 checks below cannot reach them here; their own suites drive them against a
 stubbed runtime.
 

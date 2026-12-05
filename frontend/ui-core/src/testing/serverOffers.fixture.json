@@ -228,6 +228,109 @@
             "reason": null,
             "state": "admitted"
           },
+          "capability": "class_list",
+          "family": "rf_detr",
+          "hint": "nano \u2014 384 px input, the fastest COCO detector here",
+          "model_id": "Roboflow/rf-detr-nano",
+          "model_revision": "9f201577d9415f0378084748d27e68586e6b3600",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr",
+          "hint": "small \u2014 512 px input",
+          "model_id": "Roboflow/rf-detr-small",
+          "model_revision": "3bdc465063270f99769da5a1b4c00c68bd2d439d",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr",
+          "hint": "medium \u2014 576 px input",
+          "model_id": "Roboflow/rf-detr-medium",
+          "model_revision": "1b5b672408f86dd38e05dd3cf3f2e0834e545a59",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "rf_detr",
+          "hint": "large \u2014 704 px input, the most accurate COCO detector here",
+          "model_id": "Roboflow/rf-detr-large",
+          "model_revision": "f62f7dd5252b61097cbace33886045816dadbde9",
+          "provider_id": "rf-detr",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "rf_detr": "class_list"
+      },
+      "offers": {
+        "rf_detr": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "class_list",
+            "task": "detect"
+          }
+        ]
+      },
+      "provider_id": "rf-detr",
+      "runtime": {
+        "rf_detr": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
           "capability": "point_suggest",
           "family": "sam",
           "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",

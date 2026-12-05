@@ -150,6 +150,7 @@ from visionset.inference.registry import (
     reset,
     serving,
 )
+from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
@@ -187,6 +188,8 @@ __all__ = [
     "HTTP_PROVIDER_ID",
     "HttpProvider",
     "HuggingFaceWeights",
+    "RfDetrDetector",
+    "RfDetrProvider",
     "SamProvider",
     "StubProvider",
     "capabilities",

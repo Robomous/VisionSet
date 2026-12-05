@@ -16,6 +16,9 @@ from visionset.kernel.domain import NVIDIA_CUDA, AdmissionEvidence, Evidence, Ev
 
 VERIFIED_ON: Final = date(2026, 12, 3)
 
+RFDETR_READ_ON: Final = date(2026, 12, 4)
+"""When the RF-DETR entries' own sources, and torchvision's metadata, were read."""
+
 LINEAGE_CAVEAT: Final = "data-lineage caveat, not a block"
 """Opens the note of an item permitted because the publisher's explicit permissive
 weights licence settles third-party data terms that are silent about trained models.
@@ -32,6 +35,7 @@ def _pypi(
     stated: str | None = None,
     *,
     note: str = "the license metadata of the version uv.lock pins",
+    on: date = VERIFIED_ON,
 ) -> Evidence:
     """``stated`` is what the metadata says where it is not an SPDX id; ``license``
     is then the SPDX normalisation of it."""
@@ -39,7 +43,7 @@ def _pypi(
     return Evidence(
         source=f"https://pypi.org/project/{name}/{version}/",
         revision=version,
-        verified_on=VERIFIED_ON,
+        verified_on=on,
         verdict=_PERMITTED,
         license=license,
         note=f"{note}{said}",
@@ -93,6 +97,19 @@ TOKENIZERS: Final = _pypi(
     "tokenizers", "0.23.3", "Apache-2.0", "License :: OSI Approved :: Apache Software License"
 )
 
+TORCHVISION: Final = _pypi(
+    "torchvision",
+    "0.29.2",
+    "BSD-3-Clause",
+    "BSD",
+    note=(
+        "the license metadata of the version uv.lock pins; the wheel's LICENSE file is the "
+        "BSD 3-Clause License"
+    ),
+    on=RFDETR_READ_ON,
+)
+"""What ``RfDetrImageProcessor``, a torchvision-backed processor, resizes and normalises with."""
+
 FETCHED_BY_THE_USER: Final = Evidence(
     source="docs/content/architecture/backend/inference.md#four-rules-for-curating-one",
     revision="2026-12-03",
@@ -105,13 +122,13 @@ FETCHED_BY_THE_USER: Final = Evidence(
 )
 
 
-def manifest_integrity(model_id: str, revision: str) -> Evidence:
+def manifest_integrity(model_id: str, revision: str, *, on: date = VERIFIED_ON) -> Evidence:
     """That the revision's artifact manifest pins every file it is loaded from."""
     name = model_id.replace("/", "--")
     return Evidence(
         source=f"src/visionset/inference/checkpoint_manifests/{name}.json",
         revision=revision,
-        verified_on=VERIFIED_ON,
+        verified_on=on,
         verdict=_PERMITTED,
         note=(
             "every file the checkpoint is fetched and loaded from is pinned by size and "
@@ -126,36 +143,44 @@ def apache_card(
     model_id: str,
     revision: str,
     note: str = "the model card's license metadata at the pinned commit",
+    *,
+    on: date = VERIFIED_ON,
 ) -> Evidence:
     """The model card's ``license: apache-2.0`` metadata, read at the pinned commit."""
     return Evidence(
         source=f"https://huggingface.co/{model_id}/blob/{revision}/README.md",
         revision=revision,
-        verified_on=VERIFIED_ON,
+        verified_on=on,
         verdict=_PERMITTED,
         license="Apache-2.0",
         note=note,
     )
 
 
-def hub_publisher(model_id: str, revision: str) -> Evidence:
+def hub_publisher(model_id: str, revision: str, *, on: date = VERIFIED_ON) -> Evidence:
     """That the pinned commit is in the publisher's own repository."""
     return Evidence(
         source=f"https://huggingface.co/{model_id}/tree/{revision}",
         revision=revision,
-        verified_on=VERIFIED_ON,
+        verified_on=on,
         verdict=_PERMITTED,
         note=f"commit {revision} of {model_id}, read from the Hub",
     )
 
 
 def _read(
-    source: str, revision: str, verdict: EvidenceVerdict, note: str, license: str | None = None
+    source: str,
+    revision: str,
+    verdict: EvidenceVerdict,
+    note: str,
+    license: str | None = None,
+    *,
+    on: date = VERIFIED_ON,
 ) -> Evidence:
     return Evidence(
         source=source,
         revision=revision,
-        verified_on=VERIFIED_ON,
+        verified_on=on,
         verdict=verdict,
         license=license,
         note=note,
@@ -388,4 +413,85 @@ def grounding_dino(
             ),
         ),
         integrity=(manifest_integrity(model_id, revision),),
+    )
+
+
+_RFDETR_COMMIT: Final = "1ca07c78ebb3015804f2e63eec4075fba5925de8"
+_RFDETR_README: Final = (
+    f"https://github.com/roboflow/rf-detr/blob/{_RFDETR_COMMIT}/README.md#license"
+)
+_RFDETR_PAPER: Final = "https://arxiv.org/abs/2511.09554v2"
+_DINOV2_COMMIT: Final = "7764ea0f912e53c92e82eb78a2a1631e92725fc8"
+
+
+def rf_detr(model_id: str, revision: str, size: str) -> AdmissionEvidence:
+    """An RF-DETR COCO detector: Apache-2.0 in Roboflow's own Hub organisation and README.
+
+    Only the Nano, Small, Medium and Large detection checkpoints are Apache-2.0;
+    the README places Atto, Femto, Pico, XL, 2XL and the NAS models under the
+    Roboflow Platform Model License, so this builder is for those four alone.
+    """
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, in Roboflow's own Hub "
+                f"organisation; the publisher's README names {size} among the Apache-2.0 "
+                "detection checkpoints (provenance)",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        base_model=(
+            _read(
+                f"https://github.com/facebookresearch/dinov2/blob/{_DINOV2_COMMIT}/README.md#license",
+                _DINOV2_COMMIT,
+                _PERMITTED,
+                "the backbone is initialised from DINOv2 pre-trained weights (arXiv 2511.09554v2, "
+                "section 3); 'DINOv2 code and model weights are released under the Apache "
+                "License 2.0'",
+                license="Apache-2.0",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                _RFDETR_PAPER,
+                "v2",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: pre-trained on Objects365 and trained on the COCO 2017 "
+                "detection label space (the model card's training data). Objects365 is "
+                "'available for the academic purpose only'; COCO's annotations are CC BY 4.0 "
+                "and its images are under Flickr's terms of use; neither speaks of trained "
+                "models, and the publisher's explicit Apache-2.0 for these weights settles them",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=RFDETR_READ_ON),
+            _read(
+                _RFDETR_README,
+                _RFDETR_COMMIT,
+                _PERMITTED,
+                f"the publisher's licence table: 'RF-DETR Nano, Small, Medium and Large "
+                f"detection' are Apache 2.0; this is {size}. The same table places Atto, Femto, "
+                "Pico, XL and 2XL detection and the NAS models under the Roboflow Platform Model "
+                "License (PML 1.0), which no curated entry here is",
+                license="Apache-2.0",
+                on=RFDETR_READ_ON,
+            ),
+            _read(
+                f"https://github.com/roboflow/rf-detr/blob/{_RFDETR_COMMIT}/LICENSE",
+                _RFDETR_COMMIT,
+                _PERMITTED,
+                "Roboflow's own repository, whose LICENSE is Apache-2.0; the Hub checkpoints are "
+                "the transformers-format conversion published in Roboflow's own organisation",
+                license="Apache-2.0",
+                on=RFDETR_READ_ON,
+            ),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=RFDETR_READ_ON),),
     )

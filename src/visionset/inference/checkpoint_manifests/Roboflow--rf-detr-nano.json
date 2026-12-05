@@ -1,0 +1,39 @@
+{
+  "model_id": "Roboflow/rf-detr-nano",
+  "revision": "9f201577d9415f0378084748d27e68586e6b3600",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/Roboflow/rf-detr-nano",
+    "revision": "9f201577d9415f0378084748d27e68586e6b3600"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5771,
+      "sha256": "bee6f42c3ab26f9c11064a72080d87c6298d7b7fa0b49c0403ddb4db22020071"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 121926336,
+      "sha256": "497b1dbcc8f9d115b806fb82d140d7e22e5b5c3fba45abefef39dd4f99c1f737"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 442,
+      "sha256": "d7a4562ce4ebbbba4904e82edcb415f3f7637c0b9e98752d2cbc6a06bdf25740"
+    }
+  ],
+  "adapter": {
+    "name": "rf_detr",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "detect",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

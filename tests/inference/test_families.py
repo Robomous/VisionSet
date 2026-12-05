@@ -22,6 +22,7 @@ from visionset.inference import families as families_module
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
+from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES
 from visionset.inference.sam_provider import SAM_FAMILIES
 from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
 from visionset.inference.transformers_provider import DINO_FAMILIES
@@ -46,6 +47,7 @@ SEGMENTER_FAMILIES = (
     | _HTTP_POINT_FAMILIES
 )
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES
+CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
 """The three declarations, read back from what is installed.
 
@@ -151,7 +153,10 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
     it would show as the point and text sets overlapping."""
     assert not SEGMENTER_FAMILIES & DETECTOR_FAMILIES
     assert not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES) & MULTI_TASK_FAMILIES
-    assert SUPPORTED_FAMILIES == SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES
+    assert not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES) & CLOSED_SET_FAMILIES
+    assert SUPPORTED_FAMILIES == (
+        SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES | CLOSED_SET_FAMILIES
+    )
 
 
 # --- reading the family -------------------------------------------------------

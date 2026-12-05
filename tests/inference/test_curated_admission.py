@@ -36,7 +36,7 @@ DOCS = REPO_ROOT / "docs/content/architecture/backend/model-admission.md"
 LOCK = REPO_ROOT / "uv.lock"
 BROWSER_PACKAGE = REPO_ROOT / "frontend/browser-inference/package.json"
 
-SHIPPED = ("sam", "grounding-dino", "stub", "http")
+SHIPPED = ("sam", "grounding-dino", "rf-detr", "stub", "http")
 
 
 def shipped_entries() -> list[CuratedModel]:
@@ -149,7 +149,7 @@ def locked_versions(name: str) -> set[str]:
 
 def test_runtime_licence_evidence_names_the_versions_that_are_locked() -> None:
     """A dependency bump is a licence that has not been read yet."""
-    for item in (*evidence.RUNTIME, evidence.TOKENIZERS):
+    for item in (*evidence.RUNTIME, evidence.TOKENIZERS, evidence.TORCHVISION):
         name = item.source.removeprefix("https://pypi.org/project/").split("/")[0]
         assert item.revision in locked_versions(name), f"re-read {name}'s licence and update"
     web = json.loads(BROWSER_PACKAGE.read_text())["dependencies"]["onnxruntime-web"]
