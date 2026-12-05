@@ -98,10 +98,12 @@ describe("the pose document", () => {
     expect(poses.map((one) => one.id)).toEqual(["k"]);
     expect(carried.map((one) => one.id)).toEqual(["b"]);
 
+    // Through the wire's text, which drops `kept`'s undefined `visibility`.
+    const wire = JSON.stringify([box, kept]);
     const document = poseDocumentFromWire({
       asset: { id: ASSET.id, width: 200, height: 100 },
       schema: { project_id: "p", version: 4, classes: [{ name: "person", geometries: ["keypoints"], color: null, attributes: [], keypoints: { names: NAMES, skeleton: [] } }] },
-      annotations: JSON.parse(JSON.stringify([box, kept])),
+      annotations: JSON.parse(wire),
     });
     expect([...document.annotations.keys()]).toEqual(["k"]);
   });

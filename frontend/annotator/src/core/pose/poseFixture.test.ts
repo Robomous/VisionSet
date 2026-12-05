@@ -32,7 +32,7 @@ describe("the kernel's pose fixture", () => {
 
   it("sends an untouched label back as the kernel wrote it", () => {
     poses.forEach((pose, index) => {
-      const sent = JSON.parse(JSON.stringify(toAnnotationUpdate(pose).geometry)) as Record<string, unknown>;
+      const sent = structuredClone(toAnnotationUpdate(pose).geometry);
       expect(sent).toEqual(fixture.annotations[index]!.geometry);
     });
   });
