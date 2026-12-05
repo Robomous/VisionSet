@@ -140,9 +140,11 @@ def test_each_manifest_pins_the_published_weights(model_id: str) -> None:
     assert (files["model.safetensors"].size, files["model.safetensors"].sha256) == (size, digest)
 
 
-@pytest.mark.parametrize("model_id", NOT_ADMITTED)
-def test_no_other_checkpoint_of_the_family_has_a_manifest(model_id: str) -> None:
-    assert manifests.manifest_for(model_id, "0" * 40) is None
+def test_no_other_checkpoint_of_the_family_has_a_manifest() -> None:
+    declared = {model_id for model_id, _ in manifests._declared()}
+    family = {model_id for model_id in declared if "rf-detr" in model_id.lower()}
+    assert family == set(PINNED)
+    assert not declared & set(NOT_ADMITTED)
 
 
 def test_another_revision_of_a_curated_checkpoint_has_no_manifest() -> None:
@@ -162,7 +164,7 @@ def test_a_moving_pointer_cannot_be_curated() -> None:
 def test_the_same_evidence_under_the_platform_licence_is_not_admitted() -> None:
     """What keeps a PML size out: its weights licence is not a permissive one."""
     model_id, (revision, _, _) = "Roboflow/rf-detr-xlarge", PINNED["Roboflow/rf-detr-large"]
-    admitted = evidence.rf_detr(model_id, revision, "XLarge")
+    admitted = evidence.rf_detr(model_id, revision, "Large")
     pml = Evidence(
         source=f"https://huggingface.co/{model_id}/blob/{revision}/LICENSE",
         revision=revision,
@@ -186,6 +188,12 @@ def test_the_same_evidence_under_the_platform_licence_is_not_admitted() -> None:
         ArtifactManifest.model_validate({**raw, "model_id": model_id, "evidence": swapped})
 
 
+@pytest.mark.parametrize("size", ["XLarge", "2XLarge", "Atto", "Femto", "Pico", "Base", "nano"])
+def test_the_evidence_builder_refuses_a_size_outside_the_apache_four(size: str) -> None:
+    with pytest.raises(ValueError, match="not an Apache-2.0"):
+        evidence.rf_detr("Roboflow/rf-detr-x", "0" * 40, size)
+
+
 # --- the class mapping ---------------------------------------------------------
 
 
@@ -206,8 +214,16 @@ def test_a_schema_class_maps_by_its_normalised_name_and_keeps_its_spelling() -> 
 
 @pytest.mark.parametrize("classes", [("rectangle",), ("N/A",), ("cats",), ("motorbike",)])
 def test_a_class_list_naming_no_category_is_refused(classes: tuple[str, ...]) -> None:
-    with pytest.raises(UnsupportedPrompt, match="COCO categories"):
+    with pytest.raises(UnsupportedPrompt, match="5 categories its checkpoint names") as raised:
         asked_categories(classes, vocabulary(COCO_HEAD), model_ref="m@r")
+    assert "COCO" not in str(raised.value)
+    assert "'person', 'car', 'traffic light'" in str(raised.value)
+
+
+def test_a_custom_head_is_refused_in_its_own_labels() -> None:
+    custom = vocabulary({0: "N/A", 1: "pallet", 2: "forklift"})
+    with pytest.raises(UnsupportedPrompt, match="'pallet', 'forklift'"):
+        asked_categories(("person",), custom, model_ref="m@r")
 
 
 # --- post-processing -----------------------------------------------------------

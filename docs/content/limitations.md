@@ -124,9 +124,11 @@ evidence ids and no `target` report.
   git-ignored model artifacts are built locally.
 - **No CI job runs real model weights or a real hosted endpoint.** The full matrix is in
   [inference](inference.md#tested-and-not-tested). One checkpoint of each local family and the
-  EfficientSAM-Ti browser graphs are run for real on demand, on CPU and two CUDA GPUs in fp32; see
+  EfficientSAM-Ti browser graphs are run for real on demand, on CPU and two CUDA GPUs in fp32; all
+  four RF-DETR checkpoints ran in fp32 on both GPUs and in fp16 on one, nano and large also on
+  CPU; see
   [Real inference, on demand](inference.md#real-inference-on-demand). Grounding DINO has been run
-  on only one photograph, so its detection quality is not measured.
+  on only one photograph and RF-DETR on five, so neither's detection quality is measured.
 
 ## Platforms
 

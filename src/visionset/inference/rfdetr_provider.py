@@ -111,11 +111,12 @@ def asked_categories(
         if index is not None:
             wanted.setdefault(index, name)
     if not wanted:
+        examples = ", ".join(map(repr, sorted(known, key=known.__getitem__)[:3]))
+        rename = f"name a class after one of them (for example {examples}), or " if known else ""
         raise UnsupportedPrompt(
-            f"{model_ref} detects only the COCO categories it was trained on, and none of "
-            f"{', '.join(repr(name) for name in classes)} is one of them; name a class after a "
-            "COCO category (for example 'person', 'car' or 'traffic light'), or use a "
-            "connection whose model knows these classes"
+            f"{model_ref} detects only the {len(known)} categories its checkpoint names, and "
+            f"none of {', '.join(repr(name) for name in classes)} is one of them; {rename}"
+            "use a connection whose model knows these classes"
         )
     return wanted
 
@@ -387,7 +388,9 @@ CURATED: Final[tuple[CuratedModel, ...]] = (
 """The four Apache-2.0 detection checkpoints, and nothing else of the family.
 
 Atto, Femto, Pico, XL and 2XL are under the Roboflow Platform Model License and
-are not offered; a typed-in RF-DETR id still runs, unreviewed, as any id does.
+ship in ``rfdetr[plus]``, not as open Hub repositories; they are neither offered
+nor admitted. Another open RF-DETR detection repository typed in as a connection
+is unreviewed, like any model this catalog does not list.
 """
 
 

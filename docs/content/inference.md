@@ -789,17 +789,27 @@ runtimes](support-matrix.md#platforms-and-runtimes) for the devices that are ver
 so it is asked with the schema's class names (`class_list`), never with words or points. A
 schema class matches a COCO category when the names are equal ignoring case, with `_` and `-`
 read as spaces: `traffic_light` and `Traffic light` both ask for `traffic light`. There are no
-synonyms and no plurals (`motorbike` and `cats` match nothing). A label lands under the class
-name as the schema spells it. Classes that match nothing are still listed in the plan's asked
+synonyms and no plurals (`motorbike` and `cats` match nothing). Matching reads the name alone,
+never what the class means: COCO's `mouse` is a computer mouse, `keyboard` a computer keyboard
+and `orange` the fruit, so a schema class named for an animal or a colour gets those boxes. If two
+schema classes normalise to the same category, every box of it goes to the one listed first. A
+label lands under the class name as the schema spells it. Classes that match nothing are still listed in the plan's asked
 classes, because the plan does not read the model's vocabulary, but they never get a label. A
 run where no class matches is refused with `UNSUPPORTED_PROMPT` on its first image, and nothing
 is written. Detections are not de-duplicated: the model is trained to give one box per object,
 and the upstream predictor applies no suppression either. Two overlapping boxes of one class can
 both arrive, and a reviewer may drop one. The segmentation checkpoints declare the same
 `model_type` and are refused with `INFERENCE_CONNECTION_NOT_RUNNABLE` before they load. Only the
-four Apache-2.0 detection sizes are curated. Atto, Femto, Pico, XL and 2XL are under the Roboflow
-Platform Model License and are not offered. Typing one of them in still runs it as unreviewed,
-as with any typed-in model.
+four Apache-2.0 detection sizes above are offered and admitted. Atto, Femto, Pico, XL and 2XL are
+under the Roboflow Platform Model License, ship in the `rfdetr[plus]` package rather than as open
+Hub repositories, and are neither offered nor admitted. Another open RF-DETR detection repository
+on the Hub, such as `Roboflow/rf-detr-base` (an `RfDetrForObjectDetection` checkpoint whose card
+declares Apache-2.0), can still be typed in as a connection under the rules for any model the
+catalog does not list: it is shown as **Unreviewed**, nobody has read its licence, the
+repository is fetched whole except pickle-format weights, with no pinned file list or published
+digests to check it against, a
+revision without safetensors weights is refused, and its config must declare a detection
+checkpoint for the driver to run it.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - the same fact that decides which adapter runs it, so a model that

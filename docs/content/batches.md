@@ -586,7 +586,9 @@ for a model that answers about the whole image. Omitted, a run asks exactly as i
 plan reports what was chosen as `prompt` and `tasks`, and `class_geometries` lists each asked
 class with the shapes it will be written in; the run uses that same plan. A task or prompt the
 model does not offer is refused - `UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT` - before a model is
-loaded, and nothing is queued. `point_suggest` cannot be asked over a schema; it answers one click
+loaded, and nothing is queued. A `class_list` model whose own classes match none of the schema's
+is refused later, with `UNSUPPORTED_PROMPT` on the run's first image once the model has loaded:
+the run fails and writes nothing. `point_suggest` cannot be asked over a schema; it answers one click
 at a time.
 
 ### Proposing before writing

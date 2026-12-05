@@ -49,7 +49,7 @@ SEGMENTER_FAMILIES = (
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | _HTTP_TEXT_FAMILIES
 CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
-"""The three declarations, read back from what is installed.
+"""The five drivers' declarations, read back from what is installed.
 
 Named so the assertions below read as they always did, while what they are *about*
 has moved: no longer constants this module owns, but the union of what the

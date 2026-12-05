@@ -424,13 +424,21 @@ _RFDETR_PAPER: Final = "https://arxiv.org/abs/2511.09554v2"
 _DINOV2_COMMIT: Final = "7764ea0f912e53c92e82eb78a2a1631e92725fc8"
 
 
+_RFDETR_APACHE_SIZES: Final = frozenset({"Nano", "Small", "Medium", "Large"})
+
+
 def rf_detr(model_id: str, revision: str, size: str) -> AdmissionEvidence:
     """An RF-DETR COCO detector: Apache-2.0 in Roboflow's own Hub organisation and README.
 
     Only the Nano, Small, Medium and Large detection checkpoints are Apache-2.0;
     the README places Atto, Femto, Pico, XL, 2XL and the NAS models under the
     Roboflow Platform Model License, so this builder is for those four alone.
+
+    Raises:
+        ValueError: ``size`` is not one of the four.
     """
+    if size not in _RFDETR_APACHE_SIZES:
+        raise ValueError(f"{size!r} is not an Apache-2.0 RF-DETR detection size")
     return AdmissionEvidence(
         implementation_license=(TRANSFORMERS,),
         weights_license=(
