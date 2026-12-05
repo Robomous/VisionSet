@@ -22,9 +22,26 @@ from pathlib import Path
 from typing import Any, get_args
 
 import pytest
-from scripts.export_wire_fixtures import OUTPUT_PATH, OUTPUTS
+from pydantic import TypeAdapter
+from scripts.export_wire_fixtures import OUTPUT_PATH, OUTPUTS, POSE_PATH
+from tests.fixtures.pose import SIMULATED_MODEL_REF
 
-from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES, Attribute, GeometryType
+from visionset.kernel.domain import (
+    IMPLEMENTED_GEOMETRIES,
+    AnnotationSchema,
+    Attribute,
+    GeometryType,
+    LabelClass,
+)
+from visionset.kernel.domain.schema_validation import validate_schema_annotation
+from visionset.server.models import (
+    AnnotationCreate,
+    GeometryBody,
+    SchemaVersionCreate,
+    SchemaVersionOut,
+)
+
+_GEOMETRY: TypeAdapter[GeometryBody] = TypeAdapter(GeometryBody)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
@@ -154,3 +171,52 @@ def test_a_polygon_point_is_a_pair_and_not_an_object() -> None:
             assert isinstance(point, list)
             assert len(point) == 2
             assert all(isinstance(coordinate, float) for coordinate in point)
+
+
+def _pose() -> dict[str, Any]:
+    payload: dict[str, Any] = json.loads((REPO_ROOT / POSE_PATH).read_text())
+    return payload
+
+
+def test_the_pose_fixture_is_labeled_simulated_and_names_no_offered_model() -> None:
+    payload = _pose()
+    assert "No model produced" in payload["simulated"]
+    origin = payload["proposal_set"]["origin"]
+    assert origin["model_ref"] == SIMULATED_MODEL_REF
+    assert origin["model_id"].startswith("simulated/")
+
+
+def test_every_pose_in_the_fixture_fits_the_pinned_skeleton_in_order() -> None:
+    payload = _pose()
+    schema = SchemaVersionOut.model_validate(payload["schema"])
+    domain = AnnotationSchema(
+        project_id=schema.project_id,
+        version=schema.version,
+        classes=tuple(LabelClass.model_validate(one) for one in payload["seed"]["classes"]),
+    )
+    asset_id = payload["asset"]["id"]
+    geometries = [
+        (one["label_class"], one["geometry"])
+        for one in [
+            *payload["annotations"],
+            *payload["proposal_set"]["proposals"],
+            *payload["seed"]["annotations"],
+        ]
+    ]
+    for label_class, geometry in geometries:
+        validate_schema_annotation(
+            label_class=label_class,
+            geometry=_GEOMETRY.validate_python(geometry).to_domain(),
+            attributes={},
+            schema=domain,
+        )
+    assert len(payload["proposal_set"]["proposals"]) == 2
+    assert {one["asset_id"] for one in payload["annotations"]} == {asset_id}
+    assert {one["asset_id"] for one in payload["seed"]["annotations"]} == {"<asset_id>"}
+
+
+def test_the_pose_seed_is_what_the_routes_accept() -> None:
+    payload = _pose()
+    SchemaVersionCreate.model_validate({"classes": payload["seed"]["classes"]})
+    for body in payload["seed"]["annotations"]:
+        AnnotationCreate.model_validate(body | {"asset_id": payload["asset"]["id"]})

@@ -14,6 +14,9 @@ import {
   addScanAnnotation,
   documentFromWire,
   isCuboidScanAnnotation,
+  moveJointCommand,
+  newPoseCommand,
+  poseDocumentFromWire,
   isPolylineScanAnnotation,
   movePolylineVertex,
   removeScanAnnotations,
@@ -31,6 +34,7 @@ import {
   assetPositionOf,
   isEmptyPlan,
   mergePlans,
+  planPoseSave,
   planSave,
   planScanSave,
   sameAnnotations,
@@ -664,5 +668,58 @@ describe("assetParamFor", () => {
     // history — and `replace` would write over whatever the annotator was opened
     // from, which is the one place Back has somewhere useful to go.
     expect(assetParamFor("a", "a")).toBeNull();
+  });
+});
+
+describe("planPoseSave (#1508)", () => {
+  const SCHEMA = {
+    project_id: "p",
+    version: 1,
+    classes: [
+      { name: "person", geometries: ["keypoints"], color: null, attributes: [], keypoints: { names: ["a", "b"], skeleton: [[0, 1]] } },
+      { name: "car", geometries: ["bbox"], color: null, attributes: [] },
+    ],
+  };
+  const ASSET = { id: "asset-1", width: 100, height: 100 };
+  const wire = (id: string, geometry: Record<string, unknown>): WireAnnotation =>
+    ({
+      id,
+      asset_id: "asset-1",
+      label_class: "person",
+      schema_version: 1,
+      geometry,
+      attributes: {},
+      provenance: "model",
+      model_ref: "m",
+      confidence: 0.7,
+      job_id: null,
+      inference: null,
+    }) as unknown as WireAnnotation;
+  // The kernel's key order, and a key-sorted one: the same label either way.
+  const LOADED = [
+    wire("p1", { type: "keypoints", points: [[10, 10], [20, 20]], visibility: [2, 1] }),
+    wire("p2", { points: [[30, 30], [40, 40]], type: "keypoints" }),
+    { ...wire("box", { type: "bbox", x: 1, y: 1, width: 2, height: 2 }), label_class: "car" } as WireAnnotation,
+  ];
+
+  it("plans nothing for poses nobody touched, whatever their key order, and leaves other geometries alone", () => {
+    const document = poseDocumentFromWire({ asset: ASSET, schema: SCHEMA, annotations: LOADED });
+    expect(planPoseSave(document, LOADED)).toEqual({ created: [], updated: [], deleted: [] });
+  });
+
+  it("sends a corrected proposal with its stored provenance, a new person, and a removed one", () => {
+    let document = poseDocumentFromWire({ asset: ASSET, schema: SCHEMA, annotations: LOADED });
+    const moved = moveJointCommand(document, "p1", 0, [12, 14]);
+    if (moved.kind !== "command") throw new Error("expected a command");
+    document = moved.command.apply(document);
+    const created = newPoseCommand(document, "person", [50, 50], () => "local-1");
+    if (created.kind !== "command") throw new Error("expected a command");
+    document = created.command.apply(document);
+    document = { ...document, annotations: new Map([...document.annotations].filter(([id]) => id !== "p2")) };
+
+    const plan = planPoseSave(document, LOADED);
+    expect(plan.updated.map((one) => [one.id, one.provenance, one.confidence, one.geometry.points[0]])).toEqual([["p1", "model", 0.7, [12, 14]]]);
+    expect(plan.created.map((one) => one.id)).toEqual(["local-1"]);
+    expect(plan.deleted).toEqual(["p2"]);
   });
 });

@@ -15,34 +15,18 @@ import {
 
 import { geometryLabel } from "../data/geometryCategory";
 
-/** Why a keypoints label is listed but cannot be drawn, selected or edited. */
-export const KEYPOINTS_READ_ONLY =
-  "Keypoints can't be drawn or edited here yet; stored keypoints are shown as they are.";
-
 /**
  * Why a declared geometry has no tool yet, keyed by the geometry.
  *
- * Holds `keypoints`: a schema may declare it and stored ones are drawn
- * read-only, but nothing here places or edits one. (`mask` left this list when
- * the brush arrived; it is a drawing tool now.)
+ * Empty: `mask` left it when the brush arrived and `keypoints` when the pose
+ * tool did. The rule it encodes stays — a 2D geometry declared but not drawable
+ * is a disabled choice with its reason, never an absent one.
  *
  * The record is typed on `string` rather than on the geometry union so an entry
  * can name a geometry `drawableGeometries` never returns, which is the case it
  * exists for.
  */
-const PENDING_TOOLS: Readonly<Record<string, string>> = {
-  keypoints: KEYPOINTS_READ_ONLY,
-};
-
-/**
- * Why a class whose stored labels are shown read-only cannot be drawn with, or
- * `null` when it can be drawn with or has nothing shown. A keypoints class with
- * no drawable geometry is such a class; the reason is the strip's own.
- */
-export function readOnlyClassReason(declared: LabelClass): string | null {
-  if (drawableGeometries(declared).length > 0) return null;
-  return declared.geometries.includes("keypoints") ? KEYPOINTS_READ_ONLY : null;
-}
+const PENDING_TOOLS: Readonly<Record<string, string>> = {};
 
 /**
  * What each drawing tool is called on the strip.
@@ -142,7 +126,7 @@ export function accepts(
   return declared !== undefined && drawableGeometries(declared).some((one) => one === tool);
 }
 
-/** Whether the panel's class list carries this class: drawable, or shown read-only. */
+/** Whether the panel's class list carries this class: something can be drawn with it. */
 export function listedInPanel(declared: LabelClass): boolean {
-  return drawableGeometries(declared).length > 0 || readOnlyClassReason(declared) !== null;
+  return drawableGeometries(declared).length > 0;
 }

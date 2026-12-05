@@ -74,6 +74,24 @@ import {
   MASK_UNDO,
   MASK_REDO,
   DELETE_MASK,
+  POSE_UNDO,
+  POSE_REDO,
+  DELETE_POSE,
+  NEXT_JOINT,
+  PREV_JOINT,
+  SKIP_JOINT,
+  TOGGLE_OCCLUDED,
+  NEW_POSE,
+  FINISH_POSE,
+  POSE_ESCAPE,
+  NUDGE_JOINT_LEFT,
+  NUDGE_JOINT_RIGHT,
+  NUDGE_JOINT_UP,
+  NUDGE_JOINT_DOWN,
+  NUDGE_JOINT_LEFT_FAR,
+  NUDGE_JOINT_RIGHT_FAR,
+  NUDGE_JOINT_UP_FAR,
+  NUDGE_JOINT_DOWN_FAR,
   COARSER_SUGGESTION,
   FINER_SUGGESTION,
   TOGGLE_HELP,
@@ -149,6 +167,22 @@ function hostPhrase(name: string): string {
   if (name === MASK_UNDO) return "Undo the last mask edit — masks keep their own history";
   if (name === MASK_REDO) return "Redo the last mask edit";
   if (name === DELETE_MASK) return "Delete the selected mask";
+  if (name === POSE_UNDO) return "Undo the last pose edit — poses keep their own history";
+  if (name === POSE_REDO) return "Redo the last pose edit";
+  if (name === DELETE_POSE) return "Delete the selected person";
+  if (name === NEXT_JOINT) return "Select the next joint, in the skeleton's order";
+  if (name === PREV_JOINT) return "Select the previous joint";
+  if (name === SKIP_JOINT) return "Skip the joint being placed, or mark the selected joint unlabeled";
+  if (name === TOGGLE_OCCLUDED) return "Switch the selected joint between visible and occluded";
+  if (name === NEW_POSE) return "Keypoints: stop placing, so the next press starts a new person";
+  if (name === FINISH_POSE) return "Finish the person being placed";
+  if (name === POSE_ESCAPE) return "Stop placing, or let go of the selected person";
+  if (name === NUDGE_JOINT_LEFT || name === NUDGE_JOINT_RIGHT || name === NUDGE_JOINT_UP || name === NUDGE_JOINT_DOWN) {
+    return "Nudge the selected joint one pixel";
+  }
+  if (name === NUDGE_JOINT_LEFT_FAR || name === NUDGE_JOINT_RIGHT_FAR || name === NUDGE_JOINT_UP_FAR || name === NUDGE_JOINT_DOWN_FAR) {
+    return "Nudge the selected joint ten pixels";
+  }
   if (name === COARSER_SUGGESTION) return "A smaller brush, or a coarser suggested outline";
   if (name === FINER_SUGGESTION) return "A larger brush, or a finer suggested outline";
   return name;

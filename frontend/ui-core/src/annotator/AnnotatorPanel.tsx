@@ -89,7 +89,6 @@ import {
   type AnnotatorStore,
   type AttributeValue,
   type InferenceProvenance,
-  type KeypointLabel,
   type LabelClass,
   type ScanDocument,
   type Selection,
@@ -105,7 +104,7 @@ import { AttributesForm, useAttributesForm, type AttributesHandle } from "./Attr
 import { withAttribute } from "./attributes";
 import { ClassRegion } from "./ClassRegion";
 import type { TrackMark } from "./objectRowModel";
-import { CuboidRow, KeypointRow, Label3DRow, ObjectRow } from "./ObjectRows";
+import { CuboidRow, Label3DRow, ObjectRow } from "./ObjectRows";
 import type { ClassLock } from "./reassignChoices";
 import { listedInPanel } from "./toolChoices";
 import { VertexRegion } from "./VertexRegion";
@@ -162,11 +161,6 @@ export interface AnnotatorPanelProps {
    */
   readonly labels3D?: readonly WireAnnotation[];
   /**
-   * The frame's keypoints, which the document does not hold: listed, counted and
-   * hidden through `hiddenIds`, never selected or edited.
-   */
-  readonly keypoints?: readonly KeypointLabel[];
-  /**
    * A scan's cuboids and polylines, from the scan editor's store: a row selects its label, and
    * deletes it through the same command log as the keyboard, unless `readOnly`
    * or the scan cannot be edited.
@@ -197,6 +191,8 @@ export interface AnnotatorPanelProps {
   readonly tracks?: ReactNode;
   /** The image's masks (`MaskSection`), composed by the page, under the annotations. */
   readonly masks?: ReactNode;
+  /** The image's poses (`PoseSection`), composed by the page, under the masks. */
+  readonly poses?: ReactNode;
   /** For each drawn object a track observes, by its id in the document: what to call the track, and how to show it. */
   readonly trackMarks?: ReadonlyMap<string, TrackMark>;
   /** For each drawn object a track observes, by its id in the document: the class it keeps. */
@@ -220,7 +216,6 @@ export type { TrackMark } from "./objectRowModel";
 const NO_TRACK_MARKS: ReadonlyMap<string, TrackMark> = new Map();
 const NO_CLASS_LOCKS: ReadonlyMap<string, ClassLock> = new Map();
 const NO_SAVED_RECORDS: ReadonlyMap<string, InferenceProvenance> = new Map();
-const NO_KEYPOINTS: readonly KeypointLabel[] = [];
 /** A scan's classes region lists every class it is handed: the scan's own, already chosen. */
 const listsEveryClass = (): boolean => true;
 
@@ -234,13 +229,13 @@ export function AnnotatorPanel({
   classFilterRef,
   onAddClass,
   labels3D = [],
-  keypoints = NO_KEYPOINTS,
   scan = null,
   layout = "card",
   tagsInPanel = true,
   onReturnFocus,
   tracks,
   masks,
+  poses,
   trackMarks = NO_TRACK_MARKS,
   classLocks = NO_CLASS_LOCKS,
   savedRecords = NO_SAVED_RECORDS,
@@ -268,7 +263,7 @@ export function AnnotatorPanel({
       ? []
       : schema.classes.filter(listedInPanel);
 
-  const { rows, cuboidRows, rows3D, keypointRows, total, shownCount, perClass } = panelRows(drawn, scanSnapshot?.document ?? null, labels3D, keypoints, filter);
+  const { rows, cuboidRows, rows3D, total, shownCount, perClass } = panelRows(drawn, scanSnapshot?.document ?? null, labels3D, filter);
 
   const lane =
     snapshot.selection.size === 1
@@ -373,7 +368,6 @@ export function AnnotatorPanel({
             rows={rows}
             cuboidRows={cuboidRows}
             rows3D={rows3D}
-            keypointRows={keypointRows}
             hiddenIds={hiddenIds}
             trackMarks={trackMarks}
             classLocks={classLocks}
@@ -402,6 +396,13 @@ export function AnnotatorPanel({
         <>
           <div className={cn("h-px shrink-0 bg-border", layout === "flush" && "-mx-2")} aria-hidden="true" />
           {masks}
+        </>
+      )}
+
+      {poses !== undefined && poses !== null && (
+        <>
+          <div className={cn("h-px shrink-0 bg-border", layout === "flush" && "-mx-2")} aria-hidden="true" />
+          {poses}
         </>
       )}
 
@@ -618,7 +619,6 @@ function panelRows(
   drawn: readonly Annotation[],
   scanDocument: ScanDocument | null,
   labels3D: readonly WireAnnotation[],
-  keypoints: readonly KeypointLabel[],
   filter: string,
 ) {
   const query = filter.trim().toLowerCase();
@@ -627,15 +627,11 @@ function panelRows(
   const rows = drawn.map((annotation, index) => ({ annotation, index })).filter((row) => matches(row.annotation.label_class));
   const cuboidRows = cuboids.map((annotation, index) => ({ annotation, index: drawn.length + index })).filter((row) => matches(row.annotation.label_class));
   const rows3D = labels3D.map((label, index) => ({ label, index: drawn.length + cuboids.length + index })).filter((row) => matches(row.label.label_class));
-  const keypointRows = keypoints
-    .map((label, index) => ({ label, index: drawn.length + cuboids.length + labels3D.length + index }))
-    .filter((row) => matches(row.label.labelClass));
   const perClass = new Map<string, number>();
   for (const name of [
     ...drawn.map((one) => one.label_class),
     ...cuboids.map((one) => one.label_class),
     ...labels3D.map((one) => one.label_class),
-    ...keypoints.map((one) => one.labelClass),
   ]) {
     perClass.set(name, (perClass.get(name) ?? 0) + 1);
   }
@@ -643,9 +639,8 @@ function panelRows(
     rows,
     cuboidRows,
     rows3D,
-    keypointRows,
-    total: drawn.length + cuboids.length + labels3D.length + keypoints.length,
-    shownCount: rows.length + cuboidRows.length + rows3D.length + keypointRows.length,
+    total: drawn.length + cuboids.length + labels3D.length,
+    shownCount: rows.length + cuboidRows.length + rows3D.length,
     perClass,
   };
 }
@@ -701,7 +696,7 @@ function setAttribute(store: AnnotatorStore, id: string, name: string, value: At
   store.execute(replaceAnnotationCommand(next));
 }
 
-/** The Annotations region's rows: the drawn objects, a scan's cuboids, its read-only 3D labels, then keypoints. */
+/** The Annotations region's rows: the drawn objects, a scan's cuboids, then its read-only 3D labels. */
 function AnnotationsList({
   store,
   snapshot,
@@ -710,7 +705,6 @@ function AnnotationsList({
   rows,
   cuboidRows,
   rows3D,
-  keypointRows,
   hiddenIds,
   trackMarks,
   classLocks,
@@ -728,7 +722,6 @@ function AnnotationsList({
   readonly rows: ReturnType<typeof panelRows>["rows"];
   readonly cuboidRows: ReturnType<typeof panelRows>["cuboidRows"];
   readonly rows3D: ReturnType<typeof panelRows>["rows3D"];
-  readonly keypointRows: ReturnType<typeof panelRows>["keypointRows"];
   readonly hiddenIds: ReadonlySet<string>;
   readonly trackMarks: ReadonlyMap<string, TrackMark>;
   readonly classLocks: ReadonlyMap<string, ClassLock>;
@@ -795,16 +788,6 @@ function AnnotationsList({
           labelClass={label.label_class}
           kind={geometryLabel3D(label.geometry)}
           color={colorOf(label.label_class)}
-        />
-      ))}
-      {keypointRows.map(({ label, index }) => (
-        <KeypointRow
-          key={label.id}
-          label={label}
-          index={index}
-          color={colorOf(label.labelClass)}
-          hidden={hiddenIds.has(label.id)}
-          onToggleVisible={() => toggleHidden(label.id)}
         />
       ))}
     </ul>

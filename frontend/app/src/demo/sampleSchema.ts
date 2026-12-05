@@ -13,15 +13,17 @@
  * | 3 | `daytime` (tag) | `toggle-tag` — a panel row, never the canvas |
  * | 4 | `pedestrian` (bbox) | a **second** bbox class: 1 → 4 must not abandon a half-drawn box |
  * | 5 | `centerline` (polyline) | the polyline tool |
- * | 6 | `pose` (keypoints) | a geometry with no drawing tool — `select`, and nothing drawable |
+ * | 6 | `crate3d` (cuboid_3d) | a geometry with no image tool — `select`, and nothing drawable |
  *
- * The sixth is the one that looks like a mistake and is not. `keypoints` is a legal
- * `GeometryType` for a `LabelClass` that this engine carries and draws read-only but
- * has no tool for; `toolFor` answers `select` for it, and `drawableGeometries` answers `[]`.
+ * The sixth is the one that looks like a mistake and is not. `cuboid_3d` is a legal
+ * `GeometryType` for a `LabelClass` that the image engine carries but has no tool
+ * for (only the scan editor edits one); `toolFor` answers `select` for it, and
+ * `drawableGeometries` answers `[]`. It held `keypoints` until poses gained a
+ * placing tool.
  * Keeping it here is what makes the demo show that state rather than pretend it
  * cannot happen.
  *
- * `centerline` cannot hold that role, because `polyline` has a tool. The role sits
+ * `centerline` and a keypoints class cannot hold that role, because each has a tool. The role sits
  * rather than being deleted with the case — the same move `core/input/_palette.ts`
  * made, one package over, and for the same reason: it is a real state a schema can
  * be in, and the demo exists to show the states.
@@ -43,6 +45,6 @@ export const SAMPLE_SCHEMA = {
     // the branch `LabelClass.color`'s own docstring blesses.
     { name: "pedestrian", geometries: ["bbox"], color: null, attributes: [] },
     { name: "centerline", geometries: ["polyline"], color: "#c084fc", attributes: [] },
-    { name: "pose", geometries: ["keypoints"], color: "#facc15", attributes: [] },
+    { name: "crate3d", geometries: ["cuboid_3d"], color: "#facc15", attributes: [] },
   ],
 } as const;

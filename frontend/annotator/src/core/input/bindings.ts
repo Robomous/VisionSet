@@ -49,8 +49,8 @@
  * cause 1 — so it names none.
  *
  * **`k`, `l`** (keypoint, polyline). v1's tool keys; a tool is a class choice
- * here, and keypoints have no drawing tool. A binding for a tool that cannot
- * exist is one somebody has to remove later.
+ * here, so the keypoints and polyline tools are reached through their classes'
+ * keys like every other drawing tool.
  *
  * **`1`–`6`, `q`/`w`/`e`/`r`, `o`/`e`** — v1's lane-attribute hotkeys. Attributes
  * are schema-declared and an attribute editor is a panel, not a canvas binding.
@@ -153,6 +153,24 @@ import {
   MASK_UNDO,
   MASK_REDO,
   DELETE_MASK,
+  POSE_UNDO,
+  POSE_REDO,
+  DELETE_POSE,
+  NEXT_JOINT,
+  PREV_JOINT,
+  SKIP_JOINT,
+  TOGGLE_OCCLUDED,
+  NEW_POSE,
+  FINISH_POSE,
+  POSE_ESCAPE,
+  NUDGE_JOINT_LEFT,
+  NUDGE_JOINT_RIGHT,
+  NUDGE_JOINT_UP,
+  NUDGE_JOINT_DOWN,
+  NUDGE_JOINT_LEFT_FAR,
+  NUDGE_JOINT_RIGHT_FAR,
+  NUDGE_JOINT_UP_FAR,
+  NUDGE_JOINT_DOWN_FAR,
 } from "./actions";
 import type { Action } from "./actions";
 import { chordOf } from "./keys";
@@ -255,6 +273,42 @@ export const MASK_BINDINGS: readonly Binding[] = [
   { chord: "mod+z", action: { kind: "host", name: MASK_UNDO } },
   { chord: "mod+shift+z", action: { kind: "host", name: MASK_REDO } },
   { chord: "delete", action: { kind: "host", name: DELETE_MASK } },
+];
+
+/**
+ * The overrides a host passes while poses have the keyboard — the keypoints
+ * tool in hand, or a pose selected under the select tool — on `MASK_BINDINGS`'
+ * terms: undo, redo and delete reach the pose document's history, and the joint
+ * keys are live. A host passes `enter` and `escape` only while the pose has
+ * something to finish or let go of, so a polygon's close and a suggestion's
+ * discard keep them otherwise.
+ */
+export const POSE_BINDINGS: readonly Binding[] = [
+  { chord: "mod+z", action: { kind: "host", name: POSE_UNDO } },
+  { chord: "mod+shift+z", action: { kind: "host", name: POSE_REDO } },
+  { chord: "delete", action: { kind: "host", name: DELETE_POSE } },
+  { chord: ".", action: { kind: "host", name: NEXT_JOINT } },
+  { chord: ",", action: { kind: "host", name: PREV_JOINT } },
+  { chord: "u", action: { kind: "host", name: SKIP_JOINT } },
+  { chord: "o", action: { kind: "host", name: TOGGLE_OCCLUDED } },
+  { chord: "n", action: { kind: "host", name: NEW_POSE } },
+  { chord: "enter", action: { kind: "host", name: FINISH_POSE } },
+  { chord: "escape", action: { kind: "host", name: POSE_ESCAPE } },
+];
+
+/**
+ * The arrows, while a joint is selected: they nudge it one image pixel, ten
+ * with Shift, instead of stepping frames. Passed after `POSE_BINDINGS`.
+ */
+export const POSE_NUDGE_BINDINGS: readonly Binding[] = [
+  { chord: "arrowleft", action: { kind: "host", name: NUDGE_JOINT_LEFT } },
+  { chord: "arrowright", action: { kind: "host", name: NUDGE_JOINT_RIGHT } },
+  { chord: "arrowup", action: { kind: "host", name: NUDGE_JOINT_UP } },
+  { chord: "arrowdown", action: { kind: "host", name: NUDGE_JOINT_DOWN } },
+  { chord: "shift+arrowleft", action: { kind: "host", name: NUDGE_JOINT_LEFT_FAR } },
+  { chord: "shift+arrowright", action: { kind: "host", name: NUDGE_JOINT_RIGHT_FAR } },
+  { chord: "shift+arrowup", action: { kind: "host", name: NUDGE_JOINT_UP_FAR } },
+  { chord: "shift+arrowdown", action: { kind: "host", name: NUDGE_JOINT_DOWN_FAR } },
 ];
 
 /**

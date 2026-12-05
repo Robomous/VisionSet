@@ -428,6 +428,39 @@ export {
   type MaskBrushPress,
 } from "./core/mask/maskBrush";
 export { maskOverlay, parseHexColor, type Rgb } from "./core/mask/maskOverlay";
+// Pose authoring: keypoint annotations in a document of their own, joints by name
+export {
+  addPoseAnnotation,
+  addPoseAnnotationCommand,
+  createPoseDocument,
+  isPoseAnnotation,
+  partitionPoses,
+  poseDocumentFromWire,
+  posesInOrder,
+  removePoseAnnotations,
+  removePoseAnnotationsCommand,
+  replacePoseAnnotation,
+  type PoseAnnotation,
+  type PoseDocument,
+} from "./core/pose/poseDocument";
+export { poseEditability, type PoseEditability, type PoseRefusal } from "./core/pose/posePolicy";
+export {
+  classOfPose,
+  isJointPlaced,
+  jointState,
+  moveJointCommand,
+  newPoseCommand,
+  nextUnplacedJoint,
+  nudgeJointCommand,
+  placeJointCommand,
+  placedJointCount,
+  setJointVisibilityCommand,
+  stepJoint,
+  type PoseEditRefusal,
+  type PoseEditRefused,
+  type PoseEditResult,
+} from "./core/pose/poseEdit";
+export { topmostJointAt, type JointRef } from "./core/pose/poseHit";
 // The editor capability contract: what each geometry can do here, and how one is authored
 export {
   ANNOTATION_TASK_NAMES,
@@ -605,6 +638,26 @@ export {
   MASK_REDO,
   DELETE_MASK,
   MASK_BINDINGS,
+  POSE_BINDINGS,
+  POSE_NUDGE_BINDINGS,
+  POSE_UNDO,
+  POSE_REDO,
+  DELETE_POSE,
+  NEXT_JOINT,
+  PREV_JOINT,
+  SKIP_JOINT,
+  TOGGLE_OCCLUDED,
+  NEW_POSE,
+  FINISH_POSE,
+  POSE_ESCAPE,
+  NUDGE_JOINT_LEFT,
+  NUDGE_JOINT_RIGHT,
+  NUDGE_JOINT_UP,
+  NUDGE_JOINT_DOWN,
+  NUDGE_JOINT_LEFT_FAR,
+  NUDGE_JOINT_RIGHT_FAR,
+  NUDGE_JOINT_UP_FAR,
+  NUDGE_JOINT_DOWN_FAR,
   chordOf,
   classAction,
   classHotkeys,

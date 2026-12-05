@@ -59,6 +59,7 @@ from visionset.kernel.domain import (
     CompatibilityQuestion,
     GeometryType,
     InferenceProvenance,
+    KeypointsGeometry,
     LabelClass,
     ModelCapability,
     NoPrompt,
@@ -868,6 +869,7 @@ def pre_label(
     asked = prompt_for(plan.prompt, plan.asked)
     classes = class_by_answer({phrase: phrase for phrase in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
+    slots = keypoint_slots(schema)
     runtime = connection.recorded_runtime
 
     def inference_of(shape: GeometryType) -> InferenceProvenance:
@@ -931,6 +933,7 @@ def pre_label(
                 schema_version=schema.version,
                 class_by_answer=classes,
                 admits=admits,
+                slots=slots,
                 inference_of=inference_of,
             )
             discarded += dropped
@@ -1356,8 +1359,16 @@ class RegionDrop(OpenVocabulary):
 
     #: The label names no phrase that was asked for.
     UNMAPPED_LABEL = "unmapped_label"
-    #: The matched class does not admit the region's shape, or the model never declared it.
+    #: The matched class does not admit the region's shape, or the model never declared it,
+    #: or a keypoints region's point count is not the class's keypoint spec's.
     INCOMPATIBLE_GEOMETRY = "incompatible_geometry"
+
+
+def keypoint_slots(schema: AnnotationSchema) -> dict[str, int]:
+    """The point count each class with a keypoint spec takes, by class name."""
+    return {
+        one.name: len(one.keypoints.names) for one in schema.classes if one.keypoints is not None
+    }
 
 
 def mapped_class(
@@ -1365,16 +1376,27 @@ def mapped_class(
     *,
     classes: Mapping[str, str],
     admits: Mapping[str, frozenset[GeometryType]],
+    slots: Mapping[str, int] | None = None,
 ) -> str | RegionDrop:
     """The class a region is written as, or why it is dropped. Never widened or relabeled.
 
     ``classes`` is :func:`class_by_answer`'s mapping; ``admits`` is each class's
-    geometries narrowed to what the model produces.
+    geometries narrowed to what the model produces; ``slots`` is
+    :func:`keypoint_slots`. A keypoints region is never padded, truncated or
+    reordered onto a spec it does not fit: it is dropped, so one malformed pose
+    cannot refuse the write of everything else answered beside it.
     """
     label_class = classes.get(region.label.casefold())
     if label_class is None:
         return RegionDrop.UNMAPPED_LABEL
     if region.geometry.type not in admits.get(label_class, frozenset()):
+        return RegionDrop.INCOMPATIBLE_GEOMETRY
+    expected = (slots or {}).get(label_class)
+    if (
+        expected is not None
+        and isinstance(region.geometry, KeypointsGeometry)
+        and len(region.geometry.points) != expected
+    ):
         return RegionDrop.INCOMPATIBLE_GEOMETRY
     return label_class
 
@@ -1386,6 +1408,7 @@ def _annotations_from(
     schema_version: int,
     class_by_answer: Mapping[str, str],
     admits: Mapping[str, frozenset[GeometryType]],
+    slots: Mapping[str, int],
     inference_of: Callable[[GeometryType], InferenceProvenance],
 ) -> tuple[list[Annotation], int]:
     """Regions mapped onto a class that was asked for, and how many could not be.
@@ -1412,7 +1435,7 @@ def _annotations_from(
     annotations = []
     discarded = 0
     for region in answer.regions:
-        label_class = mapped_class(region, classes=class_by_answer, admits=admits)
+        label_class = mapped_class(region, classes=class_by_answer, admits=admits, slots=slots)
         if isinstance(label_class, RegionDrop):
             discarded += 1
             continue

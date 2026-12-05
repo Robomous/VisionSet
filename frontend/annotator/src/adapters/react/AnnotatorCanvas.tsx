@@ -202,6 +202,9 @@ import type { MaskEditRefused } from "../../core/mask/maskEdit";
 import { MaskCache, topmostMaskAt } from "../../core/mask/maskHit";
 import type { MaskEditingMode } from "../../core/mask/maskPolicy";
 import type { PaintMode } from "../../core/mask/paint";
+import type { PoseDocument } from "../../core/pose/poseDocument";
+import { moveJointCommand } from "../../core/pose/poseEdit";
+import { topmostJointAt } from "../../core/pose/poseHit";
 import { randomUuid } from "../ids";
 import {
   IDENTITY_VIEWPORT,
@@ -234,6 +237,7 @@ import { layoutZoom } from "./tagLayout";
 import { keypointsWithoutHidden, withoutHidden } from "./visibility";
 import { TransientLayer } from "./TransientLayer";
 import { MaskBrushCursor, MaskLayer, type MaskLayerHandle } from "./MaskLayer";
+import { PoseLayer } from "./PoseLayer";
 
 /** The states a press must hold the pointer for. `drawing-polygon` is not one. */
 const DRAG_STATES: ReadonlySet<InteractionStateType> = new Set([
@@ -294,6 +298,35 @@ export interface MaskCanvasLayer {
   readonly onRefused?: (refusal: Pick<MaskEditRefused, "reason" | "message">) => void;
   /** A stroke landed and changed these masks; `created` when it made the first of them. */
   readonly onPainted?: (changed: readonly string[], created: boolean) => void;
+}
+
+/** A pose, or one joint of it, as the host selects it. */
+export interface PoseSelection {
+  readonly id: string;
+  /** The joint's slot in the class's skeleton, or `null` for the person as a whole. */
+  readonly slot: number | null;
+}
+
+/**
+ * The image's poses: a document of their own, beside the scene's.
+ *
+ * The host holds the document, the selection and what the keypoints tool
+ * places next; the canvas draws the poses above the scene, picks the joint
+ * under a press (before the scene's shapes, except a selected shape's handles),
+ * drags it as one undo step on `store`, and hands a press of the keypoints tool
+ * that lands on no joint to `onPlace`.
+ */
+export interface PoseCanvasLayer {
+  readonly store: AnnotatorStore<PoseDocument>;
+  readonly selected: PoseSelection | null;
+  readonly onSelect: (selected: PoseSelection | null) => void;
+  readonly hiddenIds?: ReadonlySet<string>;
+  /** The keypoints tool's press on no joint, inside the image; `null` where it cannot place — the host says why. */
+  readonly onPlace: ((at: Point) => void) | null;
+  /** What the next press of the keypoints tool places, shown beside the pointer, or `null`. */
+  readonly placingName?: string | null;
+  /** A drag the pose rules refused; nothing was changed. */
+  readonly onRefused?: (message: string) => void;
 }
 
 export interface AnnotatorCanvasProps {
@@ -604,6 +637,8 @@ export interface AnnotatorCanvasProps {
   readonly onGestureChange?: (active: boolean) => void;
   /** The image's raster masks, when the host edits them. See {@link MaskCanvasLayer}. */
   readonly masks?: MaskCanvasLayer | null;
+  /** The image's poses, when the host edits them. See {@link PoseCanvasLayer}. */
+  readonly poses?: PoseCanvasLayer | null;
 }
 
 /** What a host can do to the stage. Read the position through `onViewChange`. */
@@ -650,6 +685,7 @@ export function AnnotatorCanvas({
   onPreciseDevice,
   onGestureChange,
   masks = null,
+  poses = null,
 }: AnnotatorCanvasProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
   const { asset, schema } = snapshot.document;
@@ -690,6 +726,19 @@ export function AnnotatorCanvas({
   const maskLayerRef = useRef<MaskLayerHandle | null>(null);
   const finishBrushNow = useRef<(how: "commit" | "cancel") => void>(() => undefined);
   const [maskCache] = useState(() => new MaskCache());
+  const posesNow = useRef(poses);
+  posesNow.current = poses;
+  const poseDragNow = useRef<{
+    readonly store: AnnotatorStore<PoseDocument>;
+    readonly id: string;
+    readonly slot: number;
+    readonly pressedAt: Point;
+    /** Joint minus press: the joint keeps its place under the pointer instead of jumping to it. */
+    readonly grab: Point;
+    readonly from: Point;
+    moved: boolean;
+    label: string | null;
+  } | null>(null);
 
   // A canvas torn down mid-gesture says the gesture is over — see
   // `onGestureChange`. The ref objects are taken here and read at teardown on
@@ -699,12 +748,16 @@ export function AnnotatorCanvas({
     const interactionAtTeardown = interactionNow;
     const reportAtTeardown = gestureReportNow;
     const strokeAtTeardown = maskStrokeNow;
+    const poseDragAtTeardown = poseDragNow;
     return () => {
       const stroke = strokeAtTeardown.current;
       strokeAtTeardown.current = null;
       // A frame torn down mid-stroke records nothing: its document is going away.
       stroke?.stroke.cancel();
-      if (interactionAtTeardown.current.type !== "idle" || stroke !== null) reportAtTeardown.current?.(false);
+      const drag = poseDragAtTeardown.current;
+      poseDragAtTeardown.current = null;
+      drag?.store.discard();
+      if (interactionAtTeardown.current.type !== "idle" || stroke !== null || drag !== null) reportAtTeardown.current?.(false);
     };
   }, []);
 
@@ -1141,6 +1194,11 @@ export function AnnotatorCanvas({
       event.preventDefault();
       return;
     }
+    if (poseDragNow.current !== null) {
+      if (event.key === "Escape") finishJointDrag("cancel");
+      event.preventDefault();
+      return;
+    }
 
     const keystroke = keystrokeOf({
       // (6) The digit row is a row of positions, not of characters.
@@ -1275,6 +1333,7 @@ export function AnnotatorCanvas({
    */
   function beginPan(event: ReactPointerEvent<HTMLDivElement>): void {
     finishBrush("commit");
+    finishJointDrag("commit");
     if (interactionNow.current.type !== "idle") dispatch({ type: "pointer-cancel" });
     panNow.current = { x: event.clientX, y: event.clientY };
     if (handNow()) setPanning(true);
@@ -1352,6 +1411,69 @@ export function AnnotatorCanvas({
     if (store.selection.size > 0) store.select(clearSelection());
     layer.onSelect(hit.id);
     return true;
+  }
+
+  /**
+   * The joint under a press, if any, is selected — and, where editing, starts a
+   * drag. Answers whether the press landed on a joint, so nothing else hears
+   * it. A press on no joint lets go of the selected pose.
+   */
+  function pickJoint(event: ReactPointerEvent<HTMLDivElement>, point: Point, drag: boolean): boolean {
+    const layer = posesNow.current;
+    if (layer === null) return false;
+    const hit = topmostJointAt(layer.store.document, point, assetTolerances(viewNow.current.zoom).vertex, {
+      ...(layer.hiddenIds === undefined ? {} : { hiddenIds: layer.hiddenIds }),
+      preferId: layer.selected?.id ?? null,
+    });
+    if (hit === null) return false;
+    if (store.selection.size > 0) store.select(clearSelection());
+    if (masksNow.current?.selectedId != null) masksNow.current.onSelect(null);
+    layer.onSelect(hit);
+    if (drag) {
+      const from = layer.store.document.annotations.get(hit.id)?.geometry.points[hit.slot] ?? point;
+      poseDragNow.current = {
+        store: layer.store,
+        id: hit.id,
+        slot: hit.slot,
+        pressedAt: point,
+        grab: [from[0] - point[0], from[1] - point[1]],
+        from,
+        moved: false,
+        label: null,
+      };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      gestureReportNow.current?.(true);
+    }
+    return true;
+  }
+
+  function dragJoint(point: Point): void {
+    const held = poseDragNow.current;
+    if (held === null) return;
+    // A press that stays within the click slop is a click: it selects, and moves nothing.
+    const slop = assetTolerances(viewNow.current.zoom).click;
+    if (!held.moved && Math.hypot(point[0] - held.pressedAt[0], point[1] - held.pressedAt[1]) <= slop) return;
+    held.moved = true;
+    const to: Point = [point[0] + held.grab[0], point[1] + held.grab[1]];
+    const result = moveJointCommand(held.store.document, held.id, held.slot, to);
+    if (result.kind !== "command") {
+      if (result.kind === "refused") posesNow.current?.onRefused?.(result.message);
+      return;
+    }
+    held.label = result.command.label;
+    held.store.stage((document) => result.command.apply(document));
+  }
+
+  /** End the joint drag in flight: `commit` lands it as one undo step, `cancel` drops it. */
+  function finishJointDrag(how: "commit" | "cancel"): void {
+    const held = poseDragNow.current;
+    if (held === null) return;
+    poseDragNow.current = null;
+    const landed = held.store.rendered.annotations.get(held.id)?.geometry.points[held.slot];
+    const unchanged = landed !== undefined && landed[0] === held.from[0] && landed[1] === held.from[1];
+    if (how === "commit" && held.label !== null && !unchanged) held.store.commit(held.label);
+    else held.store.discard();
+    gestureReportNow.current?.(false);
   }
 
   /** The `mask` tool's press: a stroke starts, or the press is refused, or (erasing nothing) ignored. */
@@ -1520,6 +1642,8 @@ export function AnnotatorCanvas({
         point,
         assetTolerances(viewNow.current.zoom).shape,
       );
+      if (pickJoint(event, point, false)) return;
+      if (posesNow.current?.selected != null) posesNow.current.onSelect(null);
       if (pickMask(point, hit !== null)) return;
       store.select(hit === null ? clearSelection() : selectOnly(hit.id));
       return;
@@ -1561,6 +1685,29 @@ export function AnnotatorCanvas({
       return;
     }
 
+    if (poses !== null && poseDragNow.current === null && interactionNow.current.type === "idle") {
+      if (tool === "keypoints") {
+        if (pickJoint(event, point, true)) return;
+        // The surround is not the image: a joint is placed only on it.
+        if (poses.onPlace !== null && withinBounds(point, asset)) poses.onPlace(point);
+        return;
+      }
+      if (tool === "select") {
+        const target = resolveTarget(
+          {
+            document: withoutHidden(store.document, hiddenNow.current),
+            selection: store.selection,
+            tolerances: assetTolerances(viewNow.current.zoom),
+          },
+          point,
+        );
+        // A selected shape's own grips stay the shape's; a joint wins everywhere else.
+        const grip = target.kind === "handle" || target.kind === "vertex" || target.kind === "rotate";
+        if (!grip && pickJoint(event, point, true)) return;
+        if (poses.selected !== null) poses.onSelect(null);
+      }
+    }
+
     if (masks !== null && maskStrokeNow.current === null) {
       if (tool === "mask") {
         beginBrush(event, point);
@@ -1594,6 +1741,7 @@ export function AnnotatorCanvas({
     if (first === undefined || second === undefined) return;
     // A second finger means a pinch: the first finger's dab is not a stroke.
     finishBrush("cancel");
+    finishJointDrag("cancel");
     if (interactionNow.current.type !== "idle") dispatch({ type: "pointer-cancel" });
     panNow.current = null;
     gestureNow.current = {
@@ -1662,6 +1810,10 @@ export function AnnotatorCanvas({
       extendBrush(event);
       return;
     }
+    if (poseDragNow.current !== null) {
+      dragJoint(point);
+      return;
+    }
     setChipHotId(chipsLive() ? (chipUnder(event)?.request.id ?? null) : null);
     dispatch({ type: "pointer-move", point });
   }
@@ -1693,6 +1845,12 @@ export function AnnotatorCanvas({
       finishBrush("commit");
       return;
     }
+    if (poseDragNow.current !== null) {
+      const point = imagePoint(event);
+      if (point !== null) dragJoint(point);
+      finishJointDrag("commit");
+      return;
+    }
     const button = pointerButton(event.button);
     if (button === null) return;
     const point = imagePoint(event);
@@ -1706,6 +1864,7 @@ export function AnnotatorCanvas({
     setPanning(false);
     // An interrupted stroke keeps what was painted, as a lifted one does.
     finishBrush("commit");
+    finishJointDrag("commit");
     dispatch({ type: "pointer-cancel" });
   }
 
@@ -2054,6 +2213,19 @@ export function AnnotatorCanvas({
               zoom={view.zoom}
               handles={!readOnly}
             />
+            {poses !== null && (
+              <PoseLayer
+                store={poses.store}
+                selected={poses.selected}
+                hiddenIds={poses.hiddenIds}
+                zoom={view.zoom}
+                hint={
+                  tool === "keypoints" && hover !== null && poses.onPlace !== null && poses.placingName != null
+                    ? { at: hover, text: poses.placingName }
+                    : null
+                }
+              />
+            )}
             <TransientLayer
               edited={edited}
               state={interaction}

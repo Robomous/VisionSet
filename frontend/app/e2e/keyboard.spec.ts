@@ -64,8 +64,8 @@ test("the digits activate the schema's classes in authored order", async ({ page
 });
 
 /**
- * `pose` is declared `keypoints` — a nameable `GeometryType` with no `Geometry`
- * variant. `toolFor` answers `select` for it, so activating it draws nothing.
+ * `crate3d` is declared `cuboid_3d` — a nameable `GeometryType` with no image
+ * tool. `toolFor` answers `select` for it, so activating it draws nothing.
  *
  * `polyline` cannot hold this role, because it has a variant and a tool;
  * `polyline.spec.ts` covers that, and this scenario keeps the state a

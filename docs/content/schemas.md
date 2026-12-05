@@ -244,9 +244,9 @@ unset, so a schema or manifest written before it keeps its bytes and hash.
 
 **The count rule.** With a spec, a keypoints annotation must carry exactly `len(names)` points,
 point `i` being `names[i]`, or it is refused with `KEYPOINT_COUNT_MISMATCH` (422); the release gate
-re-checks the count against the active schema. Without a spec any count of at least one is accepted. The annotator displays keypoints read-only and
-has no tool to place or move them: for 1.0 keypoints are import- and SDK-only, and that is the stable
-support, not a gap awaiting a tool.
+re-checks the count against the active schema. Without a spec any count of at least one is accepted. The annotator places and corrects poses only against a class that
+declares names, in that order; a class without them is refused with the reason, and a stored pose whose
+count is not the spec's is shown locked and kept as stored.
 See [annotations](annotations.md#keypoints-are-an-ordered-list-of-named-positions).
 
 **Evolution.** Position is identity, so changing what a position means is destructive for the

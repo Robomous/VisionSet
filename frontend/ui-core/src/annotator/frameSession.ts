@@ -45,6 +45,7 @@
  *
  * An image's raster masks are a third document of the same kind: built and
  * rebuilt with the others, planned by `planMaskSave`, sent in the same save.
+ * Its poses (keypoints annotations) are a fourth, planned by `planPoseSave`.
  *
  * ## Plain TypeScript with a subscription
  *
@@ -60,15 +61,18 @@ import {
   documentFromWire,
   maskDocumentFromWire,
   parseAssetDescriptor,
+  poseDocumentFromWire,
   scanDocumentFromWire,
   type AssetDescriptor,
   type MaskDocument,
+  type PoseDocument,
   type ScanDocument,
 } from "@visionset/annotator";
 
 import {
   mergePlans,
   planMaskSave,
+  planPoseSave,
   planSave,
   planScanSave,
   sameAnnotations,
@@ -87,6 +91,8 @@ export interface FrameState {
   readonly scanStore: AnnotatorStore<ScanDocument> | null;
   /** An image's raster masks, in their own store and history; `null` on a scan. Replaced with `store`. */
   readonly maskStore: AnnotatorStore<MaskDocument> | null;
+  /** An image's poses, in their own store and history; `null` on a scan. Replaced with `store`. */
+  readonly poseStore: AnnotatorStore<PoseDocument> | null;
   /** The frame's rows as the server holds them, as far as this page knows. */
   readonly server: readonly WireAnnotation[];
   /** Local id → the server's id, for each shape created here and stored. */
@@ -127,16 +133,27 @@ function maskStoreOf(
       });
 }
 
+function poseStoreOf(
+  asset: AssetDescriptor,
+  schema: unknown,
+  annotations: readonly unknown[],
+): AnnotatorStore<PoseDocument> | null {
+  return asset.modality === "point_cloud"
+    ? null
+    : new AnnotatorStore<PoseDocument>(poseDocumentFromWire({ asset, schema, annotations }));
+}
+
 /** Every store, from one read or one document's worth of annotations. */
 function storesOf(
   asset: AssetDescriptor,
   schema: unknown,
   annotations: readonly unknown[],
-): Pick<FrameState, "store" | "scanStore" | "maskStore"> {
+): Pick<FrameState, "store" | "scanStore" | "maskStore" | "poseStore"> {
   return {
     store: storeOf(asset, schema, annotations),
     scanStore: scanStoreOf(asset, schema, annotations),
     maskStore: maskStoreOf(asset, schema, annotations),
+    poseStore: poseStoreOf(asset, schema, annotations),
   };
 }
 
@@ -168,11 +185,12 @@ export class FrameSession {
 
   /** What a save sent now would carry — read live, never from a render. */
   plan(): SavePlan<PlannedAnnotation> {
-    const { store, scanStore, maskStore, server, minted } = this.state;
+    const { store, scanStore, maskStore, poseStore, server, minted } = this.state;
     return mergePlans(
       planSave(store.document, server, minted),
       ...(scanStore === null ? [] : [planScanSave(scanStore.document, server, minted)]),
       ...(maskStore === null ? [] : [planMaskSave(maskStore.document, server, minted)]),
+      ...(poseStore === null ? [] : [planPoseSave(poseStore.document, server, minted)]),
     );
   }
 
@@ -213,11 +231,13 @@ export class FrameSession {
     const { document } = this.state.store;
     const scanAnnotations = [...(this.state.scanStore?.document.annotations.values() ?? [])];
     const masks = [...(this.state.maskStore?.document.annotations.values() ?? [])];
+    const poses = [...(this.state.poseStore?.document.annotations.values() ?? [])];
     this.set({
       ...this.state,
       store: storeOf(document.asset, schema, [...document.annotations.values()]),
       scanStore: scanStoreOf(document.asset, schema, scanAnnotations),
       maskStore: maskStoreOf(document.asset, schema, masks),
+      poseStore: poseStoreOf(document.asset, schema, poses),
     });
   }
 

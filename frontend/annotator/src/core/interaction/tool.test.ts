@@ -25,14 +25,15 @@ function classOf(name: string, ...geometries: LabelClass["geometries"]): LabelCl
   return { name, geometries, color: null, attributes: [] };
 }
 
-/** A box, a box-or-polygon, a pure tag, a tag that is also drawable, a mask, and keypoints. */
+/** A box, a box-or-polygon, a pure tag, a tag that is also drawable, a mask, keypoints, and a cuboid. */
 const CLASSES = [
   classOf("box-only", "bbox"),
   classOf("either", "bbox", "polygon"),
   classOf("tag-only", "classification_tag"),
   classOf("tag-and-box", "bbox", "classification_tag"),
   classOf("painted", "mask"),
-  classOf("unbuildable", "keypoints"),
+  classOf("posed", "keypoints"),
+  classOf("unbuildable", "cuboid_3d"),
 ];
 
 const SCHEMA: AnnotationSchema = {
@@ -49,11 +50,13 @@ const DOCUMENT: AnnotationDocument = createDocument(ASSET, SCHEMA);
 describe("which of a class's geometries can be drawn", () => {
   it("lists only the ones with a tool behind them", () => {
     expect(drawableGeometries(classOf("x", "bbox", "polygon"))).toEqual(["bbox", "polygon"]);
-    // `classification_tag` has no canvas gesture and `keypoints` no tool yet,
+    // `classification_tag` has no canvas gesture and `cuboid_3d` no image tool,
     // so both drop out — and the class is still drawable through what is left.
-    expect(drawableGeometries(classOf("x", "keypoints", "polyline", "classification_tag"))).toEqual([
+    expect(drawableGeometries(classOf("x", "cuboid_3d", "polyline", "classification_tag"))).toEqual([
       "polyline",
     ]);
+    // A pose is placed with the keypoints tool, after the brush.
+    expect(drawableGeometries(classOf("x", "keypoints", "mask", "bbox"))).toEqual(["bbox", "mask", "keypoints"]);
     // A mask is painted with the brush, after every shape tool.
     expect(drawableGeometries(classOf("x", "mask", "polygon"))).toEqual(["polygon", "mask"]);
   });
@@ -64,7 +67,7 @@ describe("which of a class's geometries can be drawn", () => {
 
   it("is empty for a class that draws nothing, whichever reason", () => {
     expect(drawableGeometries(classOf("x", "classification_tag"))).toEqual([]);
-    expect(drawableGeometries(classOf("x", "keypoints"))).toEqual([]);
+    expect(drawableGeometries(classOf("x", "cuboid_3d"))).toEqual([]);
   });
 
   it("answers in one order, whatever order the class was written in", () => {
@@ -112,6 +115,10 @@ describe("resolving the tool", () => {
 
   it("answers the brush for a mask class", () => {
     expect(toolFor(DOCUMENT, "painted", "bbox")).toBe("mask");
+  });
+
+  it("answers the keypoints tool for a pose class", () => {
+    expect(toolFor(DOCUMENT, "posed", "bbox")).toBe("keypoints");
   });
 
   it("draws with a class that is both taggable and drawable", () => {

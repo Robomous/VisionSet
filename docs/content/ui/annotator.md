@@ -256,7 +256,7 @@ about the sequence rather than the frame, *what follows this object from frame t
 not in the panel either, but in a popover opened from the rail (below).
 
 **A region with nothing to show is not rendered**, and its divider goes with it: no class
-anything can be drawn with and no keypoints class, or no class declaring a tag. A heading over an empty box is a
+anything can be drawn with, or no class declaring a tag. A heading over an empty box is a
 claim that something is missing. Annotations is the exception and always renders — an empty
 frame is the normal state of a fresh one, and it says so in words.
 
@@ -265,11 +265,10 @@ opening the add-a-class dialog; then a `Filter classes…` input; then the rows 
 above. Its height is **content-driven and stated in rows**: a floor of one 28px row, one
 row per class after that, a ceiling of 6 (168px), after which the region is fixed and the list
 scrolls inside it — eight 32px rows left a 700px window about three objects below. The count it is computed from is the **schema's listed classes** — the
-drawable ones and any keypoints class — never the filtered ones — a height that tracked the filter would reflow the region below it
+drawable ones — never the filtered ones — a height that tracked the filter would reflow the region below it
 on every keystroke. The header and the filter are not rows and do not scroll away. A
-keypoints class nothing can draw is listed and counted as a disabled row;
-hovering it shows the Keypoints tool's reason, it has no digit, and a filter's Enter
-skips it.
+keypoints class is a drawable class like any other and has its digit; one with no named keypoints
+is armed all the same, and the tool's bar says why it cannot place (below).
 
 **Tags (from the rail or the stage).** In the editor they open beside the rail's tag button (`t`) — on a
 scan too — or under the stage's row of tag chips — as a popover that Escape or an outside press closes; a host with no rail renders them as the panel's
@@ -316,9 +315,8 @@ The `⋯` — and a right-click on the row, which selects it — opens the row's
 attributes*, **Class ▸** (the same `reassignChoices` rows the canvas's right-click and object bar
 draw, digits included, a refused class disabled with its reason), *Show track* when a track
 follows the object, *Hide*, and *Delete* last. A write the frame does not permit is absent from
-it. A keypoints label is listed after the drawn shapes, numbered and counted with them, reading
-`keypoints · view only`: it cannot be selected or deleted, hovering that shows the Keypoints
-tool's reason, and its hide action hides it from the canvas like any other row. A scan's cuboid
+it. A pose is not a row here: the panel lists it in its own Poses region (below), and the eye
+hides it from the canvas like any other object. A scan's cuboid
 or 3D polyline reads `3D box` or `3D polyline` and its true attributes on the values line
 (`3D box · parked`), and, selected, its extents and heading on a second line (`4.60 × 1.90 ×
 1.55 m · yaw 0°`; a polyline's vertex count); it selects from its row, its eye hides it from
@@ -630,15 +628,14 @@ it from there.
 The rail lists the project's whole set of tools whatever class is held: arming a box never hides
 the polygon another class draws, and pressing a shape the held class cannot produce arms the first
 class that can. A `mask` class gets the **brush** (below), reached by its digit like any shape. A
-`keypoints` class gets a disabled Keypoints button carrying the reason: the annotator
-draws its labels read-only and has no tool to place or move their points - keypoints are
-import- and SDK-only for 1.0, and that is the stable support. A visible keypoint is
+`keypoints` class gets the **Keypoints tool** (below), reached by its digit like any shape. A
+visible keypoint is
 a filled dot in the class colour, an occluded one a hollow dot whose outline is six even dashes,
 and an unlabeled one is not drawn; the class's skeleton edges join drawn points at full opacity,
 dashed where an end is occluded, and no edge reaches an unlabeled point. A visible dot is ringed
-in white, so it reads on a dark or a busy picture with no dark edge anywhere. Keypoints are
-listed in the panel and hidden there or by the rail like any object, but never selected, and a
-save never sends them. Switching to a class that forbids the active tool never
+in white, so it reads on a dark or a busy picture with no dark edge anywhere. The selected
+person's edges are heavier, and the selected joint wears a wider ring and its name. Poses are
+listed in the panel and hidden there or by the rail like any object. Switching to a class that forbids the active tool never
 strands it — the derived tool resolves to the class's first allowed shape — and choosing
 *which* class among several that draw the same shape is the class list's.
 **The rail picks how to draw; it does not add classes** — a class is added from the panel's
@@ -769,6 +766,34 @@ for a model's mask. Masks a model or an import made carry a tick box: untick the
 and press *Keep N, discard M*. That deletes the unticked ones as one undo step and keeps the rest
 exactly as they were, provenance included; nothing is written until the frame saves. A model's mask
 the brush corrects stays the model's.
+
+**While the Keypoints tool is in hand, the tool's bar carries it** (`PoseOptions`): which joint the
+next press places (*Person 2 · next · left knee · 14/17*, or *A press starts a new person*), *Skip*
+(`U`), *Finish* (`Enter`) and *New person* (`N`). A press places the joint in hand and moves on to
+the next unlabeled one, in the order the class's schema names them; a skipped joint stays
+unlabeled. A class with no named keypoints, a frame that is not an image, or a class with a
+required attribute that has no default (a new person only) replaces the controls with the reason
+and places nothing. With the tool in hand or a person selected, a joint is picked by pressing it
+and dragged; `.` and `,` select the next and previous joint, `O` switches it between visible and
+occluded, `U` marks it unlabeled, and the arrows nudge it one pixel, ten with `Shift`. `Delete`
+removes the selected person, `Escape` stops placing or lets go of the person, and a joint that
+cannot land says why in a notice at the stage's top right.
+
+**Poses have their own undo history.** While the tool is in hand or a person is selected, `Mod+Z`,
+`Mod+Shift+Z` and `Delete` act on poses, and the bar's undo and redo do too. Each placement,
+drag, nudge and visibility change is one step. A save, by `Mod+S` or the autosave, sends the
+frame's poses with its shapes, slot for slot.
+
+**The panel lists the frame's poses** (`PoseSection`), below the annotations: one row per person,
+with the class, the joints placed (*14/17 joints*) and an eye. Selecting one opens its joints by
+name, each with a *Place* control that makes the next press place that joint and a Visible,
+Occluded or Unlabeled choice, and who made it, with the model's confidence for the whole person
+read-only; confidence and a joint's visibility are different facts and never share a control.
+People a model or an import made carry a tick box: untick the ones to throw away and press *Keep
+N, discard M*, one undo step; the kept ones stay as they were, provenance included, and a model's
+person the editor corrects stays the model's. A person whose point count is not the class's
+skeleton is shown with a lock and kept exactly as stored, because which point is which joint is
+unknown. Left and right are the schema's names; the editor never swaps or mirrors them.
 
 **At the rail's foot, the two controls about looking rather than drawing**: hide/show all
 objects (`Eye` / `EyeOff`, pressed while everything is hidden), which writes the same hidden

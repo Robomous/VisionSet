@@ -53,6 +53,8 @@ import type { Action } from "./actions";
 import {
   CLASS_HOTKEY_DIGITS,
   DEFAULT_BINDINGS,
+  POSE_BINDINGS,
+  POSE_NUDGE_BINDINGS,
   classAction,
   defaultRegistry,
   classHotkeys,
@@ -339,6 +341,41 @@ describe("hotkeyForClass", () => {
 
   it("answers null for a class the schema does not declare", () => {
     expect(hotkeyForClass(PALETTE_SCHEMA, "unicorn")).toBeNull();
+  });
+});
+
+describe("the pose overrides", () => {
+  const POSES = registryOf([...DEFAULT_BINDINGS, ...POSE_BINDINGS, ...POSE_NUDGE_BINDINGS]);
+  const host = (name: string): Action => ({ kind: "host", name });
+  const ROWS: readonly { readonly key: string; readonly held?: Partial<KeyPress>; readonly name: string }[] = [
+    { key: "z", held: MOD, name: "pose-undo" },
+    { key: "Z", held: { ctrlKey: true, shiftKey: true }, name: "pose-redo" },
+    { key: "Delete", name: "delete-pose" },
+    { key: ".", name: "next-joint" },
+    { key: ",", name: "prev-joint" },
+    { key: "u", name: "skip-joint" },
+    { key: "o", name: "toggle-occluded" },
+    { key: "n", name: "new-pose" },
+    { key: "Enter", name: "finish-pose" },
+    { key: "Escape", name: "pose-escape" },
+    { key: "ArrowLeft", name: "nudge-joint-left" },
+    { key: "ArrowRight", name: "nudge-joint-right" },
+    { key: "ArrowUp", name: "nudge-joint-up" },
+    { key: "ArrowDown", name: "nudge-joint-down" },
+    { key: "ArrowLeft", held: { shiftKey: true }, name: "nudge-joint-left-far" },
+    { key: "ArrowRight", held: { shiftKey: true }, name: "nudge-joint-right-far" },
+    { key: "ArrowUp", held: { shiftKey: true }, name: "nudge-joint-up-far" },
+    { key: "ArrowDown", held: { shiftKey: true }, name: "nudge-joint-down-far" },
+  ];
+
+  for (const row of ROWS) {
+    it(`${row.key} reaches ${row.name}`, () => {
+      expect(resolve(POSES, keystroke(row.key, row.held))).toEqual(host(row.name));
+    });
+  }
+
+  it("covers every override row", () => {
+    expect(ROWS).toHaveLength(POSE_BINDINGS.length + POSE_NUDGE_BINDINGS.length);
   });
 });
 

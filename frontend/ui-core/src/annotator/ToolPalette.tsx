@@ -54,10 +54,10 @@
  * said "this schema has no lanes", which was false. It has a tool now, so the
  * button is live and the sentence is gone.
  *
- * `mask` followed it: the brush paints one, so its button is live too.
- * `PENDING_TOOLS` holds `keypoints`. The rule it encodes — *declared but not
- * drawable is disabled-with-reason, never absent* — is why a schema declaring
- * it gets a disabled button.
+ * `mask` followed it: the brush paints one, so its button is live too, and
+ * `keypoints` after it, placed joint by joint. `PENDING_TOOLS` is empty now; the
+ * rule it encodes — *declared but not drawable is disabled-with-reason, never
+ * absent* — still holds for the next geometry declared before its tool.
  *
  * ## The suggest button is the one control here that is a mode
  *

@@ -323,8 +323,13 @@ ever sorts, deduplicates, pads or truncates the list, and two keypoints may shar
 landmark each position is comes from the class's keypoint spec, when it declares one; see
 [schemas](schemas.md#a-keypoints-class-may-name-its-points-and-join-them).
 
-**Keypoints are import- and SDK-only for 1.0.** The annotator draws them read-only and has no tool to place
-or move their points; that is the stable support, not a gap awaiting a tool.
+**Keypoints are authored in the browser.** With a class that declares a named skeleton, the
+keypoints tool places one person joint by joint in the schema's order, each press taking the next
+unlabeled joint; a joint can then be dragged, nudged, skipped, marked occluded or unlabeled, and
+undone, and a person is deleted as a whole. A class with no named keypoints is refused with the
+reason, and a stored pose whose point count is not the spec's is shown locked and kept as stored.
+A model's or an import's poses are reviewed in the panel: correct the joints you keep, discard the
+rest. See [the annotator](ui/annotator.md#the-tool-strip).
 
 **Visibility** is the polyline's field under the same validator: one `VertexVisibility` per point,
 `0` unlabeled, `1` occluded, `2` visible, only as strict JSON integers (see
@@ -749,9 +754,10 @@ These are the stable behaviour, checked end to end by
   after approval `DELETE /batches/{id}/assets` is 409 `BATCH_NOT_EDITABLE`, and the way to exclude
   a frame is the job review's Exclude (the `skip` move). Deleting a whole batch is a separate, confirmed act: `DELETE /batches/{id}`
   without `?confirm=true` is 409 `CONFIRMATION_REQUIRED`, and the browser asks first.
-- **Keypoints are import- and SDK-authored.** The editor stores and draws them but has no tool to
-  create or move them. Masks are painted and erased, not reshaped: there is no merge, split or
-  polygon-region control (see [the tool strip](ui/annotator.md#the-tool-strip)).
+- **A pose is corrected joint by joint.** There is no whole-person move, scale or mirror, and no
+  left/right mapping: the editor never swaps a left joint for a right one. Masks are painted and
+  erased, not reshaped: there is no merge, split or polygon-region control (see
+  [the tool strip](ui/annotator.md#the-tool-strip)).
 
 ## Keys are bound in one place, and the table is data
 
@@ -786,11 +792,19 @@ thing that turns one into a store call.
 | `s` | toggle Suggest, where the host has a model connection | **new** |
 | `[` / `]` | coarser or finer suggestion, while one is showing; otherwise the brush's size, while the brush is in hand | **new** |
 | `e` | toggle the brush between paint and erase, while the brush is in hand | **#1505** |
-| `n` | the brush's next stroke starts a new mask | **#1505** |
+| `n` | the brush's next stroke starts a new mask; with the keypoints tool, the next press starts a new person | **#1505**, **#1508** |
+| `.` / `,` | select the next / previous joint of the selected pose, in the skeleton's order | **#1508** |
+| `u` | skip the joint being placed, or mark the selected joint unlabeled | **#1508** |
+| `o` | switch the selected joint between visible and occluded | **#1508** |
+| `arrowleft` / `arrowright` / `arrowup` / `arrowdown` | while a joint is selected, nudge it one image pixel; with `shift`, ten | **#1508** |
 
 While the brush is in hand or a mask is selected, `MASK_BINDINGS` overrides `mod+z`,
 `mod+shift+z` and `delete` so they act on the mask document's own history and selection, not the
-scene's.
+scene's. While the keypoints tool is in hand, or a pose is selected under the select tool, `POSE_BINDINGS` does the same
+for the pose document and also binds `.`, `,`, `u`, `o`, `n`, `enter` (finish the person being
+placed) and `escape` (stop placing, or let go of the selected person), both only while there is
+something to finish or let go of and no suggestion is open; the arrows nudge a selected
+joint instead of stepping frames.
 
 The three-part fold - defaults, then `classHotkeys(schema)`, then a host's overrides - is
 **`defaultRegistry(schema, overrides)`**, exported so the adapter that resolves a keystroke and
@@ -1177,8 +1191,8 @@ than half of them describe things this build does not do.
 | `lane-export.spec.ts` | 206 | **Superseded rather than ported.** #223 landed the lane formats as `visionset.formats` plugins, and they are tested where the other exporters are: `tests/formats/test_lanes.py` ports v1's 53 unit tests, and `test_report_agreement.py` checks each one's report against the bytes it wrote. v1's spec drove per-item HTTP export endpoints that have no counterpart here |
 
 The demo's **sixth** class, `pose`, is that state made visible - it is declared `keypoints`,
-`toolFor` answers `select` for it, and a scenario asserts that activating it draws nothing. The kernel has
-since gained the geometry and the annotator draws it read-only; the demo class stays because no drawing tool exists.
+`toolFor` answers `select` for it, and a scenario asserts that activating it draws nothing. The kernel and the
+annotator have since gained the geometry and its tool; the demo class stays because the showcase canvas is given no pose layer.
 `centerline` held the role twice and lost it twice: #223 made it a carryable geometry with
 no drawing tool, and #342 gave it the tool. The role moved to a class genuinely still in
 that position rather than being deleted along with the case, because a schema really can be
@@ -1534,9 +1548,9 @@ active class to one that derives the tool asked for. Two consequences, both deli
   classes; with `pedestrian` held the box button is already lit, and re-pointing the class
   at `vehicle` would silently change what the next shape is labelled.
 - The strip lists **one button per distinct drawable geometry**, built from
-  `drawableGeometry`. A `classification_tag` and a `keypoints` class both answer `null`,
-  and the demo schema declares both - so the two omissions are visible rather than
-  theoretical. `polyline` was the second of these until #342 gave it a tool.
+  `drawableGeometry`. A `classification_tag` answers `null`, and the demo strip leaves out
+  `mask` and `keypoints` because its canvas is given neither layer - so the omissions are
+  visible rather than theoretical. `polyline` was one of these until #342 gave it a tool.
 
 ### `onViewChange`, and the one place a default is a lie
 
@@ -1652,8 +1666,8 @@ fall out and both are load-bearing:
   labelled without moving the tool. Choosing *which* class is the Labels tab's job.
 - The strip lists one button per distinct **drawable geometry**, from
   `drawableGeometry` - never one per class, and never a hardcoded list. A
-  `classification_tag` and a `keypoints` class both answer `null` and neither gets
-  a canvas tool; `polyline` did until #342.
+  `classification_tag` answers `null` and gets no canvas tool; `polyline` did until #342,
+  and `keypoints` until the pose tool.
 
 **Without it the page opened in a mode where dragging did nothing** (#198). The
 page starts with no active class, so `toolFor` answers `select`; the capability was

@@ -46,11 +46,11 @@ test("the strip lists the schema's tools, follows the hotkeys, and never rewrite
   await expect(page.getByTestId("tool-polygon")).toBeVisible();
   // `centerline` is a polyline and has a tool.
   await expect(page.getByTestId("tool-polyline")).toBeVisible();
-  // `daytime` is a tag and `pose` is keypoints: `drawableGeometry` answers `null`
+  // `daytime` is a tag and `crate3d` a cuboid: `drawableGeometry` answers `null`
   // for both, so neither gets a canvas tool. The demo's schema declares them so
   // that this omission is a visible fact rather than an untested claim.
   await expect(page.getByTestId("tool-classification_tag")).toHaveCount(0);
-  await expect(page.getByTestId("tool-keypoints")).toHaveCount(0);
+  await expect(page.getByTestId("tool-cuboid_3d")).toHaveCount(0);
 
   await expect(page.getByTestId("tool-select")).toHaveAttribute("data-active", "true");
 
@@ -63,8 +63,8 @@ test("the strip lists the schema's tools, follows the hotkeys, and never rewrite
     // not either — which is the whole reason it reads `toolFor` rather than the
     // class name.
     ["4", "tool-bbox"],
-    // `centerline` is a polyline and has a tool. Digit 6 is `pose`,
-    // which is keypoints — declared, drawable by nothing, so the strip stays on
+    // `centerline` is a polyline and has a tool. Digit 6 is `crate3d`,
+    // a cuboid — declared, drawable by nothing here, so the strip stays on
     // select and offers no button for it at all.
     ["5", "tool-polyline"],
     ["6", "tool-select"],

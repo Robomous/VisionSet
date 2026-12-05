@@ -39,13 +39,12 @@
  * them never also selects, without a propagation rule anyone has to remember.
  */
 
-import type { Annotation, AnnotationSchema, InferenceProvenance, KeypointLabel, LabelClass, ScanAnnotation } from "@visionset/annotator";
+import type { Annotation, AnnotationSchema, InferenceProvenance, LabelClass, ScanAnnotation } from "@visionset/annotator";
 import { Eye, EyeOff, MoreHorizontal, Route, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { ItemMenuBody } from "../patterns/ItemMenu";
-import { geometryLabel } from "../data/geometryCategory";
 import { classColor } from "../palette";
 import type { MenuGroups } from "../patterns/itemMenuModel";
 import { missingRequired, rowChips, type ValueChip } from "./attributes";
@@ -53,7 +52,6 @@ import { TracksIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { NOT_RECORDED, marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type RecordLine, type TrackMark } from "./objectRowModel";
 import type { ClassLock } from "./reassignChoices";
-import { KEYPOINTS_READ_ONLY } from "./toolChoices";
 import { ValueChips } from "./ValueChips";
 
 function MarkGlyph({ kind }: { readonly kind: Mark["kind"] }): JSX.Element {
@@ -625,53 +623,6 @@ export function Label3DRow({ index, labelClass, kind, color }: { readonly index:
   return (
     <RowShell index={index} selected={false} hidden={false} readOnly>
       <RowLine number={index + 1} color={color} labelClass={labelClass} classTestId={`object-class-${index}`} words={kind} selected={false} hidden={false} status={<StatusMark index={index} marks={[]} />} interactive spoken />
-    </RowShell>
-  );
-}
-
-/** One keypoints label: listed and hideable, never selected or edited, with the tool strip's reason on hover. */
-export function KeypointRow({
-  label,
-  index,
-  color,
-  hidden,
-  onToggleVisible,
-}: {
-  readonly label: KeypointLabel;
-  readonly index: number;
-  readonly color: string;
-  readonly hidden: boolean;
-  readonly onToggleVisible: () => void;
-}): JSX.Element {
-  const number = index + 1;
-  return (
-    <RowShell index={index} selected={false} hidden={hidden} readOnly>
-      <RowLine
-        number={number}
-        color={color}
-        labelClass={label.labelClass}
-        classTestId={`object-class-${index}`}
-        words={
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <span data-testid={`object-read-only-${index}`} tabIndex={0} className="rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40">
-                {geometryLabel("keypoints")} · view only
-                <span className="sr-only">. {KEYPOINTS_READ_ONLY}</span>
-              </span>
-            </TooltipTrigger>
-            <TooltipContent side="left">{KEYPOINTS_READ_ONLY}</TooltipContent>
-          </Tooltip>
-        }
-        selected={false}
-        hidden={hidden}
-        status={<StatusMark index={index} marks={marksOf({ missing: [], hidden })} />}
-        interactive
-      />
-      <FloatingActions selected={false}>
-        <ActionButton label={hidden ? `Show object ${number}` : `Hide object ${number}`} tooltip={hidden ? "Show" : "Hide"} testId={`object-visibility-${index}`} onPress={onToggleVisible}>
-          {hidden ? <EyeOff className="size-3.5" aria-hidden="true" /> : <Eye className="size-3.5" aria-hidden="true" />}
-        </ActionButton>
-      </FloatingActions>
     </RowShell>
   );
 }

@@ -267,10 +267,7 @@ describe("a class row", () => {
     expect(screen.getByTestId("class-count").textContent).toBe("2");
   });
 
-  it("lists a keypoints class as a disabled row that does not arm it", async () => {
-    // Nothing draws a keypoints class — its labels are on the canvas — so the row
-    // is there, counted, and refuses the press. `aria-disabled` rather than
-    // `disabled` keeps it focusable, which is what lets its reason open.
+  it("lists a keypoints class as an ordinary row that arms it, since the pose tool draws one", async () => {
     const keypoints = {
       ...MIXED,
       classes: [
@@ -282,11 +279,11 @@ describe("a class row", () => {
     render(mountMixed({ schema: keypoints, onActivateClass }));
 
     const row = screen.getByTestId("class-row-pose");
-    expect(row.getAttribute("aria-disabled")).toBe("true");
+    expect(row.getAttribute("aria-disabled")).toBeNull();
     expect(screen.getByTestId("class-count").textContent).toBe("2");
 
     await userEvent.click(row);
 
-    expect(onActivateClass).not.toHaveBeenCalled();
+    expect(onActivateClass).toHaveBeenCalledWith("pose");
   });
 });

@@ -481,7 +481,8 @@ const IDLE_ROW: Row<"idle"> = {
       if (context.labelClass === null) return stay(turn);
       // The brush paints the host's mask document, never the scene: the adapter
       // routes its presses away from the machine, and one that arrives anyway draws nothing.
-      if (context.tool === "mask") return stay(turn);
+      // The pose tool, likewise, places joints in the host's pose document.
+      if (context.tool === "mask" || context.tool === "keypoints") return stay(turn);
       const at = inFrame(context, event.point);
       const cleared: readonly Effect[] = [{ kind: "select", selection: clearSelection() }];
       if (context.tool === "bbox" || context.tool === "obb") {

@@ -44,7 +44,7 @@ export interface GeometryIconProps {
   /**
    * A `Tool`, or a geometry name that is not one — the suggest bar passes the
    * shape it asks a model for, and the strip passes a geometry declared before
-   * it is drawable (`mask` and `keypoints` today). Anything unrecognised answers
+   * it is drawable. Anything unrecognised answers
    * the pointer, which is what `select` draws.
    */
   readonly tool: string;
