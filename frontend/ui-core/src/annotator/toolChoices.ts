@@ -22,15 +22,15 @@ export const KEYPOINTS_READ_ONLY =
 /**
  * Why a declared geometry has no tool yet, keyed by the geometry.
  *
- * Holds `mask` and `keypoints`: a schema may declare either and stored ones are
- * carried — keypoints drawn read-only — but nothing here draws or edits one.
+ * Holds `keypoints`: a schema may declare it and stored ones are drawn
+ * read-only, but nothing here places or edits one. (`mask` left this list when
+ * the brush arrived; it is a drawing tool now.)
  *
  * The record is typed on `string` rather than on the geometry union so an entry
  * can name a geometry `drawableGeometries` never returns, which is the case it
  * exists for.
  */
 const PENDING_TOOLS: Readonly<Record<string, string>> = {
-  mask: "Masks can't be drawn or edited here yet; stored masks are kept as they are.",
   keypoints: KEYPOINTS_READ_ONLY,
 };
 

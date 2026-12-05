@@ -99,6 +99,11 @@ export const AUTO_LABEL_DISMISSAL_PREF_PREFIX = "autolabel.dismissed.";
 /** The annotator's one-time hint that a precise pointing device was noticed. */
 export const PRECISE_DEVICE_HINT_PREF = "annotator.precise-device";
 
+/** The mask brush's diameter in image pixels, the masks' fill opacity, and whether painting takes pixels from other masks. */
+export const MASK_BRUSH_PREF = "annotator.mask.brush";
+export const MASK_OPACITY_PREF = "annotator.mask.opacity";
+export const MASK_EXCLUSIVE_PREF = "annotator.mask.exclusive";
+
 function clearPrefsWhere(matches: (key: string) => boolean): number {
   const cleared = new Set<string>();
   for (const key of [...inMemory.keys()]) {

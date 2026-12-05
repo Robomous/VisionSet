@@ -195,6 +195,8 @@ export interface AnnotatorPanelProps {
    * sequence source.
    */
   readonly tracks?: ReactNode;
+  /** The image's masks (`MaskSection`), composed by the page, under the annotations. */
+  readonly masks?: ReactNode;
   /** For each drawn object a track observes, by its id in the document: what to call the track, and how to show it. */
   readonly trackMarks?: ReadonlyMap<string, TrackMark>;
   /** For each drawn object a track observes, by its id in the document: the class it keeps. */
@@ -238,6 +240,7 @@ export function AnnotatorPanel({
   tagsInPanel = true,
   onReturnFocus,
   tracks,
+  masks,
   trackMarks = NO_TRACK_MARKS,
   classLocks = NO_CLASS_LOCKS,
   savedRecords = NO_SAVED_RECORDS,
@@ -394,6 +397,13 @@ export function AnnotatorPanel({
         />
       )}
       </div>
+
+      {masks !== undefined && masks !== null && (
+        <>
+          <div className={cn("h-px shrink-0 bg-border", layout === "flush" && "-mx-2")} aria-hidden="true" />
+          {masks}
+        </>
+      )}
 
       {tracks !== undefined && (
         <>

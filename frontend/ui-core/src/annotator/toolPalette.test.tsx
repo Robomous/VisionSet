@@ -145,29 +145,22 @@ describe("the tools a schema can reach", () => {
         { name: "road", geometries: ["mask"], color: null, attributes: [] },
       ],
     } as typeof SCHEMA;
-    const REASON = "Masks can't be drawn or edited here yet; stored masks are kept as they are.";
 
-    it("gets exactly one disabled mask choice with its reason, after the usable tools", () => {
+    it("gets a live brush for the mask class, after the shape tools", () => {
       const choices = toolChoices(WITH_MASK);
-      const unavailable = choices.filter((choice) => choice.unavailable !== null);
-
-      expect(unavailable).toEqual([
-        { tool: "mask", label: "Mask", labelClass: null, hotkey: "—", unavailable: REASON },
-      ]);
-      expect(choices.at(-1)).toBe(unavailable[0]);
+      expect(choices.filter((choice) => choice.unavailable !== null)).toEqual([]);
+      expect(choices.at(-1)).toMatchObject({ tool: "mask", label: "Mask", labelClass: "road", unavailable: null });
       expect(choices.map((choice) => choice.tool)).toEqual(["select", "bbox", "polygon", "polyline", "mask"]);
     });
 
-    it("renders it disabled and never activates a class when pressed", () => {
+    it("arms the mask class when pressed", () => {
       const onActivateClass = vi.fn();
-      const onActivateTool = vi.fn();
-      render(mount({ schema: WITH_MASK, onActivateClass, onActivateTool }));
+      render(mount({ schema: WITH_MASK, onActivateClass }));
 
       const button = screen.getByTestId("tool-mask");
-      expect(button.getAttribute("aria-disabled")).toBe("true");
+      expect(button.getAttribute("aria-disabled")).toBeNull();
       fireEvent.click(button);
-      expect(onActivateClass).not.toHaveBeenCalled();
-      expect(onActivateTool).not.toHaveBeenCalled();
+      expect(onActivateClass).toHaveBeenCalledWith("road");
     });
   });
 
