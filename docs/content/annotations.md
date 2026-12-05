@@ -800,9 +800,10 @@ thing that turns one into a store call.
 
 While the brush is in hand or a mask is selected, `MASK_BINDINGS` overrides `mod+z`,
 `mod+shift+z` and `delete` so they act on the mask document's own history and selection, not the
-scene's. While the keypoints tool is in hand or a pose is selected, `POSE_BINDINGS` does the same
+scene's. While the keypoints tool is in hand, or a pose is selected under the select tool, `POSE_BINDINGS` does the same
 for the pose document and also binds `.`, `,`, `u`, `o`, `n`, `enter` (finish the person being
-placed) and `escape` (stop placing, or let go of the selected person); the arrows nudge a selected
+placed) and `escape` (stop placing, or let go of the selected person), both only while there is
+something to finish or let go of and no suggestion is open; the arrows nudge a selected
 joint instead of stepping frames.
 
 The three-part fold - defaults, then `classHotkeys(schema)`, then a host's overrides - is
