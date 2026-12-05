@@ -223,6 +223,8 @@ const ALLOWED = new Map([
   ["python | tests/inference/test_backend_manifests.py -> README.md", "an unlisted file the test writes into a fake hub cache"],
   ["inference-smoke | tests/inference/test_backend_manifests.py -> README.md", "an unlisted file the test writes into a fake hub cache"],
   ["python | tests/formats/test_classification_dir.py -> README.md", "a file the test writes into tmp_path"],
+  ["python | tests/inference/test_owl_provider.py -> README.md", "a fake sibling filename"],
+  ["inference-smoke | tests/inference/test_owl_provider.py -> README.md", "a fake sibling filename"],
 ]);
 
 const covers = (patterns, target) => expand(target).every((f) => fires(patterns, f));
