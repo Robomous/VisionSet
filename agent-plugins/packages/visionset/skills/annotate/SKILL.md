@@ -25,6 +25,15 @@ starts a job by hand; the first write starts it and says so in `job_started`.
   asset's own size and `scale` is one. A point-cloud scan has no pixel frame: its preview is
   the scan seen from above, `width`, `height` and `scale` come back null, and nothing measured
   on that preview is a coordinate to write.
+- A pose is a `keypoints` label whose position in `points` is the joint. When `get_schema`
+  gives the class a `keypoints` spec, send one point per name, in that order, or the write is
+  refused with `KEYPOINT_COUNT_MISMATCH`. A joint you cannot place keeps its slot with
+  `visibility` `0` at any coordinate; `1` is a joint you placed but cannot see, `2` one you see.
+  Judge left and right from the person's own body, never from which side of the picture it is
+  on, and never reorder slots to fix a mirrored pose: move the points. A class with no spec has
+  no names to place by, so ask the person which joint each point is before writing one. To
+  correct one joint, resend the whole label through `update_annotations` with every other point
+  and state as stored.
 - Say who drew a label. Labels you draw carry `provenance` set to `model` and a `model_ref`
   naming you. A label from a model connection is also a model's, never a person's: do not call
   it reviewed, and leave `intent` at its default; only a person authorizes `reviewed`. The
