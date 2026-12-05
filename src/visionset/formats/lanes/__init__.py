@@ -35,9 +35,10 @@ format's own vocabulary where one exists (:data:`._core.BDD100K_CATEGORIES`,
 carries an optional ``visibility``, one ``VertexVisibility`` per point. OpenLane
 2D has a per-point ``visibility`` array and writes it; :func:`_openlane_lines`
 says how three states land on its binary flag. TuSimple, CurveLanes, BDD100K
-and CULane have no per-vertex slot, so they drop it — a loss their
-``lossy = True`` already declares, the same way it covers the attributes,
-confidence and provenance none of them can store.
+and CULane have no per-vertex slot, so they drop it, and say so: their ``loses``
+names every facet, so a release holding a polyline that records visibility
+reports ``vertex_visibility`` as uncarried and needs consent. OpenLane 2D
+declares no ``loses`` and so asks every time.
 """
 
 from __future__ import annotations
@@ -79,6 +80,7 @@ from visionset.formats.lanes.reader import (
 from visionset.formats.lanes.reader import SEGMENT_PREFIX as OPENLANE_SEGMENT_PREFIX
 from visionset.formats.lanes.reader import OpenLane2dImporter as OpenLane2dImporter
 from visionset.kernel.domain import (
+    ExportFacet,
     GeometryType,
     Manifest,
     ManifestAsset,
@@ -129,6 +131,7 @@ class TuSimpleExporter:
     format_name = "tusimple"
 
     lossy = True
+    loses = frozenset(ExportFacet)
 
     #: Nothing arrives intact; see ``degraded_geometries``.
     supported_geometries: frozenset[GeometryType] = frozenset()
@@ -174,6 +177,7 @@ class CurveLanesExporter:
     format_name = "curvelanes"
 
     lossy = True
+    loses = frozenset(ExportFacet)
     supported_geometries = frozenset({GeometryType.POLYLINE})
     degraded_geometries: frozenset[GeometryType] = frozenset()
     supported_modalities = frozenset({"image"})
@@ -203,6 +207,7 @@ class Bdd100kLaneExporter:
     format_name = "bdd100k-lane"
 
     lossy = True
+    loses = frozenset(ExportFacet)
     supported_geometries = frozenset({GeometryType.POLYLINE})
     degraded_geometries: frozenset[GeometryType] = frozenset()
     supported_modalities = frozenset({"image"})
@@ -234,6 +239,7 @@ class CuLaneExporter:
     format_name = "culane"
 
     lossy = True
+    loses = frozenset(ExportFacet)
 
     #: The ``.lines.txt`` carries every vertex, so the geometry arrives intact.
     #: The mask is an additional artifact rather than a substitute for it — which
