@@ -121,7 +121,7 @@ export function PoseSection({
                   type="button"
                   className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
                   aria-pressed={selected}
-                  aria-label={`Person ${row.number}, ${row.annotation.label_class}`}
+                  aria-label={`Person ${row.number}, ${row.annotation.label_class}${row.locked === null ? "" : `, locked: ${row.locked}`}`}
                   onMouseDown={keepCanvasFocus}
                   onClick={() => poses.select(selected ? null : { id, slot: null })}
                 >
