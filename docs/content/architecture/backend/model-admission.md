@@ -125,7 +125,8 @@ listed among the caveats.
 
 Model admission is not VisionSet's software-dependency licensing. The `runtime_dependencies` axis
 covers the libraries a checkpoint is executed with, at the versions `uv.lock` pins: `transformers`,
-`torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO), Pillow
+`torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO, `torchvision`
+for RF-DETR), Pillow
 (MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
 CUDA wheels `torch` installs on Linux. Those wheels (the `cuda-toolkit` meta-package and the
 `nvidia-*` packages, cuBLAS, cuDNN, NCCL, NVSHMEM, cuSPARSELt and the rest) declare
@@ -186,7 +187,7 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 
 ### Verdicts recorded today
 
-Read on 2026-12-03. The evidence itself is in
+Read on 2026-12-03; the RF-DETR entries on 2026-12-04. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -201,11 +202,15 @@ sources behind each verdict are in the next table.
 | `facebook/sam3` | `3c879f39826c281e95690f02c7821c4de09afae7` | server | denied | weights under the SAM License, which forbids ITAR, military, nuclear and espionage uses; integrity also unknown, as the Hub withholds the gated files' digests |
 | `IDEA-Research/grounding-dino-tiny` | `a2bb814dd30d776dcf7e30523b00659f4f141c71` | server | admitted | Apache-2.0 in IDEA-Research's own Hub organisation, converted from a release asset of its Apache-2.0 GitHub repository; Swin/ImageNet, Objects365, Flickr30k and Cap4M lineage a caveat; every file pinned by a manifest |
 | `IDEA-Research/grounding-dino-base` | `12bdfa3120f3e7ec7b434d90674b3396eccf88eb` | server | admitted | as tiny; COCO, OpenImages, ODinW-35 and RefCOCO added to the caveat |
+| `Roboflow/rf-detr-nano` | `9f201577d9415f0378084748d27e68586e6b3600` | server | admitted | Apache-2.0 in Roboflow's own Hub organisation, and the README of its Apache-2.0 repository names Nano, Small, Medium and Large as the Apache-2.0 detection sizes; DINOv2 backbone Apache-2.0; Objects365 and COCO lineage a caveat; every file pinned by a manifest |
+| `Roboflow/rf-detr-small` | `3bdc465063270f99769da5a1b4c00c68bd2d439d` | server | admitted | as nano |
+| `Roboflow/rf-detr-medium` | `1b5b672408f86dd38e05dd3cf3f2e0834e545a59` | server | admitted | as nano |
+| `Roboflow/rf-detr-large` | `f62f7dd5252b61097cbace33886045816dadbde9` | server | admitted | as nano |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named.
+Each was read on 2026-12-03, at the revision named; the RF-DETR rows on 2026-12-04.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -222,6 +227,11 @@ Each was read on 2026-12-03, at the revision named.
 | Grounding DINO | weights, provenance | [`GroundingDINO@856dde20` LICENSE](https://github.com/IDEA-Research/GroundingDINO/blob/856dde20aee659246248e20734ef9ba5214f5e44/LICENSE); release assets [`v0.1.0-alpha/groundingdino_swint_ogc.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha) (tiny) and [`v0.1.0-alpha2/groundingdino_swinb_cogcoor.pth`](https://github.com/IDEA-Research/GroundingDINO/releases/tag/v0.1.0-alpha2) (base) | the repository is Apache-2.0; the original weights are its release assets, uploaded by the paper's first author and linked from the README's model zoo. [Issue #466](https://github.com/IDEA-Research/GroundingDINO/issues/466), asking which licence covers them, is open and unanswered, and contradicts neither source |
 | Grounding DINO | base model | [`google-research/bert@eedf5716` README](https://github.com/google-research/bert/blob/eedf5716ce1268e56f0a50264a88cafad334ac61/README.md); [`microsoft/Swin-Transformer@f82860bf`](https://github.com/microsoft/Swin-Transformer/tree/f82860bfb5225915aca09c3227159ee9e1df874d) | BERT: "All code and models are released under the Apache 2.0 license"; Swin: MIT code, no licence stated for its ImageNet weights |
 | Grounding DINO | training data | the upstream README's model-zoo table; [objects365.org](https://www.objects365.org/download.html); [Flickr30k Entities](https://github.com/BryanPlummer/flickr30k_entities) | tiny: O365, GoldG, Cap4M. Objects365 "available for the academic purpose only"; Flickr30k for non-commercial research and education; Cap4M never published |
+| RF-DETR (all four) | weights | Hub model card at each pinned commit | `license: apache-2.0`, in Roboflow's own `Roboflow` organisation; `datasets: coco` |
+| RF-DETR | provenance | [`roboflow/rf-detr@1ca07c78` README](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/README.md#license) and [LICENSE](https://github.com/roboflow/rf-detr/blob/1ca07c78ebb3015804f2e63eec4075fba5925de8/LICENSE) | "RF-DETR Nano, Small, Medium and Large detection" are Apache 2.0; Atto, Femto, Pico, XL, 2XL detection and the NAS models are under the Roboflow Platform Model License (PML 1.0), and none of those is curated. The repository is Apache-2.0 |
+| RF-DETR | base model | [`facebookresearch/dinov2@7764ea0f` README](https://github.com/facebookresearch/dinov2/blob/7764ea0f912e53c92e82eb78a2a1631e92725fc8/README.md#license) | "DINOv2 code and model weights are released under the Apache License 2.0"; the backbone is initialised from DINOv2 pre-trained weights ([arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2), section 3) |
+| RF-DETR | training data | [arXiv 2511.09554v2](https://arxiv.org/abs/2511.09554v2); the model card | Objects365 pre-training, then the COCO 2017 detection label space. Objects365 "available for the academic purpose only"; COCO annotations CC BY 4.0, images under Flickr's terms of use |
+| RF-DETR | runtime | `uv.lock` and torchvision 0.29.2's wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision (`BSD`, its LICENSE the BSD 3-Clause License), which `RfDetrImageProcessor` resizes and normalises with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
@@ -251,6 +261,7 @@ in the item's note in `inference/evidence.py`.
 | SlimSAM | training data | 10,000 SA-1B images, used by authors other than SA-1B's licensor | SA-1B Dataset Research License: non-commercial research use of the images and metadata |
 | Grounding DINO tiny and base | base model | Swin-T / Swin-B ImageNet pre-trained backbone, no weights licence stated by Swin | ImageNet: non-commercial research and education |
 | Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
+| RF-DETR nano, small, medium and large | training data | Objects365 pre-training, COCO 2017 | Objects365 "available for the academic purpose only"; COCO images under Flickr's terms of use |
 
 ## The artifact manifest
 
@@ -313,7 +324,9 @@ offline from a cache holding nothing but their manifest's files. SAM 2.1 tiny wa
 the Hub through `fetch_weights` into an empty cache: the size was quoted from its manifest, exactly
 its five files arrived, the integrity check passed against the manifest and the snapshot read
 `available`, and the model loaded offline from it. The small, base-plus and large manifests were
-not exercised against real bytes.
+not exercised against real bytes. On 2026-12-04 the four RF-DETR manifests were each downloaded
+through `visionset inference download` into an empty cache: exactly their three files arrived,
+`check-integrity` matched all three, and each model loaded offline from that cache.
 
 Every consumer of a curated revision's files reads its manifest, through one function,
 `manifest_for(model_id, revision)`:

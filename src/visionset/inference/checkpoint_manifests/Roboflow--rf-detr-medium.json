@@ -1,0 +1,39 @@
+{
+  "model_id": "Roboflow/rf-detr-medium",
+  "revision": "1b5b672408f86dd38e05dd3cf3f2e0834e545a59",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/Roboflow/rf-detr-medium",
+    "revision": "1b5b672408f86dd38e05dd3cf3f2e0834e545a59"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 5771,
+      "sha256": "03b30b6ec4305333d81faf3884946818de6d390ed4b71781ae06b92b127010ac"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 134812328,
+      "sha256": "e52098adc46969794fbdd16e0548a62b81ba0c0f4b14392676edba50be9a69f6"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 442,
+      "sha256": "4e55a721a4ca13007d7ee4bbe914958060519f64da7c6e21b8e75732d46b8fb6"
+    }
+  ],
+  "adapter": {
+    "name": "rf_detr",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "detect",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

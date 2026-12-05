@@ -300,7 +300,8 @@ error, because quietly fetching something else would produce weights whose ident
 misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
-lists in `src/visionset/inference/sam_provider.py` and `transformers_provider.py`. Licence and
+lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py` and
+`rfdetr_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -318,6 +319,10 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | SAM 2.1 large | `facebook/sam2.1-hiera-large` | `665f8e2a` | Meta | apache-2.0 | Open | Admitted |
 | Grounding DINO tiny | `IDEA-Research/grounding-dino-tiny` | `a2bb814d` | IDEA-Research | apache-2.0 | Open | Admitted |
 | Grounding DINO base | `IDEA-Research/grounding-dino-base` | `12bdfa31` | IDEA-Research | apache-2.0 | Open | Admitted |
+| RF-DETR nano | `Roboflow/rf-detr-nano` | `9f201577` | Roboflow | apache-2.0 | Open | Admitted |
+| RF-DETR small | `Roboflow/rf-detr-small` | `3bdc4650` | Roboflow | apache-2.0 | Open | Admitted |
+| RF-DETR medium | `Roboflow/rf-detr-medium` | `1b5b6724` | Roboflow | apache-2.0 | Open | Admitted |
+| RF-DETR large | `Roboflow/rf-detr-large` | `f62f7dd5` | Roboflow | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
@@ -330,7 +335,9 @@ editor's model list. Weights the catalog does not offer at that revision are unr
 verdict is stated, never enforced: a connection that exists keeps running.
 Each is admitted on the licence its publisher declares for the weights: Meta for SAM 2.1,
 IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub repository whose
-release assets the checkpoints were converted from), and SlimSAM's first author for SlimSAM. The
+release assets the checkpoints were converted from), Roboflow for RF-DETR (its Hub organisation,
+and the README of its Apache-2.0 repository naming Nano, Small, Medium and Large as the
+Apache-2.0 detection sizes), and SlimSAM's first author for SlimSAM. The
 CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
 Their lineage includes data published for research or academic use only - ImageNet, Objects365,
 Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
@@ -765,7 +772,8 @@ driver declares the families it serves, what each may be asked for and the shape
 and drivers are found
 through an entry-point group, so one somebody `pip`-installed serves families this repository
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
-`point_suggest` and the Grounding DINO families for `text_detect`.
+`point_suggest`, the Grounding DINO families for `text_detect`, and RF-DETR (`rf_detr`) for
+`class_list`.
 
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
@@ -775,6 +783,33 @@ run no real forward pass, and `facebook/sam3` additionally needs access you requ
 publisher. One released checkpoint of each family is run for real on demand, with the results in
 [Real inference, on demand](#real-inference-on-demand). See [Platforms and
 runtimes](support-matrix.md#platforms-and-runtimes) for the devices that are verified.
+
+**RF-DETR detects a fixed list of classes and answers only in boxes.** The `rf-detr` driver runs
+`RfDetrForObjectDetection` checkpoints. Their head knows the 80 COCO categories and nothing else,
+so it is asked with the schema's class names (`class_list`), never with words or points. A
+schema class matches a COCO category when the names are equal ignoring case, with `_` and `-`
+read as spaces: `traffic_light` and `Traffic light` both ask for `traffic light`. There are no
+synonyms and no plurals (`motorbike` and `cats` match nothing). Matching reads the name alone,
+never what the class means: COCO's `mouse` is a computer mouse, `keyboard` a computer keyboard
+and `orange` the fruit, so a schema class named for an animal or a colour gets those boxes. If two
+schema classes normalise to the same category, every box of it goes to the one listed first. A
+label lands under the class name as the schema spells it. Classes that match nothing are still listed in the plan's asked
+classes, because the plan does not read the model's vocabulary, but they never get a label. A
+run where no class matches is refused with `UNSUPPORTED_PROMPT` on its first image, and nothing
+is written. Detections are not de-duplicated: the model is trained to give one box per object,
+and the upstream predictor applies no suppression either. Two overlapping boxes of one class can
+both arrive, and a reviewer may drop one. The segmentation checkpoints declare the same
+`model_type` and are refused with `INFERENCE_CONNECTION_NOT_RUNNABLE` before they load. Only the
+four Apache-2.0 detection sizes above are offered and admitted. Atto, Femto, Pico, XL and 2XL are
+under the Roboflow Platform Model License, ship in the `rfdetr[plus]` package rather than as open
+Hub repositories, and are neither offered nor admitted. Another open RF-DETR detection repository
+on the Hub, such as `Roboflow/rf-detr-base` (an `RfDetrForObjectDetection` checkpoint whose card
+declares Apache-2.0), can still be typed in as a connection under the rules for any model the
+catalog does not list: it is shown as **Unreviewed**, nobody has read its licence, the
+repository is fetched whole except pickle-format weights, with no pinned file list or published
+digests to check it against, a
+revision without safetensors weights is refused, and its config must declare a detection
+checkpoint for the driver to run it.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - the same fact that decides which adapter runs it, so a model that
@@ -1377,11 +1412,13 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | SlimSAM (`sam`) | point suggest | cpu | Adapter against a stand-in; the real processor and a randomly initialised checkpoint written and read back by the real loader (`test_real_tensors.py`) | In CI, any forward pass. On demand: verified on one synthetic image and its transpose; output quality on photographs is not measured |
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | In CI, any forward pass and SAM 3's gated download. On demand: SAM 2.1 verified as SlimSAM is; SAM 3 as recorded below |
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
+| RF-DETR (`rf-detr`) | class list detect | cpu | Class mapping, `N/A`-slot suppression, per-axis scaling, clamping, the score floor, no suppression and every refusal on literals; the real `RfDetrImageProcessor` and post-processor over hand-written logits (`test_rfdetr_provider.py`) | In CI, any forward pass. On demand: all four checkpoints on five photographs, recorded below; detection quality is not measured |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
 | Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
 | Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and two CUDA GPUs on the synthetic fixture, and on CPU and one GPU on a photograph and its transpose. Still unverified: long batches |
+| RF-DETR (class list) | batch pre-label | cpu | The same pre-label engine; the closed-set refusal on literals (`test_rfdetr_provider.py`) | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
 | Stand-in `visionset/stub-segmenter` | point suggest | cpu | End to end through the server routes and editor | It is not a model |
@@ -1467,6 +1504,44 @@ encloses the cup. The pre-label wrote one label per image, in 10.7 s on cpu and 
 the release verified. The script has no answer key for a photograph, so it checks that a box exists
 and lies inside the image. The script does not measure detection quality.
 
+**RF-DETR on photographs, 2026-12-04.** The script ran each RF-DETR checkpoint on `coffee.png`
+(as above, from scikit-image v0.25.2) and its transpose, asking for the class `cup`, from a wheel
+built at this change with `uv build --wheel` (no UI bundle, which inference does not read) and
+installed with the locked constraints: Python 3.12.12, torch 2.15.0+cu132, transformers 5.24.1, the
+same two GPUs. Every connection ran in fp32 and every run passed: three files downloaded and
+integrity-checked, one proposal accepted with `inference accept --only`, one label pre-labeled on
+the transpose, reviewed, released and verified with the pinned `model_ref` on both labels. The
+box is x, y, width, height on the photograph; the seconds are `inference propose`, a fresh process
+that loads the model.
+
+| Model, revision | Device | Photograph | Transpose | Propose |
+| --- | --- | --- | --- | --- |
+| `Roboflow/rf-detr-nano` @ `9f201577` | cpu, cuda, cuda:1 | 0.942, 170.9, 16.2, 239.1 x 294.3 | 0.960, 15.9, 172.6, 293.1 x 240.7 | 4.1 s, 5.4 s, 6.3 s |
+| `Roboflow/rf-detr-small` @ `3bdc4650` | cuda | 0.946, 170.7, 17.2, 238.0 x 293.1 | 0.945, 16.2, 172.1, 292.4 x 240.9 | 4.1 s |
+| `Roboflow/rf-detr-medium` @ `1b5b6724` | cuda | 0.950, 171.4, 17.1, 236.1 x 294.2 | 0.911, 17.3, 170.7, 292.5 x 239.0 | 4.0 s |
+| `Roboflow/rf-detr-large` @ `f62f7dd5` | cpu, cuda, cuda:1 | 0.943, 170.7, 16.5, 237.0 x 292.6 | 0.960, 17.5, 171.6, 292.2 x 243.8 | 4.6 s, 4.2 s, 4.2 s |
+
+The transpose's box is the photograph's with its axes swapped, within 4 pixels, which a swapped
+width and height in the per-axis scaling could not produce. The same day, from the source tree,
+every checkpoint ran on five photographs - `astronaut.png` (NASA, public domain), `chelsea.png`
+(CC0) and `coffee.png` from scikit-image, Matplotlib's `grace_hopper.jpg` (public domain), and the
+model card's own example, COCO val2017 `000000039769` - on `cuda` and `cuda:1` in fp32, `cuda:1`
+in fp16, and nano and large on cpu. Each found the person, cat, cup, tie, both cats and both
+remotes, and drawn on the pictures every box lands on its object. A warm forward and
+post-process took 9.5 to 13.5 ms (nano) and 15.4 to 24.7 ms (large) on the GPUs, 96 to 103 ms and
+311 to 317 ms on the cpu; peak GPU memory 141 MiB (nano) to 211 MiB (large) in fp32, 73 to 113 MiB
+in fp16. fp16 answered within 0.01 in confidence and 1 pixel of fp32 for nano. A full
+CLI flow ran with nano on `cuda`: a project with eight classes (one `Tie`, one `traffic_light`,
+one `rectangle`), the five photographs ingested, four of five proposals on the COCO image accepted
+with `inference accept --only` (the couch, at 0.38, was not), `batch pre-label` on the other four
+(5 labels in 4.0 s), review to `accepted`, `batch finish --promote`, a release of 9 labels that
+verified, and `coco` and `yolo` exports whose boxes matched the stored labels. A schema naming no
+COCO category, `--prompt text_detect`, `--task segment` and `--geometry polygon` were each refused
+with a code and wrote nothing, and a typed-in `Roboflow/rf-detr-seg-nano` was refused with
+`INFERENCE_CONNECTION_NOT_RUNNABLE` before it loaded. Peak GPU memory is not in the script's
+records for RF-DETR, because its model runs in the `visionset` subprocesses. Not compared: parity
+with the upstream `rfdetr` package's own checkpoints and predictor.
+
 **A GPU number past the last one.** On the same machine, a SlimSAM connection on `cuda:2` with the
 `aa45e1be` wheel failed on its first suggestion with torch's `AcceleratorError: CUDA error: invalid
 device ordinal`. That is fixed: device resolution now counts the GPUs, so with the `2ea6ee7a` wheel
@@ -1481,7 +1556,7 @@ admitted ones but with different SHA-256s; the admitted graphs were built with t
 confidences. The browser runs above used the admitted graphs, which match the registry.
 
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
-phrase. Also unverified: fp16, `mps`, the larger checkpoint of each family, a real hosted HTTP
+phrase, and RF-DETR on five photographs. Also unverified: fp16 (except RF-DETR's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and
 EfficientViT-SAM-L0 in the browser. An earlier run found a fault in a test. In
 `browserSuggestion.spec.ts`, the storage-refusal scenario waited for an exact "Ready", but a model

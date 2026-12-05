@@ -248,7 +248,13 @@ class TestTheKeptScan:
     def test_the_shipped_drivers_are_discovered(self) -> None:
         """Through installed metadata, not a hardcoded list — the plugin promise."""
         registry.reset()
-        assert set(registry.registered().providers) == {"sam", "grounding-dino", "stub", "http"}
+        assert set(registry.registered().providers) == {
+            "sam",
+            "grounding-dino",
+            "rf-detr",
+            "stub",
+            "http",
+        }
 
 
 class TestMergingCapabilities:
