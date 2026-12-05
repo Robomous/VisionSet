@@ -1,5 +1,5 @@
 /**
- * The interpreter: seven effect kinds, the order they apply in, and what happens
+ * The interpreter: eight effect kinds, the order they apply in, and what happens
  * when a subscriber throws in the middle.
  *
  * The last one is the reason this file exists rather than being folded into
@@ -21,6 +21,27 @@ import { runEffects } from "./runEffects";
 import type { Effect } from "./effects";
 
 describe("what each effect asks the store for", () => {
+  it("stages several geometries as one preview that commits as one entry", () => {
+    const store = new AnnotatorStore(documentOf("a", "b"));
+    runEffects(store, [
+      {
+        kind: "stage-many",
+        changes: [
+          { id: "a", geometry: { type: "bbox", x: 5, y: 0, width: 10, height: 10 } },
+          { id: "b", geometry: { type: "bbox", x: 7, y: 0, width: 10, height: 10 } },
+          { id: "gone", geometry: { type: "bbox", x: 1, y: 1, width: 1, height: 1 } },
+        ],
+      },
+    ]);
+    expect(store.canUndo).toBe(false);
+    expect(store.document).toEqual(documentOf("a", "b"));
+    runEffects(store, [{ kind: "commit", label: "move 2 annotations" }]);
+    expect(store.document.annotations.get("a")?.geometry).toMatchObject({ x: 5 });
+    expect(store.document.annotations.get("b")?.geometry).toMatchObject({ x: 7 });
+    store.undo();
+    expect(store.document).toEqual(documentOf("a", "b"));
+  });
+
   it("picks ids without touching the history", () => {
     const store = new AnnotatorStore(documentOf("a", "b"));
     runEffects(store, [{ kind: "select", selection: selectOnly("b") }]);

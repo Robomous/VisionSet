@@ -112,6 +112,12 @@ import type { BboxGeometry, ObbGeometry, Point, PolygonGeometry, PolylineGeometr
  */
 export type MovableGeometry = BboxGeometry | ObbGeometry | PolygonGeometry | PolylineGeometry;
 
+/** One shape of a multi-selection drag, as it was when the press landed. */
+export interface MovingMember {
+  readonly id: string;
+  readonly startGeometry: MovableGeometry;
+}
+
 /** A shape whose eight grips resize it: a box, axis-aligned or rotated. */
 export type ResizableGeometry = BboxGeometry | ObbGeometry;
 
@@ -194,12 +200,17 @@ export type InteractionState =
       readonly points: readonly Point[];
       readonly cursor: Point | null;
     }
-  /** A whole shape being dragged. All three geometries, one variant. */
+  /**
+   * A whole shape being dragged. All three geometries, one variant. `group` is
+   * present when the press landed on one shape of a multi-selection: every
+   * member, the pressed one included, moves by the same delta.
+   */
   | {
       readonly type: "moving";
       readonly id: string;
       readonly startGeometry: MovableGeometry;
       readonly startPoint: Point;
+      readonly group?: readonly MovingMember[];
     }
   /** A box being resized by one of its eight grips. */
   | {

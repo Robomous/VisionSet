@@ -272,6 +272,7 @@ export class World {
   state: InteractionState = IDLE;
   activeClass: string | null = null;
   tolerances: Tolerances = assetTolerances(1);
+  snapping = false;
   /** How many ids have been handed out. The claim `minted === 1` is about this. */
   minted = 0;
 
@@ -286,6 +287,7 @@ export class World {
       tool: toolFor(this.store.document, this.activeClass),
       tolerances: this.tolerances,
       labelClass: this.activeClass,
+      snapping: this.snapping,
       mint: () => {
         this.minted += 1;
         return `n${this.minted}`;

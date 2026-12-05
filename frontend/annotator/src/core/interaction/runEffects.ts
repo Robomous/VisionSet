@@ -1,5 +1,5 @@
 /**
- * The interpreter: seven effect kinds turned into `AnnotatorStore` calls.
+ * The interpreter: eight effect kinds turned into `AnnotatorStore` calls.
  *
  * The **only** file in `interaction/` that imports `state/store.ts`, which is
  * the point of having it. The machine stays a pure function over data, and every
@@ -50,6 +50,14 @@ function apply(store: AnnotatorStore, effect: Effect): void {
         if (current === undefined) return document;
         return replaceAnnotation(document, { ...current, geometry: effect.geometry });
       });
+      return;
+    case "stage-many":
+      store.stage((document) =>
+        effect.changes.reduce((next, change) => {
+          const current = annotationById(next, change.id);
+          return current === undefined ? next : replaceAnnotation(next, { ...current, geometry: change.geometry });
+        }, document),
+      );
       return;
     case "commit":
       store.commit(effect.label);

@@ -1,5 +1,5 @@
 /**
- * What a turn asks the store to do: seven verbs, as data.
+ * What a turn asks the store to do: eight verbs, as data.
  *
  * ## Data, not closures — and testability is the whole argument
  *
@@ -27,7 +27,7 @@
  * store where none is.
  *
  * Two more consequences worth naming. The machine's authority over the document
- * becomes a closed, reviewable list of seven verbs, where a closure-carrying
+ * becomes a closed, reviewable list of eight verbs, where a closure-carrying
  * effect would grant it arbitrary document rewriting. And the cost, stated: a
  * runner is now mandatory (`runEffects.ts`), and this union has to grow when a
  * tool needs a verb it does not have. The second is a feature.
@@ -64,6 +64,11 @@ export type Effect =
    * nothing to the document and does not move `canUndo`.
    */
   | { readonly kind: "stage"; readonly id: string; readonly geometry: Geometry }
+  /**
+   * `stage` for several annotations at once: a multi-selection dragged together.
+   * One preview, so one `commit` records the whole group as one history entry.
+   */
+  | { readonly kind: "stage-many"; readonly changes: readonly StagedGeometry[] }
   /** Turn the preview into exactly one history entry. Pointer-up. */
   | { readonly kind: "commit"; readonly label: string }
   /** Drop the preview. A cancel, and the revert v1 could not do. */
@@ -74,6 +79,12 @@ export type Effect =
   | { readonly kind: "replace"; readonly annotation: Annotation }
   /** Remove annotations as one history entry. All or nothing. */
   | { readonly kind: "remove"; readonly ids: readonly string[] };
+
+/** One annotation's geometry in a `stage-many` preview. */
+export interface StagedGeometry {
+  readonly id: string;
+  readonly geometry: Geometry;
+}
 
 /** Every effect's discriminant, read off the union. */
 export type EffectKind = Effect["kind"];
