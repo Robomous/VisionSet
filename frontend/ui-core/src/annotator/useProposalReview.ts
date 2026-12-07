@@ -12,7 +12,7 @@
  * clears what is shown when it moves, and the in-flight request is aborted.
  */
 
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { toast } from "sonner";
 import {
   ACCEPT_SELECTED_PROPOSALS,
@@ -62,7 +62,7 @@ import { refusalProse } from "../data/refusals";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { GeometryType } from "../screens/queries";
 import type { FrameSession } from "./frameSession";
-import { useAcceptProposals } from "./jobQueries";
+import { useAcceptProposals, type WireAnnotation } from "./jobQueries";
 import {
   classGeometriesFor,
   outlinersFor,
@@ -83,7 +83,7 @@ export interface ProposalReviewOptions {
   readonly frameSession: FrameSession;
   /** The page's save-first step, read when an acceptance starts. */
   readonly commit: RefObject<(() => Promise<void>) | null>;
-  readonly onRecorded: (records: readonly (readonly [string, InferenceProvenance])[]) => void;
+  readonly onRecorded: (records: Records) => void;
 }
 
 export interface ProposalReviewConfig {
@@ -131,37 +131,23 @@ export interface ProposalReview {
 
 const NO_CONNECTIONS: readonly Connection[] = [];
 
+type Records = readonly (readonly [string, InferenceProvenance])[];
+
 function minimumOf(text: string): number | null | undefined {
   if (text.trim() === "") return null;
   const value = Number(text);
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
 }
 
-export function useProposalReview({
-  jobId,
-  assetId,
-  schema,
-  schemaVersion,
-  readOnly,
-  frameSession,
-  commit,
-  onRecorded,
-}: ProposalReviewOptions): ProposalReview {
-  const [open, setOpen] = useState(false);
-  const [state, setState] = useState<ProposalReviewState>(IDLE_REVIEW);
+/** The model, task, outline step and floor chosen, and what they can propose. */
+function useProposalChoice(schema: PinnedClasses, enabled: boolean): ProposalReviewConfig {
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [chosenTask, setChosenTask] = useState<string | null>(null);
   const [outlinerId, setOutlinerId] = useState<string | null>(null);
   const [minimum, setMinimum] = useState("");
-  const [accepting, setAccepting] = useState(false);
-  const acceptingNow = useRef(false);
-  const inFlight = useRef<AbortController | null>(null);
-  const answer = useRef<{ readonly serial: number; readonly set: ProposalSet } | null>(null);
-  const live = useRef(state);
-  live.current = state;
 
-  const connections = useConnections(open && !readOnly);
-  const providers = useProviders(open && !readOnly);
+  const connections = useConnections(enabled);
+  const providers = useProviders(enabled);
   const items = connections.data?.items ?? NO_CONNECTIONS;
   const catalog = useMemo(() => (providers.data === undefined ? [] : entriesOf(providers.data.items)), [providers.data]);
   const models = useMemo(() => proposalModels(items, schema, catalog), [items, schema, catalog]);
@@ -182,24 +168,65 @@ export function useProposalReview({
   }, [connection, task, outliner]);
   const classGeometries = useMemo(() => classGeometriesFor(schema, shapes), [schema, shapes]);
 
-  const key =
-    connection === undefined
-      ? null
-      : proposalContextKey({
-          jobId,
-          assetId,
-          schemaVersion,
-          connectionId: connection.id,
-          modelRevision: connection.model_revision,
-          task: outliner === undefined ? task : null,
-          segmenterConnectionId: outliner?.id ?? null,
-          segmenterRevision: outliner?.model_revision ?? null,
-        });
+  return {
+    loading: connections.isPending,
+    withdrawn,
+    models,
+    connection,
+    onConnection: (id) => {
+      setConnectionId(id);
+      setChosenTask(null);
+      setOutlinerId(null);
+    },
+    tasks,
+    task,
+    onTask: setChosenTask,
+    outliners,
+    outliner,
+    onOutliner: setOutlinerId,
+    minimum,
+    onMinimum: setMinimum,
+    minimumValue: minimumOf(minimum),
+    classGeometries,
+  };
+}
+
+function contextKeyOf(
+  { jobId, assetId, schemaVersion }: Pick<ProposalReviewOptions, "jobId" | "assetId" | "schemaVersion">,
+  { connection, outliner, task }: ProposalReviewConfig,
+): string | null {
+  if (connection === undefined) return null;
+  return proposalContextKey({
+    jobId,
+    assetId,
+    schemaVersion,
+    connectionId: connection.id,
+    modelRevision: connection.model_revision,
+    task: outliner === undefined ? task : null,
+    segmenterConnectionId: outliner?.id ?? null,
+    segmenterRevision: outliner?.model_revision ?? null,
+  });
+}
+
+/**
+ * The review state under `key`. A moved key clears what is shown in the same
+ * render and aborts the ask in flight; `live` is the committed state, for
+ * handlers and late answers that outlive the render they were made in.
+ */
+function useReviewSession(key: string | null) {
+  const [state, setState] = useState<ProposalReviewState>(IDLE_REVIEW);
+  const live = useRef(state);
+  const inFlight = useRef<AbortController | null>(null);
+
+  if (state.key !== key) setState((now) => reviewInvalidated(now, key));
+
+  useLayoutEffect(() => {
+    live.current = state;
+  }, [state]);
 
   useEffect(() => {
     inFlight.current?.abort();
     inFlight.current = null;
-    setState((now) => reviewInvalidated(now, key));
   }, [key]);
 
   useEffect(
@@ -209,12 +236,63 @@ export function useProposalReview({
     [],
   );
 
+  return { state, setState, live, inFlight };
+}
+
+/** Takes the stored rows into the document, one undo step per editing layer. */
+function adoptAccepted(frameSession: FrameSession, written: readonly WireAnnotation[]): void {
+  const before = frameSession.getSnapshot();
+  const parsed = parseAnnotations(written);
+  const drawn = parsed.filter(isDrawnAnnotation).filter((one) => !before.store.document.annotations.has(one.id));
+  const masks = parsed.filter(isMaskAnnotation).filter((one) => before.maskStore?.document.annotations.has(one.id) !== true);
+  const poses = parsed.filter(isPoseAnnotation).filter((one) => before.poseStore?.document.annotations.has(one.id) !== true);
+  frameSession.adopt(written);
+  const after = frameSession.getSnapshot();
+  if (drawn.length > 0) {
+    after.store.execute(addAnnotationsCommand(drawn));
+    after.store.select(selectionOf(drawn.map((one) => one.id)));
+  }
+  if (masks.length > 0 && after.maskStore !== null) {
+    after.maskStore.execute(
+      documentCommand<MaskDocument>(`accept ${masks.length} proposed masks`, (document) => masks.reduce(addMaskAnnotation, document)),
+    );
+  }
+  if (poses.length > 0 && after.poseStore !== null) {
+    after.poseStore.execute(
+      documentCommand<PoseDocument>(`accept ${poses.length} proposed poses`, (document) => poses.reduce(addPoseAnnotation, document)),
+    );
+  }
+}
+
+function recordsOf(written: readonly WireAnnotation[]): Records {
+  return written.flatMap((one) => (one.inference == null ? [] : [[one.id, one.inference] as const]));
+}
+
+export function useProposalReview({
+  jobId,
+  assetId,
+  schema,
+  schemaVersion,
+  readOnly,
+  frameSession,
+  commit,
+  onRecorded,
+}: ProposalReviewOptions): ProposalReview {
+  const [open, setOpen] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const acceptingNow = useRef(false);
+  const answer = useRef<{ readonly serial: number; readonly set: ProposalSet } | null>(null);
+  const config = useProposalChoice(schema, open && !readOnly);
+  const key = contextKeyOf({ jobId, assetId, schemaVersion }, config);
+  const { state, setState, live, inFlight } = useReviewSession(key);
+
   const proposeAnnotations = useProposeAnnotations();
   const acceptProposals = useAcceptProposals(jobId, assetId);
 
   function propose(): void {
-    if (readOnly || withdrawn || acceptingNow.current || connection === undefined || key === null) return;
-    const floor = minimumOf(minimum);
+    const { connection, outliner, task, classGeometries } = config;
+    if (readOnly || config.withdrawn || acceptingNow.current || connection === undefined || key === null) return;
+    const floor = minimumOf(config.minimum);
     if (floor === undefined || Object.keys(classGeometries).length === 0) return;
     inFlight.current?.abort();
     const controller = new AbortController();
@@ -272,32 +350,8 @@ export function useProposalReview({
       .then(() => acceptProposals.mutateAsync({ set: held.set, proposals }))
       .then(
         (stored) => {
-          const before = frameSession.getSnapshot();
-          const parsed = parseAnnotations(stored.written);
-          const drawn = parsed.filter(isDrawnAnnotation).filter((one) => !before.store.document.annotations.has(one.id));
-          const masks = parsed.filter(isMaskAnnotation).filter((one) => before.maskStore?.document.annotations.has(one.id) !== true);
-          const poses = parsed.filter(isPoseAnnotation).filter((one) => before.poseStore?.document.annotations.has(one.id) !== true);
-          frameSession.adopt(stored.written);
-          const after = frameSession.getSnapshot();
-          if (drawn.length > 0) {
-            after.store.execute(addAnnotationsCommand(drawn));
-            after.store.select(selectionOf(drawn.map((one) => one.id)));
-          }
-          if (masks.length > 0 && after.maskStore !== null) {
-            after.maskStore.execute(
-              documentCommand<MaskDocument>(`accept ${masks.length} proposed masks`, (document) =>
-                masks.reduce(addMaskAnnotation, document),
-              ),
-            );
-          }
-          if (poses.length > 0 && after.poseStore !== null) {
-            after.poseStore.execute(
-              documentCommand<PoseDocument>(`accept ${poses.length} proposed poses`, (document) =>
-                poses.reduce(addPoseAnnotation, document),
-              ),
-            );
-          }
-          const recorded = stored.written.flatMap((one) => (one.inference == null ? [] : [[one.id, one.inference] as const]));
+          adoptAccepted(frameSession, stored.written);
+          const recorded = recordsOf(stored.written);
           if (recorded.length > 0) onRecorded(recorded);
           setState((current) => {
             const accepted = acceptedReview(current, now.serial, ids);
@@ -331,42 +385,17 @@ export function useProposalReview({
       setState((now) => proposalRejected(now, focused));
       return true;
     }
-    if (name === ACCEPT_SELECTED_PROPOSALS) {
-      accept("selected");
-      return true;
-    }
-    if (name === ACCEPT_SHOWN_PROPOSALS) {
-      accept("shown");
-      return true;
-    }
-    return false;
+    const scope = ACCEPT_SCOPES.get(name);
+    if (scope === undefined) return false;
+    accept(scope);
+    return true;
   }
 
   return {
     state,
     open,
     onOpen: setOpen,
-    config: {
-      loading: connections.isPending,
-      withdrawn,
-      models,
-      connection,
-      onConnection: (id) => {
-        setConnectionId(id);
-        setChosenTask(null);
-        setOutlinerId(null);
-      },
-      tasks,
-      task,
-      onTask: setChosenTask,
-      outliners,
-      outliner,
-      onOutliner: setOutlinerId,
-      minimum,
-      onMinimum: setMinimum,
-      minimumValue: minimumOf(minimum),
-      classGeometries,
-    },
+    config,
     accepting,
     propose,
     cancel,
@@ -384,3 +413,8 @@ export function useProposalReview({
     hostAction,
   };
 }
+
+const ACCEPT_SCOPES: ReadonlyMap<string, AcceptScope> = new Map([
+  [ACCEPT_SELECTED_PROPOSALS, "selected"],
+  [ACCEPT_SHOWN_PROPOSALS, "shown"],
+]);

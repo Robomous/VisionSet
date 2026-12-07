@@ -464,6 +464,8 @@ function maskOutline(geometry: MaskGeometry): readonly Point[] {
  */
 export function paintProposals(state: ProposalReviewState, classes: readonly LabelClass[]): readonly PaintedProposal[] {
   const painted: PaintedProposal[] = [];
+  const byName = new Map<string, LabelClass>();
+  for (const one of classes) if (!byName.has(one.name)) byName.set(one.name, one);
   for (const candidate of visibleProposals(state)) {
     const { geometry } = candidate;
     let outline: ProposalOutline;
@@ -484,7 +486,7 @@ export function paintProposals(state: ProposalReviewState, classes: readonly Lab
     } else {
       continue;
     }
-    const declared = classes.find((one) => one.name === candidate.labelClass);
+    const declared = byName.get(candidate.labelClass);
     painted.push({
       id: candidate.id,
       geometryType: geometry.type,

@@ -38,7 +38,7 @@ import {
 import { unavailableProse } from "../screens/modelAvailability";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
-import type { ProposalReview } from "./useProposalReview";
+import type { ProposalReview, ProposalReviewConfig } from "./useProposalReview";
 
 const KIND_WORDS: Readonly<Record<ProposalKind, string>> = {
   automatic: "Automatic",
@@ -92,7 +92,6 @@ export function ProposalReviewSection({ review }: { readonly review: ProposalRev
 function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
   const { config, state } = review;
   const ids = useId();
-  const { candidates, unavailable } = config.models;
   const asking = state.status === "asking";
   const noClass = config.connection !== undefined && Object.keys(config.classGeometries).length === 0;
   const badFloor = config.minimumValue === undefined;
@@ -100,102 +99,153 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
   if (config.loading) {
     return <p className="px-1 text-xs text-muted-foreground">Reading the models set up here…</p>;
   }
-  if (candidates.length === 0) {
-    return (
-      <div className="flex flex-col gap-1 px-1 text-xs" data-testid="proposal-no-model">
-        <p className="text-foreground">No model here can propose labels for this schema yet — add or finish one from Models first.</p>
-        {unavailable.map(({ connection, reason }) => (
-          <p key={connection.id} className="text-muted-foreground">
-            {connection.name}: {unavailableProse(reason)}
-          </p>
-        ))}
-      </div>
-    );
-  }
+  if (config.models.candidates.length === 0) return <NoModel models={config.models} />;
 
   return (
     <div className="flex flex-col gap-2 px-1">
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${ids}-model`} className="text-xs">Model</Label>
-        <Select value={config.connection?.id ?? ""} onValueChange={config.onConnection} disabled={asking}>
-          <SelectTrigger id={`${ids}-model`} data-testid="proposal-model" className="h-8 w-full text-xs pointer-coarse:h-10">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {candidates.map((one) => (
-              <SelectItem key={one.id} value={one.id}>
-                {one.name}
-              </SelectItem>
-            ))}
-            {unavailable.map(({ connection, reason }) => (
-              <SelectItem key={connection.id} value={connection.id} disabled data-testid={`proposal-unavailable-${connection.id}`}>
-                <span className="flex flex-col items-start">
-                  <span>{connection.name}</span>
-                  <span className="text-xs text-muted-foreground">{unavailableProse(reason)}</span>
-                </span>
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {config.tasks.length > 1 && config.outliner === undefined && (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={`${ids}-task`} className="text-xs">Task</Label>
-          <Select value={config.task ?? ""} onValueChange={config.onTask} disabled={asking}>
-            <SelectTrigger id={`${ids}-task`} data-testid="proposal-task" className="h-8 w-full text-xs pointer-coarse:h-10">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {config.tasks.map((task) => (
-                <SelectItem key={task} value={task}>
-                  {task}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+      <ModelField id={`${ids}-model`} config={config} disabled={asking} />
+      {config.tasks.length > 1 && config.outliner === undefined && <TaskField id={`${ids}-task`} config={config} disabled={asking} />}
+      {config.outliners.length > 0 && <OutlinerField id={`${ids}-outline`} config={config} disabled={asking} />}
+      <FloorField id={`${ids}-floor`} config={config} invalid={badFloor} disabled={asking} />
+      <AskNotices review={review} noClass={noClass} />
+      {asking ? (
+        <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
+          <span className="text-xs text-muted-foreground">Asking {config.connection?.name}…</span>
+          <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
+            Cancel
+          </Button>
         </div>
-      )}
-
-      {config.outliners.length > 0 && (
-        <div className="flex flex-col gap-1">
-          <Label htmlFor={`${ids}-outline`} className="text-xs">Outline each find with</Label>
-          <Select
-            value={config.outliner?.id ?? NO_OUTLINE}
-            onValueChange={(id) => config.onOutliner(id === NO_OUTLINE ? null : id)}
-            disabled={asking}
-          >
-            <SelectTrigger id={`${ids}-outline`} data-testid="proposal-outliner" className="h-8 w-full text-xs pointer-coarse:h-10">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_OUTLINE}>No outline — keep the boxes</SelectItem>
-              {config.outliners.map((one) => (
-                <SelectItem key={one.id} value={one.id}>
-                  {one.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
-      )}
-
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={`${ids}-floor`} className="text-xs">Minimum confidence</Label>
-        <Input
-          id={`${ids}-floor`}
-          data-testid="proposal-floor"
-          inputMode="decimal"
-          placeholder="Model default"
+      ) : (
+        <Button
+          size="sm"
           className="h-8 text-xs pointer-coarse:h-10"
-          value={config.minimum}
-          aria-invalid={badFloor}
-          onChange={(event) => config.onMinimum(event.target.value)}
-          disabled={asking}
-        />
-        {badFloor && <p className="text-xs text-destructive">A number from 0 to 1, or empty.</p>}
-      </div>
+          data-testid="proposal-run"
+          disabled={config.connection === undefined || config.withdrawn || noClass || badFloor}
+          onClick={review.propose}
+        >
+          Propose on this asset
+        </Button>
+      )}
+    </div>
+  );
+}
 
+function NoModel({ models }: { readonly models: ProposalReviewConfig["models"] }): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1 px-1 text-xs" data-testid="proposal-no-model">
+      <p className="text-foreground">No model here can propose labels for this schema yet — add or finish one from Models first.</p>
+      {models.unavailable.map(({ connection, reason }) => (
+        <p key={connection.id} className="text-muted-foreground">
+          {connection.name}: {unavailableProse(reason)}
+        </p>
+      ))}
+    </div>
+  );
+}
+
+interface FieldProps {
+  readonly id: string;
+  readonly config: ProposalReviewConfig;
+  readonly disabled: boolean;
+}
+
+function ModelField({ id, config, disabled }: FieldProps): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">Model</Label>
+      <Select value={config.connection?.id ?? ""} onValueChange={config.onConnection} disabled={disabled}>
+        <SelectTrigger id={id} data-testid="proposal-model" className="h-8 w-full text-xs pointer-coarse:h-10">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {config.models.candidates.map((one) => (
+            <SelectItem key={one.id} value={one.id}>
+              {one.name}
+            </SelectItem>
+          ))}
+          {config.models.unavailable.map(({ connection, reason }) => (
+            <SelectItem key={connection.id} value={connection.id} disabled data-testid={`proposal-unavailable-${connection.id}`}>
+              <span className="flex flex-col items-start">
+                <span>{connection.name}</span>
+                <span className="text-xs text-muted-foreground">{unavailableProse(reason)}</span>
+              </span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function TaskField({ id, config, disabled }: FieldProps): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">Task</Label>
+      <Select value={config.task ?? ""} onValueChange={config.onTask} disabled={disabled}>
+        <SelectTrigger id={id} data-testid="proposal-task" className="h-8 w-full text-xs pointer-coarse:h-10">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {config.tasks.map((task) => (
+            <SelectItem key={task} value={task}>
+              {task}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function OutlinerField({ id, config, disabled }: FieldProps): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">Outline each find with</Label>
+      <Select
+        value={config.outliner?.id ?? NO_OUTLINE}
+        onValueChange={(chosen) => config.onOutliner(chosen === NO_OUTLINE ? null : chosen)}
+        disabled={disabled}
+      >
+        <SelectTrigger id={id} data-testid="proposal-outliner" className="h-8 w-full text-xs pointer-coarse:h-10">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_OUTLINE}>No outline — keep the boxes</SelectItem>
+          {config.outliners.map((one) => (
+            <SelectItem key={one.id} value={one.id}>
+              {one.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  );
+}
+
+function FloorField({ id, config, invalid, disabled }: FieldProps & { readonly invalid: boolean }): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">Minimum confidence</Label>
+      <Input
+        id={id}
+        data-testid="proposal-floor"
+        inputMode="decimal"
+        placeholder="Model default"
+        className="h-8 text-xs pointer-coarse:h-10"
+        value={config.minimum}
+        aria-invalid={invalid}
+        onChange={(event) => config.onMinimum(event.target.value)}
+        disabled={disabled}
+      />
+      {invalid && <p className="text-xs text-destructive">A number from 0 to 1, or empty.</p>}
+    </div>
+  );
+}
+
+function AskNotices({ review, noClass }: { readonly review: ProposalReview; readonly noClass: boolean }): JSX.Element {
+  const { config, state } = review;
+  return (
+    <>
       {config.withdrawn && (
         <p className="text-xs text-destructive" data-testid="proposal-withdrawn">
           The model, task or outline step chosen is no longer offered here — choose again.
@@ -218,26 +268,7 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
           {state.rejectedCount > 0 ? "Nothing left to review." : "The model proposed nothing on this asset."}
         </p>
       )}
-
-      {asking ? (
-        <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
-          <span className="text-xs text-muted-foreground">Asking {config.connection?.name}…</span>
-          <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-10"
-          data-testid="proposal-run"
-          disabled={config.connection === undefined || config.withdrawn || noClass || badFloor}
-          onClick={review.propose}
-        >
-          Propose on this asset
-        </Button>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -263,7 +294,7 @@ function Provenance({ provenance }: { readonly provenance: ReviewProvenance }): 
       ) : (
         <ol className="flex flex-col gap-0.5" data-testid="proposal-stages">
           {provenance.stages.map((stage, index) => (
-            <li key={`${stage.role}-${index}`} className="break-words text-muted-foreground">
+            <li key={`${stage.role}:${stage.modelId}@${stage.modelRevision}`} className="break-words text-muted-foreground">
               {index + 1}. {stage.role}: {stage.modelId} @ {stage.modelRevision}
               {stage.runtime === null ? "" : ` · ${stage.runtime}`}
               {stage.task === null ? "" : ` · ${stage.task}`}
