@@ -37,6 +37,8 @@ import {
   LEAP_BACK,
   LEAP_FORWARD,
   TOGGLE_FRAMES,
+  NEXT_UNSETTLED,
+  NEXT_LOW_SCORE,
   ZOOM_IN,
   ZOOM_OUT,
   TOGGLE_TAGS,
@@ -128,6 +130,8 @@ const DISPATCH: readonly DispatchRow[] = [
   { chord: "home", key: "Home", action: { kind: "host", name: FIRST_FRAME } },
   { chord: "end", key: "End", action: { kind: "host", name: LAST_FRAME } },
   { chord: "g", key: "g", action: { kind: "host", name: TOGGLE_FRAMES } },
+  { chord: "u", key: "u", action: { kind: "host", name: NEXT_UNSETTLED } },
+  { chord: "l", key: "l", action: { kind: "host", name: NEXT_LOW_SCORE } },
   { chord: "=", key: "=", action: { kind: "host", name: ZOOM_IN } },
   // Shift+`=` on a US layout: the character already carries the Shift.
   { chord: "+", key: "+", held: { shiftKey: true }, action: { kind: "host", name: ZOOM_IN } },
@@ -204,9 +208,18 @@ describe("the default shortcut table", () => {
   });
 
   it("leaves v1's tool keys unclaimed, because a tool key is a class key here", () => {
-    for (const key of ["b", "p", "k", "l"]) {
+    for (const key of ["b", "p", "k"]) {
       expect(resolve(DEFAULTS, keystroke(key))).toBeNull();
     }
+    // `l` was v1's polyline tool; it now steps the review queue, never a tool.
+    expect(resolve(DEFAULTS, keystroke("l"))).toEqual({ kind: "host", name: NEXT_LOW_SCORE });
+  });
+
+  it("lets a pose's joint skip shadow `u` only while poses hold the keyboard", () => {
+    expect(resolve(DEFAULTS, keystroke("u"))).toEqual({ kind: "host", name: NEXT_UNSETTLED });
+    const posing = registryOf([...DEFAULT_BINDINGS, ...POSE_BINDINGS]);
+    expect(resolve(posing, keystroke("u"))?.kind).toBe("host");
+    expect(resolve(posing, keystroke("u"))).not.toEqual({ kind: "host", name: NEXT_UNSETTLED });
   });
 
   it("keeps the suggest tool and the save chord apart, though both are `s` (#424)", () => {

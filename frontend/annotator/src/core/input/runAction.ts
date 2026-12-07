@@ -116,7 +116,7 @@
 import type { IdFactory } from "../ids";
 import { copiedEntries, pastedAnnotations } from "../interaction/clipboard";
 import type { Clipboard } from "../interaction/clipboard";
-import { toggleTagCommand } from "../interaction/tags";
+import { tagsFor, toggleTagCommand } from "../interaction/tags";
 import { toolFor } from "../interaction/tool";
 import type { Tool } from "../interaction/tool";
 import {
@@ -155,6 +155,13 @@ export interface InputHost {
   readonly activeTool: Tool | null;
   /** Make this the active class. Core reads it back; it never stores it. */
   activateClass(labelClass: string | null): void;
+  /**
+   * Whether a class hotkey may turn this tag **on**. Asked only on the tagging
+   * arm — taking a tag off is never refused — and a refusal changes nothing, so
+   * the host owns both the rule and the sentence that says why. A host with no
+   * rule writes `() => true`.
+   */
+  admitTag(labelClass: string): boolean;
   /** Anything core cannot do — a zoom, a help sheet. Answers whether it did. */
   run(name: string): boolean;
 }
@@ -298,6 +305,8 @@ export function runAction(action: Action, context: ActionContext): ActionOutcome
       return { changed: true, events: [{ type: "tool-changed" }] };
     }
     case "toggle-tag": {
+      const tagging = tagsFor(store.document, action.labelClass).length === 0;
+      if (tagging && !host.admitTag(action.labelClass)) return UNCHANGED;
       const command = toggleTagCommand(store.document, action.labelClass, context.mint);
       if (command === null) return UNCHANGED;
       store.execute(command);

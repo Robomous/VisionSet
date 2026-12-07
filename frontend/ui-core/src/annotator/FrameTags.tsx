@@ -18,7 +18,7 @@
  * project that cannot have any would claim something is missing.
  */
 
-import { isTaggableClass, taggedClassNames, type AnnotatorStore, type LabelClass } from "@visionset/annotator";
+import { isTaggableClass, tagsFor, taggedClassNames, type AnnotatorStore, type LabelClass } from "@visionset/annotator";
 import { useAnnotatorSnapshot } from "@visionset/annotator/react";
 import { Tag } from "lucide-react";
 import type { JSX } from "react";
@@ -26,6 +26,7 @@ import type { JSX } from "react";
 import { Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
 import { classColor } from "../palette";
 import { keepCanvasFocus } from "./keepCanvasFocus";
+import { RAW_SCORE_NOTE, formatScore } from "./reviewQueue";
 
 /** How many tags are named before the rest fold into *+n*. */
 const SHOWN = 4;
@@ -49,7 +50,20 @@ export function FrameTags({ store, open, hidden, onPress }: FrameTagsProps): JSX
   const active = tagClasses.filter((declared) => tagged.has(declared.name));
   const shown = active.slice(0, SHOWN);
   const more = active.length - shown.length;
-  const summary = active.length === 0 ? "none" : active.map((declared) => declared.name).join(", ");
+  const modelTag = (name: string): { readonly score: number | null } | null => {
+    const tag = tagsFor(snapshot.document, name).find((one) => one.provenance === "model");
+    return tag === undefined ? null : { score: tag.confidence };
+  };
+  const summary =
+    active.length === 0
+      ? "none"
+      : active
+          .map((declared) => {
+            const model = modelTag(declared.name);
+            if (model === null) return declared.name;
+            return `${declared.name} (model${model.score === null ? ", no score" : `, score ${formatScore(model.score)}`})`;
+          })
+          .join(", ");
 
   return (
     <div
@@ -86,7 +100,7 @@ export function FrameTags({ store, open, hidden, onPress }: FrameTagsProps): JSX
             ) : (
               <>
                 {shown.map((declared) => (
-                  <TagChip key={declared.name} declared={declared} />
+                  <TagChip key={declared.name} declared={declared} model={modelTag(declared.name)} />
                 ))}
                 {more > 0 && (
                   <span className="shrink-0 text-muted-foreground tabular-nums" data-testid="frame-tags-more">
@@ -108,15 +122,28 @@ export function FrameTags({ store, open, hidden, onPress }: FrameTagsProps): JSX
 }
 
 /** A tag as a quiet chip: its colour and its word. A state is never colour alone, so the word is always there. */
-function TagChip({ declared }: { readonly declared: LabelClass }): JSX.Element {
+function TagChip({
+  declared,
+  model,
+}: {
+  readonly declared: LabelClass;
+  readonly model: { readonly score: number | null } | null;
+}): JSX.Element {
   return (
     // 4px: the button's 10px corner less the 6px between the chip and its edge.
     <span
       className="flex h-5 min-w-0 shrink-0 items-center gap-1.5 rounded-[4px] bg-muted-foreground/10 px-1.5 font-medium whitespace-nowrap text-foreground"
       data-testid={`frame-tag-chip-${declared.name}`}
+      data-provenance={model === null ? "other" : "model"}
+      title={model === null ? undefined : RAW_SCORE_NOTE}
     >
       <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full" style={{ background: classColor(declared, declared.name) }} />
       {declared.name}
+      {model !== null && (
+        <span className="font-normal text-muted-foreground tabular-nums">
+          {model.score === null ? "model" : formatScore(model.score)}
+        </span>
+      )}
     </span>
   );
 }

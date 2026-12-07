@@ -48,7 +48,7 @@
  * screen, which is also what scrolls a long job to the right place.
  */
 import { Button, Kbd, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
-import { ChevronLeft, ChevronRight, LayoutGrid, Maximize2, Minimize2, Minus, Plus, Scan } from "lucide-react";
+import { ChevronLeft, ChevronRight, LayoutGrid, Maximize2, Minimize2, Minus, Plus, Scan, X } from "lucide-react";
 import {
   forwardRef,
   useEffect,
@@ -68,6 +68,25 @@ import { inSegment, progressDotClass, progressLabel, progressTone, segmentOf, ty
 import type { BatchAsset } from "../screens/queries";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { modKey } from "./modKey";
+import {
+  NO_FILTER,
+  PROVENANCE_WORD,
+  RAW_SCORE_NOTE,
+  SCORE_WORD,
+  THRESHOLD_STEP,
+  activeFilterChips,
+  clampThreshold,
+  clearFilterKey,
+  formatScore,
+  isFiltered,
+  matchesFilter,
+  reviewCounts,
+  reviewReasons,
+  type ProvenanceFilter,
+  type ReviewFilter,
+  type ReviewTarget,
+  type ScoreFilter,
+} from "./reviewQueue";
 import { useFullscreen } from "./useFullscreen";
 
 /** The filter's segments, in the order work moves through them. */
@@ -100,6 +119,19 @@ export interface DockZoom {
   readonly fullscreenTarget: HTMLElement | null;
 }
 
+/** The review queue as the gallery sees it — held above the per-frame remount. */
+export interface GalleryReview {
+  readonly filter: ReviewFilter;
+  readonly onFilter: (filter: ReviewFilter) => void;
+  readonly threshold: number;
+  readonly onThreshold: (threshold: number) => void;
+  readonly preLabelRan: boolean;
+  /** The pinned schema's classes, in authored order. */
+  readonly classNames: readonly string[];
+  /** Save first, then the next eligible frame — or a sentence saying there is none. */
+  readonly onNext: (target: ReviewTarget) => void;
+}
+
 export interface FrameDockProps {
   readonly projectId: string;
   /** The job's frames, in the job's order. Already loaded by the page. */
@@ -120,6 +152,7 @@ export interface FrameDockProps {
   readonly onReturnFocus?: () => void;
   /** Open the job's review instead — absent where the host has none. */
   readonly onReview?: () => void;
+  readonly review: GalleryReview;
   /** The zoom, or `null` where the view zooms itself (a scan's). */
   readonly zoom: DockZoom | null;
   /**
@@ -144,6 +177,7 @@ export function FrameDock({
   onFramesOpenChange,
   onReturnFocus,
   onReview,
+  review,
   zoom,
   extra,
   className,
@@ -213,6 +247,7 @@ export function FrameDock({
             index={index}
             Noun={Noun}
             origin={origin}
+            review={review}
             onPick={(at) => {
               // Close first: a refused save renders its notice on the stage,
               // and nothing should sit over it.
@@ -514,16 +549,21 @@ const FramesPanel = forwardRef<
     readonly index: number;
     readonly Noun: string;
     readonly origin: string;
+    readonly review: GalleryReview;
     readonly onPick: (index: number) => void;
     readonly onReview?: () => void;
   }
->(function FramesPanel({ projectId, assets, index, Noun, origin, onPick, onReview }, ref) {
-  const [segment, setSegment] = useState<Segment>("all");
+>(function FramesPanel({ projectId, assets, index, Noun, origin, review, onPick, onReview }, ref) {
+  const { filter, onFilter, threshold, preLabelRan } = review;
   const grid = useRef<HTMLDivElement>(null);
   const count = assets.length;
   const few = count <= 8;
-  const shown = assets.map((asset, at) => ({ asset, at })).filter(({ asset }) => inSegment(asset.progress, segment));
+  const shown = assets.map((asset, at) => ({ asset, at })).filter(({ asset }) => matchesFilter(asset, filter, threshold));
   const settled = assets.filter((asset) => segmentOf(asset.progress) === "done").length;
+  const counts = reviewCounts(assets, filter, threshold);
+  const chips = activeFilterChips(filter, threshold, (one) => SEGMENT_WORD[one]);
+  const classOptions = [...new Set([...review.classNames, ...assets.flatMap((asset) => asset.classes)])];
+  const nouns = `${Noun.toLowerCase()}s`;
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
     const tiles = [...(grid.current?.querySelectorAll<HTMLElement>("[data-frame]") ?? [])];
@@ -546,26 +586,30 @@ const FramesPanel = forwardRef<
   return (
     <section
       ref={ref}
-      aria-label={`The job's ${Noun.toLowerCase()}s`}
+      aria-label={`The job's ${nouns}`}
       data-testid="frame-gallery"
       className="vs-float vs-dock-panel flex flex-col overflow-hidden rounded-[12px] bg-popover text-popover-foreground"
-      style={{ "--vs-dock-origin": origin, width: `min(calc(100cqw - 2rem), ${few ? Math.max(count, 2) * 136 + 16 : 700}px)` } as CSSProperties}
+      style={{ "--vs-dock-origin": origin, width: `min(calc(100cqw - 2rem), ${few ? Math.max(count * 136 + 16, 560) : 720}px)` } as CSSProperties}
     >
-      <div className="flex items-center gap-3 px-3 pt-3 pb-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 pt-3 pb-2">
         <span className="text-sm font-medium">{Noun}s</span>
         <span className="text-xs text-muted-foreground tabular-nums" data-testid="frame-settled">
           <span className="font-medium text-foreground">{settled}</span> of {count} settled
         </span>
-        {onReview !== undefined && (
-          <Button variant="ghost" size="sm" className="ml-auto h-7 text-xs" data-testid="gallery-review" onClick={onReview}>
-            Review job
-          </Button>
-        )}
+        <span className="ml-auto flex flex-wrap items-center gap-1">
+          <ReviewNextButton target="unsettled" keyName="U" label="Next to review" onNext={review.onNext} />
+          <ReviewNextButton target="low-score" keyName="L" label="Next low score" onNext={review.onNext} />
+          {onReview !== undefined && (
+            <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="gallery-review" onClick={onReview}>
+              Review job
+            </Button>
+          )}
+        </span>
       </div>
 
       <div role="group" aria-label="Show" className="mx-2.5 mb-2 flex w-fit max-w-full flex-wrap gap-0.5 rounded-[8px] bg-muted p-0.5" data-testid="frame-segments">
         {SEGMENTS.map((one) => {
-          const on = one === segment;
+          const on = one === filter.segment;
           const tally = assets.filter((asset) => inSegment(asset.progress, one)).length;
           return (
             <button
@@ -573,9 +617,9 @@ const FramesPanel = forwardRef<
               type="button"
               aria-pressed={on}
               data-testid={`frame-segment-${one}`}
-              onClick={() => setSegment(one)}
+              onClick={() => onFilter({ ...filter, segment: one })}
               className={cn(
-                "flex h-6 items-center gap-1 rounded-[6px] px-2 text-xs whitespace-nowrap outline-none transition-[background-color,color,box-shadow] duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring",
+                "flex h-6 items-center gap-1 rounded-[6px] px-2 text-xs whitespace-nowrap outline-none transition-[background-color,color,box-shadow] duration-100 ease-out focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10",
                 on ? "bg-popover font-medium text-foreground shadow-xs ring-1 ring-foreground/8" : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -586,22 +630,130 @@ const FramesPanel = forwardRef<
         })}
       </div>
 
-      <div className="max-h-[min(24rem,calc(100dvh-16rem))] overflow-y-auto overscroll-contain border-t border-border px-1.5 pt-1.5 pb-2">
+      <div className="mx-3 mb-2 flex flex-wrap items-end gap-2" data-testid="frame-filters">
+        <FilterField label="Class">
+          <select
+            className={FIELD}
+            aria-label="Class"
+            data-testid="frame-filter-class"
+            value={filter.labelClass ?? ""}
+            onChange={(event) => onFilter({ ...filter, labelClass: event.currentTarget.value === "" ? null : event.currentTarget.value })}
+          >
+            <option value="">Any class</option>
+            {classOptions.map((name) => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </FilterField>
+        <FilterField label="Labels from">
+          <select
+            className={FIELD}
+            aria-label="Labels from"
+            data-testid="frame-filter-provenance"
+            value={filter.provenance}
+            onChange={(event) => onFilter({ ...filter, provenance: event.currentTarget.value as ProvenanceFilter })}
+          >
+            {PROVENANCES.map((one) => (
+              <option key={one} value={one}>
+                {PROVENANCE_WORD[one]}
+              </option>
+            ))}
+          </select>
+        </FilterField>
+        <FilterField label="Model score">
+          <select
+            className={FIELD}
+            aria-label="Model score"
+            data-testid="frame-filter-score"
+            value={filter.score}
+            onChange={(event) => onFilter({ ...filter, score: event.currentTarget.value as ScoreFilter })}
+          >
+            {SCORES.map((one) => (
+              <option key={one} value={one}>
+                {SCORE_WORD[one]}
+              </option>
+            ))}
+          </select>
+        </FilterField>
+        <ThresholdField threshold={threshold} onThreshold={review.onThreshold} />
+      </div>
+      <p className="mx-3 mb-1.5 text-[11px] text-muted-foreground" data-testid="frame-score-note">
+        Model score: {RAW_SCORE_NOTE.toLowerCase()}. A frame whose model labels carry no score is unscored, never low.
+      </p>
+
+      <div className="mx-3 mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums" data-testid="review-counts">
+        <span data-testid="review-count-need">
+          <span className="font-medium text-foreground">{counts.needReview}</span> need review
+        </span>
+        <span data-testid="review-count-low">
+          <span className="font-medium text-foreground">{counts.lowScore}</span> low score
+        </span>
+        <span data-testid="review-count-unscored">
+          <span className="font-medium text-foreground">{counts.unscored}</span> unscored
+        </span>
+        <span data-testid="review-count-bulk">
+          <span className="font-medium text-foreground">{counts.bulkConfirmed}</span> bulk-confirmed
+        </span>
+        <span data-testid="review-count-shown">
+          <span className="font-medium text-foreground">{counts.shown}</span> of {counts.total} shown
+        </span>
+      </div>
+
+      {chips.length > 0 && (
+        <div className="mx-3 mb-2 flex flex-wrap items-center gap-1" data-testid="frame-filter-chips">
+          {chips.map((chip) => (
+            <button
+              key={`${chip.key}-${chip.text}`}
+              type="button"
+              data-testid={`frame-filter-clear-${chip.key}`}
+              aria-label={`Clear filter: ${chip.text}`}
+              onClick={() => onFilter(clearFilterKey(filter, chip.key))}
+              className="flex h-6 items-center gap-1 rounded-[6px] bg-muted px-2 text-xs text-foreground outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10"
+            >
+              {chip.text}
+              <X aria-hidden="true" className="size-3 text-muted-foreground" />
+            </button>
+          ))}
+          <button
+            type="button"
+            data-testid="frame-filter-clear-all"
+            onClick={() => onFilter(NO_FILTER)}
+            className="h-6 rounded-[6px] px-2 text-xs text-muted-foreground underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10"
+          >
+            Clear filters
+          </button>
+        </div>
+      )}
+
+      <div className="max-h-[min(24rem,calc(100dvh-22rem))] min-h-24 overflow-y-auto overscroll-contain border-t border-border px-1.5 pt-1.5 pb-2">
         <div
           ref={grid}
           role="group"
-          aria-label={`${shown.length} of ${count} ${Noun.toLowerCase()}s`}
+          aria-label={`${shown.length} of ${count} ${nouns}`}
           onKeyDown={onKeyDown}
           className="grid gap-x-1 gap-y-0.5"
           style={{ gridTemplateColumns: few ? `repeat(${Math.max(count, 2)}, minmax(0, 1fr))` : "repeat(auto-fill, minmax(6.75rem, 1fr))" }}
         >
           {shown.map(({ asset, at }) => (
-            <FrameTile key={asset.id} projectId={projectId} asset={asset} position={at + 1} Noun={Noun} current={at === index} onPick={() => onPick(at)} />
+            <FrameTile
+              key={asset.id}
+              projectId={projectId}
+              asset={asset}
+              position={at + 1}
+              Noun={Noun}
+              current={at === index}
+              reasons={reviewReasons(asset, { threshold, preLabelRan }).map((reason) => reason.text)}
+              onPick={() => onPick(at)}
+            />
           ))}
         </div>
         {shown.length === 0 && (
           <p className="py-6 text-center text-xs text-muted-foreground" data-testid="frame-none">
-            No {Noun.toLowerCase()}s are {SEGMENT_WORD[segment].toLowerCase()} in this job.
+            {isFiltered({ ...filter, segment: "all" })
+              ? `No ${nouns} match these filters.`
+              : `No ${nouns} are ${SEGMENT_WORD[filter.segment].toLowerCase()} in this job.`}
           </p>
         )}
       </div>
@@ -609,10 +761,90 @@ const FramesPanel = forwardRef<
   );
 });
 
+const PROVENANCES: readonly ProvenanceFilter[] = ["any", "model", "person", "mixed", "none"];
+const SCORES: readonly ScoreFilter[] = ["any", "low", "unscored"];
+
+const FIELD =
+  "h-7 min-w-0 max-w-40 rounded-md border border-input bg-background px-1.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-10";
+
+function FilterField({ label, children }: { readonly label: string; readonly children: ReactNode }): JSX.Element {
+  return (
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span aria-hidden="true" className="text-[11px] text-muted-foreground">
+        {label}
+      </span>
+      {children}
+    </span>
+  );
+}
+
+function ThresholdField({ threshold, onThreshold }: { readonly threshold: number; readonly onThreshold: (threshold: number) => void }): JSX.Element {
+  const [text, setText] = useState(formatScore(threshold));
+  return (
+    <FilterField label="Low below">
+      <input
+        type="number"
+        inputMode="decimal"
+        min={0}
+        max={1}
+        step={THRESHOLD_STEP}
+        aria-label="Low score threshold"
+        title={RAW_SCORE_NOTE}
+        data-testid="frame-filter-threshold"
+        className={cn(FIELD, "w-20 tabular-nums")}
+        value={text}
+        onChange={(event) => {
+          const raw = event.currentTarget.value;
+          setText(raw);
+          const value = Number.parseFloat(raw);
+          if (Number.isFinite(value) && value >= 0 && value <= 1) onThreshold(clampThreshold(value));
+        }}
+        onBlur={() => setText(formatScore(threshold))}
+        onKeyDown={(event) => event.stopPropagation()}
+      />
+    </FilterField>
+  );
+}
+
+function ReviewNextButton({
+  target,
+  keyName,
+  label,
+  onNext,
+}: {
+  readonly target: ReviewTarget;
+  readonly keyName: string;
+  readonly label: string;
+  readonly onNext: (target: ReviewTarget) => void;
+}): JSX.Element {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-7 gap-1 text-xs pointer-coarse:h-10"
+          data-testid={`review-next-${target}`}
+          aria-keyshortcuts={keyName}
+          onMouseDown={keepCanvasFocus}
+          onClick={() => onNext(target)}
+        >
+          {label}
+          <Kbd>{keyName}</Kbd>
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="top" sideOffset={8}>
+        Saves first, then opens the next matching frame
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 /**
  * One frame: its picture, then its number and its state — the soft dot and the
- * word. **The number is the frame's position in the job and filtering does not
- * change it**, so the grid never disagrees with the stepper about which is "3".
+ * word — and, while it wants a look, why. **The number is the frame's position
+ * in the job and filtering does not change it**, so the grid never disagrees
+ * with the stepper about which is "3".
  */
 function FrameTile({
   projectId,
@@ -620,6 +852,7 @@ function FrameTile({
   position,
   Noun,
   current,
+  reasons,
   onPick,
 }: {
   readonly projectId: string;
@@ -627,10 +860,11 @@ function FrameTile({
   readonly position: number;
   readonly Noun: string;
   readonly current: boolean;
+  readonly reasons: readonly string[];
   readonly onPick: () => void;
 }): JSX.Element {
   const word = progressLabel(asset.progress);
-  const label = `${Noun} ${position}, ${word}`;
+  const label = [`${Noun} ${position}, ${word}`, ...reasons].join(". ");
   return (
     <button
       type="button"
@@ -659,6 +893,11 @@ function FrameTile({
         <span aria-hidden="true" className={cn("size-2 shrink-0 rounded-full border-[1.5px]", progressDotClass(asset.progress))} />
         <span className="truncate text-[11px] text-muted-foreground first-letter:uppercase">{word}</span>
       </span>
+      {reasons.length > 0 && (
+        <span className="truncate px-0.5 text-[11px] leading-4 text-muted-foreground" data-testid="frame-reason">
+          {reasons.join(" · ")}
+        </span>
+      )}
     </button>
   );
 }

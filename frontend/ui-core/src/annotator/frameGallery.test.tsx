@@ -276,9 +276,10 @@ describe("what the gallery shows", () => {
     }
 
     // And the stronger form, which a list of names could never be: **every**
-    // control in the panel is a frame, a filter, or the way on to the job's
-    // review (a switch to another surface, which holds the moves — the panel
-    // holds none). It shuts on a press outside or Escape, so it has no close
+    // control in the panel is a frame, a filter, a save-first step to the next
+    // frame needing review, or the way on to the job's review (a switch to
+    // another surface, which holds the moves — the panel holds none). It shuts
+    // on a press outside or Escape, so it has no close
     // button. A batch action arriving under a name nobody thought to forbid
     // still fails here.
     //
@@ -290,13 +291,15 @@ describe("what the gallery shows", () => {
       .map((button) =>
         button.hasAttribute("data-frame")
           ? "frame"
-          : (button.getAttribute("data-testid")?.startsWith("frame-segment-") ?? false)
+          : /^frame-(segment|filter)-/.test(button.getAttribute("data-testid") ?? "")
             ? "filter"
-            : button.getAttribute("data-testid") === "gallery-review"
-              ? "review"
-              : (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "other"),
+            : (button.getAttribute("data-testid")?.startsWith("review-next-") ?? false)
+              ? "navigate"
+              : button.getAttribute("data-testid") === "gallery-review"
+                ? "review"
+                : (button.getAttribute("aria-label") ?? button.textContent?.trim() ?? "other"),
       );
-    expect(new Set(kinds)).toEqual(new Set(["frame", "filter", "review"]));
+    expect(new Set(kinds)).toEqual(new Set(["frame", "filter", "navigate", "review"]));
   });
 });
 

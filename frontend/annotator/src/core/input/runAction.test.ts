@@ -382,6 +382,24 @@ describe("toggle-tag", () => {
     expect(store.canUndo).toBe(false);
   });
 
+  it("asks the host before tagging, and a refusal changes nothing", () => {
+    const store = paletteStore();
+    const host = recordingHost(null, () => true, () => false);
+    expect(runAction(TOGGLE, contextOver(store, host))).toEqual(NOTHING_SENT);
+    expect(host.asked).toEqual(["weather"]);
+    expect(tagsFor(store.document, "weather")).toEqual([]);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it("never asks the host before untagging, so a refusing host cannot pin a tag on", () => {
+    const store = paletteStore();
+    runAction(TOGGLE, contextOver(store));
+    const host = recordingHost(null, () => true, () => false);
+    expect(runAction(TOGGLE, contextOver(store, host)).changed).toBe(true);
+    expect(host.asked).toEqual([]);
+    expect(tagsFor(store.document, "weather")).toEqual([]);
+  });
+
   it("still clears an orphan tag the schema no longer sanctions", () => {
     const orphan = annotationOf("t1", "sign", { type: "classification_tag" });
     const store = paletteStore([orphan]);

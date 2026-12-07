@@ -912,6 +912,11 @@ anywhere from 0.002 to 0.96, so a floor that suits a detector drops most of them
 be multi-label - every class at or above the floor, the default - or single-label - at most one
 tag, the top-scoring class, only if it reaches the floor, ties to the class listed first; every
 pre-label launch and proposal takes it as `label_policy` (`--label-policy` on the command line).
+The policy is a run argument and is not stored with the labels. Reviewing them in the editor
+therefore has its own *Labels per image* choice, made at review time and independent of the run's;
+the review shows the same raw score, labelled as not a probability, and its low-score threshold
+(0.50 by default) is a reading aid, not a calibrated cut — see
+[the annotator](ui/annotator.md#reviewing-model-labels).
 A run that only classifies and names no `minimum_confidence` applies `0.001` instead of the
 detector default of `0.35`: on the same six photographs every right class scored between 0.0024
 and 0.96 and no class that none of them shows above 3.9e-5; `0.001` sits below the lowest right answer

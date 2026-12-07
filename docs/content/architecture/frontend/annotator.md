@@ -70,6 +70,18 @@ nothing; a host reads the annotations, hands them over, and writes back what the
 store reports. That is the same split the suggest tool has: the engine owns the
 *shape* of a suggestion session and the host owns the request.
 
+Keys follow the same split. `core/input/bindings.ts` resolves a chord to an action;
+`runAction` carries out what the document owns and hands everything else to the host
+through `InputHost`: `run(name)` for host actions — frame steps, the gallery (`g`), the
+review queue's `next-unsettled` (`u`) and `next-low-score` (`l`), zoom, help — and
+`admitTag(labelClass)`, asked before a class digit turns a tag on. Which frames qualify
+for `u` and `l`, and whether a tag may go on, are the host's rules: in `@visionset/ui-core`
+the review session — gallery filter, score threshold, label policy, per-tag accept marks —
+lives in the job screen (`annotator/reviewQueue.ts`), above the per-frame remount, and is
+never persisted. Core stays headless: it receives a yes or no and never sees a policy, a
+score threshold or React. The full key table is in
+[annotations.md](../../annotations.md#keys-are-bound-in-one-place-and-the-table-is-data).
+
 ### A new wire field is not additive here
 
 `parseAnnotation` checks the key set **exactly**: a payload carrying a field the mirror does
