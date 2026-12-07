@@ -26,8 +26,9 @@ from enum import StrEnum
 from typing import Final
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from visionset.kernel.domain.annotation import InferenceComponent, InferenceProvenance
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.offers import ModelCapability
@@ -45,6 +46,15 @@ class AcceptIntent(StrEnum):
     #: Nobody judged them: entered through the unattended door, landing at
     #: ``pre_labeled``, on an asset nothing has touched.
     UNREVIEWED = "unreviewed"
+
+
+class OriginComponent(BaseModel):
+    """A pipeline stage and the connection that ran it, so staleness is checked per stage."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponent
 
 
 class ProposalOrigin(BaseModel):
@@ -69,6 +79,22 @@ class ProposalOrigin(BaseModel):
     task: Task | None = None
     #: The inference driver that answered, or ``None`` when none was recorded.
     runtime: str | None = None
+    #: The stages of a composite pipeline in run order; empty for one model. The
+    #: last is the one named by ``connection_id`` and ``model_id`` above.
+    components: tuple[OriginComponent, ...] = ()
+
+    @model_validator(mode="after")
+    def _components_end_at_the_answering_model(self) -> ProposalOrigin:
+        if self.components:
+            InferenceProvenance(
+                model_id=self.model_id,
+                model_revision=self.model_revision,
+                runtime=self.runtime,
+                components=tuple(item.component for item in self.components),
+            )
+            if self.components[-1].connection_id != self.connection_id:
+                raise ValueError("the last component must run on the origin's connection")
+        return self
 
 
 class Proposal(BaseModel):
@@ -96,9 +122,12 @@ def proposal_id(
     task: Task | None = None,
 ) -> UUID:
     """The id a proposal with this content, made against this origin, has."""
+    origin_content = origin.model_dump(mode="json")
+    if not origin.components:
+        del origin_content["components"]
     canonical = json.dumps(
         {
-            "origin": origin.model_dump(mode="json"),
+            "origin": origin_content,
             "label_class": label_class,
             "confidence": confidence,
             "geometry": geometry.model_dump(mode="json"),

@@ -578,6 +578,8 @@ class InferenceProvenanceRow(Base):
     task: Mapped[str | None] = mapped_column(String, nullable=True)
     prompt: Mapped[str | None] = mapped_column(String, nullable=True)
     runtime: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: The ordered stages of a composite pipeline as JSON; NULL for a single model.
+    components: Mapped[list[Any] | None] = mapped_column(JSON, nullable=True)
 
 
 #: One classification tag per (asset, class), and no rule for the other two

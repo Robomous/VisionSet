@@ -1111,6 +1111,7 @@ describe("what a model produced, on the row a reviewer accepts it from", () => {
       task: "detect",
       prompt: "text_detect",
       runtime: null,
+      components: [],
     };
     render(mount(storeWith([predicted("m", { inference: record })])));
     await userEvent.click(screen.getByTestId("object-select-0"));

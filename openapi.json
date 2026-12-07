@@ -5019,9 +5019,94 @@
         "title": "ImageFormat",
         "type": "string"
       },
+      "InferenceComponentBody": {
+        "additionalProperties": false,
+        "description": "One stage of a composite pipeline. `parameters` never hold a prompt's contents.",
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "parameters": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Parameters",
+            "type": "object"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "role": {
+            "title": "Role",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "task": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task"
+          }
+        },
+        "required": [
+          "role",
+          "model_id",
+          "model_revision"
+        ],
+        "title": "InferenceComponentBody",
+        "type": "object"
+      },
       "InferenceProvenanceOut": {
         "description": "How a model produced a label. A null field was not recorded; it never means \"none\".",
         "properties": {
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/InferenceComponentBody"
+            },
+            "title": "Components",
+            "type": "array"
+          },
           "model_id": {
             "title": "Model Id",
             "type": "string"
@@ -5987,6 +6072,26 @@
           "modality"
         ],
         "title": "OfferOut",
+        "type": "object"
+      },
+      "OriginComponentBody": {
+        "additionalProperties": false,
+        "description": "A pipeline stage and the connection that ran it.",
+        "properties": {
+          "component": {
+            "$ref": "#/components/schemas/InferenceComponentBody"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "component"
+        ],
+        "title": "OriginComponentBody",
         "type": "object"
       },
       "ParameterKind": {
@@ -8025,6 +8130,13 @@
             "format": "uuid",
             "title": "Asset Id",
             "type": "string"
+          },
+          "components": {
+            "items": {
+              "$ref": "#/components/schemas/OriginComponentBody"
+            },
+            "title": "Components",
+            "type": "array"
           },
           "connection_id": {
             "format": "uuid",

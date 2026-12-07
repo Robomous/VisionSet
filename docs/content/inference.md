@@ -1834,7 +1834,9 @@ it is somewhere else.
 Annotations record the model that produced them by **copying** its identity onto the label when
 it is written. Nothing anywhere holds a key back to a connection row. So deleting one is an
 ordinary delete with no cascade and no confirmation gate: annotations keep their model
-provenance, and only this configuration is removed.
+provenance, and only this configuration is removed. That holds for every stage of a composite
+label: each stage's identity is copied onto the record, so removing a detector's or a
+segmenter's connection leaves the label's account of it intact.
 
 That is also why a connection has no lifecycle to speak of - it is a form somebody filled in, and
 the remedy for a wrong one is to edit it or make another.

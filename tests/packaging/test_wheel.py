@@ -53,7 +53,7 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: It still fails loudly the day `node_modules/`, a fixture video or a `.venv`
 #: gets swept in, which is the failure this exists for and the one that is
 #: invisible in a directory listing.
-MAX_WHEEL_BYTES = 2688 * 1024
+MAX_WHEEL_BYTES = 2704 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

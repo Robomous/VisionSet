@@ -360,6 +360,27 @@ def confirm_pre_labeled(
     return {**wire.pre_label_confirmation(found), "job_started": started}
 
 
+class InferenceComponentInput(BaseModel):
+    """One stage of a composite pipeline, as it came."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str
+    model_id: str
+    model_revision: str
+    task: str | None = None
+    prompt: str | None = None
+    runtime: str | None = None
+    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
+
+
+class OriginComponentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponentInput
+
+
 class ProposalOriginInput(BaseModel):
     """`propose_annotations`' `origin`, sent back exactly as it came."""
 
@@ -376,6 +397,7 @@ class ProposalOriginInput(BaseModel):
     prompt: str
     task: str | None = None
     runtime: str | None = None
+    components: list[OriginComponentInput] = Field(default_factory=list)
 
     def to_domain(self) -> ProposalOrigin:
         return ProposalOrigin.model_validate(self.model_dump())

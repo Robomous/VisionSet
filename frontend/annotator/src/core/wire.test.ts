@@ -830,3 +830,41 @@ describe("parseCalibration", () => {
     ).toThrow(/rotation/);
   });
 });
+
+describe("a composite inference record", () => {
+  const stage = (role: string, model_id: string) => ({
+    role,
+    model_id,
+    model_revision: "r1",
+    task: null,
+    prompt: null,
+    runtime: null,
+    parameters: {},
+  });
+  const withInference = (inference: unknown) => ({ ...sample(), inference });
+
+  it("keeps its stages in order through a parse", () => {
+    const record = {
+      model_id: "acme/sam",
+      model_revision: "r1",
+      task: null,
+      prompt: null,
+      runtime: null,
+      components: [stage("detector", "acme/dino"), stage("segmenter", "acme/sam")],
+    };
+    const parsed = parseAnnotation(withInference(record));
+    expect(parsed.inference).toEqual(record);
+  });
+
+  it("refuses a stage with a key the contract does not declare", () => {
+    const record = {
+      model_id: "acme/sam",
+      model_revision: "r1",
+      task: null,
+      prompt: null,
+      runtime: null,
+      components: [{ ...stage("detector", "acme/dino"), phrase: "a car" }],
+    };
+    expect(() => parseAnnotation(withInference(record))).toThrow(WireFormatError);
+  });
+});

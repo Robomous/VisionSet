@@ -28,6 +28,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | [Browser inference is host-injected](browser-inference-is-host-injected.md) | The reusable UI declares a port for running a model here; it never chooses an implementation. |
 | [Asking is not sending](asking-is-not-sending.md) | Requesting a suggestion and posting it to a route are separate concerns, and the answer has one shape either way. |
 | [Where a model runs is not where it came from](where-a-model-runs-is-not-where-it-came-from.md) | `ModelOrigin` describes provenance. It never implies an execution location. |
+| [A composite label records every stage](a-composite-label-records-every-stage.md) | A label made by a pipeline carries the ordered stages on the existing inference record; the last stage produced it. |
 
 ## Running a model in the browser
 

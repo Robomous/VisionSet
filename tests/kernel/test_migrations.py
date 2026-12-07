@@ -1889,3 +1889,33 @@ def test_migration_26_failing_after_its_drops_rolls_back_whole(
         assert [o.timestamp for o in uow.frame_occurrences.list(clip)] == [0.5]
         assert uow.track_observations.list(track.id) == [observation]
     retried.close()
+
+
+def test_a_generation_33_record_reads_back_as_a_single_model_after_migration_34(
+    tmp_path: Path,
+) -> None:
+    """Migration 34 adds ``components`` as NULL: an old record is a single model."""
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE inference_provenance DROP COLUMN components"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 33"))
+        connection.execute(
+            text(
+                "insert into inference_provenance (id, model_id, model_revision, runtime)"
+                " values (:i, 'acme/sam', 'r1', 'sam')"
+            ),
+            {"i": uuid4().hex},
+        )
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[33].name == "inference_components"
+    with migrated.engine.connect() as connection:
+        (components,) = connection.execute(
+            text("select components from inference_provenance")
+        ).one()
+    assert components is None
+    migrated.close()

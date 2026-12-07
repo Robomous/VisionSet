@@ -590,6 +590,12 @@ sequenceDiagram
     X-->>X: manifest copies labels with provenance, model_ref, confidence
 ```
 
+A composite pipeline, a detector whose boxes prompt a segmenter, changes nothing in this
+sequence. Its proposal origin and the stored `InferenceProvenance` carry `components`, the stages
+in run order with the last being the label's author, and a proposal is stale when any stage's
+connection, model or revision has changed, not only the last. See
+[a composite label records every stage](../decisions/a-composite-label-records-every-stage.md).
+
 Nothing a model proposed can complete a job, promote or publish while it is `pre_labeled`; a
 skipped frame stays out of the release; a confirmed or edited one arrives still naming the model
 and revision that proposed it, and the COCO export carries both in its `visionset` object.

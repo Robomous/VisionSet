@@ -26,6 +26,7 @@ RECORD = {
     "task": "detect",
     "prompt": "point_suggest",
     "runtime": "stub",
+    "components": [],
 }
 
 Outcome = tuple[str | None, dict[str, Any] | None]

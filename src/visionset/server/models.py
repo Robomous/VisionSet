@@ -106,6 +106,7 @@ from visionset.kernel.domain import (
     ClassCount,
     ClassExportStatus,
     ClassificationGeometry,
+    ComponentRole,
     Cuboid3DGeometry,
     Dataset,
     DatasetChange,
@@ -122,6 +123,7 @@ from visionset.kernel.domain import (
     Geometry,
     GeometryType,
     ImageFormat,
+    InferenceComponent,
     InferenceProvenance,
     IngestFailure,
     IngestFailureKind,
@@ -143,6 +145,7 @@ from visionset.kernel.domain import (
     ObbGeometry,
     ObservedFrame,
     ObservedLabel,
+    OriginComponent,
     ParameterKind,
     Partition,
     PlumbBobDistortion,
@@ -2917,6 +2920,53 @@ class AnnotationUpdate(BaseModel):
         )
 
 
+class InferenceComponentBody(BaseModel):
+    """One stage of a composite pipeline. `parameters` never hold a prompt's contents."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: A `ComponentRole` member.
+    role: str
+    model_id: str
+    model_revision: str
+    task: str | None = None
+    prompt: str | None = None
+    runtime: str | None = None
+    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
+
+    @classmethod
+    def of(cls, value: InferenceComponent) -> Self:
+        return cls(
+            role=value.role.value,
+            model_id=value.model_id,
+            model_revision=value.model_revision,
+            task=None if value.task is None else value.task.value,
+            prompt=None if value.prompt is None else value.prompt.value,
+            runtime=value.runtime,
+            parameters=dict(value.parameters),
+        )
+
+    def to_domain(self) -> InferenceComponent:
+        return InferenceComponent(
+            role=ComponentRole(self.role),
+            model_id=self.model_id,
+            model_revision=self.model_revision,
+            task=None if self.task is None else Task(self.task),
+            prompt=None if self.prompt is None else ModelCapability(self.prompt),
+            runtime=self.runtime,
+            parameters=self.parameters,
+        )
+
+
+class OriginComponentBody(BaseModel):
+    """A pipeline stage and the connection that ran it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponentBody
+
+
 class InferenceProvenanceOut(BaseModel):
     """How a model produced a label. A null field was not recorded; it never means "none"."""
 
@@ -2930,6 +2980,9 @@ class InferenceProvenanceOut(BaseModel):
     prompt: str | None
     #: The inference driver that ran the model, e.g. `sam`, `grounding-dino` or `http`.
     runtime: str | None
+    #: The stages of a composite pipeline in the order they ran, the last
+    #: having produced the label. Empty for a single model.
+    components: list[InferenceComponentBody] = Field(default_factory=list)
 
     @classmethod
     def of(cls, value: InferenceProvenance) -> Self:
@@ -2939,6 +2992,7 @@ class InferenceProvenanceOut(BaseModel):
             task=None if value.task is None else value.task.value,
             prompt=None if value.prompt is None else value.prompt.value,
             runtime=value.runtime,
+            components=[InferenceComponentBody.of(one) for one in value.components],
         )
 
 
@@ -3038,6 +3092,8 @@ class ProposalOriginBody(BaseModel):
     task: str | None
     #: The inference driver that answered, or null when the connection recorded none.
     runtime: str | None
+    #: The stages of a composite pipeline in run order; empty for one model.
+    components: list[OriginComponentBody] = Field(default_factory=list)
 
     @classmethod
     def of(cls, origin: ProposalOrigin) -> Self:
@@ -3053,6 +3109,13 @@ class ProposalOriginBody(BaseModel):
             prompt=origin.prompt.value,
             task=None if origin.task is None else origin.task.value,
             runtime=origin.runtime,
+            components=[
+                OriginComponentBody(
+                    connection_id=one.connection_id,
+                    component=InferenceComponentBody.of(one.component),
+                )
+                for one in origin.components
+            ],
         )
 
     def to_domain(self) -> ProposalOrigin:
@@ -3068,6 +3131,13 @@ class ProposalOriginBody(BaseModel):
             prompt=ModelCapability(self.prompt),
             task=None if self.task is None else Task(self.task),
             runtime=self.runtime,
+            components=tuple(
+                OriginComponent(
+                    connection_id=one.connection_id,
+                    component=one.component.to_domain(),
+                )
+                for one in self.components
+            ),
         )
 
 
