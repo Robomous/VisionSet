@@ -1123,7 +1123,7 @@ test("a scan's page carries its own tool rail and bar and no 2D tool chrome, and
   await page.keyboard.press("?");
   const sheet = page.getByTestId("shortcut-sheet");
   await expect(sheet).toHaveAttribute("data-sheet", "scan");
-  await expect(sheet.locator("[data-chord]")).toHaveCount(13);
+  await expect(sheet.locator("[data-chord]")).toHaveCount(15);
   await expect(sheet).not.toContainText(/frame/i);
   await page.keyboard.press("?");
   await expect(sheet).toHaveCount(0);
