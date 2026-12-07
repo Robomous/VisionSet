@@ -617,6 +617,10 @@ rule to a frame tagged since it began, and to a second tag of one class in one a
 what it drops in `regions_discarded`. A frame a replacing run finds tagged since it began is
 skipped, keeping the model's labels it would have replaced.
 
+A proposal can also ask two models in turn: a detector's boxes outlined by a segmenter, one polygon
+per detection, with both stages recorded. See
+[outlining what a detector finds](inference.md#outlining-what-a-detector-finds).
+
 Accepting stores a selection in one write, or none of it: `.../proposals/accept` (`inference
 accept`, `accept_proposals`) takes the proposal set's `origin` and the chosen proposals back
 unchanged. With `intent: unreviewed`, the default, they enter an untouched asset at
