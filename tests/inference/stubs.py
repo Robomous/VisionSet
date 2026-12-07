@@ -125,6 +125,10 @@ class StubProcessor:
             self.encodes += 1
             return Inputs(pixel_values="pixels")
         self.decodes += 1
+        if "input_boxes" in kwargs:
+            return Inputs(
+                input_boxes=kwargs["input_boxes"], original_sizes=kwargs["original_sizes"]
+            )
         return Inputs(
             input_points=kwargs["input_points"],
             input_labels=kwargs["input_labels"],
@@ -135,7 +139,7 @@ class StubProcessor:
         self, masks: Any, original_sizes: list[list[int]], binarize: bool = True
     ) -> list[Stack]:
         self.post_processed.append(original_sizes)
-        return [Stack(self._masks)]
+        return [masks if isinstance(masks, Stack) else Stack(self._masks)]
 
 
 class StubModel:
@@ -146,6 +150,8 @@ class StubModel:
         self._scores = scores
         self.encodes = 0
         self.prompts: list[tuple[Any, Any]] = []
+        self.boxes: list[Any] = []
+        self.multimask: list[bool] = []
         self.embeddings_seen: list[Any] = []
 
     def get_image_embeddings(self, pixel_values: Any) -> list[str]:
@@ -165,13 +171,22 @@ class StubModel:
     def __call__(
         self,
         *,
-        input_points: Any,
-        input_labels: Any,
         image_embeddings: Any,
         multimask_output: bool,
+        input_points: Any = None,
+        input_labels: Any = None,
+        input_boxes: Any = None,
     ) -> SimpleNamespace:
-        self.prompts.append((input_points, input_labels))
+        """A box prompt is answered one mask per box, from the head of the script."""
         self.embeddings_seen.append(image_embeddings)
+        self.multimask.append(multimask_output)
+        if input_boxes is not None:
+            self.boxes.append(input_boxes)
+            count = len(input_boxes[0])
+            return SimpleNamespace(
+                pred_masks=Stack(self._masks[:count]), iou_scores=Values(self._scores[:count])
+            )
+        self.prompts.append((input_points, input_labels))
         return SimpleNamespace(pred_masks=Stack(self._masks), iou_scores=Values(self._scores))
 
 

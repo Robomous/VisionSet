@@ -54,6 +54,7 @@ from visionset.inference.hub_cache import hub_cache_dir
 from visionset.inference.weights import HuggingFaceWeights, not_cached
 from visionset.kernel.domain import (
     AssetSegmentation,
+    BoxPrompt,
     CuratedModel,
     DownloadSize,
     GeometryType,
@@ -151,6 +152,21 @@ def points_and_labels(prompt: PointPrompt) -> tuple[list[list[float]], list[int]
     points += [[float(x), float(y)] for x, y in prompt.negative]
     labels += [NEGATIVE] * (len(points) - len(labels))
     return points, labels
+
+
+BOXES_PER_DECODE: Final = 16
+"""How many boxes one decode answers at once.
+
+Every box's mask is lifted to the asset's full size in floating point before it
+is binarised, so a detector answering a hundred boxes on a 4K frame would ask for
+gigabytes in one call. Chunking bounds that and changes no answer: each box is
+decoded independently of the others in the same call.
+"""
+
+
+def corners_of(prompt: BoxPrompt) -> list[list[float]]:
+    """The prompt's boxes as this family wants them: ``[x0, y0, x1, y1]``, in box order."""
+    return [[x, y, x + width, y + height] for x, y, width, height in prompt.boxes]
 
 
 def best_of(iou_scores: list[float]) -> tuple[int, float]:
@@ -269,17 +285,35 @@ class LocalSamProvider:
     def segment(self, request: PredictionRequest) -> Iterator[AssetSegmentation]:
         """One answer per target, yielded as each finishes.
 
+        A box prompt is answered with one segment per box, in box order; a box
+        whose mask scored below ``minimum_confidence`` keeps its place with a
+        mask of no rows and its score.
+
         Raises:
             UnsupportedPrompt: the request asks with words, and this is a
                 segmenter. It answers places.
             LocalInferenceUnavailable: the optional runtime is not installed.
         """
-        if not isinstance(request.prompt, PointPrompt):
+        prompt = request.prompt
+        takes_boxes = ModelCapability.BOX_SUGGEST in SAM_FAMILIES[self._family].prompts
+        if isinstance(prompt, BoxPrompt) and takes_boxes:
+            boxes = corners_of(prompt)
+            torch = imported("torch")
+            for target in request.targets:
+                yield self._boxed(
+                    target,
+                    boxes=boxes,
+                    torch=torch,
+                    minimum_confidence=request.minimum_confidence,
+                )
+            return
+        if not isinstance(prompt, PointPrompt):
+            takes = "point prompts and box prompts" if takes_boxes else "point prompts"
             raise UnsupportedPrompt(
-                f"{self.model_ref} answers point prompts; it was asked with "
-                f"{request.prompt.kind!r}, which it has no way to interpret"
+                f"{self.model_ref} answers {takes}; it was asked with "
+                f"{prompt.kind!r}, which it has no way to interpret"
             )
-        points, labels = points_and_labels(request.prompt)
+        points, labels = points_and_labels(prompt)
         torch = imported("torch")
         for target in request.targets:
             yield self._one(
@@ -348,6 +382,79 @@ class LocalSamProvider:
                 ),
             )
 
+    def _boxed(
+        self,
+        target: PredictionTarget,
+        *,
+        boxes: list[list[float]],
+        torch: Any,
+        minimum_confidence: float,
+    ) -> AssetSegmentation:
+        """One image, one mask per box, decoded from the cached embedding."""
+        processor, model, device, half = self._ready()
+        segments: list[SegmentedMask] = []
+        with _memory.translated(torch, device=device, model_ref=self.model_ref):
+            embedding, size = self._embedding(
+                target, processor=processor, model=model, device=device, torch=torch, half=half
+            )
+            height, width = size
+            for start in range(0, len(boxes), BOXES_PER_DECODE):
+                chunk = boxes[start : start + BOXES_PER_DECODE]
+                features, reshaped = embedding, None
+                if isinstance(embedding, _SamEmbedding):
+                    features, reshaped = embedding.features, embedding.reshaped_size
+                    across, down = reshaped[1] / width, reshaped[0] / height
+                    input_boxes = torch.tensor(
+                        [
+                            [
+                                [x0 * across, y0 * down, x1 * across, y1 * down]
+                                for x0, y0, x1, y1 in chunk
+                            ]
+                        ],
+                        dtype=torch.float32,
+                        device=device,
+                    )
+                else:
+                    input_boxes = processor(
+                        original_sizes=[[height, width]],
+                        input_boxes=[chunk],
+                        return_tensors="pt",
+                    ).to(device)["input_boxes"]
+                with _fp16.forward_guard(torch, device_type=device.split(":")[0], half=half):
+                    outputs = model(
+                        input_boxes=input_boxes,
+                        image_embeddings=features,
+                        multimask_output=False,
+                    )
+                lifted = self._lifted(outputs, processor=processor, size=size, reshaped=reshaped)
+                masks = lifted.reshape(-1, *lifted.shape[-2:])
+                for index, raw in enumerate(outputs.iou_scores.flatten().tolist()):
+                    score = min(1.0, max(0.0, float(raw)))
+                    mask = () if score < minimum_confidence else _rows(masks[index])
+                    segments.append(SegmentedMask(mask=mask, score=score))
+        return AssetSegmentation(
+            asset_id=target.asset_id, model_ref=self.model_ref, segments=tuple(segments)
+        )
+
+    def _lifted(
+        self,
+        outputs: Any,
+        *,
+        processor: Any,
+        size: tuple[int, int],
+        reshaped: tuple[int, int] | None,
+    ) -> Any:
+        if reshaped is None:
+            return processor.post_process_masks(
+                outputs.pred_masks, original_sizes=[list(size)], binarize=True
+            )[0]
+        return processor.post_process_masks(
+            outputs.pred_masks,
+            original_sizes=[list(size)],
+            reshaped_input_sizes=[list(reshaped)],
+            binarize=True,
+        )[0]
+
     def _segments(
         self,
         outputs: Any,
@@ -373,17 +480,7 @@ class LocalSamProvider:
         what chose the geometry kinds — so a name invented here would be a
         second, worse source for something the caller already holds.
         """
-        if reshaped is None:
-            lifted = processor.post_process_masks(
-                outputs.pred_masks, original_sizes=[list(size)], binarize=True
-            )[0]
-        else:
-            lifted = processor.post_process_masks(
-                outputs.pred_masks,
-                original_sizes=[list(size)],
-                reshaped_input_sizes=[list(reshaped)],
-                binarize=True,
-            )[0]
+        lifted = self._lifted(outputs, processor=processor, size=size, reshaped=reshaped)
         scores = [float(value) for value in outputs.iou_scores.flatten().tolist()]
         chosen, confidence = best_of(scores)
         if confidence < minimum_confidence:
@@ -574,10 +671,23 @@ _SEGMENTS: Final = ServedFamily(
     )
 )
 
+# A box is answered only as an outline: the box a detector drew is already the
+# box, so a box offer under detect would hand the caller its own question back.
+_SEGMENTS_AND_BOXES: Final = ServedFamily(
+    offers=(
+        *_SEGMENTS.offers,
+        ServedCapability(
+            task=Task.SEGMENT,
+            prompt=ModelCapability.BOX_SUGGEST,
+            produces=frozenset({GeometryType.POLYGON}),
+        ),
+    )
+)
+
 SAM_FAMILIES: Final[Mapping[str, ServedFamily]] = {
-    "sam": _SEGMENTS,
-    "sam2": _SEGMENTS,
-    "sam2_video": _SEGMENTS,
+    "sam": _SEGMENTS_AND_BOXES,
+    "sam2": _SEGMENTS_AND_BOXES,
+    "sam2_video": _SEGMENTS_AND_BOXES,
     "sam3_video": _SEGMENTS,
 }
 """``model_type`` values this driver serves, what each can be asked, and the
@@ -594,6 +704,9 @@ config declares ``sam3_video``. Two neighbouring names are traps: ``sam3`` is wh
 the *detector* half declares one level down, so admitting it would hand a text
 model to the point adapter, and ``sam3_tracker`` is a real config class no known
 checkpoint declares. Either becomes one line here the day a checkpoint declares it.
+
+``sam3_video`` is not offered boxes: its box path has not been run against a real
+checkpoint here, and an offer is a claim that it works.
 
 Whole models only. The locked runtime registers a dozen further ``sam3_*`` and
 ``sam2_*`` types — vision models, mask decoders — which are halves a full config

@@ -76,6 +76,10 @@ class ProposalSet:
     #: Whole-image tags not proposed because the asset already carries a tag they
     #: would duplicate or, under ``single_label``, compete with.
     regions_already_tagged: int = 0
+    #: A pipeline's detections the segmenter gave no usable outline for: below its
+    #: floor, an empty or wrongly sized mask, or one no outline could be traced
+    #: from. Always 0 for a single model.
+    instances_unsegmented: int = 0
 
 
 def propose(

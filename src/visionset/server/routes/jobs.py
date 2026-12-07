@@ -26,6 +26,7 @@ from visionset.inference import (
     named_prompt,
     named_task,
     propose,
+    propose_pipeline,
     require_detectable_schema,
 )
 from visionset.kernel.domain import LabelPolicy
@@ -359,7 +360,36 @@ def propose_annotations(
     A whole-image tag the asset already carries, from anyone, is not proposed again;
     under `label_policy` `single_label` an asset already carrying any tag gets none.
     Both are counted in `regions_already_tagged`.
+
+    With `segmenter_connection_id`, `connection_id` is a detector whose boxes
+    prompt that segmenter: one outline per detection, its `confidence` the
+    detector's and `mask_confidence` the segmenter's, and `origin.components`
+    naming both stages. A detection with no usable outline counts in
+    `instances_unsegmented`.
     """
+    geometries = None if body.geometries is None else frozenset(body.geometries)
+    class_geometries = (
+        None
+        if body.class_geometries is None
+        else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
+    )
+    label_policy = body.label_policy or LabelPolicy.MULTI_LABEL
+    if body.segmenter_connection_id is not None:
+        return ProposalSetOut.of(
+            propose_pipeline(
+                workspace,
+                job_id=job_id,
+                asset_id=asset_id,
+                detector_connection_id=body.connection_id,
+                segmenter_connection_id=body.segmenter_connection_id,
+                task=named_task(body.task),
+                prompt=named_prompt(body.prompt),
+                geometries=geometries,
+                class_geometries=class_geometries,
+                minimum_confidence=body.minimum_confidence,
+                label_policy=label_policy,
+            )
+        )
     proposed = propose(
         workspace,
         job_id=job_id,
@@ -367,14 +397,10 @@ def propose_annotations(
         connection_id=body.connection_id,
         task=named_task(body.task),
         prompt=named_prompt(body.prompt),
-        geometries=None if body.geometries is None else frozenset(body.geometries),
-        class_geometries=(
-            None
-            if body.class_geometries is None
-            else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
-        ),
+        geometries=geometries,
+        class_geometries=class_geometries,
         minimum_confidence=body.minimum_confidence,
-        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
+        label_policy=label_policy,
     )
     return ProposalSetOut.of(proposed)
 

@@ -5920,7 +5920,8 @@
           "point_suggest",
           "text_detect",
           "class_list",
-          "unprompted"
+          "unprompted",
+          "box_suggest"
         ],
         "title": "ModelCapability",
         "type": "string",
@@ -8126,6 +8127,19 @@
             "title": "Label Class",
             "type": "string"
           },
+          "mask_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mask Confidence"
+          },
           "task": {
             "anyOf": [
               {
@@ -8311,6 +8325,17 @@
             "title": "Label Class",
             "type": "string"
           },
+          "mask_confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mask Confidence"
+          },
           "task": {
             "anyOf": [
               {
@@ -8409,6 +8434,18 @@
             ],
             "title": "Prompt"
           },
+          "segmenter_connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Segmenter Connection Id"
+          },
           "task": {
             "anyOf": [
               {
@@ -8430,6 +8467,11 @@
       "ProposalSetOut": {
         "description": "What a model proposed for one asset. Nothing is written; accept to store some of it.\n\n`plan` is the plan a pre-label run with the same connection and selection\nover the job's batch asks under.",
         "properties": {
+          "instances_unsegmented": {
+            "default": 0,
+            "title": "Instances Unsegmented",
+            "type": "integer"
+          },
           "origin": {
             "$ref": "#/components/schemas/ProposalOriginBody"
           },
@@ -17164,7 +17206,7 @@
     },
     "/jobs/{job_id}/assets/{asset_id}/proposals": {
       "post": {
-        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.",
+        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.\n\nWith `segmenter_connection_id`, `connection_id` is a detector whose boxes\nprompt that segmenter: one outline per detection, its `confidence` the\ndetector's and `mask_confidence` the segmenter's, and `origin.components`\nnaming both stages. A detection with no usable outline counts in\n`instances_unsegmented`.",
         "operationId": "propose_annotations",
         "parameters": [
           {

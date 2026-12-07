@@ -112,8 +112,9 @@ def _connection(
     *,
     family: str,
     capability: str,
+    also: tuple[str, ...] = (),
 ) -> str:
-    """A `ready` local connection whose model declares ``capability``.
+    """A `ready` local connection whose model declares ``capability``, then ``also``.
 
     `fetch_weights` reads the config the moment the transfer finishes and
     records what it found on the same row — so the family this test wants has
@@ -142,7 +143,7 @@ def _connection(
     runner.wait()
     got = client.get(f"/inference/connections/{connection_id}").json()
     assert got["setup_state"] == "ready", got
-    assert got["capabilities"] == [capability], got
+    assert got["capabilities"] == [capability, *also], got
     return str(connection_id)
 
 
@@ -254,7 +255,12 @@ def segmenter_connection(
     client: TestClient, runner: InlineDispatcher, monkeypatch: pytest.MonkeyPatch
 ) -> str:
     return _connection(
-        client, runner, monkeypatch, family="visionset_stub", capability="point_suggest"
+        client,
+        runner,
+        monkeypatch,
+        family="visionset_stub",
+        capability="point_suggest",
+        also=("box_suggest",),
     )
 
 

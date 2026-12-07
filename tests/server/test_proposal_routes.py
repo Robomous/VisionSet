@@ -18,6 +18,7 @@ from visionset.inference import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
     STUB_MODEL_ID,
     STUB_MULTI_REVISION,
+    STUB_TEXT_REVISION,
     PreLabelOutcome,
 )
 from visionset.jobs import prelabel as prelabel_handler
@@ -279,3 +280,132 @@ def test_a_classify_launch_without_a_floor_queues_the_classify_floor_and_its_pol
     world.runner.wait()
     assert captured["minimum_confidence"] == DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE
     assert captured["label_policy"] is LabelPolicy.SINGLE_LABEL
+
+
+# --- a detector's boxes prompting a segmenter ------------------------------------
+
+
+def _stand_in(client: TestClient, runner: InlineDispatcher, name: str, revision: str) -> str:
+    made = client.post(
+        "/inference/connections",
+        json={
+            "name": name,
+            "connection_type": "local",
+            "model_id": STUB_MODEL_ID,
+            "model_revision": revision,
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    ).json()
+    assert client.post(f"/inference/connections/{made['id']}/download").status_code == 202
+    runner.wait()
+    return str(made["id"])
+
+
+@dataclass(frozen=True)
+class Pipeline:
+    client: TestClient
+    proposals_url: str
+    detector: str
+    segmenter: str
+    multi: str
+
+
+@pytest.fixture()
+def pipeline(tmp_path: Path) -> Iterator[Pipeline]:
+    runner = InlineDispatcher()
+    with api_client(tmp_path / "ws", dispatcher=runner) as client:
+        detector = _stand_in(client, runner, "words", STUB_TEXT_REVISION)
+        segmenter = _stand_in(client, runner, "outlines", "stub")
+        multi = _stand_in(client, runner, "multi", STUB_MULTI_REVISION)
+        batch_id, job_id = open_job(
+            client,
+            runner,
+            tmp_path,
+            images=1,
+            classes=[
+                {"name": "lane", "geometries": ["polygon"]},
+                {"name": "car", "geometries": ["bbox"]},
+            ],
+        )
+        asset_id = asset_ids(client, batch_id)[0]
+        yield Pipeline(
+            client, f"/jobs/{job_id}/assets/{asset_id}/proposals", detector, segmenter, multi
+        )
+
+
+def test_a_detector_and_a_segmenter_propose_one_outline_per_detection(pipeline: Pipeline) -> None:
+    response = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, "segmenter_connection_id": pipeline.segmenter},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    (proposal,) = body["proposals"]
+    assert (proposal["label_class"], proposal["geometry"]["type"], proposal["task"]) == (
+        "lane",
+        "polygon",
+        "segment",
+    )
+    assert (proposal["confidence"], proposal["mask_confidence"]) == (0.99, 0.99)
+    assert body["instances_unsegmented"] == 0
+    assert body["plan"]["asked_classes"] == ["lane"]
+    origin = body["origin"]
+    assert (origin["connection_id"], origin["prompt"], origin["task"]) == (
+        pipeline.segmenter,
+        "box_suggest",
+        "segment",
+    )
+    assert [
+        (one["connection_id"], one["component"]["role"], one["component"]["prompt"])
+        for one in origin["components"]
+    ] == [
+        (pipeline.detector, "detector", "text_detect"),
+        (pipeline.segmenter, "segmenter", "box_suggest"),
+    ]
+
+    accepted = pipeline.client.post(
+        f"{pipeline.proposals_url}/accept",
+        json={"origin": origin, "proposals": body["proposals"], "intent": "reviewed"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    (written,) = accepted.json()["written"]
+    assert written["id"] == proposal["id"]
+    assert [one["role"] for one in written["inference"]["components"]] == ["detector", "segmenter"]
+
+
+def test_one_model_without_a_segmenter_answers_no_mask_confidence(pipeline: Pipeline) -> None:
+    body = pipeline.client.post(
+        pipeline.proposals_url, json={"connection_id": pipeline.multi}
+    ).json()
+
+    assert body["proposals"] and all(one["mask_confidence"] is None for one in body["proposals"])
+    assert body["origin"]["components"] == []
+    assert body["instances_unsegmented"] == 0
+
+
+@pytest.mark.parametrize(
+    ("detector", "segmenter", "code"),
+    [
+        ("detector", "detector", "PIPELINE_CONNECTION_REUSED"),
+        ("segmenter", "segmenter_as_detector", "UNSUPPORTED_PROMPT"),
+        ("detector", "multi", "UNSUPPORTED_PROMPT"),
+    ],
+)
+def test_a_pairing_that_cannot_run_is_refused_with_its_code(
+    pipeline: Pipeline, detector: str, segmenter: str, code: str
+) -> None:
+    named = {
+        "detector": pipeline.detector,
+        "segmenter": pipeline.segmenter,
+        "segmenter_as_detector": pipeline.detector,
+        "multi": pipeline.multi,
+    }
+    response = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": named[detector], "segmenter_connection_id": named[segmenter]},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code

@@ -197,6 +197,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "GeometryNotProduced": (422, "GEOMETRY_NOT_PRODUCED"),
     "UnsupportedTask": (422, "UNSUPPORTED_TASK"),
     "ProposalMismatch": (422, "PROPOSAL_MISMATCH"),
+    "PipelineConnectionReused": (422, "PIPELINE_CONNECTION_REUSED"),
+    "SegmenterAnswerMisaligned": (500, "SEGMENTER_ANSWER_MISALIGNED"),
     "PromptPointOutOfBounds": (422, "PROMPT_POINT_OUT_OF_BOUNDS"),
     "UploadTooLarge": (413, "UPLOAD_TOO_LARGE"),
     # 503 — transient, and a wait genuinely helps

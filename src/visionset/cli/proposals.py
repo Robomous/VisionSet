@@ -39,6 +39,7 @@ from visionset.inference import (
     named_task,
     planned,
     propose,
+    propose_pipeline,
 )
 from visionset.kernel.domain import (
     AcceptIntent,
@@ -99,6 +100,15 @@ def inference_propose(
     ] = None,
     minimum_confidence: MinimumConfidenceOption = None,
     label_policy: LabelPolicyOption = LabelPolicy.MULTI_LABEL,
+    segmenter: Annotated[
+        str | None,
+        typer.Option(
+            "--segmenter",
+            help="A second connection, by name or id, that outlines each box CONNECTION "
+            "finds: CONNECTION is then a text-prompted detector and this a segmenter "
+            "taking box prompts. Omit to ask CONNECTION alone.",
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -108,19 +118,35 @@ def inference_propose(
     pass it to `inference accept` to store some or all of it.
     """
     with opened_workspace(workspace) as service:
-        connection_id = InferenceConnectionService(service).resolve(connection).id
-        proposed = propose(
-            service,
-            job_id=job,
-            asset_id=asset,
-            connection_id=connection_id,
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            geometries=geometry_selection(geometry),
-            class_geometries=_class_geometries(class_geometry),
-            minimum_confidence=minimum_confidence,
-            label_policy=label_policy,
-        )
+        connections = InferenceConnectionService(service)
+        connection_id = connections.resolve(connection).id
+        if segmenter is not None:
+            proposed = propose_pipeline(
+                service,
+                job_id=job,
+                asset_id=asset,
+                detector_connection_id=connection_id,
+                segmenter_connection_id=connections.resolve(segmenter).id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometry),
+                class_geometries=_class_geometries(class_geometry),
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        else:
+            proposed = propose(
+                service,
+                job_id=job,
+                asset_id=asset,
+                connection_id=connection_id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometry),
+                class_geometries=_class_geometries(class_geometry),
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
     if json_out:
         document(wire.proposal_set(proposed))
         return
@@ -138,10 +164,16 @@ def inference_propose(
             for one in proposed.proposals
         ],
     )
+    unsegmented = (
+        f"; {proposed.instances_unsegmented} detection(s) not outlined"
+        if segmenter is not None
+        else ""
+    )
     note(
         f"Proposed {len(proposed.proposals)}; discarded {proposed.regions_discarded} "
         f"unmappable, {proposed.regions_out_of_bounds} off-frame and "
-        f"{proposed.regions_already_tagged} already-tagged region(s). Nothing written."
+        f"{proposed.regions_already_tagged} already-tagged region(s){unsegmented}. "
+        "Nothing written."
     )
 
 

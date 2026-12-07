@@ -101,6 +101,7 @@ from visionset.inference.masks import (
 )
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.owl_provider import OwlDetector, OwlProvider
+from visionset.inference.pipeline import propose_pipeline
 from visionset.inference.prelabel import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
     DEFAULT_MINIMUM_CONFIDENCE,
@@ -162,6 +163,8 @@ from visionset.inference.stub_provider import (
     STUB_MODEL_ID,
     STUB_MULTI_FAMILY,
     STUB_MULTI_REVISION,
+    STUB_TEXT_FAMILY,
+    STUB_TEXT_REVISION,
     StubProvider,
     StubSegmenter,
 )
@@ -278,6 +281,8 @@ __all__ = [
     "STUB_FAMILY",
     "STUB_MULTI_FAMILY",
     "STUB_MULTI_REVISION",
+    "STUB_TEXT_FAMILY",
+    "STUB_TEXT_REVISION",
     "STUB_MODEL_ID",
     "StubSegmenter",
     "Suggestion",
@@ -298,6 +303,7 @@ __all__ = [
     "named_task",
     "planned",
     "propose",
+    "propose_pipeline",
     "resolve_offers",
     "resolved_for",
     "outcome_result",

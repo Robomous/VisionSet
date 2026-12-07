@@ -66,6 +66,7 @@ const CAPABILITY_COPY: Record<KnownMembers["ModelCapability"], CapabilityCopy> =
   text_detect: { prose: "Finds what you name", option: "Text prompts" },
   class_list: { prose: "Finds the classes it knows", option: "Class lists" },
   unprompted: { prose: "Answers without a prompt", option: "No prompt" },
+  box_suggest: { prose: "Outlines what is in a box", option: "Box prompts" },
 };
 
 function knownCapability(capability: string): CapabilityCopy | undefined {
@@ -102,6 +103,7 @@ const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
   text_detect: "from words",
   class_list: "from its own classes",
   unprompted: "with no prompt",
+  box_suggest: "from a box",
 };
 
 /** What a model was asked with, as a recorded fact rather than an offer. */
@@ -110,6 +112,7 @@ const PROMPT_LABELS: Record<KnownMembers["ModelCapability"], string> = {
   text_detect: "Text prompt",
   class_list: "Its own class list",
   unprompted: "No prompt",
+  box_suggest: "Box prompt",
 };
 
 /** A prompt kind as a person names it; a kind a newer server records reads as itself. */

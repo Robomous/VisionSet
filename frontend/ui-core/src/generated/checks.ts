@@ -220,7 +220,7 @@ export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
 
 export const checkModelCapability: Check<Schemas["ModelCapability"]> =
-  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted"] as const);
+  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted", "box_suggest"] as const);
 
 export const checkModelOrigin: Check<Schemas["ModelOrigin"]> =
   /*#__PURE__*/ oneOf(["huggingface", "custom", "robomous"] as const);
@@ -502,10 +502,10 @@ export const checkProposalOriginBody: Check<Schemas["ProposalOriginBody"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "components": [false, arrayOf(checkOriginComponentBody)], "connection_id": [true, isString], "content_hash": [true, isString], "job_id": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "prompt": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkProposalOut: Check<Schemas["ProposalOut"]> =
-  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString], "task": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "confidence": [true, isNumber], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "label": [true, either([isString, isNull] as const)], "label_class": [true, isString], "mask_confidence": [false, either([isNumber, isNull] as const)], "task": [true, either([isString, isNull] as const)] } as const);
 
 export const checkProposalSetOut: Check<Schemas["ProposalSetOut"]> =
-  /*#__PURE__*/ object({ "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_already_tagged": [true, isInteger], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "instances_unsegmented": [true, isInteger], "origin": [true, checkProposalOriginBody], "plan": [true, checkPreLabelPlanOut], "proposals": [true, arrayOf(checkProposalOut)], "regions_already_tagged": [true, isInteger], "regions_discarded": [true, isInteger], "regions_out_of_bounds": [true, isInteger] } as const);
 
 export const checkAdmissionOut: Check<Schemas["AdmissionOut"]> =
   /*#__PURE__*/ object({ "reason": [true, either([isString, isNull] as const)], "state": [true, isString] } as const);

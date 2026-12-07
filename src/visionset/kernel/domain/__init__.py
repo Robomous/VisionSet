@@ -367,6 +367,7 @@ from visionset.kernel.domain.point_sample import (
 )
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
+    BoxPrompt,
     ClassListPrompt,
     LabelPolicy,
     NoPrompt,
@@ -376,6 +377,7 @@ from visionset.kernel.domain.prediction import (
     PredictionTarget,
     Prompt,
     TextPrompt,
+    require_boxes_on_asset,
     require_points_on_asset,
 )
 from visionset.kernel.domain.preprocessing import (
@@ -1257,6 +1259,7 @@ __all__ = [
     "OrphanGuard",
     "Partition",
     "PointPrompt",
+    "BoxPrompt",
     "LabelPolicy",
     "PolygonGeometry",
     "KeypointsGeometry",
@@ -1421,6 +1424,7 @@ __all__ = [
     "report_name",
     "require_move",
     "require_points_on_asset",
+    "require_boxes_on_asset",
     "require_state",
     "scaled_dimension",
     "sha256_hex",

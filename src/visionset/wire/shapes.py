@@ -569,6 +569,7 @@ class Proposal(TypedDict):
     confidence: float
     geometry: Geometry
     task: str | None
+    mask_confidence: float | None
 
 
 @closed
@@ -579,6 +580,7 @@ class ProposalSet(TypedDict):
     regions_discarded: int
     regions_out_of_bounds: int
     regions_already_tagged: int
+    instances_unsegmented: int
 
 
 @closed

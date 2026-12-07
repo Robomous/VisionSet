@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from tests.mcp._flow import call, error, open_batch, payload
 
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
 
 CLASSES: list[dict[str, Any]] = [
     {"name": "car", "geometries": ["bbox"]},
@@ -174,3 +174,78 @@ def test_a_single_label_tag_is_proposed_once_and_not_again_once_accepted(
 
     assert [one["label_class"] for one in proposed["proposals"]] == ["car"]
     assert (again["proposals"], again["regions_already_tagged"]) == ([], 1)
+
+
+def _stand_in(name: str, revision: str) -> str:
+    created = payload(
+        call(
+            "create_inference_connection",
+            name=name,
+            connection_type="local",
+            model_id=STUB_MODEL_ID,
+            model_revision=revision,
+            device="cpu",
+            precision="fp32",
+        )
+    )
+    payload(call("download_connection_weights", connection=created["id"]))
+    return str(created["id"])
+
+
+def test_a_segmenter_outlines_each_detection_and_both_stages_are_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(
+        monkeypatch, tmp_path, classes=[{"name": "lane", "geometries": ["polygon"]}]
+    )
+    _stand_in("words", STUB_TEXT_REVISION)
+    _stand_in("outlines", "stub")
+    asset_id = _first_asset(batch_id)
+
+    proposed = payload(
+        call(
+            "propose_annotations",
+            job_id=job_id,
+            asset_id=asset_id,
+            connection="words",
+            segmenter="outlines",
+        )
+    )
+    (proposal,) = proposed["proposals"]
+    assert (proposal["geometry"]["type"], proposal["mask_confidence"]) == ("polygon", 0.99)
+    assert proposed["instances_unsegmented"] == 0
+    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
+        "detector",
+        "segmenter",
+    ]
+
+    accepted = payload(
+        call(
+            "accept_proposals",
+            job_id=job_id,
+            origin=proposed["origin"],
+            proposals=proposed["proposals"],
+        )
+    )
+    (written,) = accepted["written"]
+    assert written["id"] == proposal["id"]
+    assert [one["role"] for one in written["inference"]["components"]] == ["detector", "segmenter"]
+
+
+def test_one_connection_cannot_be_both_stages(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(
+        monkeypatch, tmp_path, classes=[{"name": "lane", "geometries": ["polygon"]}]
+    )
+    _stand_in("outlines", "stub")
+
+    refused = call(
+        "propose_annotations",
+        job_id=job_id,
+        asset_id=_first_asset(batch_id),
+        connection="outlines",
+        segmenter="outlines",
+    )
+
+    assert error(refused)["code"] == "PIPELINE_CONNECTION_REUSED"

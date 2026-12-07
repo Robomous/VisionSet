@@ -218,4 +218,7 @@ def test_it_declares_the_capability_that_makes_the_editor_offer_the_tool() -> No
     """Derived from :data:`STUB_FAMILIES` rather than written twice — the
     property that made listing the family there worth doing."""
     assert STUB_FAMILY in STUB_FAMILIES
-    assert capabilities_of(STUB_FAMILY) == [ModelCapability.POINT_SUGGEST]
+    assert capabilities_of(STUB_FAMILY) == [
+        ModelCapability.POINT_SUGGEST,
+        ModelCapability.BOX_SUGGEST,
+    ]

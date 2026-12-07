@@ -23,6 +23,12 @@ both ports.
 A model that answers words rather than places is not asked a harder question here
 — it is asked a different one — so it refuses with ``UnsupportedPrompt`` rather
 than approximating.
+
+**A place is a point or a box.** The request's prompt is a ``PointPrompt`` or,
+for a segmenter whose family offers ``box_suggest``, a ``BoxPrompt``. A box
+prompt is answered with exactly one segment per box, in box order, so a box the
+model could not answer keeps its position with a mask holding no rows. A
+segmenter that does not take boxes refuses them like any other prompt kind.
 """
 
 from collections.abc import Iterator

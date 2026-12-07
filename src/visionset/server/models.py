@@ -2837,8 +2837,9 @@ class SuggestedByBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     connection_id: UUID
-    #: A `ModelCapability` member: `point_suggest`, `text_detect`, `class_list` or
-    #: `unprompted`. One the connection is not asked with is 422 `INVALID_ANNOTATION`.
+    #: A `ModelCapability` member: `point_suggest`, `text_detect`, `class_list`,
+    #: `unprompted` or `box_suggest`. One the connection is not asked with is 422
+    #: `INVALID_ANNOTATION`.
     prompt: str
     #: A `Task` member. Absent: the one task whose offers under `prompt` produce
     #: the label's shape, or none recorded when that is not exactly one.
@@ -3063,6 +3064,13 @@ class ProposalRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     connection_id: UUID
+    #: A second connection whose model outlines each box the first one finds:
+    #: `connection_id` is then the detector, asked for `detect` with
+    #: `text_detect`, and this the segmenter, asked for `segment` with
+    #: `box_suggest`. Absent: one model, as always. The same connection twice is
+    #: 422 `PIPELINE_CONNECTION_REUSED`; either one without that offer is 422
+    #: `UNSUPPORTED_PROMPT` or `UNSUPPORTED_TASK`.
+    segmenter_connection_id: UUID | None = None
     #: The task to ask among the model's offers, a `Task` member. Absent: what
     #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
     task: str | None = None
@@ -3165,6 +3173,8 @@ class ProposalBody(BaseModel):
     task: str | None
     #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
     label: str | None = None
+    #: Echoed from the proposal so it can be sent back whole; not part of what is checked.
+    mask_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -3196,6 +3206,9 @@ class ProposalOut(BaseModel):
     #: A `Task` member: the task whose offer produced this shape, or null when no
     #: single one did. Recorded on the label when it is accepted.
     task: str | None
+    #: A pipeline's segmenter's own score for the mask, beside `confidence`,
+    #: which is the detector's. Null for a single model.
+    mask_confidence: float | None = None
 
 
 class ProposalSetOut(BaseModel):
@@ -3215,6 +3228,8 @@ class ProposalSetOut(BaseModel):
     #: Whole-image tags not proposed because the asset already carries that tag,
     #: or, under `single_label`, any tag.
     regions_already_tagged: int
+    #: A pipeline's detections the segmenter gave no usable outline for. 0 for one model.
+    instances_unsegmented: int = 0
 
     @classmethod
     def of(cls, proposed: ProposalSet) -> Self:
@@ -3228,6 +3243,7 @@ class ProposalSetOut(BaseModel):
                     confidence=one.confidence,
                     geometry=geometry_of(one.geometry),
                     task=None if one.task is None else one.task.value,
+                    mask_confidence=one.mask_confidence,
                 )
                 for one in proposed.proposals
             ],
@@ -3235,6 +3251,7 @@ class ProposalSetOut(BaseModel):
             regions_discarded=proposed.regions_discarded,
             regions_out_of_bounds=proposed.regions_out_of_bounds,
             regions_already_tagged=proposed.regions_already_tagged,
+            instances_unsegmented=proposed.instances_unsegmented,
         )
 
 

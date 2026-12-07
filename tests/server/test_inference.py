@@ -1053,7 +1053,7 @@ def test_a_connection_declares_what_its_model_can_be_asked_for(
 ) -> None:
     """Read off the wire, and only after a download has read the config."""
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
-        assert _made_ready(client)["capabilities"] == ["point_suggest"]
+        assert _made_ready(client)["capabilities"] == ["point_suggest", "box_suggest"]
 
 
 def test_a_connection_whose_weights_never_arrived_declares_nothing(

@@ -9,11 +9,19 @@ draws the boundary the same way — would then send a coordinate this refuses.
 from __future__ import annotations
 
 import math
+from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from visionset.kernel import PromptPointOutOfBounds
-from visionset.kernel.domain import PointPrompt, require_points_on_asset
+from visionset.kernel.domain import (
+    BoxPrompt,
+    PointPrompt,
+    PredictionRequest,
+    require_boxes_on_asset,
+    require_points_on_asset,
+)
 
 
 def _on(prompt: PointPrompt, *, width: int | None = 640, height: int | None = 480) -> None:
@@ -95,3 +103,57 @@ def test_a_non_finite_coordinate_is_not_on_anything(bad: float) -> None:
 def test_an_asset_of_unknown_size_is_not_checked(width: int | None, height: int | None) -> None:
     """There is nothing to check against, and refusing would punish the caller for it."""
     _on(PointPrompt(positive=((9_000.0, 9_000.0),)), width=width, height=height)
+
+
+# --- boxes ----------------------------------------------------------------------
+
+
+def test_a_box_filling_the_whole_frame_is_on_the_asset() -> None:
+    require_boxes_on_asset(BoxPrompt(boxes=((0.0, 0.0, 640.0, 480.0),)), width=640, height=480)
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        (-1.0, 0.0, 10.0, 10.0),
+        (0.0, -0.5, 10.0, 10.0),
+        (635.0, 0.0, 10.0, 10.0),
+        (0.0, 475.0, 5.0, 6.0),
+    ],
+)
+def test_a_box_reaching_past_any_edge_refuses_the_whole_prompt(
+    box: tuple[float, float, float, float],
+) -> None:
+    prompt = BoxPrompt(boxes=((10.0, 10.0, 5.0, 5.0), box))
+    with pytest.raises(PromptPointOutOfBounds, match="640 by 480"):
+        require_boxes_on_asset(prompt, width=640, height=480)
+
+
+def test_boxes_on_an_asset_of_unknown_size_are_not_checked() -> None:
+    require_boxes_on_asset(BoxPrompt(boxes=((9000.0, 9000.0, 1.0, 1.0),)), width=None, height=None)
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        (0.0, 0.0, 0.0, 5.0),
+        (0.0, 0.0, 5.0, -1.0),
+        (math.nan, 0.0, 5.0, 5.0),
+        (0.0, 0.0, math.inf, 5.0),
+    ],
+)
+def test_a_box_without_a_finite_positive_area_is_not_a_prompt(
+    box: tuple[float, float, float, float],
+) -> None:
+    with pytest.raises(ValidationError):
+        BoxPrompt(boxes=(box,))
+
+
+def test_a_box_prompt_is_one_member_of_the_prompt_union() -> None:
+    request = PredictionRequest.model_validate(
+        {
+            "targets": [{"asset_id": str(uuid4()), "content": b"x", "media_type": "image/png"}],
+            "prompt": {"kind": "boxes", "boxes": [[1, 2, 3, 4]]},
+        }
+    )
+    assert request.prompt == BoxPrompt(boxes=((1.0, 2.0, 3.0, 4.0),))

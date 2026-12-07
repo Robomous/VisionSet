@@ -159,6 +159,7 @@
     "width": 640
   },
   "proposal_set": {
+    "instances_unsegmented": 0,
     "origin": {
       "asset_id": "e2c4bb82-b000-5ec5-ad24-0f8bbe164089",
       "components": [],
@@ -300,6 +301,7 @@
         "id": "4ac40199-ab85-5acd-a327-a9c71268eb18",
         "label": "person",
         "label_class": "person",
+        "mask_confidence": null,
         "task": "pose"
       },
       {
@@ -399,6 +401,7 @@
         "id": "56200c9f-8a16-5cd4-b658-8d3c6f0c4450",
         "label": "person",
         "label_class": "person",
+        "mask_confidence": null,
         "task": "pose"
       }
     ],

@@ -113,6 +113,7 @@ const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
   text_detect: "Detect — describe in text",
   class_list: "Detect — from the model's own classes",
   unprompted: "Answer — no prompt needed",
+  box_suggest: "Segment — outline a box",
 };
 
 /** One heading in the select, and the offers under it. */

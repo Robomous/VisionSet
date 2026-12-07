@@ -46,6 +46,7 @@ it("names where a model runs and whether it is ready in the same words everywher
     ["text_detect", "Text prompts"],
     ["class_list", "Class lists"],
     ["unprompted", "No prompt"],
+    ["box_suggest", "Box prompts"],
   ]);
 });
 

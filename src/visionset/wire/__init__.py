@@ -966,6 +966,7 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
                 "confidence": one.confidence,
                 "geometry": geometry(one.geometry),
                 "task": None if one.task is None else one.task.value,
+                "mask_confidence": one.mask_confidence,
             }
             for one in value.proposals
         ],
@@ -973,6 +974,7 @@ def proposal_set(value: ProposalSet) -> shapes.ProposalSet:
         "regions_discarded": value.regions_discarded,
         "regions_out_of_bounds": value.regions_out_of_bounds,
         "regions_already_tagged": value.regions_already_tagged,
+        "instances_unsegmented": value.instances_unsegmented,
     }
 
 
