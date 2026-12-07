@@ -1904,6 +1904,29 @@ class SegmenterAnswerMisaligned(VisionSetError):
     """
 
 
+class KeypointSkeletonMismatch(VisionSetError):
+    """No keypoints class of the pinned schema names the joints a pose model answers.
+
+    A pose model answers a fixed set of joints in a fixed order, and a keypoints
+    class's spec names its points in order. They match only when the names agree
+    one for one; joints are never reordered, mirrored or guessed onto a spec that
+    names others, because a left wrist written as a right wrist is a label nobody
+    can see is wrong. The remedy is a class whose spec names the model's joints in
+    its order, or another model.
+    """
+
+
+class PoseAnswerMisaligned(VisionSetError):
+    """A pose estimator answered without exactly one pose per box, or one pose without
+    exactly one point per joint.
+
+    The position of each pose is what says which box it belongs to, and the
+    position of each point which joint it is, so such an answer cannot be matched
+    to the detections that prompted it. The driver broke the port's contract;
+    nothing was proposed.
+    """
+
+
 class ProposalStale(VisionSetError):
     """What a proposal was made against has changed since it was made.
 

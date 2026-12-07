@@ -125,6 +125,7 @@ from visionset.kernel import (
     JobNotComplete,
     JobNotFound,
     KeypointCountMismatch,
+    KeypointSkeletonMismatch,
     LabelClassNotInSchema,
     LocalInferenceUnavailable,
     LossyExportNotConsented,
@@ -136,6 +137,7 @@ from visionset.kernel import (
     ObservationNotFound,
     OccurrenceAlreadyObserved,
     PipelineConnectionReused,
+    PoseAnswerMisaligned,
     PreprocessingDriverNotFound,
     PreprocessingRecipeNameTaken,
     PreprocessingRecipeNotFound,
@@ -409,6 +411,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # no class it declares is one a detection can be written as. The remedy is to
     # pin a schema with a detectable class and resubmit, which is what 409 is for.
     SchemaHasNoDetectableClass: _Http(409),
+    # The pinned schema has keypoints classes, and none names the pose model's
+    # joints in its order. 409 beside SCHEMA_HAS_NO_DETECTABLE_CLASS: the pin is
+    # what is wrong for this model, and the remedy is a schema change or another model.
+    KeypointSkeletonMismatch: _Http(409),
     # Not a 422: the request body is valid, and the defect is in state that was
     # written and stored long before — a NaN coordinate only surfaces when a
     # release tries to freeze it. The remedy is "fix the annotation and publish
@@ -621,6 +627,8 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # A driver answered a box prompt out of step with its boxes: its bug, not the
     # caller's, and nothing a request can change.
     SegmenterAnswerMisaligned: _Http(500),
+    # The same contract break for a pose estimator: one pose per box, one point per joint.
+    PoseAnswerMisaligned: _Http(500),
     # Deployment conditions, not client errors, and neither is transient — the
     # only licence for a 503 in the kernel is WorkspaceBusy's "transient, unlike
     # WorkspaceCorrupt … where corruption gets a hard failure".

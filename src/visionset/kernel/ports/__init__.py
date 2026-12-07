@@ -23,6 +23,7 @@ from visionset.kernel.ports.image_processor import (
 )
 from visionset.kernel.ports.importer import Importer, OpensPictures
 from visionset.kernel.ports.job_queue import JobQueue
+from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
     MetadataStore,
@@ -67,6 +68,7 @@ __all__ = [
     "Exporter",
     "ImageProcessor",
     "Importer",
+    "KeypointEstimator",
     "JobQueue",
     "MetadataStore",
     "OpensPictures",

@@ -27,6 +27,7 @@ class ComponentRole(StrEnum):
 
     DETECTOR = "detector"
     SEGMENTER = "segmenter"
+    POSE_ESTIMATOR = "pose_estimator"
 
 
 ParameterValue = bool | int | float | str

@@ -148,6 +148,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "DestructiveSchemaChange": (409, "DESTRUCTIVE_SCHEMA_CHANGE"),
     "SchemaChangeWouldOrphan": (409, "SCHEMA_CHANGE_WOULD_ORPHAN"),
     "SchemaHasNoDetectableClass": (409, "SCHEMA_HAS_NO_DETECTABLE_CLASS"),
+    "KeypointSkeletonMismatch": (409, "KEYPOINT_SKELETON_MISMATCH"),
     "UnserializableManifest": (409, "UNSERIALIZABLE_MANIFEST"),
     "LossyExportNotConsented": (409, "LOSSY_EXPORT_NOT_CONSENTED"),
     "AugmentationRequiresSplit": (409, "AUGMENTATION_REQUIRES_SPLIT"),
@@ -202,6 +203,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidSequenceRange": (422, "INVALID_SEQUENCE_RANGE"),
     "PipelineConnectionReused": (422, "PIPELINE_CONNECTION_REUSED"),
     "SegmenterAnswerMisaligned": (500, "SEGMENTER_ANSWER_MISALIGNED"),
+    "PoseAnswerMisaligned": (500, "POSE_ANSWER_MISALIGNED"),
     "PromptPointOutOfBounds": (422, "PROMPT_POINT_OUT_OF_BOUNDS"),
     "UploadTooLarge": (413, "UPLOAD_TOO_LARGE"),
     # 503 — transient, and a wait genuinely helps

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-159 codes, alphabetical.
+161 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -101,6 +101,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list what is left with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. |  |
 | `JOB_NOT_FOUND` | 404 | No annotation job with that id lives in this workspace. |  |  |
 | `KEYPOINT_COUNT_MISMATCH` | 422 | A keypoints annotation does not carry one point per keypoint its class names. |  |  |
+| `KEYPOINT_SKELETON_MISMATCH` | 409 | No keypoints class of the pinned schema names the joints a pose model answers. |  |  |
 | `LABEL_CLASS_NOT_IN_SCHEMA` | 422 | The annotation names a class the pinned version does not declare. |  |  |
 | `LOCAL_INFERENCE_UNAVAILABLE` | 500 | Running a model locally needs the inference runtime, and it is absent. |  |  |
 | `LOSSY_EXPORT_NOT_CONSENTED` | 409 | The chosen format cannot carry everything this release holds. | Call `check_export` with the same release and format to see exactly which classes would be dropped and how many annotations that is, then re-run `export_release` with `allow_lossy=true` to accept the loss. | `allow_lossy` |
@@ -112,6 +113,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `OBSERVATION_NOT_FOUND` | 404 | The track observes no annotation at that occurrence. |  |  |
 | `OCCURRENCE_ALREADY_OBSERVED` | 409 | The track already observes that occurrence. |  |  |
 | `PIPELINE_CONNECTION_REUSED` | 422 | One connection was named as both the detector and the segmenter of a pipeline. |  |  |
+| `POSE_ANSWER_MISALIGNED` | 500 | A pose estimator answered without exactly one pose per box, or one pose without exactly one point per joint. |  |  |
 | `PREPROCESSING_DRIVER_NOT_FOUND` | 500 | No installed driver applies steps of that kind. |  |  |
 | `PREPROCESSING_RECIPE_NAME_TAKEN` | 409 | Another recipe of this project already carries that name. |  |  |
 | `PREPROCESSING_RECIPE_NOT_FOUND` | 404 | The project has no pre-processing recipe under that name. |  |  |
