@@ -40,14 +40,15 @@ export function executionPolicyFor(
   requested?: ExecutionPolicy,
 ): ExecutionPolicy {
   const verified = admission.runtime.executionProviders;
-  const policy = requested ?? defaultPolicy(verified);
-  if (!NEEDS[policy].every((provider) => verified.includes(provider))) {
+  const covered = new Set(verified);
+  const policy = requested ?? defaultPolicy(covered);
+  if (!NEEDS[policy].every((provider) => covered.has(provider))) {
     throw new UnverifiedExecutionProviderError(admission.id, policy, verified);
   }
   return policy;
 }
 
-function defaultPolicy(verified: readonly BrowserExecutionProvider[]): ExecutionPolicy {
-  if (verified.includes("webgpu") && verified.includes("wasm")) return "prefer-webgpu";
-  return verified.includes("webgpu") ? "require-webgpu" : "wasm-only";
+function defaultPolicy(verified: ReadonlySet<BrowserExecutionProvider>): ExecutionPolicy {
+  if (verified.has("webgpu") && verified.has("wasm")) return "prefer-webgpu";
+  return verified.has("webgpu") ? "require-webgpu" : "wasm-only";
 }
