@@ -82,6 +82,14 @@ bash scripts/verify_npm_packages.sh
 
 `build_dist.sh` also writes `dist/SHA256SUMS` for the wheel and sdist. The packaging tests refuse a wheel that does not match it, and CI checks it again before testing each Python version.
 
+`tests/packaging` installs the wheel under `uv.lock`'s pins, which protects the test from a dependency release nobody has vetted yet and so says nothing about what `pip install visionset` resolves today. Run the other half on the candidate wheel:
+
+```bash
+python scripts/verify_public_install.py --report public-install.md
+```
+
+It installs the wheel with plain `pip` into an empty venv, with no constraints, override, cool-down or cache, then checks `pip check`, `visionset --version`, `init`, project and schema creation, ingest, `inference providers --json` and the served `/health` and `/app/`. The report records the platform, interpreter and every resolved version, and verifies only the machine it ran on. It downloads the whole inference runtime, so it is a release-candidate step and not part of routine CI. Run it again when a dependency release is suspected of breaking installs, and attach the report to the candidate's evidence.
+
 ### 3. Tag the release
 
 Set `release_tag` to the `v`-prefixed npm version produced by `pnpm version:sync`. Confirm the tagged
