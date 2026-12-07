@@ -408,6 +408,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `mm-grounding-dino` | `text_detect` | none | - | - |
 | `rf_detr` | `class_list` | `Roboflow/rf-detr-{nano,small,medium,large}` | Apache-2.0 | admitted |
 | `rf_detr.RfDetrForInstanceSegmentation` | `class_list` | `Roboflow/rf-detr-seg-{nano,small,medium,large,xlarge,xxlarge}` | Apache-2.0 | admitted |
+| `d_fine` | `class_list` | `ustc-community/dfine-{small,medium,large,xlarge}-coco` | Apache-2.0, COCO-only | admitted |
 | `siglip` | `text_detect`, answered as `classification_tag` | `google/siglip2-base-patch16-224` | Apache-2.0 | admitted |
 | `owlv2` | `text_detect` | `google/owlv2-base-patch16-ensemble` | Apache-2.0 | admitted |
 | `owlvit` | `text_detect` | `google/owlvit-base-patch32` | Apache-2.0 | admitted |

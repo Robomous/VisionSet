@@ -103,6 +103,7 @@ What ships today, as offers:
 | `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `(detect, text_detect, {bbox})` |
 | `rf-detr` | `rf_detr` | `(detect, class_list, {bbox})` |
 | `rf-detr` | `rf_detr.RfDetrForInstanceSegmentation` | `(segment, class_list, {mask})` |
+| `dfine` | `d_fine` | `(detect, class_list, {bbox})` |
 | `siglip` | `siglip` | `(classify, text_detect, {classification_tag})` |
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |

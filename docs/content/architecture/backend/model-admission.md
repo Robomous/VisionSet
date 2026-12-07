@@ -126,7 +126,7 @@ listed among the caveats.
 Model admission is not VisionSet's software-dependency licensing. The `runtime_dependencies` axis
 covers the libraries a checkpoint is executed with, at the versions `uv.lock` pins: `transformers`,
 `torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO, `torchvision`
-for RF-DETR), Pillow
+for RF-DETR and D-FINE), Pillow
 (MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
 CUDA wheels `torch` installs on Linux. Those wheels (the `cuda-toolkit` meta-package and the
 `nvidia-*` packages, cuBLAS, cuDNN, NCCL, NVSHMEM, cuSPARSELt and the rest) declare
@@ -188,7 +188,7 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 ### Verdicts recorded today
 
 Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04; the SigLIP 2, OWLv2 and
-OWL-ViT entries on 2026-12-05. The evidence itself is in
+OWL-ViT entries on 2026-12-05; the D-FINE entries on 2026-12-06. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -216,12 +216,16 @@ sources behind each verdict are in the next table.
 | `google/siglip2-base-patch16-224` | `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2` | server | admitted | Apache-2.0 in Google's own Hub organisation, linked from the SigLIP 2 README of Google's Apache-2.0 big_vision repository; no third-party base model; WebLI lineage a caveat; every file pinned by a manifest |
 | `google/owlv2-base-patch16-ensemble` | `cfd3195ba4ea9592eec887ded089f4c08eff231d` | server | admitted | Apache-2.0 in Google's own Hub organisation, and the OWL-ViT README of Google's Apache-2.0 scenic repository licenses its checkpoints Apache 2.0; CLIP ViT-B/16 base (MIT) a caveat; WebLI pseudo-annotations, LVIS base and COCO-image lineage a caveat; every file pinned by a manifest |
 | `google/owlvit-base-patch32` | `cbc355fb364588351c5d51c7f74465e8e7ec6f72` | server | admitted | as OWLv2 base; CLIP ViT-B/32 base; Objects365 and Visual Genome lineage a caveat |
+| `ustc-community/dfine-small-coco` | `f79e65b5fbb33ceb9d3ebba042955d7410c608f8` | server | admitted | Apache-2.0 on the model card in the ustc-community organisation; the upstream maintainers release the COCO-only `*_coco.pth` checkpoints under Apache-2.0 and do not clear the Objects365-derived ones; PP-HGNetV2 backbone Apache-2.0; COCO and ImageNet lineage a caveat; every file pinned by a manifest |
+| `ustc-community/dfine-medium-coco` | `4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829` | server | admitted | as small |
+| `ustc-community/dfine-large-coco` | `aa8f8211545e4cff5adf52ea512f9ac74a9824ec` | server | admitted | as small |
+| `ustc-community/dfine-xlarge-coco` | `ea4f6be7350bbe3c199ec6febc74168346cb5a68` | server | admitted | as small |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE rows on 2026-12-06.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -257,6 +261,13 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | OWL-ViT base | training data | [arXiv 2205.06230v2](https://arxiv.org/abs/2205.06230v2), table 1 row 14 | ViT-B/32 with a CLIP backbone, detection-trained on Objects365 and Visual Genome at 768 px. Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
 | OWLv2 base | training data | [arXiv 2306.09683v3](https://arxiv.org/abs/2306.09683v3), sections 3.1 and 3.2; the scenic config name | self-trained on OWL-ViT pseudo-annotations of WebLI (about 10 billion images, never published), then fine-tuned on LVIS base and weight-averaged with the self-trained checkpoint. LVIS annotates COCO images, which the [COCO terms](https://github.com/cocodataset/cocodataset.github.io/blob/5e1c4da72464b1c6f068df0c02c91e3000ea62c4/dataset/termsofuse.htm) leave to the Flickr Terms of Use |
 | OWLv2, OWL-ViT | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus tokenizers (the CLIP tokenizer loads from `vocab.json` and `merges.txt`) and torchvision, which the OWL image processors resize and normalise with |
+| D-FINE (all four) | weights | Hub model card at each pinned commit | `license: apache-2.0`, in the `ustc-community` organisation (University of Science and Technology of China, the authors' institution); `datasets: coco`; "D-FINE is trained on COCO (Lin et al. [2014]) train2017"; `architectures: [DFineForObjectDetection]`, 80 labels |
+| D-FINE | provenance | [Peterande/D-FINE issue #357](https://github.com/Peterande/D-FINE/issues/357#issuecomment-5344034723), a collaborator's answer of 2026-08-19; [`Peterande/D-FINE@956d1709` README](https://github.com/Peterande/D-FINE/blob/956d1709314c2c6a4df6f34de232054578a7449f/README.md) and LICENSE | "COCO-only checkpoints (\*_coco.pth) are also released by us under Apache-2.0"; the Objects365-derived `*_obj365.pth` and `*_obj2coco.pth` "should not be considered commercially cleared". The README carries the same licence note and its COCO table links `dfine_{s,m,l,x}_coco.pth`. The repository is Apache-2.0. Not read at the checkpoints' commits, so provenance, not the weights axis |
+| D-FINE | provenance | [transformers `4abeb50f` conversion script](https://github.com/huggingface/transformers/blob/4abeb50f6e7b5ca7e63f80686cdd74e7b6b03e63/src/transformers/models/d_fine/convert_d_fine_original_pytorch_checkpoint_to_hf.py) | converts `dfine_{s,m,l,x}_coco.pth` to `DFineForObjectDetection` with the `coco-detection-mmdet-id2label.json` labels, and checks logits and boxes against expected slices |
+| D-FINE | base model | [`PaddleClas@202ac79a` PP-HGNetV2 page](https://github.com/PaddlePaddle/PaddleClas/blob/202ac79a99aa368f2c95cb1871bbc11574f685da/docs/en/models/PP-HGNetV2_en.md); D-FINE's `src/nn/backbone/hgnetv2.py` at `956d1709` | the backbone starts from PP-HGNetV2 SSLD stage-1 weights; PaddleClas is Apache-2.0 and the page states no other terms for them |
+| D-FINE | training data | the README's COCO table; the PP-HGNetV2 page | COCO train2017 only; the stage-1 backbone was distilled on "ImageNet1k+ImageNet22k". COCO annotations CC BY 4.0, images under Flickr's terms of use; ImageNet non-commercial research and education |
+| D-FINE | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `RTDetrImageProcessor` resizes with |
+| D-FINE not curated | weights | the same issue #357 and README; the Hub listing of `ustc-community` | the four `*-obj365` and four `*-obj2coco` repositories have Objects365 in their lineage and are not cleared, so none is curated. `dfine-nano-coco` (`066438d3`) is COCO-only but was published three months after the others with a different `preprocessor_config.json` and a config from a later transformers; it was not reviewed in this change |
 | OWL-ViT large | weights format | [Hub tree at `faf39bb4`](https://huggingface.co/google/owlvit-large-patch14/tree/faf39bb4c1f3ff75544daacd5fd327e9101ecff7) | `license: apache-2.0`, but the only weights file is `pytorch_model.bin`, SHA-256 `9be84226...`; no `model.safetensors` at this revision |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
@@ -289,6 +300,7 @@ in the item's note in `inference/evidence.py`.
 | Grounding DINO tiny and base | training data | Objects365, GoldG (including Flickr30k Entities), Cap4M; base adds COCO, OpenImages, ODinW-35 and RefCOCO | Objects365 "available for the academic purpose only"; Flickr30k non-commercial research and education; Cap4M never published, so there are no terms to read |
 | RF-DETR nano, small, medium and large | training data | Objects365 pre-training, COCO 2017 | Objects365 "available for the academic purpose only"; COCO images under Flickr's terms of use |
 | RF-DETR-Seg, all six sizes | training data | Objects365 pseudo-labelled with SAM 2 instance masks, then COCO 2017 | as the detectors; the paper does not name the SAM 2 checkpoint that labelled Objects365 |
+| D-FINE small, medium, large and xlarge | base model, training data | PP-HGNetV2 stage-1 backbone distilled on ImageNet-1K and ImageNet-22K; COCO train2017 | ImageNet: non-commercial research and education; COCO images under Flickr's terms of use. No Objects365 |
 | OWL-ViT base | base model, training data | OpenAI CLIP ViT-B/32 (unreleased image-caption data); Objects365 and Visual Genome | CLIP's model card: the data will not be released and is not meant as the basis of a commercial model; Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
 | OWLv2 base | base model, training data | OpenAI CLIP ViT-B/16; WebLI pseudo-annotations; LVIS base on COCO images | as OWL-ViT for CLIP; WebLI never published, so there are no terms to read; COCO images under Flickr's terms of use |
 
@@ -357,6 +369,9 @@ not exercised against real bytes. On 2026-12-04 the four RF-DETR manifests were 
 through `visionset inference download` into an empty cache: exactly their three files arrived,
 `check-integrity` matched all three, and each model loaded offline from that cache. The six
 RF-DETR-Seg manifests were built the same way and have not yet been exercised against a download.
+On 2026-12-06 the four D-FINE manifests were each downloaded through `visionset inference download`
+into an empty cache by `scripts/verify_real_inference.py`: exactly their three files arrived,
+`check-integrity` matched all three, and each model loaded offline from that cache.
 
 Every consumer of a curated revision's files reads its manifest, through one function,
 `manifest_for(model_id, revision)`:

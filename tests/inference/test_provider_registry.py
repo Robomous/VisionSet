@@ -252,6 +252,7 @@ class TestTheKeptScan:
             "sam",
             "grounding-dino",
             "rf-detr",
+            "dfine",
             "siglip",
             "owl",
             "stub",

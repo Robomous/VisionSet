@@ -140,7 +140,9 @@ evidence ids and no `target` report.
   four RF-DETR checkpoints ran in fp32 on both GPUs and in fp16 on one, nano and large also on
   CPU; see
   [Real inference, on demand](inference.md#real-inference-on-demand). Grounding DINO has been run
-  on only one photograph and RF-DETR on five, so neither's detection quality is measured. The six
+  on only one photograph, RF-DETR on five and D-FINE on three, so no detector's quality is
+  measured. The four D-FINE checkpoints ran in fp32 on CPU and both GPUs on 2026-12-06; D-FINE
+  in fp16 is not verified, and D-FINE does not run in the browser. The six
   RF-DETR-Seg checkpoints ran on real weights on demand on 2026-12-04, in fp32 on CPU and both
   GPUs and nano in fp16 on one, on five photographs; their masks matched the library's own
   post-processing pixel for pixel, but no CI job runs real weights and mask quality against an

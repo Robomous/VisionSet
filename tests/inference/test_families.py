@@ -19,6 +19,7 @@ import pytest
 from tests.fixtures.local_inference import require_local_inference
 
 from visionset.inference import families as families_module
+from visionset.inference.dfine_provider import D_FINE_FAMILIES
 from visionset.inference.families import capabilities_of, family_of, produces_of
 from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.owl_provider import OWL_FAMILIES
@@ -49,10 +50,10 @@ SEGMENTER_FAMILIES = (
     | _HTTP_POINT_FAMILIES
 )
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | frozenset(OWL_FAMILIES) | _HTTP_TEXT_FAMILIES
-CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES)
+CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES) | frozenset(D_FINE_FAMILIES)
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
-"""The seven drivers' declarations, read back from what is installed.
+"""The eight drivers' declarations, read back from what is installed.
 
 Named so the assertions below read as they always did, while what they are *about*
 has moved: no longer constants this module owns, but the union of what the

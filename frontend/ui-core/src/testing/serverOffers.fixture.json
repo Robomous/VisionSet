@@ -89,6 +89,109 @@
             "reason": null,
             "state": "admitted"
           },
+          "capability": "class_list",
+          "family": "d_fine",
+          "hint": "small \u2014 640 px input, COCO only, the fastest D-FINE here",
+          "model_id": "ustc-community/dfine-small-coco",
+          "model_revision": "f79e65b5fbb33ceb9d3ebba042955d7410c608f8",
+          "provider_id": "dfine",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "d_fine",
+          "hint": "medium \u2014 640 px input, COCO only",
+          "model_id": "ustc-community/dfine-medium-coco",
+          "model_revision": "4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829",
+          "provider_id": "dfine",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "d_fine",
+          "hint": "large \u2014 640 px input, COCO only",
+          "model_id": "ustc-community/dfine-large-coco",
+          "model_revision": "aa8f8211545e4cff5adf52ea512f9ac74a9824ec",
+          "provider_id": "dfine",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "d_fine",
+          "hint": "xlarge \u2014 640 px input, COCO only, the most accurate D-FINE here",
+          "model_id": "ustc-community/dfine-xlarge-coco",
+          "model_revision": "ea4f6be7350bbe3c199ec6febc74168346cb5a68",
+          "provider_id": "dfine",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "d_fine": "class_list"
+      },
+      "offers": {
+        "d_fine": [
+          {
+            "modality": "image",
+            "produces": [
+              "bbox"
+            ],
+            "prompt": "class_list",
+            "task": "detect"
+          }
+        ]
+      },
+      "provider_id": "dfine",
+      "runtime": {
+        "d_fine": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
           "capability": "text_detect",
           "family": "grounding-dino",
           "hint": "tiny \u2014 fastest, comfortable on a CPU",
