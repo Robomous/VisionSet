@@ -169,6 +169,7 @@ from visionset.inference.stub_provider import (
     StubSegmenter,
 )
 from visionset.inference.suggestions import Suggestion, suggest
+from visionset.inference.tracking import TrackingPlan, plan_tracks, propose_tracks
 from visionset.inference.transformers_provider import (
     GroundingDinoProvider,
     LocalTransformersProvider,
@@ -303,6 +304,9 @@ __all__ = [
     "named_task",
     "planned",
     "propose",
+    "propose_tracks",
+    "plan_tracks",
+    "TrackingPlan",
     "propose_pipeline",
     "resolve_offers",
     "resolved_for",

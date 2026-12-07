@@ -24,6 +24,7 @@ nothing else.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -38,13 +39,19 @@ from visionset.kernel.domain import (
     AssetProgress,
     Batch,
     FrameOccurrence,
+    InferenceProvenance,
     ObservedFrame,
     Source,
+    Task,
     Track,
     TrackDetail,
     TrackObservation,
+    TrackProposal,
+    TrackProposalFrame,
+    TrackProposalOrigin,
     TrackStatus,
     track_geometry_kind,
+    track_proposal_matches,
 )
 from visionset.kernel.errors import (
     AnnotationAlreadyObserved,
@@ -57,6 +64,8 @@ from visionset.kernel.errors import (
     LabelClassNotInSchema,
     ObservationNotFound,
     OccurrenceAlreadyObserved,
+    ProposalMismatch,
+    ProposalStale,
     SourceNotFound,
     SourceNotSequence,
     StaleWrite,
@@ -627,6 +636,131 @@ class TrackService:
             self._annotations.announce(job.id, batch.id, AnnotationOperation.DELETE, doomed)
         return len(doomed)
 
+    def accept_proposals(
+        self,
+        job_id: UUID,
+        origin: TrackProposalOrigin,
+        proposals: Sequence[TrackProposal],
+    ) -> TrackProposalAcceptance:
+        """Store proposed tracks, their boxes and observations, as one reviewed acceptance.
+
+        Each proposal must be unchanged from what was proposed against ``origin``,
+        and ``origin`` must still describe the store: the batch's pinned schema
+        version, the connection's model, revision and recorded driver, and each
+        frame's occurrence and asset content. Each box is written through ``add``
+        with the detector's provenance, and the track and its observations in the
+        same transaction. A track already stored under its id counts as accepted
+        and is not written again; a box already stored under its id is observed
+        rather than written again. Nothing stored is replaced or deleted, and a
+        frame a person has settled refuses the whole acceptance.
+
+        Raises:
+            ProposalMismatch: no proposal was selected, ``origin`` names another
+                job, a proposal is not, unchanged, one proposed against it, or two
+                proposals name one box.
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            ProposalStale: the pinned schema version, the connection's model,
+                revision or recorded driver, an occurrence or an asset's content
+                changed, or the connection or the source is gone.
+            SourceNotSequence: the source is not a sequence.
+            LabelClassNotInSchema: the pinned version does not declare a class.
+            AssetNotInJob: the job does not carry a frame's asset.
+            AssetNotWritable: a frame's progress says its labeling is over.
+            AssetNotJudged: a frame is ``pre_labeled``, whose labels nobody has judged.
+            AnnotationAlreadyObserved: a stored box is observed by another track.
+            TrackClassMismatch: a stored box's class is no longer the track's.
+            InvalidAnnotation: a box does not satisfy the pinned version.
+            StaleWrite: an asset moved between this call's read and its write.
+        """
+        selected = list({proposal.id: proposal for proposal in proposals}.values())
+        _require_recognised_tracks(job_id, origin, selected)
+        with self._workspace.unit_of_work() as uow:
+            job, batch = self._open(uow, job_id)
+            _require_origin_current(uow, origin, batch.schema_version)
+            source = uow.sources.get(origin.sequence.source_id)
+            if source is None or source.project_id != batch.project_id:
+                raise ProposalStale(
+                    f"source {origin.sequence.source_id} is not in this job's project any more; "
+                    "propose again"
+                )
+            _require_sequence(source)
+            schema = self._annotations.pinned_schema(batch)
+            fresh: list[Annotation] = []
+            pending: list[TrackProposal] = []
+            already = 0
+            for proposal in selected:
+                if uow.tracks.get(proposal.id) is not None:
+                    already += 1
+                    continue
+                _require_declared(schema, proposal.label_class)
+                for frame in proposal.frames:
+                    self._judge_proposed_frame(uow, job, source.id, frame)
+                    stored = uow.annotations.get(frame.annotation_id)
+                    if stored is None:
+                        fresh.append(_proposed_annotation(origin, proposal.label_class, frame))
+                        continue
+                    if stored.label_class != proposal.label_class:
+                        raise TrackClassMismatch(
+                            f"annotation {stored.id} is {stored.label_class!r} now and the "
+                            f"proposed track is {proposal.label_class!r}"
+                        )
+                    if uow.observation_of(stored.id) is not None:
+                        raise AnnotationAlreadyObserved(
+                            f"annotation {stored.id} is already observed by a track"
+                        )
+                pending.append(proposal)
+            written = self._annotations.add_in(uow, job, batch, fresh) if fresh else []
+            accepted = []
+            for proposal in pending:
+                track = Track(id=proposal.id, source_id=source.id, label_class=proposal.label_class)
+                uow.tracks.add(track)
+                for frame in proposal.frames:
+                    uow.track_observations.add(
+                        TrackObservation(
+                            track_id=track.id,
+                            occurrence_id=frame.occurrence_id,
+                            annotation_id=frame.annotation_id,
+                        )
+                    )
+                accepted.append(_detail(uow, track))
+            touched = {frame.asset_id for proposal in pending for frame in proposal.frames}
+            if touched:
+                _stamp_touched(uow, self._jobs.with_progress(uow, job, touched), touched)
+        if written:
+            self._annotations.announce(job.id, batch.id, AnnotationOperation.ADD, written)
+        return TrackProposalAcceptance(
+            tracks=tuple(accepted), annotations_written=len(written), already_accepted=already
+        )
+
+    def _judge_proposed_frame(
+        self, uow: UnitOfWork, job: AnnotationJob, source_id: UUID, frame: TrackProposalFrame
+    ) -> None:
+        occurrence = uow.frame_occurrences.get(frame.occurrence_id)
+        if occurrence is None or (
+            occurrence.source_id,
+            occurrence.position,
+            occurrence.asset_id,
+        ) != (source_id, frame.position, frame.asset_id):
+            raise ProposalStale(
+                f"occurrence {frame.occurrence_id} is not position {frame.position} of source "
+                f"{source_id} holding asset {frame.asset_id} any more; propose again"
+            )
+        asset = uow.assets.get(frame.asset_id)
+        if asset is None or asset.content_hash != frame.content_hash:
+            raise ProposalStale(
+                f"asset {frame.asset_id} is not the image this track was proposed over any "
+                "more; propose again"
+            )
+        require_writable(job, frame.asset_id)
+        progress = job.progress[frame.asset_id]
+        withheld = ASSET_WITHHOLDINGS[AssetAction.OBSERVE].get(progress)
+        if withheld is not None:
+            raise withheld.refusal(
+                f"asset {frame.asset_id} in job {job.id} is {progress.value!r}: {withheld.why}"
+            )
+
     # --- lookups -----------------------------------------------------------
 
     def _open(self, uow: UnitOfWork, job_id: UUID) -> tuple[AnnotationJob, Batch]:
@@ -781,6 +915,88 @@ def _require_scope(job: AnnotationJob, frames: Iterable[ObservedFrame]) -> None:
     """Refuse unless the job may write every observed asset, by the annotation write rule."""
     for frame in frames:
         require_writable(job, frame.asset_id)
+
+
+@dataclass(frozen=True, slots=True)
+class TrackProposalAcceptance:
+    """What an acceptance of proposed tracks wrote, and how many were already stored."""
+
+    tracks: tuple[TrackDetail, ...]
+    annotations_written: int
+    already_accepted: int
+
+
+def _require_recognised_tracks(
+    job_id: UUID, origin: TrackProposalOrigin, proposals: Sequence[TrackProposal]
+) -> None:
+    if not proposals:
+        raise ProposalMismatch("no proposed track was selected; select at least one to accept")
+    if origin.job_id != job_id:
+        raise ProposalMismatch(
+            f"these tracks were proposed for job {origin.job_id}, not job {job_id}; "
+            "accept them in the job they were proposed for"
+        )
+    named: set[UUID] = set()
+    for proposal in proposals:
+        if not track_proposal_matches(origin, proposal):
+            raise ProposalMismatch(
+                f"track {proposal.id} is not one that was proposed against this origin; "
+                "accept proposed tracks unchanged and correct them afterwards, or propose again"
+            )
+        for frame in proposal.frames:
+            if frame.annotation_id in named:
+                raise ProposalMismatch(
+                    f"two selected tracks name box {frame.annotation_id}; a run links each "
+                    "detection into one track"
+                )
+            named.add(frame.annotation_id)
+
+
+def _require_origin_current(
+    uow: UnitOfWork, origin: TrackProposalOrigin, pinned: int | None
+) -> None:
+    if pinned != origin.schema_version:
+        raise ProposalStale(
+            f"the batch is pinned to schema version {pinned}, and these tracks were proposed "
+            f"against version {origin.schema_version}; propose again"
+        )
+    connection = uow.inference_connections.get(origin.connection_id)
+    if connection is None:
+        raise ProposalStale(
+            f"connection {origin.connection_id} no longer exists, so the model these tracks "
+            "came from cannot be confirmed; propose again"
+        )
+    if (connection.model_id, connection.model_revision, connection.recorded_runtime) != (
+        origin.model_id,
+        origin.model_revision,
+        origin.runtime,
+    ):
+        raise ProposalStale(
+            f"connection {connection.name!r} no longer runs the detector these tracks came "
+            f"from ({origin.model_id}@{origin.model_revision}); propose again"
+        )
+
+
+def _proposed_annotation(
+    origin: TrackProposalOrigin, label_class: str, frame: TrackProposalFrame
+) -> Annotation:
+    return Annotation(
+        id=frame.annotation_id,
+        asset_id=frame.asset_id,
+        label_class=label_class,
+        schema_version=origin.schema_version,
+        geometry=frame.geometry,
+        provenance="model",
+        model_ref=origin.model_ref,
+        confidence=frame.confidence,
+        inference=InferenceProvenance(
+            model_id=origin.model_id,
+            model_revision=origin.model_revision,
+            task=Task.DETECT,
+            prompt=origin.prompt,
+            runtime=origin.runtime,
+        ),
+    )
 
 
 def _require_external_id_free(uow: UnitOfWork, source_id: UUID, external_id: str | None) -> None:

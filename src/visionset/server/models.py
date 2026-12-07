@@ -80,6 +80,7 @@ from visionset.kernel.domain import (
     AssetCalibration,
     AssetProgress,
     AssetSort,
+    AssociationParameters,
     AttentionItem,
     AttentionKind,
     Attribute,
@@ -194,6 +195,7 @@ from visionset.kernel.domain import (
     SchemaPublication,
     SemanticEffect,
     SensorExtrinsics,
+    SequenceRange,
     SingleJob,
     Source,
     SourceKind,
@@ -211,8 +213,13 @@ from visionset.kernel.domain import (
     TimeRange,
     TrackDetail,
     TrackingAuth,
+    TrackingMode,
     TrackingServer,
     TrackingStatus,
+    TrackProposal,
+    TrackProposalFrame,
+    TrackProposalOrigin,
+    TrackProposalSet,
     TrackStatus,
     TransformedAnnotation,
     Verdict,
@@ -234,7 +241,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, supported_modalities_of
-from visionset.kernel.services import ProposalAcceptance
+from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.server.page import Page, T
 
 # Client-supplied labels on the wire. The domain refuses a blank name and
@@ -3278,6 +3285,253 @@ class ProposalAcceptanceOut(BaseModel):
     def of(cls, acceptance: ProposalAcceptance) -> Self:
         return cls(
             written=[AnnotationOut.of(one) for one in acceptance.written],
+            already_accepted=acceptance.already_accepted,
+        )
+
+
+class AssociationParametersBody(BaseModel):
+    """What links one frame's boxes to the next. Every field may be left out."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: The least overlap with a track's last box that continues it.
+    iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0)
+    #: How many positions a track may be missing from and still continue, at most 30.
+    max_gap: int = Field(default=2, ge=0, le=30)
+    #: Tracks observing fewer frames than this are not proposed.
+    minimum_track_length: int = Field(default=1, ge=1, le=300)
+
+    @classmethod
+    def of(cls, value: AssociationParameters) -> Self:
+        return cls(
+            iou_threshold=value.iou_threshold,
+            max_gap=value.max_gap,
+            minimum_track_length=value.minimum_track_length,
+        )
+
+    def to_domain(self) -> AssociationParameters:
+        return AssociationParameters(
+            iou_threshold=self.iou_threshold,
+            max_gap=self.max_gap,
+            minimum_track_length=self.minimum_track_length,
+        )
+
+
+class TrackProposalRequest(BaseModel):
+    """Which detector to run over which positions of a sequence, and how to link its boxes."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    source_id: UUID
+    #: The first and last position of the range, both held by the source; `start <= end`,
+    #: and at most 300 occurrences between them.
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    #: `detection_association` (default). `mask_propagation` is named and refused
+    #: with 422 `TRACKING_MODE_UNSUPPORTED`.
+    mode: TrackingMode = TrackingMode.DETECTION_ASSOCIATION
+    #: `text_detect` or `class_list`; absent, the first the model answers.
+    prompt: str | None = None
+    association: AssociationParametersBody | None = None
+    #: Detections scored below this are not linked. Absent: the pre-label default.
+    minimum_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> Self:
+        if self.start > self.end:
+            raise ValueError("start must not be after end")
+        return self
+
+    def sequence(self) -> SequenceRange:
+        return SequenceRange(source_id=self.source_id, start=self.start, end=self.end)
+
+
+class TrackProposalOriginBody(BaseModel):
+    """What a tracking run was made against. Sent back unchanged to accept from it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+    source_id: UUID
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    schema_version: int = Field(ge=1)
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+    model_ref: str
+    #: A `ModelCapability` member.
+    prompt: str
+    runtime: str | None
+    #: A `TrackingMode` member.
+    mode: str
+    #: The association rule, `greedy_iou_v1`.
+    algorithm: str
+    parameters: AssociationParametersBody
+    minimum_confidence: float = Field(ge=0.0, le=1.0)
+
+    @classmethod
+    def of(cls, origin: TrackProposalOrigin) -> Self:
+        return cls(
+            job_id=origin.job_id,
+            source_id=origin.sequence.source_id,
+            start=origin.sequence.start,
+            end=origin.sequence.end,
+            schema_version=origin.schema_version,
+            connection_id=origin.connection_id,
+            model_id=origin.model_id,
+            model_revision=origin.model_revision,
+            model_ref=origin.model_ref,
+            prompt=origin.prompt.value,
+            runtime=origin.runtime,
+            mode=origin.mode.value,
+            algorithm=origin.algorithm,
+            parameters=AssociationParametersBody.of(origin.parameters),
+            minimum_confidence=origin.minimum_confidence,
+        )
+
+    def to_domain(self) -> TrackProposalOrigin:
+        return TrackProposalOrigin(
+            job_id=self.job_id,
+            sequence=SequenceRange(source_id=self.source_id, start=self.start, end=self.end),
+            schema_version=self.schema_version,
+            connection_id=self.connection_id,
+            model_id=self.model_id,
+            model_revision=self.model_revision,
+            model_ref=self.model_ref,
+            prompt=ModelCapability(self.prompt),
+            runtime=self.runtime,
+            mode=TrackingMode(self.mode),
+            algorithm=self.algorithm,
+            parameters=self.parameters.to_domain(),
+            minimum_confidence=self.minimum_confidence,
+        )
+
+
+class TrackProposalFrameBody(BaseModel):
+    """One occurrence a proposed track observes, and the box proposed there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_id: UUID
+    position: int = Field(ge=0)
+    asset_id: UUID
+    content_hash: str
+    #: Derived from the box and the origin; the annotation's id once accepted.
+    annotation_id: UUID
+    #: In the asset's native pixel frame.
+    geometry: BboxBody
+    confidence: float = Field(ge=0.0, le=1.0)
+    #: What the model answered with, before mapping; not part of what is checked.
+    label: str | None = None
+
+    @classmethod
+    def of(cls, frame: TrackProposalFrame) -> Self:
+        return cls(
+            occurrence_id=frame.occurrence_id,
+            position=frame.position,
+            asset_id=frame.asset_id,
+            content_hash=frame.content_hash,
+            annotation_id=frame.annotation_id,
+            geometry=BboxBody.of(frame.geometry),
+            confidence=frame.confidence,
+            label=frame.label,
+        )
+
+    def to_domain(self) -> TrackProposalFrame:
+        return TrackProposalFrame(
+            occurrence_id=self.occurrence_id,
+            position=self.position,
+            asset_id=self.asset_id,
+            content_hash=self.content_hash,
+            annotation_id=self.annotation_id,
+            geometry=self.geometry.to_domain(),
+            confidence=self.confidence,
+            label=self.label,
+        )
+
+
+class TrackProposalBody(BaseModel):
+    """One proposed track: a class and its frames in position order. Sent back unchanged."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: Derived from the frames and the origin; the track's id once accepted.
+    id: UUID
+    label_class: str
+    frames: list[TrackProposalFrameBody] = Field(min_length=1)
+
+    @classmethod
+    def of(cls, proposal: TrackProposal) -> Self:
+        return cls(
+            id=proposal.id,
+            label_class=proposal.label_class,
+            frames=[TrackProposalFrameBody.of(frame) for frame in proposal.frames],
+        )
+
+    def to_domain(self) -> TrackProposal:
+        return TrackProposal(
+            id=self.id,
+            label_class=self.label_class,
+            frames=tuple(frame.to_domain() for frame in self.frames),
+        )
+
+
+class TrackProposalSetOut(BaseModel):
+    """The tracks a run proposed over a range. Nothing is written; accept to store some."""
+
+    origin: TrackProposalOriginBody
+    tracks: list[TrackProposalBody]
+    #: Occurrences the detector answered for; a repeated asset counts once per occurrence.
+    frames_run: int
+    #: The first position the run would not cross, because its asset is not
+    #: `unannotated` in the job or the job does not carry it; null when it reached `end`.
+    stopped_at: int | None
+    #: That position's progress, or null when the job does not carry its asset.
+    stopped_progress: AssetProgress | None
+    #: Detections whose label names no asked class.
+    detections_discarded: int
+    #: Detections with no overlap with their asset.
+    detections_out_of_bounds: int
+    #: Detections in no proposed track, because theirs was shorter than the minimum.
+    detections_unlinked: int
+
+    @classmethod
+    def of(cls, proposed: TrackProposalSet) -> Self:
+        return cls(
+            origin=TrackProposalOriginBody.of(proposed.origin),
+            tracks=[TrackProposalBody.of(one) for one in proposed.tracks],
+            frames_run=proposed.frames_run,
+            stopped_at=proposed.stopped_at,
+            stopped_progress=proposed.stopped_progress,
+            detections_discarded=proposed.detections_discarded,
+            detections_out_of_bounds=proposed.detections_out_of_bounds,
+            detections_unlinked=proposed.detections_unlinked,
+        )
+
+
+class TrackProposalAcceptRequest(BaseModel):
+    """The proposed tracks a person accepts, and the origin they were proposed against."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    origin: TrackProposalOriginBody
+    tracks: list[TrackProposalBody] = Field(min_length=1)
+
+
+class TrackProposalAcceptanceOut(BaseModel):
+    """The tracks an acceptance stored, and how many selected were already stored."""
+
+    tracks: list[TrackOut]
+    annotations_written: int
+    already_accepted: int
+
+    @classmethod
+    def of(cls, acceptance: TrackProposalAcceptance) -> Self:
+        return cls(
+            tracks=[TrackOut.of(one) for one in acceptance.tracks],
+            annotations_written=acceptance.annotations_written,
             already_accepted=acceptance.already_accepted,
         )
 
