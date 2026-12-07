@@ -111,6 +111,10 @@ class Proposal(BaseModel):
     task: Task | None = None
     #: What the model answered with, before mapping. Informational, outside the id.
     label: str | None = None
+    #: A pipeline's segmenter's own score for the mask, beside ``confidence``, which
+    #: is the detector's claim about the class. Informational, outside the id;
+    #: ``None`` for a single model.
+    mask_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
 
 def proposal_id(

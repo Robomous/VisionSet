@@ -44,6 +44,7 @@ from visionset.kernel.domain import (
     AssetPrediction,
     AssetSegmentation,
     BboxGeometry,
+    BoxPrompt,
     ClassificationGeometry,
     ClassListPrompt,
     CuratedModel,
@@ -59,6 +60,7 @@ from visionset.kernel.domain import (
     ServedCapability,
     ServedFamily,
     Task,
+    TextPrompt,
     WeightsAvailability,
     WeightsCache,
 )
@@ -92,6 +94,12 @@ picks the family, as a revision picks a checkpoint.
 STUB_MULTI_FAMILY: Final = "visionset_stub_multi"
 """The family of the multi-task stand-in: disjoint offers under three prompt kinds."""
 
+STUB_TEXT_REVISION: Final = "text-detector"
+"""The revision of the stand-in that finds a box for every phrase it is asked."""
+
+STUB_TEXT_FAMILY: Final = "visionset_stub_text"
+"""The family of the text-prompted stand-in: boxes for words, and nothing else."""
+
 STUB_CLASSES: Final = ("car", "person", "sign")
 """The closed vocabulary the multi-task stand-in answers in, as a closed-set model would."""
 
@@ -115,6 +123,8 @@ def stub_family_of(connection: InferenceConnection) -> str:
     """Which stand-in family a connection to the reserved model id resolves to."""
     if connection.model_revision == STUB_MULTI_REVISION:
         return STUB_MULTI_FAMILY
+    if connection.model_revision == STUB_TEXT_REVISION:
+        return STUB_TEXT_FAMILY
     return STUB_FAMILY
 
 
@@ -134,8 +144,14 @@ class StubSegmenter:
         """
         return f"{STUB_MODEL_ID}@stub"
 
+    #: Whether a box prompt is answered; the multi-task stand-in declares no box offer.
+    takes_boxes: bool = True
+
     def segment(self, request: PredictionRequest) -> Iterator[AssetSegmentation]:
-        """One square per target, centred on the first positive point.
+        """One square per target, centred on the first positive point; or one per box.
+
+        A box prompt is answered with the box itself, filled and clamped to the
+        picture, one per box in box order.
 
         Raises:
             UnsupportedPrompt: the request asks with words. Refused in the real
@@ -143,16 +159,31 @@ class StubSegmenter:
                 differ from the thing it stands in for would let a client handle
                 one and not the other.
         """
-        if not isinstance(request.prompt, PointPrompt):
+        prompt = request.prompt
+        if isinstance(prompt, BoxPrompt) and self.takes_boxes:
+            for target in request.targets:
+                with Image.open(BytesIO(target.content)) as image:
+                    size = (image.width, image.height)
+                yield AssetSegmentation(
+                    asset_id=target.asset_id,
+                    model_ref=self.model_ref,
+                    segments=tuple(
+                        SegmentedMask(mask=_filled(size, box=box), score=SCORE)
+                        for box in prompt.boxes
+                    ),
+                )
+            return
+        if not isinstance(prompt, PointPrompt):
+            takes = "point prompts and box prompts" if self.takes_boxes else "point prompts"
             raise UnsupportedPrompt(
-                f"{self.model_ref} answers point prompts; it was asked with "
-                f"{request.prompt.kind!r}, which it has no way to interpret"
+                f"{self.model_ref} answers {takes}; it was asked with "
+                f"{prompt.kind!r}, which it has no way to interpret"
             )
         # ``positive`` carries ``min_length=1``, so there is always somewhere to
         # centre on and no empty-prompt branch to write. Reading the first one
         # rather than a centroid keeps the answer obvious to a caller checking
         # where its click landed.
-        at = request.prompt.positive[0]
+        at = prompt.positive[0]
         for target in request.targets:
             with Image.open(BytesIO(target.content)) as image:
                 size = (image.width, image.height)
@@ -163,6 +194,58 @@ class StubSegmenter:
             )
 
 
+class StubTextDetector:
+    """Implements ``ModelProvider``: one box per phrase asked, whatever the words say.
+
+    The text-prompted half of a detector-and-segmenter pipeline, end to end
+    without a model. Each phrase gets a square laid out left to right, so a suite
+    can tell which phrase a box answered.
+    """
+
+    def __init__(self, *, connection_name: str) -> None:
+        self._connection_name = connection_name
+
+    @property
+    def model_ref(self) -> str:
+        return f"{STUB_MODEL_ID}@{STUB_TEXT_REVISION}"
+
+    def predict(self, request: PredictionRequest) -> Iterator[AssetPrediction]:
+        """A square under each phrase, in phrase order.
+
+        Raises:
+            UnsupportedPrompt: the request asks with anything but words.
+        """
+        prompt = request.prompt
+        if not isinstance(prompt, TextPrompt):
+            raise UnsupportedPrompt(
+                f"{self.model_ref} answers text prompts; it was asked with "
+                f"{prompt.kind!r}, which it has no way to interpret"
+            )
+        for target in request.targets:
+            with Image.open(BytesIO(target.content)) as image:
+                width, height = image.width, image.height
+            yield AssetPrediction(
+                asset_id=target.asset_id,
+                model_ref=self.model_ref,
+                regions=_laid_out(prompt.phrases, width=width, height=height),
+            )
+
+
+def _laid_out(names: tuple[str, ...], *, width: int, height: int) -> tuple[PredictedRegion, ...]:
+    step = width / (len(names) + 1)
+    side = max(1.0, min(width, height) / SQUARE_FRACTION)
+    return tuple(
+        PredictedRegion(
+            label=name,
+            confidence=SCORE,
+            geometry=BboxGeometry(
+                x=min(step * index, width - side), y=0.0, width=side, height=side
+            ),
+        )
+        for index, name in enumerate(names, start=1)
+    )
+
+
 class StubMultiTask(StubSegmenter):
     """A point segmenter that also detects from a class list and tags unprompted.
 
@@ -171,6 +254,8 @@ class StubMultiTask(StubSegmenter):
     real model. Every answer is derived from the prompt and the picture's size,
     so a suite can tell which question was asked by what came back.
     """
+
+    takes_boxes = False
 
     @property
     def model_ref(self) -> str:
@@ -201,18 +286,7 @@ class StubMultiTask(StubSegmenter):
                     ),
                 )
             else:
-                step = width / (len(known) + 1)
-                side = max(1.0, min(width, height) / SQUARE_FRACTION)
-                regions = tuple(
-                    PredictedRegion(
-                        label=name,
-                        confidence=SCORE,
-                        geometry=BboxGeometry(
-                            x=min(step * index, width - side), y=0.0, width=side, height=side
-                        ),
-                    )
-                    for index, name in enumerate(known, start=1)
-                )
+                regions = _laid_out(known, width=width, height=height)
             yield AssetPrediction(
                 asset_id=target.asset_id, model_ref=self.model_ref, regions=regions
             )
@@ -238,6 +312,17 @@ def _square(size: tuple[int, int], *, at: tuple[float, float]) -> list[list[bool
     return [lit if top <= row < bottom else dark for row in range(height)]
 
 
+def _filled(size: tuple[int, int], *, box: tuple[float, float, float, float]) -> list[list[bool]]:
+    """The box, filled and clamped to the picture."""
+    width, height = size
+    x, y, box_width, box_height = box
+    left, right = max(0, int(x)), min(width, int(x + box_width))
+    top, bottom = max(0, int(y)), min(height, int(y + box_height))
+    lit = [left <= column < right for column in range(width)]
+    dark = [False] * width
+    return [lit if top <= row < bottom else dark for row in range(height)]
+
+
 STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
     STUB_FAMILY: ServedFamily(
         offers=(
@@ -250,6 +335,11 @@ STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
                 task=Task.DETECT,
                 prompt=ModelCapability.POINT_SUGGEST,
                 produces=frozenset({GeometryType.BBOX}),
+            ),
+            ServedCapability(
+                task=Task.SEGMENT,
+                prompt=ModelCapability.BOX_SUGGEST,
+                produces=frozenset({GeometryType.POLYGON}),
             ),
         )
     ),
@@ -272,6 +362,15 @@ STUB_FAMILIES: Final[Mapping[str, ServedFamily]] = {
             ),
         )
     ),
+    STUB_TEXT_FAMILY: ServedFamily(
+        offers=(
+            ServedCapability(
+                task=Task.DETECT,
+                prompt=ModelCapability.TEXT_DETECT,
+                produces=frozenset({GeometryType.BBOX}),
+            ),
+        )
+    ),
 }
 """The families no checkpoint declares.
 
@@ -284,6 +383,10 @@ two shapes.
 ``visionset_stub_multi`` is the multi-task stand-in: boxes for a closed class
 list, a tag for no prompt, a polygon for a point — three questions whose outputs
 never cross, which is the shape the offer tuples exist to declare.
+
+``visionset_stub_text`` finds a box for every phrase it is asked, so it and the
+point stand-in, which also outlines a box, run a detector-and-segmenter pipeline
+end to end.
 """
 
 
@@ -301,9 +404,11 @@ class StubProvider:
 
     def build(
         self, connection: InferenceConnection, *, family: str, workspace_root: Path
-    ) -> StubSegmenter:
+    ) -> StubSegmenter | StubTextDetector:
         if family == STUB_MULTI_FAMILY:
             return StubMultiTask(connection_name=connection.name)
+        if family == STUB_TEXT_FAMILY:
+            return StubTextDetector(connection_name=connection.name)
         return StubSegmenter(connection_name=connection.name)
 
     def price(self, model_id: str, model_revision: str) -> DownloadSize:

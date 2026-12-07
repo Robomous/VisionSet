@@ -765,6 +765,16 @@ because both would be offers the canvas cannot keep.
   list. Disabled where no ready text-detection connection draws a shape the class holds, with
   the reason in a few words beside it (`No detector for this shape`) and in full as its
   description; absent in the browser.
+- ***Detect and outline*** beside it, only where a ready pair exists: a connection offering
+  (`detect`, `text_detect`, `bbox`) and a different one offering (`segment`, `box_suggest`,
+  `polygon`), and the held class admits a polygon. More than one outline model adds an
+  *Outline with* list, remembered per project. It asks `POST /jobs/{job_id}/assets/{asset_id}/proposals`
+  with `segmenter_connection_id`; each outline is a candidate shown at the detector's
+  confidence, with the segmenter's score in the candidate list. Accepting sends the chosen
+  proposals and the returned origin to `.../proposals/accept` as `reviewed`, so the stored label
+  keeps both stages. The page saves local edits first, then adopts the stored rows into the
+  document as one command: one undo step, and undoing it deletes them through the ordinary save.
+  A stale or refused acceptance renders as the bar's refusal and stores nothing.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).
 - **The class**, then **the shape** — a Box / Polygon list after it, for a class that admits

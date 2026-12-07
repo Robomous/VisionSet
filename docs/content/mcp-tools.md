@@ -42,7 +42,7 @@ error envelope, and the three gate words.
 | `pre_label_project` | `project`, `connection`, `minimum_confidence`?, `batch_ids`?, `geometries`?, `task`?, `prompt`?, `label_policy`? | Ask a model to label untouched assets across a project's open batches. Blocks until done. |
 | `pre_label_job` | `job_id`, `connection`, `minimum_confidence`?, `replace_model_labels`?, `geometries`?, `task`?, `prompt`?, `label_policy`? | Ask a model to label every untouched asset in one job. This blocks until it is done. |
 | `cancel_pre_label` | `job_id` | Stop the pre-labeling run under way on a job, wherever it was started. |
-| `propose_annotations` | `job_id`, `asset_id`, `connection`, `task`?, `prompt`?, `geometries`?, `class_geometries`?, `minimum_confidence`?, `label_policy`? | Ask a model what it would label on one asset of a job. Writes nothing. |
+| `propose_annotations` | `job_id`, `asset_id`, `connection`, `task`?, `prompt`?, `geometries`?, `class_geometries`?, `minimum_confidence`?, `label_policy`?, `segmenter`? | Ask a model what it would label on one asset of a job. Writes nothing. |
 | `accept_proposals` | `job_id`, `origin`, `proposals`, `intent`? | Store proposals `propose_annotations` returned. All are stored, or none are. |
 | `repin_batch` | `batch_id`, `allow_destructive`? | Move a batch's schema pin onto the project's *current* active version. |
 | `list_batch_assets` | `batch_id`, `limit`?, `offset`?, `progress`?, `sort`?, `job`? | List a batch's assets, with the job, progress and label summary each carries. |

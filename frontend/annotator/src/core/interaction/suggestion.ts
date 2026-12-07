@@ -255,6 +255,8 @@ export interface Suggestion {
   readonly id?: string;
   /** The stored connection that answered and how it was asked; absent where none did (a browser model). */
   readonly suggestedBy?: SuggestedBy;
+  /** An outline's own score from the segmenter, when a detector found it first. Never merged into `confidence`. */
+  readonly maskConfidence?: number;
 }
 
 /**

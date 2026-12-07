@@ -786,15 +786,17 @@ pre-label plan reports, before any batch narrows it to what one schema can take.
 | `text_detect` | Find everything these words name | [pre-labeling a job](batches.md#pre-labeling) |
 | `class_list` | Find these, out of the classes the model was trained on | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 | `unprompted` | Answer about the whole image, asked nothing | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
+| `box_suggest` | Give me the thing inside each of these boxes | [outlining what a detector finds](#outlining-what-a-detector-finds), below |
 
-**The vocabulary is closed and the set of models answering to it is not.** These four are the
+**The vocabulary is closed and the set of models answering to it is not.** These five are the
 whole of what a connection can declare, and each exists because a surface consumes it. Which
 *model families* answer to them belongs to this installation rather than to this release: a
 driver declares the families it serves, what each may be asked for and the shapes it answers in,
 and drivers are found
 through an entry-point group, so one somebody `pip`-installed serves families this repository
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
-`point_suggest`, the Grounding DINO families for `text_detect`, and RF-DETR (`rf_detr` for
+`point_suggest` (SAM and SAM 2 also for `box_suggest`, answered only as a polygon), the Grounding
+DINO families for `text_detect`, and RF-DETR (`rf_detr` for
 boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, boxes) for
 `class_list`, SigLIP 2
 (`siglip`) for `text_detect` answered as whole-image tags, and OWLv2 and OWL-ViT (`owlv2`,
@@ -1531,13 +1533,73 @@ editor's Local target is never sent here in its place.
 The route is not offered as an MCP tool, for the reason the suggest route is not: it is the
 editor's preview, and an agent labels through pre-labeling and the annotation tools.
 
+## Outlining what a detector finds
+
+A text-prompted detector draws boxes; a segmenter outlines what is inside a box. Asked together,
+they turn a schema's class names into one polygon per object found. Set up two connections - a
+detector such as Grounding DINO or OWLv2 (`detect` from `text_detect`, in `bbox`) and a
+segmenter such as SAM 2.1 (`segment` from `box_suggest`, in `polygon`) - and name the second
+beside the first on a proposal:
+
+```http
+POST /jobs/{job_id}/assets/{asset_id}/proposals
+{ "connection_id": "<detector>", "segmenter_connection_id": "<segmenter>" }
+```
+
+On the command line it is `inference propose JOB ASSET DETECTOR --segmenter SEGMENTER`, and over
+MCP `propose_annotations` with `segmenter`. Without the second connection a proposal asks one
+model, exactly as before. A connection's `offers` say which role it can play, so a client offers
+only the pairs that can run.
+
+**One proposal per detection, in the detector's order.** The pinned schema is the detector's
+prompt and each box is mapped onto a class exactly as a single detector's is; a box with no
+asked class is counted in `regions_discarded`, one off the picture in `regions_out_of_bounds`, and
+a box partly off the picture is cut to the picture before it is sent. The boxes are sent to the
+segmenter together, as one box prompt in the asset's native pixels, and each mask it answers
+becomes one polygon through [the mask pipeline](#what-happens-to-the-mask-and-the-one-thing-you-can-move);
+a mask in several pieces yields one polygon, as a click's does. A detection the segmenter gave no
+usable outline for - a mask that is empty, the wrong size, or below its floor - is dropped and
+counted in `instances_unsegmented`. When the detector finds nothing the segmenter is not asked.
+At most 100 detections are sent to the segmenter, because the provider holds a full-frame mask
+for each: the most confident are kept (ties keep the detector's order), and the rest are counted
+in `instances_unsegmented`. Detections with the same class, confidence and outline are folded
+into one proposal, as a single model's are, and are not counted.
+
+**Two numbers, never one.** `confidence` is the detector's score: the claim that the thing is of
+that class, and what an accepted label carries. `mask_confidence` is the segmenter's own score
+for the outline, shown beside it and never combined with it.
+
+**Both stages are recorded.** The proposal's `origin` names the segmenter, whose outline is the
+label, and its `components` list the detector then the segmenter, each with its connection,
+model, revision, prompt kind, driver and floor. Accepting stores them on each label as
+[a composite record](annotations.md#provenance-is-the-models-own-rule-not-the-services). Each proposal is accepted on its own, through the same
+acceptance as any other, and a change to *either* connection's model, revision or driver, or the
+removal of either, makes the outstanding proposals `PROPOSAL_STALE`.
+
+**What is refused, before either model loads.** The same connection named twice is
+`PIPELINE_CONNECTION_REUSED`. A detector without a text-prompted box offer, or a segmenter
+without a box offer, is `UNSUPPORTED_PROMPT` or `UNSUPPORTED_TASK`. The pipeline writes polygons
+only: asking it for `bbox`, which is the detector's own answer, is `GEOMETRY_NOT_PRODUCED` rather
+than a quiet downgrade, and a schema with no polygon class is `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+`task` may be `segment` or omitted, `prompt` `text_detect` or omitted, and `label_policy`
+`multi_label`. A segmenter that answers out of step with its boxes is
+`SEGMENTER_ANSWER_MISALIGNED`, and nothing is proposed.
+
+**Limits.** This is instance segmentation of what the detector finds: no semantic or panoptic
+output is claimed, and the segmenter cannot recover an object the detector missed. A pre-label
+run still asks one model; the pipeline is a proposal, one asset at a time. Box prompts are
+offered for the SAM (SlimSAM) and SAM 2 families; SAM 3 and `http` segmenters take points only.
+
 ## The built-in stand-in, and what it is for
 
 One model id is served without downloading anything: `visionset/stub-segmenter`, at any revision.
 It answers a point prompt with a square centred on the click. At revision `multitask` it is a
 multi-task stand-in instead: boxes for `car`, `person` and `sign` when asked with a class list,
 one whole-image `car` tag when asked nothing, and the same square for a click - so the task and
-prompt choices of a pre-label run and of proposals can be exercised without a real model. It is not a model, it predicts
+prompt choices of a pre-label run and of proposals can be exercised without a real model. At
+revision `text-detector` it answers words with one box per phrase, and the default stand-in
+answers a box prompt with the box itself, so the two run a detector-and-segmenter proposal end to
+end. It is not a model, it predicts
 nothing, and no dataset should contain its output.
 
 It exists so the path between a click and a shape can be exercised without weights. Set one up as

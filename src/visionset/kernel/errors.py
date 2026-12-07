@@ -1886,6 +1886,24 @@ class UnsupportedTask(VisionSetError):
     """
 
 
+class PipelineConnectionReused(VisionSetError):
+    """One connection was named as both the detector and the segmenter of a pipeline.
+
+    A detector-and-segmenter pipeline runs two models, one prompting the other, so
+    each stage needs a connection of its own. The remedy is to name a different
+    connection for one of them, or to ask the one model alone.
+    """
+
+
+class SegmenterAnswerMisaligned(VisionSetError):
+    """A segmenter answered a box prompt without exactly one segment per box.
+
+    The position of each segment is what says which box it belongs to, so an
+    answer with more or fewer than were asked cannot be matched to the detections
+    that prompted it. The driver broke the port's contract; nothing was proposed.
+    """
+
+
 class ProposalStale(VisionSetError):
     """What a proposal was made against has changed since it was made.
 

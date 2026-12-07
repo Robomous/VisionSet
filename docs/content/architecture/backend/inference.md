@@ -571,6 +571,48 @@ share `resolve_offers` and `plan_for`, so what a plan says is what a run asks. W
 stateless, and what that does and does not prove, is in
 [the offers decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md#amended-1491-what-shipped-and-where-it-differs).
 
+## A detector's boxes prompt a segmenter, and both stages are named
+
+`visionset.inference.propose_pipeline` is `propose` with two connections: a detector offering
+`(detect, text_detect, bbox)` and a segmenter offering `(segment, box_suggest, polygon)`. Both
+connections and their offers are resolved, and the job, asset, schema and selection checked,
+before either runner is built. The plan is `plan_for` over one composite offer -
+`(segment, text_detect, polygon)` - so the classes asked and their mapping are a single model's,
+and only polygons are written. The segmenter is asked once per asset with every kept box as one
+`BoxPrompt`, and answers one `SegmentedMask` per box in box order: position is identity, a box it
+could not answer keeps its place with a mask of no rows, and an answer of another length is
+`SegmenterAnswerMisaligned`. Each mask goes through `masks.shapes_from`, the click pipeline,
+centred on its box.
+
+```mermaid
+sequenceDiagram
+    participant C as caller (REST, CLI, MCP)
+    participant P as propose_pipeline
+    participant D as detector (text_detect)
+    participant S as segmenter (box_suggest)
+    participant M as masks.shapes_from
+
+    C->>P: job, asset, detector, segmenter
+    P->>P: resolve both offers, job, asset, schema, plan (no runner yet)
+    P->>D: TextPrompt(schema classes)
+    D-->>P: boxes with labels and scores
+    P->>P: map to classes, drop unmapped and off-frame, clip to the frame
+    alt no box kept
+        P-->>C: empty ProposalSet (segmenter not asked)
+    else boxes kept
+        P->>S: BoxPrompt(boxes, native pixels)
+        S-->>P: one mask per box, in box order
+        P->>M: each mask, the class's shapes, the box centre
+        M-->>P: one polygon, or none (counted unsegmented)
+        P-->>C: ProposalSet, origin.components = [detector, segmenter]
+    end
+```
+
+A proposal's `confidence` is the detector's and `mask_confidence` the segmenter's; the second is
+outside the id, like `label`. The origin names the segmenter as the label's author and carries
+both stages, so the existing acceptance writes the composite record and goes stale when either
+stage moves. Nothing here is written. Pre-label runs still ask one model.
+
 ## A model's label reaches a release only after a person judged it
 
 ```mermaid

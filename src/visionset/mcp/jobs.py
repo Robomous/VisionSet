@@ -38,6 +38,7 @@ from visionset.inference import (
     named_task,
     pre_label_recorded,
     propose,
+    propose_pipeline,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -416,6 +417,12 @@ class ProposalInput(BaseModel):
     label: str | None = Field(
         default=None, description="Echoed back as proposed; not part of what is checked."
     )
+    mask_confidence: float | None = Field(
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Echoed back as proposed; not part of what is checked.",
+    )
 
     def to_domain(self) -> Proposal:
         return Proposal.model_validate(
@@ -447,6 +454,16 @@ def propose_annotations(
     ] = None,
     minimum_confidence: MinimumConfidenceChoice = None,
     label_policy: LabelPolicyChoice = LabelPolicy.MULTI_LABEL,
+    segmenter: Annotated[
+        str | None,
+        Field(
+            description=(
+                "A second connection, by name or id, that outlines each box `connection` "
+                "finds: `connection` is then a text-prompted detector and this a segmenter "
+                "taking box prompts. Omit to ask `connection` alone."
+            )
+        ),
+    ] = None,
 ) -> shapes.ProposalSet:
     """Ask a model what it would label on one asset of a job. Writes nothing.
 
@@ -464,29 +481,50 @@ def propose_annotations(
     `unprompted` asks nothing. A task or prompt the model does not offer is
     refused before any model loads.
 
+    With `segmenter`, each detection becomes one outline: `confidence` is the
+    detector's, `mask_confidence` the segmenter's, `origin.components` names both
+    stages, and `instances_unsegmented` counts detections left without an outline.
+
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.
 
     Details: visionset://pre-labeling
     """
+    narrowed = (
+        None
+        if class_geometries is None
+        else {name: frozenset(shapes) for name, shapes in class_geometries.items()}
+    )
     with opened_workspace() as workspace:
-        resolved = InferenceConnectionService(workspace).resolve(connection)
-        proposed = propose(
-            workspace,
-            job_id=identifier(job_id, what="job_id"),
-            asset_id=identifier(asset_id, what="asset_id"),
-            connection_id=resolved.id,
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            geometries=geometry_selection(geometries),
-            class_geometries=(
-                None
-                if class_geometries is None
-                else {name: frozenset(shapes) for name, shapes in class_geometries.items()}
-            ),
-            minimum_confidence=minimum_confidence,
-            label_policy=label_policy,
-        )
+        connections = InferenceConnectionService(workspace)
+        resolved = connections.resolve(connection)
+        if segmenter is not None:
+            proposed = propose_pipeline(
+                workspace,
+                job_id=identifier(job_id, what="job_id"),
+                asset_id=identifier(asset_id, what="asset_id"),
+                detector_connection_id=resolved.id,
+                segmenter_connection_id=connections.resolve(segmenter).id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometries),
+                class_geometries=narrowed,
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        else:
+            proposed = propose(
+                workspace,
+                job_id=identifier(job_id, what="job_id"),
+                asset_id=identifier(asset_id, what="asset_id"),
+                connection_id=resolved.id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometries),
+                class_geometries=narrowed,
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
     return wire.proposal_set(proposed)
 
 

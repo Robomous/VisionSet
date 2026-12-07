@@ -274,6 +274,9 @@
     "OccurrenceAlreadyObserved": [
       "VisionSetError"
     ],
+    "PipelineConnectionReused": [
+      "VisionSetError"
+    ],
     "PreprocessingDriverNotFound": [
       "VisionSetError"
     ],
@@ -335,6 +338,9 @@
       "VisionSetError"
     ],
     "SchemaVersionConflict": [
+      "VisionSetError"
+    ],
+    "SegmenterAnswerMisaligned": [
       "VisionSetError"
     ],
     "SequenceSplitRefused": [
@@ -592,6 +598,7 @@
     "NotAWorkspace": "NOT_A_WORKSPACE",
     "ObservationNotFound": "OBSERVATION_NOT_FOUND",
     "OccurrenceAlreadyObserved": "OCCURRENCE_ALREADY_OBSERVED",
+    "PipelineConnectionReused": "PIPELINE_CONNECTION_REUSED",
     "PreprocessingDriverNotFound": "PREPROCESSING_DRIVER_NOT_FOUND",
     "PreprocessingRecipeNameTaken": "PREPROCESSING_RECIPE_NAME_TAKEN",
     "PreprocessingRecipeNotFound": "PREPROCESSING_RECIPE_NOT_FOUND",
@@ -612,6 +619,7 @@
     "SchemaHasNoDetectableClass": "SCHEMA_HAS_NO_DETECTABLE_CLASS",
     "SchemaNotFound": "SCHEMA_NOT_FOUND",
     "SchemaVersionConflict": "SCHEMA_VERSION_CONFLICT",
+    "SegmenterAnswerMisaligned": "SEGMENTER_ANSWER_MISALIGNED",
     "SequenceSplitRefused": "SEQUENCE_SPLIT_REFUSED",
     "SourceNotFound": "SOURCE_NOT_FOUND",
     "SourceNotSequence": "SOURCE_NOT_SEQUENCE",

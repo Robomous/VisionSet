@@ -201,6 +201,18 @@ export class FrameSession {
   }
 
   /**
+   * Rows the server stored on a path other than this page's save — a proposal
+   * accepted through its own endpoint. Added to the record, so the next plan
+   * reads them as stored rather than as something to create or delete.
+   */
+  adopt(rows: readonly WireAnnotation[]): void {
+    const known = new Set(this.state.server.map((one) => one.id));
+    const fresh = rows.filter((one) => !known.has(one.id));
+    if (fresh.length === 0) return;
+    this.set({ ...this.state, server: [...this.state.server, ...fresh] });
+  }
+
+  /**
    * The annotation query answered.
    *
    * Taken in only when `quiet` — no unsaved work, no save out, nothing in

@@ -1925,6 +1925,12 @@ export interface paths {
          *     A whole-image tag the asset already carries, from anyone, is not proposed again;
          *     under `label_policy` `single_label` an asset already carrying any tag gets none.
          *     Both are counted in `regions_already_tagged`.
+         *
+         *     With `segmenter_connection_id`, `connection_id` is a detector whose boxes
+         *     prompt that segmenter: one outline per detection, its `confidence` the
+         *     detector's and `mask_confidence` the segmenter's, and `origin.components`
+         *     naming both stages. A detection with no usable outline counts in
+         *     `instances_unsegmented`.
          */
         post: operations["propose_annotations"];
         delete?: never;
@@ -7043,7 +7049,7 @@ export interface components {
          * @description What a connection's model can be asked for: the kind of prompt it takes.
          * @enum {string}
          */
-        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | (string & {});
+        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | (string & {});
         /**
          * ModelOrigin
          * @description Where a connection's weights come from — who published them, not who runs them.
@@ -8195,6 +8201,8 @@ export interface components {
             label?: string | null;
             /** Label Class */
             label_class: string;
+            /** Mask Confidence */
+            mask_confidence?: number | null;
             /** Task */
             task: string | null;
         };
@@ -8255,6 +8263,8 @@ export interface components {
             label: string | null;
             /** Label Class */
             label_class: string;
+            /** Mask Confidence */
+            mask_confidence?: number | null;
             /** Task */
             task: string | null;
         };
@@ -8279,6 +8289,8 @@ export interface components {
             minimum_confidence?: number | null;
             /** Prompt */
             prompt?: string | null;
+            /** Segmenter Connection Id */
+            segmenter_connection_id?: string | null;
             /** Task */
             task?: string | null;
         };
@@ -8290,6 +8302,11 @@ export interface components {
          *     over the job's batch asks under.
          */
         ProposalSetOut: {
+            /**
+             * Instances Unsegmented
+             * @default 0
+             */
+            instances_unsegmented: number;
             origin: components["schemas"]["ProposalOriginBody"];
             plan: components["schemas"]["PreLabelPlanOut"];
             /** Proposals */
@@ -20114,7 +20131,7 @@ export interface KnownMembers {
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
-  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted";
+  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";
   SuggestParameter: "tolerance";

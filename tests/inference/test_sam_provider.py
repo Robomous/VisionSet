@@ -15,11 +15,13 @@ highest-scoring mask intact, and encode an image once.
 
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from tests.fixtures.local_inference import require_local_inference
 from tests.inference.stubs import PNG, StubModel, StubProcessor, StubTorch, blank, disc
 
@@ -31,9 +33,11 @@ from visionset.inference.sam_provider import (
     LocalSamProvider,
     _rows,
     best_of,
+    corners_of,
     points_and_labels,
 )
 from visionset.kernel.domain import (
+    BoxPrompt,
     PointPrompt,
     PredictionRequest,
     PredictionTarget,
@@ -88,7 +92,7 @@ def target(asset_id: Any = None) -> PredictionTarget:
     return PredictionTarget(asset_id=asset_id or uuid4(), content=PNG, media_type="image/png")
 
 
-def asked(prompt: PointPrompt, *targets: PredictionTarget) -> PredictionRequest:
+def asked(prompt: PointPrompt | BoxPrompt, *targets: PredictionTarget) -> PredictionRequest:
     return PredictionRequest(targets=targets or (target(),), prompt=prompt)
 
 
@@ -161,6 +165,45 @@ def test_the_mask_crosses_at_the_assets_own_size(
     assert (len(grid), len(grid[0])) == (len(disc(20)), len(disc(20)[0]))
 
 
+class _SeeingProcessor(StubProcessor):
+    def __init__(self) -> None:
+        super().__init__([disc(20)], [0.9])
+        self.sizes: list[tuple[int, int]] = []
+
+    def __call__(self, **kwargs: Any) -> Any:
+        if kwargs.get("images") is not None:
+            self.sizes.append(kwargs["images"].size)
+        return super().__call__(**kwargs)
+
+
+@pytest.mark.parametrize("prompt", [one_click(), BoxPrompt(boxes=((1.0, 1.0, 5.0, 5.0),))])
+def test_a_rotated_photograph_is_encoded_in_the_frame_it_is_shown_in(
+    monkeypatch: pytest.MonkeyPatch, prompt: PointPrompt | BoxPrompt
+) -> None:
+    """EXIF orientation 6 turns a 40x20 file into a 20x40 picture, the asset's own size."""
+    raw = Image.new("RGB", (40, 20))
+    exif = raw.getexif()
+    exif[0x0112] = 6
+    buffer = BytesIO()
+    raw.save(buffer, "JPEG", exif=exif.tobytes())
+    provider, _, model = built(monkeypatch)
+    seeing = _SeeingProcessor()
+    monkeypatch.setattr(provider, "_ready", lambda: (seeing, model, "cpu", False))
+
+    list(
+        provider.segment(
+            asked(
+                prompt,
+                PredictionTarget(
+                    asset_id=uuid4(), content=buffer.getvalue(), media_type="image/jpeg"
+                ),
+            )
+        )
+    )
+
+    assert seeing.sizes == [(20, 40)]
+
+
 def test_an_empty_mask_is_an_ordinary_answer_with_nothing_in_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -189,6 +232,71 @@ def test_negative_points_reach_the_model_alongside_the_positive_ones(
     (points, labels) = model.prompts[0]
     assert points == [[[[10.0, 12.0], [30.0, 30.0]]]]
     assert labels == [[[POSITIVE, NEGATIVE]]]
+
+
+# --- box prompts --------------------------------------------------------------
+
+TWO_BOXES = BoxPrompt(boxes=((1.0, 2.0, 10.0, 20.0), (30.0, 5.0, 4.0, 8.0)))
+
+
+def test_a_box_is_sent_as_its_two_corners_in_box_order() -> None:
+    assert corners_of(TWO_BOXES) == [[1.0, 2.0, 11.0, 22.0], [30.0, 5.0, 34.0, 13.0]]
+
+
+def test_each_box_is_answered_by_one_mask_in_box_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Position is identity: the second segment is the second box's, whatever it holds."""
+    provider, _, model = built(monkeypatch, masks=[disc(10), disc(20)], scores=[0.9, 0.7])
+
+    (answer,) = list(provider.segment(asked(TWO_BOXES)))
+
+    assert [segment.mask for segment in answer.segments] == [in_bytes(disc(10)), in_bytes(disc(20))]
+    assert [segment.score for segment in answer.segments] == pytest.approx([0.9, 0.7])
+    assert model.boxes == [[corners_of(TWO_BOXES)]]
+    assert model.multimask == [False], "one mask per box, never a choice of three"
+
+
+def test_a_box_below_the_floor_keeps_its_place_with_no_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider, _, _ = built(monkeypatch, masks=[disc(10), disc(20)], scores=[0.2, 0.9])
+    request = PredictionRequest(targets=(target(),), prompt=TWO_BOXES, minimum_confidence=0.5)
+
+    (answer,) = list(provider.segment(request))
+
+    assert [(segment.mask, segment.score) for segment in answer.segments] == [
+        ((), pytest.approx(0.2)),
+        (in_bytes(disc(20)), pytest.approx(0.9)),
+    ]
+
+
+def test_many_boxes_are_decoded_in_chunks_from_one_encode(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(sam_provider, "BOXES_PER_DECODE", 2)
+    provider, _, model = built(monkeypatch, masks=[disc(10), disc(20)], scores=[0.9, 0.8])
+    three = BoxPrompt(boxes=((1.0, 1.0, 2.0, 2.0), (3.0, 3.0, 2.0, 2.0), (5.0, 5.0, 2.0, 2.0)))
+
+    (answer,) = list(provider.segment(asked(three)))
+
+    assert len(answer.segments) == 3
+    assert [len(asked_boxes[0]) for asked_boxes in model.boxes] == [2, 1]
+    assert model.encodes == 1
+
+
+def test_boxes_and_clicks_share_one_encode(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, _, model = built(monkeypatch)
+    asset = uuid4()
+
+    list(provider.segment(asked(one_click(), target(asset))))
+    list(provider.segment(asked(BoxPrompt(boxes=((1.0, 1.0, 5.0, 5.0),)), target(asset))))
+
+    assert model.encodes == 1
+
+
+def test_a_family_not_offered_boxes_refuses_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    provider, _, model = built(monkeypatch, family="sam3_video")
+
+    with pytest.raises(UnsupportedPrompt, match="point prompts"):
+        list(provider.segment(asked(TWO_BOXES)))
+    assert model.encodes == 0
 
 
 # --- the embedding cache (D5) -------------------------------------------------

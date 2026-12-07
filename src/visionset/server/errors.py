@@ -134,6 +134,7 @@ from visionset.kernel import (
     NotAWorkspace,
     ObservationNotFound,
     OccurrenceAlreadyObserved,
+    PipelineConnectionReused,
     PreprocessingDriverNotFound,
     PreprocessingRecipeNameTaken,
     PreprocessingRecipeNotFound,
@@ -154,6 +155,7 @@ from visionset.kernel import (
     SchemaHasNoDetectableClass,
     SchemaNotFound,
     SchemaVersionConflict,
+    SegmenterAnswerMisaligned,
     SequenceSplitRefused,
     SourceNotFound,
     SourceNotSequence,
@@ -570,6 +572,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # What a proposal was made against moved. 409 beside STALE_WRITE: the request
     # was right for a state that no longer holds, and the remedy is to propose again.
     ProposalStale: _Http(409),
+    # One connection named as both stages of a pipeline. 422: the body is what is
+    # wrong, and the remedy is another connection for one of the stages.
+    PipelineConnectionReused: _Http(422),
     # A click past the edge of the picture. 422 beside UNSUPPORTED_PROMPT and
     # not 404 with the asset's own code: the asset is real and was found, and
     # what is wrong is a coordinate in the body. Its own code rather than that
@@ -603,6 +608,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     WorkspaceBusy: _Http(503, retry_after=RETRY_AFTER_SECONDS, expose_message=True),
     # --- 5xx: nothing the caller can fix -----------------------------------
     WorkspaceCorrupt: _Http(500),
+    # A driver answered a box prompt out of step with its boxes: its bug, not the
+    # caller's, and nothing a request can change.
+    SegmenterAnswerMisaligned: _Http(500),
     # Deployment conditions, not client errors, and neither is transient — the
     # only licence for a 503 in the kernel is WorkspaceBusy's "transient, unlike
     # WorkspaceCorrupt … where corruption gets a hard failure".

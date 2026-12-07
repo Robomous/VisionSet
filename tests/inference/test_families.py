@@ -27,7 +27,12 @@ from visionset.inference.registry import capabilities, families_served, register
 from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES, RF_DETR_SEG_FAMILY
 from visionset.inference.sam_provider import SAM_FAMILIES
 from visionset.inference.siglip_provider import SIGLIP_FAMILIES
-from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
+from visionset.inference.stub_provider import (
+    STUB_FAMILIES,
+    STUB_FAMILY,
+    STUB_MULTI_FAMILY,
+    STUB_TEXT_FAMILY,
+)
 from visionset.inference.transformers_provider import DINO_FAMILIES
 from visionset.inference.upernet_provider import UPERNET_FAMILIES, UPERNET_FAMILY
 from visionset.kernel.domain import ConnectionType, GeometryType, ModelCapability
@@ -47,10 +52,17 @@ _HTTP_TEXT_FAMILIES = frozenset(
 MULTI_TASK_FAMILIES = frozenset({STUB_MULTI_FAMILY})
 SEGMENTER_FAMILIES = (
     frozenset(SAM_FAMILIES)
-    | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES)
+    | (frozenset(STUB_FAMILIES) - MULTI_TASK_FAMILIES - {STUB_TEXT_FAMILY})
     | _HTTP_POINT_FAMILIES
 )
-DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | frozenset(OWL_FAMILIES) | _HTTP_TEXT_FAMILIES
+DETECTOR_FAMILIES = (
+    frozenset(DINO_FAMILIES)
+    | frozenset(OWL_FAMILIES)
+    | _HTTP_TEXT_FAMILIES
+    | frozenset({STUB_TEXT_FAMILY})
+)
+BOX_FAMILIES = frozenset({"sam", "sam2", "sam2_video", STUB_FAMILY})
+"""The segmenter families that also outline what is inside a box."""
 CLOSED_SET_FAMILIES = (
     frozenset(RF_DETR_FAMILIES) | frozenset(D_FINE_FAMILIES) | frozenset(UPERNET_FAMILIES)
 )
@@ -379,7 +391,15 @@ def test_a_build_without_the_runtime_cannot_look_and_says_so(
 
 @pytest.mark.parametrize("family", sorted(SEGMENTER_FAMILIES))
 def test_every_segmenter_family_answers_points(family: str) -> None:
-    assert capabilities_of(family) == [ModelCapability.POINT_SUGGEST]
+    boxes = [ModelCapability.BOX_SUGGEST] if family in BOX_FAMILIES else []
+    assert capabilities_of(family) == [ModelCapability.POINT_SUGGEST, *boxes]
+
+
+@pytest.mark.parametrize("family", sorted(BOX_FAMILIES))
+def test_a_box_is_answered_only_with_an_outline(family: str) -> None:
+    """Never under detect: the detector's box is already the box, so a segmenter
+    offering boxes for boxes would hand the caller its own question back."""
+    assert produces_of(family, prompt=ModelCapability.BOX_SUGGEST) == {GeometryType.POLYGON}
 
 
 def test_the_multi_task_stand_in_answers_three_prompt_kinds() -> None:

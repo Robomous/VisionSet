@@ -49,6 +49,7 @@ from visionset.kernel.domain import (
     AssetPrediction,
     AssetSegmentation,
     BboxGeometry,
+    BoxPrompt,
     ClassListPrompt,
     CompatibilityQuestion,
     ConnectionSetupState,
@@ -121,6 +122,7 @@ PROMPTS: Mapping[ModelCapability, Prompt] = {
     ModelCapability.TEXT_DETECT: TextPrompt(phrases=("cat",)),
     ModelCapability.CLASS_LIST: ClassListPrompt(classes=("cat",)),
     ModelCapability.UNPROMPTED: NoPrompt(),
+    ModelCapability.BOX_SUGGEST: BoxPrompt(boxes=((10.0, 8.0, 20.0, 16.0),)),
 }
 """What each capability is asked with, and the whole of what this suite can ask."""
 
@@ -129,6 +131,7 @@ PORT_FOR: Mapping[ModelCapability, type] = {
     ModelCapability.TEXT_DETECT: ModelProvider,
     ModelCapability.CLASS_LIST: ModelProvider,
     ModelCapability.UNPROMPTED: ModelProvider,
+    ModelCapability.BOX_SUGGEST: PointSegmenter,
 }
 """Which runner port a declared capability implies.
 
@@ -141,6 +144,7 @@ SAYS_IT_TAKES: Mapping[ModelCapability, str] = {
     ModelCapability.TEXT_DETECT: "text prompts",
     ModelCapability.CLASS_LIST: "a class list",
     ModelCapability.UNPROMPTED: "from nothing",
+    ModelCapability.BOX_SUGGEST: "box prompts",
 }
 """The words a refusal must contain to have named what the runner *does* take.
 
@@ -221,7 +225,7 @@ def asking(runner: object, prompt: Prompt) -> Callable[[PredictionRequest], Iter
     segments = isinstance(runner, PointSegmenter)
     predicts = isinstance(runner, ModelProvider)
     assert segments or predicts, f"{type(runner).__name__} is neither port"
-    if segments and (not predicts or isinstance(prompt, PointPrompt)):
+    if segments and (not predicts or isinstance(prompt, PointPrompt | BoxPrompt)):
         assert isinstance(runner, PointSegmenter)
         return runner.segment
     assert isinstance(runner, ModelProvider)

@@ -143,6 +143,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProjectNotFound: "PROJECT_NOT_FOUND",
     errors.PromptPointOutOfBounds: "PROMPT_POINT_OUT_OF_BOUNDS",
     errors.ProposalMismatch: "PROPOSAL_MISMATCH",
+    errors.PipelineConnectionReused: "PIPELINE_CONNECTION_REUSED",
+    errors.SegmenterAnswerMisaligned: "SEGMENTER_ANSWER_MISALIGNED",
     errors.ProposalStale: "PROPOSAL_STALE",
     errors.ReleaseContentWouldViolateSchema: "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
     errors.ReleaseHasDeletedLabels: "RELEASE_HAS_DELETED_LABELS",

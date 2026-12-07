@@ -41,8 +41,8 @@ class SuggestedBy(BaseModel):
     )
     prompt: str = Field(
         description=(
-            "The kind of prompt it was asked with: point_suggest, text_detect, class_list "
-            "or unprompted. Never the prompt itself."
+            "The kind of prompt it was asked with: point_suggest, text_detect, class_list, "
+            "unprompted or box_suggest. Never the prompt itself."
         )
     )
     task: str | None = Field(

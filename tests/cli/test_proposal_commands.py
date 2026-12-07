@@ -8,10 +8,10 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from tests.cli._flow import jobs_of, ok, payload, run, started_batch, workspace
+from tests.cli._flow import jobs_of, ok, payload, project, run, started_batch, stills, workspace
 
 from visionset.cli import proposals
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
 from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.services import WORKSPACE_ENV_VAR, AnnotationService, WorkspaceService
 
@@ -152,3 +152,56 @@ def test_label_policy_reaches_propose_and_single_label_is_refused_for_boxes(
     assert json.loads(refused.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
     assert unknown.exit_code == 2
     assert (asked["label_policy"], asked["minimum_confidence"]) == (LabelPolicy.SINGLE_LABEL, None)
+
+
+def _pipeline(root: Path, tmp_path: Path) -> tuple[str, str]:
+    """A started batch over a polygon-only schema, and two stand-ins that pipe into each other."""
+    project(root, "lanes")
+    document = tmp_path / "lanes.json"
+    document.write_text(
+        json.dumps({"classes": [{"name": "lane", "geometries": ["polygon"]}]}), encoding="utf-8"
+    )
+    ok(root, "schema", "apply", str(document), "--project", "lanes")
+    batch = ok(root, "ingest", str(stills(tmp_path, count=1)), "--project", "lanes")
+    ok(root, "batch", "approve", batch)
+    ok(root, "batch", "start", batch)
+    for name, revision in (("words", STUB_TEXT_REVISION), ("outlines", "stub")):
+        ok(
+            root,
+            *("inference", "create", name, "--type", "local", "--model", STUB_MODEL_ID),
+            *("--revision", revision, "--device", "cpu", "--precision", "fp32"),
+        )
+        ok(root, "inference", "download", name)
+    (job,) = jobs_of(root, batch)
+    asset = ok(root, "job", "next", job).splitlines()[1].split()[0]
+    return job, asset
+
+
+def test_propose_with_a_segmenter_outlines_each_detection(root: Path, tmp_path: Path) -> None:
+    job, asset = _pipeline(root, tmp_path)
+
+    proposed = payload(root, "inference", "propose", job, asset, "words", "--segmenter", "outlines")
+
+    (proposal,) = proposed["proposals"]
+    assert (proposal["geometry"]["type"], proposal["mask_confidence"]) == ("polygon", 0.99)
+    assert proposed["instances_unsegmented"] == 0
+    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
+        "detector",
+        "segmenter",
+    ]
+    document = tmp_path / "proposed.json"
+    document.write_text(json.dumps(proposed), encoding="utf-8")
+    (written,) = payload(root, "inference", "accept", str(document))["written"]
+    assert written["id"] == proposal["id"]
+    assert _stored(root, job, asset) == [proposal["id"]]
+
+
+def test_one_connection_cannot_be_both_stages(root: Path, tmp_path: Path) -> None:
+    job, asset = _pipeline(root, tmp_path)
+
+    result = run(
+        root, "inference", "propose", job, asset, "outlines", "--segmenter", "outlines", "--json"
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "PIPELINE_CONNECTION_REUSED"

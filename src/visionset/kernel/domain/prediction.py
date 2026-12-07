@@ -24,10 +24,10 @@ question, not the port's: throughput was measured *decreasing* with batch size o
 mixed-size images, so a caller on that profile sends one at a time, and one that
 later measures otherwise sends more without any port change.
 
-**Four ways to ask, and none is a model's API.** A prompt is words
-(:class:`TextPrompt`), a place on the image (:class:`PointPrompt`), names from
-the model's own closed class list (:class:`ClassListPrompt`), or nothing at all
-(:class:`NoPrompt`). That split
+**Five ways to ask, and none is a model's API.** A prompt is words
+(:class:`TextPrompt`), a place on the image (:class:`PointPrompt`), regions of it
+(:class:`BoxPrompt`), names from the model's own closed class list
+(:class:`ClassListPrompt`), or nothing at all (:class:`NoPrompt`). That split
 is about how a person expresses what they want, not about how any particular
 architecture accepts it — the model-specific knobs (score thresholds per head,
 tokenizer settings) stay in the adapter, and the only tuning the port carries is
@@ -41,7 +41,7 @@ from enum import StrEnum
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
@@ -142,6 +142,58 @@ def require_points_on_asset(prompt: PointPrompt, *, width: int | None, height: i
                 )
 
 
+class BoxPrompt(BaseModel):
+    """Find the thing inside each of these boxes, one answer per box.
+
+    Each box is ``(x, y, width, height)``: the top-left corner and the size, in
+    the asset's native pixels, which is :class:`~visionset.kernel.domain.BboxGeometry`'s
+    convention. A segmenter answers a box prompt with exactly one segment per box,
+    in the order the boxes were sent, so the position of an answer is what says
+    which box it belongs to; a box it could not answer keeps its place with a
+    mask holding no rows.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    kind: Literal["boxes"] = "boxes"
+    boxes: tuple[tuple[float, float, float, float], ...] = Field(min_length=1)
+
+    @field_validator("boxes")
+    @classmethod
+    def _every_box_has_an_area(
+        cls, boxes: tuple[tuple[float, float, float, float], ...]
+    ) -> tuple[tuple[float, float, float, float], ...]:
+        for x, y, width, height in boxes:
+            if not (width > 0.0 and height > 0.0):
+                raise ValueError(
+                    f"the box at ({x:g}, {y:g}) is {width:g} by {height:g}; a box needs a "
+                    "positive width and height"
+                )
+        return boxes
+
+
+def require_boxes_on_asset(prompt: BoxPrompt, *, width: int | None, height: int | None) -> None:
+    """Every box in the prompt lies on that asset, or none of it is asked.
+
+    :func:`require_points_on_asset`'s rule for the two corners of each box: the
+    frame is inclusive at both ends, and an asset whose dimensions were never
+    recorded is not checked.
+
+    Raises:
+        PromptPointOutOfBounds: some box reaches past an asset that size.
+    """
+    if width is None or height is None:
+        return
+    for x, y, box_width, box_height in prompt.boxes:
+        right, bottom = x + box_width, y + box_height
+        if not (0.0 <= x <= right <= width and 0.0 <= y <= bottom <= height):
+            raise PromptPointOutOfBounds(
+                f"the box from ({x:g}, {y:g}) to ({right:g}, {bottom:g}) is not on this "
+                f"asset, which is {width} by {height} pixels; send boxes inside x in "
+                f"[0, {width}] and y in [0, {height}]"
+            )
+
+
 class ClassListPrompt(BaseModel):
     """Find these, out of the closed list of classes the model was trained on.
 
@@ -167,7 +219,7 @@ class NoPrompt(BaseModel):
 
 
 Prompt = Annotated[
-    TextPrompt | PointPrompt | ClassListPrompt | NoPrompt, Field(discriminator="kind")
+    TextPrompt | PointPrompt | ClassListPrompt | NoPrompt | BoxPrompt, Field(discriminator="kind")
 ]
 """How a caller says what it is looking for.
 

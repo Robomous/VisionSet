@@ -51,6 +51,8 @@ class ModelCapability(OpenVocabulary):
     CLASS_LIST = "class_list"
     #: Answer about the whole image, asked nothing.
     UNPROMPTED = "unprompted"
+    #: Give me the thing inside each of these boxes.
+    BOX_SUGGEST = "box_suggest"
 
 
 OfferKey = tuple[Task, ModelCapability]

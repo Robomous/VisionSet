@@ -66,6 +66,7 @@ import {
   checkInferenceDownloadSize,
   checkListInferenceConnections,
   checkListProviders,
+  checkProposeAnnotations,
   checkSuggestRegion,
   checkTestConnectionEndpoint,
   checkUpdateInferenceConnection,
@@ -636,6 +637,38 @@ export function useDetectInstances() {
   });
 }
 
+export type ProposalSet = components["schemas"]["ProposalSetOut"];
+export type Proposal = components["schemas"]["ProposalOut"];
+export type ProposalAcceptance = components["schemas"]["ProposalAcceptanceOut"];
+
+/** What the detect-and-outline ask needs: the class, and the two stages' connections. */
+export interface ProposeInput {
+  readonly jobId: string;
+  readonly assetId: string;
+  readonly detectorId: string;
+  readonly segmenterId: string;
+  readonly labelClass: string;
+}
+
+/** Ask a detector to find a class and a segmenter to outline each find. Nothing is written. */
+export function useProposeOutlines() {
+  const client = useApiClient();
+  return useMutation({
+    mutationFn: async (input: ProposeInput): Promise<ProposalSet> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/assets/{asset_id}/proposals", {
+          params: { path: { job_id: input.jobId, asset_id: input.assetId } },
+          body: {
+            connection_id: input.detectorId,
+            segmenter_connection_id: input.segmenterId,
+            class_geometries: { [input.labelClass]: ["polygon"] },
+          },
+        }),
+        checkProposeAnnotations,
+      ),
+  });
+}
+
 /**
  * Why the suggest tool cannot run *yet*, when it cannot. `null` when it can.
  *
@@ -710,6 +743,9 @@ export function usableConnection(
   if (candidates.length === 0) return { connection: null, candidates: [], blocker: "not-capable" };
   return { connection: defaultModel(candidates, preferredId) ?? null, candidates, blocker: null };
 }
+
+/** The capability the outline stage of Detect and outline needs: a model asked with a box. */
+export const BOX_CAPABILITY = "box_suggest" as const;
 
 /** The capability Detect all needs: a model asked in words that answers every instance. */
 export const DETECT_CAPABILITY = "text_detect" as const;
