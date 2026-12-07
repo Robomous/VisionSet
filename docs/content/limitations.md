@@ -156,6 +156,16 @@ evidence ids and no `target` report.
   browser's auto-label dialog leaves the floor empty for a classification model, so that floor
   applies unless a value is typed.
   SigLIP 1 and fine-tuned classification heads share the family `siglip` and are refused at load.
+- **UperNet ConvNeXt semantic segmentation is measured for agreement, not for quality.** The tiny
+  and base checkpoints ran on real weights on demand on 2026-12-06, in fp32 on CPU and two CUDA
+  GPUs; their label maps matched the library's own post-processing on every pixel of three
+  photographs. Mean IoU against an answer key is unmeasured. The model knows the 150 ADE20K
+  categories and nothing else; a class whose name matches none of them is refused. Every pixel
+  goes to at most one class, pixels the model gives to an unasked category stay unlabeled, and
+  there is no ignore label: the `segmentation-png` export writes unlabeled pixels as background
+  `0`. The editor does not keep corrected masks exclusive, so an overlap drawn by hand is resolved
+  on export by the lower class id. ONNX export was tried and works for a fixed input size; no ONNX
+  runtime path ships.
   Only `google/siglip2-base-patch16-224` is admitted. Two classes whose names read as the same
   prompt word (`traffic_light` and `traffic light`) cannot be told apart by a zero-shot
   classifier, so a SigLIP 2 run leaves every class of such a group untagged and the plan lists each

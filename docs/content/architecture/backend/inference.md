@@ -412,6 +412,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `siglip` | `text_detect`, answered as `classification_tag` | `google/siglip2-base-patch16-224` | Apache-2.0 | admitted |
 | `owlv2` | `text_detect` | `google/owlv2-base-patch16-ensemble` | Apache-2.0 | admitted |
 | `owlvit` | `text_detect` | `google/owlvit-base-patch32` | Apache-2.0 | admitted |
+| `upernet.UperNetForSemanticSegmentation` | `class_list`, answered as one `mask` per class | `openmmlab/upernet-convnext-{tiny,base}` | MIT, ADE20K data-lineage caveat | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).
