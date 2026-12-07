@@ -159,6 +159,18 @@ mirror rather than a compensation: `tagCommand` on an already-tagged class retur
 command that changes nothing, so a second tag is never *requested*, and `untagCommand`
 still removes every tag of the class.
 
+**Reviewing a model's tags writes nothing new.** The editor lists each tag with its provenance and,
+for a model's tag, its `confidence` — a raw similarity score from the classifier, not a calibrated
+probability. *Reject* deletes that model annotation by its id, undoably; a person's tag is never
+touched, whatever its class. *Accept* is a mark the editor's session keeps: it is not stored,
+changes no provenance (an update refuses that, above) and moves no progress; the asset's own
+*Confirm labels* (`pre_labeled → annotated`) is what records the review. A review may hold the
+frame to one label (*single-label*); that is the editor's choice made while reviewing, not a rule
+of the kernel, which allows one tag per class and any number of classes. It starts multi-label on
+every job, because the run's `label_policy` is not stored. Under single-label, turning a tag on —
+by chip or by digit — is withheld while another person's or accepted tag stands, *Confirm labels*
+is refused while more than one tag is on the frame, and nothing is removed for the person. See [the annotator](ui/annotator.md#reviewing-model-labels).
+
 ## A polyline may say which of its vertices are visible
 
 `PolylineGeometry.visibility` is optional per-vertex data: one `VertexVisibility` per point, in
@@ -804,7 +816,8 @@ thing that turns one into a store call.
 | `e` | toggle the brush between paint and erase, while the brush is in hand | **#1505** |
 | `n` | the brush's next stroke starts a new mask; with the keypoints tool, the next press starts a new person | **#1505**, **#1508** |
 | `.` / `,` | select the next / previous joint of the selected pose, in the skeleton's order | **#1508** |
-| `u` | skip the joint being placed, or mark the selected joint unlabeled | **#1508** |
+| `u` | ask the host for the next unsettled frame, within the gallery's filters (saving first; bulk-confirmed frames are settled and never reached); while poses hold the keyboard, skip the joint being placed or mark the selected joint unlabeled, and with no joint to skip, the same review step | **#1514**, **#1508** |
+| `l` | ask the host for the next frame whose model score is below the review threshold (saving first) | **#1514** |
 | `o` | switch the selected joint between visible and occluded | **#1508** |
 | `arrowleft` / `arrowright` / `arrowup` / `arrowdown` | while a joint is selected, nudge it one image pixel; with `shift`, ten | **#1508** |
 
@@ -823,13 +836,15 @@ be free to drift, which is what v1's hand-written `HelpModal.tsx` did by constru
 
 `mod` is ctrl **or** meta, folded once, so one table serves both platforms. A class hotkey on a
 `classification_tag` class toggles the tag rather than making the class active - pressing it twice
-undoes it - and on any other class it sets the active class, emitting a tool change only when the
+undoes it. Before turning a tag *on*, `runAction` asks the host's `InputHost.admitTag`; a refusal
+changes nothing, and the rule and its sentence stay the host's (the editor's single-label review
+uses it). Turning a tag off is never asked. On any other class it it sets the active class, emitting a tool change only when the
 *derived tool* actually moved. A digit naming a class the schema no longer declares refuses and
 does nothing, which is the same posture `tagCommand` takes: a binding outlives the class it names,
 and losing a keystroke is better than losing the session.
 
-Not bound, each for a reason: `b`/`p`/`k`/`l`, because the tool is derived from the class here, so
-a tool key *is* a class key; and the lane-attribute hotkeys, because attributes belong to a panel.
+Not bound, each for a reason: `b`/`p`/`k` (v1's tool keys; `l` now steps the review queue),
+because the tool is derived from the class here, so a tool key *is* a class key; and the lane-attribute hotkeys, because attributes belong to a panel.
 **`Space` is not here either**, and that one is structural rather than a choice: it is the hand's
 transient spelling, held rather than pressed, and a `Keystroke` has no shape for a release. A row
 here could turn the hand on and never off again. It is an adapter substitution instead, the class

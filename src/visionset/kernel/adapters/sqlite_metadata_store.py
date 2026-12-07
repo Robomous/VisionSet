@@ -1172,16 +1172,57 @@ class SqlUnitOfWork:
             (t.AnnotationRow.provenance == "model", t.AnnotationRow.confidence),
             else_=None,
         )
+        unscored = case(
+            (
+                and_(
+                    t.AnnotationRow.provenance == "model",
+                    t.AnnotationRow.confidence.is_(None),
+                ),
+                1,
+            ),
+            else_=None,
+        )
         rows = self._session.execute(
-            select(t.AnnotationRow.asset_id, func.count(), func.min(model_score))
+            select(
+                t.AnnotationRow.asset_id,
+                t.AnnotationRow.label_class,
+                t.AnnotationRow.provenance,
+                func.count(),
+                func.min(model_score),
+                func.count(unscored),
+            )
             .select_from(t.AnnotationRow)
             .join(t.BatchAssetRow, t.BatchAssetRow.asset_id == t.AnnotationRow.asset_id)
             .where(t.BatchAssetRow.batch_id == batch_id)
-            .group_by(t.AnnotationRow.asset_id)
+            .group_by(
+                t.AnnotationRow.asset_id, t.AnnotationRow.label_class, t.AnnotationRow.provenance
+            )
         ).all()
+        count: dict[UUID, int] = {}
+        model_count: dict[UUID, int] = {}
+        unscored_count: dict[UUID, int] = {}
+        lowest: dict[UUID, float | None] = {}
+        classes: dict[UUID, set[str]] = {}
+        model_classes: dict[UUID, set[str]] = {}
+        for asset_id, label_class, provenance, n, low, blank in rows:
+            count[asset_id] = count.get(asset_id, 0) + n
+            classes.setdefault(asset_id, set()).add(label_class)
+            held = lowest.get(asset_id)
+            lowest[asset_id] = held if low is None else low if held is None else min(held, low)
+            if provenance == "model":
+                model_count[asset_id] = model_count.get(asset_id, 0) + n
+                unscored_count[asset_id] = unscored_count.get(asset_id, 0) + blank
+                model_classes.setdefault(asset_id, set()).add(label_class)
         return {
-            asset_id: AnnotationSummary(count=count, min_model_confidence=lowest)
-            for asset_id, count, lowest in rows
+            asset_id: AnnotationSummary(
+                count=total,
+                min_model_confidence=lowest[asset_id],
+                model_count=model_count.get(asset_id, 0),
+                unscored_model_count=unscored_count.get(asset_id, 0),
+                classes=tuple(sorted(classes[asset_id])),
+                model_classes=tuple(sorted(model_classes.get(asset_id, ()))),
+            )
+            for asset_id, total in count.items()
         }
 
     def observed_labels(

@@ -1237,6 +1237,52 @@ def test_every_listed_asset_carries_a_count_and_a_model_minimum(
     assert all("annotation_count" in one and "min_confidence" in one for one in items)
 
 
+def test_listed_assets_name_their_classes_and_the_ones_a_model_wrote(
+    client: TestClient, runner: InlineDispatcher, tmp_path: Path
+) -> None:
+    tag_class = {"name": "night", "geometries": ["classification_tag"]}
+    batch_id, job_id = open_job(client, runner, tmp_path, images=3, classes=[SIGN, tag_class])
+    mixed, human_only, bare = asset_ids(client, batch_id)
+
+    def tag(asset_id: str, **overrides: object) -> dict[str, object]:
+        body: dict[str, object] = {
+            "asset_id": asset_id,
+            "label_class": "night",
+            "geometry": {"type": "classification_tag"},
+            "provenance": "human",
+        }
+        return {**body, **overrides}
+
+    client.post(
+        f"/jobs/{job_id}/annotations",
+        json=[
+            _model_box(mixed, None),
+            a_box(mixed),
+            tag(mixed, provenance="model", model_ref="stub@1", confidence=0.3),
+            tag(human_only),
+        ],
+    )
+
+    by_id = {one["id"]: one for one in client.get(f"/batches/{batch_id}/assets").json()["items"]}
+
+    assert by_id[mixed]["annotation_count"] == 3
+    assert by_id[mixed]["model_count"] == 2
+    assert by_id[mixed]["unscored_model_count"] == 1
+    assert by_id[mixed]["classes"] == ["night", "sign"]
+    assert by_id[mixed]["model_classes"] == ["night", "sign"]
+    assert by_id[mixed]["min_confidence"] == 0.3
+    assert by_id[human_only]["model_count"] == 0
+    assert by_id[human_only]["unscored_model_count"] == 0
+    assert by_id[human_only]["classes"] == ["night"]
+    assert by_id[human_only]["model_classes"] == []
+    assert by_id[bare]["annotation_count"] == 0
+    assert (by_id[bare]["model_count"], by_id[bare]["classes"], by_id[bare]["model_classes"]) == (
+        0,
+        [],
+        [],
+    )
+
+
 def test_progress_filters_the_listing_and_its_total(
     client: TestClient, runner: InlineDispatcher, tmp_path: Path
 ) -> None:

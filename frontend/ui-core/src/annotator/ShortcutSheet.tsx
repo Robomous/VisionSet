@@ -66,6 +66,8 @@ import {
   LEAP_BACK,
   LEAP_FORWARD,
   TOGGLE_FRAMES,
+  NEXT_UNSETTLED,
+  NEXT_LOW_SCORE,
   ZOOM_IN,
   ZOOM_OUT,
   TOGGLE_HAND,
@@ -164,6 +166,8 @@ function hostPhrase(name: string): string {
   if (name === FIRST_FRAME) return "Save and go to the job's first frame";
   if (name === LAST_FRAME) return "Save and go to the job's last frame";
   if (name === TOGGLE_FRAMES) return "Show or hide the job's frames";
+  if (name === NEXT_UNSETTLED) return "Save and go to the next frame still needing review, within the gallery's filters";
+  if (name === NEXT_LOW_SCORE) return "Save and go to the next frame whose model score is below the review threshold";
   if (name === ZOOM_IN) return "Zoom in";
   if (name === ZOOM_OUT) return "Zoom out";
   if (name === OPEN_REVIEW) return "Review the job — settle what is left and finish it";
@@ -379,6 +383,8 @@ const SCAN_PHRASES: Readonly<Record<ScanKeyIntent, string>> = {
   "select-tool": "Select: adjust a label, a left drag editing",
   "orbit-tool": "Orbit: look round the scan, a left drag orbiting",
   "frame-selection": "Bring the selected label into view",
+  "next-unsettled": "Save and go to the next scan still needing review, within the gallery's filters",
+  "next-low-score": "Save and go to the next scan whose model score is below the review threshold",
 };
 
 const SCAN_GESTURES: readonly GestureRow[] = [

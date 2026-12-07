@@ -213,6 +213,8 @@ export interface RecordingHost extends InputHost {
   readonly activated: readonly (string | null)[];
   /** Every `run` name, in order. */
   readonly ran: readonly string[];
+  /** Every `admitTag` argument, in order. */
+  readonly asked: readonly string[];
 }
 
 /**
@@ -226,9 +228,11 @@ export interface RecordingHost extends InputHost {
 export function recordingHost(
   activeClass: string | null = null,
   answers: (name: string) => boolean = () => true,
+  admits: (labelClass: string) => boolean = () => true,
 ): RecordingHost {
   const activated: (string | null)[] = [];
   const ran: string[] = [];
+  const asked: string[] = [];
   let current = activeClass;
   return {
     get activeClass(): string | null {
@@ -242,11 +246,16 @@ export function recordingHost(
       current = labelClass;
       activated.push(labelClass);
     },
+    admitTag(labelClass: string): boolean {
+      asked.push(labelClass);
+      return admits(labelClass);
+    },
     run(name: string): boolean {
       ran.push(name);
       return answers(name);
     },
     activated,
     ran,
+    asked,
   };
 }

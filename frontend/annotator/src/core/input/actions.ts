@@ -216,6 +216,14 @@ export const LAST_FRAME = "last-frame";
 export const TOGGLE_FRAMES = "toggle-frames";
 
 /**
+ * Go to the next frame still waiting on a person (`u`), or the next whose model
+ * score is under the review threshold (`l`), on the stepper's save-first path.
+ * The host decides which frames qualify; with none it says so and stays put.
+ */
+export const NEXT_UNSETTLED = "next-unsettled";
+export const NEXT_LOW_SCORE = "next-low-score";
+
+/**
  * Zoom about the stage's centre — `=` (and `+`, its shifted twin) in, `-` out.
  * The adapter answers them, as it answers `RESET_ZOOM`: the zoom is its own.
  */

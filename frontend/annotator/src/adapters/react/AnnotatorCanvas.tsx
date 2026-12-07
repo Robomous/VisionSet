@@ -436,6 +436,11 @@ export interface AnnotatorCanvasProps {
    */
   readonly onHostAction?: (name: string) => boolean;
   /**
+   * Whether a class hotkey may turn a tag on — `InputHost.admitTag`. Omitted,
+   * every tag is admitted. A refusal changes nothing; saying why is the host's.
+   */
+  readonly admitTag?: (labelClass: string) => boolean;
+  /**
    * A context-menu request that landed on a shape: which shape, and where the
    * pointer was, in client pixels, so the host can open its menu there.
    *
@@ -670,6 +675,7 @@ export function AnnotatorCanvas({
   overlay3d,
   keypoints,
   onHostAction,
+  admitTag,
   onAnnotationMenu,
   bindings,
   clipboard: hostClipboard,
@@ -1138,6 +1144,7 @@ export function AnnotatorCanvas({
     activeClass,
     activeTool,
     activateClass: onActivateClass,
+    admitTag: (labelClass) => admitTag?.(labelClass) ?? true,
     run: (name) => {
       if (name === RESET_ZOOM) {
         fit();

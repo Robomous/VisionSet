@@ -27,6 +27,7 @@
  * | `x` | `host skip-frame` | **NEW.** The other frame-resolution verb; see below. |
  * | `shift+←` `shift+→` `home` `end` | `host leap-back` … `last-frame` | **NEW.** The frame dock's longer moves, on the stepper's save-first path. |
  * | `g` | `host toggle-frames` | **NEW.** The frame dock's panel of every frame. |
+ * | `u` `l` | `host next-unsettled` / `next-low-score` | **NEW.** The review queue's moves, save-first. |
  * | `=` `+` `-` | `host zoom-in` / `zoom-out` | **NEW.** The dock's zoom steps; the adapter answers them, as it answers `mod+0`. |
  *
  * `enter` is the one chord with **two** meanings, and only one of them is in this
@@ -139,6 +140,8 @@ import {
   LEAP_BACK,
   LEAP_FORWARD,
   TOGGLE_FRAMES,
+  NEXT_UNSETTLED,
+  NEXT_LOW_SCORE,
   ZOOM_IN,
   ZOOM_OUT,
   TOGGLE_HELP,
@@ -242,6 +245,10 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { chord: "end", action: { kind: "host", name: LAST_FRAME } },
   // `g`, the dock's panel of every frame — a bare letter on `c`'s terms.
   { chord: "g", action: { kind: "host", name: TOGGLE_FRAMES } },
+  // The review queue's two moves. `u` is shadowed by `POSE_BINDINGS` only while
+  // poses own the keyboard; `l` was v1's polyline tool, unbound here since.
+  { chord: "u", action: { kind: "host", name: NEXT_UNSETTLED } },
+  { chord: "l", action: { kind: "host", name: NEXT_LOW_SCORE } },
   // The zoom steps beside `mod+0`'s fit. Bare: the canvas is not a text field,
   // and `+` is `=` with Shift on most layouts, so both spell zoom in.
   { chord: "=", action: { kind: "host", name: ZOOM_IN } },

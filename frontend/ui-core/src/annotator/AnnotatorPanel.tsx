@@ -99,7 +99,19 @@ import { useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type Re
 
 import { geometryLabel } from "../data/geometryCategory";
 import { classColor } from "../palette";
-import { Badge, Kbd, cn } from "@robomous/ui-core";
+import { Badge, Button, Kbd, cn } from "@robomous/ui-core";
+import { Segmented } from "../patterns/Segmented";
+import {
+  LABEL_POLICY_WORD,
+  RAW_SCORE_NOTE,
+  acceptBlockedBy,
+  formatScore,
+  tagOnBlockedBy,
+  tagReviewRows,
+  undecidedModelTags,
+  type LabelPolicy,
+  type TagReviewRow,
+} from "./reviewQueue";
 import { AttributesForm, useAttributesForm, type AttributesHandle } from "./AttributesForm";
 import { withAttribute } from "./attributes";
 import { ClassRegion } from "./ClassRegion";
@@ -471,13 +483,18 @@ function TagRegion({
   schema,
   tagClasses,
   tagged,
+  review,
 }: {
   readonly store: AnnotatorStore;
   readonly readOnly: boolean;
   readonly schema: AnnotationSchema;
   readonly tagClasses: readonly LabelClass[];
   readonly tagged: ReadonlySet<string>;
+  readonly review?: TagReview | undefined;
 }): JSX.Element {
+  const tags = annotationsInDrawOrder(store.document).filter(isTagAnnotation);
+  const rows = tagReviewRows(tags, (id) => review?.isAccepted(id) ?? false);
+  const policy = review?.policy ?? "multi_label";
   // No `readOnly` early return: the chips carry `disabled`, so a press cannot
   // arrive here in the first place, and a second guard behind it would keep the
   // behaviour correct with the first one deleted — which is a test that cannot
@@ -493,6 +510,10 @@ function TagRegion({
   // Counted over the chips, not the document: a tag whose class a later schema
   // version removed has no chip, and a count the section cannot show is a lie.
   const assigned = tagClasses.filter((declared) => tagged.has(declared.name)).length;
+  // Said only after a withheld chip was pressed: a frame that already holds its
+  // one label is complying, and a standing sentence about it would be noise.
+  const [triedTag, setTriedTag] = useState<string | null>(null);
+  const policyRefusal = review === undefined || triedTag === null ? null : tagOnBlockedBy(policy, rows, triedTag);
 
   return (
     <div className="flex shrink-0 flex-col gap-2" data-testid="tag-region">
@@ -509,6 +530,22 @@ function TagRegion({
         Tags apply to the whole image.
       </p>
 
+      {review !== undefined && (
+        <div className="flex flex-wrap items-center gap-2 px-2">
+          <span className="text-xs text-muted-foreground">Labels per image</span>
+          <Segmented
+            value={policy}
+            onChange={review.onPolicy}
+            label="Labels per image"
+            testId="tag-policy"
+            options={[
+              { value: "multi_label", label: LABEL_POLICY_WORD.multi_label, testId: "tag-policy-multi_label" },
+              { value: "single_label", label: LABEL_POLICY_WORD.single_label, testId: "tag-policy-single_label" },
+            ]}
+          />
+        </div>
+      )}
+
       <div
         className="max-h-24 overflow-y-auto"
         data-testid="tag-scroller"
@@ -516,6 +553,7 @@ function TagRegion({
         <div className="flex flex-wrap gap-1 px-2" data-testid="tag-strip">
           {tagClasses.map((declared) => {
             const on = tagged.has(declared.name);
+            const blocked = review === undefined ? null : tagOnBlockedBy(policy, rows, declared.name);
             return (
               <Badge
                 key={declared.name}
@@ -525,6 +563,7 @@ function TagRegion({
                   on
                     ? "border-primary bg-primary/10 text-foreground"
                     : "border-border bg-card text-muted-foreground",
+                  blocked !== null && "cursor-not-allowed opacity-50",
                 )}
               >
                 <button
@@ -532,8 +571,17 @@ function TagRegion({
                   data-testid={`tag-chip-${declared.name}`}
                   data-active={on ? "true" : "false"}
                   aria-pressed={on}
+                  aria-disabled={blocked !== null || undefined}
+                  title={blocked ?? undefined}
                   disabled={readOnly}
-                  onClick={() => press(declared)}
+                  onClick={() => {
+                    if (blocked !== null) {
+                      setTriedTag(declared.name);
+                      return;
+                    }
+                    setTriedTag(null);
+                    press(declared);
+                  }}
                 >
                   <span
                     aria-hidden="true"
@@ -552,6 +600,139 @@ function TagRegion({
           })}
         </div>
       </div>
+      {policyRefusal !== null && !readOnly && (
+        <p className="px-2 text-xs text-muted-foreground" data-testid="tag-policy-refusal">
+          {policyRefusal} — single-label review keeps one label per image, and nothing is removed for you.
+        </p>
+      )}
+
+      {review !== undefined && <TagReviewList store={store} rows={rows} review={review} readOnly={readOnly} />}
+    </div>
+  );
+}
+
+/** What the editor hands the tags for review — the session's policy and accept marks, and the frame's wire facts. */
+export interface TagReview {
+  readonly policy: LabelPolicy;
+  readonly onPolicy: (policy: LabelPolicy) => void;
+  readonly isAccepted: (annotationId: string) => boolean;
+  readonly onAccept: (annotationId: string) => void;
+  readonly bulkConfirmed: boolean;
+  /** A pre-label run finished over the job and this frame is still `unannotated`. */
+  readonly predictedNothing: boolean;
+  /** The frame is `pre_labeled` — the model's labels are waiting on a person. */
+  readonly modelLabeled: boolean;
+  /** Whether the wire declares `confirm` on this frame. Never derived here. */
+  readonly confirmDeclared: boolean;
+}
+
+const PROVENANCE_LABEL: Record<string, string> = { model: "Model", human: "Person", import: "Imported" };
+
+/**
+ * Each tag on the frame with where it came from, and for a model's tag its raw
+ * score and an Accept or Reject. Accept is a mark this session keeps — it
+ * changes no provenance and moves no progress; Reject is the ordinary untag.
+ */
+function TagReviewList({
+  store,
+  rows,
+  review,
+  readOnly,
+}: {
+  readonly store: AnnotatorStore;
+  readonly rows: readonly TagReviewRow[];
+  readonly review: TagReview;
+  readonly readOnly: boolean;
+}): JSX.Element {
+  const undecided = undecidedModelTags(rows);
+  const fromModel = rows.some((row) => row.fromModel);
+  const provenanceOf = (row: TagReviewRow): string =>
+    PROVENANCE_LABEL[store.document.annotations.get(row.id)?.provenance ?? ""] ?? "Person";
+
+  return (
+    <div className="flex flex-col gap-1.5 px-2" data-testid="tag-review">
+      {review.bulkConfirmed && (
+        <p className="text-xs text-muted-foreground" data-testid="tag-bulk-confirmed">
+          Bulk-confirmed: these labels were kept with the rest of the job, and nobody judged this frame on its own.
+        </p>
+      )}
+      {rows.length === 0 && review.predictedNothing && (
+        <p className="rounded-md bg-muted px-2 py-1.5 text-xs text-muted-foreground" data-testid="tag-predicted-nothing">
+          <span className="font-medium text-foreground">Model predicted nothing.</span> That is not a review — tag the frame, or skip it if no class applies.
+        </p>
+      )}
+      {rows.length > 0 && (
+        <ul className="flex flex-col gap-1" aria-label="Tags on this frame">
+          {rows.map((row) => {
+            const blocked = acceptBlockedBy(review.policy, rows, row.id);
+            const reject = (): void => store.execute(removeAnnotationsCommand([row.id]));
+            return (
+              <li
+                key={row.id}
+                className="flex flex-col gap-1 rounded-md border border-border px-2 py-1.5 text-xs"
+                data-testid={`tag-review-${row.labelClass}`}
+                data-provenance={row.fromModel ? "model" : "other"}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-medium text-foreground">{row.labelClass}</span>
+                  <span className="shrink-0 text-muted-foreground">{provenanceOf(row)}</span>
+                  {row.fromModel && (
+                    <span className="ml-auto shrink-0 text-muted-foreground tabular-nums" title={RAW_SCORE_NOTE} data-testid={`tag-score-${row.labelClass}`}>
+                      {row.confidence === null ? "no score" : `score ${formatScore(row.confidence)}`}
+                    </span>
+                  )}
+                </span>
+                {row.fromModel && (
+                  <span className="flex flex-wrap items-center gap-1">
+                    <span className="mr-auto text-muted-foreground" data-testid={`tag-state-${row.labelClass}`}>
+                      {row.accepted ? "Accepted" : "Not reviewed"}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className={cn("h-7 text-xs pointer-coarse:h-10", (readOnly || row.accepted || blocked !== null) && "cursor-not-allowed opacity-50")}
+                      data-testid={`tag-accept-${row.labelClass}`}
+                      aria-disabled={readOnly || row.accepted || blocked !== null || undefined}
+                      title={readOnly ? "Viewing only" : (blocked ?? undefined)}
+                      onClick={() => {
+                        if (!readOnly && !row.accepted && blocked === null) review.onAccept(row.id);
+                      }}
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 text-xs pointer-coarse:h-10"
+                      data-testid={`tag-reject-${row.labelClass}`}
+                      disabled={readOnly}
+                      onClick={reject}
+                    >
+                      Reject
+                    </Button>
+                  </span>
+                )}
+                {row.fromModel && blocked !== null && !row.accepted && !readOnly && (
+                  <span className="text-muted-foreground" data-testid={`tag-accept-refusal-${row.labelClass}`}>
+                    {blocked}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {fromModel && (
+        <p className="text-xs text-muted-foreground" data-testid="tag-review-summary">
+          {undecided > 0
+            ? `${undecided} model ${undecided === 1 ? "label" : "labels"} not reviewed. Scores are raw similarity, not probabilities.`
+            : review.modelLabeled && review.confirmDeclared
+              ? "Every model label is reviewed — Confirm labels keeps them as this frame's own."
+              : "Every model label is reviewed."}
+        </p>
+      )}
     </div>
   );
 }
@@ -613,12 +794,20 @@ function moveBetweenRows(event: KeyboardEvent<HTMLElement>): void {
  * the editor's rail. The same region, the same store and the same chips, so the
  * two surfaces cannot come to mean different things.
  */
-export function TagsPanel({ store, readOnly = false }: { readonly store: AnnotatorStore; readonly readOnly?: boolean }): JSX.Element | null {
+export function TagsPanel({
+  store,
+  readOnly = false,
+  review,
+}: {
+  readonly store: AnnotatorStore;
+  readonly readOnly?: boolean;
+  readonly review?: TagReview;
+}): JSX.Element | null {
   const snapshot = useAnnotatorSnapshot(store);
   const schema = snapshot.document.schema;
   const tagClasses = schema.classes.filter(isTaggableClass);
   if (tagClasses.length === 0) return null;
-  return <TagRegion store={store} readOnly={readOnly} schema={schema} tagClasses={tagClasses} tagged={taggedClassNames(snapshot.document)} />;
+  return <TagRegion store={store} readOnly={readOnly} schema={schema} tagClasses={tagClasses} tagged={taggedClassNames(snapshot.document)} review={review} />;
 }
 
 type Snapshot = { readonly document: AnnotationDocument; readonly selection: Selection };

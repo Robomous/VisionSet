@@ -841,6 +841,9 @@ def list_batch_assets(
     change as you page; an offset past the end is an empty page, not an error.
     `annotation_count` is every label on the asset; `min_confidence` is the lowest
     score among the labels a model wrote, on that model's own scale, or null.
+    `model_count` counts the labels a model wrote and `unscored_model_count` those with no
+    score, which `min_confidence` cannot show; `classes` and `model_classes` list the
+    distinct classes on the asset and among the model's labels.
 
     `job_id` and `progress` on each item are both null exactly while the batch is
     a draft. `job` narrows to that job's assets; a job this batch does not

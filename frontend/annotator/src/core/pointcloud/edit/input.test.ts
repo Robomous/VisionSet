@@ -60,6 +60,8 @@ describe("scanKeyIntent", () => {
     expect(press("V", { shift: true })).toBe("select-tool");
     expect(press("h")).toBe("orbit-tool");
     expect(press("f")).toBe("frame-selection");
+    expect(press("u")).toBe("next-unsettled");
+    expect(press("l")).toBe("next-low-score");
     expect(press("v", { ctrl: true })).toBeNull();
   });
 

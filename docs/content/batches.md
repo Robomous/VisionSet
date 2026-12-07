@@ -775,7 +775,9 @@ DELETE /batches/{id}?confirm=true                               → 204
 
 `progress` repeats per state and narrows `total` with it; `sort=confidence` puts the frame whose
 weakest model label scores lowest first, unscored last, ties in membership order. Each item
-carries `annotation_count`, `min_confidence`, and beside `allowed_actions` the `withheld_actions` a
+carries `annotation_count`, `min_confidence`, `model_count` (labels a model wrote, scored or not),
+`unscored_model_count` (those of them with no score, which `min_confidence` cannot show, since it
+reads only scored labels), `classes` and `model_classes` (the distinct classes on the asset, and among the model's labels, sorted), and beside `allowed_actions` the `withheld_actions` a
 writable frame still refuses ([jobs](jobs.md#what-a-job-and-an-asset-say-they-allow)), and
 `observed`: every annotation of the asset a track observes, from any source, with the class that
 track keeps it to ([annotations](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).

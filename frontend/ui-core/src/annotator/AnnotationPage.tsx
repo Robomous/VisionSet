@@ -108,6 +108,9 @@ import {
   LEAP_BACK,
   LEAP_FORWARD,
   TOGGLE_FRAMES,
+  NEXT_UNSETTLED,
+  NEXT_LOW_SCORE,
+  SKIP_JOINT,
   SAVE_AND_NEXT,
   TOGGLE_HELP,
   TOGGLE_TAGS,
@@ -169,7 +172,7 @@ import {
   type PointCloudView,
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
-import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -290,6 +293,23 @@ import type {
 } from "../inference/browserPort.js";
 import { computeSuggestBlocker } from "../inference/targetBlocker.js";
 import { REVIEW_ACTIONS } from "./reviewActions";
+import {
+  DEFAULT_THRESHOLD,
+  NO_FILTER,
+  acceptKey,
+  eligible,
+  formatScore,
+  isFiltered,
+  nextEligible,
+  confirmBlockedBy,
+  tagOnBlockedBy,
+  tagReviewRows,
+  type LabelPolicy,
+  type ReviewFilter,
+  type ReviewSession,
+  type ReviewTarget,
+} from "./reviewQueue";
+import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
 import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
 import { PRECISE_DEVICE_HINT_PREF, readPref, writePref } from "../data/prefs";
 import { assetNoun, type Modality } from "../lib/assetNoun";
@@ -766,6 +786,27 @@ function JobScreen({
   const [infoOpen, setInfoOpen] = useState(false);
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
   const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
+  // The review queue's session, here for the clipboard's reason: the gallery's
+  // filter, the next-frame keys and the accept marks must outlive the remount.
+  const [reviewFilter, setReviewFilter] = useState<ReviewFilter>(NO_FILTER);
+  const [reviewThreshold, setReviewThreshold] = useState(DEFAULT_THRESHOLD);
+  const [labelPolicy, setLabelPolicy] = useState<LabelPolicy>(DEFAULT_LABEL_POLICY);
+  const [acceptedTags, setAcceptedTags] = useState<ReadonlySet<string>>(() => new Set());
+  const preLabelRan = job.data?.pre_label_run?.state === "succeeded";
+  const review = useMemo<ReviewSession>(
+    () => ({
+      filter: reviewFilter,
+      onFilter: setReviewFilter,
+      threshold: reviewThreshold,
+      onThreshold: setReviewThreshold,
+      policy: labelPolicy,
+      onPolicy: setLabelPolicy,
+      preLabelRan,
+      isAccepted: (assetId, annotationId) => acceptedTags.has(acceptKey(assetId, annotationId)),
+      accept: (assetId, annotationId) => setAcceptedTags((was) => new Set(was).add(acceptKey(assetId, annotationId))),
+    }),
+    [reviewFilter, reviewThreshold, labelPolicy, preLabelRan, acceptedTags],
+  );
   /**
    * Every route to a drawing class goes through here — the panel's list, the tool
    * strip, a digit hotkey and the canvas's own `activate-class`.
@@ -881,6 +922,7 @@ function JobScreen({
       onTrackOutcome={setTrackOutcome}
       trackArrival={trackArrival}
       onTrackArrival={setTrackArrival}
+      review={review}
       {...(onConfigureInference === undefined ? {} : { onConfigureInference })}
       {...(onOpenGallery === undefined
         ? {}
@@ -927,6 +969,8 @@ interface WorkspaceProps {
     readonly point_cloud: BatchAsset["point_cloud"];
     readonly content_hash: string;
     readonly progress?: string | null;
+    /** Settled by a batch-wide confirmation, not judged on its own. */
+    readonly bulk_confirmed: boolean;
     /**
      * What this frame can be asked to do, from the wire.
      *
@@ -988,6 +1032,8 @@ interface WorkspaceProps {
   readonly onTrackOutcome: (outcome: TrackOutcome | null) => void;
   readonly trackArrival: TrackArrival | null;
   readonly onTrackArrival: (arrival: TrackArrival | null) => void;
+  /** `JobScreen`'s review session — the gallery filter, threshold, label policy and accept marks. */
+  readonly review: ReviewSession;
   readonly onOpenGallery?: () => void;
   /** Where to set up a model connection, if the host has such a screen. */
   readonly onConfigureInference?: () => void;
@@ -1051,6 +1097,7 @@ function Workspace({
   onTrackOutcome,
   trackArrival,
   onTrackArrival,
+  review,
   onOpenGallery,
   onConfigureInference,
 }: WorkspaceProps): JSX.Element {
@@ -1782,6 +1829,10 @@ function Workspace({
       setGalleryOpen((open) => !open);
       return true;
     }
+    if (name === NEXT_UNSETTLED || name === NEXT_LOW_SCORE) {
+      goToReview(name === NEXT_UNSETTLED ? "unsettled" : "low-score");
+      return true;
+    }
     // `r`, the job's review — where the frames still waiting on a decision are
     // settled and the job is finished. A viewer may look at it too.
     if (name === OPEN_REVIEW) {
@@ -1836,6 +1887,12 @@ function Workspace({
     if (masks?.hostAction(name, suggesting !== null) === true) return true;
     // The pose rows: the pose history's undo, redo and delete, and the joint keys.
     if (poses?.hostAction(name) === true) return true;
+    // `u` is the pose's joint skip while poses hold the keyboard; with no joint
+    // to skip it is still the review queue's step, rather than a swallowed key.
+    if (name === SKIP_JOINT) {
+      goToReview("unsettled");
+      return true;
+    }
     if (name === COARSER_SUGGESTION) return stepTolerance(-1);
     if (name === FINER_SUGGESTION) return stepTolerance(1);
     return false;
@@ -2161,6 +2218,52 @@ function Workspace({
 
   function go(delta: number): void {
     goTo(Math.min(Math.max(assetIndex + delta, 0), assetCount - 1));
+  }
+
+  const { filter: reviewFilter, threshold: reviewThreshold } = review;
+  const [noneFound, setNoneFound] = useState<{ text: string; filter: typeof reviewFilter; threshold: number } | null>(null);
+  const reviewNone =
+    noneFound !== null && noneFound.filter === reviewFilter && noneFound.threshold === reviewThreshold ? noneFound.text : null;
+
+  // The class hotkeys reach tags without the tag panel, so the review's label
+  // policy is asked here too: a refusal is a sentence on the stage, never a removal.
+  const [refusedTag, setRefusedTag] = useState<string | null>(null);
+  function tagBlockedBy(document: AnnotationDocument, labelClass: string): string | null {
+    const tags = annotationsInDrawOrder(document).filter(isTagAnnotation);
+    return tagOnBlockedBy(review.policy, tagReviewRows(tags, (id) => review.isAccepted(asset.id, id)), labelClass);
+  }
+  function admitTag(labelClass: string): boolean {
+    const blocked = tagBlockedBy(store.document, labelClass);
+    setRefusedTag(blocked === null ? null : labelClass);
+    return blocked === null;
+  }
+  const tagRefusal = refusedTag === null ? null : tagBlockedBy(snapshot.document, refusedTag);
+
+  const [confirmTriedUnder, setConfirmTriedUnder] = useState<typeof review.policy | null>(null);
+  const confirmTried = confirmTriedUnder === review.policy;
+  function confirmBlocked(document: AnnotationDocument): string | null {
+    const tags = annotationsInDrawOrder(document).filter(isTagAnnotation);
+    return confirmBlockedBy(review.policy, tagReviewRows(tags, (id) => review.isAccepted(asset.id, id)));
+  }
+  const confirmRefusal = confirmTried ? confirmBlocked(snapshot.document) : null;
+
+  /** The review queue's next frame, through `goTo`'s save-first path; with none, a sentence and no move. */
+  function goToReview(target: ReviewTarget): void {
+    const next = nextEligible(assets, assetIndex, 1, (one) => eligible(one, target, reviewFilter, reviewThreshold));
+    if (next === null) {
+      const narrowed = isFiltered(reviewFilter);
+      const what =
+        target === "unsettled"
+          ? `No other ${noun} needs review`
+          : target === "low-score"
+            ? `No other ${noun} has a model score below ${formatScore(reviewThreshold)}`
+            : `No other ${noun} was bulk-confirmed`;
+      setNoneFound({ text: `${what}${narrowed ? " within the gallery's filters" : " in this job"}.`, filter: reviewFilter, threshold: reviewThreshold });
+      return;
+    }
+    setNoneFound(null);
+    setGalleryOpen(false);
+    goTo(next);
   }
 
   /** `goTo` for a step along a track, which can land on this very frame when its bytes repeat. */
@@ -2793,7 +2896,14 @@ function Workspace({
               data-testid={confirmMove.testId}
               disabled={setProgress.isPending}
               onMouseDown={keepCanvasFocus}
-              onClick={() => attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }))}
+              onClick={() => {
+                if (confirmBlocked(store.document) !== null) {
+                  setConfirmTriedUnder(review.policy);
+                  return;
+                }
+                setConfirmTriedUnder(null);
+                attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }));
+              }}
             >
               <CheckCheck className="size-3.5" aria-hidden="true" />
               {confirmMove.label}
@@ -3262,6 +3372,7 @@ function Workspace({
               }}
               onToggleHelp={() => setHelpOpen((open) => !open)}
               onToggleInfo={() => setInfoOpen((open) => !open)}
+              onReviewNext={goToReview}
               viewRef={scanViewRef}
             />
           ) : (
@@ -3287,6 +3398,7 @@ function Workspace({
                   // its own and lose it on every navigation.
                   clipboard={clipboard}
                   onHostAction={hostAction}
+                  admitTag={admitTag}
                   masks={masks?.canvas ?? null}
                   poses={poses?.canvas ?? null}
                   {...(maskBindings === undefined ? {} : { bindings: maskBindings })}
@@ -3533,6 +3645,23 @@ function Workspace({
               </EditorNotice>
             )}
 
+            {reviewNone !== null && (
+              <EditorNotice testId="review-nav-none" tone="calm" icon={<ListChecks className="size-4" />}>
+                {reviewNone}
+              </EditorNotice>
+            )}
+
+            {confirmRefusal !== null && !readOnly && (
+              <EditorNotice testId="confirm-policy-refusal" tone="calm" icon={<ListChecks className="size-4" />}>
+                {confirmRefusal}. Nothing is removed for you.
+              </EditorNotice>
+            )}
+
+            {tagRefusal !== null && !readOnly && (
+              <EditorNotice testId="tag-hotkey-refusal" tone="calm" icon={<ListChecks className="size-4" />}>
+                {tagRefusal} — single-label review keeps one label per image, and nothing is removed for you.
+              </EditorNotice>
+            )}
           </EditorNotices>
 
           {/*
@@ -3554,6 +3683,15 @@ function Workspace({
             onFramesOpenChange={setGalleryOpen}
             onReturnFocus={returnFocus}
             onReview={() => setReviewOpen(true)}
+            review={{
+              filter: review.filter,
+              onFilter: review.onFilter,
+              threshold: review.threshold,
+              onThreshold: review.onThreshold,
+              preLabelRan: review.preLabelRan,
+              classNames: store.document.schema.classes.map((one) => one.name),
+              onNext: goToReview,
+            }}
             zoom={
               isScan
                 ? null
@@ -3772,7 +3910,22 @@ function Workspace({
               returnFocus();
             }}
           >
-            {popover.kind === "tags" ? <TagsPanel store={store} readOnly={readOnly} /> : <div className="px-2">{tracksBody}</div>}
+            {popover.kind === "tags" ? (
+              <TagsPanel
+                store={store}
+                readOnly={readOnly}
+                review={{
+                  policy: review.policy,
+                  onPolicy: review.onPolicy,
+                  isAccepted: (id) => review.isAccepted(asset.id, id),
+                  onAccept: (id) => review.accept(asset.id, id),
+                  bulkConfirmed: asset.bulk_confirmed,
+                  predictedNothing: review.preLabelRan && (asset.progress ?? "unannotated") === "unannotated",
+                  modelLabeled: asset.progress === "pre_labeled",
+                  confirmDeclared: declares(asset, ASSET_ACTION.confirm),
+                }}
+              />
+            ) :<div className="px-2">{tracksBody}</div>}
           </dialog>
         </>
       )}

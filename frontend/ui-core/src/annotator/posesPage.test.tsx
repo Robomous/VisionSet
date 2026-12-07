@@ -72,6 +72,10 @@ function asset(id: string, hash: string): unknown {
     allowed_actions: assetActions("unannotated", { batchState: "in_annotation" }),
     annotation_count: 0,
     min_confidence: null,
+    model_count: 0,
+    unscored_model_count: 0,
+    classes: [],
+    model_classes: [],
     bulk_confirmed: false,
     withheld_actions: [],
     observed: [],
@@ -318,6 +322,19 @@ describe("the pose keys after a pose was selected (#1508)", () => {
     await userEvent.click(screen.getByTestId(`class-row-${className}`));
     screen.getByTestId("annotator-root").focus();
   }
+
+  it("lets `u` step to the next frame needing review when a pose is selected with no joint to skip", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await waitFor(() => expect(drawnGroups()).toHaveLength(3));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("1 of 2"));
+    await userEvent.click(screen.getByRole("button", { name: /^Person 1, person/ }));
+    expect(screen.getByTestId("pose-inspector")).toBeTruthy();
+    screen.getByTestId("annotator-root").focus();
+
+    await userEvent.keyboard("u");
+
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toContain("2 of 2"));
+  });
 
   it("lets Enter close a polygon drawn after a pose was selected", async () => {
     await selectAPoseThenArm("zone");

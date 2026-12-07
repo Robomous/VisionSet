@@ -619,6 +619,10 @@ def batch_asset(
         ],
         "annotation_count": summary.count,
         "min_confidence": summary.min_model_confidence,
+        "model_count": summary.model_count,
+        "unscored_model_count": summary.unscored_model_count,
+        "classes": list(summary.classes),
+        "model_classes": list(summary.model_classes),
         "bulk_confirmed": bulk_confirmed,
     }
 

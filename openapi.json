@@ -1603,6 +1603,13 @@
             "title": "Bulk Confirmed",
             "type": "boolean"
           },
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
           "content_hash": {
             "title": "Content Hash",
             "type": "string"
@@ -1709,6 +1716,17 @@
             "title": "Modality",
             "type": "string"
           },
+          "model_classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Classes",
+            "type": "array"
+          },
+          "model_count": {
+            "title": "Model Count",
+            "type": "integer"
+          },
           "observed": {
             "items": {
               "$ref": "#/components/schemas/ObservedLabelOut"
@@ -1764,6 +1782,10 @@
             ],
             "title": "Thumbnail Hash"
           },
+          "unscored_model_count": {
+            "title": "Unscored Model Count",
+            "type": "integer"
+          },
           "width": {
             "anyOf": [
               {
@@ -1805,6 +1827,10 @@
           "observed",
           "annotation_count",
           "min_confidence",
+          "model_count",
+          "unscored_model_count",
+          "classes",
+          "model_classes",
           "bulk_confirmed"
         ],
         "title": "BatchAssetOut",
