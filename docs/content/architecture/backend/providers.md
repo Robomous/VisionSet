@@ -107,6 +107,7 @@ What ships today, as offers:
 | `siglip` | `siglip` | `(classify, text_detect, {classification_tag})` |
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
 | `upernet` | `upernet.UperNetForSemanticSegmentation` | `(semantic, class_list, {mask})` |
+| `rtmpose` | `rtmpose` | `(pose, box_suggest, {keypoints})` |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |
@@ -129,7 +130,8 @@ loads nothing**: weights load lazily inside what it returns, so a caller may bui
 out whether a connection *could* run. What comes back satisfies the port each offer's prompt
 implies - `point_suggest` a
 [`PointSegmenter`](../../../../src/visionset/kernel/ports/point_segmenter.py), `text_detect` a
-[`ModelProvider`](../../../../src/visionset/kernel/ports/model_provider.py) - so a family offering
+[`ModelProvider`](../../../../src/visionset/kernel/ports/model_provider.py), a `pose` offer a
+[`KeypointEstimator`](../../../../src/visionset/kernel/ports/keypoint_estimator.py) - so a family offering
 both prompts builds one runner satisfying both ports, and answers each prompt only in the shapes
 of the offers asked that way.
 
@@ -139,7 +141,7 @@ of the offers asked that way.
 | --- | --- |
 | `price(model_id, model_revision) -> DownloadSize` | What fetching that snapshot would cost, before anybody fetches it. Downloads nothing |
 | `family_of(connection) -> str` | The family the downloaded snapshot declares, or `""` if it cannot say. Read from the source's own local cache, never from a network |
-| `fetch(connection, *, on_bytes=None) -> Path \| None` | Put the weights in the source's own cache and say where they landed; `None` for a source that keeps nothing on this disk. The source owns where its weights live, never a workspace: the shipped Hugging Face source uses the user's Hub cache |
+| `fetch(connection, *, on_bytes=None) -> Path \| None` | Put the weights in the source's own cache and say where they landed; `None` for a source that keeps nothing on this disk. The source owns where its weights live, never a workspace: the shipped Hugging Face source uses the user's Hub cache, and a pinned ONNX conversion (`rtmpose`) is kept beside it, under `artifacts/<model>/<revision>/` of the per-user metadata directory |
 
 Three methods on a second protocol rather than three more on the first, because a hosted driver
 has nothing to fetch, price or read a family from, and three methods whose only implementation is

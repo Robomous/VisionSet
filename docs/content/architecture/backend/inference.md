@@ -139,6 +139,14 @@ The `local-inference` extra still exists, as an empty alias so the command older
 releases printed keeps working. Nothing requires it and nothing reads it back.
 `_extra.py` turns a missing runtime into a sentence carrying the reinstall command.
 
+ONNX Runtime is the one runtime that is not a default dependency. It runs RTMPose and comes
+from the opt-in `onnx` extra (`onnxruntime==1.29.0`), or as `onnxruntime-gpu==1.29.0` for CUDA.
+The two builds install the same `onnxruntime` module, so `_extra.onnx_runtime()` refuses with
+`BROKEN_RUNTIME_DEPENDENCY` when both are present, and with `LOCAL_INFERENCE_UNAVAILABLE` when
+neither is. The same fresh-interpreter test proves that importing the RTMPose driver and the pose
+pipeline leaves `onnxruntime` out of `sys.modules`. The torch gate below still runs first for every
+`local` connection, RTMPose's included.
+
 ## The runtime compatibility gate
 
 A default install reaches machines the runtime was never measured on, so "is it
@@ -413,6 +421,7 @@ the verdicts are published in [model admission](model-admission.md).
 | `owlv2` | `text_detect` | `google/owlv2-base-patch16-ensemble` | Apache-2.0 | admitted |
 | `owlvit` | `text_detect` | `google/owlvit-base-patch32` | Apache-2.0 | admitted |
 | `upernet.UperNetForSemanticSegmentation` | `class_list`, answered as one `mask` per class | `openmmlab/upernet-convnext-{tiny,base}` | MIT, ADE20K data-lineage caveat | admitted |
+| `rtmpose` | `box_suggest`, answered as `keypoints` for `pose` | `robomous/rtmpose-m-coco-256x192` (this project's pinned ONNX conversion of OpenMMLab's checkpoint) | Apache-2.0, AI Challenger data-lineage caveat | admitted |
 
 The capability column is the prompt; the full offers each family declares are the
 matrix in [`providers.md`](providers.md#declaring-offers).
@@ -725,6 +734,61 @@ run early is `TRACK_PROPOSALS_NOT_READY`. Acceptance refusals are `PROPOSAL_MISM
 `PROPOSAL_STALE`, `ASSET_NOT_WRITABLE`, `ASSET_NOT_JUDGED` and the write gate's. Not supported:
 mask propagation, seeding from an existing track or keyframe, extending an existing track,
 interpolation, and suppressing a detector's duplicate boxes.
+
+## A detector's boxes prompt a pose model, and both stages are named
+
+`visionset.inference.propose_pose_pipeline` has the same two-stage shape, with a
+`KeypointEstimator` in place of the segmenter. The detector offers `(detect, *, bbox)` under
+any schema prompt (`text_detect`, `class_list` or `unprompted`). The estimator offers
+`(pose, box_suggest, keypoints)`. The plan is `plan_for` over `(pose, <detector prompt>,
+keypoints)`, so a schema without a `keypoints` class is refused there. Building the estimator
+loads nothing, which is why its `joints` are read before the detector runs. `pose_plan` keeps
+only the asked classes whose keypoint spec names exactly those joints, in that order (case, `_`,
+`-` and spaces aside). Every other class goes to the plan's `excluded` as `incompatible_skeleton`,
+and a plan left with none is `KeypointSkeletonMismatch` (409). Joints are never reordered onto a
+spec.
+
+```mermaid
+sequenceDiagram
+    participant C as caller (REST, CLI, MCP)
+    participant P as propose_pose_pipeline
+    participant D as detector (bbox)
+    participant E as KeypointEstimator (box_suggest)
+
+    C->>P: job, asset, detector, pose connection
+    P->>P: resolve both offers, job, asset, schema, plan (no model loaded)
+    P->>E: joints (build loads nothing)
+    P->>P: pose_plan: keep classes whose spec names those joints, else refuse
+    P->>D: the schema as the detector's prompt
+    D-->>P: boxes with labels and scores
+    P->>P: map to classes, clip to the frame, keep the 100 most confident
+    alt no box kept
+        P-->>C: empty ProposalSet (estimator not asked)
+    else boxes kept
+        P->>E: BoxPrompt(boxes, native pixels)
+        E-->>P: one EstimatedPose per box, one point per joint, in box order
+        P->>P: clamp points to the frame; a non-finite pose is counted unestimated
+        P-->>C: ProposalSet, origin.components = [detector, pose estimator]
+    end
+```
+
+An answer of another length, or a pose with another number of points, is
+`PoseAnswerMisaligned` (500). `confidence` is the detector's; the per-joint scores the estimator
+returns are not written, and every point's `visibility` is left unset rather than guessed. The
+origin names the estimator, so acceptance writes the composite record and goes stale when either
+stage moves. A request naming both a segmenter and a pose connection is `UnsupportedTask`
+(`require_one_second_stage`). Pre-label runs do not offer the pose pipeline.
+
+RTMPose's weights are not a Hugging Face snapshot. OpenMMLab publishes the checkpoint as a
+PyTorch `.pth`, which this repository does not load, so the curated entry is an ONNX file this
+project converted with `scripts/pose_models/rtmpose/export.py` and serves from
+`models.robomous.ai`. The checkpoint manifest pins its size and SHA-256, and records the
+upstream checkpoint's digest and the mmpose commit. `pinned_artifacts.py` fetches it under the
+size and SHA-256 checks, refuses a download when `HF_HUB_OFFLINE` is set, accepts only an https
+`VISIONSET_MODEL_HOST`, and keeps it beside the Hub
+cache rather than in it. This amends
+[weights belong to the user](../decisions/weights-belong-to-the-user-not-the-workspace.md) as
+stated there.
 
 ## A model's label reaches a release only after a person judged it
 
