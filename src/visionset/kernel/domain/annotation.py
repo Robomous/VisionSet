@@ -194,6 +194,11 @@ class AnnotationSummary(BaseModel):
 
     count: int = Field(ge=0)
     min_model_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+    #: Labels a model wrote, whether or not they carry a score.
+    model_count: int = Field(default=0, ge=0)
+    #: Distinct classes on the asset, sorted; ``model_classes`` is the subset a model wrote.
+    classes: tuple[str, ...] = ()
+    model_classes: tuple[str, ...] = ()
 
 
 class Annotation(BaseModel):

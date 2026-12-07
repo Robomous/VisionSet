@@ -270,6 +270,9 @@ function answer(method: string, path: string, body: unknown): Response {
       allowed_actions: assetActions(progressOf(index), { batchState }),
       annotation_count: 0,
       min_confidence: null,
+      model_count: 0,
+      classes: [],
+      model_classes: [],
       bulk_confirmed: false,
       withheld_actions: assetWithheld(progressOf(index), { batchState }),
       observed: index === 0 && world.staleObserved !== null ? world.staleObserved : [

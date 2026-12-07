@@ -313,6 +313,9 @@ class BatchAsset(Asset):
     observed: list[ObservedLabel]
     annotation_count: int
     min_confidence: float | None
+    model_count: int
+    classes: list[str]
+    model_classes: list[str]
     bulk_confirmed: bool
 
 

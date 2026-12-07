@@ -5111,6 +5111,8 @@ export interface components {
             annotation_count: number;
             /** Bulk Confirmed */
             bulk_confirmed: boolean;
+            /** Classes */
+            classes: string[];
             /** Content Hash */
             content_hash: string;
             format: components["schemas"]["ImageFormat"] | null;
@@ -5138,6 +5140,10 @@ export interface components {
              * @enum {string}
              */
             modality: "image" | "point_cloud";
+            /** Model Classes */
+            model_classes: string[];
+            /** Model Count */
+            model_count: number;
             /** Observed */
             observed: components["schemas"]["ObservedLabelOut"][];
             point_cloud: components["schemas"]["PointCloudMetadataOut"] | null;
