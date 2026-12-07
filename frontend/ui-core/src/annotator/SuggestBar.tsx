@@ -1306,6 +1306,27 @@ function pickerHooks(props: SuggestBarProps) {
   };
 }
 
+type Pipeline = NonNullable<SuggestBarProps["outline"]>;
+
+function answeringServer(facts: Facts, pipeline: Pipeline | undefined) {
+  const { props } = facts;
+  if (pipeline !== undefined) return pipeline.detector;
+  if (isDetection(facts.session)) return activeDetector(props);
+  if (facts.target !== "server") return undefined;
+  return (props.candidates ?? []).find((one) => one.id === props.connectionId) ?? props.candidates?.[0];
+}
+
+function answeringName(
+  facts: Facts,
+  pipeline: Pipeline | undefined,
+  server: { readonly name: string } | undefined,
+): string | undefined {
+  if (pipeline !== undefined) return `${pipeline.detector.name} → ${pipeline.outliner.name}`;
+  if (server !== undefined) return server.name;
+  if (facts.target !== "browser") return undefined;
+  return facts.catalogModel?.label ?? facts.readyTarget?.label;
+}
+
 /**
  * Who is answering, while a request is out or its answer is on screen: the
  * model's name as plain text, since the choice is not safe to make then.
@@ -1313,18 +1334,8 @@ function pickerHooks(props: SuggestBarProps) {
 function Answering({ facts }: { readonly facts: Facts }): JSX.Element | null {
   const { props } = facts;
   const pipeline = isDetection(facts.session) && props.outline?.active === true ? props.outline : undefined;
-  const server =
-    pipeline !== undefined
-      ? pipeline.detector
-      : isDetection(facts.session)
-      ? activeDetector(props)
-      : facts.target === "server"
-        ? ((props.candidates ?? []).find((one) => one.id === props.connectionId) ?? props.candidates?.[0])
-        : undefined;
-  const name =
-    pipeline !== undefined
-      ? `${pipeline.detector.name} → ${pipeline.outliner.name}`
-      : (server?.name ?? (facts.target === "browser" ? (facts.catalogModel?.label ?? facts.readyTarget?.label) : undefined));
+  const server = answeringServer(facts, pipeline);
+  const name = answeringName(facts, pipeline, server);
   if (name === undefined) return null;
   return (
     <span
