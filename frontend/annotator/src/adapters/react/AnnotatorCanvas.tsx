@@ -537,6 +537,8 @@ export interface AnnotatorCanvasProps {
    * deciding a host's policy. This governs *input*.
    */
   readonly readOnly?: boolean;
+  /** Pull a dragged polygon vertex onto another shape's vertex or edge. Absent is off. */
+  readonly snapping?: boolean;
   /**
    * The suggest session, or `null`/absent when the tool is not armed.
    *
@@ -676,6 +678,7 @@ export function AnnotatorCanvas({
   viewRef,
   fitReserveBottom = 0,
   readOnly = false,
+  snapping = false,
   suggestion = null,
   onSuggestPoint,
   onToggleSuggestion,
@@ -879,6 +882,7 @@ export function AnnotatorCanvas({
         tolerances: assetTolerances(viewNow.current.zoom),
         labelClass: activeClass,
         mint,
+        snapping,
       });
       const wasActive = interactionNow.current.type !== "idle";
       interactionNow.current = turn.state;
@@ -887,7 +891,7 @@ export function AnnotatorCanvas({
       const active = turn.state.type !== "idle";
       if (active !== wasActive) gestureReportNow.current?.(active);
     },
-    [store, activeClass, activeTool, mint],
+    [store, activeClass, activeTool, mint, snapping],
   );
 
   /**
@@ -1986,6 +1990,10 @@ export function AnnotatorCanvas({
   const hotBodyId = affordance.hot.kind === "body" ? affordance.hot.id : null;
 
   const skipId = editedId(interaction);
+  // A preview no single edited shape carries — a host's staged preview while idle, or
+  // a multi-selection drag — is drawn by the committed layer from what is rendered.
+  const drawsStaged =
+    snapshot.preview !== null && (interaction.type === "idle" || (interaction.type === "moving" && interaction.group !== undefined));
   const edited =
     skipId === null
       ? null
@@ -2210,7 +2218,7 @@ export function AnnotatorCanvas({
               <KeypointLayer labels={visibleKeypoints} classes={snapshot.document.schema.classes} zoom={view.zoom} />
             )}
             <AnnotationLayer
-              committed={visibleCommitted}
+              committed={drawsStaged ? visibleRendered : visibleCommitted}
               selection={snapshot.selection}
               skipId={skipId}
               hotId={hotBodyId}

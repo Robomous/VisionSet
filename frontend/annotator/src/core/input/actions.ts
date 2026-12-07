@@ -389,3 +389,18 @@ export const NUDGE_JOINT_LEFT_FAR = "nudge-joint-left-far";
 export const NUDGE_JOINT_RIGHT_FAR = "nudge-joint-right-far";
 export const NUDGE_JOINT_UP_FAR = "nudge-joint-up-far";
 export const NUDGE_JOINT_DOWN_FAR = "nudge-joint-down-far";
+
+/**
+ * The arrows, while the scene selection can be translated: move every selected
+ * shape one image pixel, ten with Shift, as one undo step per press
+ * (`SELECTION_NUDGE_BINDINGS`). A host binds them only while that holds, so the
+ * arrows step frames otherwise.
+ */
+export const NUDGE_SELECTION_LEFT = "nudge-selection-left";
+export const NUDGE_SELECTION_RIGHT = "nudge-selection-right";
+export const NUDGE_SELECTION_UP = "nudge-selection-up";
+export const NUDGE_SELECTION_DOWN = "nudge-selection-down";
+export const NUDGE_SELECTION_LEFT_FAR = "nudge-selection-left-far";
+export const NUDGE_SELECTION_RIGHT_FAR = "nudge-selection-right-far";
+export const NUDGE_SELECTION_UP_FAR = "nudge-selection-up-far";
+export const NUDGE_SELECTION_DOWN_FAR = "nudge-selection-down-far";

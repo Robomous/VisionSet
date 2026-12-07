@@ -294,6 +294,59 @@ A geometry that wants to be authored implements `GeometryAuthoring` in
 scaling or rounding. Keypoints implement it concretely (`nearestKeypoint`, `moveKeypoint`,
 `keypointsMatchSpec`), and a mask only `bounds` and `cost`.
 
+### Precision edits
+
+Boxes, rotated boxes and polygons have precision edits beside the pointer. The pure geometry is in
+[`core/geometry/precision.ts`](../../../../frontend/annotator/src/core/geometry/precision.ts) and
+[`core/geometry/topology.ts`](../../../../frontend/annotator/src/core/geometry/topology.ts). The
+commands are in
+[`core/interaction/precisionCommands.ts`](../../../../frontend/annotator/src/core/interaction/precisionCommands.ts).
+They follow the lane commands' pattern: each builder returns one command, which is one undo step,
+or `null`. A `…Refusal` sibling returns the reason as a `PrecisionRefusal` code. An edit changes
+the geometry only, so class, attributes, provenance, `model_ref` and confidence stay as they were.
+
+`PRECISION_EDITS` in `core/capabilities/geometry.ts` lists which edits each geometry offers, and
+`selectionTransforms` reads it to tell a host what to enable:
+
+- **Typed values** for a box and a rotated box. Values are refused, not clamped, when they are
+  non-finite, below the 3 px minimum or outside the frame (for a rotated box, outside means its
+  centre). A rotated box is stored in canonical form and stays a rotated box.
+- **Nudge** of a whole selection by `(dx, dy)`. Every shape moves by the same delta, and the delta
+  is reduced so that every shape stays in the frame. A press on one shape of a multi-selection
+  drags the whole selection in the same way, staged with `stage-many` and committed as one step.
+  A selection that holds a tag drags only the pressed shape.
+- **Align and distribute** of two or more translatable shapes (distribute needs three). Each
+  shape gets its own delta from the extent of the selection, so the result is one command and one
+  undo step. A rotated box counts by its corners. Unlike a nudge, a delta that would leave a shape
+  outside the frame is refused (`out-of-frame`), because one delta cannot be shared.
+- **Stepped rotation** of rotated boxes. Each one turns about its own centre and lands on a
+  multiple of the step (1°, 15° or 90°). It is offered only when every selected shape is a rotated
+  box.
+- **Polygon vertices**: insert a vertex at an edge midpoint, delete a vertex (refused at three),
+  nudge a vertex, and snap a vertex to another shape's vertex or edge. When the context's
+  `snapping` flag is on, a dragged polygon vertex snaps in the same way.
+- **Simplify**: a Douglas-Peucker preview with vertex counts before and after. It is refused when
+  the result would have fewer than three vertices or would cross itself.
+- **Split** along a chord between two non-adjacent vertices, which must stay inside the polygon.
+  The new half gets a new id and copies every other field.
+- **Merge** of two polygons of the same class that meet along one continuous run of shared
+  edges. The result keeps the first polygon's fields. Overlapping, disjoint and hole-enclosing
+  pairs are refused, because the polygon wire carries neither holes nor multiple parts. An
+  overlap union is not attempted.
+
+The panel never edits the document itself. A control calls a builder, passes the command to
+`store.execute`, and shows the refusal code's sentence when the builder answers `null`:
+
+```mermaid
+flowchart LR
+    Panel["PrecisionTools panel / arrow keys"] -->|"selection + values"| Builders["precisionCommands\nbuilder or Refusal"]
+    Builders -->|"Command"| Store["store.execute\none history step"]
+    Builders -->|"PrecisionRefusal"| Message["precisionMessages\nsentence under the control"]
+    Store --> Document["document revision"]
+    Document --> Autosave["autosave\ndebounced, or first on frame change"]
+    Store -.->|"undo / redo"| Document
+```
+
 ### Review and save
 
 ```mermaid

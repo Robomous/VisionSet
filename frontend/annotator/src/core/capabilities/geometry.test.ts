@@ -6,6 +6,8 @@ import {
   ANNOTATION_TASKS,
   ANNOTATION_TASK_NAMES,
   GEOMETRY_CAPABILITIES,
+  PRECISION_EDITS,
+  PRECISION_EDIT_NAMES,
   capabilitiesForClass,
 } from "./geometry";
 
@@ -54,6 +56,33 @@ describe("the capability table", () => {
       expect(GEOMETRY_CAPABILITIES[type].edit).toBe("none");
       expect(GEOMETRY_CAPABILITIES[type].create).toBe("none");
     }
+  });
+});
+
+describe("the precision-edit table", () => {
+  it("has a row for every geometry, naming only known edits", () => {
+    expect(Object.keys(PRECISION_EDITS).sort()).toEqual([...GEOMETRY_TYPES].sort());
+    for (const type of GEOMETRY_TYPES) {
+      for (const edit of PRECISION_EDITS[type]) expect(PRECISION_EDIT_NAMES).toContain(edit);
+    }
+  });
+
+  it("offers precision edits only on scene geometries the editor fully edits", () => {
+    for (const type of GEOMETRY_TYPES) {
+      const row = GEOMETRY_CAPABILITIES[type];
+      if (PRECISION_EDITS[type].length > 0) {
+        expect(row.residence).toBe("scene");
+        expect(row.edit).toBe("full");
+      }
+    }
+    expect(PRECISION_EDITS.classification_tag).toEqual([]);
+  });
+
+  it("turns only rotated boxes by a step and works vertices only on polygons", () => {
+    const having = (edit: string) => GEOMETRY_TYPES.filter((type) => (PRECISION_EDITS[type] as readonly string[]).includes(edit));
+    expect(having("rotate-step")).toEqual(["obb"]);
+    expect(having("vertices")).toEqual(["polygon"]);
+    expect(having("numeric").sort()).toEqual(["bbox", "obb"]);
   });
 });
 

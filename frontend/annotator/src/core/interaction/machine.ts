@@ -174,10 +174,11 @@ import {
 import { polygonCloseAttempt } from "../geometry/hitTest";
 import { extendedLaneTo, isDegenerateLane, laneEndToward } from "../geometry/lane";
 import { canonicalObb, moveObb, obbFromBox, resizeObb, rotateObb } from "../geometry/obb";
+import { rigidDelta, snapPointToShapes, translatedBy } from "../geometry/precision";
 import { clampPoint, distance } from "../geometry/primitives";
 import type { Tolerances } from "../geometry/tolerance";
 import type { IdFactory } from "../ids";
-import { annotationById } from "../state/document";
+import { annotationById, annotationsInDrawOrder } from "../state/document";
 import type { AnnotationDocument } from "../state/document";
 import { clearSelection, selectAlso, selectOnly, toggleSelection } from "../state/selection";
 import type { Selection } from "../state/selection";
@@ -192,6 +193,7 @@ import type {
   InteractionState,
   InteractionStateType,
   MovableGeometry,
+  MovingMember,
   VertexEditableGeometry,
 } from "./state";
 import { nearestInsertion, resolveTarget } from "./target";
@@ -214,6 +216,11 @@ export interface InteractionContext {
   readonly labelClass: string | null;
   /** The id port. Called once per drawn annotation; never inside a projection. */
   readonly mint: IdFactory;
+  /**
+   * Pull a dragged polygon vertex onto another shape's vertex or edge within
+   * `tolerances.vertex`. A host toggle; absent is off.
+   */
+  readonly snapping?: boolean;
 }
 
 /** What a turn produced: the next state, and what to ask the store for. */
@@ -393,6 +400,42 @@ function finishDrawing(
   return idle({ kind: "add", annotation: drawn }, { kind: "select", selection: selectOnly(drawn.id) });
 }
 
+/**
+ * The selection a plain press on `id` drags together: every selected shape, when
+ * `id` is one of two or more and each can move. `null` drags `id` alone.
+ */
+function movingGroup(context: InteractionContext, id: string): readonly MovingMember[] | null {
+  if (context.selection.size < 2 || !context.selection.has(id)) return null;
+  const group: MovingMember[] = [];
+  for (const member of context.selection) {
+    const annotation = annotationById(context.document, member);
+    if (annotation === undefined || annotation.geometry.type === "classification_tag") return null;
+    group.push({ id: member, startGeometry: annotation.geometry });
+  }
+  return group;
+}
+
+/**
+ * Every member moved by the pointer's travel, cut down so each stays in frame.
+ * `null` when a member is gone or changed type since the press.
+ */
+function movedGroup(
+  context: InteractionContext,
+  state: Extract<InteractionState, { type: "moving" }>,
+  group: readonly MovingMember[],
+  point: Point,
+): { readonly current: readonly Annotation[]; readonly next: readonly Geometry[] } | null {
+  const current: Annotation[] = [];
+  for (const member of group) {
+    const annotation = stillThere(context, member.id, member.startGeometry);
+    if (annotation === null) return null;
+    current.push(annotation);
+  }
+  const starts = group.map((member) => member.startGeometry);
+  const delta = rigidDelta(starts, point[0] - state.startPoint[0], point[1] - state.startPoint[1], context.document.asset) ?? [0, 0];
+  return { current, next: starts.map((start) => translatedBy(start, delta[0], delta[1])) };
+}
+
 /** A press that picked a shape, with the two multi-select modifiers v1 had. */
 function pressOnShape(turn: Turn<InteractionState, Extract<InteractionEvent, { type: "pointer-down" }>>, id: string): Transition {
   const { context, event } = turn;
@@ -408,6 +451,13 @@ function pressOnShape(turn: Turn<InteractionState, Extract<InteractionEvent, { t
   // it has a drawing tool, so dragging is not the only way to change one.
   if (annotation === undefined || annotation.geometry.type === "classification_tag") {
     return { state: IDLE, effects: [{ kind: "select", selection: selectOnly(id) }] };
+  }
+  const group = movingGroup(context, id);
+  if (group !== null) {
+    return {
+      state: { type: "moving", id, startGeometry: annotation.geometry, startPoint: event.point, group },
+      effects: NO_EFFECTS,
+    };
   }
   return {
     state: {
@@ -881,6 +931,15 @@ function takeBackPathPoint(
 const MOVING_ROW: Row<"moving"> = {
   "pointer-move": (turn) => {
     const { context, event, state } = turn;
+    if (state.group !== undefined) {
+      const moved = movedGroup(context, state, state.group, event.point);
+      if (moved === null) return abandonDrag();
+      if (moved.next.every((geometry, at) => geometryEquals(geometry, moved.current[at].geometry))) {
+        return { state, effects: [{ kind: "discard" }] };
+      }
+      const changes = moved.current.map((annotation, at) => ({ id: annotation.id, geometry: moved.next[at] }));
+      return { state, effects: [{ kind: "stage-many", changes }] };
+    }
     const current = stillThere(context, state.id, state.startGeometry);
     if (current === null) return abandonDrag();
     const origin = draggedOrigin(state.startGeometry, state.startPoint, event.point);
@@ -889,10 +948,20 @@ const MOVING_ROW: Row<"moving"> = {
   },
   "pointer-up": (turn) => {
     if (turn.event.button !== "primary") return stay(turn);
-    if (stillThere(turn.context, turn.state.id, turn.state.startGeometry) === null) {
+    const { context, event, state } = turn;
+    if (state.group !== undefined) {
+      const moved = movedGroup(context, state, state.group, event.point);
+      if (moved === null) return abandonDrag();
+      // A press and release that moved nothing is a click: it picks the one shape.
+      if (moved.next.every((geometry, at) => geometryEquals(geometry, moved.current[at].geometry))) {
+        return idle({ kind: "discard" }, { kind: "select", selection: selectOnly(state.id) });
+      }
+      return idle({ kind: "commit", label: `move ${state.group.length} annotations` });
+    }
+    if (stillThere(context, state.id, state.startGeometry) === null) {
       return abandonDrag();
     }
-    return commitDrag(turn.context, turn.state.id, "move");
+    return commitDrag(context, state.id, "move");
   },
   cancel: () => abandonDrag(),
   "pointer-cancel": () => abandonDrag(),
@@ -946,6 +1015,13 @@ const ROTATING_ROW: Row<"rotating"> = {
   "tool-changed": () => abandonDrag(),
 };
 
+function snappedVertex(context: InteractionContext, id: string, point: Point): Point {
+  const others = annotationsInDrawOrder(context.document)
+    .filter((annotation) => annotation.id !== id)
+    .map((annotation) => annotation.geometry);
+  return snapPointToShapes(point, others, context.tolerances.vertex).point;
+}
+
 const MOVING_VERTEX_ROW: Row<"moving-vertex"> = {
   "pointer-move": (turn) => {
     const { context, event, state } = turn;
@@ -961,7 +1037,7 @@ const MOVING_VERTEX_ROW: Row<"moving-vertex"> = {
         ? movePolygonVertex(
             state.startGeometry,
             state.vertexIndex,
-            event.point,
+            context.snapping === true ? snappedVertex(context, state.id, event.point) : event.point,
             context.document.asset,
           )
         : movePolylineVertex(

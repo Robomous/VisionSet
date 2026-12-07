@@ -235,6 +235,7 @@ import type { ClassLock } from "./ReassignMenu";
 import { EditorNotice, EditorNotices } from "./EditorNotice";
 import { modKey } from "./modKey";
 import { ScanShortcutSheet, ShortcutSheet } from "./ShortcutSheet";
+import { runSelectionNudge, selectionNudgeBindings } from "./selectionNudge";
 import { ScanToolPalette, ToolPalette } from "./ToolPalette";
 import { ScanToolOptions } from "./ScanBar";
 import { useScanDisplay } from "./scanDisplay";
@@ -1242,11 +1243,18 @@ function Workspace({
   });
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
+  const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !declares(asset, ASSET_ACTION.annotate));
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
+  // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
-    () => (maskKeys === undefined && poseKeys === undefined ? undefined : [...(maskKeys ?? []), ...(poseKeys ?? [])]),
-    [maskKeys, poseKeys],
+    () =>
+      maskKeys === undefined && poseKeys === undefined && nudgeKeys.length === 0
+        ? undefined
+        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? [])],
+    [nudgeKeys, maskKeys, poseKeys],
   );
+  /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
+  const [snapping, setSnapping] = useState(false);
   /** Accepted labels' claims about the connection that suggested them, sent with their first save. */
   const suggestedBy = useRef(new Map<string, SuggestedBy>());
   const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
@@ -1823,6 +1831,8 @@ function Workspace({
     // control that is not on screen.
     // The brush's rows first: the mask history's undo, redo and delete, `e`,
     // `n`, and the brackets when no suggestion is showing to step instead.
+    // The arrows, while the selection can be moved: one undo step per press, held while a gesture is.
+    if (runSelectionNudge(store, name, readOnly || busy)) return true;
     if (masks?.hostAction(name, suggesting !== null) === true) return true;
     // The pose rows: the pose history's undo, redo and delete, and the joint keys.
     if (poses?.hostAction(name) === true) return true;
@@ -3263,6 +3273,7 @@ function Workspace({
                   // The engine's own guarantee, not a suggestion from up here: a
                   // greyed-out toolbar does not stop a drag from drawing a box.
                   readOnly={readOnly}
+                  snapping={snapping}
                   activeClass={readOnly ? null : activeClass}
                   activeTool={activeTool}
                   onActivateClass={activateClass}
@@ -3612,6 +3623,7 @@ function Workspace({
           classLocks={classLocks}
           savedRecords={savedRecords}
           attributesHandle={attributesHandle}
+          snapping={{ on: snapping, onChange: setSnapping }}
           {...(masks === null || masks.rows.length === 0
             ? {}
             : {

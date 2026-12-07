@@ -107,6 +107,8 @@ import type { TrackMark } from "./objectRowModel";
 import { CuboidRow, Label3DRow, ObjectRow } from "./ObjectRows";
 import type { ClassLock } from "./reassignChoices";
 import { listedInPanel } from "./toolChoices";
+import type { Snapping } from "./PolygonTools";
+import { PrecisionTools } from "./PrecisionTools";
 import { VertexRegion } from "./VertexRegion";
 import type { WireAnnotation } from "./jobQueries";
 
@@ -209,6 +211,8 @@ export interface AnnotatorPanelProps {
    * state and one set of rules about when it follows the selection.
    */
   readonly attributesHandle?: RefObject<AttributesHandle | null>;
+  /** The page's snapping switch for dragged polygon vertices, which the canvas reads too. Absent hides the switch. */
+  readonly snapping?: Snapping;
 }
 
 export type { TrackMark } from "./objectRowModel";
@@ -240,6 +244,7 @@ export function AnnotatorPanel({
   classLocks = NO_CLASS_LOCKS,
   savedRecords = NO_SAVED_RECORDS,
   attributesHandle,
+  snapping,
 }: AnnotatorPanelProps): JSX.Element {
   const snapshot = useAnnotatorSnapshot(store);
   const scanSnapshot = useAnnotatorSnapshot(scan?.store ?? null);
@@ -351,7 +356,7 @@ export function AnnotatorPanel({
       <div className="flex min-h-0 flex-1 flex-col" data-testid="objects-region">
       <AnnotationsHead total={total} shown={shownCount} filter={filter} onFilter={setFilter} />
 
-      <div className="vs-scroll-fade-y min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-2" data-testid="objects-scroller" onKeyDown={moveBetweenRows}>
+      <div className="vs-scroll-fade-y min-h-32 flex-1 overflow-y-auto px-2 pt-0.5 pb-2" data-testid="objects-scroller" onKeyDown={moveBetweenRows}>
         {shownCount === 0 ? (
           <p
             className="px-1 py-4 text-center text-xs text-muted-foreground"
@@ -388,6 +393,16 @@ export function AnnotatorPanel({
           annotationId={lane.id}
           geometry={lane.geometry}
           readOnly={readOnly}
+        />
+      )}
+
+      {snapshot.document.asset.modality !== "point_cloud" && (
+        <PrecisionTools
+          store={store}
+          document={snapshot.document}
+          selection={snapshot.selection}
+          readOnly={readOnly}
+          {...(snapping === undefined ? {} : { snapping })}
         />
       )}
       </div>

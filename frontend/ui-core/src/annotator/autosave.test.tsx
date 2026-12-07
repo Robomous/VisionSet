@@ -529,6 +529,23 @@ describe("autosave", () => {
     );
   });
 
+  it("saves a precision nudge first and at once when the frame changes, as a patch of its geometry", async () => {
+    await open();
+    await user.click(await screen.findByTestId("object-select-0"));
+    await user.click(await screen.findByTestId("precision-nudge-right"));
+    expect(saveState()).toBe("edited");
+    expect(writes).toEqual([]);
+
+    await user.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(writes.map((one) => one.method)).toEqual(["PATCH"]));
+    const [sent] = JSON.parse(writes[0]!.body) as Row[];
+    expect(sent).toMatchObject({ id: "a", geometry: { type: "bbox", x: 11, y: 10, width: 40, height: 30 } });
+    await waitFor(() =>
+      expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(SECOND),
+    );
+  });
+
   it("on a scan, saves every edit to its labels on its own, not only the first", async () => {
     modality = "point_cloud";
     stored = [cuboid("a", 0), cuboid("b", 10)];

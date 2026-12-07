@@ -80,6 +80,39 @@ export const GEOMETRY_CAPABILITIES: Readonly<Record<GeometryType, GeometryCapabi
   cuboid_3d: CARRIED,
 };
 
+/**
+ * The precision edits a scene geometry offers beside the pointer: typed values,
+ * nudge and multi-selection translation, stepped rotation, polygon vertex work,
+ * simplification, split and merge. Lane vertex work is `laneCommands`', not here.
+ */
+export const PRECISION_EDIT_NAMES = [
+  "translate",
+  "numeric",
+  "rotate-step",
+  "vertices",
+  "simplify",
+  "split",
+  "merge",
+] as const;
+
+export type PrecisionEdit = (typeof PRECISION_EDIT_NAMES)[number];
+
+export const PRECISION_EDITS: Readonly<Record<GeometryType, readonly PrecisionEdit[]>> = {
+  bbox: ["translate", "numeric"],
+  obb: ["translate", "numeric", "rotate-step"],
+  polygon: ["translate", "vertices", "simplify", "split", "merge"],
+  polyline: ["translate"],
+  classification_tag: [],
+  keypoints: [],
+  mask: [],
+  polyline_3d: [],
+  cuboid_3d: [],
+};
+
+export function offersPrecisionEdit(type: GeometryType, edit: PrecisionEdit): boolean {
+  return PRECISION_EDITS[type].includes(edit);
+}
+
 /** Labeling tasks, as the vocabulary a person uses rather than a gesture or a shape. */
 export const ANNOTATION_TASK_NAMES = [
   "detection",

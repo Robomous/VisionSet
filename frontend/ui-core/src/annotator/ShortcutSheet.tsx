@@ -92,6 +92,14 @@ import {
   NUDGE_JOINT_RIGHT_FAR,
   NUDGE_JOINT_UP_FAR,
   NUDGE_JOINT_DOWN_FAR,
+  NUDGE_SELECTION_LEFT,
+  NUDGE_SELECTION_RIGHT,
+  NUDGE_SELECTION_UP,
+  NUDGE_SELECTION_DOWN,
+  NUDGE_SELECTION_LEFT_FAR,
+  NUDGE_SELECTION_RIGHT_FAR,
+  NUDGE_SELECTION_UP_FAR,
+  NUDGE_SELECTION_DOWN_FAR,
   COARSER_SUGGESTION,
   FINER_SUGGESTION,
   TOGGLE_HELP,
@@ -183,6 +191,17 @@ function hostPhrase(name: string): string {
   if (name === NUDGE_JOINT_LEFT_FAR || name === NUDGE_JOINT_RIGHT_FAR || name === NUDGE_JOINT_UP_FAR || name === NUDGE_JOINT_DOWN_FAR) {
     return "Nudge the selected joint ten pixels";
   }
+  if (name === NUDGE_SELECTION_LEFT || name === NUDGE_SELECTION_RIGHT || name === NUDGE_SELECTION_UP || name === NUDGE_SELECTION_DOWN) {
+    return "Move the selected shapes one pixel";
+  }
+  if (
+    name === NUDGE_SELECTION_LEFT_FAR ||
+    name === NUDGE_SELECTION_RIGHT_FAR ||
+    name === NUDGE_SELECTION_UP_FAR ||
+    name === NUDGE_SELECTION_DOWN_FAR
+  ) {
+    return "Move the selected shapes ten pixels";
+  }
   if (name === COARSER_SUGGESTION) return "A smaller brush, or a coarser suggested outline";
   if (name === FINER_SUGGESTION) return "A larger brush, or a finer suggested outline";
   return name;
@@ -258,6 +277,16 @@ function touching(): readonly GestureRow[] {
   ];
 }
 
+/** The keys the panel's vertex list answers while it has the focus, for a lane and a polygon alike. */
+function vertexKeys(): readonly GestureRow[] {
+  return [
+    { gesture: "Arrows, Home, End, Page keys", means: "Move between vertices" },
+    { gesture: "Alt + arrows", means: "Nudge the vertex one pixel, ten with Shift" },
+    { gesture: "Insert", means: "Add a vertex halfway to the next one" },
+    { gesture: "Delete", means: "Remove the vertex" },
+  ];
+}
+
 export interface ShortcutSheetProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -320,6 +349,9 @@ export function ShortcutSheet({ open, onOpenChange, registry }: ShortcutSheetPro
         <Gestures testId="shortcut-pan-rows" caption="Move the picture" rows={panning(mod)} />
         <Gestures testId="shortcut-zoom-rows" caption="Change the zoom" rows={zooming(mod)} />
         <Gestures testId="shortcut-touch-rows" caption="On a touchscreen" rows={touching()} />
+
+        <h3 className="mt-2 text-base font-semibold">In the vertex list</h3>
+        <Gestures testId="shortcut-vertex-rows" caption="With a vertex in the panel focused" rows={vertexKeys()} />
 
         <h3 className="mt-2 text-base font-semibold">Inside a text field</h3>
         <p className="text-xs text-muted-foreground" data-testid="shortcut-text-fields">

@@ -466,11 +466,15 @@ export {
   ANNOTATION_TASK_NAMES,
   ANNOTATION_TASKS,
   GEOMETRY_CAPABILITIES,
+  PRECISION_EDITS,
+  PRECISION_EDIT_NAMES,
   capabilitiesForClass,
+  offersPrecisionEdit,
   type AnnotationTask,
   type ClassCapabilities,
   type CreateMode,
   type GeometryCapability,
+  type PrecisionEdit,
   type Residence,
 } from "./core/capabilities/geometry";
 export {
@@ -488,6 +492,7 @@ export {
   type InteractionState,
   type InteractionStateType,
   type MovableGeometry,
+  type MovingMember,
   type ResizableGeometry,
 } from "./core/interaction/state";
 export {
@@ -498,7 +503,7 @@ export {
   type Modifiers,
   type PointerButton,
 } from "./core/interaction/events";
-export { NO_EFFECTS, type Effect, type EffectKind } from "./core/interaction/effects";
+export { NO_EFFECTS, type Effect, type EffectKind, type StagedGeometry } from "./core/interaction/effects";
 export { drawableGeometries, toolFor, toolForClass, type Tool } from "./core/interaction/tool";
 export {
   NO_TARGET,
@@ -545,6 +550,72 @@ export {
   splitLaneCommand,
   type JoinRefusal,
 } from "./core/interaction/laneCommands";
+// Precision edits for boxes, rotated boxes and polygons: typed values, nudge,
+// stepped rotation, vertex work, simplify, split and merge, each one undo step
+export {
+  ROTATE_STEPS,
+  ROTATE_STEP_COARSE,
+  ROTATE_STEP_FINE,
+  ROTATE_STEP_QUARTER,
+  alignDeltas,
+  bboxFromFields,
+  distributeDeltas,
+  isTranslatable,
+  obbFields,
+  obbFromFields,
+  rigidDelta,
+  rotatedByStep,
+  snapPointToShapes,
+  steppedRingVertex,
+  translatedBy,
+  type AlignEdge,
+  type BboxFields,
+  type DistributeAxis,
+  type ObbFields,
+  type Outcome,
+  type PrecisionRefusal,
+  type SnapResult,
+  type SnapTarget,
+  type TranslatableGeometry,
+} from "./core/geometry/precision";
+export {
+  DEFAULT_MERGE_TOLERANCE,
+  isSimplePolygon,
+  mergedPolygons,
+  polygonArea,
+  segmentsIntersect,
+  simplifiedPolygon,
+  splitPolygon,
+  type SimplifyPreview,
+} from "./core/geometry/topology";
+export {
+  alignCommand,
+  alignRefusal,
+  applySimplifiedPolygonCommand,
+  deletePolygonVertexCommand,
+  deletePolygonVertexRefusal,
+  distributeCommand,
+  distributeRefusal,
+  insertPolygonVertexAfterCommand,
+  mergePolygonsCommand,
+  mergePolygonsRefusal,
+  nudgeCommand,
+  nudgePolygonVertexCommand,
+  nudgeRefusal,
+  rotateByStepCommand,
+  rotateByStepRefusal,
+  selectionTransforms,
+  setBboxCommand,
+  setBboxRefusal,
+  setObbCommand,
+  setObbRefusal,
+  simplifyPolygonPreview,
+  snapPolygonVertexCommand,
+  snapTargets,
+  splitPolygonCommand,
+  splitPolygonRefusal,
+  type SelectionTransforms,
+} from "./core/interaction/precisionCommands";
 // The suggest session — ephemeral by construction: no effects, no store,
 // nothing in the command log until `acceptedAnnotations` are added like any shape
 export {
@@ -663,6 +734,7 @@ export {
   MASK_BINDINGS,
   POSE_BINDINGS,
   POSE_NUDGE_BINDINGS,
+  SELECTION_NUDGE_BINDINGS,
   POSE_UNDO,
   POSE_REDO,
   DELETE_POSE,
@@ -681,6 +753,14 @@ export {
   NUDGE_JOINT_RIGHT_FAR,
   NUDGE_JOINT_UP_FAR,
   NUDGE_JOINT_DOWN_FAR,
+  NUDGE_SELECTION_LEFT,
+  NUDGE_SELECTION_RIGHT,
+  NUDGE_SELECTION_UP,
+  NUDGE_SELECTION_DOWN,
+  NUDGE_SELECTION_LEFT_FAR,
+  NUDGE_SELECTION_RIGHT_FAR,
+  NUDGE_SELECTION_UP_FAR,
+  NUDGE_SELECTION_DOWN_FAR,
   chordOf,
   classAction,
   classHotkeys,

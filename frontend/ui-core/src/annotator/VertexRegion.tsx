@@ -1,5 +1,7 @@
 /**
- * The selected lane's vertices, one occlusion toggle each.
+ * The selected lane's or polygon's vertices, one toggle each. A lane's toggle
+ * marks its vertex occluded; a polygon has no occlusion, so its toggle picks the
+ * vertex the polygon tools below act on.
  *
  * A vertex has no selection of its own and every canvas gesture on one is taken,
  * so the panel is where a vertex is marked occluded. Each press is a
@@ -17,24 +19,30 @@ import {
   VERTEX_VISIBILITY,
   NUDGE_STEP,
   NUDGE_STEP_FAR,
+  deletePolygonVertexCommand,
   deleteVertexCommand,
+  insertPolygonVertexAfterCommand,
   insertVertexAfterCommand,
   isVertexOccluded,
   keystrokeOf,
+  nudgePolygonVertexCommand,
   nudgeVertexCommand,
   registryOf,
   resolve,
   setVertexOccludedCommand,
   type AnnotatorStore,
+  type Command,
+  type PolygonGeometry,
   type PolylineGeometry,
 } from "@visionset/annotator";
-import { Circle, CircleDashed, CircleQuestionMark } from "lucide-react";
+import { Circle, CircleDashed, CircleDot, CircleQuestionMark } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { JSX, KeyboardEvent as ReactKeyboardEvent } from "react";
 
 import { Toggle } from "@robomous/ui-core";
 
 import { LaneTools } from "./LaneTools";
+import { PolygonTools, type Snapping } from "./PolygonTools";
 
 /** Cells per row, matching `grid-cols-5`: five fit three-digit numbers in the 288px panel. */
 const VERTEX_COLUMNS = 5;
@@ -69,17 +77,83 @@ const NUDGE_KEYS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, 1],
 };
 
+interface VertexEdits {
+  readonly nudge: (store: AnnotatorStore, id: string, index: number, dx: number, dy: number) => Command | null;
+  readonly insert: (store: AnnotatorStore, id: string, index: number) => Command | null;
+  readonly remove: (store: AnnotatorStore, id: string, index: number) => Command | null;
+}
+
+const LANE_EDITS: VertexEdits = {
+  nudge: (store, id, index, dx, dy) => nudgeVertexCommand(store.document, id, index, dx, dy),
+  insert: (store, id, index) => insertVertexAfterCommand(store.document, id, index),
+  remove: (store, id, index) => deleteVertexCommand(store.document, id, index),
+};
+
+const POLYGON_EDITS: VertexEdits = {
+  nudge: (store, id, index, dx, dy) => nudgePolygonVertexCommand(store.document, id, index, dx, dy),
+  insert: (store, id, index) => insertPolygonVertexAfterCommand(store.document, id, index),
+  remove: (store, id, index) => deletePolygonVertexCommand(store.document, id, index),
+};
+
+interface VertexView {
+  readonly pressed: boolean;
+  readonly Icon: typeof Circle;
+  readonly label: string;
+  readonly visibility: string | undefined;
+}
+
+/** How one vertex's toggle reads: a polygon's picks the vertex in hand, a lane's marks it occluded. */
+function vertexView(geometry: PolylineGeometry | PolygonGeometry, index: number, inHand: number): VertexView {
+  if (geometry.type === "polygon") {
+    const here = index === inHand;
+    return { pressed: here, Icon: here ? CircleDot : Circle, label: `Vertex ${index + 1}`, visibility: undefined };
+  }
+  const occluded = isVertexOccluded(geometry, index);
+  const unlabeled = geometry.visibility?.[index] === VERTEX_VISIBILITY.UNLABELED;
+  return {
+    pressed: occluded,
+    Icon: occluded ? CircleDashed : unlabeled ? CircleQuestionMark : Circle,
+    label: `Vertex ${index + 1} occluded${unlabeled ? " (unlabeled)" : ""}`,
+    visibility: geometry.visibility === undefined ? "unrecorded" : occluded ? "occluded" : unlabeled ? "unlabeled" : "visible",
+  };
+}
+
+function VertexSummary({ geometry }: { readonly geometry: PolylineGeometry | PolygonGeometry }): JSX.Element {
+  if (geometry.type === "polygon") {
+    return (
+      <span className="text-xs text-muted-foreground tabular-nums" data-testid="vertex-count">
+        {geometry.points.length} vertices
+      </span>
+    );
+  }
+  const recorded = geometry.visibility;
+  const occludedCount = geometry.points.filter((_, index) => isVertexOccluded(geometry, index)).length;
+  const unlabeledCount = recorded?.filter((state) => state === VERTEX_VISIBILITY.UNLABELED).length ?? 0;
+  return (
+    <span className="text-xs text-muted-foreground" data-testid="vertex-occluded-count">
+      {recorded === undefined
+        ? "Not recorded"
+        : `${occludedCount} occluded${unlabeledCount > 0 ? `, ${unlabeledCount} unlabeled` : ""}`}
+    </span>
+  );
+}
+
 export function VertexRegion({
   store,
   annotationId,
   geometry,
   readOnly,
+  snapping,
 }: {
   readonly store: AnnotatorStore;
   readonly annotationId: string;
-  readonly geometry: PolylineGeometry;
+  readonly geometry: PolylineGeometry | PolygonGeometry;
   readonly readOnly: boolean;
+  /** The polygon tools' snapping switch; absent where the host keeps no snapping. */
+  readonly snapping?: Snapping;
 }): JSX.Element {
+  const polygon = geometry.type === "polygon";
+  const edits = polygon ? POLYGON_EDITS : LANE_EDITS;
   const [active, setActive] = useState(0);
   const toolbar = useRef<HTMLDivElement>(null);
   const focused = useRef<number | null>(null);
@@ -89,12 +163,16 @@ export function VertexRegion({
   useEffect(() => () => store.highlightVertex(null), [store, annotationId]);
 
   function press(index: number, occluded: boolean): void {
+    if (polygon) {
+      select(index);
+      return;
+    }
     if (readOnly) return;
     const command = setVertexOccludedCommand(store.document, annotationId, index, occluded);
     if (command !== null) store.execute(command);
   }
 
-  function execute(command: ReturnType<typeof nudgeVertexCommand>): void {
+  function execute(command: Command | null): void {
     if (command !== null) store.execute(command);
   }
 
@@ -116,19 +194,19 @@ export function VertexRegion({
     if (nudge !== undefined && event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault();
       const step = event.shiftKey ? NUDGE_STEP_FAR : NUDGE_STEP;
-      if (!readOnly) execute(nudgeVertexCommand(store.document, annotationId, at, nudge[0] * step, nudge[1] * step));
+      if (!readOnly) execute(edits.nudge(store, annotationId, at, nudge[0] * step, nudge[1] * step));
       return;
     }
     if (!readOnly && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (event.key === "Delete" || event.key === "Backspace") {
         event.preventDefault();
-        execute(deleteVertexCommand(store.document, annotationId, at));
+        execute(edits.remove(store, annotationId, at));
         select(Math.min(at, last - 1));
         return;
       }
       if (event.key === "Insert") {
         event.preventDefault();
-        execute(insertVertexAfterCommand(store.document, annotationId, at));
+        execute(edits.insert(store, annotationId, at));
         return;
       }
     }
@@ -154,27 +232,18 @@ export function VertexRegion({
     else if (action.kind === "redo") store.redo();
   }
 
-  const recorded = geometry.visibility;
-  const occludedCount = geometry.points.filter((_, index) => isVertexOccluded(geometry, index)).length;
-  const unlabeledCount =
-    recorded?.filter((state) => state === VERTEX_VISIBILITY.UNLABELED).length ?? 0;
-
   return (
     <div className="flex shrink-0 flex-col gap-2" data-testid="vertex-region">
       <div className="flex items-center justify-between px-1">
         <span className="text-sm font-medium" id={`vertex-heading-${annotationId}`}>
           Vertices
         </span>
-        <span className="text-xs text-muted-foreground" data-testid="vertex-occluded-count">
-          {recorded === undefined
-            ? "Not recorded"
-            : `${occludedCount} occluded${unlabeledCount > 0 ? `, ${unlabeledCount} unlabeled` : ""}`}
-        </span>
+        <VertexSummary geometry={geometry} />
       </div>
       {!readOnly && (
         <p className="px-1 text-xs text-muted-foreground" data-testid="vertex-hint">
-          Press a vertex to mark it occluded. Arrows, Home, End and Page keys move between vertices;
-          Alt+arrows nudge, Insert adds and Delete removes one.
+          {polygon ? "Press a vertex to work on it." : "Press a vertex to mark it occluded."} Arrows, Home, End and
+          Page keys move between vertices; Alt+arrows nudge, Insert adds and Delete removes one.
         </p>
       )}
       {/* About seven rows of the foundation's `sm` toggle (24px), and a part of the
@@ -183,23 +252,21 @@ export function VertexRegion({
         <div
           ref={toolbar}
           role="toolbar"
-          aria-label="Vertex occlusion"
+          aria-label={polygon ? "Polygon vertices" : "Vertex occlusion"}
           aria-describedby={`vertex-heading-${annotationId}`}
           className="grid grid-cols-5 gap-1 p-1"
           onKeyDown={handleKeyDown}
         >
           {geometry.points.map((_, index) => {
-            const occluded = isVertexOccluded(geometry, index);
-            const unlabeled = recorded?.[index] === VERTEX_VISIBILITY.UNLABELED;
-            const Icon = occluded ? CircleDashed : unlabeled ? CircleQuestionMark : Circle;
+            const { pressed, Icon, label, visibility } = vertexView(geometry, index, tabStop);
             return (
               <Toggle
                 key={index}
                 variant="outline"
                 size="sm"
                 className="w-full gap-1 px-1 aria-disabled:opacity-50 data-[visibility=unlabeled]:text-muted-foreground"
-                pressed={occluded}
-                aria-disabled={readOnly || undefined}
+                pressed={pressed}
+                aria-disabled={(readOnly && !polygon) || undefined}
                 tabIndex={index === tabStop ? 0 : -1}
                 onPressedChange={(next) => press(index, next)}
                 onFocus={() => {
@@ -213,12 +280,10 @@ export function VertexRegion({
                 }}
                 onPointerEnter={() => highlight(index)}
                 onPointerLeave={() => highlight(focused.current)}
-                aria-label={`Vertex ${index + 1} occluded${unlabeled ? " (unlabeled)" : ""}`}
+                aria-label={label}
                 data-testid={`vertex-toggle-${index}`}
                 data-vertex-index={index}
-                data-visibility={
-                  recorded === undefined ? "unrecorded" : occluded ? "occluded" : unlabeled ? "unlabeled" : "visible"
-                }
+                data-visibility={visibility}
               >
                 <Icon aria-hidden="true" />
                 <span className="tabular-nums">{index + 1}</span>
@@ -227,8 +292,18 @@ export function VertexRegion({
           })}
         </div>
       </div>
-      {!readOnly && (
-        <LaneTools store={store} annotationId={annotationId} geometry={geometry} vertex={tabStop} onVertex={select} />
+      {geometry.type === "polygon" ? (
+        <PolygonTools
+          store={store}
+          annotationId={annotationId}
+          geometry={geometry}
+          vertex={tabStop}
+          onVertex={select}
+          readOnly={readOnly}
+          {...(snapping === undefined ? {} : { snapping })}
+        />
+      ) : (
+        !readOnly && <LaneTools store={store} annotationId={annotationId} geometry={geometry} vertex={tabStop} onVertex={select} />
       )}
     </div>
   );

@@ -55,6 +55,7 @@ import type { InteractionStateType } from "./state";
 const KNOWN_EFFECTS: Record<EffectKind, true> = {
   select: true,
   stage: true,
+  "stage-many": true,
   commit: true,
   discard: true,
   add: true,
