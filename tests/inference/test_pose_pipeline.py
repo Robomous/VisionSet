@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
+from io import BytesIO
 from pathlib import Path
-from uuid import uuid4
+from typing import ClassVar
+from uuid import UUID, uuid4
 
 import pytest
+from PIL import Image
 from tests.fixtures.pose import COCO_NAMES, LOOSE, PERSON
 from tests.inference.test_prelabel import POST, Fixture
 
@@ -26,12 +29,14 @@ from visionset.kernel import (
     PoseAnswerMisaligned,
     ProposalStale,
     SchemaHasNoDetectableClass,
+    UnsupportedMedia,
     UnsupportedPrompt,
     UnsupportedTask,
 )
 from visionset.kernel.domain import (
     AcceptIntent,
     Annotation,
+    Asset,
     AssetPoses,
     AssetPrediction,
     AssetProgress,
@@ -186,10 +191,14 @@ class PosePool:
 
 
 class World:
+    fixture_type: ClassVar[type[Fixture]] = Fixture
+
     def __init__(
         self, tmp_path: Path, classes: tuple[LabelClass, ...] = (PERSON, POST), **pool: object
     ) -> None:
-        self.fixture = Fixture(tmp_path, "pose", classes=classes, asset_size=(WIDTH, HEIGHT))
+        self.fixture = self.fixture_type(
+            tmp_path, "pose", classes=classes, asset_size=(WIDTH, HEIGHT)
+        )
         self.detector = self.fixture.connection
         self.estimator = self.fixture.connections.create(
             "pose",
@@ -516,6 +525,55 @@ def test_every_cheap_refusal_comes_before_a_runner_is_built(
     with pytest.raises(refusal):
         made.propose(**resolved)
     assert made.pool.built == 0
+    made.fixture.close()
+
+
+def jpeg(seed: str, orientation: int) -> bytes:
+    """A real JPEG whose EXIF carries ``orientation``, distinct per seed."""
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    exif[0x010E] = seed
+    out = BytesIO()
+    Image.new("RGB", (WIDTH, HEIGHT), (90, 120, 150)).save(out, format="JPEG", exif=exif)
+    return out.getvalue()
+
+
+def photographs(orientation: int) -> type[World]:
+    class Photographs(Fixture):
+        def _asset(self, seed: str, *, width: int | None = None, height: int | None = None) -> UUID:
+            content_hash = self.workspace.blob_store.put(BytesIO(jpeg(seed, orientation)))
+            with self.workspace.unit_of_work() as uow:
+                return uow.assets.add(
+                    Asset(
+                        project_id=self.project.id,
+                        content_hash=content_hash,
+                        uri=f"/tmp/{seed}.jpg",
+                        width=width,
+                        height=height,
+                    )
+                ).id
+
+    class Photographed(World):
+        fixture_type = Photographs
+
+    return Photographed
+
+
+@pytest.mark.parametrize("orientation", [3, 6, 8, 2])
+def test_a_photograph_whose_exif_turns_it_is_refused_before_any_model_runs(
+    tmp_path: Path, orientation: int
+) -> None:
+    made = photographs(orientation)(tmp_path)
+    with pytest.raises(UnsupportedMedia, match=f"EXIF orientation {orientation}"):
+        made.propose()
+    assert made.pool.built == 0
+    assert made.pool.detector_asked == []
+    made.fixture.close()
+
+
+def test_an_upright_photograph_is_proposed_for(tmp_path: Path) -> None:
+    made = photographs(1)(tmp_path)
+    assert len(made.propose().proposals) == 2
     made.fixture.close()
 
 

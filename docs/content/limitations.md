@@ -200,18 +200,24 @@ evidence ids and no `target` report.
   left out (`incompatible_skeleton`), and a schema with none that matches is refused. Pre-labeling
   does not offer the pose pipeline, and the browser has no pose suggestion: the editor's connection
   form groups RTMPose with the box-prompted segmenters. Per-joint scores are not stored, and every
-  point's visibility is left unset. Flip-test averaging is not applied, so accuracy can sit slightly
+  point's visibility is left unset, which every exporter reads as labelled and visible. RTMPose
+  places all 17 joints even when it cannot see them, and a joint it places outside the picture is
+  moved onto the nearest edge without being marked. So an occluded or cut-off joint is proposed,
+  and exported, as a visible point; the reviewer has to move it or mark it occluded or unlabelled.
+  Flip-test averaging is not applied, so accuracy can sit slightly
   below mmpose's published figures, which use it. Pose quality is not measured against an answer
   key. RTMPose needs the opt-in `onnx` extra (or `onnxruntime-gpu` for CUDA, never both), and it
   also needs the torch runtime, because every `local` connection checks it first. The CUDA path ran
   on one GPU against the CPU (largest coordinate difference about 5e-4 of the SimCC output). The
-  conversion is pinned by digest and served from `models.robomous.ai`, not from Hugging Face. Its
+  conversion is pinned by digest and fetched from `models.robomous.ai`, not from Hugging Face. Its
   backbone was pre-trained on AI Challenger as well as COCO. AI Challenger is understood to be
   released for non-commercial research only, but its terms could not be read because the site that
   published them no longer serves them. That is recorded as a lineage caveat beside the verdict,
-  not as a block. RF-DETR and D-FINE detectors read a photograph
-  without applying its EXIF orientation, while RTMPose applies it. On a photograph that carries a
-  rotation, their boxes and the joints do not line up.
+  not as a block. A photograph whose EXIF orientation turns or mirrors it is refused by the pose
+  pipeline with `UNSUPPORTED_MEDIA`, whatever the detector: the RF-DETR, D-FINE and Grounding DINO
+  detectors read the stored pixels without applying that orientation while RTMPose applies it, so
+  their boxes and the joints would not line up. Such a picture has to be saved with the turn
+  applied to its pixels and re-ingested before it can be posed.
 
 ## Platforms
 

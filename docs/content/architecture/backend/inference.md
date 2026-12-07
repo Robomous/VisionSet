@@ -774,19 +774,23 @@ sequenceDiagram
 
 An answer of another length, or a pose with another number of points, is
 `PoseAnswerMisaligned` (500). `confidence` is the detector's; the per-joint scores the estimator
-returns are not written, and every point's `visibility` is left unset rather than guessed. The
-origin names the estimator, so acceptance writes the composite record and goes stale when either
+returns are not written, and every point's `visibility` is left unset rather than guessed, so an
+exporter reads every point, including one clamped onto the frame's edge, as visible. An asset
+whose EXIF orientation turns or mirrors it is `UnsupportedMedia` before any runner is built: the
+RF-DETR, D-FINE and Grounding DINO drivers read the stored pixels while RTMPose applies the
+orientation, so their frames would differ. The origin names the estimator, so acceptance writes the composite record and goes stale when either
 stage moves. A request naming both a segmenter and a pose connection is `UnsupportedTask`
 (`require_one_second_stage`). Pre-label runs do not offer the pose pipeline.
 
 RTMPose's weights are not a Hugging Face snapshot. OpenMMLab publishes the checkpoint as a
 PyTorch `.pth`, which this repository does not load, so the curated entry is an ONNX file this
-project converted with `scripts/pose_models/rtmpose/export.py` and serves from
+project converted with `scripts/pose_models/rtmpose/export.py` and publishes on
 `models.robomous.ai`. The checkpoint manifest pins its size and SHA-256, and records the
-upstream checkpoint's digest and the mmpose commit. `pinned_artifacts.py` fetches it under the
-size and SHA-256 checks, refuses a download when `HF_HUB_OFFLINE` is set, accepts only an https
-`VISIONSET_MODEL_HOST`, and keeps it beside the Hub
-cache rather than in it. This amends
+upstream checkpoint's digest and the mmpose commit. `pinned_artifacts.py` keeps a file already on
+disk only when its size and SHA-256 match, fetches it otherwise under the same checks, reports a
+transfer that ends early as `LocalInferenceUnavailable` rather than `WeightsDamaged`, refuses a
+download when `HF_HUB_OFFLINE` is set, accepts only an https `VISIONSET_MODEL_HOST` and refuses a
+redirect to anything else, and keeps the file beside the Hub cache rather than in it. This amends
 [weights belong to the user](../decisions/weights-belong-to-the-user-not-the-workspace.md) as
 stated there.
 

@@ -9,7 +9,7 @@ a separately declared detector (:mod:`visionset.inference.pose_pipeline`).
 
 **The upstream pre- and post-processing, without the upstream framework.** The
 checkpoint is OpenMMLab's RTMPose-m COCO 256x192, converted by this project to a
-single ONNX graph that holds the network and nothing else, served from the model
+single ONNX graph that holds the network and nothing else, fetched from the model
 host at a pinned content revision (:mod:`visionset.inference.pinned_artifacts`).
 What mmpose does around it is done here, as its config states it:
 

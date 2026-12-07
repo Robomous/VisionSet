@@ -22,7 +22,15 @@ detector's score, because it is the claim that a person of that class is there.
 The estimator's per-joint scores are neither probabilities nor COCO's visibility
 states, so they are not written: ``visibility`` is left unset, which every
 exporter reads as each point labelled and visible, and a reviewer marks the
-occluded ones. A point the model places past the frame is moved onto its edge.
+occluded ones. A point the model places past the frame is moved onto its edge
+and is not marked in any way, so it too reads as visible until a reviewer moves
+or marks it.
+
+**A turned photograph is refused.** Ingest measures a picture after applying
+its EXIF orientation and RTMPose applies it too, but not every detector this
+pipeline can run does, so on a picture whose EXIF says it is turned or mirrored
+the boxes and the joints would be in different frames. Such an asset is refused
+with ``UnsupportedMedia`` before any model runs.
 """
 
 from __future__ import annotations
@@ -30,8 +38,11 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Mapping, Sequence
+from io import BytesIO
 from typing import Final
 from uuid import UUID
+
+from PIL import Image, UnidentifiedImageError
 
 from visionset.inference.pipeline import clipped_to_asset, pipeline_stage
 from visionset.inference.prelabel import (
@@ -83,6 +94,7 @@ from visionset.kernel.errors import (
     KeypointSkeletonMismatch,
     PipelineConnectionReused,
     PoseAnswerMisaligned,
+    UnsupportedMedia,
     UnsupportedPrompt,
     UnsupportedTask,
 )
@@ -111,6 +123,8 @@ counted in ``instances_unsegmented``.
 """
 
 _SEPARATORS: Final = re.compile(r"[\s_\-]+")
+_ORIENTATION_TAG: Final = 0x0112
+_TURNED: Final = frozenset(range(2, 9))
 
 
 def require_one_second_stage(segmenter: object | None, pose: object | None) -> None:
@@ -242,7 +256,8 @@ def propose_pose_pipeline(
         WorkspaceCorrupt: the batch is open but pinned no schema version.
         SchemaHasNoDetectableClass: no class of the pinned schema takes keypoints.
         KeypointSkeletonMismatch: no keypoints class names the estimator's joints.
-        UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
+        UnsupportedMedia: the asset is a point cloud, which has no pixels to read, or
+            a picture whose EXIF orientation turns or mirrors it.
         PoseAnswerMisaligned: the estimator did not answer one pose per box, or one
             point per joint.
     """
@@ -295,6 +310,9 @@ def propose_pose_pipeline(
     schema_plan = plan_for(schema, composite, class_geometries)
     ingest = IngestService(workspace)
     asset = require_image(ingest.asset(batch.project_id, asset_id))
+    with ingest.open_content(asset) as handle:
+        content = handle.read()
+    _require_upright(content, asset_id)
 
     # Built last: every refusal above is answered without loading a model. Building
     # an estimator loads nothing, so its joints are read before the detector runs.
@@ -313,8 +331,6 @@ def propose_pose_pipeline(
     joints = tuple(estimator.joints)
     plan = pose_plan(schema, schema_plan, joints)
 
-    with ingest.open_content(asset) as handle:
-        content = handle.read()
     target = PredictionTarget(
         asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
     )
@@ -460,6 +476,25 @@ def _pose_offers(declared: ServedFamily, connection_name: str) -> tuple[ServedCa
             "whose model is asked for pose with box_suggest"
         )
     return offers
+
+
+def _require_upright(content: bytes, asset_id: UUID) -> None:
+    try:
+        with Image.open(BytesIO(content)) as image:
+            orientation = image.getexif().get(_ORIENTATION_TAG)
+    except UnidentifiedImageError:
+        # Not a format Pillow reads, so there is no orientation to disagree about;
+        # whether the bytes are a picture at all is the detector's to answer.
+        return
+    if orientation in _TURNED:
+        raise UnsupportedMedia(
+            f"asset {asset_id} carries EXIF orientation {orientation}, which turns or mirrors "
+            "the picture. The pose model applies it, but not every detector does, so the "
+            "detector's boxes and the pose model's joints could be in different frames, and "
+            "nothing was proposed. Save the picture with the turn applied to its pixels and "
+            "the orientation tag removed, and ingest that file",
+            name=str(asset_id),
+        )
 
 
 def _keypoints(

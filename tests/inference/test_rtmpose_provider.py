@@ -5,7 +5,10 @@ from __future__ import annotations
 import hashlib
 import io
 import random
+import socket
+import threading
 from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -490,3 +493,134 @@ def test_a_mirror_must_be_https(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("VISIONSET_MODEL_HOST", "http://mirror.example")
     with pytest.raises(LocalInferenceUnavailable, match="https"):
         fetch_artifact(a_small_artifact(b"x"))
+
+
+def placed_bytes(artifact: Any, content: bytes) -> Path:
+    (file,) = artifact.files
+    target = artifact_dir(artifact) / file.path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(content)
+    return target
+
+
+def test_a_file_on_disk_is_kept_only_when_its_digest_is_the_pinned_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content = b"an onnx graph"
+    artifact = a_small_artifact(content)
+    on_disk = placed_bytes(artifact, b"an onnx grapH")
+    asked: list[str] = []
+
+    def serve(url: str) -> Served:
+        asked.append(url)
+        return Served(content)
+
+    monkeypatch.setattr(pinned_artifacts, "_open", serve)
+    fetch_artifact(artifact)
+    assert len(asked) == 1
+    assert on_disk.read_bytes() == content
+
+    fetch_artifact(artifact)
+    assert len(asked) == 1
+
+
+def test_offline_a_file_on_disk_that_does_not_match_is_refused_without_a_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifact = a_small_artifact(b"an onnx graph")
+    placed_bytes(artifact, b"an onnx grapH")
+
+    def never(url: str) -> Served:
+        raise AssertionError("asked the network")
+
+    monkeypatch.setattr(pinned_artifacts, "_open", never)
+    monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    with pytest.raises(WeightsIncomplete, match="does not match"):
+        fetch_artifact(artifact)
+
+
+@contextmanager
+def answering(raw: bytes) -> Iterator[str]:
+    """A local HTTP server that answers one request with exactly ``raw``, then hangs up."""
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+
+    def once() -> None:
+        connection, _ = listener.accept()
+        with connection:
+            connection.recv(65536)
+            connection.sendall(raw)
+
+    worker = threading.Thread(target=once, daemon=True)
+    worker.start()
+    try:
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        worker.join(timeout=5)
+        listener.close()
+
+
+def through(monkeypatch: pytest.MonkeyPatch, base: str) -> None:
+    monkeypatch.setattr(
+        pinned_artifacts,
+        "_open",
+        lambda url: pinned_artifacts._OPENER.open(f"{base}/file", timeout=5),
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"HTTP/1.1 200 OK\r\nContent-Length: 13\r\nConnection: close\r\n\r\nan onnx",
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\nd\r\nan onnx",
+    ],
+    ids=["content-length", "chunked"],
+)
+def test_a_transfer_that_ends_early_is_a_failed_transfer_not_other_bytes(
+    monkeypatch: pytest.MonkeyPatch, raw: bytes
+) -> None:
+    artifact = a_small_artifact(b"an onnx graph")
+    with answering(raw) as base:
+        through(monkeypatch, base)
+        with pytest.raises(LocalInferenceUnavailable) as refused:
+            fetch_artifact(artifact)
+    assert not isinstance(refused.value, WeightsDamaged)
+    assert not any(pinned_artifacts.artifact_dir(artifact).glob("*"))
+
+
+def test_a_whole_response_of_other_bytes_is_still_damaged(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    artifact = a_small_artifact(b"an onnx graph")
+    raw = b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nan onnx"
+    with answering(raw) as base:
+        through(monkeypatch, base)
+        with pytest.raises(WeightsDamaged):
+            fetch_artifact(artifact)
+
+
+def test_a_redirect_away_from_https_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    artifact = a_small_artifact(b"an onnx graph")
+    raw = (
+        b"HTTP/1.1 302 Found\r\nLocation: http://mirror.example/file\r\n"
+        b"Content-Length: 0\r\nConnection: close\r\n\r\n"
+    )
+    with answering(raw) as base:
+        through(monkeypatch, base)
+        with pytest.raises(LocalInferenceUnavailable, match="not https"):
+            fetch_artifact(artifact)
+    assert not any(pinned_artifacts.artifact_dir(artifact).glob("*"))
+
+
+def test_a_redirect_to_https_is_followed() -> None:
+    handler = pinned_artifacts._HttpsOnlyRedirects()
+    followed = handler.redirect_request(
+        pinned_artifacts.Request("https://models.robomous.ai/a"),
+        io.BytesIO(),
+        302,
+        "Found",
+        pinned_artifacts.http.client.HTTPMessage(),
+        "https://mirror.example/a",
+    )
+    assert followed is not None
+    assert followed.full_url == "https://mirror.example/a"

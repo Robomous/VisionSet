@@ -1110,9 +1110,13 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
                 _PERMITTED,
                 f"the model zoo page at the pinned commit links {_RTMPOSE_CHECKPOINT} as the "
                 "rtmpose-m COCO 256x192 checkpoint (AP 0.746), published by OpenMMLab on "
-                "download.openmmlab.com. The repository's README says 'This project is "
-                "released under the Apache 2.0 license' and states no other terms for its model "
-                "zoo checkpoints, so OpenMMLab's Apache-2.0 is what they are declared under",
+                "download.openmmlab.com. No licence text specific to the checkpoint exists in "
+                "what was read: the model zoo page, the metafile, the config and "
+                "projects/rtmpose/README.md carry none. The licence recorded is the "
+                "repository's declared one - its README says 'This project is released under "
+                "the Apache 2.0 license' and its LICENSE is Apache-2.0 - taken to cover the "
+                "checkpoints OpenMMLab publishes from it; no statement that it does, or does "
+                "not, was found",
                 license="Apache-2.0",
                 on=RTMPOSE_READ_ON,
             ),
@@ -1137,8 +1141,10 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
                 f"{LINEAGE_CAVEAT}: the pose head is trained on COCO alone - the config's "
                 "CocoDataset reads person_keypoints_train2017.json, and the model zoo page lists "
                 "the checkpoint under COCO. COCO's annotations are CC BY 4.0 and its images are "
-                "under Flickr's terms of use; neither speaks of trained models, and OpenMMLab's "
-                "Apache-2.0 for the checkpoint settles them",
+                "under Flickr's terms of use; neither speaks of trained models. The verdict "
+                "rests on the "
+                "repository's declared Apache-2.0 (weights licence), not on a licence text for "
+                "the checkpoint, which does not exist",
                 on=RTMPOSE_READ_ON,
             ),
             _read(
@@ -1148,11 +1154,11 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
                 f"{LINEAGE_CAVEAT}: the backbone's pretraining, {_CSPNEXT_PRETRAIN}, used AI "
                 "Challenger together with COCO (the README's 'AIC+COCO' pretrained-model "
                 "table). AI Challenger is understood to be released for non-commercial research "
-                "only; its terms were not read here, because the challenge site that published "
-                "them no longer serves them. The head was not trained on it, and OpenMMLab's "
-                "Apache-2.0 for the checkpoint is taken to settle the backbone's lineage on the "
-                "COCO reading; a user whose policy excludes AI Challenger lineage should not use "
-                "this model",
+                "only, a belief not checked against any terms: AI Challenger's terms were not "
+                "read at all, because the challenge site that published them no longer serves "
+                "them. The head was not trained on it. The verdict is permitted with this caveat "
+                "on the strength of the repository's declared Apache-2.0 alone; a user whose "
+                "policy excludes AI Challenger lineage should not use this model",
                 on=RTMPOSE_READ_ON,
             ),
         ),
@@ -1182,8 +1188,10 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
                 "state dict strictly and is exported with torch.onnx to one opset-17 graph "
                 "taking a normalised RGB 256x192 crop and answering the two SimCC vectors, with "
                 "no decoding in the graph. The conversion record names the checkpoint, the tool "
-                "and the exporter, scripts/pose_models/rtmpose/export.py, which reproduces the "
-                "pinned file byte for byte from the checkpoint under torch 2.15.0 and onnx 1.23.2",
+                "and the exporter, scripts/pose_models/rtmpose/export.py, which reproduced the "
+                "pinned file byte for byte from the checkpoint on 2026-12-07 on Linux x86_64 "
+                "with Python 3.11, torch 2.15.0+cpu and onnx 1.23.2; other environments were "
+                "not checked",
                 on=RTMPOSE_READ_ON,
             ),
             _read(
@@ -1202,8 +1210,9 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
                 f"src/visionset/inference/checkpoint_manifests/{model_id.replace('/', '--')}.json",
                 revision,
                 _PERMITTED,
-                "the conversion's one file is pinned by size and SHA-256; a download from the "
-                "model host streams to a partial file and is kept only when both match, and an "
+                "the conversion's one file is pinned by size and SHA-256. A file already on disk "
+                "is kept by a download only when both match, and fetched again otherwise; a "
+                "fetched file streams to a partial file and is kept only when both match; an "
                 "integrity check re-reads it against the same digest",
                 on=RTMPOSE_READ_ON,
             ),

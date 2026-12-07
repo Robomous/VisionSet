@@ -12,22 +12,28 @@ a mirror of the same layout.
 **The same tenancy as the Hub cache.** The files live beside it, under
 ``visionset-meta/<cache key>/artifacts/<model>/<revision>/``, so they share the
 cache's owner, volume and lifetime and never enter a workspace. A download runs
-only when somebody asks; it streams to a partial file, checks the size and the
-SHA-256 the manifest pins, and only then moves the file into place, so a file in
-place has matched once. Whether it still does is the integrity check's question,
-which reads it through :func:`artifact_path` like any other cached file.
+only when somebody asks. A file already in place is kept only when its size and
+SHA-256 are the pinned ones, and fetched again otherwise; a fetched file streams to
+a partial file and is moved into place only when its size and SHA-256 match. So
+a download that returns has hashed every file it returns. Whether a file still
+matches later is the integrity check's question, which reads it through
+:func:`artifact_path` like any other cached file.
+
+Only https is spoken: the host must be an https URL, and a redirect to anything
+else is refused rather than followed.
 """
 
 from __future__ import annotations
 
 import hashlib
+import http.client
 import os
 import uuid
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Final
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from visionset.inference.hub_cache import metadata_dir
 from visionset.inference.manifests import manifest_for
@@ -138,15 +144,19 @@ def fetch_artifact(
     on_bytes: Callable[[int], None] | None = None,
     only: tuple[str, ...] | None = None,
 ) -> Path:
-    """Fetch every listed file not already in place, verified against its pinned digest.
+    """Fetch every listed file not already in place with its pinned size and SHA-256.
 
-    ``only`` re-fetches exactly those files whatever is on disk: a repair.
+    A file on disk is hashed before it is kept, so one placed by hand or left
+    damaged is fetched again. ``only`` re-fetches exactly those files whatever is
+    on disk: a repair.
 
     Raises:
-        WeightsIncomplete: a file is missing and this machine is offline.
-        LocalInferenceUnavailable: the host could not be reached or the transfer failed.
-        WeightsDamaged: the host served bytes whose size or SHA-256 is not the pinned
-            one. Nothing was kept.
+        WeightsIncomplete: a file is missing or does not match, and this machine is
+            offline.
+        LocalInferenceUnavailable: the host could not be reached, redirected to a
+            URL that is not https, or the transfer failed or ended early.
+        WeightsDamaged: the host served a whole response whose size or SHA-256 is
+            not the pinned one. Nothing was kept.
     """
     tell = on_bytes or (lambda _: None)
     target = artifact_dir(manifest)
@@ -155,15 +165,16 @@ def fetch_artifact(
         if only is not None and file.path not in only:
             continue
         found = artifact_path(manifest, file.path)
-        if only is None and found is not None and found.stat().st_size == file.size:
+        if only is None and found is not None and _matches(found, file):
             done += file.size
             tell(done)
             continue
         if _offline():
+            state = "is not on this machine" if found is None else "on this machine does not match"
             raise WeightsIncomplete(
-                f"{file.path} of {manifest.model_id} at {manifest.revision} is not on this "
-                f"machine, and {OFFLINE_VARIABLE} is set, so nothing was fetched; run the "
-                "download where the model host can be reached"
+                f"{file.path} of {manifest.model_id} at {manifest.revision} {state} its pinned "
+                f"size and SHA-256, and {OFFLINE_VARIABLE} is set, so nothing was fetched; run "
+                "the download where the model host can be reached"
             )
         done = _transfer(manifest, file, target, done=done, tell=tell)
     return target
@@ -185,11 +196,18 @@ def _transfer(
     size = 0
     try:
         with _open(url) as response, partial.open("wb") as sink:
+            declared = _declared_length(response)
             while chunk := response.read(READ_CHUNK):
                 running.update(chunk)
                 sink.write(chunk)
                 size += len(chunk)
                 tell(done + size)
+        if declared is not None and size < declared:
+            raise LocalInferenceUnavailable(
+                f"the transfer of {file.path} of {manifest.model_id} at {manifest.revision} "
+                f"from {url} ended after {size} of the {declared} bytes the host announced; "
+                "nothing was kept. Try again"
+            )
         if size != file.size or running.hexdigest() != file.sha256:
             raise WeightsDamaged(
                 f"the model host served {file.path} of {manifest.model_id} at "
@@ -199,7 +217,7 @@ def _transfer(
                 "serving other bytes"
             )
         os.replace(partial, destination)
-    except OSError as exc:
+    except (OSError, http.client.HTTPException) as exc:
         raise LocalInferenceUnavailable(
             f"could not fetch {file.path} of {manifest.model_id} at {manifest.revision} from "
             f"{url}: {exc}"
@@ -209,9 +227,53 @@ def _transfer(
     return done + size
 
 
+def _matches(path: Path, file: ArtifactFile) -> bool:
+    if path.stat().st_size != file.size:
+        return False
+    running = hashlib.sha256()
+    with path.open("rb") as source:
+        while chunk := source.read(READ_CHUNK):
+            running.update(chunk)
+    return running.hexdigest() == file.sha256
+
+
+def _declared_length(response: IO[bytes]) -> int | None:
+    headers = getattr(response, "headers", None)
+    value = None if headers is None else headers.get("Content-Length")
+    try:
+        return None if value is None else int(value)
+    except ValueError:
+        return None
+
+
+class _InsecureRedirect(OSError):
+    """The model host redirected to a URL that is not https."""
+
+
+class _HttpsOnlyRedirects(HTTPRedirectHandler):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> Request | None:
+        if urlsplit(newurl).scheme != "https":
+            raise _InsecureRedirect(
+                f"the host redirected to {newurl!r}, which is not https, and model files are "
+                "fetched over https only"
+            )
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER: Final = build_opener(_HttpsOnlyRedirects)
+
+
 def _open(url: str) -> IO[bytes]:
     request = Request(url, headers={"User-Agent": "visionset"})
-    response: IO[bytes] = urlopen(request, timeout=TIMEOUT_S)
+    response: IO[bytes] = _OPENER.open(request, timeout=TIMEOUT_S)
     return response
 
 
