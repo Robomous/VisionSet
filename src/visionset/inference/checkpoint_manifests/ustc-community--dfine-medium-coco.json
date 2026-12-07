@@ -1,0 +1,39 @@
+{
+  "model_id": "ustc-community/dfine-medium-coco",
+  "revision": "4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/ustc-community/dfine-medium-coco",
+    "revision": "4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 6967,
+      "sha256": "751deb25038ced3c7bbc8515914d71a0b4a5485486cd7c7a119c0adee209175e"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 78699728,
+      "sha256": "5a53154fb87af91ad1ca3081599f21423a5681c46b613e15f2ff556837b02634"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 470,
+      "sha256": "7e9e2245806aa3ef068a5321f5eebee3116fa4cec560173231954ffaca930eca"
+    }
+  ],
+  "adapter": {
+    "name": "d_fine",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "detect",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

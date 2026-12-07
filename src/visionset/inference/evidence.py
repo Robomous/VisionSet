@@ -791,3 +791,133 @@ def owlv2(model_id: str, revision: str) -> AdmissionEvidence:
         ),
         integrity=(manifest_integrity(model_id, revision, on=OWL_READ_ON),),
     )
+
+
+DFINE_READ_ON: Final = date(2026, 12, 6)
+"""When the D-FINE entries' own sources were read."""
+
+_DFINE_COMMIT: Final = "956d1709314c2c6a4df6f34de232054578a7449f"
+_DFINE_REPO: Final = f"https://github.com/Peterande/D-FINE/blob/{_DFINE_COMMIT}"
+_DFINE_PAPER: Final = "https://arxiv.org/abs/2410.13842"
+_DFINE_MAINTAINER: Final = "https://github.com/Peterande/D-FINE/issues/357#issuecomment-5344034723"
+_DFINE_CONVERSION_COMMIT: Final = "4abeb50f6e7b5ca7e63f80686cdd74e7b6b03e63"
+_PADDLECLAS_COMMIT: Final = "202ac79a99aa368f2c95cb1871bbc11574f685da"
+_PPHGNETV2_DOC: Final = (
+    f"https://github.com/PaddlePaddle/PaddleClas/blob/{_PADDLECLAS_COMMIT}/"
+    "docs/en/models/PP-HGNetV2_en.md"
+)
+
+_DFINE_COCO_SIZES: Final[dict[str, str]] = {
+    "Small": "s",
+    "Medium": "m",
+    "Large": "l",
+    "XLarge": "x",
+}
+"""The COCO-only sizes the transformers conversion was published for in one batch,
+to the letter of the upstream checkpoint ``dfine_<letter>_coco.pth`` each converts."""
+
+
+def d_fine(model_id: str, revision: str, size: str) -> AdmissionEvidence:
+    """A D-FINE COCO-only detector: Apache-2.0, and no Objects365 in its lineage.
+
+    The upstream maintainers release the ``*_coco.pth`` checkpoints under
+    Apache-2.0 and state that the Objects365-derived ``*_obj365.pth`` and
+    ``*_obj2coco.pth`` ones are not commercially cleared, so this builder is for
+    COCO-only repositories alone.
+
+    Raises:
+        ValueError: ``size`` is not one of the COCO-only sizes, or ``model_id``
+            names an Objects365-derived repository.
+    """
+    lowered = model_id.lower()
+    if size not in _DFINE_COCO_SIZES or "obj365" in lowered or "obj2coco" in lowered:
+        raise ValueError(f"{model_id!r} at size {size!r} is not a COCO-only D-FINE checkpoint")
+    checkpoint = f"dfine_{_DFINE_COCO_SIZES[size]}_coco.pth"
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, in the ustc-community "
+                "Hub organisation (University of Science and Technology of China, the authors' "
+                f"institution); the card names COCO train2017 as the training data. {checkpoint} "
+                "is among the COCO-only checkpoints the upstream maintainers release under "
+                "Apache-2.0 (provenance)",
+                on=DFINE_READ_ON,
+            ),
+        ),
+        base_model=(
+            _read(
+                _PPHGNETV2_DOC,
+                _PADDLECLAS_COMMIT,
+                _PERMITTED,
+                "the HGNetv2 backbone is initialised from PaddleClas's PP-HGNetV2 SSLD stage-1 "
+                f"weights ({_DFINE_REPO}/src/nn/backbone/hgnetv2.py); PaddleClas is Apache-2.0 "
+                "and the PP-HGNetV2 page attaches no other terms to its weights",
+                license="Apache-2.0",
+                on=DFINE_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                f"{_DFINE_REPO}/README.md",
+                _DFINE_COMMIT,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: {checkpoint} is trained on COCO alone (the README's COCO "
+                "table; Objects365 is in no part of it). COCO's annotations are CC BY 4.0 and its "
+                "images are under Flickr's terms of use; neither speaks of trained models, and "
+                "the publisher's explicit Apache-2.0 for these weights settles them",
+                on=DFINE_READ_ON,
+            ),
+            _read(
+                _PPHGNETV2_DOC,
+                _PADDLECLAS_COMMIT,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the stage-1 backbone weights are 'obtained through data "
+                "mining and distillation training using ImageNet1k+ImageNet22k'. ImageNet's "
+                "terms are for non-commercial research and education and are silent about "
+                "trained models; settled by the explicit Apache-2.0 for the checkpoints",
+                on=DFINE_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=DFINE_READ_ON),
+            _read(
+                _DFINE_MAINTAINER,
+                "2026-08-19",
+                _PERMITTED,
+                "a D-FINE collaborator's answer: 'COCO-only checkpoints (*_coco.pth) are also "
+                "released by us under Apache-2.0'; the Objects365-derived *_obj365.pth and "
+                "*_obj2coco.pth 'should not be considered commercially cleared', and no "
+                "curated entry here is one",
+                license="Apache-2.0",
+                on=DFINE_READ_ON,
+            ),
+            _read(
+                f"{_DFINE_REPO}/README.md",
+                _DFINE_COMMIT,
+                _PERMITTED,
+                "the README's licence note: checkpoints trained or pretrained on Objects365 "
+                "'should not be assumed to be commercially cleared under the D-FINE license'; "
+                f"the repository's LICENSE is Apache-2.0. {checkpoint} is in its COCO table",
+                license="Apache-2.0",
+                on=DFINE_READ_ON,
+            ),
+            _read(
+                "https://github.com/huggingface/transformers/blob/"
+                f"{_DFINE_CONVERSION_COMMIT}/src/transformers/models/d_fine/"
+                "convert_d_fine_original_pytorch_checkpoint_to_hf.py",
+                _DFINE_CONVERSION_COMMIT,
+                _PERMITTED,
+                f"the transformers conversion that produced the Hub checkpoints: it loads "
+                f"{checkpoint}, maps it onto DFineForObjectDetection with the 80 COCO labels, "
+                "and checks the converted logits and boxes against expected values",
+                license="Apache-2.0",
+                on=DFINE_READ_ON,
+            ),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=DFINE_READ_ON),),
+    )

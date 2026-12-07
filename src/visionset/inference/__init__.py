@@ -64,6 +64,7 @@ from visionset.inference.detections import (
     DetectionDiscards,
     detect,
 )
+from visionset.inference.dfine_provider import DFineDetector, DFineProvider
 from visionset.inference.digests import Digest, PublishedDigest
 from visionset.inference.families import (
     WORDS,
@@ -186,6 +187,8 @@ enable_mps_fallback()
 
 __all__ = [
     "GROUP",
+    "DFineDetector",
+    "DFineProvider",
     "Discovery",
     "Skipped",
     "GroundingDinoProvider",

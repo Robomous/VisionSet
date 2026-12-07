@@ -301,7 +301,7 @@ misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
 lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py`,
-`rfdetr_provider.py`, `siglip_provider.py` and `owl_provider.py`. Licence and
+`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py` and `owl_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -329,6 +329,10 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | RF-DETR-Seg large | `Roboflow/rf-detr-seg-large` | `ae012d51` | Roboflow | apache-2.0 | Open | Admitted |
 | RF-DETR-Seg xlarge | `Roboflow/rf-detr-seg-xlarge` | `f8279a8b` | Roboflow | apache-2.0 | Open | Admitted |
 | RF-DETR-Seg 2xlarge | `Roboflow/rf-detr-seg-xxlarge` | `4a183fe0` | Roboflow | apache-2.0 | Open | Admitted |
+| D-FINE small (COCO) | `ustc-community/dfine-small-coco` | `f79e65b5` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Open | Admitted |
+| D-FINE medium (COCO) | `ustc-community/dfine-medium-coco` | `4ab9f5e4` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Open | Admitted |
+| D-FINE large (COCO) | `ustc-community/dfine-large-coco` | `aa8f8211` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Open | Admitted |
+| D-FINE xlarge (COCO) | `ustc-community/dfine-xlarge-coco` | `ea4f6be7` | University of Science and Technology of China (`ustc-community`) | apache-2.0 | Open | Admitted |
 | SigLIP 2 base | `google/siglip2-base-patch16-224` | `75de2d55` | Google | apache-2.0 | Open | Admitted |
 | OWLv2 base | `google/owlv2-base-patch16-ensemble` | `cfd3195b` | Google | apache-2.0 | Open | Admitted |
 | OWL-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Open | Admitted |
@@ -347,7 +351,9 @@ IDEA-Research for Grounding DINO (its Hub organisation and the Apache-2.0 GitHub
 release assets the checkpoints were converted from), Roboflow for RF-DETR (its Hub organisation,
 and the README of its Apache-2.0 repository naming Nano, Small, Medium and Large as the
 Apache-2.0 detection sizes and every RF-DETR-Seg size, Nano through 2XLarge, as Apache-2.0),
-Google for SigLIP 2 (its Hub organisation, linked from the SigLIP 2 README of its Apache-2.0
+the D-FINE authors for D-FINE (the `ustc-community` model cards, and the upstream maintainers'
+statement that the COCO-only `*_coco.pth` checkpoints are Apache-2.0 and the Objects365-derived
+ones are not cleared), Google for SigLIP 2 (its Hub organisation, linked from the SigLIP 2 README of its Apache-2.0
 `big_vision` repository), Google for OWLv2 and OWL-ViT (its Hub organisation, and the OWL-ViT
 README of its Apache-2.0 `scenic` repository, which licenses the checkpoints Apache 2.0), and
 SlimSAM's first author for SlimSAM. The
@@ -786,7 +792,8 @@ and drivers are found
 through an entry-point group, so one somebody `pip`-installed serves families this repository
 has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2 and SAM 3 families for
 `point_suggest`, the Grounding DINO families for `text_detect`, and RF-DETR (`rf_detr` for
-boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) for `class_list`, SigLIP 2
+boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, boxes) for
+`class_list`, SigLIP 2
 (`siglip`) for `text_detect` answered as whole-image tags, and OWLv2 and OWL-ViT (`owlv2`,
 `owlvit`) for `text_detect` answered in boxes.
 
@@ -850,6 +857,37 @@ This is instance segmentation only; no semantic or panoptic output is claimed. N
 `Roboflow/rf-detr-seg-preview`, which the upstream package marks deprecated, and
 `Roboflow/rf-detr-segmentation`, an unversioned repository whose files are the preview's,
 byte for byte.
+
+**D-FINE detects the same way, from the COCO-only checkpoints alone.** The `dfine` driver runs
+`DFineForObjectDetection` checkpoints, family `d_fine`, and answers `detect` from a `class_list`
+in `bbox` only; words, points, no prompt, another task or another shape are refused before a
+model is loaded, exactly as for RF-DETR. Class matching, the masking of unasked classes before the
+top candidates are taken, the per-axis scaling and the absence of suppression are RF-DETR's: the
+processor (`RTDetrImageProcessor`) squashes every picture to 640 by 640 without keeping its
+aspect, the model scores every query and class with a sigmoid, the top 300 pairs are kept and
+each box is scaled back by the picture's own width and height. On real photographs the boxes
+equal transformers' own `post_process_object_detection` to within 3.1e-5 px. One difference
+matters to a schema: the published heads are the 80 COCO classes in 80 contiguous slots, with
+no `N/A` slot, but six of them are spelled the older way - `motorbike`, `aeroplane`, `sofa`,
+`pottedplant`, `diningtable` and `tvmonitor` where RF-DETR says `motorcycle`, `airplane`,
+`couch`, `potted plant`, `dining table` and `tv`. Matching is by name, with no synonyms, so a
+schema class `couch` gets no D-FINE box and `motorbike` does; `DiningTable` matches
+`diningtable`, but `dining_table` does not. Offered and admitted: the four COCO-only checkpoints
+in the table above. Not offered: every `ustc-community/dfine-*-obj365` and `*-obj2coco`
+repository, whose Objects365 lineage the upstream maintainers say is not commercially cleared,
+and `ustc-community/dfine-nano-coco`, which was published later with a different processor file
+and has not been reviewed. Segmentation, pose and oriented boxes are not offered.
+
+D-FINE does not run in the browser. An ONNX export of the small checkpoint was tried on
+2026-12-06 with torch 2.15.0, transformers 5.26.0 and onnxruntime 1.29.0 (the browser pin):
+the default `torch.onnx.export` (`dynamo=True`) fails, because the exported program holds an
+`aten._is_all_true` node with no ONNX translation; the TorchScript exporter (`dynamo=False`,
+opset 18) writes a 41.5 MB graph that onnxruntime on CPU runs within 2.4e-4 of PyTorch in the
+logits and 1.4e-5 in the boxes, with the same top ten query-and-class pairs, at a fixed 640 by
+640 input. `onnx-community/dfine_s_coco-ONNX` (`a3cf0314`) exists, converted for Transformers.js
+from an earlier name of the small repository, with no licence in its card; it is not admitted.
+Neither graph is wired to the browser runtime, has a browser manifest or has run in a browser:
+browser execution of D-FINE is not implemented.
 
 **SigLIP 2 tags whole images from the class names, zero shot.** The `siglip` driver runs
 SigLIP 2 image-text dual encoders. It is asked with words (`text_detect`) for the `classify` task
@@ -1512,6 +1550,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | SAM 2.1, SAM 3 | point suggest | cpu | Each family loads through its own class table against a stand-in (`test_sam_provider.py`, `test_families.py`) | In CI, any forward pass and SAM 3's gated download. On demand: SAM 2.1 verified as SlimSAM is; SAM 3 as recorded below |
 | Grounding DINO | text detect | cpu | Adapter against a stub processor and model (`test_provider.py`, `test_nms.py`); the detect orchestration against a stand-in provider (`test_detections.py`) | In CI, any forward pass. On demand: the pipeline and coordinate mapping on the synthetic fixture, and one CC0 photograph and its transpose; detection quality is not measured |
 | RF-DETR (`rf-detr`) | class list detect | cpu | Class mapping, `N/A`-slot suppression, per-axis scaling, clamping, the score floor, no suppression and every refusal on literals; the real `RfDetrImageProcessor` and post-processor over hand-written logits (`test_rfdetr_provider.py`) | In CI, any forward pass. On demand: all four checkpoints on five photographs, recorded below; detection quality is not measured |
+| D-FINE (`dfine`) | class list detect | cpu | Admission, manifests, the Objects365 refusal in the evidence builder and every refusal; a randomly initialised `DFineForObjectDetection` written to disk, read back by the real loader and compared with transformers' own post-processing on a non-square picture; the checkpoints' own class spellings (`test_dfine_provider.py`); class mapping and scaling as RF-DETR | In CI, any forward pass. On demand: all four checkpoints on three photographs and on `coffee.png` and its transpose, recorded below; detection quality is not measured |
 | SigLIP 2 (`siglip`) | text classify | cpu | Admission, manifest, every refusal and the load gates; the score, the floor, single- and multi-label and de-duplication on literals; a randomly initialised `SiglipModel` with the real `SiglipImageProcessor`, compared with the model's own forward pass (`test_siglip_provider.py`) | In CI, any forward pass. On demand: the curated checkpoint on cpu and two CUDA GPUs on six COCO photographs, recorded below; classification quality and recall are not measured |
 | OWLv2, OWL-ViT (`owl`) | text detect | cpu | Admission, manifests, the safetensors refusal of OWL-ViT large, family resolution and every refusal; the query rules, padded and unpadded coordinate restoration, clipping, the floor and suppression on literals; the real OWL image processors over hand-written outputs, EXIF orientation, a phrase that matches nothing (`test_owl_provider.py`) | In CI, any forward pass. On demand: both checkpoints on cpu and two CUDA GPUs on a COCO photograph and its transpose, and a CLI flow through export, recorded below; detection quality is not measured |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
@@ -1520,6 +1559,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
 | Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and two CUDA GPUs on the synthetic fixture, and on CPU and one GPU on a photograph and its transpose. Still unverified: long batches |
 | RF-DETR-Seg (`rf-detr`) | class list segment | cpu | Admission, manifests, family resolution and every refusal; unasked categories masked before the top-K, exact holes, separate pieces and overlaps through the RLE, per-axis inversion on a non-square picture, EXIF orientation, the floor; the real `RfDetrImageProcessor` over hand-written outputs; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, release and COCO export decoded independently (`test_rfdetr_segmentation.py`) | In CI, any forward pass. On demand: all six checkpoints on five photographs and on `coffee.png` and its transpose, recorded below; mask quality against an answer key is not measured |
+| D-FINE (class list) | batch pre-label | cpu | The same pre-label engine as RF-DETR | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | RF-DETR (class list) | batch pre-label | cpu | The same pre-label engine; the closed-set refusal on literals (`test_rfdetr_provider.py`) | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
@@ -1702,6 +1742,52 @@ With one byte of `model.safetensors` flipped in a separate cache, `check-integri
 Not compared: parity with the upstream `rfdetr` package's own checkpoints and predictor; mask
 quality against an answer key.
 
+**D-FINE on photographs, 2026-12-06.** The script ran each D-FINE checkpoint on `coffee.png`
+(SHA-256 `cc02f8ca…`, as above) and its transpose, asking for the class `cup`, on `cpu`, `cuda`
+(RTX 4070) and `cuda:1` (RTX 5070 Ti), from a wheel built at this change with `uv build --wheel`
+(SHA-256 `06c16a26…`) and installed with the locked constraints: Python 3.12.12, torch
+2.15.0+cu132, transformers 5.26.0, huggingface_hub 2.5.0. Every connection ran in fp32 and all
+12 runs passed: three files downloaded into an empty cache and integrity-checked, one proposal
+accepted with `inference accept --only`, the transpose pre-labeled, reviewed, released and
+verified with the pinned `model_ref` on every label. The box is x, y, width, height on the
+photograph, from the `cuda` run; the seconds are `inference propose`, a fresh process that loads
+the model, on cpu, cuda and cuda:1, while the other device's runs shared the machine.
+
+| Model, revision | Download | Photograph | Transpose, best `cup` | Propose |
+| --- | --- | --- | --- | --- |
+| `ustc-community/dfine-small-coco` @ `f79e65b5` | 41.5 MB | 0.913, 170.7, 16.5, 252.1 x 296.6 | 0.809, 16.9, 171.4, 296.1 x 249.7 | 23.7 s, 14.1 s, 9.5 s |
+| `ustc-community/dfine-medium-coco` @ `4ab9f5e4` | 78.7 MB | 0.957, 171.1, 16.9, 246.3 x 293.5 | 0.704, 16.7, 171.6, 220.7 x 238.6 | 20.9 s, 8.7 s, 7.5 s |
+| `ustc-community/dfine-large-coco` @ `aa8f8211` | 125.6 MB | 0.969, 171.2, 16.9, 237.7 x 294.5 | 0.829, 16.9, 172.4, 195.9 x 239.0 | 6.6 s, 4.7 s, 9.3 s |
+| `ustc-community/dfine-xlarge-coco` @ `ea4f6be7` | 251.6 MB | 0.969, 171.1, 16.7, 238.3 x 292.8 | 0.964, 16.8, 170.9, 292.1 x 241.4 | 20.7 s, 10.3 s, 9.2 s |
+
+Small's and xlarge's transpose box is the photograph's with its axes swapped, within 3.1 pixels.
+Medium and large drew a shorter box on the transpose; transformers' own post-processing of the
+same forward pass draws the same box, to 2.2e-5 px, so that is what those models answer for the
+turned picture, not a coordinate mapping. The same day, from the source tree, every checkpoint ran
+on three photographs - COCO val2017 `000000039769` (the model card's example), `coffee.png` and
+Matplotlib's `grace_hopper.jpg` (public domain) - on both GPUs in fp32, asked for all 80 classes
+at a floor of 0.3, and was compared with `AutoImageProcessor` plus `DFineForObjectDetection` and
+`post_process_object_detection(..., target_sizes=...)` on the same picture: the same detections in
+the same order, scores equal, boxes within 3.1e-5 px. Each found the two cats and two remotes, the
+cup, and the person and tie; the processor turned every picture, 640 x 480, 600 x 400 and 512 x
+600, into a 640 x 640 input. On the CPU the small checkpoint's logits for the model card's image
+matched the expected values the transformers conversion script checks within 3.3e-5; on the GPUs
+they differed by up to 0.037 while every detection stayed the same.
+
+A full CLI flow ran with small on `cuda:1` in a throwaway workspace: `inference providers` listed
+the four curated checkpoints as admitted with the one offer `(detect, class_list, {bbox})`; a
+project with eight box classes (`cat`, `remote`, `sofa`, `couch`, `Person`, `tie`, `cup`,
+`rectangle`) and the three photographs ingested; `inference plan` named all eight as asked, in
+`bbox`; `inference propose` on the COCO image proposed two cats, two remotes and the sofa and
+wrote nothing; the cats and remotes were accepted with `inference accept --only` (the sofa was
+not); and `batch pre-label` labeled the other two pictures (the cup; the person and tie) in 5.0 s.
+No `couch` was ever proposed, because the head spells it `sofa`. Refused with a code and writing
+nothing: `--task segment` (`UNSUPPORTED_TASK`), `--geometry polygon` (`GEOMETRY_NOT_PRODUCED`) and
+`--prompt text_detect` (`UNSUPPORTED_PROMPT`) on both `propose` and `batch pre-label`, before any
+weights loaded, and a schema whose only class admits `polygon` (`SCHEMA_HAS_NO_DETECTABLE_CLASS`).
+A schema naming no COCO class was refused with `UNSUPPORTED_PROMPT` once the vocabulary was read.
+Not compared: parity with the upstream `Peterande/D-FINE` code and its `.pth` checkpoints; fp16.
+
 **SigLIP 2 on photographs, 2026-12-05.** The script ran `google/siglip2-base-patch16-224` @
 `75de2d55ec2d0b4efc50b3e9ad70dba96a7b2fa2` with `--classification-key` on six COCO val2017
 photographs (139, 285, 632, 724, 1000 and 39769), over a schema of 14 classes of which each
@@ -1809,7 +1895,7 @@ writes (largest difference 4.9e-5 px), and every YOLO line, scaled back to pixel
 own scenic implementation; image-guided detection.
 
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
-phrase, RF-DETR on five photographs, OWLv2 and OWL-ViT on three; RF-DETR-Seg's masks were checked against the library's
+phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's masks were checked against the library's
 own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and

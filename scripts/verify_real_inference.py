@@ -35,6 +35,10 @@ fixture holds none and is skipped for them. They are asked with the schema's cla
 one proposal on the first image is accepted through ``inference propose`` and
 ``inference accept --only``, and ``batch pre-label`` labels the rest.
 
+The D-FINE COCO checkpoints run the RF-DETR flow unchanged. Their heads spell six COCO
+categories the older way (``sofa``, ``diningtable``, ``tvmonitor``, ``pottedplant``,
+``motorbike``, ``aeroplane``), so ``--detection-phrase`` must use that spelling for those.
+
 The RF-DETR-Seg checkpoints run the same flow and answer in masks. With no answer key
 for a photograph, each mask is checked to be the picture's size and non-empty, the
 proposals to be distinct instances, and the best mask of the phrase's class on the
@@ -116,6 +120,10 @@ MODELS: tuple[ModelSpec, ...] = (
             f"rf-detr-seg-{size}", f"Roboflow/rf-detr-seg-{size}", "class_list", "open", "mask"
         )
         for size in ("nano", "small", "medium", "large", "xlarge", "xxlarge")
+    ),
+    *(
+        ModelSpec(f"dfine-{size}", f"ustc-community/dfine-{size}-coco", "class_list", "open")
+        for size in ("small", "medium", "large", "xlarge")
     ),
     ModelSpec(
         "siglip2-base",
