@@ -782,7 +782,7 @@ function FilterField({ label, children }: { readonly label: string; readonly chi
 }
 
 function ThresholdField({ threshold, onThreshold }: { readonly threshold: number; readonly onThreshold: (threshold: number) => void }): JSX.Element {
-  const [text, setText] = useState(formatScore(threshold));
+  const [text, setText] = useState(() => formatScore(threshold));
   return (
     <FilterField label="Low below">
       <input

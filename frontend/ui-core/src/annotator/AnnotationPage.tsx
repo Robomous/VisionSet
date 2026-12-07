@@ -2220,9 +2220,10 @@ function Workspace({
     goTo(Math.min(Math.max(assetIndex + delta, 0), assetCount - 1));
   }
 
-  const [reviewNone, setReviewNone] = useState<string | null>(null);
   const { filter: reviewFilter, threshold: reviewThreshold } = review;
-  useEffect(() => setReviewNone(null), [reviewFilter, reviewThreshold]);
+  const [noneFound, setNoneFound] = useState<{ text: string; filter: typeof reviewFilter; threshold: number } | null>(null);
+  const reviewNone =
+    noneFound !== null && noneFound.filter === reviewFilter && noneFound.threshold === reviewThreshold ? noneFound.text : null;
 
   // The class hotkeys reach tags without the tag panel, so the review's label
   // policy is asked here too: a refusal is a sentence on the stage, never a removal.
@@ -2238,9 +2239,8 @@ function Workspace({
   }
   const tagRefusal = refusedTag === null ? null : tagBlockedBy(snapshot.document, refusedTag);
 
-  const [confirmTried, setConfirmTried] = useState(false);
-  const reviewPolicy = review.policy;
-  useEffect(() => setConfirmTried(false), [reviewPolicy]);
+  const [confirmTriedUnder, setConfirmTriedUnder] = useState<typeof review.policy | null>(null);
+  const confirmTried = confirmTriedUnder === review.policy;
   function confirmBlocked(document: AnnotationDocument): string | null {
     const tags = annotationsInDrawOrder(document).filter(isTagAnnotation);
     return confirmBlockedBy(review.policy, tagReviewRows(tags, (id) => review.isAccepted(asset.id, id)));
@@ -2258,10 +2258,10 @@ function Workspace({
           : target === "low-score"
             ? `No other ${noun} has a model score below ${formatScore(reviewThreshold)}`
             : `No other ${noun} was bulk-confirmed`;
-      setReviewNone(`${what}${narrowed ? " within the gallery's filters" : " in this job"}.`);
+      setNoneFound({ text: `${what}${narrowed ? " within the gallery's filters" : " in this job"}.`, filter: reviewFilter, threshold: reviewThreshold });
       return;
     }
-    setReviewNone(null);
+    setNoneFound(null);
     setGalleryOpen(false);
     goTo(next);
   }
@@ -2898,10 +2898,10 @@ function Workspace({
               onMouseDown={keepCanvasFocus}
               onClick={() => {
                 if (confirmBlocked(store.document) !== null) {
-                  setConfirmTried(true);
+                  setConfirmTriedUnder(review.policy);
                   return;
                 }
-                setConfirmTried(false);
+                setConfirmTriedUnder(null);
                 attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }));
               }}
             >
