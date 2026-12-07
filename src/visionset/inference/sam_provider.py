@@ -44,7 +44,7 @@ from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 from visionset.inference import _device, _fp16, _memory, evidence
 from visionset.inference._extra import imported
@@ -158,9 +158,10 @@ BOXES_PER_DECODE: Final = 16
 """How many boxes one decode answers at once.
 
 Every box's mask is lifted to the asset's full size in floating point before it
-is binarised, so a detector answering a hundred boxes on a 4K frame would ask for
-gigabytes in one call. Chunking bounds that and changes no answer: each box is
-decoded independently of the others in the same call.
+is binarised, so decoding many boxes in one call would ask for that much memory at
+once. Chunking bounds the decode's working set and changes no answer: each box is
+decoded independently of the others in the same call. The finished masks of every
+box are still held together, which the caller bounds by capping its boxes.
 """
 
 
@@ -544,7 +545,7 @@ class LocalSamProvider:
             held = self._embeddings.get(target.asset_id)
             if held is not None:
                 return held
-            image = Image.open(BytesIO(target.content)).convert("RGB")
+            image = ImageOps.exif_transpose(Image.open(BytesIO(target.content))).convert("RGB")
             size = (image.height, image.width)
             inputs = processor(images=image, return_tensors="pt").to(device)
             self._encodes += 1

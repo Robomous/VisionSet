@@ -15,11 +15,13 @@ highest-scoring mask intact, and encode an image once.
 
 from __future__ import annotations
 
+from io import BytesIO
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from tests.fixtures.local_inference import require_local_inference
 from tests.inference.stubs import PNG, StubModel, StubProcessor, StubTorch, blank, disc
 
@@ -161,6 +163,45 @@ def test_the_mask_crosses_at_the_assets_own_size(
     (answer,) = list(provider.segment(asked(one_click())))
     grid = answer.segments[0].mask
     assert (len(grid), len(grid[0])) == (len(disc(20)), len(disc(20)[0]))
+
+
+class _SeeingProcessor(StubProcessor):
+    def __init__(self) -> None:
+        super().__init__([disc(20)], [0.9])
+        self.sizes: list[tuple[int, int]] = []
+
+    def __call__(self, **kwargs: Any) -> Any:
+        if kwargs.get("images") is not None:
+            self.sizes.append(kwargs["images"].size)
+        return super().__call__(**kwargs)
+
+
+@pytest.mark.parametrize("prompt", [one_click(), BoxPrompt(boxes=((1.0, 1.0, 5.0, 5.0),))])
+def test_a_rotated_photograph_is_encoded_in_the_frame_it_is_shown_in(
+    monkeypatch: pytest.MonkeyPatch, prompt: PointPrompt | BoxPrompt
+) -> None:
+    """EXIF orientation 6 turns a 40x20 file into a 20x40 picture, the asset's own size."""
+    raw = Image.new("RGB", (40, 20))
+    exif = raw.getexif()
+    exif[0x0112] = 6
+    buffer = BytesIO()
+    raw.save(buffer, "JPEG", exif=exif.tobytes())
+    provider, _, model = built(monkeypatch)
+    seeing = _SeeingProcessor()
+    monkeypatch.setattr(provider, "_ready", lambda: (seeing, model, "cpu", False))
+
+    list(
+        provider.segment(
+            asked(
+                prompt,
+                PredictionTarget(
+                    asset_id=uuid4(), content=buffer.getvalue(), media_type="image/jpeg"
+                ),
+            )
+        )
+    )
+
+    assert seeing.sizes == [(20, 40)]
 
 
 def test_an_empty_mask_is_an_ordinary_answer_with_nothing_in_it(

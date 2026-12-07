@@ -18,6 +18,7 @@ number neither model expressed.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Final
 from uuid import UUID
 
 from visionset.inference.masks import shapes_from
@@ -91,6 +92,14 @@ DETECTOR_OFFER = CompatibilityQuestion(
 SEGMENTER_OFFER = CompatibilityQuestion(task=Task.SEGMENT, prompt=ModelCapability.BOX_SUGGEST)
 """What a pipeline's segmenter must answer: an outline, for a box."""
 
+MAX_SEGMENTED_DETECTIONS: Final = 100
+"""The most detections one proposal sends to the segmenter.
+
+A provider holds a full-frame mask for every box it is asked about, so a detector
+answering without limit would be unbounded in memory. The most confident are kept;
+the rest are counted in ``instances_unsegmented``.
+"""
+
 
 def propose_pipeline(
     workspace: WorkspaceService,
@@ -115,6 +124,12 @@ def propose_pipeline(
     (the pre-label default when ``None``); ``segmenter_minimum_confidence`` is the
     segmenter's own. A detection the segmenter could not outline is counted in
     ``instances_unsegmented``; none found means the segmenter is never asked.
+
+    At most :data:`MAX_SEGMENTED_DETECTIONS` detections are sent: the most
+    confident, ties keeping the detector's order. The rest are counted in
+    ``instances_unsegmented``. Detections with the same class, confidence and
+    outline are folded into one proposal, as a single model's are, and are not
+    counted.
 
     The origin names the segmenter, whose output is the label, and carries both
     stages in ``components``, so a proposal is stale when either connection's
@@ -253,6 +268,12 @@ def propose_pipeline(
             continue
         kept.append((label_class, region.confidence, region.label, box))
 
+    capped = max(0, len(kept) - MAX_SEGMENTED_DETECTIONS)
+    if capped:
+        keep = sorted(range(len(kept)), key=lambda index: -kept[index][1])
+        keep = sorted(keep[:MAX_SEGMENTED_DETECTIONS])
+        kept = [kept[index] for index in keep]
+
     segments: tuple[SegmentedMask, ...] = ()
     model_ref = str(getattr(outliner, "model_ref", ""))
     if kept:
@@ -312,7 +333,7 @@ def propose_pipeline(
 
     admits = {one.name: one.geometries for one in plan.class_geometries}
     proposals: dict[UUID, Proposal] = {}
-    unsegmented = 0
+    unsegmented = capped
     for (label_class, confidence, label, box), segment in zip(kept, segments, strict=True):
         shaped = (
             shapes_from(

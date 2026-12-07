@@ -1560,6 +1560,10 @@ becomes one polygon through [the mask pipeline](#what-happens-to-the-mask-and-th
 a mask in several pieces yields one polygon, as a click's does. A detection the segmenter gave no
 usable outline for - a mask that is empty, the wrong size, or below its floor - is dropped and
 counted in `instances_unsegmented`. When the detector finds nothing the segmenter is not asked.
+At most 100 detections are sent to the segmenter, because the provider holds a full-frame mask
+for each: the most confident are kept (ties keep the detector's order), and the rest are counted
+in `instances_unsegmented`. Detections with the same class, confidence and outline are folded
+into one proposal, as a single model's are, and are not counted.
 
 **Two numbers, never one.** `confidence` is the detector's score: the claim that the thing is of
 that class, and what an accepted label carries. `mask_confidence` is the segmenter's own score

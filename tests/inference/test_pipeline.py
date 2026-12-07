@@ -10,6 +10,7 @@ import pytest
 from tests.inference.test_prelabel import CAR, LANE, POST, Fixture
 
 from visionset.inference import ProposalSet, propose_pipeline
+from visionset.inference.pipeline import MAX_SEGMENTED_DETECTIONS
 from visionset.kernel import (
     AssetNotInJob,
     GeometryNotProduced,
@@ -335,6 +336,31 @@ def test_an_unmapped_or_unsure_detection_is_never_sent_to_the_segmenter(tmp_path
     assert [one.label_class for one in proposed.proposals] == ["lane"]
     assert made.pool.segmenter_asked[0].prompt == BoxPrompt(boxes=((30.0, 20.0, 24.0, 20.0),))
     made.fixture.close()
+
+
+def test_only_the_most_confident_detections_are_segmented_and_the_rest_are_counted(
+    tmp_path: Path,
+) -> None:
+    extra = 5
+    total = MAX_SEGMENTED_DETECTIONS + extra
+    regions = tuple(
+        PredictedRegion(
+            label="car",
+            confidence=0.5 if index < extra else 0.9,
+            geometry=BboxGeometry(x=float(index % 40), y=float(index // 40), width=8, height=8),
+        )
+        for index in range(total)
+    )
+    made = _world(tmp_path, regions=regions)
+    proposed = made.propose()
+
+    (asked,) = made.pool.segmenter_asked
+    assert isinstance(asked.prompt, BoxPrompt)
+    assert len(asked.prompt.boxes) == MAX_SEGMENTED_DETECTIONS
+    assert (0.0, 0.0, 8.0, 8.0) not in asked.prompt.boxes
+    assert asked.prompt.boxes[0] == (float(extra), 0.0, 8.0, 8.0), "the detector's order is kept"
+    assert proposed.instances_unsegmented == extra
+    assert len(proposed.proposals) == MAX_SEGMENTED_DETECTIONS
 
 
 @pytest.mark.parametrize(
