@@ -95,10 +95,12 @@ interface Served {
   readonly accepted: { proposals: { id: string }[]; intent: string }[];
   /** Resolve to let a held answer through; absent answers at once. */
   hold: Promise<void> | null;
+  /** Called once a held answer has been handed to, or refused by, the browser. */
+  onAnswered: (() => void) | null;
 }
 
 async function serveProposals(page: Page): Promise<Served> {
-  const served: Served = { asked: [], accepted: [], hold: null };
+  const served: Served = { asked: [], accepted: [], hold: null, onAnswered: null };
   const stored: Wire["AnnotationOut"][] = [];
   await page.route("**/inference/connections", (route) =>
     route.fulfill({ json: { items: [DETECTOR], total: 1 } satisfies Wire["ConnectionPage"] }),
@@ -109,6 +111,7 @@ async function serveProposals(page: Page): Promise<Served> {
     const assetId = /assets\/([^/]+)\/proposals/.exec(route.request().url())![1]!;
     if (served.hold !== null) await served.hold;
     await route.fulfill({ json: proposalSet(assetId) as never }).catch(() => undefined);
+    served.onAnswered?.();
   });
   await page.route("**/assets/*/proposals/accept", async (route) => {
     const body = route.request().postDataJSON() as { intent: string; proposals: (Record<string, unknown> & { id: string })[] };
@@ -191,8 +194,11 @@ test("an answer that arrives after moving to the next frame is never shown there
   await expect(page.getByTestId("proposal-asking")).toBeVisible();
   await page.getByTestId("next-asset").click();
   await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  const answered = new Promise<void>((resolve) => {
+    served.onAnswered = resolve;
+  });
   release();
-  await page.waitForTimeout(300);
+  await answered;
   await expect(page.getByTestId("proposal-row")).toHaveCount(0);
   await expect(page.getByTestId("proposal-candidate")).toHaveCount(0);
   expect(served.accepted).toHaveLength(0);
