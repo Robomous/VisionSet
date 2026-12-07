@@ -230,7 +230,7 @@ beforeEach(() => {
     const path = new URL(request.url).pathname;
     if (request.method === "GET") return json(read(path));
     const body = await request.clone().text();
-    sent.push({ method: request.method, path, body });
+    sent.push({ method: request.method, path, body: body === "" ? decodeURIComponent(new URL(request.url).search) : body });
     const asked = /^\/jobs\/[^/]+\/assets\/([^/]+)\/proposals$/.exec(path);
     if (asked !== null) {
       if (hold !== null) await hold.wait;
@@ -394,6 +394,29 @@ describe("reviewing and accepting", () => {
     expect(await screen.findByTestId("mask-section")).toBeTruthy();
   });
 
+  it("the next save does not create the accepted rows again, and undoing one deletes it through the save", async () => {
+    await openPage();
+    await propose();
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    await userEvent.click(screen.getByTestId("proposal-check-" + id(1)));
+    await userEvent.click(screen.getByTestId("proposal-accept-selected"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("1"));
+    const storedId = stored[0]!["id"] as string;
+    const writes = (): Sent[] => sent.filter((one) => one.path.endsWith("/annotations"));
+
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes()).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(writes().length).toBeGreaterThan(0));
+    expect(writes().map((one) => one.method)).toEqual(["DELETE"]);
+    expect(writes()[0]!.body).toContain(storedId);
+  });
+
   it("a stale acceptance keeps the candidates and says to propose again", async () => {
     acceptRefusal = { status: 409, code: "PROPOSAL_STALE" };
     await openPage();
@@ -417,6 +440,8 @@ describe("reviewing and accepting", () => {
     await userEvent.keyboard("j");
     await userEvent.keyboard("x");
     expect(rows()).toHaveLength(6);
+    await userEvent.keyboard("{Control>}a{/Control}");
+    expect(accepts()).toHaveLength(0);
     await userEvent.keyboard("a");
     await waitFor(() => expect(accepts()).toHaveLength(1));
     expect((JSON.parse(accepts()[0]!.body) as { proposals: { id: string }[] }).proposals.map((one) => one.id)).toEqual([id(2)]);
@@ -440,6 +465,46 @@ describe("staleness", () => {
     expect(rows()).toHaveLength(0);
     expect(document.querySelectorAll('[data-testid="proposal-candidate"]')).toHaveLength(0);
     expect(accepts()).toHaveLength(0);
+  });
+
+  it("an answer held across a model revision change on the same asset is dropped", async () => {
+    const queryClient = harnessQueryClient();
+    renderWithData(
+      <TooltipProvider>
+        <AnnotationPage jobId={JOB} />
+      </TooltipProvider>,
+      { queryClient },
+    );
+    await screen.findByTestId("annotation-page");
+    const latch = held();
+    await propose();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    connections = [connection(DETECTOR, "detector", "v2")];
+    await queryClient.refetchQueries({ queryKey: inferenceKeys.connections() });
+    await waitFor(() => expect(screen.queryByTestId("proposal-asking")).toBeNull());
+    latch.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(rows()).toHaveLength(0);
+    expect(screen.getByTestId("proposal-run")).toBeTruthy();
+  });
+
+  it("a model that leaves the list is not swapped for another", async () => {
+    const queryClient = harnessQueryClient();
+    connections = [connection(DETECTOR, "detector"), connection(OTHER, "other")];
+    renderWithData(
+      <TooltipProvider>
+        <AnnotationPage jobId={JOB} />
+      </TooltipProvider>,
+      { queryClient },
+    );
+    await screen.findByTestId("annotation-page");
+    await userEvent.click(await screen.findByTestId("proposal-open"));
+    await userEvent.click(await screen.findByTestId("proposal-model"));
+    await userEvent.click(screen.getByRole("option", { name: "other" }));
+    connections = [connection(DETECTOR, "detector")];
+    await queryClient.refetchQueries({ queryKey: inferenceKeys.connections() });
+    await screen.findByTestId("proposal-withdrawn");
+    expect((screen.getByTestId("proposal-run") as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("a new model revision clears what the old revision proposed", async () => {

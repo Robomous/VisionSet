@@ -646,7 +646,8 @@ counts *shown · selected · rejected*.
 Candidates are drawn on the picture as dashed, non-writing shapes: boxes, rotated boxes,
 polygons, masks (their traced boundary), polylines and keypoints joined by the class skeleton. A
 selected candidate has a solid edge and a stronger fill, the focused one a white halo, and a low
-confidence recedes like a suggestion. A click on a candidate toggles its selection.
+confidence recedes like a suggestion. Under the select tool, a click on a candidate toggles its
+selection; every other tool keeps its own presses.
 
 - **Accept selected (n)** and **Accept all shown (n)** (every candidate the filters leave
   visible) save local edits first, then send the kept proposals unchanged, with their origin, for

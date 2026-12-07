@@ -88,6 +88,8 @@ export interface ProposalReviewOptions {
 
 export interface ProposalReviewConfig {
   readonly loading: boolean;
+  /** The model, task or outline step chosen is no longer offered; nothing is asked until another is chosen. */
+  readonly withdrawn: boolean;
   readonly models: ProposalModels;
   readonly connection: Connection | undefined;
   readonly onConnection: (id: string) => void;
@@ -163,11 +165,17 @@ export function useProposalReview({
   const items = connections.data?.items ?? NO_CONNECTIONS;
   const catalog = useMemo(() => (providers.data === undefined ? [] : entriesOf(providers.data.items)), [providers.data]);
   const models = useMemo(() => proposalModels(items, schema, catalog), [items, schema, catalog]);
-  const connection = models.candidates.find((one) => one.id === connectionId) ?? models.candidates[0];
+  // A choice that is no longer offered is never swapped for another: the ask waits for a new one.
+  const connection =
+    connectionId === null ? models.candidates[0] : models.candidates.find((one) => one.id === connectionId);
   const tasks = useMemo(() => (connection === undefined ? [] : proposalTasks(connection, schema)), [connection, schema]);
-  const task = chosenTask !== null && tasks.includes(chosenTask) ? chosenTask : (tasks[0] ?? null);
+  const task = chosenTask === null ? (tasks[0] ?? null) : tasks.includes(chosenTask) ? chosenTask : null;
   const outliners = useMemo(() => outlinersFor(items, connection), [items, connection]);
   const outliner = outliners.find((one) => one.id === outlinerId);
+  const withdrawn =
+    (connectionId !== null && connection === undefined) ||
+    (chosenTask !== null && task === null) ||
+    (outlinerId !== null && outliner === undefined);
   const shapes = useMemo((): readonly GeometryType[] => {
     if (connection === undefined) return [];
     return outliner === undefined ? proposalShapes(connection, task) : ["polygon"];
@@ -205,7 +213,7 @@ export function useProposalReview({
   const acceptProposals = useAcceptProposals(jobId, assetId);
 
   function propose(): void {
-    if (readOnly || connection === undefined || key === null) return;
+    if (readOnly || withdrawn || acceptingNow.current || connection === undefined || key === null) return;
     const floor = minimumOf(minimum);
     if (floor === undefined || Object.keys(classGeometries).length === 0) return;
     inFlight.current?.abort();
@@ -299,7 +307,10 @@ export function useProposalReview({
           toast.success(count === 1 ? "Accepted 1 proposal" : `Accepted ${count} proposals`);
         },
         (error: unknown) => {
-          setState((current) => acceptRefused(current, now.serial, refusalProse(error)));
+          const prose = refusalProse(error);
+          // The session moved on while the acceptance was out; the refusal still has to be seen.
+          if (live.current.serial !== now.serial || live.current.status !== "shown") toast.error(prose);
+          setState((current) => acceptRefused(current, now.serial, prose));
         },
       )
       .finally(() => {
@@ -337,10 +348,12 @@ export function useProposalReview({
     onOpen: setOpen,
     config: {
       loading: connections.isPending,
+      withdrawn,
       models,
       connection,
       onConnection: (id) => {
         setConnectionId(id);
+        setChosenTask(null);
         setOutlinerId(null);
       },
       tasks,

@@ -599,8 +599,8 @@ export interface AnnotatorCanvasProps {
   readonly focusedSuggestion?: number | null;
   /**
    * An automatic proposal review the host holds. Its visible candidates are drawn
-   * as candidates, never as annotations; a plain press on one is reported through
-   * `onToggleProposal` and goes nowhere else.
+   * as candidates, never as annotations. Under the select tool, a plain press on
+   * one is reported through `onToggleProposal` and goes nowhere else.
    */
   readonly proposals?: ProposalReviewState | null;
   readonly onToggleProposal?: (id: string) => void;
@@ -1676,6 +1676,23 @@ export function AnnotatorCanvas({
     const point = imagePoint(event);
     if (point === null) return;
 
+    // Only under the select tool with nothing in progress, so a candidate never
+    // takes a press meant for a drawing tool, the brush, a joint or a prompt point.
+    if (
+      proposals !== null &&
+      onToggleProposal !== undefined &&
+      !event.altKey &&
+      suggestion === null &&
+      tool === "select" &&
+      interactionNow.current.type === "idle"
+    ) {
+      const hit = candidateAt(proposals, point, assetTolerances(viewNow.current.zoom).shape, maskCache);
+      if (hit !== null) {
+        onToggleProposal(hit);
+        return;
+      }
+    }
+
     // The suggest mode: this press is a prompt point, and the machine hears
     // nothing at all. Placed after the pan branch so a secondary press still
     // pans — a person refining a suggestion needs to move around the picture —
@@ -1684,14 +1701,6 @@ export function AnnotatorCanvas({
     //
     // A session with no handler swallows the press rather than falling through,
     // for the reason the prop's docstring gives.
-    if (proposals !== null && onToggleProposal !== undefined && !event.altKey) {
-      const hit = candidateAt(proposals, point, assetTolerances(viewNow.current.zoom).shape, maskCache);
-      if (hit !== null) {
-        onToggleProposal(hit);
-        return;
-      }
-    }
-
     if (suggestion !== null) {
       // The stage surround is not the asset. The pane spans the whole viewport
       // on purpose (see the input surface's note below), so `point` here can be

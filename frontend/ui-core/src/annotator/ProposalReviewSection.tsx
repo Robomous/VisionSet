@@ -64,6 +64,7 @@ export function ProposalReviewSection({ review }: { readonly review: ProposalRev
             className="size-7 pointer-coarse:size-10"
             aria-label="Close proposals and discard them"
             data-testid="proposal-close"
+            disabled={review.accepting}
             onClick={() => {
               review.discard();
               review.onOpen(false);
@@ -195,6 +196,12 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
         {badFloor && <p className="text-xs text-destructive">A number from 0 to 1, or empty.</p>}
       </div>
 
+      {config.withdrawn && (
+        <p className="text-xs text-destructive" data-testid="proposal-withdrawn">
+          The model, task or outline step chosen is no longer offered here — choose again.
+        </p>
+      )}
+
       {noClass && (
         <p className="text-xs text-muted-foreground" data-testid="proposal-no-class">
           No class in the pinned schema holds what this model draws.
@@ -224,7 +231,7 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
           size="sm"
           className="h-8 text-xs pointer-coarse:h-10"
           data-testid="proposal-run"
-          disabled={config.connection === undefined || noClass || badFloor}
+          disabled={config.connection === undefined || config.withdrawn || noClass || badFloor}
           onClick={review.propose}
         >
           Propose on this asset
@@ -306,6 +313,7 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
   const busy = review.accepting;
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
     const focused = state.focused;
     const key = event.key;
     let handled = true;
@@ -420,7 +428,7 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
         <Alert variant="destructive" data-testid="proposal-accept-refusal">
           <AlertDescription className="flex flex-col items-start gap-1">
             <span>{state.refusal}</span>
-            <Button variant="outline" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-again" onClick={review.propose}>
+            <Button variant="outline" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-again" disabled={busy} onClick={review.propose}>
               Propose again
             </Button>
           </AlertDescription>
@@ -503,6 +511,7 @@ function Row({
       <Checkbox
         aria-label={`Select ${candidate.labelClass} ${confidencePercent(candidate.confidence)}`}
         data-testid={`proposal-check-${candidate.id}`}
+        tabIndex={-1}
         checked={selected}
         onCheckedChange={() => review.toggle(candidate.id)}
       />
@@ -528,6 +537,7 @@ function Row({
         className="size-6 shrink-0 pointer-coarse:size-10"
         aria-label={`Reject ${candidate.labelClass} ${confidencePercent(candidate.confidence)}`}
         data-testid={`proposal-reject-${candidate.id}`}
+        tabIndex={-1}
         onMouseDown={keepCanvasFocus}
         onClick={(event) => {
           event.stopPropagation();
