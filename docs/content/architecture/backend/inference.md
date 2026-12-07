@@ -571,6 +571,26 @@ share `resolve_offers` and `plan_for`, so what a plan says is what a run asks. W
 stateless, and what that does and does not prove, is in
 [the offers decision](../decisions/a-model-is-offered-as-tuples-never-as-sets.md#amended-1491-what-shipped-and-where-it-differs).
 
+The editor's review of a proposal is local until the person accepts it. Rejected and discarded
+proposals never reach the server.
+
+```mermaid
+sequenceDiagram
+    participant E as Editor
+    participant R as Routes
+    participant S as ProposalService
+
+    E->>R: POST /jobs/{job}/assets/{asset}/proposals
+    R-->>E: proposals with origin (nothing stored)
+    Note over E: filter, select, reject locally
+    E->>R: save local edits (commit)
+    E->>R: POST .../proposals/accept (kept only, unchanged, intent reviewed)
+    R->>S: accept
+    S-->>R: stored rows, or a refusal
+    R-->>E: rows
+    Note over E: adopted as one undo step
+```
+
 ## A detector's boxes prompt a segmenter, and both stages are named
 
 `visionset.inference.propose_pipeline` is `propose` with two connections: a detector offering

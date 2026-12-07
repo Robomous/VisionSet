@@ -379,6 +379,44 @@ sequenceDiagram
     Kernel-->>API: accept or refuse
 ```
 
+### Automatic proposal review
+
+`core/interaction/proposalReview.ts` is a headless session over the proposals one ask returns.
+It is DOM-free, imports no React, is exported from the package root and passes the same three
+gates as the rest of `core/`. The ui-core hook `useProposalReview` drives it, and the canvas only
+receives `proposals` and `onToggleProposal`; the painter and the hit test are adapters.
+
+```mermaid
+stateDiagram-v2
+    [*] --> idle
+    idle --> asking: ask(serial, key)
+    asking --> shown: answer with proposals
+    asking --> none: answer empty
+    asking --> refused: refusal
+    asking --> idle: key changes, aborted
+    shown --> idle: discard, key changes
+    shown --> asking: propose again
+    none --> asking: propose again
+    refused --> asking: propose again
+    shown --> shown: some accepted, or an acceptance refused (candidates kept)
+    shown --> idle: the last ones accepted
+    shown --> none: the last one rejected
+```
+
+Each ask carries a serial and a context key (job, asset, pinned schema version, connection and
+model revision, task, segmenter and revision). A key change clears the session and aborts the
+request through an `AbortController`; an answer for an older serial or another key is dropped, so
+a late answer cannot land on another frame. Selection, rejection and the class, task and
+confidence filters are session state, and the two accept scopes are derived from it: the
+visible selection, or everything the filters show. *Accept and edit* is the host's: the selection,
+then ending the review. Rejected proposals leave the session and are never sent.
+
+The session holds no geometry editing: a candidate is the server's proposal, unchanged, until
+accepted. Acceptance is save-first, then one call that carries the kept proposals; the stored
+rows are adopted as a single undo step in the shapes history, and masks and poses each as one
+step in their own. Keys come from `PROPOSAL_REVIEW_BINDINGS` in `core/input/bindings.ts`, the
+registry the shortcut sheet reads.
+
 ### Who is authoritative
 
 ```mermaid
