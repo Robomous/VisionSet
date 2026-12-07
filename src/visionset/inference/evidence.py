@@ -921,3 +921,118 @@ def d_fine(model_id: str, revision: str, size: str) -> AdmissionEvidence:
         ),
         integrity=(manifest_integrity(model_id, revision, on=DFINE_READ_ON),),
     )
+
+
+UPERNET_READ_ON: Final = date(2026, 12, 6)
+"""When the UperNet entries' own sources were read."""
+
+_MMSEG_COMMIT: Final = "f67ef9c128eb2b643beaed8eb518c9fa09eb0912"
+_MMSEG_REPO: Final = "https://github.com/open-mmlab/mmsegmentation"
+_MMSEG_CONVNEXT: Final = f"{_MMSEG_REPO}/blob/{_MMSEG_COMMIT}/configs/convnext"
+_CONVNEXT_COMMIT: Final = "048efcea897d999aed302f2639b6270aedf8d4c8"
+_ADE20K_COMMIT: Final = "df5ee67bfe143f3e0cbd5d3929aeeb817a256cbc"
+
+_UPERNET_SIZES: Final = {
+    "tiny": (
+        "ConvNeXt-T",
+        "upernet_convnext_tiny_fp16_512x512_160k_ade20k_20220227_124553-cad485de.pth",
+        "convnext-tiny_3rdparty_32xb128-noema_in1k_20220301-795e9634.pth",
+    ),
+    "base": (
+        "ConvNeXt-B",
+        "upernet_convnext_base_fp16_512x512_160k_ade20k_20220227_181227-02a24fc6.pth",
+        "convnext-base_3rdparty_32xb128-noema_in1k_20220301-2a0ee547.pth",
+    ),
+}
+"""Each curated size: its backbone, the mmsegmentation checkpoint the Hub weights were
+converted from, and the ImageNet-1k backbone checkpoint its config initialises from."""
+
+
+def upernet_convnext(model_id: str, revision: str, size: str) -> AdmissionEvidence:
+    """An UperNet ConvNeXt ADE20K semantic segmenter, MIT in OpenMMLab's Hub organisation.
+
+    Only the tiny and base sizes publish ``model.safetensors``; small and large
+    publish only ``pytorch_model.bin`` and are not built here.
+
+    Raises:
+        ValueError: ``size`` is not one of the curated two.
+    """
+    if size not in _UPERNET_SIZES:
+        raise ValueError(f"{size!r} is not a curated UperNet ConvNeXt size")
+    backbone, checkpoint, pretrained = _UPERNET_SIZES[size]
+    config = f"upernet_convnext_{size}_fp16_512x512_160k_ade20k"
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            Evidence(
+                source=f"https://huggingface.co/{model_id}/blob/{revision}/README.md",
+                revision=revision,
+                verified_on=UPERNET_READ_ON,
+                verdict=_PERMITTED,
+                license="MIT",
+                note=(
+                    "the model card's license metadata at the pinned commit, in the openmmlab "
+                    "Hub organisation (OpenMMLab, whose members include OpenMMLab maintainers); "
+                    "the card says it was written by the Hugging Face team that converted the "
+                    f"upstream checkpoint, {checkpoint}, from mmsegmentation's model zoo "
+                    "(provenance), and the safetensors file was added by a conversion pull "
+                    "request merged into the same repository"
+                ),
+            ),
+        ),
+        base_model=(
+            _read(
+                f"https://github.com/facebookresearch/ConvNeXt/blob/{_CONVNEXT_COMMIT}/README.md",
+                _CONVNEXT_COMMIT,
+                _PERMITTED,
+                f"the backbone is {backbone}, initialised from {pretrained}, mmclassification's "
+                "conversion of the official ImageNet-1k ConvNeXt weights, by the mmsegmentation "
+                f"config ({_MMSEG_CONVNEXT}/{config}.py and configs/_base_/models/"
+                "upernet_convnext.py); the official repository says 'This project is released "
+                "under the MIT license'",
+                license="MIT",
+                on=UPERNET_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                f"https://github.com/CSAILVision/ADE20K/blob/{_ADE20K_COMMIT}/README.md#terms",
+                _ADE20K_COMMIT,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: trained 160k iterations on ADE20K's 150-class scene parsing "
+                f"split ({config}). The README's terms of use (https://ade20k.csail.mit.edu/terms) "
+                "allow the images 'only for non-commercial research and "
+                "educational purposes' and license the annotations BSD-3-Clause; neither speaks "
+                "of trained models, and the publisher's explicit MIT for these weights settles "
+                "them",
+                on=UPERNET_READ_ON,
+            ),
+            _read(
+                f"{_MMSEG_CONVNEXT}/README.md",
+                _MMSEG_COMMIT,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the {backbone} backbone was pre-trained on ImageNet-1k (the "
+                "README's pre-trained model table). ImageNet's terms are for non-commercial "
+                "research and education and are silent about trained models; settled by the "
+                "publisher's explicit MIT for these weights",
+                on=UPERNET_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=UPERNET_READ_ON),
+            _read(
+                f"{_MMSEG_CONVNEXT}/README.md",
+                _MMSEG_COMMIT,
+                _PERMITTED,
+                f"the ADE20K table links {checkpoint} as the {config} model, and the transformers "
+                "conversion script for UperNet ConvNeXt names the same file for this repository. "
+                "mmsegmentation is Apache-2.0, and its LICENSES.md lists only SegFormer and DEST "
+                "under other terms, neither of them UperNet or ConvNeXt",
+                license="Apache-2.0",
+                on=UPERNET_READ_ON,
+            ),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=UPERNET_READ_ON),),
+    )

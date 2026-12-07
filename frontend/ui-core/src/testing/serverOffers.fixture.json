@@ -968,6 +968,71 @@
           "supported": true
         }
       }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "upernet.UperNetForSemanticSegmentation",
+          "hint": "ConvNeXt tiny \u2014 512 px input, ADE20K's 150 scene classes as exclusive masks",
+          "model_id": "openmmlab/upernet-convnext-tiny",
+          "model_revision": "876ffc56b819a829448f7e81e9f8606deef6fb65",
+          "provider_id": "upernet",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        },
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
+          "capability": "class_list",
+          "family": "upernet.UperNetForSemanticSegmentation",
+          "hint": "ConvNeXt base \u2014 512 px input, the more accurate ADE20K semantic masks here",
+          "model_id": "openmmlab/upernet-convnext-base",
+          "model_revision": "13a9c410ff779f25236a8d24802d2742e4694e9c",
+          "provider_id": "upernet",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "upernet.UperNetForSemanticSegmentation": "class_list"
+      },
+      "offers": {
+        "upernet.UperNetForSemanticSegmentation": [
+          {
+            "modality": "image",
+            "produces": [
+              "mask"
+            ],
+            "prompt": "class_list",
+            "task": "semantic"
+          }
+        ]
+      },
+      "provider_id": "upernet",
+      "runtime": {
+        "upernet.UperNetForSemanticSegmentation": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
     }
   ]
 }

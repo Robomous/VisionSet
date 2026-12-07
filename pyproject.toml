@@ -206,6 +206,7 @@ rf-detr = "visionset.inference.rfdetr_provider:RfDetrProvider"
 dfine = "visionset.inference.dfine_provider:DFineProvider"
 siglip = "visionset.inference.siglip_provider:SiglipProvider"
 owl = "visionset.inference.owl_provider:OwlProvider"
+upernet = "visionset.inference.upernet_provider:UperNetProvider"
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 
