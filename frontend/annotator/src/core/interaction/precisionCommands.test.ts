@@ -8,9 +8,13 @@ import { ASSET, SCHEMA } from "../state/_sample";
 import type { Annotation, Geometry, Point } from "../types";
 import { BOX_ID, OBB_ID, PATH_ID, POLY_ID, box, path, polygon, rotatedBox } from "./_scene";
 import {
+  alignCommand,
+  alignRefusal,
   applySimplifiedPolygonCommand,
   deletePolygonVertexCommand,
   deletePolygonVertexRefusal,
+  distributeCommand,
+  distributeRefusal,
   insertPolygonVertexAfterCommand,
   mergePolygonsCommand,
   mergePolygonsRefusal,
@@ -124,6 +128,21 @@ describe("nudge", () => {
     expect(withoutGeometry(annotationById(store.document, BOX_ID))).toEqual(withoutGeometry(annotationById(document, BOX_ID)));
   });
 
+  it("leaves provenance, model reference, confidence, job and inference on a nudged proposal", () => {
+    const document = scene();
+    const store = oneStep(document, nudgeCommand(document, [BOX_ID, OBB_ID], 5, 5));
+    for (const id of [BOX_ID, OBB_ID]) {
+      expect(annotationById(store.document, id)).toMatchObject({
+        provenance: "model",
+        model_ref: "detector@3",
+        confidence: 0.82,
+        job_id: "job-7",
+        inference: { model_id: "m", model_revision: "r" },
+        attributes: { occluded: true },
+      });
+    }
+  });
+
   it("cuts the delta for the whole group at the frame edge", () => {
     const document = scene();
     const store = new AnnotatorStore(document);
@@ -141,6 +160,101 @@ describe("nudge", () => {
     const corner = documentWith({ ...box(), geometry: { type: "bbox", x: 0, y: 0, width: 10, height: 10 } });
     expect(nudgeRefusal(corner, [BOX_ID], -1, 0)).toBe("unchanged");
     expect(nudgeCommand(corner, [BOX_ID], -1, 0)).toBeNull();
+  });
+});
+
+function boxAt(id: string, x: number, y: number, width: number, height: number): Annotation {
+  return proposed({ ...box(), id, geometry: { type: "bbox", x, y, width, height } });
+}
+
+function arranged(): AnnotationDocument {
+  return documentWith(boxAt("a", 100, 50, 40, 40), boxAt("b", 200, 120, 60, 40), boxAt("c", 500, 300, 20, 20), tag());
+}
+
+describe("align", () => {
+  const ids = ["a", "b", "c"];
+
+  it("lines every shape up on the selection's edge or middle as one undo step", () => {
+    const document = arranged();
+    const left = oneStep(document, alignCommand(document, ids, "left"));
+    expect(ids.map((id) => geometryOf(left, id))).toEqual([
+      { type: "bbox", x: 100, y: 50, width: 40, height: 40 },
+      { type: "bbox", x: 100, y: 120, width: 60, height: 40 },
+      { type: "bbox", x: 100, y: 300, width: 20, height: 20 },
+    ]);
+    const right = oneStep(document, alignCommand(document, ids, "right"));
+    expect(ids.map((id) => (geometryOf(right, id) as { x: number }).x)).toEqual([480, 460, 500]);
+    const top = oneStep(document, alignCommand(document, ids, "top"));
+    expect(ids.map((id) => (geometryOf(top, id) as { y: number }).y)).toEqual([50, 50, 50]);
+    const bottom = oneStep(document, alignCommand(document, ids, "bottom"));
+    expect(ids.map((id) => (geometryOf(bottom, id) as { y: number }).y)).toEqual([280, 280, 300]);
+    const middle = oneStep(document, alignCommand(document, ids, "centre-x"));
+    expect(ids.map((id) => (geometryOf(middle, id) as { x: number; width: number }).x + 0.5 * (geometryOf(middle, id) as { width: number }).width)).toEqual([310, 310, 310]);
+    oneStep(document, alignCommand(document, ids, "centre-y"));
+  });
+
+  it("aligns a polygon, a polyline and a rotated box by their extents", () => {
+    const document = scene();
+    const store = oneStep(document, alignCommand(document, [POLY_ID, PATH_ID, OBB_ID], "left"));
+    expect(pointsOf(geometryOf(store, POLY_ID))[0][0]).toBeCloseTo(180 - 44.641, 2);
+    expect(pointsOf(geometryOf(store, PATH_ID))[0][0]).toBeCloseTo(180 - 44.641, 2);
+    expect(geometryOf(store, OBB_ID)).toEqual(geometryOf(new AnnotatorStore(document), OBB_ID));
+  });
+
+  it("keeps every field but geometry, and leaves a shape already in place untouched", () => {
+    const document = arranged();
+    const store = oneStep(document, alignCommand(document, ids, "right"));
+    for (const id of ids) {
+      expect(withoutGeometry(annotationById(store.document, id))).toEqual(withoutGeometry(annotationById(document, id)));
+    }
+    expect(annotationById(store.document, "c")).toBe(annotationById(document, "c"));
+  });
+
+  it("refuses fewer than two shapes, a tag, nothing moving, and a shape that would leave the frame", () => {
+    const document = arranged();
+    expect(alignRefusal(document, ["a"], "left")).toBe("too-few-selected");
+    expect(alignRefusal(document, [], "left")).toBe("empty-selection");
+    expect(alignRefusal(document, ["a", TAG_ID], "left")).toBe("not-editable");
+    expect(alignRefusal(document, ["a", "gone"], "left")).toBe("missing");
+    expect(alignRefusal(documentWith(boxAt("a", 10, 10, 20, 20), boxAt("b", 10, 60, 20, 20)), ["a", "b"], "left")).toBe("unchanged");
+    const overhang = documentWith(boxAt("a", 100, 50, 40, 40), proposed({ ...rotatedBox(), geometry: { type: "obb", cx: 5, cy: 100, width: 80, height: 40, angle: 0 } }));
+    expect(alignRefusal(overhang, ["a", OBB_ID], "left")).toBe("out-of-frame");
+    expect(alignCommand(overhang, ["a", OBB_ID], "left")).toBeNull();
+  });
+});
+
+describe("distribute", () => {
+  const ids = ["a", "b", "c"];
+
+  it("spaces the gaps equally, outermost two fixed, as one undo step", () => {
+    const document = arranged();
+    const store = oneStep(document, distributeCommand(document, ids, "horizontal"));
+    expect(ids.map((id) => (geometryOf(store, id) as { x: number }).x)).toEqual([100, 290, 500]);
+    expect(withoutGeometry(annotationById(store.document, "b"))).toEqual(withoutGeometry(annotationById(document, "b")));
+    const vertical = oneStep(document, distributeCommand(document, ids, "vertical"));
+    expect(ids.map((id) => (geometryOf(vertical, id) as { y: number }).y)).toEqual([50, 175, 300]);
+  });
+
+  it("orders by position, not by selection order", () => {
+    const document = arranged();
+    const store = oneStep(document, distributeCommand(document, ["c", "a", "b"], "horizontal"));
+    expect(ids.map((id) => (geometryOf(store, id) as { x: number }).x)).toEqual([100, 290, 500]);
+  });
+
+  it("refuses fewer than three shapes, a tag, and shapes already evenly spaced", () => {
+    const document = arranged();
+    expect(distributeRefusal(document, ["a", "b"], "horizontal")).toBe("too-few-selected");
+    expect(distributeRefusal(document, ["a", "b", TAG_ID], "horizontal")).toBe("not-editable");
+    const even = documentWith(boxAt("a", 100, 50, 20, 20), boxAt("b", 200, 50, 20, 20), boxAt("c", 300, 50, 20, 20));
+    expect(distributeRefusal(even, ids, "horizontal")).toBe("unchanged");
+  });
+
+  it("is offered by the selection only from three shapes", () => {
+    const document = arranged();
+    expect(selectionTransforms(document, ["a"])).toMatchObject({ align: false, distribute: false });
+    expect(selectionTransforms(document, ["a", "b"])).toMatchObject({ align: true, distribute: false });
+    expect(selectionTransforms(document, ids)).toMatchObject({ align: true, distribute: true });
+    expect(selectionTransforms(document, ["a", "b", TAG_ID])).toMatchObject({ align: false, distribute: false });
   });
 });
 

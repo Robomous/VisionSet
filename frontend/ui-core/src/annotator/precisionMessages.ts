@@ -1,7 +1,7 @@
 import { MIN_BBOX_SIZE, type PrecisionRefusal } from "@visionset/annotator";
 
 /** Which control asked, where one code reads differently for it. */
-export type PrecisionContext = "bbox" | "obb" | "nudge" | "rotate" | "vertex" | "simplify" | "split" | "merge";
+export type PrecisionContext = "bbox" | "obb" | "nudge" | "rotate" | "vertex" | "simplify" | "split" | "merge" | "arrange";
 
 const MASK_HINT = "Paint the region as a mask instead: a mask holds holes and separate parts.";
 
@@ -23,6 +23,7 @@ const MESSAGES: Readonly<Record<PrecisionRefusal, string>> = {
   "chord-outside": "A cut between those two vertices would leave the polygon or run along its edge.",
   "invalid-tolerance": "Enter a tolerance above 0 px.",
   "not-two-polygons": "Select exactly two polygons to merge.",
+  "too-few-selected": "Select two shapes to align, or three to space evenly.",
   "class-differs": "Only two polygons of the same class can merge.",
   disjoint: `These polygons share no edge, so joined they would be two parts. ${MASK_HINT}`,
   overlapping: "These polygons overlap. Merge joins polygons that share an edge; it does not union overlapping ones.",
@@ -31,6 +32,10 @@ const MESSAGES: Readonly<Record<PrecisionRefusal, string>> = {
 
 const IN_CONTEXT: Partial<Record<PrecisionContext, Partial<Record<PrecisionRefusal, string>>>> = {
   obb: { "out-of-frame": "The centre must lie on the image." },
+  arrange: {
+    "out-of-frame": "That would carry a shape outside the image.",
+    "too-few-selected": "Spacing needs at least three shapes.",
+  },
   simplify: {
     "too-few-vertices": "That tolerance would leave fewer than three vertices. Lower it.",
     "self-intersecting": "That tolerance would make the polygon cross itself. Lower it.",

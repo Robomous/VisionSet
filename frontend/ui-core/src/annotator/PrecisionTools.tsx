@@ -11,8 +11,12 @@ import {
   NUDGE_STEP_FAR,
   PRECISION_EDITS,
   ROTATE_STEPS,
+  alignCommand,
+  alignRefusal,
   annotationById,
   bboxFromFields,
+  distributeCommand,
+  distributeRefusal,
   mergePolygonsCommand,
   mergePolygonsRefusal,
   nudgeCommand,
@@ -28,13 +32,31 @@ import {
   setObbRefusal,
   type Annotation,
   type AnnotationDocument,
+  type AlignEdge,
   type AnnotatorStore,
   type BboxGeometry,
+  type DistributeAxis,
   type ObbGeometry,
   type PrecisionRefusal,
   type Selection,
 } from "@visionset/annotator";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Merge, RotateCcw, RotateCw } from "lucide-react";
+import {
+  AlignHorizontalDistributeCenter,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignHorizontalJustifyStart,
+  AlignVerticalDistributeCenter,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Merge,
+  RotateCcw,
+  RotateCw,
+} from "lucide-react";
 import { useId, useState } from "react";
 import type { JSX, KeyboardEvent } from "react";
 
@@ -51,6 +73,20 @@ const NUDGES = [
   { name: "Down", dx: 0, dy: 1, Icon: ArrowDown },
   { name: "Right", dx: 1, dy: 0, Icon: ArrowRight },
 ] as const;
+
+const ALIGNS = [
+  { edge: "left", label: "Align left edges", Icon: AlignHorizontalJustifyStart },
+  { edge: "centre-x", label: "Align horizontal centres", Icon: AlignHorizontalJustifyCenter },
+  { edge: "right", label: "Align right edges", Icon: AlignHorizontalJustifyEnd },
+  { edge: "top", label: "Align top edges", Icon: AlignVerticalJustifyStart },
+  { edge: "centre-y", label: "Align vertical centres", Icon: AlignVerticalJustifyCenter },
+  { edge: "bottom", label: "Align bottom edges", Icon: AlignVerticalJustifyEnd },
+] as const satisfies readonly { readonly edge: AlignEdge; readonly label: string; readonly Icon: unknown }[];
+
+const DISTRIBUTES = [
+  { axis: "horizontal", label: "Distribute horizontally", Icon: AlignHorizontalDistributeCenter },
+  { axis: "vertical", label: "Distribute vertically", Icon: AlignVerticalDistributeCenter },
+] as const satisfies readonly { readonly axis: DistributeAxis; readonly label: string; readonly Icon: unknown }[];
 
 /** Whether the selection holds anything a precision edit could apply to. */
 function offersAny(document: AnnotationDocument, selection: Selection): boolean {
@@ -89,7 +125,7 @@ export function PrecisionTools({
   }
 
   return (
-    <div className="flex max-h-[45vh] shrink-0 flex-col gap-2 overflow-y-auto border-t border-border pt-2" data-testid="precision-tools">
+    <div className="flex max-h-[45vh] min-h-0 shrink flex-col gap-2 overflow-y-auto border-t border-border pt-2" data-testid="precision-tools">
       <div className="flex items-center justify-between px-1">
         <span className="text-sm font-medium">Precision</span>
         <span className="text-xs text-muted-foreground tabular-nums" data-testid="precision-count">
@@ -97,13 +133,21 @@ export function PrecisionTools({
         </span>
       </div>
 
-      {single !== null && <NumericForm key={single.id} store={store} annotation={single} readOnly={readOnly} />}
+      {single !== null && <NumericForm key={`numeric-${single.id}`} store={store} annotation={single} readOnly={readOnly} />}
 
       <NudgeRow
         store={store}
         blocked={locked ?? (transforms.refusal === null ? null : precisionMessage(transforms.refusal, "nudge"))}
         onRefusal={explain}
       />
+      {selected.length >= 2 && (
+        <ArrangeRow
+          store={store}
+          blocked={locked ?? (transforms.refusal === null ? null : precisionMessage(transforms.refusal, "nudge"))}
+          distributable={selected.length >= 3}
+          onRefusal={explain}
+        />
+      )}
       {selected.some((one) => one.geometry.type === "obb") && (
         <RotateRow
           store={store}
@@ -121,7 +165,7 @@ export function PrecisionTools({
 
       {single?.geometry.type === "polygon" && (
         <VertexRegion
-          key={single.id}
+          key={`vertices-${single.id}`}
           store={store}
           annotationId={single.id}
           geometry={single.geometry}
@@ -176,6 +220,55 @@ function NudgeRow({ store, blocked, onRefusal }: { readonly store: AnnotatorStor
         </OptionButton>
       ))}
       <span className="text-xs text-muted-foreground">Shift+arrows: {NUDGE_STEP_FAR} px</span>
+    </div>
+  );
+}
+
+function ArrangeRow({
+  store,
+  blocked,
+  distributable,
+  onRefusal,
+}: {
+  readonly store: AnnotatorStore;
+  readonly blocked: string | null;
+  readonly distributable: boolean;
+  readonly onRefusal: Explain;
+}): JSX.Element {
+  function align(edge: AlignEdge): void {
+    const command = alignCommand(store.document, store.selection, edge);
+    if (command !== null) store.execute(command);
+    onRefusal(command === null ? alignRefusal(store.document, store.selection, edge) : null, "arrange");
+  }
+  function distribute(axis: DistributeAxis): void {
+    const command = distributeCommand(store.document, store.selection, axis);
+    if (command !== null) store.execute(command);
+    onRefusal(command === null ? distributeRefusal(store.document, store.selection, axis) : null, "arrange");
+  }
+  return (
+    <div className="flex flex-col gap-2" role="group" aria-label="Align and distribute the selection">
+      <div className="flex flex-wrap items-center gap-1 px-1">
+        <span className="w-12 text-xs text-muted-foreground">Align</span>
+        {ALIGNS.map(({ edge, label, Icon }) => (
+          <OptionButton key={edge} label={label} disabled={blocked} testId={`precision-align-${edge}`} onPress={() => align(edge)}>
+            <Icon className="size-4" aria-hidden="true" />
+          </OptionButton>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center gap-1 px-1">
+        <span className="w-12 text-xs text-muted-foreground">Space</span>
+        {DISTRIBUTES.map(({ axis, label, Icon }) => (
+          <OptionButton
+            key={axis}
+            label={label}
+            disabled={blocked ?? (distributable ? null : precisionMessage("too-few-selected", "arrange"))}
+            testId={`precision-distribute-${axis}`}
+            onPress={() => distribute(axis)}
+          >
+            <Icon className="size-4" aria-hidden="true" />
+          </OptionButton>
+        ))}
+      </div>
     </div>
   );
 }

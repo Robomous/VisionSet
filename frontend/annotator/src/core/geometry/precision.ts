@@ -42,7 +42,8 @@ export type PrecisionRefusal =
   | "class-differs"
   | "disjoint"
   | "overlapping"
-  | "would-have-hole";
+  | "would-have-hole"
+  | "too-few-selected";
 
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly reason: PrecisionRefusal };
 
@@ -182,6 +183,109 @@ export function translatedBy<G extends TranslatableGeometry>(geometry: G, dx: nu
     default:
       return { ...geometry, points: geometry.points.map(([x, y]): Point => [x + dx, y + dy]) };
   }
+}
+
+export type AlignEdge = "left" | "right" | "top" | "bottom" | "centre-x" | "centre-y";
+export type DistributeAxis = "horizontal" | "vertical";
+
+/** The axis-aligned extent a shape occupies: a rotated box by its corners. */
+function extentOf(geometry: TranslatableGeometry): Bounds & { readonly x: number; readonly y: number } {
+  if (geometry.type === "bbox") {
+    return { x: Math.min(geometry.x, geometry.x + geometry.width), y: Math.min(geometry.y, geometry.y + geometry.height), width: Math.abs(geometry.width), height: Math.abs(geometry.height) };
+  }
+  if (geometry.type === "obb") {
+    const corners = obbCorners(geometry);
+    const xs = corners.map(([x]) => x);
+    const ys = corners.map(([, y]) => y);
+    return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  }
+  return polygonBbox(geometry);
+}
+
+const EPSILON = 1e-9;
+
+function cleaned(delta: number): number {
+  return Math.abs(delta) < EPSILON ? 0 : delta;
+}
+
+/** Whether moving each shape by its own delta leaves it where the frame rules put it. */
+function inFrame(geometries: readonly TranslatableGeometry[], deltas: readonly Point[], bounds: Bounds): boolean {
+  return geometries.every((geometry, at) => {
+    const [dx, dy] = deltas[at];
+    const [minX, maxX, minY, maxY] = allowedRange(geometry, bounds);
+    return dx >= minX - EPSILON && dx <= maxX + EPSILON && dy >= minY - EPSILON && dy <= maxY + EPSILON;
+  });
+}
+
+function settled(geometries: readonly TranslatableGeometry[], deltas: readonly Point[], bounds: Bounds): Outcome<readonly Point[]> {
+  const cut = deltas.map(([dx, dy]): Point => [cleaned(dx), cleaned(dy)]);
+  if (cut.every(([dx, dy]) => dx === 0 && dy === 0)) return refusedWith("unchanged");
+  return inFrame(geometries, cut, bounds) ? accepted(cut) : refusedWith("out-of-frame");
+}
+
+/**
+ * Each shape's own translation to line its extent up on the selection's: the
+ * leftmost edge, the rightmost, or the middle of the whole. Refused, never
+ * clamped, when that would carry a shape out of frame.
+ */
+export function alignDeltas(
+  geometries: readonly TranslatableGeometry[],
+  edge: AlignEdge,
+  bounds: Bounds,
+): Outcome<readonly Point[]> {
+  if (geometries.length < 2) return refusedWith("too-few-selected");
+  const extents = geometries.map(extentOf);
+  const left = Math.min(...extents.map((e) => e.x));
+  const top = Math.min(...extents.map((e) => e.y));
+  const right = Math.max(...extents.map((e) => e.x + e.width));
+  const bottom = Math.max(...extents.map((e) => e.y + e.height));
+  const deltas = extents.map((e): Point => {
+    switch (edge) {
+      case "left":
+        return [left - e.x, 0];
+      case "right":
+        return [right - (e.x + e.width), 0];
+      case "top":
+        return [0, top - e.y];
+      case "bottom":
+        return [0, bottom - (e.y + e.height)];
+      case "centre-x":
+        return [(left + right) / 2 - (e.x + e.width / 2), 0];
+      case "centre-y":
+        return [0, (top + bottom) / 2 - (e.y + e.height / 2)];
+    }
+  });
+  return settled(geometries, deltas, bounds);
+}
+
+/**
+ * Each shape's own translation to space the selection evenly along an axis: the
+ * outermost two stay, the rest move so every gap between neighbouring extents is
+ * equal. Needs three shapes; refused, never clamped, out of frame.
+ */
+export function distributeDeltas(
+  geometries: readonly TranslatableGeometry[],
+  axis: DistributeAxis,
+  bounds: Bounds,
+): Outcome<readonly Point[]> {
+  if (geometries.length < 3) return refusedWith("too-few-selected");
+  const horizontal = axis === "horizontal";
+  const spans = geometries.map((geometry, at) => {
+    const e = extentOf(geometry);
+    return { at, start: horizontal ? e.x : e.y, size: horizontal ? e.width : e.height };
+  });
+  const ordered = [...spans].sort((a, b) => a.start - b.start || a.at - b.at);
+  const first = ordered[0];
+  const last = ordered[ordered.length - 1];
+  const gap = (last.start + last.size - first.start - ordered.reduce((sum, s) => sum + s.size, 0)) / (ordered.length - 1);
+  const deltas: Point[] = geometries.map(() => [0, 0]);
+  let cursor = first.start;
+  for (const s of ordered) {
+    const shift = cursor - s.start;
+    deltas[s.at] = horizontal ? [shift, 0] : [0, shift];
+    cursor += s.size + gap;
+  }
+  return settled(geometries, deltas, bounds);
 }
 
 /** The vertex a step of `delta` from `index` lands on, wrapping round a ring. */

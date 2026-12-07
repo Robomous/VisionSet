@@ -315,6 +315,10 @@ the geometry only, so class, attributes, provenance, `model_ref` and confidence 
   is reduced so that every shape stays in the frame. A press on one shape of a multi-selection
   drags the whole selection in the same way, staged with `stage-many` and committed as one step.
   A selection that holds a tag drags only the pressed shape.
+- **Align and distribute** of two or more translatable shapes (distribute needs three). Each
+  shape gets its own delta from the extent of the selection, so the result is one command and one
+  undo step. A rotated box counts by its corners. Unlike a nudge, a delta that would leave a shape
+  outside the frame is refused (`out-of-frame`), because one delta cannot be shared.
 - **Stepped rotation** of rotated boxes. Each one turns about its own centre and lands on a
   multiple of the step (1°, 15° or 90°). It is offered only when every selected shape is a rotated
   box.
@@ -329,6 +333,19 @@ the geometry only, so class, attributes, provenance, `model_ref` and confidence 
   edges. The result keeps the first polygon's fields. Overlapping, disjoint and hole-enclosing
   pairs are refused, because the polygon wire carries neither holes nor multiple parts. An
   overlap union is not attempted.
+
+The panel never edits the document itself. A control calls a builder, passes the command to
+`store.execute`, and shows the refusal code's sentence when the builder answers `null`:
+
+```mermaid
+flowchart LR
+    Panel["PrecisionTools panel / arrow keys"] -->|"selection + values"| Builders["precisionCommands\nbuilder or Refusal"]
+    Builders -->|"Command"| Store["store.execute\none history step"]
+    Builders -->|"PrecisionRefusal"| Message["precisionMessages\nsentence under the control"]
+    Store --> Document["document revision"]
+    Document --> Autosave["autosave\ndebounced, or first on frame change"]
+    Store -.->|"undo / redo"| Document
+```
 
 ### Review and save
 

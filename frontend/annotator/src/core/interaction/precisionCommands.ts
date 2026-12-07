@@ -13,14 +13,18 @@
 import { offersPrecisionEdit, type PrecisionEdit } from "../capabilities/geometry";
 import { insertPolygonVertex, movePolygonVertex, removePolygonVertex } from "../geometry/polygon";
 import {
+  alignDeltas,
   bboxFromFields,
+  distributeDeltas,
   isTranslatable,
   obbFromFields,
   rigidDelta,
   rotatedByStep,
   snapPointToShapes,
   translatedBy,
+  type AlignEdge,
   type BboxFields,
+  type DistributeAxis,
   type ObbFields,
   type Outcome,
   type PrecisionRefusal,
@@ -45,7 +49,7 @@ import {
   replaceAnnotation,
   type AnnotationDocument,
 } from "../state/document";
-import type { Annotation, Geometry, PolygonGeometry } from "../types";
+import type { Annotation, Geometry, Point, PolygonGeometry } from "../types";
 
 type Plan = Command | PrecisionRefusal;
 
@@ -92,6 +96,10 @@ export interface SelectionTransforms {
   readonly translate: boolean;
   /** Turn every selected rotated box by a step. */
   readonly rotateStep: boolean;
+  /** Two or more translatable shapes: align their edges or centres. */
+  readonly align: boolean;
+  /** Three or more translatable shapes: space them evenly along an axis. */
+  readonly distribute: boolean;
   /** Which typed-value form applies: one box or one rotated box selected. */
   readonly numeric: "bbox" | "obb" | null;
   /** One polygon selected: vertex navigation, insert, delete, nudge, snap. */
@@ -122,7 +130,7 @@ function every(annotations: readonly Annotation[], edit: PrecisionEdit): boolean
 export function selectionTransforms(document: AnnotationDocument, selection: Iterable<string>): SelectionTransforms {
   const found = resolved(document, selection);
   if (typeof found === "string") {
-    return { translate: false, rotateStep: false, numeric: null, vertices: false, simplify: false, split: false, merge: false, refusal: found };
+    return { translate: false, rotateStep: false, align: false, distribute: false, numeric: null, vertices: false, simplify: false, split: false, merge: false, refusal: found };
   }
   const single = found.length === 1 ? found[0] : null;
   const type = single?.geometry.type;
@@ -130,6 +138,8 @@ export function selectionTransforms(document: AnnotationDocument, selection: Ite
   return {
     translate,
     rotateStep: every(found, "rotate-step"),
+    align: translate && found.length >= 2,
+    distribute: translate && found.length >= 3,
     numeric: type === "bbox" || type === "obb" ? type : null,
     vertices: single !== null && every(found, "vertices"),
     simplify: single !== null && every(found, "simplify"),
@@ -163,6 +173,65 @@ export function nudgeCommand(document: AnnotationDocument, ids: Iterable<string>
 
 export function nudgeRefusal(document: AnnotationDocument, ids: Iterable<string>, dx: number, dy: number): PrecisionRefusal | null {
   return refusalOf(planNudge(document, ids, dx, dy));
+}
+
+function planArrange(
+  document: AnnotationDocument,
+  ids: Iterable<string>,
+  label: string,
+  deltasOf: (geometries: readonly TranslatableGeometry[]) => Outcome<readonly Point[]>,
+  minimum: number,
+): Plan {
+  const found = resolved(document, ids);
+  if (typeof found === "string") return found;
+  if (!every(found, "translate")) return "not-editable";
+  if (found.length < minimum) return "too-few-selected";
+  const geometries = found.map((annotation) => annotation.geometry as TranslatableGeometry);
+  return outcome(deltasOf(geometries), (deltas) => {
+    const moved = found.flatMap((annotation, at) => {
+      const [dx, dy] = deltas[at];
+      return dx === 0 && dy === 0 ? [] : [{ ...annotation, geometry: translatedBy(geometries[at], dx, dy) }];
+    });
+    return documentCommand(label, (current) => moved.reduce(replaceAnnotation, current));
+  });
+}
+
+function planAlign(document: AnnotationDocument, ids: Iterable<string>, edge: AlignEdge): Plan {
+  return planArrange(document, ids, "align annotations", (geometries) => alignDeltas(geometries, edge, document.asset), 2);
+}
+
+/**
+ * Every selected shape moved on one axis so its extent lines up on the
+ * selection's left, right, top or bottom edge, or on the middle of the whole, as
+ * one step. A rotated box counts by its corners. Refused, never clamped, when a
+ * shape would leave the frame.
+ */
+export function alignCommand(document: AnnotationDocument, ids: Iterable<string>, edge: AlignEdge): Command | null {
+  return commandOf(planAlign(document, ids, edge));
+}
+
+export function alignRefusal(document: AnnotationDocument, ids: Iterable<string>, edge: AlignEdge): PrecisionRefusal | null {
+  return refusalOf(planAlign(document, ids, edge));
+}
+
+function planDistribute(document: AnnotationDocument, ids: Iterable<string>, axis: DistributeAxis): Plan {
+  return planArrange(document, ids, "distribute annotations", (geometries) => distributeDeltas(geometries, axis, document.asset), 3);
+}
+
+/**
+ * Three or more shapes spaced so the gaps between neighbouring extents are equal
+ * along an axis, the two outermost staying put, as one step.
+ */
+export function distributeCommand(document: AnnotationDocument, ids: Iterable<string>, axis: DistributeAxis): Command | null {
+  return commandOf(planDistribute(document, ids, axis));
+}
+
+export function distributeRefusal(
+  document: AnnotationDocument,
+  ids: Iterable<string>,
+  axis: DistributeAxis,
+): PrecisionRefusal | null {
+  return refusalOf(planDistribute(document, ids, axis));
 }
 
 function planRotate(document: AnnotationDocument, ids: Iterable<string>, direction: -1 | 1, stepDegrees: number): Plan {

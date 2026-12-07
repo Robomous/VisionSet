@@ -356,7 +356,7 @@ export function AnnotatorPanel({
       <div className="flex min-h-0 flex-1 flex-col" data-testid="objects-region">
       <AnnotationsHead total={total} shown={shownCount} filter={filter} onFilter={setFilter} />
 
-      <div className="vs-scroll-fade-y min-h-0 flex-1 overflow-y-auto px-2 pt-0.5 pb-2" data-testid="objects-scroller" onKeyDown={moveBetweenRows}>
+      <div className="vs-scroll-fade-y min-h-32 flex-1 overflow-y-auto px-2 pt-0.5 pb-2" data-testid="objects-scroller" onKeyDown={moveBetweenRows}>
         {shownCount === 0 ? (
           <p
             className="px-1 py-4 text-center text-xs text-muted-foreground"

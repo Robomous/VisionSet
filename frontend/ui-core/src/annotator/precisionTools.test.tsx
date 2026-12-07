@@ -274,6 +274,56 @@ describe("a mixed selection", () => {
   });
 });
 
+describe("align and distribute", () => {
+  const A = wire("a", "vehicle", { type: "bbox", x: 100, y: 50, width: 40, height: 40 }, { provenance: "model", model_ref: "det@1", confidence: 0.8, job_id: "job-1" });
+  const B = wire("b", "vehicle", { type: "bbox", x: 200, y: 120, width: 60, height: 40 });
+  const C = wire("c", "vehicle", { type: "bbox", x: 500, y: 300, width: 20, height: 20 });
+
+  it("is not offered for one shape", () => {
+    render(<Panel store={storeOf([A], ["a"])} />);
+    expect(screen.queryByTestId("precision-align-left")).toBeNull();
+  });
+
+  it("aligns two shapes as one undo step and keeps provenance, but withholds spacing", async () => {
+    const store = storeOf([A, B], ["a", "b"]);
+    render(<Panel store={store} />);
+    const before = store.document;
+    const distribute = screen.getByTestId("precision-distribute-horizontal");
+    expect(distribute.getAttribute("aria-disabled")).toBe("true");
+    expect(distribute.getAttribute("aria-label")).toMatch(/at least three shapes/);
+    await userEvent.click(screen.getByTestId("precision-align-left"));
+    expect(geometryOf<BboxGeometry>(store, "b").x).toBe(100);
+    expect(store.document.annotations.get("a")).toMatchObject({ provenance: "model", model_ref: "det@1", confidence: 0.8, job_id: "job-1" });
+    store.undo();
+    expect(store.document).toBe(before);
+  });
+
+  it("spaces three shapes evenly as one undo step", async () => {
+    const store = storeOf([A, B, C], ["a", "b", "c"]);
+    render(<Panel store={store} />);
+    const before = store.document;
+    await userEvent.click(screen.getByTestId("precision-distribute-horizontal"));
+    expect(["a", "b", "c"].map((id) => geometryOf<BboxGeometry>(store, id).x)).toEqual([100, 290, 500]);
+    store.undo();
+    expect(store.document).toBe(before);
+  });
+
+  it("explains a refusal and changes nothing", async () => {
+    const store = storeOf([A, wire("o", "ship", { type: "obb", cx: 5, cy: 100, width: 80, height: 40, angle: 0 })], ["a", "o"]);
+    render(<Panel store={store} />);
+    const before = store.document;
+    await userEvent.click(screen.getByTestId("precision-align-left"));
+    expect(store.document).toBe(before);
+    expect(screen.getByTestId("precision-refusal").textContent).toMatch(/outside the image/);
+  });
+
+  it("withholds both when a tag is selected", () => {
+    render(<Panel store={storeOf([A, B, TAG], ["a", "b", "tag"])} />);
+    expect(screen.getByTestId("precision-align-left").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("precision-distribute-vertical").getAttribute("aria-disabled")).toBe("true");
+  });
+});
+
 describe("the polygon's vertices", () => {
   it("steps, inserts, nudges with Alt+arrow and deletes, each one undo step", async () => {
     const store = storeOf([POLY], ["poly"]);

@@ -194,6 +194,35 @@ test("nudge, typed values, rotation, simplify, split and merge survive an autosa
   await expect(page.getByTestId("vertex-count")).toHaveText("6 vertices");
 });
 
+test("align and distribute a multi-selection as undoable steps that autosave and keep provenance", async ({ page }) => {
+  const sent: Request[] = [];
+  await openJob(page, sent, undefined, undefined, { obb: true }, frameSeeds());
+  const frame = await frameOf(page, JOB_ASSET);
+
+  await pick(page, frame, 70, 65);
+  await shiftClick(page, frame.at(357, 50));
+  await expect(page.getByTestId("precision-distribute-horizontal")).toHaveAttribute("aria-disabled", "true");
+  await shiftClick(page, frame.at(447, 50));
+  await expect(page.getByTestId("precision-count")).toHaveText("3 selected");
+  await expect(page.getByTestId("precision-distribute-horizontal")).not.toHaveAttribute("aria-disabled", "true");
+
+  await page.getByTestId("precision-align-top").click();
+  await page.getByTestId("precision-distribute-horizontal").click();
+  await focusCanvas(page);
+  await page.keyboard.press("ControlOrMeta+z");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await settled(page);
+
+  const written = lastWritten(sent);
+  expect(written.get("proposed-box")).toMatchObject({
+    geometry: { type: "bbox", x: 40, y: 30, width: 60, height: 50 },
+    provenance: "model",
+    model_ref: "simulated-detector@1",
+    confidence: 0.77,
+  });
+  expect(written.get("box-0")?.geometry).toEqual({ type: "bbox", x: 247.5, y: 30, width: 35, height: 40 });
+});
+
 test("a read-only frame shows the values with every precision edit withheld", async ({ page }) => {
   const sent: Request[] = [];
   await openJob(page, sent, undefined, { batch: "completed", job: "completed" }, { obb: true }, frameSeeds());
@@ -208,25 +237,30 @@ test("a read-only frame shows the values with every precision edit withheld", as
   expect(sent.filter((request) => request.method() !== "GET" && request.url().endsWith("/annotations"))).toEqual([]);
 });
 
-test("the precision tools stay reachable at tablet width", async ({ page }) => {
-  await page.setViewportSize({ width: 820, height: 1180 });
-  const sent: Request[] = [];
-  await openJob(page, sent, undefined, undefined, { obb: true }, frameSeeds());
-  const frame = await frameOf(page, JOB_ASSET);
-  await pick(page, frame, 200, 330);
-  const tools = page.getByTestId("precision-tools");
-  await tools.scrollIntoViewIfNeeded();
-  await expect(tools).toBeVisible();
-  const box = (await tools.boundingBox())!;
-  expect(box.x + box.width).toBeLessThanOrEqual(820);
-  await page.getByTestId("polygon-simplify-preview").click();
-  await expect(page.getByTestId("polygon-simplify-preview")).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByTestId("polygon-simplify-apply")).not.toHaveAttribute("aria-disabled", "true");
-  await shot(page, "precision-tablet-simplify-preview");
-  await page.getByTestId("polygon-simplify-cancel").click();
-  await expect(page.getByTestId("annotation-layer").locator("[data-vertex]")).toHaveCount(7);
-  await pick(page, frame, 70, 65);
-  await shot(page, "precision-tablet-bbox");
-  await pick(page, frame, 420, 160);
-  await shot(page, "precision-tablet-obb");
-});
+for (const [name, width, height] of [["portrait", 820, 1180], ["landscape", 1180, 820]] as const) {
+  test(`the precision tools stay reachable and the list stays usable on a ${name} tablet`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    const sent: Request[] = [];
+    await openJob(page, sent, undefined, undefined, { obb: true }, frameSeeds());
+    const frame = await frameOf(page, JOB_ASSET);
+    await pick(page, frame, 200, 330);
+    const tools = page.getByTestId("precision-tools");
+    await tools.scrollIntoViewIfNeeded();
+    await expect(tools).toBeVisible();
+    const box = (await tools.boundingBox())!;
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+    const list = (await page.getByTestId("objects-scroller").boundingBox())!;
+    expect(list.height).toBeGreaterThanOrEqual(120);
+    await page.getByTestId("polygon-simplify-preview").scrollIntoViewIfNeeded();
+    await page.getByTestId("polygon-simplify-preview").click();
+    await expect(page.getByTestId("polygon-simplify-preview")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("polygon-simplify-apply")).not.toHaveAttribute("aria-disabled", "true");
+    await shot(page, `precision-tablet-${name}-simplify-preview`);
+    await page.getByTestId("polygon-simplify-cancel").click();
+    await expect(page.getByTestId("annotation-layer").locator("[data-vertex]")).toHaveCount(7);
+    await pick(page, frame, 70, 65);
+    await shot(page, `precision-tablet-${name}-bbox`);
+    await pick(page, frame, 420, 160);
+    await shot(page, `precision-tablet-${name}-obb`);
+  });
+}
