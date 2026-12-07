@@ -119,6 +119,7 @@ from visionset.kernel.domain import (
     ImportLoss,
     ImportPlan,
     ImportRun,
+    InferenceComponent,
     InferenceConnection,
     InferenceProvenance,
     IngestFailure,
@@ -908,6 +909,20 @@ def inference_provenance(value: InferenceProvenance) -> shapes.InferenceProvenan
         "task": None if value.task is None else value.task.value,
         "prompt": None if value.prompt is None else value.prompt.value,
         "runtime": value.runtime,
+        "components": [inference_component(one) for one in value.components],
+    }
+
+
+def inference_component(value: InferenceComponent) -> shapes.InferenceComponent:
+    """One stage of a composite pipeline, in the order it ran."""
+    return {
+        "role": value.role.value,
+        "model_id": value.model_id,
+        "model_revision": value.model_revision,
+        "task": None if value.task is None else value.task.value,
+        "prompt": None if value.prompt is None else value.prompt.value,
+        "runtime": value.runtime,
+        "parameters": dict(value.parameters),
     }
 
 
@@ -925,6 +940,13 @@ def proposal_origin(value: ProposalOrigin) -> shapes.ProposalOrigin:
         "prompt": value.prompt.value,
         "task": None if value.task is None else value.task.value,
         "runtime": value.runtime,
+        "components": [
+            {
+                "connection_id": str(one.connection_id),
+                "component": inference_component(one.component),
+            }
+            for one in value.components
+        ],
     }
 
 

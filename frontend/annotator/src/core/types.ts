@@ -348,6 +348,19 @@ export interface InferenceProvenance {
   readonly task: string | null;
   readonly prompt: string | null;
   readonly runtime: string | null;
+  /** The stages of a composite pipeline in run order; empty for a single model. */
+  readonly components?: InferenceComponent[];
+}
+
+/** One stage of a composite pipeline. Mirrors `InferenceComponentBody`. */
+export interface InferenceComponent {
+  readonly role: string;
+  readonly model_id: string;
+  readonly model_revision: string;
+  readonly task?: string | null;
+  readonly prompt?: string | null;
+  readonly runtime?: string | null;
+  readonly parameters?: Readonly<Record<string, boolean | number | string>>;
 }
 
 /**

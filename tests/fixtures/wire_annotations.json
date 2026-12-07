@@ -15,6 +15,7 @@
       },
       "id": "917b5101-2e62-5aee-8af6-359bfc1e7a8b",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -52,6 +53,7 @@
       },
       "id": "b3ee6159-46a8-5f4f-9091-375c5b25d60a",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -89,6 +91,7 @@
       },
       "id": "30341ff9-040f-5e5b-9c04-e6b60ebd5a67",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -134,6 +137,7 @@
       },
       "id": "314dded5-c5e3-5582-aefc-a0c625e65479",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -168,6 +172,7 @@
       },
       "id": "53709b1d-bc75-5b96-a212-88104d16d2e0",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -191,6 +196,7 @@
       },
       "id": "0c4afc30-255b-5ea9-88d6-42020efb3c28",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -219,6 +225,7 @@
       },
       "id": "a11ab52a-e7f0-5843-a455-c9477708eeb0",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -247,6 +254,7 @@
       },
       "id": "d1d156dc-d59e-5976-a90d-1cf1e941ae83",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",
@@ -289,6 +297,7 @@
       },
       "id": "2d7ee8c5-776b-5695-a4e8-ced1170f0ab5",
       "inference": {
+        "components": [],
         "model_id": "yolo-v8n",
         "model_revision": "1",
         "prompt": "class_list",

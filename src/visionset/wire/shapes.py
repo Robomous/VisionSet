@@ -500,12 +500,30 @@ Geometry = (
 
 
 @closed
+class InferenceComponent(TypedDict):
+    role: str
+    model_id: str
+    model_revision: str
+    task: str | None
+    prompt: str | None
+    runtime: str | None
+    parameters: dict[str, bool | int | float | str]
+
+
+@closed
+class OriginComponent(TypedDict):
+    connection_id: str
+    component: InferenceComponent
+
+
+@closed
 class InferenceProvenance(TypedDict):
     model_id: str
     model_revision: str
     task: str | None
     prompt: str | None
     runtime: str | None
+    components: list[InferenceComponent]
 
 
 @closed
@@ -536,6 +554,7 @@ class ProposalOrigin(TypedDict):
     prompt: str
     task: str | None
     runtime: str | None
+    components: list[OriginComponent]
 
 
 @closed

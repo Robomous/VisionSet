@@ -328,6 +328,11 @@ the same way shares it; rows are never deleted. `inference_id` is not a foreign 
 and nothing else, so NULL, read as not recorded, is the truth for every existing row, and
 `model_ref` is left exactly as it was. Release manifests do not carry the record, so it moves no
 manifest hash and no release verification.
+Migration 34 appends a `components` column to `inference_provenance`, holding the ordered
+stages of a composite label as JSON ([annotations.md](annotations.md#provenance-is-the-models-own-rule-not-the-services)).
+It is additive: an existing row keeps its id and reads as no stages, a single-model row written
+afterwards keeps the id it always had, and only a composite record gets an id that includes its
+stages.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

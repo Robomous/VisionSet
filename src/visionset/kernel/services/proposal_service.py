@@ -139,6 +139,27 @@ def _require_recognised(job_id: UUID, origin: ProposalOrigin, proposals: list[Pr
             )
 
 
+def _require_stages_current(uow: UnitOfWork, origin: ProposalOrigin) -> None:
+    for stage in origin.components:
+        component = stage.component
+        connection = uow.inference_connections.get(stage.connection_id)
+        if connection is None:
+            raise ProposalStale(
+                f"connection {stage.connection_id} ran the {component.role.value} of these "
+                "proposals and no longer exists, so they cannot be confirmed; propose again"
+            )
+        if (
+            connection.model_id,
+            connection.model_revision,
+            connection.recorded_runtime,
+        ) != (component.model_id, component.model_revision, component.runtime):
+            raise ProposalStale(
+                f"connection {connection.name!r} no longer runs the {component.role.value} "
+                f"these proposals came from ({component.model_id}@{component.model_revision}); "
+                "propose again"
+            )
+
+
 def _require_current(uow: UnitOfWork, origin: ProposalOrigin, batch: Batch) -> None:
     asset = uow.assets.get(origin.asset_id)
     if asset is None or asset.content_hash != origin.content_hash:
@@ -172,6 +193,7 @@ def _require_current(uow: UnitOfWork, origin: ProposalOrigin, batch: Batch) -> N
             f"{connection.recorded_runtime or 'no recorded driver'}, and these proposals "
             f"came through {origin.runtime or 'no recorded driver'}; propose again"
         )
+    _require_stages_current(uow, origin)
 
 
 def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
@@ -190,5 +212,6 @@ def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
             task=proposal.task,
             prompt=origin.prompt,
             runtime=origin.runtime,
+            components=tuple(stage.component for stage in origin.components),
         ),
     )

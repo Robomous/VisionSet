@@ -1,11 +1,14 @@
 # usage: from visionset.kernel.domain import Annotation
 from __future__ import annotations
 
+import math
+import re
 from collections.abc import Sequence
+from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
@@ -17,6 +20,77 @@ if TYPE_CHECKING:
     from visionset.kernel.domain.inference import InferenceConnection
 
 Provenance = Literal["human", "model", "import"]
+
+
+class ComponentRole(StrEnum):
+    """What one model of a composite pipeline contributed to a label."""
+
+    DETECTOR = "detector"
+    SEGMENTER = "segmenter"
+
+
+ParameterValue = bool | int | float | str
+
+_PARAMETER_KEY = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_PARAMETER_TEXT = re.compile(r"[A-Za-z0-9._-]{1,32}")
+_FORBIDDEN_KEY_PARTS = (
+    "prompt",
+    "phrase",
+    "text",
+    "query",
+    "token",
+    "secret",
+    "credential",
+    "password",
+    "authorization",
+    "api_key",
+    "secret_key",
+    "private_key",
+    "access_key",
+)
+MAX_COMPONENT_PARAMETERS = 16
+
+
+class InferenceComponent(BaseModel):
+    """One stage of a composite pipeline, recorded as a value like ``InferenceProvenance``.
+
+    ``parameters`` hold only what changes the answer and can be replayed: a
+    threshold, a limit, a precision. Never a prompt's contents, a credential or
+    free text; the keys and values are checked for it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    role: ComponentRole
+    model_id: str = Field(min_length=1)
+    model_revision: str = Field(min_length=1)
+    task: Task | None = None
+    prompt: ModelCapability | None = None
+    runtime: str | None = None
+    parameters: dict[str, ParameterValue] = Field(default_factory=dict)
+
+    @field_validator("parameters", mode="after")
+    @classmethod
+    def _whole_floats_are_ints(cls, value: dict[str, ParameterValue]) -> dict[str, ParameterValue]:
+        return {
+            key: int(item)
+            if isinstance(item, float) and math.isfinite(item) and item.is_integer()
+            else item
+            for key, item in value.items()
+        }
+
+    @model_validator(mode="after")
+    def _parameters_are_replayable(self) -> InferenceComponent:
+        if len(self.parameters) > MAX_COMPONENT_PARAMETERS:
+            raise ValueError(f"at most {MAX_COMPONENT_PARAMETERS} parameters are recorded")
+        for key, value in self.parameters.items():
+            if not _PARAMETER_KEY.fullmatch(key) or any(p in key for p in _FORBIDDEN_KEY_PARTS):
+                raise ValueError(f"parameter {key!r} is not a recordable name")
+            if isinstance(value, float) and not math.isfinite(value):
+                raise ValueError(f"parameter {key!r} is not a finite number")
+            if isinstance(value, str) and not _PARAMETER_TEXT.fullmatch(value):
+                raise ValueError(f"parameter {key!r} must be a short token, not free text")
+        return self
 
 
 class InferenceProvenance(BaseModel):
@@ -40,6 +114,29 @@ class InferenceProvenance(BaseModel):
     prompt: ModelCapability | None = None
     #: The inference driver that ran it (``sam``, ``grounding-dino``, ``http``, …).
     runtime: str | None = None
+    #: The stages of a composite pipeline, in the order they ran, the last being
+    #: the one whose output is the label and so matching ``model_id`` and
+    #: ``model_revision``. Empty for a single model, and for every label written
+    #: before pipelines existed.
+    components: tuple[InferenceComponent, ...] = ()
+
+    @model_validator(mode="after")
+    def _components_are_a_pipeline(self) -> InferenceProvenance:
+        if not self.components:
+            return self
+        if len(self.components) < 2:
+            raise ValueError("a composite record names at least two components")
+        roles = [component.role for component in self.components]
+        if len(set(roles)) != len(roles):
+            raise ValueError("each role appears once in a composite record")
+        last = self.components[-1]
+        if (last.model_id, last.model_revision, last.runtime) != (
+            self.model_id,
+            self.model_revision,
+            self.runtime,
+        ):
+            raise ValueError("the last component must be the model that produced the label")
+        return self
 
 
 class SuggestionSource(BaseModel):

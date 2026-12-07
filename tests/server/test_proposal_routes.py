@@ -32,6 +32,7 @@ INFERENCE = {
     "task": "detect",
     "prompt": "class_list",
     "runtime": None,
+    "components": [],
 }
 
 CLASSES = [

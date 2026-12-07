@@ -80,6 +80,7 @@ import {
   type Calibration,
   type Cuboid3DGeometry,
   type Geometry,
+  type InferenceComponent,
   type InferenceProvenance,
   type KeypointSpec,
   type KeypointsGeometry,
@@ -129,7 +130,22 @@ const INFERENCE_KEY_SET: Record<keyof InferenceProvenance, true> = {
   task: true,
   prompt: true,
   runtime: true,
+  components: true,
 };
+
+const INFERENCE_KEY_SET_COMPONENT: Record<keyof InferenceComponent, true> = {
+  role: true,
+  model_id: true,
+  model_revision: true,
+  task: true,
+  prompt: true,
+  runtime: true,
+  parameters: true,
+};
+
+const INFERENCE_COMPONENT_KEYS = Object.keys(
+  INFERENCE_KEY_SET_COMPONENT,
+) as readonly (keyof InferenceComponent)[];
 
 const INFERENCE_KEYS = Object.keys(INFERENCE_KEY_SET) as readonly (keyof InferenceProvenance)[];
 
@@ -576,7 +592,46 @@ function parseInference(value: unknown): InferenceProvenance | null {
     task: requireNullableString(value["task"], "annotation.inference.task"),
     prompt: requireNullableString(value["prompt"], "annotation.inference.prompt"),
     runtime: requireNullableString(value["runtime"], "annotation.inference.runtime"),
+    components: requireArray(
+      value["components"],
+      "annotation.inference.components",
+    ).map(parseInferenceComponent),
   };
+}
+
+function parseInferenceComponent(value: unknown): InferenceComponent {
+  const what = "annotation.inference.components";
+  if (!isRecord(value)) {
+    throw new WireFormatError(`${what} must hold objects`);
+  }
+  requireExactKeys(value, INFERENCE_COMPONENT_KEYS, what);
+  const parameters = value["parameters"];
+  if (!isRecord(parameters)) {
+    throw new WireFormatError(`${what}.parameters must be an object`);
+  }
+  const checked: Record<string, boolean | number | string> = {};
+  for (const [name, item] of Object.entries(parameters)) {
+    if (typeof item !== "boolean" && typeof item !== "number" && typeof item !== "string") {
+      throw new WireFormatError(`${what}.parameters.${name} must be a boolean, number or string`);
+    }
+    checked[name] = item;
+  }
+  return {
+    role: requireString(value["role"], `${what}.role`),
+    model_id: requireString(value["model_id"], `${what}.model_id`),
+    model_revision: requireString(value["model_revision"], `${what}.model_revision`),
+    task: requireNullableString(value["task"], `${what}.task`),
+    prompt: requireNullableString(value["prompt"], `${what}.prompt`),
+    runtime: requireNullableString(value["runtime"], `${what}.runtime`),
+    parameters: checked,
+  };
+}
+
+function requireArray(value: unknown, what: string): unknown[] {
+  if (!Array.isArray(value)) {
+    throw new WireFormatError(`${what} must be an array`);
+  }
+  return value;
 }
 
 /** A whole collection, refused entirely if any member is malformed. */

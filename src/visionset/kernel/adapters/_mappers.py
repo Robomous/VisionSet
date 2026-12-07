@@ -321,9 +321,17 @@ INFERENCE_PROVENANCE_NAMESPACE: Final = UUID("c8e7cf07-96eb-4aa8-9563-ad183631cc
 """The UUIDv5 namespace ``inference_provenance`` ids are derived in. Changing it splits rows."""
 
 
+def _inference_columns(value: InferenceProvenance) -> dict[str, Any]:
+    """The stored content; ``components`` is absent for a single model, so its id never changes."""
+    columns = value.model_dump(mode="json")
+    if not value.components:
+        del columns["components"]
+    return columns
+
+
 def inference_provenance_id(value: InferenceProvenance) -> UUID:
     """The id of the stored row holding exactly ``value``: equal content, one row."""
-    canonical = json.dumps(value.model_dump(mode="json"), sort_keys=True, separators=(",", ":"))
+    canonical = json.dumps(_inference_columns(value), sort_keys=True, separators=(",", ":"))
     return uuid5(INFERENCE_PROVENANCE_NAMESPACE, canonical)
 
 
@@ -353,7 +361,7 @@ def _annotation_write_children(session: Session, entity: Annotation, *, insertin
         sqlite_insert(t.InferenceProvenanceRow)
         .values(
             id=inference_provenance_id(entity.inference),
-            **entity.inference.model_dump(mode="json"),
+            **({"components": None} | _inference_columns(entity.inference)),
         )
         .on_conflict_do_nothing(index_elements=["id"])
     )
@@ -368,7 +376,12 @@ def _inference_of(session: Session, inference_id: UUID | None) -> InferenceProve
             f"an annotation names inference record {inference_id}, which is not stored"
         )
     return InferenceProvenance.model_validate(
-        {name: getattr(row, name) for name in InferenceProvenance.model_fields}
+        {
+            name: getattr(row, name)
+            for name in InferenceProvenance.model_fields
+            if name != "components"
+        }
+        | {"components": row.components or ()}
     )
 
 

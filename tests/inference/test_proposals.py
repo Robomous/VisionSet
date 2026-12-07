@@ -45,14 +45,18 @@ from visionset.kernel.domain import (
     AssetProgress,
     BboxGeometry,
     ClassListPrompt,
+    ComponentRole,
     ConnectionType,
     GeometryType,
+    InferenceComponent,
     InferenceConnection,
     InferenceProvenance,
     LabelClass,
     ModelCapability,
+    OriginComponent,
     PredictedRegion,
     Proposal,
+    ProposalOrigin,
     ServedCapability,
     ServedFamily,
     Task,
@@ -720,3 +724,149 @@ def test_a_shape_two_offered_tasks_produce_is_attributed_to_neither() -> None:
         produces=frozenset({GeometryType.MASK}),
     )
     assert masks.task_of(GeometryType.MASK) is None
+
+
+DETECTOR_REVISION = "d1"
+
+
+def _composite(fixture: Fixture) -> tuple[ProposalOrigin, list[Proposal], InferenceConnection]:
+    """A detector-then-segmenter origin over the fixture's connection, with two proposals."""
+    detector = InferenceConnectionService(fixture.workspace).create(
+        "detector-stage",
+        connection_type=ConnectionType.HTTP,
+        model_id="acme/open-vocab",
+        model_revision=DETECTOR_REVISION,
+        endpoint_url="http://localhost:9",
+    )
+    single = _proposed(fixture).origin
+    stages = (
+        OriginComponent(
+            connection_id=detector.id,
+            component=InferenceComponent(
+                role=ComponentRole.DETECTOR,
+                model_id=detector.model_id,
+                model_revision=DETECTOR_REVISION,
+                task=Task.DETECT,
+                prompt=ModelCapability.TEXT_DETECT,
+                runtime=detector.recorded_runtime,
+                parameters={"box_threshold": 0.35},
+            ),
+        ),
+        OriginComponent(
+            connection_id=fixture.connection.id,
+            component=InferenceComponent(
+                role=ComponentRole.SEGMENTER,
+                model_id=fixture.connection.model_id,
+                model_revision=fixture.connection.model_revision,
+                task=Task.SEGMENT,
+                prompt=ModelCapability.POINT_SUGGEST,
+                runtime=single.runtime,
+            ),
+        ),
+    )
+    origin = ProposalOrigin.model_validate(single.model_dump() | {"components": stages})
+    proposals = [
+        Proposal(
+            id=proposal_id(
+                origin,
+                label_class="post",
+                confidence=0.8,
+                geometry=BboxGeometry(x=index, y=2, width=3, height=4),
+                task=Task.SEGMENT,
+            ),
+            label_class="post",
+            confidence=0.8,
+            geometry=BboxGeometry(x=index, y=2, width=3, height=4),
+            task=Task.SEGMENT,
+        )
+        for index in (1, 20)
+    ]
+    return origin, proposals, detector
+
+
+def test_a_composite_proposal_records_both_stages_through_selective_acceptance(
+    closed_set: Fixture,
+) -> None:
+    origin, proposals, _ = _composite(closed_set)
+    service = ProposalService(closed_set.workspace)
+
+    service.accept(closed_set.job_id, origin, proposals[:1], intent=AcceptIntent.REVIEWED)
+    again = service.accept(closed_set.job_id, origin, proposals, intent=AcceptIntent.REVIEWED)
+
+    (first, second) = closed_set.annotations_on(closed_set.assets[0])
+    assert again.already_accepted == 1
+    assert first.inference == second.inference
+    assert first.inference is not None
+    assert [(one.role, one.model_id, one.model_revision) for one in first.inference.components] == [
+        (ComponentRole.DETECTOR, "acme/open-vocab", DETECTOR_REVISION),
+        (ComponentRole.SEGMENTER, "acme/detector", "abc123"),
+    ]
+    assert first.inference.components[0].parameters == {"box_threshold": 0.35}
+    assert (first.inference.model_id, first.inference.model_revision) == ("acme/detector", "abc123")
+
+
+def test_composite_provenance_survives_correction_and_removal_of_both_connections(
+    closed_set: Fixture,
+) -> None:
+    origin, proposals, detector = _composite(closed_set)
+    ProposalService(closed_set.workspace).accept(
+        closed_set.job_id, origin, proposals, intent=AcceptIntent.REVIEWED
+    )
+    (label, _) = closed_set.annotations_on(closed_set.assets[0])
+    recorded = label.inference
+
+    corrected = label.model_copy(update={"geometry": BboxGeometry(x=9, y=9, width=5, height=5)})
+    closed_set.annotations.update(closed_set.job_id, [corrected])
+    connections = InferenceConnectionService(closed_set.workspace)
+    connections.delete(detector.id)
+    connections.delete(closed_set.connection.id)
+
+    kept = {one.id: one for one in closed_set.annotations_on(closed_set.assets[0])}[label.id]
+    assert kept.geometry == BboxGeometry(x=9, y=9, width=5, height=5)
+    assert kept.inference == recorded
+    assert recorded is not None and len(recorded.components) == 2
+
+
+def test_a_composite_proposal_is_stale_when_the_detector_stage_moves(closed_set: Fixture) -> None:
+    origin, proposals, detector = _composite(closed_set)
+    with closed_set.workspace.unit_of_work() as uow:
+        uow.inference_connections.update(detector.model_copy(update={"model_revision": "d2"}))
+
+    with pytest.raises(ProposalStale, match="detector"):
+        ProposalService(closed_set.workspace).accept(
+            closed_set.job_id, origin, proposals, intent=AcceptIntent.REVIEWED
+        )
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_a_composite_proposal_is_stale_when_the_detector_connection_is_gone(
+    closed_set: Fixture,
+) -> None:
+    origin, proposals, detector = _composite(closed_set)
+    InferenceConnectionService(closed_set.workspace).delete(detector.id)
+
+    with pytest.raises(ProposalStale):
+        ProposalService(closed_set.workspace).accept(closed_set.job_id, origin, proposals)
+    assert not closed_set.annotations_on(closed_set.assets[0])
+
+
+def test_the_stages_are_part_of_a_proposals_identity(closed_set: Fixture) -> None:
+    origin, proposals, _ = _composite(closed_set)
+    swapped = ProposalOrigin.model_validate(
+        origin.model_dump()
+        | {
+            "components": (
+                origin.components[0].model_copy(
+                    update={
+                        "component": origin.components[0].component.model_copy(
+                            update={"model_revision": "d9"}
+                        )
+                    }
+                ),
+                origin.components[1],
+            )
+        }
+    )
+    with pytest.raises(ProposalMismatch):
+        ProposalService(closed_set.workspace).accept(closed_set.job_id, swapped, proposals)
+    assert not closed_set.annotations_on(closed_set.assets[0])

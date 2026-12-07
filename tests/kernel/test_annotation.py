@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -192,3 +193,103 @@ def test_a_shape_two_offered_tasks_produce_records_no_task() -> None:
         ModelCapability.UNPROMPTED,
         "http",
     )
+
+
+def _stage(role: str, model: str, **extra: object) -> dict[str, object]:
+    return {"role": role, "model_id": model, "model_revision": "r1"} | extra
+
+
+def _composite(*stages: dict[str, object], model: str = "acme/sam") -> InferenceProvenance:
+    return InferenceProvenance.model_validate(
+        {"model_id": model, "model_revision": "r1", "components": stages}
+    )
+
+
+def test_a_composite_record_keeps_its_stages_in_order() -> None:
+    record = _composite(_stage("detector", "acme/dino"), _stage("segmenter", "acme/sam"))
+    assert [one.role.value for one in record.components] == ["detector", "segmenter"]
+
+
+@pytest.mark.parametrize(
+    "stages",
+    [
+        (_stage("segmenter", "acme/sam"),),
+        (_stage("detector", "acme/dino"), _stage("detector", "acme/sam")),
+        (_stage("segmenter", "acme/sam"), _stage("detector", "acme/dino")),
+    ],
+)
+def test_a_composite_record_needs_two_distinct_roles_ending_at_the_producer(
+    stages: tuple[dict[str, object], ...],
+) -> None:
+    with pytest.raises(ValidationError):
+        _composite(*stages)
+
+
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"prompt": "a red car"},
+        {"api_key": "x"},
+        {"label": "a red car on the left"},
+        {"Threshold": 1},
+        {"box_threshold\n": 1},
+        {"t": float("inf")},
+        {"mode": "fp16\n"},
+    ],
+)
+def test_a_component_never_records_prompts_secrets_or_free_text(
+    parameters: dict[str, object],
+) -> None:
+    with pytest.raises(ValidationError):
+        _composite(
+            _stage("detector", "acme/dino", parameters=parameters),
+            _stage("segmenter", "acme/sam"),
+        )
+
+
+def test_a_single_model_record_has_no_components_and_keeps_its_stored_id() -> None:
+    from uuid import uuid5
+
+    from visionset.kernel.adapters._mappers import (
+        INFERENCE_PROVENANCE_NAMESPACE,
+        inference_provenance_id,
+    )
+
+    record = InferenceProvenance(model_id="acme/sam", model_revision="r1", runtime="sam")
+    legacy = {
+        "model_id": "acme/sam",
+        "model_revision": "r1",
+        "task": None,
+        "prompt": None,
+        "runtime": "sam",
+    }
+    expected = uuid5(
+        INFERENCE_PROVENANCE_NAMESPACE, json.dumps(legacy, sort_keys=True, separators=(",", ":"))
+    )
+    assert record.components == ()
+    assert inference_provenance_id(record) == expected
+
+
+def test_a_composite_record_does_not_change_the_manifest_form_of_a_label() -> None:
+    plain = _make(provenance="model", model_ref="acme/sam@r1", confidence=0.9)
+    composite = plain.model_copy(
+        update={
+            "inference": _composite(
+                _stage("detector", "acme/dino"), _stage("segmenter", "acme/sam")
+            )
+        }
+    )
+    assert _manifest_annotation(composite).model_dump_json() == (
+        _manifest_annotation(plain).model_dump_json()
+    )
+
+
+def test_a_whole_float_parameter_is_the_same_record_as_the_int() -> None:
+    def record(value: float) -> InferenceProvenance:
+        return _composite(
+            _stage("detector", "acme/dino", parameters={"limit": value}),
+            _stage("segmenter", "acme/sam"),
+        )
+
+    assert record(1.0) == record(1)
+    assert record(1.0).components[0].parameters == {"limit": 1}

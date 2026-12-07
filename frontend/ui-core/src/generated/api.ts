@@ -6591,10 +6591,34 @@ export interface components {
          */
         ImageFormat: "jpeg" | "png";
         /**
+         * InferenceComponentBody
+         * @description One stage of a composite pipeline. `parameters` never hold a prompt's contents.
+         */
+        InferenceComponentBody: {
+            /** Model Id */
+            model_id: string;
+            /** Model Revision */
+            model_revision: string;
+            /** Parameters */
+            parameters?: {
+                [key: string]: boolean | number | string;
+            };
+            /** Prompt */
+            prompt?: string | null;
+            /** Role */
+            role: string;
+            /** Runtime */
+            runtime?: string | null;
+            /** Task */
+            task?: string | null;
+        };
+        /**
          * InferenceProvenanceOut
          * @description How a model produced a label. A null field was not recorded; it never means "none".
          */
         InferenceProvenanceOut: {
+            /** Components */
+            components?: components["schemas"]["InferenceComponentBody"][];
             /** Model Id */
             model_id: string;
             /** Model Revision */
@@ -7151,6 +7175,18 @@ export interface components {
             prompt: string;
             /** Task */
             task: string;
+        };
+        /**
+         * OriginComponentBody
+         * @description A pipeline stage and the connection that ran it.
+         */
+        OriginComponentBody: {
+            component: components["schemas"]["InferenceComponentBody"];
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
         };
         /**
          * ParameterKind
@@ -8163,6 +8199,8 @@ export interface components {
              * Format: uuid
              */
             asset_id: string;
+            /** Components */
+            components?: components["schemas"]["OriginComponentBody"][];
             /**
              * Connection Id
              * Format: uuid

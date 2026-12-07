@@ -491,6 +491,16 @@ name would be invented. What the prompt *said* - the phrases, the points - is ne
 ([persistence](persistence.md#migrations-and-format_version)); it is not part of a
 [release manifest](releases.md), so no published release's hash or verification changes.
 
+**A composite label records every stage.** When a pipeline made the label - a detector's box
+prompting a segmenter, say - the record carries `components`: the stages in the order they ran,
+each with its `role` (`detector` or `segmenter`), model id and revision, task, prompt kind,
+driver and `parameters`. The last stage produced the label, so it must match the record's own
+`model_id` and `model_revision`; a composite record names at least two stages and each role once.
+`parameters` hold only replayable values - a threshold, a limit - under names that are not a
+prompt, a credential or free text, and their string values are short tokens. An empty
+`components` is a single model, and is what every earlier label has. See
+[a composite label records every stage](architecture/decisions/a-composite-label-records-every-stage.md).
+
 **A second door writes the same provenance unattended.** `AnnotationService.enter_unreviewed` is
 the only other way a `provenance="model"` annotation enters a workspace, and the two doors differ
 on both ends. `add` accepts an asset that is `unannotated`, `annotated` or `pre_labeled` and
