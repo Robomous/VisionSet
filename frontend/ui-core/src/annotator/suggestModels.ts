@@ -20,8 +20,10 @@
 import type { SuggestibleGeometryType } from "@visionset/annotator";
 
 import {
+  BOX_CAPABILITY,
   DETECT_CAPABILITY,
   SUGGEST_CAPABILITY,
+  defaultModel,
   isUsable,
   type Connection,
   } from "../data/inferenceQueries";
@@ -84,6 +86,45 @@ export function suggestModels(
     if (reason !== null) unavailable.push({ connection, reason });
   }
   return { outline, detect, unavailable };
+}
+
+const BOXES_FOR_WORDS: ModelQuestion = { task: "detect", prompt: DETECT_CAPABILITY, geometries: ["bbox"] };
+const OUTLINES_FOR_BOXES: ModelQuestion = { task: "segment", prompt: BOX_CAPABILITY, geometries: ["polygon"] };
+
+/** The two stages of Detect and outline: who finds, who outlines, and the alternatives to the outliner. */
+export interface OutlinePipeline {
+  readonly detector: Connection;
+  readonly outliner: Connection;
+  /** Every connection that could outline for this detector, in the list's own order. */
+  readonly outliners: readonly Connection[];
+}
+
+/**
+ * The pair Detect and outline would run, or `null` when none can.
+ *
+ * Each stage is matched against one offer at a time, never against the union of
+ * a model's offers, and the two must be different connections — one connection
+ * cannot be both stages, which the server refuses. The class must admit a
+ * polygon, because the outlines are what gets written. Preferences are never
+ * constraints: one that no longer fits falls back to the first that does.
+ */
+export function outlinePipeline(
+  connections: readonly Connection[] | undefined,
+  kinds: readonly SuggestibleGeometryType[],
+  preferredDetectorId?: string | null,
+  preferredOutlinerId?: string | null,
+): OutlinePipeline | null {
+  if (connections === undefined || !kinds.includes("polygon")) return null;
+  const ready = connections.filter(isUsable);
+  const detectors = modelsFor(ready, BOXES_FOR_WORDS);
+  const outlinersOf = (detector: Connection) =>
+    modelsFor(ready, OUTLINES_FOR_BOXES).filter((one) => one.id !== detector.id);
+  const paired = detectors.filter((one) => outlinersOf(one).length > 0);
+  const detector = defaultModel(paired, preferredDetectorId);
+  if (detector === undefined) return null;
+  const outliners = outlinersOf(detector);
+  const outliner = defaultModel(outliners, preferredOutlinerId);
+  return outliner === undefined ? null : { detector, outliner, outliners };
 }
 
 /** A device as people say it: `Apple GPU`, `CPU`; a device outside the list reads as itself. */

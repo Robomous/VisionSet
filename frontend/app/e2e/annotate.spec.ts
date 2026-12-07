@@ -25,7 +25,16 @@ import {
   saveNow,
   zoomWheel,
 } from "./_frame";
-import { BATCH, JOB, openedWorld, openJob, progressStore, READY_SAM, serveApi } from "./_wireApiStub";
+import {
+  BATCH,
+  JOB,
+  openedWorld,
+  openJob,
+  progressStore,
+  READY_SAM,
+  serveApi,
+  serveDetectAndOutline,
+} from "./_wireApiStub";
 
 test("the page loads the job's assets, its pinned schema and its progress", async ({ page }) => {
   const sent: Request[] = [];
@@ -3285,6 +3294,56 @@ test("detect all proposes every instance, and accepting two of five is one undo 
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("object-count")).toHaveText("2");
   await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
+
+  await page.getByTestId("tool-undo").click();
+  await expect(page.getByTestId("object-count")).toHaveText("0");
+  await page.getByTestId("tool-redo").click();
+  await expect(page.getByTestId("object-count")).toHaveText("2");
+});
+
+/**
+ * Detect and outline, in a real browser: a detector finds the held class, a segmenter outlines
+ * each find, a click leaves one out, and Accept stores the rest through the accept route as one
+ * undo step. The proposals and accept routes are faked here: no model runs in this suite.
+ */
+test("detect and outline proposes outlines, and accepting two of three is one undo step", async ({ page }) => {
+  const sent: Request[] = [];
+  await openJob(page, sent, undefined, undefined, undefined, undefined, true);
+  const accepted: unknown[] = [];
+  const { asked } = await serveDetectAndOutline(page, accepted);
+
+  await page.getByTestId("tool-suggest").click();
+  await expect(page.getByTestId("suggest-idle")).toBeVisible();
+  await expect(page.getByTestId("suggest-detect-outline")).toHaveCount(0);
+  await page.getByTestId("class-row-lane-name").click();
+  await page.getByTestId("suggest-detect-outline").click();
+
+  await expect(page.getByTestId("suggestion-shape")).toHaveCount(3);
+  await expect(page.getByTestId("suggest-status")).toHaveText("3 of 3 chosen");
+  expect(asked).toEqual([
+    {
+      connection_id: "77777777-7777-4777-8777-777777777777",
+      segmenter_connection_id: "99999999-9999-4999-8999-999999999999",
+      class_geometries: { lane: ["polygon"] },
+    },
+  ]);
+
+  const second = (await page.getByTestId("suggestion-shape").nth(1).boundingBox())!;
+  await page.mouse.click(second.x + second.width / 2, second.y + second.height / 2);
+  await expect(page.getByTestId("suggest-status")).toHaveText("2 of 3 chosen");
+
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("object-count")).toHaveText("2");
+  await expect(page.getByTestId("suggestion-shape")).toHaveCount(0);
+  expect(accepted).toEqual([
+    expect.objectContaining({
+      intent: "reviewed",
+      proposals: [
+        expect.objectContaining({ id: "a0000000-0000-4000-8000-000000000001", mask_confidence: 0.96 }),
+        expect.objectContaining({ id: "a0000000-0000-4000-8000-000000000003" }),
+      ],
+    }),
+  ]);
 
   await page.getByTestId("tool-undo").click();
   await expect(page.getByTestId("object-count")).toHaveText("0");

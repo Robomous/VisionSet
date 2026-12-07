@@ -121,6 +121,9 @@ export const REFUSAL_PROSE: Record<string, string> = {
 
   // The annotation-work family — a job, and the assets inside one.
   ASSET_NOT_WRITABLE: "This asset's labeling is settled — its labels cannot be changed here.",
+  PROPOSAL_STALE: "The picture, the schema or a model changed since these were proposed — detect again.",
+  PROPOSAL_MISMATCH: "These candidates no longer match what was proposed — detect again.",
+  PIPELINE_CONNECTION_REUSED: "Detect and outline needs two different models — pick another one to outline.",
   JOB_NOT_COMPLETE: "Some assets still need annotating or skipping.",
   ASSET_NOT_IN_JOB: "This asset is not part of this job.",
 

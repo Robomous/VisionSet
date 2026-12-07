@@ -119,7 +119,7 @@ import {
   type SuggestibleGeometryType,
   type SuggestionState,
 } from "@visionset/annotator";
-import { Check, ChevronDown, Laptop, Loader2, ScanSearch, Server, TriangleAlert, X } from "lucide-react";
+import { Check, ChevronDown, Laptop, Loader2, ScanSearch, Server, Shapes, TriangleAlert, X } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -151,7 +151,7 @@ import { keepCanvasFocus } from "./keepCanvasFocus";
 import { BarSelect } from "./BarSelect";
 import { SuggestDetail } from "./SuggestDetail";
 import { SuggestModelPicker } from "./SuggestModelPicker";
-import type { UnavailableModel } from "./suggestModels";
+import { runsLine, type UnavailableModel } from "./suggestModels";
 
 /** The shapes a class admits that a segmenter can return, and which one a click asks for. */
 export interface SuggestShapeChoice {
@@ -244,6 +244,20 @@ export interface SuggestBarProps {
    * the host passes none on Browser or on a read-only page.
    */
   readonly detect?: { readonly blocker: DetectBlocker | null; readonly onDetect: () => void };
+  /**
+   * Detect and outline: a detector finds the held class, a segmenter outlines each find.
+   * Absent renders no control — no ready pair, a class that holds no polygon, Browser, or a read-only page.
+   */
+  readonly outline?: {
+    readonly detector: Connection;
+    readonly outliner: Connection;
+    /** Every model that could outline for this detector; more than one renders a choice. */
+    readonly outliners: readonly Connection[];
+    /** Whether the ask on screen came from this pipeline, so the bar names both stages. */
+    readonly active: boolean;
+    readonly onRun: () => void;
+    readonly onChooseOutliner: (connectionId: string) => void;
+  };
   /**
    * Whether the wait has lasted long enough to be worth explaining.
    *
@@ -396,6 +410,7 @@ export function SuggestBar(props: SuggestBarProps): JSX.Element {
       )}
       <StatusAction facts={facts} status={status} />
       <DetectAll facts={facts} />
+      <DetectOutline facts={facts} />
       <Detail facts={facts} />
       {props.classSlot !== undefined && (
         <>
@@ -1013,6 +1028,55 @@ function DetectAll({ facts }: { readonly facts: Facts }): JSX.Element | null {
   );
 }
 
+/**
+ * Detect and outline, beside Detect all and on the same terms: only while nothing is
+ * pending. It exists only where a ready pair does, so it has no disabled state to explain.
+ */
+function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null {
+  const outline = facts.props.outline;
+  if (outline === undefined || facts.parked || (facts.pending && !retryable(facts.session))) return null;
+  const prompt = facts.props.heldClass;
+  return (
+    <>
+      <Button
+        variant="outline"
+        size="sm"
+        className="h-8 shrink-0"
+        data-testid="suggest-detect-outline"
+        title={`${prompt === null ? "Finds the class" : `Finds “${prompt}”`} with ${outline.detector.name}, then outlines each with ${outline.outliner.name}`}
+        onMouseDown={keepCanvasFocus}
+        onClick={outline.onRun}
+      >
+        <Shapes aria-hidden="true" />
+        <span className="@max-[48rem]:sr-only">Detect and outline</span>
+      </Button>
+      {outline.outliners.length > 1 && (
+        <BarSelect
+          value={outline.outliner.id}
+          options={outline.outliners.map((one) => ({
+            value: one.id,
+            label: one.name,
+            description: runsLine(one),
+            icon: <OriginLogo origin={one.origin} className="size-3.5" decorative />,
+            testId: `suggest-outliner-${one.id}`,
+          }))}
+          onChange={outline.onChooseOutliner}
+          label={`Outline with: ${outline.outliner.name}`}
+          display={
+            <>
+              <span className="text-muted-foreground @max-[48rem]:sr-only">Outline with</span>
+              <span className="max-w-32 truncate">{outline.outliner.name}</span>
+            </>
+          }
+          testId="suggest-outliner"
+          width="w-64"
+          onReturnFocus={facts.props.onReturnFocus}
+        />
+      )}
+    </>
+  );
+}
+
 const ACCEPT_REASON_ID = "suggest-accept-reason";
 
 /**
@@ -1095,10 +1159,11 @@ function chooserName(session: SuggestionState): string {
     : `Choose candidates to accept — ${count} of ${total} chosen`;
 }
 
-/** `car 2 · 83%` — its own score, so two candidates can be told apart. */
+/** `car 2 · 83%` — its own score, so two candidates can be told apart; `· outline 91%` where a segmenter scored it too. */
 function candidateLabel(one: SuggestionState["suggestions"][number], index: number): string {
   const name = `${one.labelClass ?? "Candidate"} ${index + 1}`;
-  return one.confidence === null ? name : `${name} · ${Math.round(one.confidence * 100)}%`;
+  const scored = one.confidence === null ? name : `${name} · ${Math.round(one.confidence * 100)}%`;
+  return one.maskConfidence === undefined ? scored : `${scored} · outline ${Math.round(one.maskConfidence * 100)}%`;
 }
 
 /**
@@ -1247,17 +1312,23 @@ function pickerHooks(props: SuggestBarProps) {
  */
 function Answering({ facts }: { readonly facts: Facts }): JSX.Element | null {
   const { props } = facts;
+  const pipeline = isDetection(facts.session) && props.outline?.active === true ? props.outline : undefined;
   const server =
-    isDetection(facts.session)
+    pipeline !== undefined
+      ? pipeline.detector
+      : isDetection(facts.session)
       ? activeDetector(props)
       : facts.target === "server"
         ? ((props.candidates ?? []).find((one) => one.id === props.connectionId) ?? props.candidates?.[0])
         : undefined;
-  const name = server?.name ?? (facts.target === "browser" ? (facts.catalogModel?.label ?? facts.readyTarget?.label) : undefined);
+  const name =
+    pipeline !== undefined
+      ? `${pipeline.detector.name} → ${pipeline.outliner.name}`
+      : (server?.name ?? (facts.target === "browser" ? (facts.catalogModel?.label ?? facts.readyTarget?.label) : undefined));
   if (name === undefined) return null;
   return (
     <span
-      className="flex max-w-48 shrink-0 items-center gap-1.5 text-sm font-medium"
+      className={`flex shrink-0 items-center gap-1.5 text-sm font-medium ${pipeline === undefined ? "max-w-48" : "max-w-80"}`}
       title={server?.model_id}
       data-testid="suggest-answering"
     >

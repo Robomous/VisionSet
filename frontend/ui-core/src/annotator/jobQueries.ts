@@ -63,8 +63,10 @@ import {
 } from "@tanstack/react-query";
 
 import { useApiClient } from "../data/VisionSetDataProvider";
+import type { Proposal, ProposalAcceptance, ProposalSet } from "../data/inferenceQueries";
 import { unwrap } from "../data/errors";
 import {
+  checkAcceptProposals,
   checkAddAnnotations,
   checkCompleteJob,
   checkDeleteAnnotations,
@@ -657,6 +659,47 @@ export function useSaveAnnotations(
       void queries.invalidateQueries({ queryKey: ["batches"] });
       // Deleting an observed annotation deletes its observation, and an edit
       // moves the progress a track's status counts.
+      void queries.invalidateQueries({ queryKey: trackKeys.all });
+    },
+  });
+}
+
+/** One acceptance: the proposals a person kept, unchanged, with the origin they were made against. */
+export interface AcceptProposalsInput {
+  readonly set: ProposalSet;
+  readonly proposals: readonly Proposal[];
+}
+
+/** Store the kept proposals, all or none, as a person's own reviewed labels. */
+export function useAcceptProposals(jobId: string, assetId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: AcceptProposalsInput): Promise<ProposalAcceptance> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/assets/{asset_id}/proposals/accept", {
+          params: { path: { job_id: jobId, asset_id: assetId } },
+          body: {
+            origin: input.set.origin,
+            proposals: input.proposals.map((one) => ({
+              id: one.id,
+              task: one.task,
+              label_class: one.label_class,
+              label: one.label,
+              geometry: one.geometry,
+              confidence: one.confidence,
+              mask_confidence: one.mask_confidence ?? null,
+            })),
+            intent: "reviewed",
+          },
+        }),
+        checkAcceptProposals,
+      ),
+    onSuccess: () => {
+      void queries.invalidateQueries({ queryKey: jobKeys.annotations(jobId, assetId) });
+      void queries.invalidateQueries({ queryKey: jobKeys.progress(jobId) });
+      void queries.invalidateQueries({ queryKey: jobKeys.job(jobId) });
+      void queries.invalidateQueries({ queryKey: ["batches"] });
       void queries.invalidateQueries({ queryKey: trackKeys.all });
     },
   });

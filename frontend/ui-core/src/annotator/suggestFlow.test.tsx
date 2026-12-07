@@ -97,6 +97,10 @@ let detection: Record<string, unknown> | null = null;
 /** A latch the detect route waits on, as `suggestHold` is for the suggest route. */
 let detectHold: { readonly wait: Promise<void>; readonly release: () => void } | null = null;
 
+/** What `POST .../proposals` answers, or the refusal it answers with. */
+let proposals: Record<string, unknown> | null = null;
+let acceptRefusal: { status: number; code: string } | null = null;
+
 function held(): { readonly release: () => void } {
   let open = (): void => {};
   const wait = new Promise<void>((resolve) => {
@@ -104,6 +108,10 @@ function held(): { readonly release: () => void } {
   });
   suggestHold = { wait, release: open };
   return { release: open };
+}
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 
 function connectionRow(
@@ -270,6 +278,8 @@ beforeEach(() => {
   suggestHold = null;
   detection = null;
   detectHold = null;
+  proposals = null;
+  acceptRefusal = null;
   vi.stubGlobal("matchMedia", (query: string) => ({
     media: query,
     matches: true,
@@ -305,6 +315,39 @@ beforeEach(() => {
           status: 200,
           headers: { "content-type": "application/json" },
         });
+      }
+      if (path === `/jobs/${JOB}/assets/${ASSET}/proposals`) {
+        if (suggestHold !== null) await suggestHold.wait;
+        return json(proposals);
+      }
+      if (path === `/jobs/${JOB}/assets/${ASSET}/proposals/accept`) {
+        if (acceptRefusal !== null) {
+          return json({ code: acceptRefusal.code, message: "refused" }, acceptRefusal.status);
+        }
+        const { proposals: kept } = JSON.parse(sent[sent.length - 1].body) as {
+          proposals: Record<string, unknown>[];
+        };
+        stored = kept.map((one) => ({
+          id: crypto.randomUUID(),
+          asset_id: ASSET,
+          label_class: one["label_class"],
+          schema_version: 1,
+          geometry: one["geometry"],
+          attributes: {},
+          provenance: "model",
+          model_ref: MODEL_REF,
+          confidence: one["confidence"],
+          job_id: JOB,
+          inference: {
+            model_id: "facebook/sam2-hiera-base-plus",
+            model_revision: "main",
+            task: "segment",
+            prompt: "box_suggest",
+            runtime: "sam",
+            components: [],
+          },
+        }));
+        return json({ already_accepted: 0, written: stored });
       }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
@@ -1474,5 +1517,217 @@ describe("a refusal", () => {
     expect(asks()).toHaveLength(2);
     expect(screen.getByTestId("object-count").textContent).toBe("0");
     expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(false);
+  });
+});
+
+describe("Detect and outline", () => {
+  const DETECTOR = "77777777-7777-4777-8777-777777777777";
+  const OUTLINER = "99999999-9999-4999-8999-999999999999";
+  const IDS = ["a0000000-0000-4000-8000-000000000001", "a0000000-0000-4000-8000-000000000002", "a0000000-0000-4000-8000-000000000003"];
+
+  function detector(): Record<string, unknown> {
+    return { ...aDetector(), ...withOffers({ capabilities: ["text_detect"], produces: ["bbox"] }) };
+  }
+
+  function outliner(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+    return connectionRow("ready", {
+      id: OUTLINER,
+      name: "sam 2.1",
+      model_id: "facebook/sam2.1-hiera-large",
+      capabilities: ["box_suggest"],
+      produces: ["polygon"],
+      offers: undefined,
+      ...overrides,
+    });
+  }
+
+  function proposalSet(count = 3): Record<string, unknown> {
+    return {
+      origin: {
+        job_id: JOB,
+        asset_id: ASSET,
+        connection_id: OUTLINER,
+        content_hash: "abcdef0".padEnd(64, "0"),
+        model_id: "facebook/sam2.1-hiera-large",
+        model_ref: "facebook/sam2.1-hiera-large@main",
+        model_revision: "main",
+        prompt: "box_suggest",
+        runtime: "sam",
+        schema_version: 1,
+        task: "segment",
+        components: [],
+      },
+      plan: {
+        asked_classes: ["sign"],
+        class_geometries: [{ name: "sign", geometries: ["polygon"] }],
+        excluded_classes: [],
+        produces: ["polygon"],
+        prompt: "text_detect",
+        schema_version: 1,
+        tasks: ["segment"],
+      },
+      proposals: IDS.slice(0, count).map((id, at) => ({
+        id,
+        task: "segment",
+        label_class: "sign",
+        label: "sign",
+        geometry: {
+          type: "polygon",
+          points: [
+            [20 + at * 120, 40],
+            [100 + at * 120, 40],
+            [100 + at * 120, 100],
+          ],
+        },
+        confidence: 0.9 - at * 0.1,
+        mask_confidence: 0.95 - at * 0.1,
+      })),
+      instances_unsegmented: 0,
+      regions_already_tagged: 0,
+      regions_discarded: 0,
+      regions_out_of_bounds: 0,
+    };
+  }
+
+  function proposed(): readonly Record<string, unknown>[] {
+    return sent
+      .filter((row) => row.path === `/jobs/${JOB}/assets/${ASSET}/proposals`)
+      .map((row) => JSON.parse(row.body) as Record<string, unknown>);
+  }
+
+  function accepted(): readonly Record<string, unknown>[] {
+    return sent
+      .filter((row) => row.path === `/jobs/${JOB}/assets/${ASSET}/proposals/accept`)
+      .map((row) => JSON.parse(row.body) as Record<string, unknown>);
+  }
+
+  async function outline(): Promise<void> {
+    connections = [connectionRow("ready"), detector(), outliner()];
+    proposals = proposalSet();
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    await userEvent.click(await screen.findByTestId("suggest-detect-outline"));
+    await waitFor(() => expect(screen.getAllByTestId("suggestion-shape")).toHaveLength(3));
+  }
+
+  it("is not offered without an outline model, and Detect all stays as it was", async () => {
+    connections = [connectionRow("ready"), detector()];
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    expect(screen.queryByTestId("suggest-detect-outline")).toBeNull();
+    expect(screen.getByTestId("suggest-detect")).toBeTruthy();
+  });
+
+  it("is not offered for a class that holds no polygon", async () => {
+    connections = [connectionRow("ready"), detector(), outliner()];
+    await open();
+    await arm();
+    expect(screen.getByTestId("suggest-detect")).toBeTruthy();
+    expect(screen.queryByTestId("suggest-detect-outline")).toBeNull();
+  });
+
+  it("asks the proposals route with both stages and writes nothing", async () => {
+    await outline();
+    expect(proposed()).toEqual([
+      {
+        connection_id: DETECTOR,
+        segmenter_connection_id: OUTLINER,
+        class_geometries: { sign: ["polygon"] },
+      },
+    ]);
+    expect(sent.filter((row) => row.path === "/inference/detect")).toHaveLength(0);
+    expect(accepted()).toHaveLength(0);
+    expect(screen.getByTestId("suggest-status").textContent).toBe("3 of 3 chosen");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+  });
+
+  it("lists each candidate with the detector's score and the outline's own", async () => {
+    await outline();
+    await userEvent.click(screen.getByTestId("suggest-chosen"));
+    expect((await screen.findByTestId("suggest-chosen-0")).textContent).toBe("sign 1 · 90% · outline 95%");
+    expect(screen.getByTestId("suggest-chosen-2").textContent).toBe("sign 3 · 70% · outline 75%");
+  });
+
+  it("accepts the chosen proposals through the accept route, as one undo step, and stores nothing twice", async () => {
+    await outline();
+    await userEvent.click(screen.getByTestId("suggest-chosen"));
+    await userEvent.click(await screen.findByTestId("suggest-chosen-1"));
+    await userEvent.keyboard("{Escape}");
+
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("2"));
+
+    const [body] = accepted();
+    const set = proposalSet();
+    expect(body?.["intent"]).toBe("reviewed");
+    expect(body?.["origin"]).toEqual(set["origin"]);
+    const sentProposals = body?.["proposals"] as Record<string, unknown>[];
+    expect(sentProposals.map((one) => one["id"])).toEqual([IDS[0], IDS[2]]);
+    expect(sentProposals[0]).toMatchObject({ confidence: 0.9, mask_confidence: 0.95, label_class: "sign" });
+
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(sent.filter((row) => row.path.endsWith("/annotations") && row.method === "POST")).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("says so when nothing was found, and writes nothing", async () => {
+    connections = [connectionRow("ready"), detector(), outliner()];
+    proposals = { ...proposalSet(), proposals: [] };
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    await userEvent.click(await screen.findByTestId("suggest-detect-outline"));
+    await screen.findByTestId("suggest-none");
+    expect(accepted()).toHaveLength(0);
+    expect(screen.getByTestId("suggest-detect-outline")).toBeTruthy();
+  });
+
+  it("renders a stale acceptance as a refusal, leaves the frame as it was, and offers to detect again", async () => {
+    await outline();
+    acceptRefusal = { status: 409, code: "PROPOSAL_STALE" };
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await screen.findByTestId("suggest-refused");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(screen.getByTestId("suggest-detect-outline")).toBeTruthy();
+  });
+
+  it("writes nothing when the ask is cancelled before it answers", async () => {
+    connections = [connectionRow("ready"), detector(), outliner()];
+    proposals = proposalSet();
+    const latch = held();
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    await userEvent.click(await screen.findByTestId("suggest-detect-outline"));
+    await waitFor(() => expect(proposed()).toHaveLength(1));
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Escape}");
+    latch.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    expect(accepted()).toHaveLength(0);
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+  });
+
+  it("asks the outline model picked on the bar", async () => {
+    const OTHER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    connections = [connectionRow("ready"), detector(), outliner(), outliner({ id: OTHER, name: "sam 2.1 base" })];
+    proposals = proposalSet();
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+    await userEvent.click(await screen.findByTestId("suggest-outliner"));
+    await userEvent.click(await screen.findByTestId(`suggest-outliner-${OTHER}`));
+    await userEvent.click(screen.getByTestId("suggest-detect-outline"));
+    await waitFor(() => expect(proposed()).toHaveLength(1));
+    expect(proposed()[0]?.["segmenter_connection_id"]).toBe(OTHER);
+    expect(readPref(`suggest.outliner.${PROJECT}`)).toBe(OTHER);
   });
 });

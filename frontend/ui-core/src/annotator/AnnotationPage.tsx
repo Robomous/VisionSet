@@ -133,6 +133,8 @@ import {
   isParked,
   isTagAnnotation,
   isTaggableClass,
+  isDrawnAnnotation,
+  parseAnnotations,
   parseGeometry,
   promptOf,
   randomUuid,
@@ -264,6 +266,7 @@ import {
   planMaskSave,
   planPoseSave,
   planSave,
+  useAcceptProposals,
   useAssetAnnotations,
   useAssetCalibration,
   useBatchOf,
@@ -279,10 +282,17 @@ import { AddClassDialog } from "./AddClassDialog";
 import { runAddClass } from "./addClassRules";
 import { SuggestBar, type SuggestShapeChoice } from "./SuggestBar";
 import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
-import { suggestModels } from "./suggestModels";
-import { defaultModel, useConnections, useProviders, usableConnection, usableDetectConnection } from "../data/inferenceQueries";
+import { outlinePipeline, suggestModels } from "./suggestModels";
+import {
+  defaultModel,
+  useConnections,
+  useProposeOutlines,
+  useProviders,
+  usableConnection,
+  usableDetectConnection,
+} from "../data/inferenceQueries";
 import { entriesOf } from "../screens/inferenceCatalog";
-import type { Connection, DetectionOut, SuggestionOut } from "../data/inferenceQueries";
+import type { Connection, DetectionOut, ProposalSet, SuggestionOut } from "../data/inferenceQueries";
 import { useServerDetectionExecutor, useServerSuggestionExecutor } from "../inference/suggestionExecutor";
 import type { DetectionExecutor, SuggestionExecutor } from "../inference/suggestionExecutor";
 import { useBrowserInferenceRuntime } from "../inference/VisionSetBrowserInferenceProvider.js";
@@ -329,6 +339,11 @@ function preferredConnectionKey(projectId: string): string {
 /** Where a project's Detect all model is remembered — the detector's own pick, beside the click's. */
 function preferredDetectorKey(projectId: string): string {
   return `suggest.detector.${projectId}`;
+}
+
+/** Where a project's Detect and outline model is remembered — the segmenter's own pick. */
+function preferredOutlinerKey(projectId: string): string {
+  return `suggest.outliner.${projectId}`;
 }
 
 /** Where a project's browser-vs-server suggest target is remembered — separate from,
@@ -448,6 +463,30 @@ function readAnswer(answer: SuggestionOut, by: AskedConnection | null = null): A
     suggestions,
     parameters: answer.parameters,
   };
+}
+
+/**
+ * A detect-and-outline answer as the engine's: each proposal keeps the detector's
+ * score as its confidence and the segmenter's beside it, and its id, which accepting sends back.
+ */
+function readProposals(set: ProposalSet): Answer {
+  const suggestions: Suggestion[] = [];
+  for (const proposal of set.proposals) {
+    try {
+      suggestions.push({
+        geometry: parseGeometry(proposal.geometry),
+        confidence: proposal.confidence,
+        modelRef: set.origin.model_ref,
+        contour: [],
+        labelClass: proposal.label_class,
+        id: proposal.id,
+        ...(proposal.mask_confidence == null ? {} : { maskConfidence: proposal.mask_confidence }),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return { modelRef: set.origin.model_ref, confidence: null, suggestions, parameters: [] };
 }
 
 type AskedConnection = Pick<Connection, "id" | "model_id" | "model_revision">;
@@ -1396,6 +1435,18 @@ function Workspace({
     preferredDetector,
   );
   const serverDetectExecutor = useServerDetectionExecutor(detectConnection?.id ?? null);
+  const [preferredOutliner, setPreferredOutliner] = useState<string | null>(() =>
+    readPref(preferredOutlinerKey(projectId)),
+  );
+  const pipeline = outlinePipeline(connections.data?.items, sessionKinds, preferredDetector, preferredOutliner);
+  const proposeOutlines = useProposeOutlines();
+  const acceptProposals = useAcceptProposals(jobId, asset.id);
+  /** The session ask that Detect and outline made, and its answer once it lands. */
+  const [outlineAsk, setOutlineAsk] = useState<{
+    readonly serial: number;
+    readonly set: ProposalSet | null;
+  } | null>(null);
+  const acceptingOutlines = useRef(false);
 
   const [browserTargetsRefreshKey, setBrowserTargetsRefreshKey] = useState(0);
   const [browserTargets, setBrowserTargets] = useState<readonly BrowserSuggestionTarget[] | undefined>(undefined);
@@ -1502,6 +1553,11 @@ function Workspace({
   function chooseConnection(connectionId: string): void {
     setPreferredConnection(connectionId);
     writePref(preferredConnectionKey(projectId), connectionId);
+  }
+
+  function chooseOutliner(connectionId: string): void {
+    setPreferredOutliner(connectionId);
+    writePref(preferredOutlinerKey(projectId), connectionId);
   }
 
   function chooseDetector(connectionId: string): void {
@@ -1652,6 +1708,85 @@ function Workspace({
   }
 
   /**
+   * Detect and outline: a detector finds the session's class and a segmenter
+   * outlines each find, through the server. A new ask like Detect all, so an
+   * answer to anything asked before is dropped; nothing is written until Accept.
+   */
+  function detectAndOutline(): void {
+    if (session === null || readOnly || pipeline === null || activeTarget.kind !== "server") return;
+    const declared = store.document.schema.classes.find((candidate) => candidate.name === session.labelClass);
+    if (declared === undefined) return;
+    const next = detecting(session);
+    if (next === session) return;
+    setSession(next);
+    const asked = next.serial;
+    setOutlineAsk({ serial: asked, set: null });
+    void proposeOutlines
+      .mutateAsync({
+        jobId,
+        assetId: asset.id,
+        detectorId: pipeline.detector.id,
+        segmenterId: pipeline.outliner.id,
+        labelClass: declared.name,
+      })
+      .then(
+        (set) => {
+          setOutlineAsk((live) => (live?.serial === asked ? { serial: asked, set } : live));
+          setSession((live) => (live === null ? live : answered(live, asked, readProposals(set))));
+        },
+        (error: unknown) => {
+          setSession((live) => (live === null ? live : refused(live, asked, refusalProse(error))));
+        },
+      );
+  }
+
+  /**
+   * Accepting a detect-and-outline answer: the server stores it, so provenance
+   * keeps both stages, and the page takes the stored rows in rather than writing them again.
+   *
+   * Local edits are saved first, on the save queue's own turn, so the server holds what
+   * the page does and the write cannot be refused as stale. The stored rows then join
+   * the document as one command — one undo entry — under the server's own ids and the
+   * session's record, so the next save finds nothing to create; undoing it deletes them
+   * through the ordinary save.
+   */
+  function acceptOutlines(set: ProposalSet): void {
+    if (session === null || readOnly || acceptingOutlines.current) return;
+    const asked = session.serial;
+    const kept = new Set(chosenSuggestions(session).map((one) => one.id));
+    const proposals = set.proposals.filter((one) => kept.has(one.id));
+    if (proposals.length === 0) return;
+    acceptingOutlines.current = true;
+    commit()
+      .then(() => acceptProposals.mutateAsync({ set, proposals }))
+      .then(
+        (stored) => {
+          const live = frameSession.getSnapshot().store;
+          const drawn = parseAnnotations(stored.written)
+            .filter(isDrawnAnnotation)
+            .filter((one) => !live.document.annotations.has(one.id));
+          frameSession.adopt(stored.written);
+          if (drawn.length > 0) {
+            live.execute(addAnnotationsCommand(drawn));
+            live.select(selectionOf(drawn.map((one) => one.id)));
+          }
+          const recorded = stored.written.flatMap((one) => (one.inference == null ? [] : [[one.id, one.inference] as const]));
+          if (recorded.length > 0) setSavedRecords((known) => new Map([...known, ...recorded]));
+          setSession((now) => (now === null || now.serial !== asked ? now : cleared(now)));
+          toast.success(
+            stored.written.length === 1 ? "Added 1 outline" : `Added ${stored.written.length} outlines`,
+          );
+        },
+        (error: unknown) => {
+          setSession((now) => (now === null ? now : refused(now, asked, refusalProse(error))));
+        },
+      )
+      .finally(() => {
+        acceptingOutlines.current = false;
+      });
+  }
+
+  /**
    * Accept: the chosen shapes as ordinary annotations, one history entry,
    * `provenance: model`.
    *
@@ -1668,6 +1803,10 @@ function Workspace({
    */
   function acceptSuggestion(): void {
     if (session === null || readOnly) return;
+    if (outlineAsk?.set != null && outlineAsk.serial === session.serial) {
+      acceptOutlines(outlineAsk.set);
+      return;
+    }
     const drawn = acceptedAnnotations(store.document, session, randomUuid);
     if (drawn.length === 0) return;
     const chosen = chosenSuggestions(session);
@@ -2572,6 +2711,15 @@ function Workspace({
   }, [trackArrival, asset.id, scanStore, selectionKey, followedCuboid, onTrackArrival]);
   const detect =
     activeTarget.kind === "server" && !readOnly ? { blocker: detectBlocker, onDetect: detectAll } : undefined;
+  const outline =
+    activeTarget.kind === "server" && !readOnly && pipeline !== null
+      ? {
+          ...pipeline,
+          active: outlineAsk !== null && outlineAsk.serial === session?.serial,
+          onRun: detectAndOutline,
+          onChooseOutliner: chooseOutliner,
+        }
+      : undefined;
 
   /**
    * The session, gated on the mode rather than torn down by an effect.
@@ -3225,6 +3373,7 @@ function Workspace({
                 onDiscard={discardSuggestion}
                 onTolerance={applyTolerance}
                 {...(detect === undefined ? {} : { detect })}
+                {...(outline === undefined ? {} : { outline })}
                 onToggleSuggestion={toggleSuggestion}
                 // Off the same clock the canvas reads, so the bar and the canvas are
                 // one report of one wait. The phrase follows the session's status
