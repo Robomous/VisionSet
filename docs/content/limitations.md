@@ -164,6 +164,11 @@ evidence ids and no `target` report.
   is `apache-2.0` and neither its card nor its files mention the Gemma terms of use, so admission
   rests on that recorded licence; it is the publisher's statement, not a legal review of the
   tokenizer.
+- **No model proposes lanes.** No 2D lane detection checkpoint is admitted, so the model list
+  offers none and a lane is drawn by hand; the lane editor and the five lane exporters are
+  unaffected. Every reviewed candidate fails on training-data terms (CULane is non-commercial) or on
+  unpinned, unlicensed or unrecorded weights; see
+  [model admission](architecture/backend/model-admission.md#lane-detection-candidates).
 - **UperNet ConvNeXt semantic segmentation is measured for agreement, not for quality.** The tiny
   and base checkpoints ran on real weights on demand on 2026-12-06, in fp32 on CPU and two CUDA
   GPUs; their label maps matched the library's own post-processing on every pixel of three
