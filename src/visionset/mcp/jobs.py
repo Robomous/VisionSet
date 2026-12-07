@@ -482,9 +482,9 @@ def propose_annotations(
 
     Proposals are ephemeral: nothing is stored and the asset's progress does not
     move. Each carries the class it maps to, the model's own `label`, a
-    `confidence` and a geometry in the asset's native pixel frame (not the preview
-    `get_asset_image` sends). `plan` is the plan `pre_label_job` with the same
-    `task`, `prompt` and `geometries` would run under; `regions_discarded` counts
+    `confidence` and a geometry in the asset's native pixel frame. `plan` is the plan
+    `pre_label_job` with the same `task`, `prompt` and `geometries` would run under;
+    `regions_discarded` counts
     answers naming no asked class or a shape the class does not take, and
     `regions_already_tagged` whole-image tags the asset already carries (under
     `single_label`, every tag on an asset that carries any).
@@ -498,10 +498,10 @@ def propose_annotations(
     detector's, `mask_confidence` the segmenter's, `origin.components` names both
     stages, and `instances_unsegmented` counts detections left without an outline.
 
-    With `pose`, each detection becomes one `keypoints` proposal in the joint order
-    of the class's keypoint spec, which must name the pose model's joints in its
-    order (else KEYPOINT_SKELETON_MISMATCH): `confidence` is the detector's, no
-    visibility is set, and `instances_unsegmented` counts people given no pose.
+    With `pose`, each detection becomes one `keypoints` proposal in the class's joint
+    order, which must match the pose model's (else KEYPOINT_SKELETON_MISMATCH):
+    `confidence` is the detector's, no visibility is set, `instances_unsegmented`
+    counts people given no pose.
 
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.
