@@ -28,7 +28,9 @@ from visionset.inference import (
     plan_tracks,
     propose,
     propose_pipeline,
+    propose_pose_pipeline,
     require_detectable_schema,
+    require_one_second_stage,
 )
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
 from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
@@ -384,6 +386,14 @@ def propose_annotations(
     detector's and `mask_confidence` the segmenter's, and `origin.components`
     naming both stages. A detection with no usable outline counts in
     `instances_unsegmented`.
+
+    With `pose_connection_id`, `connection_id` is a detector asked for the schema's
+    keypoints classes whose spec names the pose model's joints, and each box it
+    finds prompts that pose model: one `keypoints` proposal per person, its
+    `confidence` the detector's, `visibility` unset, `origin.components` naming
+    both stages. Boxes past the frame are clipped; the least confident past the
+    cap, and any pose with no usable answer, count in `instances_unsegmented`. A
+    schema with no such class is refused before either model runs.
     """
     geometries = None if body.geometries is None else frozenset(body.geometries)
     class_geometries = (
@@ -392,6 +402,23 @@ def propose_annotations(
         else {name: frozenset(shapes) for name, shapes in body.class_geometries.items()}
     )
     label_policy = body.label_policy or LabelPolicy.MULTI_LABEL
+    require_one_second_stage(body.segmenter_connection_id, body.pose_connection_id)
+    if body.pose_connection_id is not None:
+        return ProposalSetOut.of(
+            propose_pose_pipeline(
+                workspace,
+                job_id=job_id,
+                asset_id=asset_id,
+                detector_connection_id=body.connection_id,
+                pose_connection_id=body.pose_connection_id,
+                task=named_task(body.task),
+                prompt=named_prompt(body.prompt),
+                geometries=geometries,
+                class_geometries=class_geometries,
+                minimum_confidence=body.minimum_confidence,
+                label_policy=label_policy,
+            )
+        )
     if body.segmenter_connection_id is not None:
         return ProposalSetOut.of(
             propose_pipeline(

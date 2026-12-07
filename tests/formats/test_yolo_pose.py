@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 from tests.fixtures.media import write_image
+from tests.fixtures.pose import PERSON
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
 from visionset.formats.registry import exporters
@@ -19,12 +20,16 @@ from visionset.kernel.domain import (
     Annotation,
     ClassExportStatus,
     ClassificationGeometry,
+    ComponentRole,
     GeometryType,
     ImportConsent,
     ImportLossKind,
+    InferenceComponent,
+    InferenceProvenance,
     KeypointsGeometry,
     KeypointSpec,
     LabelClass,
+    ModelCapability,
     Task,
     VertexVisibility,
 )
@@ -82,6 +87,58 @@ def _label_lines(dest: Path) -> list[str]:
     ]
 
 
+#: What accepting a detector-and-pose proposal stores: the detector's confidence, both
+#: stages in the provenance, and no visibility, because a joint score is not one.
+PIPELINE_POSE = InferenceProvenance(
+    model_id="robomous/rtmpose-m-coco-256x192",
+    model_revision="1a921cb472a6",
+    task=Task.POSE,
+    prompt=ModelCapability.BOX_SUGGEST,
+    runtime="local",
+    components=(
+        InferenceComponent(
+            role=ComponentRole.DETECTOR,
+            model_id="ustc-community/dfine-small-coco",
+            model_revision="f79e65b5fbb33ceb9d3ebba042955d7410c608f8",
+            task=Task.DETECT,
+            prompt=ModelCapability.CLASS_LIST,
+        ),
+        InferenceComponent(
+            role=ComponentRole.POSE_ESTIMATOR,
+            model_id="robomous/rtmpose-m-coco-256x192",
+            model_revision="1a921cb472a6",
+            task=Task.POSE,
+            prompt=ModelCapability.BOX_SUGGEST,
+            runtime="local",
+        ),
+    ),
+)
+#: Seventeen joints down the 64 by 48 fixture picture, one pixel apart.
+ESTIMATED = KeypointsGeometry(points=[(8.0 + index, 4.0 + 2 * index) for index in range(17)])
+
+
+def _accepted(geometry: KeypointsGeometry) -> Annotation:
+    return Annotation(
+        asset_id=uuid4(),
+        label_class="person",
+        schema_version=1,
+        geometry=geometry,
+        provenance="model",
+        model_ref="robomous/rtmpose-m-coco-256x192@1a921cb472a6",
+        confidence=0.87,
+        inference=PIPELINE_POSE,
+    )
+
+
+def _corrected() -> KeypointsGeometry:
+    points = list(ESTIMATED.points)
+    points[15] = (30.0, 40.0)
+    states = [V.VISIBLE] * 17
+    states[9] = V.OCCLUDED
+    states[16] = V.UNLABELED
+    return KeypointsGeometry(points=points, visibility=tuple(states))
+
+
 # --- export ---------------------------------------------------------------------
 
 
@@ -108,6 +165,33 @@ def test_a_keypoints_release_is_written_as_pose_rows_with_kpt_shape(tmp_path: Pa
     assert "kpt_shape: [3, 3]\n" in descriptor
     assert "flip_idx" not in descriptor
     assert '  3: "face"\n' in descriptor
+
+
+def test_an_accepted_pipeline_pose_and_a_corrected_one_are_written_as_pose_rows(
+    tmp_path: Path,
+) -> None:
+    fixture = _fixture(
+        tmp_path,
+        {0: [_accepted(ESTIMATED)], 1: [_accepted(_corrected())]},
+        classes=(PERSON,),
+    )
+    dest = fixture.export(fixture.publish(), tmp_path / "out")
+    fixture.close()
+
+    corrected, accepted = sorted(
+        ([float(value) for value in line.split()] for line in _label_lines(dest)),
+        key=lambda row: row[7::3].count(2.0),
+    )
+    assert (accepted[0], corrected[0]) == (0, 0)
+    joints = [accepted[5 + 3 * index : 8 + 3 * index] for index in range(17)]
+    assert joints[0] == pytest.approx([8 / 64, 4 / 48, 2], abs=1e-6)
+    assert joints[16] == pytest.approx([24 / 64, 36 / 48, 2], abs=1e-6)
+    assert {joint[2] for joint in joints} == {2}, "no joint score is written as a visibility"
+    fixed = [corrected[5 + 3 * index : 8 + 3 * index] for index in range(17)]
+    assert fixed[15] == pytest.approx([30 / 64, 40 / 48, 2], abs=1e-6)
+    assert (fixed[9][2], fixed[16]) == (1, [0, 0, 0])
+    descriptor = (dest / DATA_FILENAME).read_text(encoding="utf-8")
+    assert "kpt_shape: [17, 3]\n" in descriptor
 
 
 def test_a_point_off_the_picture_is_clamped_and_unrecorded_visibility_is_visible(

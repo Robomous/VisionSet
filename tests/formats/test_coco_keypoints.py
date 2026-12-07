@@ -9,6 +9,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from tests.fixtures.pose import PERSON
 from tests.formats.test_ultralytics import CLASSES, Fixture, _box
 
 from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter, CocoImporter
@@ -16,12 +17,17 @@ from visionset.kernel import ExportSourceUnreadable, ImportSourceUnreadable
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
+    ComponentRole,
     GeometryType,
     ImportConsent,
     ImportLossKind,
+    InferenceComponent,
+    InferenceProvenance,
     KeypointsGeometry,
     KeypointSpec,
     LabelClass,
+    ModelCapability,
+    Task,
     VertexVisibility,
 )
 from visionset.kernel.services import ImportService, ProjectService, SchemaService, WorkspaceService
@@ -62,6 +68,58 @@ def _rows(document: dict[str, Any], category: str) -> list[dict[str, Any]]:
     return [one for one in document["annotations"] if one["category_id"] == identifier]
 
 
+#: What accepting a detector-and-pose proposal stores: the detector's confidence, both
+#: stages in the provenance, and no visibility, because a joint score is not one.
+PIPELINE_POSE = InferenceProvenance(
+    model_id="robomous/rtmpose-m-coco-256x192",
+    model_revision="1a921cb472a6",
+    task=Task.POSE,
+    prompt=ModelCapability.BOX_SUGGEST,
+    runtime="local",
+    components=(
+        InferenceComponent(
+            role=ComponentRole.DETECTOR,
+            model_id="ustc-community/dfine-small-coco",
+            model_revision="f79e65b5fbb33ceb9d3ebba042955d7410c608f8",
+            task=Task.DETECT,
+            prompt=ModelCapability.CLASS_LIST,
+        ),
+        InferenceComponent(
+            role=ComponentRole.POSE_ESTIMATOR,
+            model_id="robomous/rtmpose-m-coco-256x192",
+            model_revision="1a921cb472a6",
+            task=Task.POSE,
+            prompt=ModelCapability.BOX_SUGGEST,
+            runtime="local",
+        ),
+    ),
+)
+#: Seventeen joints down the 64 by 48 fixture picture, one pixel apart.
+ESTIMATED = KeypointsGeometry(points=[(8.0 + index, 4.0 + 2 * index) for index in range(17)])
+
+
+def _accepted(geometry: KeypointsGeometry) -> Annotation:
+    return Annotation(
+        asset_id=uuid4(),
+        label_class="person",
+        schema_version=1,
+        geometry=geometry,
+        provenance="model",
+        model_ref="robomous/rtmpose-m-coco-256x192@1a921cb472a6",
+        confidence=0.87,
+        inference=PIPELINE_POSE,
+    )
+
+
+def _corrected() -> KeypointsGeometry:
+    points = list(ESTIMATED.points)
+    points[15] = (30.0, 40.0)
+    states = [V.VISIBLE] * 17
+    states[9] = V.OCCLUDED
+    states[16] = V.UNLABELED
+    return KeypointsGeometry(points=points, visibility=tuple(states))
+
+
 # --- export ---------------------------------------------------------------------
 
 
@@ -91,6 +149,28 @@ def test_a_keypoints_row_is_triplets_with_the_labeled_extent_as_its_box(tmp_path
     assert row["iscrowd"] == 0
     (box,) = _rows(document, "sign")
     assert "keypoints" not in box
+
+
+def test_an_accepted_pipeline_pose_and_a_corrected_one_keep_the_model_s_record(
+    tmp_path: Path,
+) -> None:
+    document = _exported(
+        tmp_path,
+        {0: [_accepted(ESTIMATED)], 1: [_accepted(_corrected())]},
+        classes=(PERSON,),
+    )
+
+    corrected, accepted = sorted(_rows(document, "person"), key=lambda row: row["num_keypoints"])
+    assert accepted["keypoints"][:3] == [8.0, 4.0, 2]
+    assert accepted["keypoints"][2::3] == [2] * 17, "no joint score is written as a visibility"
+    assert accepted["num_keypoints"] == 17
+    assert corrected["keypoints"][45:48] == [30.0, 40.0, 2]
+    assert corrected["keypoints"][27:30] == [17.0, 22.0, 1]
+    assert corrected["keypoints"][48:51] == [0, 0, 0]
+    assert corrected["num_keypoints"] == 16
+    for row in (accepted, corrected):
+        assert (row["visionset"]["provenance"], row["visionset"]["confidence"]) == ("model", 0.87)
+        assert row["visionset"]["model_ref"] == "robomous/rtmpose-m-coco-256x192@1a921cb472a6"
 
 
 def test_the_derived_box_is_clamped_to_the_picture(tmp_path: Path) -> None:

@@ -1,0 +1,475 @@
+# usage: from visionset.inference import propose_pose_pipeline
+"""Words to boxes to joints: a detector's person boxes prompting a top-down pose model.
+
+:func:`~visionset.inference.pipeline.propose_pipeline`'s pose twin. The job's
+pinned schema decides which classes a pose may be written as — those that take
+keypoints and whose keypoint spec names exactly the estimator's joints, in its
+order — and the detector is asked for those classes alone. Each kept box is then
+handed to the estimator, and each pose it answers becomes one proposal. Nothing
+is stored until :class:`~visionset.kernel.services.ProposalService` accepts what
+somebody selected, so each person is accepted, corrected or left on its own.
+
+**The skeleton is matched, never mapped.** A spec matches when its names equal
+the estimator's one for one, in order, after a documented normalisation:
+surrounding space dropped, case folded, and each run of spaces, ``-`` or ``_``
+read as one ``_`` (``Left Shoulder`` is ``left_shoulder``). Nothing is reordered,
+mirrored or dropped, and a class whose spec names other joints, or none, is left
+out with ``incompatible_skeleton``; when no class is left the request is refused
+with ``KeypointSkeletonMismatch``.
+
+**A confidence is not a visibility.** A proposal's ``confidence`` is the
+detector's score, because it is the claim that a person of that class is there.
+The estimator's per-joint scores are neither probabilities nor COCO's visibility
+states, so they are not written: ``visibility`` is left unset, which every
+exporter reads as each point labelled and visible, and a reviewer marks the
+occluded ones. A point the model places past the frame is moved onto its edge.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping, Sequence
+from typing import Final
+from uuid import UUID
+
+from visionset.inference.pipeline import clipped_to_asset, pipeline_stage
+from visionset.inference.prelabel import (
+    OutputSelection,
+    PreLabelClassGeometry,
+    PreLabelExcludedClass,
+    PreLabelExclusionReason,
+    PreLabelPlan,
+    RegionDrop,
+    ResolvedOffers,
+    class_by_answer,
+    mapped_class,
+    minimum_confidence_for,
+    plan_for,
+    prompt_for,
+    require_detectable_schema,
+    resolve_offers,
+    shapes_prose,
+)
+from visionset.inference.proposals import ProposalSet
+from visionset.inference.providers import ProviderPool, resident
+from visionset.kernel.domain import (
+    AnnotationSchema,
+    BboxGeometry,
+    BoxPrompt,
+    CompatibilityQuestion,
+    ComponentRole,
+    EstimatedPose,
+    GeometryType,
+    KeypointsGeometry,
+    LabelPolicy,
+    ModelCapability,
+    PredictionRequest,
+    PredictionTarget,
+    Proposal,
+    ProposalOrigin,
+    ServedCapability,
+    ServedFamily,
+    Task,
+    compatible_offers,
+    media_type_of,
+    proposal_id,
+    require_boxes_on_asset,
+    require_image,
+)
+from visionset.kernel.errors import (
+    AssetNotInJob,
+    GeometryNotProduced,
+    KeypointSkeletonMismatch,
+    PipelineConnectionReused,
+    PoseAnswerMisaligned,
+    UnsupportedPrompt,
+    UnsupportedTask,
+)
+from visionset.kernel.ports import KeypointEstimator, ModelProvider
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    IngestService,
+    JobService,
+    WorkspaceService,
+)
+
+POSE_OFFER: Final = CompatibilityQuestion(
+    task=Task.POSE,
+    prompt=ModelCapability.BOX_SUGGEST,
+    geometries=frozenset({GeometryType.KEYPOINTS}),
+)
+"""What a pose pipeline's estimator must answer: keypoints, for a box."""
+
+KEYPOINTS_ONLY: Final = frozenset({GeometryType.KEYPOINTS})
+
+MAX_POSE_DETECTIONS: Final = 100
+"""The most detections one proposal sends to the estimator.
+
+The most confident are kept, ties keeping the detector's order; the rest are
+counted in ``instances_unsegmented``.
+"""
+
+_SEPARATORS: Final = re.compile(r"[\s_\-]+")
+
+
+def require_one_second_stage(segmenter: object | None, pose: object | None) -> None:
+    """Refuse a request naming both a segmenter and a pose model as a pipeline's second stage.
+
+    Raises:
+        UnsupportedTask: both are named; a pipeline answers segment or pose, not both.
+    """
+    if segmenter is not None and pose is not None:
+        raise UnsupportedTask(
+            "a pipeline runs one second model, and this request names both a segmenter and a "
+            "pose model; ask for segment with the segmenter, or for pose with the pose model"
+        )
+
+
+def joint_name(name: str) -> str:
+    """A joint or keypoint name as the skeleton match compares it."""
+    return _SEPARATORS.sub("_", name.strip().casefold()).strip("_")
+
+
+def skeleton_matches(names: Sequence[str] | None, joints: Sequence[str]) -> bool:
+    """Whether a keypoint spec names exactly ``joints``, one for one, in order."""
+    if names is None or len(names) != len(joints):
+        return False
+    return all(joint_name(a) == joint_name(b) for a, b in zip(names, joints, strict=True))
+
+
+def pose_plan(schema: AnnotationSchema, plan: PreLabelPlan, joints: Sequence[str]) -> PreLabelPlan:
+    """``plan`` with every asked class whose spec does not name ``joints`` moved to excluded.
+
+    Raises:
+        KeypointSkeletonMismatch: no asked class names the estimator's joints.
+    """
+    specs = {one.name: one.keypoints for one in schema.classes}
+    asked: list[str] = []
+    writes: list[PreLabelClassGeometry] = []
+    excluded = list(plan.excluded)
+    for name, write in zip(plan.asked, plan.class_geometries, strict=True):
+        spec = specs.get(name)
+        if skeleton_matches(None if spec is None else spec.names, joints):
+            asked.append(name)
+            writes.append(write)
+        else:
+            excluded.append(
+                PreLabelExcludedClass(
+                    name=name, reasons=(PreLabelExclusionReason.INCOMPATIBLE_SKELETON,)
+                )
+            )
+    if not asked:
+        raise KeypointSkeletonMismatch(
+            f"schema version {schema.version} has no keypoints class whose keypoint spec names "
+            f"the {len(joints)} joints this pose model answers, in its order "
+            f"({', '.join(joints)}); {', '.join(repr(name) for name in plan.asked)} "
+            "name other joints, another order, or none. Joints are never reordered onto a "
+            "spec: give a class exactly these names in this order, or use another model"
+        )
+    order = {one.name: index for index, one in enumerate(schema.classes)}
+    excluded.sort(key=lambda one: order.get(one.name, len(order)))
+    return PreLabelPlan(
+        schema_version=plan.schema_version,
+        asked=tuple(asked),
+        produces=plan.produces,
+        excluded=tuple(excluded),
+        prompt=plan.prompt,
+        tasks=plan.tasks,
+        class_geometries=tuple(writes),
+    )
+
+
+def propose_pose_pipeline(
+    workspace: WorkspaceService,
+    *,
+    job_id: UUID,
+    asset_id: UUID,
+    detector_connection_id: UUID,
+    pose_connection_id: UUID,
+    task: Task | None = Task.POSE,
+    prompt: ModelCapability | None = None,
+    geometries: frozenset[GeometryType] | None = None,
+    class_geometries: Mapping[str, frozenset[GeometryType]] | None = None,
+    minimum_confidence: float | None = None,
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
+    pool: ProviderPool | None = None,
+) -> ProposalSet:
+    """Who a detector finds on one asset of a job, with each one's joints, written nowhere.
+
+    One proposal per detection the estimator answered, in the detector's order.
+    ``prompt`` is the kind the detector is asked with (``text_detect``,
+    ``class_list`` or ``unprompted``; the first it answers when ``None``) and
+    ``minimum_confidence`` its floor (the pre-label default when ``None``).
+    ``class_geometries`` and ``label_policy`` are :func:`propose`'s; keypoints are
+    the only shape written, so the first can only name classes to keep in it.
+
+    Boxes are clipped to the frame first, and one with no area on it is counted
+    in ``regions_out_of_bounds``. At most :data:`MAX_POSE_DETECTIONS` are sent:
+    the most confident, ties keeping the detector's order. The rest, and any
+    pose whose points are not finite numbers, are counted in
+    ``instances_unsegmented``. Detections with the same class, confidence and
+    pose are folded into one proposal, as a single model's are.
+
+    The origin names the estimator, whose output is the label, and carries both
+    stages in ``components``, so a proposal is stale when either connection's
+    model, revision or driver changes or either connection is removed.
+
+    Raises:
+        PipelineConnectionReused: one connection was named for both stages.
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: a local connection whose weights are absent.
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        LocalInferenceUnavailable: an optional runtime is not installed.
+        UnsupportedPlatform: no inference runtime is published for this platform.
+        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
+        BrokenRuntimeDependency: a runtime package is missing or will not import.
+        InferenceSecurityRestricted: the runtime carries a model-loading advisory, or
+            the cached snapshot holds no safetensors weights.
+        InferenceDeviceUnavailable: a connection's device is not on this machine.
+        InferenceOutOfMemory: the device ran out of memory loading or running a model.
+        InferenceEndpointUnavailable: an ``http`` connection's endpoint did not answer.
+        UnsupportedTask: ``task`` is not ``pose``, the detector has no detect offer,
+            or ``label_policy`` is ``single_label``.
+        UnsupportedPrompt: ``prompt`` is not a kind a schema can be turned into, the
+            detector does not find boxes, or the estimator does not answer a box.
+        GeometryNotProduced: ``geometries`` or ``class_geometries`` names a shape
+            other than keypoints, or a class the schema does not declare.
+        JobNotFound: no such job in this workspace.
+        BatchNotInAnnotation: the job's batch is not open for annotation.
+        JobFinished: the job is completed.
+        AssetNotInJob: the asset is not one the job carries.
+        WorkspaceCorrupt: the batch is open but pinned no schema version.
+        SchemaHasNoDetectableClass: no class of the pinned schema takes keypoints.
+        KeypointSkeletonMismatch: no keypoints class names the estimator's joints.
+        UnsupportedMedia: the asset is a point cloud, which has no pixels to read.
+        PoseAnswerMisaligned: the estimator did not answer one pose per box, or one
+            point per joint.
+    """
+    if detector_connection_id == pose_connection_id:
+        raise PipelineConnectionReused(
+            f"connection {detector_connection_id} was named as both the detector and the pose "
+            "model; a pipeline runs two models, so name a different connection for one of them"
+        )
+    if task is not None and task is not Task.POSE:
+        raise UnsupportedTask(
+            f"a detector-and-pose pipeline answers pose, not {task.value}; ask the detector "
+            "alone for boxes"
+        )
+    if geometries is not None and geometries != KEYPOINTS_ONLY:
+        raise GeometryNotProduced(
+            f"a detector-and-pose pipeline writes keypoints, not "
+            f"{shapes_prose(frozenset(geometries - KEYPOINTS_ONLY)) or 'nothing'}; omit the "
+            "selection or ask for keypoints"
+        )
+    connections = InferenceConnectionService(workspace)
+    detector = connections.get(detector_connection_id)
+    estimator_connection = connections.get(pose_connection_id)
+    resolved = pool or resident()
+    detecting = resolve_offers(
+        resolved.served(detector, workspace_root=workspace.root),
+        OutputSelection(
+            task=Task.DETECT,
+            prompt=prompt,
+            geometries=frozenset({GeometryType.BBOX}),
+            label_policy=label_policy,
+        ),
+        connection_name=detector.name,
+    )
+    _pose_offers(
+        resolved.served(estimator_connection, workspace_root=workspace.root),
+        estimator_connection.name,
+    )
+    composite = ResolvedOffers(
+        prompt=detecting.prompt,
+        offers=(
+            ServedCapability(task=Task.POSE, prompt=detecting.prompt, produces=KEYPOINTS_ONLY),
+        ),
+        produces=KEYPOINTS_ONLY,
+    )
+    floor = minimum_confidence_for(minimum_confidence, detecting.tasks)
+    job, batch = JobService(workspace).require_pre_labelable(job_id)
+    if asset_id not in job.progress:
+        raise AssetNotInJob(f"asset {asset_id} is not in job {job.id}; propose for one it carries")
+    schema = require_detectable_schema(workspace, batch, KEYPOINTS_ONLY, composite.tasks)
+    schema_plan = plan_for(schema, composite, class_geometries)
+    ingest = IngestService(workspace)
+    asset = require_image(ingest.asset(batch.project_id, asset_id))
+
+    # Built last: every refusal above is answered without loading a model. Building
+    # an estimator loads nothing, so its joints are read before the detector runs.
+    finder = resolved.get(detector, workspace_root=workspace.root)
+    if not isinstance(finder, ModelProvider):
+        raise UnsupportedPrompt(
+            f"connection {detector.name!r} runs a model that answers places rather than a "
+            "schema, so it cannot be a pipeline's detector"
+        )
+    estimator = resolved.get(estimator_connection, workspace_root=workspace.root)
+    if not isinstance(estimator, KeypointEstimator):
+        raise UnsupportedPrompt(
+            f"connection {estimator_connection.name!r} runs a model that does not estimate "
+            "joints inside a box, so it cannot be a pipeline's pose model"
+        )
+    joints = tuple(estimator.joints)
+    plan = pose_plan(schema, schema_plan, joints)
+
+    with ingest.open_content(asset) as handle:
+        content = handle.read()
+    target = PredictionTarget(
+        asset_id=asset.id, content=content, media_type=media_type_of(asset.format)
+    )
+    found = next(
+        iter(
+            finder.predict(
+                PredictionRequest(
+                    targets=(target,),
+                    prompt=prompt_for(plan.prompt, plan.asked),
+                    minimum_confidence=floor,
+                    task=Task.DETECT,
+                    geometries=frozenset({GeometryType.BBOX}),
+                )
+            )
+        ),
+        None,
+    )
+
+    classes = class_by_answer({name: name for name in plan.asked})
+    boxes_only = {name: frozenset({GeometryType.BBOX}) for name in plan.asked}
+    kept: list[tuple[str, float, str, BboxGeometry]] = []
+    discarded = out_of_bounds = 0
+    for region in () if found is None else found.regions:
+        if region.confidence < floor:
+            continue
+        label_class = mapped_class(region, classes=classes, admits=boxes_only)
+        if isinstance(label_class, RegionDrop) or not isinstance(region.geometry, BboxGeometry):
+            discarded += 1
+            continue
+        box = clipped_to_asset(region.geometry, width=asset.width, height=asset.height)
+        if box is None:
+            out_of_bounds += 1
+            continue
+        kept.append((label_class, region.confidence, region.label, box))
+
+    capped = max(0, len(kept) - MAX_POSE_DETECTIONS)
+    if capped:
+        keep = sorted(range(len(kept)), key=lambda index: -kept[index][1])
+        kept = [kept[index] for index in sorted(keep[:MAX_POSE_DETECTIONS])]
+
+    poses: tuple[EstimatedPose, ...] = ()
+    model_ref = str(getattr(estimator, "model_ref", ""))
+    if kept:
+        boxes = BoxPrompt(boxes=tuple((b.x, b.y, b.width, b.height) for *_, b in kept))
+        require_boxes_on_asset(boxes, width=asset.width, height=asset.height)
+        answer = next(
+            iter(
+                estimator.estimate(
+                    PredictionRequest(
+                        targets=(target,),
+                        prompt=boxes,
+                        task=Task.POSE,
+                        geometries=KEYPOINTS_ONLY,
+                    )
+                )
+            ),
+            None,
+        )
+        given = () if answer is None else answer.poses
+        if len(given) != len(kept) or any(
+            len(pose.points) != len(joints) or len(pose.scores) != len(joints) for pose in given
+        ):
+            raise PoseAnswerMisaligned(
+                f"connection {estimator_connection.name!r} answered {len(given)} pose(s) for "
+                f"{len(kept)} box(es), each meant to hold {len(joints)} points; a pose model "
+                "answers one pose per box in box order and one point per joint, so these "
+                "cannot be matched to the detections and nothing was proposed"
+            )
+        if answer is not None:
+            poses, model_ref = answer.poses, answer.model_ref
+
+    origin = ProposalOrigin(
+        job_id=job.id,
+        asset_id=asset.id,
+        content_hash=asset.content_hash,
+        schema_version=schema.version,
+        connection_id=estimator_connection.id,
+        model_id=estimator_connection.model_id,
+        model_revision=estimator_connection.model_revision,
+        model_ref=model_ref,
+        prompt=ModelCapability.BOX_SUGGEST,
+        task=Task.POSE,
+        runtime=estimator_connection.recorded_runtime,
+        components=(
+            pipeline_stage(
+                detector,
+                role=ComponentRole.DETECTOR,
+                task=Task.DETECT,
+                prompt=plan.prompt,
+                minimum_confidence=floor,
+            ),
+            pipeline_stage(
+                estimator_connection,
+                role=ComponentRole.POSE_ESTIMATOR,
+                task=Task.POSE,
+                prompt=ModelCapability.BOX_SUGGEST,
+                minimum_confidence=0.0,
+            ),
+        ),
+    )
+
+    proposals: dict[UUID, Proposal] = {}
+    unestimated = capped
+    for (label_class, confidence, label, _), pose in zip(kept, poses, strict=True):
+        geometry = _keypoints(pose, width=asset.width, height=asset.height)
+        if geometry is None:
+            unestimated += 1
+            continue
+        identity = proposal_id(
+            origin,
+            label_class=label_class,
+            confidence=confidence,
+            geometry=geometry,
+            task=Task.POSE,
+        )
+        proposals.setdefault(
+            identity,
+            Proposal(
+                id=identity,
+                label_class=label_class,
+                confidence=confidence,
+                geometry=geometry,
+                task=Task.POSE,
+                label=label,
+            ),
+        )
+    return ProposalSet(
+        origin=origin,
+        proposals=tuple(proposals.values()),
+        plan=plan,
+        regions_discarded=discarded,
+        regions_out_of_bounds=out_of_bounds,
+        instances_unsegmented=unestimated,
+    )
+
+
+def _pose_offers(declared: ServedFamily, connection_name: str) -> tuple[ServedCapability, ...]:
+    offers = compatible_offers(declared, POSE_OFFER)
+    if not offers:
+        raise UnsupportedPrompt(
+            f"connection {connection_name!r} runs a model that cannot estimate the joints of a "
+            "person inside a box, so it cannot be a pipeline's pose model; use a connection "
+            "whose model is asked for pose with box_suggest"
+        )
+    return offers
+
+
+def _keypoints(
+    pose: EstimatedPose, *, width: int | None, height: int | None
+) -> KeypointsGeometry | None:
+    """The pose as a label's points, moved onto the frame; ``None`` when one is not a number."""
+    if not all(math.isfinite(x) and math.isfinite(y) for x, y in pose.points):
+        return None
+    right = math.inf if width is None else float(width)
+    bottom = math.inf if height is None else float(height)
+    return KeypointsGeometry(
+        points=[(min(max(x, 0.0), right), min(max(y, 0.0), bottom)) for x, y in pose.points]
+    )

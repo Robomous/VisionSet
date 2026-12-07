@@ -40,6 +40,8 @@ from visionset.inference import (
     planned,
     propose,
     propose_pipeline,
+    propose_pose_pipeline,
+    require_one_second_stage,
 )
 from visionset.kernel.domain import (
     AcceptIntent,
@@ -109,6 +111,15 @@ def inference_propose(
             "taking box prompts. Omit to ask CONNECTION alone.",
         ),
     ] = None,
+    pose: Annotated[
+        str | None,
+        typer.Option(
+            "--pose",
+            help="A second connection, by name or id, that estimates the joints of each "
+            "person CONNECTION finds: CONNECTION is then a detector asked for the schema's "
+            "keypoints classes and this a pose model taking box prompts. Not with --segmenter.",
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -120,7 +131,22 @@ def inference_propose(
     with opened_workspace(workspace) as service:
         connections = InferenceConnectionService(service)
         connection_id = connections.resolve(connection).id
-        if segmenter is not None:
+        require_one_second_stage(segmenter, pose)
+        if pose is not None:
+            proposed = propose_pose_pipeline(
+                service,
+                job_id=job,
+                asset_id=asset,
+                detector_connection_id=connection_id,
+                pose_connection_id=connections.resolve(pose).id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometry),
+                class_geometries=_class_geometries(class_geometry),
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        elif segmenter is not None:
             proposed = propose_pipeline(
                 service,
                 job_id=job,
@@ -167,6 +193,8 @@ def inference_propose(
     unsegmented = (
         f"; {proposed.instances_unsegmented} detection(s) not outlined"
         if segmenter is not None
+        else f"; {proposed.instances_unsegmented} detection(s) given no pose"
+        if pose is not None
         else ""
     )
     note(

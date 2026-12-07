@@ -427,7 +427,7 @@ export const checkPreLabelClassGeometryOut: Check<Schemas["PreLabelClassGeometry
   /*#__PURE__*/ object({ "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
 
 export const checkPreLabelExclusionReason: Check<Schemas["PreLabelExclusionReason"]> =
-  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute", "name_collision"] as const);
+  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute", "name_collision", "incompatible_skeleton"] as const);
 
 export const checkPreLabelExclusionOut: Check<Schemas["PreLabelExclusionOut"]> =
   /*#__PURE__*/ object({ "conflicts_with": [true, arrayOf(isString)], "name": [true, isString], "reasons": [true, arrayOf(checkPreLabelExclusionReason)] } as const);
