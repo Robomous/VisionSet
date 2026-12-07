@@ -164,6 +164,11 @@ evidence ids and no `target` report.
   is `apache-2.0` and neither its card nor its files mention the Gemma terms of use, so admission
   rests on that recorded licence; it is the publisher's statement, not a legal review of the
   tokenizer.
+- **No model proposes oriented boxes.** No oriented-box detection checkpoint is admitted, so the
+  model list offers none and an oriented box is drawn by hand; the oriented-box tool, the correction panel and the `dota` and `yolo-obb`
+  formats are unaffected. Every reviewed candidate fails on unstated or unpinned weights licences,
+  pickle or custom-operator artifacts, or DOTA and DIOR-R terms; see
+  [the oriented-box candidates](architecture/backend/model-admission.md#oriented-box-detection-candidates).
 - **No model proposes lanes.** No 2D lane detection checkpoint is admitted, so the model list
   offers none and a lane is drawn by hand; the lane editor and the five lane exporters are
   unaffected. Every reviewed candidate fails on training-data terms (CULane is non-commercial) or on
