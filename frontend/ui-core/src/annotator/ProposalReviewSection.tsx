@@ -117,7 +117,7 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
       <div className="flex flex-col gap-1">
         <Label htmlFor={`${ids}-model`} className="text-xs">Model</Label>
         <Select value={config.connection?.id ?? ""} onValueChange={config.onConnection} disabled={asking}>
-          <SelectTrigger id={`${ids}-model`} data-testid="proposal-model" className="h-8 text-xs pointer-coarse:h-10">
+          <SelectTrigger id={`${ids}-model`} data-testid="proposal-model" className="h-8 w-full text-xs pointer-coarse:h-10">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -142,7 +142,7 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
         <div className="flex flex-col gap-1">
           <Label htmlFor={`${ids}-task`} className="text-xs">Task</Label>
           <Select value={config.task ?? ""} onValueChange={config.onTask} disabled={asking}>
-            <SelectTrigger id={`${ids}-task`} data-testid="proposal-task" className="h-8 text-xs pointer-coarse:h-10">
+            <SelectTrigger id={`${ids}-task`} data-testid="proposal-task" className="h-8 w-full text-xs pointer-coarse:h-10">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -164,7 +164,7 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
             onValueChange={(id) => config.onOutliner(id === NO_OUTLINE ? null : id)}
             disabled={asking}
           >
-            <SelectTrigger id={`${ids}-outline`} data-testid="proposal-outliner" className="h-8 text-xs pointer-coarse:h-10">
+            <SelectTrigger id={`${ids}-outline`} data-testid="proposal-outliner" className="h-8 w-full text-xs pointer-coarse:h-10">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -248,7 +248,7 @@ function Provenance({ provenance }: { readonly provenance: ReviewProvenance }): 
         </span>
       </div>
       {provenance.stages.length === 0 ? (
-        <span className="break-all text-muted-foreground" data-testid="proposal-model-exact">
+        <span className="break-words text-muted-foreground" data-testid="proposal-model-exact">
           {provenance.modelId} @ {provenance.modelRevision}
           {provenance.runtime === null ? "" : ` · ${provenance.runtime}`}
           {provenance.task === null ? "" : ` · ${provenance.task}`}
@@ -256,7 +256,7 @@ function Provenance({ provenance }: { readonly provenance: ReviewProvenance }): 
       ) : (
         <ol className="flex flex-col gap-0.5" data-testid="proposal-stages">
           {provenance.stages.map((stage, index) => (
-            <li key={`${stage.role}-${index}`} className="break-all text-muted-foreground">
+            <li key={`${stage.role}-${index}`} className="break-words text-muted-foreground">
               {index + 1}. {stage.role}: {stage.modelId} @ {stage.modelRevision}
               {stage.runtime === null ? "" : ` · ${stage.runtime}`}
               {stage.task === null ? "" : ` · ${stage.task}`}
@@ -281,7 +281,7 @@ function Chip({
   readonly onPress: () => void;
 }): JSX.Element {
   return (
-    <Badge asChild variant={on ? "default" : "outline"}>
+    <Badge asChild variant={on ? "secondary" : "outline"}>
       <button type="button" aria-pressed={on} data-testid={testId} className="h-6 cursor-pointer pointer-coarse:h-10" onMouseDown={keepCanvasFocus} onClick={onPress}>
         {label}
       </button>
@@ -430,10 +430,10 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
       <p className="text-xs text-muted-foreground" data-testid="proposal-note">
         Accepted proposals become reviewed labels. Correct them with the usual tools after accepting; Undo takes an acceptance back.
       </p>
-      <div className="grid grid-cols-2 gap-1">
+      <div className="flex flex-col gap-1">
         <Button
           size="sm"
-          className="h-8 text-xs pointer-coarse:h-11"
+          className="h-8 w-full text-xs pointer-coarse:h-11"
           data-testid="proposal-accept-selected"
           disabled={busy || selectedCount === 0}
           onClick={() => review.accept("selected")}
@@ -444,26 +444,28 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
         <Button
           variant="secondary"
           size="sm"
-          className="h-8 text-xs pointer-coarse:h-11"
+          className="h-8 w-full text-xs pointer-coarse:h-11"
           data-testid="proposal-accept-shown"
           disabled={busy || shown.length === 0}
           onClick={() => review.accept("shown")}
         >
           Accept all shown ({shown.length})
         </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-11"
-          data-testid="proposal-accept-edit"
-          disabled={busy || selectedCount === 0}
-          onClick={() => review.accept("selected", true)}
-        >
-          Accept and edit
-        </Button>
-        <Button variant="ghost" size="sm" className="h-8 text-xs pointer-coarse:h-11" data-testid="proposal-discard" disabled={busy} onClick={review.discard}>
-          Discard
-        </Button>
+        <div className="grid grid-cols-2 gap-1">
+          <Button
+            variant="outline"
+            size="sm"
+            className="h-8 text-xs pointer-coarse:h-11"
+            data-testid="proposal-accept-edit"
+            disabled={busy || selectedCount === 0}
+            onClick={() => review.accept("selected", true)}
+          >
+            Accept and edit
+          </Button>
+          <Button variant="ghost" size="sm" className="h-8 text-xs pointer-coarse:h-11" data-testid="proposal-discard" disabled={busy} onClick={review.discard}>
+            Discard
+          </Button>
+        </div>
       </div>
     </div>
   );
