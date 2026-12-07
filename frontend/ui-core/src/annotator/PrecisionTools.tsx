@@ -118,7 +118,6 @@ export function PrecisionTools({
   const ids = [...selection];
   const selected = ids.map((id) => annotationById(document, id)).filter((one): one is Annotation => one !== undefined);
   const single = selected.length === 1 ? selected[0] : null;
-  const locked = readOnly ? VIEWING_ONLY : null;
 
   function explain(code: PrecisionRefusal | null, context: PrecisionContext): void {
     setRefusal(code === null || code === "unchanged" ? null : precisionMessage(code, context));
@@ -135,27 +134,15 @@ export function PrecisionTools({
 
       {single !== null && <NumericForm key={`numeric-${single.id}`} store={store} annotation={single} readOnly={readOnly} />}
 
-      <NudgeRow
+      <TransformRows
         store={store}
-        blocked={locked ?? (transforms.refusal === null ? null : precisionMessage(transforms.refusal, "nudge"))}
+        document={document}
+        selected={selected}
+        ids={ids}
+        transforms={transforms}
+        readOnly={readOnly}
         onRefusal={explain}
       />
-      {selected.length >= 2 && (
-        <ArrangeRow
-          store={store}
-          blocked={locked ?? (transforms.refusal === null ? null : precisionMessage(transforms.refusal, "nudge"))}
-          distributable={selected.length >= 3}
-          onRefusal={explain}
-        />
-      )}
-      {selected.some((one) => one.geometry.type === "obb") && (
-        <RotateRow
-          store={store}
-          blocked={locked ?? rotateRefusal(transforms.rotateStep, selected.length)}
-          onRefusal={explain}
-        />
-      )}
-      {transforms.merge && <MergeRow store={store} document={document} first={ids[0]} second={ids[1]} readOnly={readOnly} />}
 
       {refusal !== null && (
         <p className="px-1 text-xs text-destructive" role="alert" data-testid="precision-refusal">
@@ -174,6 +161,43 @@ export function PrecisionTools({
         />
       )}
     </div>
+  );
+}
+
+function TransformRows({
+  store,
+  document,
+  selected,
+  ids,
+  transforms,
+  readOnly,
+  onRefusal,
+}: {
+  readonly store: AnnotatorStore;
+  readonly document: AnnotationDocument;
+  readonly selected: readonly Annotation[];
+  readonly ids: readonly string[];
+  readonly transforms: ReturnType<typeof selectionTransforms>;
+  readonly readOnly: boolean;
+  readonly onRefusal: Explain;
+}): JSX.Element {
+  const locked = readOnly ? VIEWING_ONLY : null;
+  const moveBlocked = locked ?? (transforms.refusal === null ? null : precisionMessage(transforms.refusal, "nudge"));
+  return (
+    <>
+      <NudgeRow store={store} blocked={moveBlocked} onRefusal={onRefusal} />
+      {selected.length >= 2 && (
+        <ArrangeRow store={store} blocked={moveBlocked} distributable={selected.length >= 3} onRefusal={onRefusal} />
+      )}
+      {selected.some((one) => one.geometry.type === "obb") && (
+        <RotateRow
+          store={store}
+          blocked={locked ?? rotateRefusal(transforms.rotateStep, selected.length)}
+          onRefusal={onRefusal}
+        />
+      )}
+      {transforms.merge && <MergeRow store={store} document={document} first={ids[0]} second={ids[1]} readOnly={readOnly} />}
+    </>
   );
 }
 
