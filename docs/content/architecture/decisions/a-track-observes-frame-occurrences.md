@@ -34,6 +34,13 @@ track's observations share one geometry type. Camera-calibrated 3D labels on ima
 [import](../../import.md#formats), [annotations](../../annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)
 and [releases](../../releases.md#the-manifests-own-format-version), at manifest version 11.
 
+**Applied, not amended, for [#1585](https://github.com/Robomous/VisionSet/issues/1585) on
+2026-12-07.** Automatic tracking keeps every rule here. A detector's boxes are linked over a range
+of occurrences into *proposed* tracks, and nothing is stored until a person accepts them. That
+acceptance writes reviewed labels, one per occurrence, then the track and its observations. So
+`pre_labeled` model output still carries no track - see
+[inference](../backend/inference.md#a-sequence-is-tracked-by-linking-per-frame-detections).
+
 ## The rule
 
 **An asset is bytes. A frame occurrence is a position in a source. A track is a set of

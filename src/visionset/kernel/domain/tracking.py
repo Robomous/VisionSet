@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Final
@@ -45,6 +46,9 @@ ASSOCIATION_ALGORITHM: Final = "greedy_iou_v1"
 
 MAX_TRACKING_OCCURRENCES: Final = 300
 """The most occurrences one run may cover, so its answer stays a bounded job result."""
+
+MAX_DETECTIONS_PER_FRAME: Final = 100
+"""The most boxes of one frame association links; the rest, least confident, are dropped."""
 
 MAX_ASSOCIATION_GAP: Final = 30
 """The longest run of positions a track may be missing from and still continue."""
@@ -152,17 +156,21 @@ class RunFrames:
 
 
 def open_run(
-    occurrences: Sequence[FrameOccurrence], progress: Mapping[UUID, AssetProgress]
+    occurrences: Sequence[FrameOccurrence],
+    progress: Mapping[UUID, AssetProgress],
+    labeled: AbstractSet[UUID] = frozenset(),
 ) -> RunFrames:
     """The leading occurrences whose asset nothing has touched, stopping at the first other one.
 
-    A frame that is not ``unannotated`` in the job, or that the job does not carry,
-    holds somebody's work or a model's unjudged labels, so association stops before
-    it rather than proposing over it.
+    A frame that is not ``unannotated`` in the job, that the job does not carry, or
+    whose asset carries any label (``labeled``; a frame skipped and restored reads
+    ``unannotated`` with a person's labels still on it) holds somebody's work or a
+    model's unjudged labels, so association stops before it rather than proposing
+    over it.
     """
     for index, occurrence in enumerate(occurrences):
         state = progress.get(occurrence.asset_id)
-        if state is not AssetProgress.UNANNOTATED:
+        if state is not AssetProgress.UNANNOTATED or occurrence.asset_id in labeled:
             return RunFrames(
                 frames=tuple(occurrences[:index]),
                 stopped_at=occurrence.position,
@@ -220,14 +228,21 @@ def associate(
     its class, whose positions are at most ``max_gap`` apart beyond adjacent and
     whose boxes overlap by at least ``iou_threshold``, are taken greedily by
     descending IoU, then the track's creation order, then the candidate's canonical
-    order. A candidate left over starts a track. Nothing is interpolated: a track
-    observes only frames where a candidate was found. Tracks are returned in
+    order. A candidate left over starts a track. Only the
+    :data:`MAX_DETECTIONS_PER_FRAME` most confident candidates of a frame are linked.
+    Nothing is interpolated: a track observes only frames where a candidate was found.
+    Tracks are returned in
     creation order, those shorter than ``minimum_track_length`` dropped.
     """
     tracks: list[list[tuple[int, int]]] = []
     last: list[tuple[int, Candidate]] = []
+    still_open: list[int] = []
     for frame_index, (position, candidates) in enumerate(frames):
-        order = sorted(range(len(candidates)), key=lambda i: (_canonical(candidates[i]), i))
+        confident = sorted(
+            range(len(candidates)),
+            key=lambda i: (-candidates[i].confidence, _canonical(candidates[i]), i),
+        )[:MAX_DETECTIONS_PER_FRAME]
+        order = sorted(confident, key=lambda i: (_canonical(candidates[i]), i))
         seen: set[tuple[str, float, float, float, float, float]] = set()
         unique = []
         for index in order:
@@ -235,10 +250,12 @@ def associate(
             if key not in seen:
                 seen.add(key)
                 unique.append(index)
+        still_open = [
+            one for one in still_open if position - last[one][0] - 1 <= parameters.max_gap
+        ]
         pairs = []
-        for track_index, (last_position, previous) in enumerate(last):
-            if position - last_position - 1 > parameters.max_gap:
-                continue
+        for track_index in still_open:
+            previous = last[track_index][1]
             for rank, index in enumerate(unique):
                 candidate = candidates[index]
                 if candidate.label_class != previous.label_class:
@@ -258,6 +275,7 @@ def associate(
             last[track_index] = (position, candidates[index])
         for index in unique:
             if index not in taken:
+                still_open.append(len(tracks))
                 tracks.append([(frame_index, index)])
                 last.append((position, candidates[index]))
     return tuple(tuple(track) for track in tracks if len(track) >= parameters.minimum_track_length)
@@ -357,10 +375,28 @@ def track_frame_annotation_id(
     geometry: BboxGeometry,
     confidence: float,
 ) -> UUID:
-    """The id a proposed box at this occurrence, made against this origin, is stored under."""
+    """The id a proposed box at this occurrence, made against this origin, is stored under.
+
+    Derived from what answered and what it answered, never from the range, the mode
+    or the association parameters: the same detection at the same occurrence is one
+    box whichever run proposed it, so accepting two overlapping runs cannot store it
+    twice.
+    """
     return _digest(
         {
-            "origin": origin.model_dump(mode="json"),
+            "origin": origin.model_dump(
+                mode="json",
+                include={
+                    "job_id",
+                    "schema_version",
+                    "connection_id",
+                    "model_id",
+                    "model_revision",
+                    "model_ref",
+                    "prompt",
+                    "runtime",
+                },
+            ),
             "label_class": label_class,
             "occurrence_id": str(occurrence_id),
             "position": position,

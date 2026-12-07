@@ -148,6 +148,8 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (tracks.list_asset_occurrences, READS),
     (tracks.list_tracks, READS),
     (tracks.get_track_status, READS),
+    (tracks.propose_tracks, READS),
+    (tracks.accept_track_proposals, WRITES),
     (tracks.create_track, WRITES),
     (tracks.start_track, WRITES),
     (tracks.observe_track, WRITES),

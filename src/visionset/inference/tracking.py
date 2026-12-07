@@ -108,7 +108,8 @@ def plan_tracks(
     """What a tracking run of that connection over that range would ask, refused up front.
 
     The run starts at ``start`` and stops before the first occurrence whose asset
-    the job does not carry at ``unannotated``: work somebody did, or a model's
+    the job does not carry at ``unannotated``, or that carries any label: work
+    somebody did, or a model's
     unjudged labels, are a boundary association never crosses.
 
     Raises:
@@ -155,7 +156,9 @@ def plan_tracks(
     occurrences = occurrences_in(sources.occurrences(source.id), sequence)
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers)
-    run = open_run(occurrences, jobs.get(job.id).progress)
+    with workspace.unit_of_work() as uow:
+        labeled = {one.asset_id for one in occurrences if uow.annotations.list(one.asset_id)}
+    run = open_run(occurrences, jobs.get(job.id).progress, labeled)
     ingest = IngestService(workspace)
     assets: dict[UUID, Asset] = {}
     for occurrence in run.frames:

@@ -562,8 +562,10 @@ def accept_track_proposals(
     `already_accepted`. 422 `PROPOSAL_MISMATCH` for a track that is not, unchanged, one
     proposed against `origin`; 409 `PROPOSAL_STALE` when the pin, the connection's
     revision, an occurrence or an asset moved since; 409 `ASSET_NOT_WRITABLE` when a
-    frame was settled since, `ASSET_NOT_JUDGED` when it is `pre_labeled`, and the
-    write gate's `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`.
+    frame was settled since, `ASSET_NOT_JUDGED` when it is `pre_labeled`,
+    `ANNOTATION_ALREADY_OBSERVED`, `TRACK_CLASS_MISMATCH`, and the write gate's
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`; 422 `INVALID_ANNOTATION`,
+    `LABEL_CLASS_NOT_IN_SCHEMA`, `SOURCE_NOT_SEQUENCE`.
     """
     try:
         origin = body.origin.to_domain()

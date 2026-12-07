@@ -10,6 +10,8 @@ import pytest
 from tests.fixtures.tracks import FRAMES, TrackWorld, repeat_clip, track_world
 from tests.mcp._flow import call, error, payload, workspace
 
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
+
 
 @pytest.fixture()
 def world(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TrackWorld:
@@ -139,3 +141,74 @@ def test_an_agent_starts_a_track_in_one_write_or_leaves_nothing(world: TrackWorl
     )
     assert refused["code"] == "ASSET_NOT_IN_JOB"
     assert payload(call("list_tracks", source_id=world.source))["total"] == listed
+
+
+def _detector() -> str:
+    created = payload(
+        call(
+            "create_inference_connection",
+            name="multi",
+            connection_type="local",
+            model_id=STUB_MODEL_ID,
+            model_revision=STUB_MULTI_REVISION,
+            device="cpu",
+            precision="fp32",
+        )
+    )
+    payload(call("download_connection_weights", connection=created["id"]))
+    return str(created["id"])
+
+
+def test_a_proposed_track_is_written_nowhere_until_it_is_accepted_and_accepted_once(
+    world: TrackWorld,
+) -> None:
+    connection = _detector()
+    job, before = world.jobs[1], payload(call("list_tracks", source_id=world.source))
+
+    proposed = payload(
+        call(
+            "propose_tracks",
+            job_id=job,
+            connection=connection,
+            source_id=world.source,
+            start=4,
+            end=5,
+        )
+    )
+    (track,) = proposed["tracks"]
+    assert [frame["position"] for frame in track["frames"]] == [4, 5]
+    assert payload(call("list_tracks", source_id=world.source)) == before
+
+    accept = {"job_id": job, "origin": proposed["origin"], "tracks": proposed["tracks"]}
+    first = payload(call("accept_track_proposals", **accept))
+    again = payload(call("accept_track_proposals", **accept))
+    assert [t["id"] for t in first["tracks"]] == [track["id"]]
+    assert first["annotations_written"] == 2
+    assert (again["annotations_written"], again["already_accepted"]) == (0, 1)
+
+
+def test_track_proposals_are_refused_in_the_envelope(world: TrackWorld) -> None:
+    connection = _detector()
+    arguments = {
+        "job_id": world.jobs[1],
+        "connection": connection,
+        "source_id": world.source,
+        "start": 4,
+        "end": 5,
+    }
+
+    masked = call("propose_tracks", **arguments, mode="mask_propagation")
+    assert error(masked)["code"] == "TRACKING_MODE_UNSUPPORTED"
+    assert error(call("propose_tracks", **{**arguments, "end": 99}))["code"] == (
+        "INVALID_SEQUENCE_RANGE"
+    )
+
+    proposed = payload(call("propose_tracks", **arguments))
+    proposed["tracks"][0]["label_class"] = "van"
+    edited = call(
+        "accept_track_proposals",
+        job_id=world.jobs[1],
+        origin=proposed["origin"],
+        tracks=proposed["tracks"],
+    )
+    assert error(edited)["code"] == "PROPOSAL_MISMATCH"

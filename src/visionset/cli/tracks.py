@@ -13,16 +13,31 @@ have no names, and each id comes off a previous command's stdout.
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+import json
+import sys
+from pathlib import Path
+from typing import Annotated, Any, Final
 from uuid import UUID
 
 import typer
+from pydantic import ValidationError
 
 from visionset import wire
+from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.domain import AssetProgress, TrackDetail
-from visionset.kernel.services import SourceService, TrackService
+from visionset.cli.batches import MinimumConfidenceOption, PromptOption
+from visionset.inference import named_prompt, propose_tracks
+from visionset.kernel.domain import (
+    AssetProgress,
+    AssociationParameters,
+    SequenceRange,
+    TrackDetail,
+    TrackingMode,
+    TrackProposal,
+    TrackProposalOrigin,
+)
+from visionset.kernel.services import InferenceConnectionService, SourceService, TrackService
 
 track_app = typer.Typer(
     help="Follow one object through the frames of a video or image sequence.", no_args_is_help=True
@@ -335,3 +350,158 @@ def track_delete(
         document(wire.track_deletion(track, removed))
         return
     note(f"Deleted track {track} and {removed} annotation(s).")
+
+
+_PROPOSAL_COLUMNS: Final = ("ID", "CLASS", "FRAMES", "FIRST", "LAST")
+
+
+@track_app.command("propose")
+def track_propose(
+    job: Annotated[
+        UUID, typer.Argument(help="The job, by id. It must carry the sequence's assets.")
+    ],
+    connection: Annotated[
+        str, typer.Option("--connection", help="The detector connection, by name or id.")
+    ],
+    source: SourceOption,
+    start: Annotated[int, typer.Option("--start", min=0, help="The first position.")],
+    end: Annotated[int, typer.Option("--end", min=0, help="The last position, inclusive.")],
+    mode: Annotated[
+        TrackingMode,
+        typer.Option(
+            "--mode",
+            help="detection_association links a detector's boxes frame to frame; "
+            "mask_propagation is named and refused.",
+        ),
+    ] = TrackingMode.DETECTION_ASSOCIATION,
+    prompt: PromptOption = None,
+    iou_threshold: Annotated[
+        float,
+        typer.Option(
+            "--iou-threshold", min=0.0, max=1.0, help="The least overlap that continues a track."
+        ),
+    ] = 0.5,
+    max_gap: Annotated[
+        int, typer.Option("--max-gap", min=0, max=30, help="Positions a track may be missing for.")
+    ] = 2,
+    min_track_length: Annotated[
+        int,
+        typer.Option("--min-track-length", min=1, max=300, help="Fewest frames a track may have."),
+    ] = 1,
+    min_confidence: MinimumConfidenceOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Ask a detector to follow objects through a range of a sequence. Writes nothing.
+
+    Boxes of one class are linked frame to frame by overlap, deterministically; a
+    position the detector found nothing at is a gap, never filled in. Save `--json`
+    output to a file and pass it to `track accept-proposals` to store some or all.
+    """
+    if start > end:
+        raise typer.BadParameter("--start must not be after --end")
+    with opened_workspace(workspace) as service:
+        connection_id = InferenceConnectionService(service).resolve(connection).id
+        proposed = propose_tracks(
+            service,
+            job_id=job,
+            connection_id=connection_id,
+            sequence=SequenceRange(source_id=source, start=start, end=end),
+            parameters=AssociationParameters(
+                iou_threshold=iou_threshold, max_gap=max_gap, minimum_track_length=min_track_length
+            ),
+            mode=mode,
+            prompt=named_prompt(prompt),
+            minimum_confidence=min_confidence,
+            on_progress=lambda done, total: note(f"Tracking {done}/{total} occurrence(s)."),
+        )
+    assert proposed is not None
+    if json_out:
+        document(wire.track_proposal_set(proposed))
+        return
+    table(
+        _PROPOSAL_COLUMNS,
+        [
+            (
+                str(one.id),
+                one.label_class,
+                str(len(one.frames)),
+                str(one.frames[0].position),
+                str(one.frames[-1].position),
+            )
+            for one in proposed.tracks
+        ],
+    )
+    stopped = (
+        ""
+        if proposed.stopped_at is None
+        else f" Stopped before position {proposed.stopped_at}"
+        f" ({proposed.stopped_progress.value if proposed.stopped_progress else 'not in the job'})."
+    )
+    note(
+        f"Proposed {len(proposed.tracks)} track(s) over {proposed.frames_run} occurrence(s); "
+        f"{proposed.detections_unlinked} detection(s) in no proposed track.{stopped} "
+        "Nothing written."
+    )
+
+
+@track_app.command("accept-proposals")
+def track_accept_proposals(
+    job: Annotated[UUID, typer.Argument(help="The job, by id.")],
+    source: Annotated[
+        str,
+        typer.Argument(metavar="FILE", help="A `track propose --json` document, or - for stdin."),
+    ],
+    only: Annotated[
+        list[UUID] | None,
+        typer.Option("--only", help="Accept only this proposed track, by id; repeat for several."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Store proposed tracks from `track propose`, all or none, as a person's acceptance.
+
+    An edited track is refused, and so is one made against pixels, a schema pin or
+    a model revision that has since changed. A track already stored is not written twice.
+    """
+    origin, tracks = _read_proposals(source)
+    if only is not None:
+        wanted = set(only)
+        tracks = [one for one in tracks if one.id in wanted]
+        missing = wanted - {one.id for one in tracks}
+        if missing:
+            raise typer.BadParameter(
+                f"not in the document: {', '.join(sorted(str(one) for one in missing))}"
+            )
+    if not tracks:
+        raise typer.BadParameter("no track to accept")
+    if origin.job_id != job:
+        raise typer.BadParameter(f"the document was proposed for job {origin.job_id}, not {job}")
+    with opened_workspace(workspace) as service:
+        accepted = TrackService(service).accept_proposals(job, origin, tracks)
+    if json_out:
+        document(wire.track_proposal_acceptance(accepted))
+        return
+    table(_TRACK_COLUMNS, [_track_row(one) for one in accepted.tracks])
+    note(
+        f"Stored {accepted.annotations_written} annotation(s); "
+        f"{accepted.already_accepted} track(s) already stored."
+    )
+
+
+def _read_proposals(source: str) -> tuple[TrackProposalOrigin, list[TrackProposal]]:
+    try:
+        text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
+        loaded: Any = json.loads(text)
+    except (OSError, ValueError) as exc:
+        raise typer.BadParameter(f"{source} is not readable JSON: {exc}") from exc
+    if not isinstance(loaded, dict) or not isinstance(loaded.get("tracks"), list):
+        raise typer.BadParameter(f"{source} is not a `track propose --json` document")
+    try:
+        return wire.track_proposal_origin_from(loaded.get("origin") or {}), (
+            wire.track_proposals_from(loaded["tracks"])
+        )
+    except ValidationError as exc:
+        raise typer.BadParameter(validation_summary(exc)) from exc
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc

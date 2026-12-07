@@ -104,9 +104,7 @@ def test_a_range_is_bounded() -> None:
     held = [occurrence(source, p) for p in range(MAX_TRACKING_OCCURRENCES + 1)]
 
     with pytest.raises(InvalidSequenceRange, match="at most"):
-        occurrences_in(
-            held, SequenceRange(source_id=source, start=0, end=MAX_TRACKING_OCCURRENCES)
-        )
+        occurrences_in(held, SequenceRange(source_id=source, start=0, end=MAX_TRACKING_OCCURRENCES))
 
 
 def test_a_run_stops_at_the_first_touched_or_foreign_frame() -> None:

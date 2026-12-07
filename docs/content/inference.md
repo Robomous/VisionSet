@@ -1590,6 +1590,79 @@ output is claimed, and the segmenter cannot recover an object the detector misse
 run still asks one model; the pipeline is a proposal, one asset at a time. Box prompts are
 offered for the SAM (SlimSAM) and SAM 2 families; SAM 3 and `http` segmenters take points only.
 
+## Tracking through a sequence
+
+A detector answers one picture at a time. Tracking links its answers through the frames of a
+video or image-sequence source into [tracks](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks),
+and proposes them for a person to accept. A tracking mode is a workflow over a model's offers,
+never an offer itself, so no connection's `offers` change and a model listed for `detect` is not
+thereby claimed to track.
+
+| Mode | What runs | Status |
+| --- | --- | --- |
+| `detection_association` | The connection's `detect` offer that answers in `bbox`, asked once per distinct asset in the range, then a deterministic association that links boxes frame to frame | Supported, for any connection with that offer, including the admitted D-FINE, RF-DETR, Grounding DINO and OWL checkpoints |
+| `mask_propagation` | A prompted mask carried forward by a video model's own memory | Refused with `TRACKING_MODE_UNSUPPORTED`; see [the blocker](architecture/backend/inference.md#video) |
+
+```http
+POST /jobs/{job_id}/track-proposals
+{ "connection_id": "<detector>", "source_id": "<video>", "start": 0, "end": 119,
+  "association": { "iou_threshold": 0.5, "max_gap": 2, "minimum_track_length": 1 } }
+```
+
+The answer is `202` and a background run: poll `GET /background-jobs/{id}` (its `processed` and
+`total` count occurrences), cancel it with `POST /background-jobs/{id}/cancel`, and read the
+proposed tracks from `GET /jobs/{job_id}/track-proposals/{run_id}` once it has succeeded. Accept
+the ones a person keeps with `POST /jobs/{job_id}/track-proposals/accept`, sending each track and
+the `origin` back unchanged. On the command line the same run is `tracks propose` (inline) and
+`tracks accept-proposals`; over MCP, `propose_tracks` and `accept_track_proposals`.
+
+**The range.** `start` and `end` are positions the source holds, at most 300 occurrences apart.
+Frames are taken in ascending position, the source's own order. A position the source does not
+hold is a gap. A point-cloud sequence is refused with `UNSUPPORTED_MEDIA`, any source that is not
+a sequence with `SOURCE_NOT_SEQUENCE`, and an end that is not a held position, or a range that is
+too long, with `INVALID_SEQUENCE_RANGE`.
+
+**Occurrences, not bytes.** Two positions that decoded to identical bytes are one asset. The
+detector is asked about that asset once, but each position is its own frame: a track through both
+gets two boxes with two ids, and accepting it writes one annotation per occurrence.
+
+**Association.** Within a frame, boxes are taken in a fixed order: class, then descending
+confidence, then the box. A track is continued by a box of its class whose overlap (IoU) with
+its last box is at least `iou_threshold`, if no more than `max_gap` positions lie between them.
+Pairs are taken greedily by descending overlap, then the older track, then that fixed order. A
+box left over starts a new track. Tracks with fewer than `minimum_track_length` frames are
+dropped and counted in `detections_unlinked`. Nothing is interpolated: a frame where the detector
+found nothing stays a gap, and a track never observes a box the detector did not answer. The same
+range, connection revision and parameters always propose the same tracks with the same ids.
+A box's id does not depend on the range or the parameters, so the same detection proposed by two
+runs is one box: once it is accepted in one track, accepting it again in another is
+`ANNOTATION_ALREADY_OBSERVED`. At most 100 boxes per frame, the most confident, are linked.
+Duplicate boxes the detector answers for one object are not suppressed, so they can become a
+second, overlapping track.
+
+**Reviewed work stops the run.** It covers occurrences from `start` up to the first one whose
+asset the job does not hold at `unannotated`, or that carries any label: work somebody did, a frame a person settled, or a
+model's unjudged `pre_labeled` labels. `stopped_at` and `stopped_progress` name that frame. An
+acceptance only adds labels and never replaces or deletes one. It is refused as a whole with
+`ASSET_NOT_WRITABLE` when a frame was settled after the run, and with `ASSET_NOT_JUDGED` when a
+frame was pre-labeled after the run.
+
+**Nothing is written before acceptance.** The run's answer lives only in its background job row.
+A cancelled run, a failed run or a crash leaves every frame as it was. An acceptance is one
+transaction: each box is stored as a model label with the detector's exact model, revision,
+prompt kind and driver, its frame lands `annotated`, and the track and its observations are
+written with it. Accepting the same track again writes nothing (`already_accepted`). A change to
+the batch's pinned schema, the connection's model, revision or driver, an occurrence or an asset's
+content makes the proposals `PROPOSAL_STALE`. An edited track is `PROPOSAL_MISMATCH`. Accepted
+tracks are ordinary tracks: split, merge, class changes and unobserving apply as before.
+
+**What the origin records.** The `origin` names the job, the range, the pinned schema version,
+the connection, its model, revision, `model_ref` and driver, the prompt kind, the mode, the
+association rule (`greedy_iou_v1`), the association parameters and the confidence floor. Each id
+is derived from all of them. The stored label carries the detector's single-model record. The
+association parameters stay in the origin and in the run's row, because a track stores no
+provenance of its own.
+
 ## The built-in stand-in, and what it is for
 
 One model id is served without downloading anything: `visionset/stub-segmenter`, at any revision.
@@ -2100,9 +2173,31 @@ a throwaway environment (onnx 1.23.2, onnxruntime 1.29.0, onnxscript 0.7.2, the 
   A browser port would want the argmax, or a smaller logit map, in the graph. fp16, quantization,
   WebGPU and `onnxruntime-web` were not tried.
 
+**Detection-based tracking with D-FINE, 2026-12-07.** `scripts/verify_real_tracking.py` ran
+`ustc-community/dfine-small-coco` at `f79e65b5` (Apache-2.0, COCO-only) over an eight-frame
+440 x 300 clip panned across `coffee.png` (scikit-image, CC0, SHA-256 `cc02f8ca…`), the window
+moving 20 pixels a frame, with position 6 repeating position 3's bytes. It ran on cpu and cuda
+(an RTX 4070), Python 3.13.12, torch 2.15.0+cu132, transformers 5.26.0, from a source checkout,
+with `iou_threshold` 0.3, `max_gap` 1 and a floor of 0.5:
+
+```bash
+python scripts/verify_real_tracking.py --photo coffee.png \
+    --photo-licence "CC0, Rachel Michetti, scikit-image" --phrase cup --out evidence --devices cpu,cuda
+```
+
+Both devices passed every check. The three files downloaded and verified. One `cup` track
+covered all eight positions, its box moving from x 170.4 to x 30.6 with the pan, at confidence
+0.54 to 0.89. Positions 3 and 6 were one asset with two occurrences, two box ids and the same box.
+Two proposals over the same range were equal, ids included. Accepting wrote eight labels and one
+track with eight observations, and accepting again wrote nothing. A proposal took 2.9 s and then
+0.8 s on cpu, and 1.3 s and then 0.1 s on cuda. The detector also answered a second, shorter box
+on the same cup in six frames, which became a second track: association does not suppress
+duplicates. No answer key was used, so this proves the workflow, the occurrence identity and
+the determinism. It does not prove tracking quality.
+
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
 phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's and UperNet's masks were checked against the library's
-own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
+own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Tracking ran on one panned photograph with no answer key, so no tracking metric was measured. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU beyond one NVIDIA adapter, and MobileSAM and
 EfficientViT-SAM-L0 in the browser. An earlier run found a fault in a test. In

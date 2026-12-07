@@ -590,6 +590,63 @@ class ProposalAcceptance(TypedDict):
 
 
 @closed
+class AssociationParameters(TypedDict):
+    iou_threshold: float
+    max_gap: int
+    minimum_track_length: int
+
+
+@closed
+class TrackProposalOrigin(TypedDict):
+    job_id: str
+    source_id: str
+    start: int
+    end: int
+    schema_version: int
+    connection_id: str
+    model_id: str
+    model_revision: str
+    model_ref: str
+    prompt: str
+    runtime: str | None
+    mode: str
+    algorithm: str
+    parameters: AssociationParameters
+    minimum_confidence: float
+
+
+@closed
+class TrackProposalFrame(TypedDict):
+    occurrence_id: str
+    position: int
+    asset_id: str
+    content_hash: str
+    annotation_id: str
+    geometry: Geometry
+    confidence: float
+    label: str | None
+
+
+@closed
+class TrackProposal(TypedDict):
+    id: str
+    label_class: str
+    frames: list[TrackProposalFrame]
+
+
+@closed
+class TrackProposalSet(TypedDict):
+    origin: TrackProposalOrigin
+    tracks: list[TrackProposal]
+    frames_run: int
+    stopped_at: int | None
+    stopped_progress: str | None
+    detections_discarded: int
+    detections_out_of_bounds: int
+    detections_unlinked: int
+
+
+@closed
 class FrameOccurrence(TypedDict):
     id: str
     source_id: str
@@ -615,6 +672,13 @@ class Track(TypedDict):
     external_id: str | None
     observations: list[TrackObservation]
     geometry_kind: str | None
+
+
+@closed
+class TrackProposalAcceptance(TypedDict):
+    tracks: list[Track]
+    annotations_written: int
+    already_accepted: int
 
 
 @closed

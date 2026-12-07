@@ -701,6 +701,11 @@ class TrackService:
                     if stored is None:
                         fresh.append(_proposed_annotation(origin, proposal.label_class, frame))
                         continue
+                    if (stored.asset_id, stored.geometry) != (frame.asset_id, frame.geometry):
+                        raise ProposalStale(
+                            f"annotation {stored.id} was edited since it was proposed; "
+                            "propose again"
+                        )
                     if stored.label_class != proposal.label_class:
                         raise TrackClassMismatch(
                             f"annotation {stored.id} is {stored.label_class!r} now and the "
@@ -943,7 +948,18 @@ def _require_recognised_tracks(
                 f"track {proposal.id} is not one that was proposed against this origin; "
                 "accept proposed tracks unchanged and correct them afterwards, or propose again"
             )
+        sequence = origin.sequence
         for frame in proposal.frames:
+            if not sequence.start <= frame.position <= sequence.end:
+                raise ProposalMismatch(
+                    f"track {proposal.id} observes position {frame.position}, outside the "
+                    f"range {sequence.start}..{sequence.end} it was proposed over"
+                )
+            if frame.confidence < origin.minimum_confidence:
+                raise ProposalMismatch(
+                    f"track {proposal.id} carries a box scored {frame.confidence}, under the "
+                    f"floor {origin.minimum_confidence} it was proposed at"
+                )
             if frame.annotation_id in named:
                 raise ProposalMismatch(
                     f"two selected tracks name box {frame.annotation_id}; a run links each "

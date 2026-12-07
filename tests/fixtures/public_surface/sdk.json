@@ -228,6 +228,9 @@
     "InvalidSchema": [
       "VisionSetError"
     ],
+    "InvalidSequenceRange": [
+      "VisionSetError"
+    ],
     "InvalidTransition": [
       "VisionSetError"
     ],
@@ -382,10 +385,16 @@
     "TrackNotFound": [
       "VisionSetError"
     ],
+    "TrackProposalsNotReady": [
+      "VisionSetError"
+    ],
     "TrackSourceMismatch": [
       "VisionSetError"
     ],
     "TrackSplitEmpty": [
+      "VisionSetError"
+    ],
+    "TrackingModeUnsupported": [
       "VisionSetError"
     ],
     "TrackingUnavailable": [
@@ -583,6 +592,7 @@
     "InvalidName": "INVALID_NAME",
     "InvalidPartition": "INVALID_PARTITION",
     "InvalidSchema": "INVALID_SCHEMA",
+    "InvalidSequenceRange": "INVALID_SEQUENCE_RANGE",
     "InvalidTransition": "INVALID_TRANSITION",
     "JobFinished": "JOB_FINISHED",
     "JobNotComplete": "JOB_NOT_COMPLETE",
@@ -633,8 +643,10 @@
     "TrackGeometryMismatch": "TRACK_GEOMETRY_MISMATCH",
     "TrackMergeWithItself": "TRACK_MERGE_WITH_ITSELF",
     "TrackNotFound": "TRACK_NOT_FOUND",
+    "TrackProposalsNotReady": "TRACK_PROPOSALS_NOT_READY",
     "TrackSourceMismatch": "TRACK_SOURCE_MISMATCH",
     "TrackSplitEmpty": "TRACK_SPLIT_EMPTY",
+    "TrackingModeUnsupported": "TRACKING_MODE_UNSUPPORTED",
     "TrackingUnavailable": "TRACKING_UNAVAILABLE",
     "UnknownAttribute": "UNKNOWN_ATTRIBUTE",
     "UnknownJobType": "UNKNOWN_JOB_TYPE",
@@ -1147,6 +1159,16 @@
         "revoke": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "confirm"}], "returns": "Token"}
       }
     },
+    "TrackProposalAcceptance": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "tuple[TrackDetail, ...]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tracks"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations_written"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "already_accepted"}],
+        "returns": "None"
+      },
+      "members": {}
+    },
     "TrackService": {
       "bases": [
         "object"
@@ -1156,6 +1178,7 @@
         "returns": "None"
       },
       "members": {
+        "accept_proposals": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "TrackProposalOrigin", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "origin"}, {"annotation": "Sequence[TrackProposal]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "proposals"}], "returns": "TrackProposalAcceptance"},
         "add_imported_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[tuple[Track, Sequence[TrackObservation]]]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "tracks"}], "returns": "tuple[TrackDetail, ...]"},
         "change_class": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "track_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "TrackDetail"},
         "create": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "source_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "external_id"}], "returns": "TrackDetail"},

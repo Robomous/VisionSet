@@ -403,9 +403,7 @@ def test_a_new_revision_makes_the_proposal_stale(clip: Clip) -> None:
         )
 
     with pytest.raises(ProposalStale):
-        TrackService(clip.workspace).accept_proposals(
-            clip.job_id, proposed.origin, proposed.tracks
-        )
+        TrackService(clip.workspace).accept_proposals(clip.job_id, proposed.origin, proposed.tracks)
 
 
 def test_a_frame_settled_since_refuses_the_whole_acceptance(clip: Clip) -> None:
@@ -413,9 +411,7 @@ def test_a_frame_settled_since_refuses_the_whole_acceptance(clip: Clip) -> None:
     JobService(clip.workspace).mark(clip.job_id, clip.asset(5), AssetProgress.SKIPPED)
 
     with pytest.raises(AssetNotWritable):
-        TrackService(clip.workspace).accept_proposals(
-            clip.job_id, proposed.origin, proposed.tracks
-        )
+        TrackService(clip.workspace).accept_proposals(clip.job_id, proposed.origin, proposed.tracks)
     assert TrackService(clip.workspace).list(clip.source_id) == []
     assert not AnnotationService(clip.workspace).for_asset(clip.job_id, clip.asset(0))
 
@@ -437,9 +433,7 @@ def test_a_frame_pre_labeled_since_is_not_taken_over(clip: Clip) -> None:
     )
 
     with pytest.raises(AssetNotJudged):
-        TrackService(clip.workspace).accept_proposals(
-            clip.job_id, proposed.origin, proposed.tracks
-        )
+        TrackService(clip.workspace).accept_proposals(clip.job_id, proposed.origin, proposed.tracks)
     job = JobService(clip.workspace).get(clip.job_id)
     assert job.progress[clip.asset(3)] is AssetProgress.PRE_LABELED
     assert job.progress[clip.asset(0)] is AssetProgress.UNANNOTATED

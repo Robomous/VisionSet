@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,9 @@ from tests.fixtures.tracks import repeat_clip, track_world
 from tests.mcp._flow import call
 from tests.mcp._flow import payload as mcp_payload
 from tests.server._api import api_workspace, served_app
+from tests.server._jobs import InlineDispatcher
+
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
 
 
 def test_every_surface_publishes_the_same_tracks_and_status(
@@ -55,3 +59,66 @@ def test_every_surface_publishes_the_same_tracks_and_status(
         mcp_payload(call("list_asset_occurrences", asset_id=world.assets[1]))
         == rest_asset_occurrences
     )
+
+
+def test_every_surface_proposes_and_accepts_the_same_tracks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    secret = api_workspace(root)
+    world = track_world(root, tmp_path)
+    runner = InlineDispatcher()
+    job = world.jobs[1]
+    with TestClient(
+        served_app(root, dispatcher=runner), headers={"Authorization": f"Bearer {secret}"}
+    ) as client:
+        connection = client.post(
+            "/inference/connections",
+            json={
+                "name": "multi",
+                "connection_type": "local",
+                "model_id": STUB_MODEL_ID,
+                "model_revision": STUB_MULTI_REVISION,
+                "device": "cpu",
+                "precision": "fp32",
+            },
+        ).json()["id"]
+        client.post(f"/inference/connections/{connection}/download")
+        run = client.post(
+            f"/jobs/{job}/track-proposals",
+            json={"connection_id": connection, "source_id": world.source, "start": 4, "end": 5},
+        ).json()["id"]
+        rest = client.get(f"/jobs/{job}/track-proposals/{run}").json()
+
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(root))
+    assert rest["tracks"]
+    cli = cli_payload(
+        root,
+        *("track", "propose", job, "--connection", connection, "--source", world.source),
+        *("--start", "4", "--end", "5"),
+    )
+    mcp = mcp_payload(
+        call(
+            "propose_tracks",
+            job_id=job,
+            connection=connection,
+            source_id=world.source,
+            start=4,
+            end=5,
+        )
+    )
+    assert cli == rest
+    assert mcp == rest
+
+    accepted = mcp_payload(
+        call("accept_track_proposals", job_id=job, origin=rest["origin"], tracks=rest["tracks"])
+    )
+    assert accepted["annotations_written"] == 2
+    again = cli_payload(root, *("track", "accept-proposals", job, _written(tmp_path, rest)))
+    assert (again["annotations_written"], again["already_accepted"]) == (0, 1)
+
+
+def _written(tmp_path: Path, proposed: dict[str, object]) -> str:
+    target = tmp_path / "proposed.json"
+    target.write_text(json.dumps(proposed), encoding="utf-8")
+    return str(target)
