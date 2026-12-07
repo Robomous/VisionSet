@@ -126,7 +126,7 @@ listed among the caveats.
 Model admission is not VisionSet's software-dependency licensing. The `runtime_dependencies` axis
 covers the libraries a checkpoint is executed with, at the versions `uv.lock` pins: `transformers`,
 `torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO, `torchvision`
-for RF-DETR and D-FINE), Pillow
+for RF-DETR, D-FINE and UperNet), Pillow
 (MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
 CUDA wheels `torch` installs on Linux. Those wheels (the `cuda-toolkit` meta-package and the
 `nvidia-*` packages, cuBLAS, cuDNN, NCCL, NVSHMEM, cuSPARSELt and the rest) declare
@@ -188,7 +188,7 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 ### Verdicts recorded today
 
 Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04; the SigLIP 2, OWLv2 and
-OWL-ViT entries on 2026-12-05; the D-FINE entries on 2026-12-06. The evidence itself is in
+OWL-ViT entries on 2026-12-05; the D-FINE and UperNet entries on 2026-12-06. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -220,12 +220,14 @@ sources behind each verdict are in the next table.
 | `ustc-community/dfine-medium-coco` | `4ab9f5e466432f4fcf9a9a023da6aa5ecc9c9829` | server | admitted | as small |
 | `ustc-community/dfine-large-coco` | `aa8f8211545e4cff5adf52ea512f9ac74a9824ec` | server | admitted | as small |
 | `ustc-community/dfine-xlarge-coco` | `ea4f6be7350bbe3c199ec6febc74168346cb5a68` | server | admitted | as small |
+| `openmmlab/upernet-convnext-tiny` | `876ffc56b819a829448f7e81e9f8606deef6fb65` | server | admitted | MIT in the `openmmlab` Hub organisation, converted from the Apache-2.0 mmsegmentation model zoo; ConvNeXt backbone MIT; ADE20K and ImageNet-1k lineage a caveat; every file pinned by a manifest |
+| `openmmlab/upernet-convnext-base` | `13a9c410ff779f25236a8d24802d2742e4694e9c` | server | admitted | as tiny |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE rows on 2026-12-06.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE and UperNet rows on 2026-12-06.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -269,6 +271,11 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | D-FINE | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `RTDetrImageProcessor` resizes with |
 | D-FINE not curated | weights | the same issue #357 and README; the Hub listing of `ustc-community` | the four `*-obj365` and four `*-obj2coco` repositories have Objects365 in their lineage and are not cleared, so none is curated. `dfine-nano-coco` (`066438d3`) is COCO-only but was published three months after the others with a different `preprocessor_config.json` and a config from a later transformers; it was not reviewed in this change |
 | OWL-ViT large | weights format | [Hub tree at `faf39bb4`](https://huggingface.co/google/owlvit-large-patch14/tree/faf39bb4c1f3ff75544daacd5fd327e9101ecff7) | `license: apache-2.0`, but the only weights file is `pytorch_model.bin`, SHA-256 `9be84226...`; no `model.safetensors` at this revision |
+| UperNet ConvNeXt (tiny, base) | weights | Hub model cards at the pinned commits ([tiny](https://huggingface.co/openmmlab/upernet-convnext-tiny/blob/876ffc56b819a829448f7e81e9f8606deef6fb65/README.md), [base](https://huggingface.co/openmmlab/upernet-convnext-base/blob/13a9c410ff779f25236a8d24802d2742e4694e9c/README.md)) and commit histories | `license: mit` in the `openmmlab` organisation (OpenMMLab, whose members include OpenMMLab maintainers), ungated. The card says it was written by the Hugging Face team, whose member made every commit; `model.safetensors` arrived through the Hub's safetensors conversion pull request, merged into the same repository |
+| UperNet ConvNeXt | provenance | [`open-mmlab/mmsegmentation@f67ef9c1` ConvNeXt README](https://github.com/open-mmlab/mmsegmentation/blob/f67ef9c128eb2b643beaed8eb518c9fa09eb0912/configs/convnext/README.md), its configs and `LICENSES.md`; the transformers conversion script | the ADE20K table links `upernet_convnext_tiny_fp16_512x512_160k_ade20k_20220227_124553-cad485de.pth` and `upernet_convnext_base_fp16_512x512_160k_ade20k_20220227_181227-02a24fc6.pth`, the files the conversion script names for these repositories. The repository is Apache-2.0; `LICENSES.md` lists only SegFormer and DEST under other terms |
+| UperNet ConvNeXt | base model | the same configs; [`facebookresearch/ConvNeXt@048efcea` README](https://github.com/facebookresearch/ConvNeXt/blob/048efcea897d999aed302f2639b6270aedf8d4c8/README.md) | the backbones start from mmclassification's conversions of the official ImageNet-1k ConvNeXt-T and ConvNeXt-B weights (`convnext-{tiny,base}_3rdparty_32xb128-noema_in1k`); "This project is released under the MIT license" |
+| UperNet ConvNeXt | training data | [`CSAILVision/ADE20K@df5ee67b` README](https://github.com/CSAILVision/ADE20K/blob/df5ee67bfe143f3e0cbd5d3929aeeb817a256cbc/README.md#terms) and the [terms of use](https://ade20k.csail.mit.edu/terms) it links | 160k iterations on ADE20K's 150-class split. The images may be used "only for non-commercial research and educational purposes"; the annotations are BSD-3-Clause. Neither speaks of trained models |
+| UperNet ConvNeXt | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `SegformerImageProcessor` resizes and normalises with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
@@ -303,6 +310,24 @@ in the item's note in `inference/evidence.py`.
 | D-FINE small, medium, large and xlarge | base model, training data | PP-HGNetV2 stage-1 backbone distilled on ImageNet-1K and ImageNet-22K; COCO train2017 | ImageNet: non-commercial research and education; COCO images under Flickr's terms of use. No Objects365 |
 | OWL-ViT base | base model, training data | OpenAI CLIP ViT-B/32 (unreleased image-caption data); Objects365 and Visual Genome | CLIP's model card: the data will not be released and is not meant as the basis of a commercial model; Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
 | OWLv2 base | base model, training data | OpenAI CLIP ViT-B/16; WebLI pseudo-annotations; LVIS base on COCO images | as OWL-ViT for CLIP; WebLI never published, so there are no terms to read; COCO images under Flickr's terms of use |
+| UperNet ConvNeXt tiny and base | training data | ADE20K's 150-class scene parsing split; ImageNet-1k, through the ConvNeXt backbone's pre-training | ADE20K images "only for non-commercial research and educational purposes", annotations BSD-3-Clause; ImageNet non-commercial research and education |
+
+### Semantic segmentation candidates
+
+The semantic segmenters reviewed for the first semantic driver, read on 2026-12-06 at the revisions
+named. Only the admitted pair in the table above is curated. Each of the others stays a typed-in,
+unreviewed connection at most.
+
+| Candidate | Revision read | What the source says | Outcome |
+| --- | --- | --- | --- |
+| `nvidia/segformer-b0-finetuned-ade-512-512` | `489d5cd81a0b59fab9b7ea758d3548ebe99677da` | Hub `license: other`, no licence file; the card's licence section links the [NVlabs SegFormer LICENSE](https://github.com/NVlabs/SegFormer/blob/65fa8cfa9b52b6ee7e8897a98705abf8570f9e32/LICENSE), which allows use "non-commercially", meaning "for research or evaluation purposes only" | not curated: weights terms restrict use |
+| `nvidia/segformer-b5-finetuned-ade-640-640` | `739f5d4692954e4a185eac280dec1ba5a7d52f1d` | as b0; it also publishes no `model.safetensors` | not curated, as b0 |
+| `nvidia/segformer-b0-finetuned-cityscapes-1024-1024` | `21b3847fae21ddee674abd31129307b6a1235bd9` | as b0, trained on Cityscapes; no `model.safetensors` | not curated, as b0. Every `nvidia/segformer-*` repository read declares `license: other` |
+| `facebook/mask2former-swin-tiny-ade-semantic` | `c8cf1b5e823aee214d937d0d001c1850ba44ef6a` | Hub `license: other`, no licence file, no `model.safetensors`; the upstream [Mask2Former repository](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/README.md#license) is mostly MIT, but no weights licence is stated at this revision | not curated: weights licence unknown, so pending at best |
+| `facebook/mask2former-swin-large-cityscapes-semantic` | `062c2c0cf95dd6080a50b56ffc1fe2ad2d63513e` | as tiny ADE | not curated, as tiny. Every `facebook/mask2former-swin-*-semantic` repository read declares `license: other`; the broader Mask2Former review is [#1504](https://github.com/Robomous/VisionSet/issues/1504)'s |
+| `openmmlab/upernet-convnext-small` | `550b68d291f9a7e4874065c6eec0676b2ba821e6` | `license: mit`, but the only weights file is `pytorch_model.bin` | not curated: safetensors-only loading refuses it |
+| `openmmlab/upernet-convnext-large` | `b029b4fb01ac63f0f9507b9eb60ac716cfb1f568` | as small; its backbone is ImageNet-22k pre-trained | not curated, as small |
+| `tue-mps/ade20k_semantic_eomt_large_512` | `aeb262f5a0bc609236d27f1277c3173ce57aeb27` | `license: mit`, `model.safetensors` 1,264,130,192 bytes; architecture `EomtForUniversalSegmentation` | not curated: a second architecture with its own post-processing, at five times the larger UperNet's size, for a task two checkpoints already answer. Its evidence was not recorded axis by axis |
 
 ## The artifact manifest
 

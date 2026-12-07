@@ -36,7 +36,7 @@ DOCS = REPO_ROOT / "docs/content/architecture/backend/model-admission.md"
 LOCK = REPO_ROOT / "uv.lock"
 BROWSER_PACKAGE = REPO_ROOT / "frontend/browser-inference/package.json"
 
-SHIPPED = ("sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "stub", "http")
+SHIPPED = ("sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet", "stub", "http")
 
 
 def shipped_entries() -> list[CuratedModel]:

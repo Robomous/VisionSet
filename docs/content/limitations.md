@@ -164,6 +164,17 @@ evidence ids and no `target` report.
   is `apache-2.0` and neither its card nor its files mention the Gemma terms of use, so admission
   rests on that recorded licence; it is the publisher's statement, not a legal review of the
   tokenizer.
+- **UperNet ConvNeXt semantic segmentation is measured for agreement, not for quality.** The tiny
+  and base checkpoints ran on real weights on demand on 2026-12-06, in fp32 on CPU and two CUDA
+  GPUs; their label maps matched the library's own post-processing on every pixel of three
+  photographs. Mean IoU against an answer key is unmeasured. The model knows the 150 ADE20K
+  categories and nothing else; a class whose name matches none of them gets no mask, and a run
+  where no class matches is refused. Every pixel
+  goes to at most one class, pixels the model gives to an unasked category stay unlabeled, and
+  there is no ignore label: the `segmentation-png` export writes unlabeled pixels as background
+  `0`. The editor does not keep corrected masks exclusive, so an overlap drawn by hand is resolved
+  on export by the lower class id. ONNX export was tried and works for a fixed input size; no ONNX
+  runtime path ships.
 - **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
   weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.
   Their sigmoid scores run lower than Grounding DINO's - OWL-ViT's right answers scored 0.16 to

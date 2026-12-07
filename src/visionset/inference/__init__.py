@@ -170,6 +170,7 @@ from visionset.inference.transformers_provider import (
     GroundingDinoProvider,
     LocalTransformersProvider,
 )
+from visionset.inference.upernet_provider import UperNetProvider, UperNetSegmenter
 from visionset.inference.weights import (
     DEFAULT_SIZE_CAPACITY,
     DownloadSizes,
@@ -204,6 +205,8 @@ __all__ = [
     "SiglipClassifier",
     "SiglipProvider",
     "StubProvider",
+    "UperNetProvider",
+    "UperNetSegmenter",
     "capabilities",
     "families_served",
     "installed",

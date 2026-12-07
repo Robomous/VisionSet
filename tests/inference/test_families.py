@@ -29,6 +29,7 @@ from visionset.inference.sam_provider import SAM_FAMILIES
 from visionset.inference.siglip_provider import SIGLIP_FAMILIES
 from visionset.inference.stub_provider import STUB_FAMILIES, STUB_MULTI_FAMILY
 from visionset.inference.transformers_provider import DINO_FAMILIES
+from visionset.inference.upernet_provider import UPERNET_FAMILIES, UPERNET_FAMILY
 from visionset.kernel.domain import ConnectionType, GeometryType, ModelCapability
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
@@ -50,7 +51,9 @@ SEGMENTER_FAMILIES = (
     | _HTTP_POINT_FAMILIES
 )
 DETECTOR_FAMILIES = frozenset(DINO_FAMILIES) | frozenset(OWL_FAMILIES) | _HTTP_TEXT_FAMILIES
-CLOSED_SET_FAMILIES = frozenset(RF_DETR_FAMILIES) | frozenset(D_FINE_FAMILIES)
+CLOSED_SET_FAMILIES = (
+    frozenset(RF_DETR_FAMILIES) | frozenset(D_FINE_FAMILIES) | frozenset(UPERNET_FAMILIES)
+)
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
 """The eight drivers' declarations, read back from what is installed.
@@ -321,6 +324,30 @@ def test_an_owl_config_reads_as_its_own_detection_family(
     assert family_of(a_local(connections)) == model_type
     assert capabilities_of(model_type) == [ModelCapability.TEXT_DETECT]
     assert produces_of(model_type) == frozenset({GeometryType.BBOX})
+
+
+@pytest.mark.parametrize(
+    ("architectures", "family"),
+    [
+        (["UperNetForSemanticSegmentation"], UPERNET_FAMILY),
+        (["UperNetForAnythingElse"], "upernet"),
+        (None, "upernet"),
+    ],
+)
+def test_an_upernet_config_is_its_family_only_with_the_semantic_architecture(
+    connections: InferenceConnectionService,
+    hub_cache: Path,
+    architectures: list[str] | None,
+    family: str,
+) -> None:
+    require_local_inference()
+    declaring: dict[str, object] = {"model_type": "upernet"}
+    if architectures is not None:
+        declaring["architectures"] = architectures
+    a_snapshot(hub_cache, declaring)
+    assert family_of(a_local(connections)) == family
+    served = family == UPERNET_FAMILY
+    assert capabilities_of(family) == ([ModelCapability.CLASS_LIST] if served else [])
 
 
 def test_a_build_without_the_runtime_cannot_look_and_says_so(

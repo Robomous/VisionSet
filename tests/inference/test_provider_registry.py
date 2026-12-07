@@ -255,6 +255,7 @@ class TestTheKeptScan:
             "dfine",
             "siglip",
             "owl",
+            "upernet",
             "stub",
             "http",
         }

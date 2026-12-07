@@ -45,6 +45,13 @@ proposals to be distinct instances, and the best mask of the phrase's class on t
 transpose, transposed back, to cover the photograph's best one at mask IoU of at
 least 0.8, which a swapped axis in the upsampling could not reach.
 
+The UperNet ConvNeXt checkpoints run the same flow for ``semantic`` and answer ADE20K's
+150 categories, so ``--detection-phrase`` names one of them (``wall``, ``floor``) and
+``--semantic-classes`` adds more to the schema. Each picture's masks must be one per
+class, at the picture's size, with no pixel in two. The transpose's agreement is
+recorded but not held to a floor: a scene parser labels a room turned on its side
+differently, so it measures the model rather than the coordinate mapping.
+
 SigLIP 2 tags whole images, so it needs photographs with an answer key:
 ``--classification-key KEY.json`` names images in its own directory, the labels each
 one shows (``present``), labels none of them shows (``absent``) and their ``licence``.
@@ -99,6 +106,7 @@ class ModelSpec:
     capability: str
     access: str
     produces: str = "bbox"
+    task: str = ""
 
 
 MODELS: tuple[ModelSpec, ...] = (
@@ -134,6 +142,17 @@ MODELS: tuple[ModelSpec, ...] = (
     ),
     ModelSpec("owlv2-base", "google/owlv2-base-patch16-ensemble", "text_detect", "open"),
     ModelSpec("owlvit-base", "google/owlvit-base-patch32", "text_detect", "open"),
+    *(
+        ModelSpec(
+            f"upernet-convnext-{size}",
+            f"openmmlab/upernet-convnext-{size}",
+            "class_list",
+            "open",
+            "mask",
+            "semantic",
+        )
+        for size in ("tiny", "base")
+    ),
 )
 
 
@@ -709,7 +728,9 @@ def propose_and_accept(
     image: FixtureImage,
     expected_ref: str,
     produces: str = "bbox",
+    prefer: str | None = None,
 ) -> dict[str, Any]:
+    """Proposals for one picture; the top one is accepted, of class ``prefer`` when there is one."""
     from visionset.kernel.domain import MaskGeometry
 
     asset = str(project.assets[image.name])
@@ -733,7 +754,10 @@ def propose_and_accept(
     )
     source = cli.workspace.parent / f"proposal-{connection}.json"
     source.write_text(json.dumps(document), encoding="utf-8")
-    top = max(proposals, key=lambda proposal: proposal["confidence"])
+    top = max(
+        proposals,
+        key=lambda proposal: (proposal["label_class"] == prefer, proposal["confidence"]),
+    )
     accepted = cli.run("inference", "accept", str(source), "--only", top["id"])
     written = accepted.get("written", [])
     require([one["id"] for one in written] == [top["id"]], f"{image.name}: accept wrote {accepted}")
@@ -778,9 +802,17 @@ def _mask_summary(geometry: Any, image: FixtureImage) -> dict[str, Any]:
 
 
 def transposed_mask_agreement(
-    workspace_root: Path, project: Project, images: Sequence[FixtureImage], phrase: str
+    workspace_root: Path,
+    project: Project,
+    images: Sequence[FixtureImage],
+    phrase: str,
+    gate: bool = True,
 ) -> dict[str, Any]:
-    """The best mask of ``phrase`` on the transpose, transposed back, against the photograph's."""
+    """The best mask of ``phrase`` on the transpose, transposed back, against the photograph's.
+
+    Recorded without a floor when ``gate`` is off: a scene parser labels a room turned on
+    its side differently, so the agreement measures the model, not the coordinate mapping.
+    """
     from visionset.kernel.services import AnnotationService, WorkspaceService
 
     original, transposed = images
@@ -798,10 +830,40 @@ def transposed_mask_agreement(
             best.append(raster(top.geometry, image.width, image.height))
     agreement = iou(best[0], best[1].T)
     require(
-        agreement >= SEG_TRANSPOSE_IOU_FLOOR,
+        not gate or agreement >= SEG_TRANSPOSE_IOU_FLOOR,
         f"the transpose's {phrase} mask covers the photograph's at IoU {agreement:.3f}",
     )
     return {"transpose_mask_iou": round(agreement, 4)}
+
+
+def exclusive_masks(
+    workspace_root: Path, project: Project, images: Sequence[FixtureImage]
+) -> list[dict[str, Any]]:
+    """Each picture's semantic masks: native size, one class each, no pixel owned twice."""
+    from visionset.kernel.services import AnnotationService, WorkspaceService
+
+    results: list[dict[str, Any]] = []
+    with WorkspaceService.open(workspace_root) as workspace:
+        annotations = AnnotationService(workspace)
+        for image in images:
+            labels = annotations.for_asset(project.job_id, project.assets[image.name])
+            masks = [label for label in labels if label.geometry.type == "mask"]
+            require(len(masks) == len(labels), f"{image.name}: a semantic label that is no mask")
+            classes = [label.label_class for label in masks]
+            require(len(set(classes)) == len(classes), f"{image.name}: two masks of one class")
+            owned = np.zeros((image.height, image.width), dtype=np.int32)
+            for label in masks:
+                owned += raster(label.geometry, image.width, image.height)
+            require(int(np.max(owned)) <= 1, f"{image.name}: a pixel owned by two masks")
+            results.append(
+                {
+                    "image": image.name,
+                    "size": [image.width, image.height],
+                    "classes": sorted(classes),
+                    "owned_fraction": round(float(owned.mean()), 4),
+                }
+            )
+    return results
 
 
 def pre_label_batch(
@@ -1232,6 +1294,7 @@ def run_model(
     classification: tuple[tuple[FixtureImage, ...], ClassificationKey] | None = None,
     floor: float | None = None,
     absent: str | None = None,
+    semantic_classes: tuple[str, ...] = (),
 ) -> Record:
     from visionset.kernel.domain import GeometryType
     from visionset.kernel.services import WorkspaceService
@@ -1284,13 +1347,10 @@ def run_model(
                 else GeometryType(spec.produces)
             )
             key = classification[1] if classification is not None else None
-            project = make_project(
-                workspace_root,
-                f"{spec.key}-{device}",
-                images,
-                geometry,
-                key.labels if key is not None else None,
-            )
+            labels = key.labels if key is not None else None
+            if spec.task == "semantic" and semantic_classes:
+                labels = (images[0].regions[0].label, *semantic_classes)
+            project = make_project(workspace_root, f"{spec.key}-{device}", images, geometry, labels)
             if spec.capability == "text_classify":
                 assert key is not None
                 connections = {"fp32": (f"{spec.key}-{device}", connection_id)}
@@ -1325,6 +1385,7 @@ def run_model(
                         images[0],
                         expected_ref,
                         spec.produces,
+                        images[0].regions[0].label,
                     )
                 else:
                     run["detections"] = detect_interactive(
@@ -1349,8 +1410,14 @@ def run_model(
                 )
                 if spec.produces == "mask":
                     run["masks"] = transposed_mask_agreement(
-                        workspace_root, project, images, images[0].regions[0].label
+                        workspace_root,
+                        project,
+                        images,
+                        images[0].regions[0].label,
+                        gate=spec.task != "semantic",
                     )
+                if spec.task == "semantic":
+                    run["semantic"] = exclusive_masks(workspace_root, project, images)
             run["release"] = review_and_release(
                 workspace_root, project, expected_ref, f"evidence-{device.replace(':', '-')}"
             )
@@ -1413,6 +1480,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--classification-key", type=Path, help="an answer key for photographs to classify"
     )
+    parser.add_argument(
+        "--semantic-classes",
+        default="",
+        help="comma-separated schema classes a semantic model is asked for beside the phrase",
+    )
     parser.add_argument("--keep", action="store_true", help="keep the throwaway workspaces")
     args = parser.parse_args(argv)
 
@@ -1462,6 +1534,11 @@ def main(argv: Sequence[str] | None = None) -> int:
                 classification,
                 args.detection_floor,
                 args.detection_absent,
+                tuple(
+                    name.strip()
+                    for name in args.semantic_classes.split(",")
+                    if name.strip() and name.strip() != args.detection_phrase
+                ),
             )
             images = images_for(spec, detection, classification) or ()
             document = {

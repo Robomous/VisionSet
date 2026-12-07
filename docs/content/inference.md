@@ -301,7 +301,7 @@ misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
 lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py`,
-`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py` and `owl_provider.py`. Licence and
+`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py`, `owl_provider.py` and `upernet_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -336,6 +336,8 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | SigLIP 2 base | `google/siglip2-base-patch16-224` | `75de2d55` | Google | apache-2.0 | Open | Admitted |
 | OWLv2 base | `google/owlv2-base-patch16-ensemble` | `cfd3195b` | Google | apache-2.0 | Open | Admitted |
 | OWL-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Open | Admitted |
+| UperNet ConvNeXt tiny | `openmmlab/upernet-convnext-tiny` | `876ffc56` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
+| UperNet ConvNeXt base | `openmmlab/upernet-convnext-base` | `13a9c410` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
@@ -355,11 +357,12 @@ the D-FINE authors for D-FINE (the `ustc-community` model cards, and the upstrea
 statement that the COCO-only `*_coco.pth` checkpoints are Apache-2.0 and the Objects365-derived
 ones are not cleared), Google for SigLIP 2 (its Hub organisation, linked from the SigLIP 2 README of its Apache-2.0
 `big_vision` repository), Google for OWLv2 and OWL-ViT (its Hub organisation, and the OWL-ViT
-README of its Apache-2.0 `scenic` repository, which licenses the checkpoints Apache 2.0), and
-SlimSAM's first author for SlimSAM. The
+README of its Apache-2.0 `scenic` repository, which licenses the checkpoints Apache 2.0), the
+`openmmlab` Hub organisation for UperNet ConvNeXt (MIT, converted from the model zoo of the
+Apache-2.0 `mmsegmentation` repository), and SlimSAM's first author for SlimSAM. The
 CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
 Their lineage includes data published for research or academic use only - ImageNet, Objects365,
-Flickr30k, SA-1B - whose terms say nothing about trained models; that is recorded as a caveat
+Flickr30k, SA-1B, the ADE20K images - whose terms say nothing about trained models; that is recorded as a caveat
 beside each verdict, not as a block. The rule, the caveats and the sources are in
 [model admission](architecture/backend/model-admission.md).
 
@@ -795,7 +798,8 @@ has never heard of. What this distribution ships serves the SAM (SlimSAM), SAM 2
 boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, boxes) for
 `class_list`, SigLIP 2
 (`siglip`) for `text_detect` answered as whole-image tags, and OWLv2 and OWL-ViT (`owlv2`,
-`owlvit`) for `text_detect` answered in boxes.
+`owlvit`) for `text_detect` answered in boxes, and UperNet
+(`upernet.UperNetForSemanticSegmentation`) for `class_list` answered as `semantic` masks.
 
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
@@ -945,9 +949,53 @@ Apache-2.0 but publishes only `pytorch_model.bin`, which safetensors-only loadin
 is not offered; typed in as a connection, its download is refused with
 `INFERENCE_SECURITY_RESTRICTED`.
 
+**UperNet ConvNeXt labels every pixel with one class: semantic segmentation.** The `upernet`
+driver runs `UperNetForSemanticSegmentation` checkpoints, family
+`upernet.UperNetForSemanticSegmentation`. The two curated ones were trained on ADE20K's 150 scene
+categories (`wall`, `floor`, `person`, `television receiver`, ...). It is asked with the schema's
+class names (`class_list`) for `semantic` and answers only in `mask`. Asking it for `segment`,
+`detect` or `classify`, for a `polygon` or a `bbox`, or with words, points or no prompt is refused
+with `UNSUPPORTED_TASK`, `GEOMETRY_NOT_PRODUCED` or `UNSUPPORTED_PROMPT` before a model is loaded.
+
+- **Class mapping.** A category's names are its label and, where the label holds commas
+  (`building, edifice`), each part. A schema class claims every category one of whose names equals
+  it ignoring case, with `_` and `-` read as spaces: `television_receiver` asks for `television
+  receiver`. There are no other synonyms and no plurals. One schema class can claim several
+  categories, and their pixels become one mask. A category two schema classes would claim goes to
+  the one listed first. A label lands under the class name as the schema spells it. A run where no
+  class matches is refused with `UNSUPPORTED_PROMPT` once the model's labels are read. The curated
+  checkpoints' labels are single names; none holds a comma.
+- **Pixel ownership.** The argmax runs over all 150 categories, never only the asked ones. A pixel
+  whose top category no schema class claims stays unlabeled. It is never handed to the next-best
+  asked class, and no class is invented for it. ADE20K's head has no background category, so
+  "unlabeled" here always means "a category the schema did not ask for". Masks never overlap, and
+  each class gets at most one mask per picture. No instance is told apart, and no polygon or box is
+  derived.
+- **Resolution.** The model's logits are resized bilinearly to the picture's own height and width,
+  in the orientation the picture was measured in, and the argmax is taken there. Labels are never
+  upsampled. This is the `transformers` semantic post-processing, done in bands of rows. A
+  4032 x 3024 picture took 0.5 s warm on a GPU at a peak of 882 MiB. The library's own
+  post-processing asked for a 6.8 GiB allocation for the same picture and failed.
+- **Confidence.** A mask's confidence is the mean, over its pixels, of the softmax probability of
+  each pixel's top category. A mask under the floor is dropped, and its pixels stay unlabeled.
+  Masks arrive in schema order.
+- **Review and export.** A proposed or pre-labeled mask is stored, corrected, released and exported
+  like any other mask. The provenance records task `semantic` and prompt `class_list`. `segmentation-png`
+  writes the class map with ids 1 upward in schema order and 0 for background. An unlabeled pixel
+  is written as 0, so it is indistinguishable from background, and the descriptor's `ignore` list
+  is always empty: VisionSet has no ignore label to write. The editor and annotation update path do
+  not enforce exclusive ownership. A corrected mask that overlaps another class's is kept as drawn.
+  On export the lower id takes the contested pixels, and the descriptor counts them under
+  `visionset.overlaps`.
+
+Only the tiny and base sizes publish `model.safetensors`; `upernet-convnext-small` and `-large`
+publish only `pytorch_model.bin` and are not offered. SegFormer and Mask2Former checkpoints are not
+offered either; [model admission](architecture/backend/model-admission.md#semantic-segmentation-candidates)
+says why.
+
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - qualified by one of its declared `architectures` where an installed
-driver serves a single head of that type, as RF-DETR-Seg is - the same fact that decides which
+driver serves a single head of that type, as RF-DETR-Seg and UperNet are - the same fact that decides which
 adapter runs it, so a model that
 runs and a model that declares are the same list. Matching on a model id would answer confidently
 for every model this build has never heard of, and the wrongness would only surface as a refusal
@@ -1560,6 +1608,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and two CUDA GPUs on the synthetic fixture, and on CPU and one GPU on a photograph and its transpose. Still unverified: long batches |
 | RF-DETR-Seg (`rf-detr`) | class list segment | cpu | Admission, manifests, family resolution and every refusal; unasked categories masked before the top-K, exact holes, separate pieces and overlaps through the RLE, per-axis inversion on a non-square picture, EXIF orientation, the floor; the real `RfDetrImageProcessor` over hand-written outputs; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, release and COCO export decoded independently (`test_rfdetr_segmentation.py`) | In CI, any forward pass. On demand: all six checkpoints on five photographs and on `coffee.png` and its transpose, recorded below; mask quality against an answer key is not measured |
 | D-FINE (class list) | batch pre-label | cpu | The same pre-label engine as RF-DETR | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
+| UperNet ConvNeXt (`upernet`) | class list semantic | cpu | Admission, manifests, family resolution and every refusal; the class mapping on literals; logits upsampled to non-square native sizes before the argmax, compared with `interpolate` and argmax, and unchanged by banding; exclusive masks equal to the domain's own class-map split; unclaimed pixels unlabeled; the floor; the real `SegformerImageProcessor` over hand-written logits, EXIF orientation; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, correct, pre-label, cancel, a protected reviewed frame, release, and a `segmentation-png` export decoded independently and read back (`test_upernet_semantic.py`) | In CI, any forward pass. On demand: both checkpoints on cpu and two CUDA GPUs, recorded below; mask quality against an answer key is not measured |
 | RF-DETR (class list) | batch pre-label | cpu | The same pre-label engine; the closed-set refusal on literals (`test_rfdetr_provider.py`) | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
@@ -1894,8 +1943,58 @@ writes (largest difference 4.9e-5 px), and every YOLO line, scaled back to pixel
 6.4e-4 px. `--task segment` was refused before a model loaded. Not compared: parity with Google's
 own scenic implementation; image-guided detection.
 
+**UperNet ConvNeXt on photographs, 2026-12-06.** The script ran
+`openmmlab/upernet-convnext-tiny` @ `876ffc56b819a829448f7e81e9f8606deef6fb65` and
+`openmmlab/upernet-convnext-base` @ `13a9c410ff779f25236a8d24802d2742e4694e9c` on COCO val2017
+`000000000139` (640 x 426, a living room) and its transpose, with the phrase `wall` and the
+classes `floor`, `ceiling`, `windowpane`, `person`, `television_receiver` and `unicorn`, on
+`cpu`, `cuda` (RTX 4070) and `cuda:1` (RTX 5070 Ti). It used a wheel built at this change with
+`uv build --wheel` and installed with the locked constraints: Python 3.13.12, torch
+2.15.0+cu132, transformers 5.26.0. Every connection ran in fp32 and all six runs passed. Exactly
+the manifest's three files were checked. Five masks were proposed on the photograph and the wall
+was accepted. The transpose was pre-labeled with 5 masks (tiny) or 4 (base), reviewed, released
+and verified with the pinned `model_ref`. On every picture each class had at most one mask, at the
+picture's size, and no pixel was in two masks.
+
+| Model | Proposed on the photograph: confidence, pixels | Propose (cpu, cuda, cuda:1) |
+| --- | --- | --- |
+| tiny | wall 0.85, 93,143; floor 0.93, 48,043; ceiling 0.92, 23,533; windowpane 0.77, 19,653; television receiver 0.98, 13,110 | 13.6 s, 9.1 s, 8.5 s |
+| base | wall 0.88, 88,374; floor 0.94, 48,724; ceiling 0.93, 21,300; windowpane 0.81, 22,021; television receiver 0.94, 14,046 | 14.2 s, 12.5 s, 7.9 s |
+
+Neither model's top category for any pixel was `person`, so the woman in the picture got no mask.
+`unicorn`, which ADE20K does not name, got nothing. The wall's agreement with the transpose's wall, transposed back, was IoU 0.31 (tiny) and
+0.32 (base). That is recorded but not held to a floor: a scene parser labels a room turned on its
+side differently. The coordinate mapping was checked in a different way. The same day, from the
+source tree, each checkpoint ran on `000000000139`, `000000000632` (a bedroom, 640 x 483) and
+`000000000724` (a street, 375 x 500) with all 150 labels asked. Every pixel was owned exactly once,
+and the label map equalled `transformers`' `post_process_semantic_segmentation` at the picture's
+size on every pixel. Tiny ran on the RTX 4070, base on the RTX 5070 Ti, and tiny on cpu for the
+street. A warm call took 41 to 58 ms on the GPUs and about 1 s on cpu, at a peak of 931 MiB (tiny)
+and 1,163 MiB (base). Drawn over the
+pictures, the masks land on the walls, floors, windows, beds, road, sky and trees. The pictures are
+COCO images under the COCO terms of use, and none is committed. Not compared: parity with
+mmsegmentation's own inference; mask quality against an ADE20K answer key; fp16.
+
+**UperNet ConvNeXt tiny as an ONNX graph: a feasibility check, 2026-12-06.** Nothing ONNX ships,
+and no browser runtime was built; browser execution is
+[#1587](https://github.com/Robomous/VisionSet/issues/1587)'s. The checkpoint was exported on CPU in
+a throwaway environment (onnx 1.23.2, onnxruntime 1.29.0, onnxscript 0.7.2, the versions
+`uv.lock` pins). Observations only:
+
+- `torch.onnx.export` with `dynamo=True` worked: opset 20, a 238 MB fp32 graph with external data,
+  a fixed 1 x 3 x 512 x 512 input and plain operators (`Conv`, `LayerNormalization`, `Gelu`,
+  `Resize`, `AveragePool`, `MatMul`). The legacy TorchScript exporter failed on the pyramid
+  pooling module's `adaptive_avg_pool2d`, whose 3- and 6-cell outputs do not divide the 16-cell
+  feature map.
+- On the CPU execution provider, against PyTorch fp32 on the three photographs above, the largest
+  logit difference was 5.3e-5, and the label map at the picture's size agreed on every pixel. A
+  forward pass took 1.1 s.
+- The graph's output is the full 150 x 512 x 512 logit tensor, 157 MB of float32 per picture.
+  A browser port would want the argmax, or a smaller logit map, in the graph. fp16, quantization,
+  WebGPU and `onnxruntime-web` were not tried.
+
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
-phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's masks were checked against the library's
+phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's and UperNet's masks were checked against the library's
 own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
 endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and

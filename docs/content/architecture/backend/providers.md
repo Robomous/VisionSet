@@ -106,6 +106,7 @@ What ships today, as offers:
 | `dfine` | `d_fine` | `(detect, class_list, {bbox})` |
 | `siglip` | `siglip` | `(classify, text_detect, {classification_tag})` |
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
+| `upernet` | `upernet.UperNetForSemanticSegmentation` | `(semantic, class_list, {mask})` |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |

@@ -1,0 +1,39 @@
+{
+  "model_id": "openmmlab/upernet-convnext-tiny",
+  "revision": "876ffc56b819a829448f7e81e9f8606deef6fb65",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/openmmlab/upernet-convnext-tiny",
+    "revision": "876ffc56b819a829448f7e81e9f8606deef6fb65"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 8755,
+      "sha256": "c7f6a85a6b69d57f363505d5019e0e34f8d7e272f238d3fc88b2fde202b0d279"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 241053050,
+      "sha256": "cd55b1d36c6602d34f8cd300d7f788ea0fa5c3ed928e9ac98f353ecb31c7fa1d"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 372,
+      "sha256": "6073ac6a37530ed2a19443d6a748f5579887b3ae48f6730073954b0b38cf3fd6"
+    }
+  ],
+  "adapter": {
+    "name": "upernet.UperNetForSemanticSegmentation",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "semantic",
+      "prompt": "class_list"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}
