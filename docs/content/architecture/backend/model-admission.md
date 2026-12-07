@@ -360,6 +360,60 @@ lane member and `TASK_GEOMETRIES` no `polyline` entry today, so a provider adds 
 would be a `polyline` carrying no visibility unless the checkpoint reports it, because none
 reviewed does.
 
+### Oriented-box detection candidates
+
+The oriented-box detectors reviewed for [#1500](https://github.com/Robomous/VisionSet/issues/1500),
+read on 2026-12-07 at the revisions named. **None is admitted, none is curated and no oriented-box
+provider ships**: the `obb` geometry, the `Task.OBB` task, the correction tools and the `dota` and
+`yolo-obb` formats exist, but no reviewed checkpoint answers in oriented boxes. This is the recorded
+blocker the issue allows, not unfinished work.
+
+Three things decide it. The detectors with real accuracy are trained on DOTA or DIOR-R. DOTA's
+terms read "All images and their associated annotations in DOTA can be used for academic purposes
+only, but any commercial use is prohibited" and name Google Earth imagery, whose own terms of use
+apply ([DOTA, "Image Source and Usage License"](https://captain-whu.github.io/DOTA/dataset.html));
+DIOR-R states no licence at all. Under [the publisher's weights licence settles silent data
+terms](#the-publishers-weights-licence-settles-silent-data-terms) that alone would be a caveat, not
+a block, if the publisher stated a permissive licence for the weights. None did. And the loadable
+artifacts fail the `runtime_dependencies`, `provenance` and `integrity` axes: pickles, custom
+CUDA operators, or a third party's re-upload.
+
+| Candidate | Revision read | What the source says | Outcome |
+| --- | --- | --- | --- |
+| MMRotate rotated RTMDet, Oriented R-CNN (`open-mmlab/mmrotate`) | `b030f38909fc431be7ecb90772ac30da9da29bcb`, archived upstream, last push 2024-09-28 | README: "This project is released under the Apache 2.0 license", the code repository's licence; the model-zoo weights are links to `download.openmmlab.com` with no revision, digest or weights licence; trained on DOTA; rotated operators build as custom CUDA extensions through `mmcv` | not admitted: a code licence is not a weights licence, no pinned artifact, DOTA terms restrict commercial use, and a compiled runtime dependency |
+| `open-mmlab/mmyolo` rotated RTMDet | read at its default branch | GPL-3.0 code, DOTA-trained | denied: copyleft implementation |
+| Ultralytics YOLO-OBB | not read in depth | AGPL-3.0, with a separate enterprise licence; DOTA-trained | denied: copyleft, and DOTA lineage |
+| `PaddlePaddle/PaddleDetection` PP-YOLOE-R | `b25522a0` | Apache-2.0 code; `.pdparams` on `paddledet.bj.bcebos.com` with no licence, revision or digest; DOTA-v1.0 only; Paddle runtime | not admitted: weights licence, integrity and training-data terms, and a runtime VisionSet does not carry |
+| `dl4eo/oriented-det-pretrained` | `f91f012e404ef862edc2687f7375f455eb27dff7` | Hub `license: apache-2.0`; `.pth` pickles of MMRotate's DOTA and HRSC2016 checkpoints, re-uploaded by a party other than their authors | not admitted: a third party's re-upload states a licence it did not grant, and a pickle is refused |
+| `RicePasteM/RT-DETR-OBB` | `d7d4a6b9c29d481814e214d6243236029d742505` | Hub `license: apache-2.0` and nothing else in the card; `.pth` pickles trained on DOTA-v1.0 and DIOR-R; custom model code outside `transformers`; no linked source repository found | not admitted: no recorded lineage or source, a pickle, and a runtime no driver here loads |
+| `RicePasteM/RiO-DETRv2` | `5f578f57` | Hub `license: apache-2.0`; the code was later relicensed AGPL-3.0; DOTA and DIOR-R | denied: copyleft implementation |
+| `LibreYOLO/LibreRTDETRv2l-obb` | `be3c01be321d9ad9d9d3715ca7b9f78d928c2379` | Hub `license: apache-2.0`, `datasets: DOTA`; the NOTICE says the dataset "carries its own terms"; loads only through `libreyolo` | not admitted: a re-distributor's weights, DOTA lineage, and a runtime outside the repository's driver set |
+| `anan19990108/rtdetrv2-obb-s-diorr-htp` | `d0b5a602fa30712a25be649c9a00b02aa55d37c4` | Hub `license: apache-2.0`; ONNX with `SHA256SUMS`; a fine-tune of RT-DETR-OBB on DIOR-R, whose terms are unstated | not admitted: DIOR-R terms unknown, so pending at best; an individual's fine-tune, not the publisher's weights |
+| `LibreYOLO/LibreRFDETRn-obb` | `98f79153b6fe4b17d997af88729c6f4113d0afd7` | Hub `license: cc-by-4.0`, whose own card calls the base "Apache-2.0-compatible"; self-described "ultra-experimental", "not production"; 932 images of a Roboflow user's UAV vehicle set, six classes, validation precision 0.066; `.pt` 121,379,158 bytes (sha256 `3d259462916d07ec32c0c777eae8f48986497df625e8830070e80ab4fb1bccf2`), `.onnx` 108,405,888 bytes | not admitted: CC-BY-4.0 is not on the permitted list, so the weights axis is unknown; the dataset's image origin is unverified; the `.pt` is a pickle; the card disclaims use as a detector |
+
+LSKNet, ReDet, S2ANet and PKINet were not read at a revision: their published weights are
+DOTA-trained, so they were not recorded as a separate review. FAIR1M, SSDD, HRSC2016 and
+UCAS-AOD were checked only for a Hub checkpoint, and none was found.
+
+What would change the decision is an oriented-box checkpoint published by its authors at an
+immutable revision, with a stated permissive weights licence, trained on data that records its
+terms and permits commercial use or says nothing of trained models, as a safetensors or ONNX
+file that runs on a runtime a driver can load without a compiled extension. Admitting one is then
+a driver plus a manifest: `Task.OBB` and the `obb` proposal geometry already exist, so no shared
+contract changes. The driver would map the checkpoint's angle to the `ObbGeometry` convention
+(radians, y down, the width side along (cos a, sin a)) and refuse a checkpoint that reports only
+horizontal boxes.
+
+#### ONNX feasibility
+
+Recorded for the browser lane ([#1587](https://github.com/Robomous/VisionSet/issues/1587)); no
+browser execution is claimed. Of the candidates, only `LibreRFDETRn-obb` and the DIOR-R RT-DETRv2
+fine-tune publish ONNX files, and both are outside admission above. RT-DETR-style detectors export
+without deformable or rotated-RoI operators, which makes them the realistic shape for ONNX
+Runtime. MMRotate's rotated RoI-align and rotated NMS are custom operators and do not export to
+stock ONNX. An admitted checkpoint would need a measured parity run, as EfficientSAM-Ti had, before
+any such claim.
+
 ## The artifact manifest
 
 `ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of
