@@ -94,6 +94,7 @@ from visionset.inference.digests import (
 )
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.manifests import manifest_digests, manifest_for
+from visionset.inference.pinned_artifacts import artifact_path, fetch_artifact, pinned_manifest
 from visionset.inference.providers import resident
 from visionset.inference.snapshot_guard import (
     clear_damage,
@@ -429,8 +430,12 @@ def cached_file(model_id: str, filename: str, *, commit: str) -> Path | None:
     """Where that file of the pinned snapshot is on disk, or ``None`` if it is not.
 
     Asked of ``huggingface_hub`` rather than by assembling the path here: the
-    cache layout is that library's.
+    cache layout is that library's. A curated ONNX conversion is not in that
+    cache; it is read where :mod:`visionset.inference.pinned_artifacts` keeps it.
     """
+    pinned = pinned_manifest(model_id, commit)
+    if pinned is not None:
+        return artifact_path(pinned, filename)
     hub = imported("huggingface_hub")
     found = hub.try_to_load_from_cache(
         repo_id=model_id,
@@ -451,6 +456,10 @@ def _commit_for(model_id: str, revision: str) -> str:
 
 
 def _refetch(hub: Any, model_id: str, filename: str, *, commit: str) -> None:
+    pinned = pinned_manifest(model_id, commit)
+    if pinned is not None:
+        fetch_artifact(pinned, only=(filename,))
+        return
     try:
         hub.hf_hub_download(
             repo_id=model_id,

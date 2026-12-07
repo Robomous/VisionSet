@@ -62,11 +62,16 @@ def compose(raw: dict[str, Any], entry: CuratedModel) -> ArtifactManifest:
     if entry.evidence is None:
         raise ValueError(f"{entry.model_id} is curated without evidence; it has no manifest")
     manifest = ArtifactManifest.model_validate({**raw, "evidence": entry.evidence})
-    if manifest.kind is not ArtifactKind.CHECKPOINT:
-        raise ValueError(f"{manifest.model_id}: a curated checkpoint's manifest is a checkpoint")
     if (manifest.model_id, manifest.revision) != (entry.model_id, entry.model_revision):
         raise ValueError(f"{manifest.model_id}: the manifest is not of the curated revision")
-    if manifest.source.repository != f"https://huggingface.co/{entry.model_id}":
+    if entry.source_revision is not None:
+        if manifest.kind is not ArtifactKind.ONNX:
+            raise ValueError(f"{manifest.model_id}: a curated conversion's manifest is onnx")
+        if manifest.source.revision != entry.source_revision:
+            raise ValueError(f"{manifest.model_id}: the manifest converts another source commit")
+    elif manifest.kind is not ArtifactKind.CHECKPOINT:
+        raise ValueError(f"{manifest.model_id}: a curated checkpoint's manifest is a checkpoint")
+    elif manifest.source.repository != f"https://huggingface.co/{entry.model_id}":
         raise ValueError(f"{manifest.model_id}: the source is the Hub repository of the model")
     if manifest.adapter.name != entry.family:
         raise ValueError(

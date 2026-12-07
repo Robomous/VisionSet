@@ -38,6 +38,7 @@ import pytest
 from packaging.requirements import Requirement
 
 from visionset.inference import MODULES
+from visionset.inference._extra import ONNX_MODULES
 from visionset.tracking._mlflow import MODULES as TRACKING_MODULES
 
 #: Everything a deployment imports before it has done any work. The server's
@@ -53,6 +54,8 @@ import visionset.jobs
 import visionset.inference
 import visionset.inference.transformers_provider
 import visionset.inference.weights
+import visionset.inference.rtmpose_provider
+import visionset.inference.pose_pipeline
 import visionset.tracking
 
 forbidden = {names}
@@ -63,7 +66,11 @@ assert not loaded, f"a base import pulled in the optional runtime: {{loaded}}"
 
 def test_a_base_install_imports_none_of_the_optional_runtime() -> None:
     result = subprocess.run(
-        [sys.executable, "-c", _PROBE.format(names=set(MODULES) | set(TRACKING_MODULES))],
+        [
+            sys.executable,
+            "-c",
+            _PROBE.format(names=set(MODULES) | set(TRACKING_MODULES) | set(ONNX_MODULES)),
+        ],
         capture_output=True,
         text=True,
     )

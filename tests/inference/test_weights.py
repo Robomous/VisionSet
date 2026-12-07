@@ -549,6 +549,27 @@ def test_a_connection_recording_no_provider_downloads_through_the_hub_as_before(
     assert fetched == ["some/model@abc123"]
 
 
+def test_a_pinned_onnx_revision_recording_no_provider_downloads_through_its_driver(
+    connections: InferenceConnectionService,
+) -> None:
+    from visionset.inference.rtmpose_provider import (
+        RTMPOSE_MODEL_ID,
+        RTMPOSE_REVISION,
+        RtmPoseProvider,
+    )
+
+    made = connections.create(
+        "pose",
+        connection_type=ConnectionType.LOCAL,
+        model_id=RTMPOSE_MODEL_ID,
+        model_revision=RTMPOSE_REVISION,
+        device="cpu",
+        precision="fp32",
+    )
+
+    assert isinstance(weights_source_for(made), RtmPoseProvider)
+
+
 def test_a_download_records_the_driver_that_served_a_row_naming_none(
     connections: InferenceConnectionService,
     workspace: WorkspaceService,

@@ -33,6 +33,7 @@ from typing import Final
 
 from visionset.inference._extra import imported
 from visionset.inference.hub_cache import hub_cache_dir
+from visionset.inference.pinned_artifacts import artifact_inventory, pinned_manifest
 from visionset.inference.registry import declared, families_served, registered
 from visionset.kernel.domain import (
     CompatibilityQuestion,
@@ -41,6 +42,7 @@ from visionset.kernel.domain import (
     ModelCapability,
     ServedCapability,
     ServedFamily,
+    WeightsAvailability,
     compatible_offers,
     shapes_of,
 )
@@ -155,6 +157,10 @@ def family_of(connection: InferenceConnection) -> str:
     Discovery is open, so what is read here cannot be closed to the set one
     library knows.
 
+    A curated ONNX conversion ships no config: its manifest pins the files by
+    SHA-256 and names the adapter that reads them, so that name is the family
+    once every file is here, and ``""`` before.
+
     Raises:
         LocalInferenceUnavailable: the optional runtime is not installed, so
             nothing here can read a config at all. Deliberately *not* folded into
@@ -162,6 +168,10 @@ def family_of(connection: InferenceConnection) -> str:
             caller recording an answer must be able to tell that apart from a
             config that answered nothing.
     """
+    pinned = pinned_manifest(connection.model_id, connection.model_revision)
+    if pinned is not None:
+        here = artifact_inventory(pinned).status is WeightsAvailability.AVAILABLE
+        return pinned.adapter.name if here else ""
     hub = imported("huggingface_hub")
     cache_dir = hub_cache_dir()
     try:

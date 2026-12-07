@@ -1,0 +1,84 @@
+{
+  "model_id": "robomous/rtmpose-m-coco-256x192",
+  "revision": "1a921cb472a6",
+  "kind": "onnx",
+  "source": {
+    "repository": "https://github.com/open-mmlab/mmpose",
+    "revision": "759b39c13fea6ba094afc1fa932f51dc1b11cbf9"
+  },
+  "files": [
+    {
+      "path": "rtmpose-m_coco-256x192.onnx",
+      "size": 54368104,
+      "sha256": "1a921cb472a657801d8912931b36bf4e4329431e2c04e108d0c045bc323500ab"
+    }
+  ],
+  "adapter": {
+    "name": "rtmpose",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "pose",
+      "prompt": "box_suggest"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {
+    "keypoints": 17
+  },
+  "onnx": {
+    "opset": 17,
+    "dtype": "float32",
+    "execution_providers": [
+      "cpu",
+      "cuda"
+    ],
+    "graphs": [
+      {
+        "file": "rtmpose-m_coco-256x192.onnx",
+        "inputs": [
+          {
+            "name": "input",
+            "dtype": "float32",
+            "shape": [
+              "batch",
+              3,
+              256,
+              192
+            ]
+          }
+        ],
+        "outputs": [
+          {
+            "name": "simcc_x",
+            "dtype": "float32",
+            "shape": [
+              "batch",
+              17,
+              384
+            ]
+          },
+          {
+            "name": "simcc_y",
+            "dtype": "float32",
+            "shape": [
+              "batch",
+              17,
+              512
+            ]
+          }
+        ]
+      }
+    ],
+    "conversion": {
+      "checkpoint_path": "rtmpose-m_simcc-coco_pt-aic-coco_420e-256x192-d8dd5ca4_20230127.pth",
+      "checkpoint_size": 54535816,
+      "checkpoint_sha256": "929f00f2d84764aa0297decf13a84556642e43cbf5fca8cfb16e7326d92dfd97",
+      "tool": "torch.onnx.export (TorchScript tracer)",
+      "tool_version": "2.15.0",
+      "exporter": "scripts/pose_models/rtmpose/export.py"
+    }
+  },
+  "curated": true
+}

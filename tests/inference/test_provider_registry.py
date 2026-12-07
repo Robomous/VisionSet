@@ -256,6 +256,7 @@ class TestTheKeptScan:
             "siglip",
             "owl",
             "upernet",
+            "rtmpose",
             "stub",
             "http",
         }

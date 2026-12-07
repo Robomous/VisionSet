@@ -3952,6 +3952,9 @@ dependencies = [
 mlflow = [
     { name = "mlflow-skinny" },
 ]
+onnx = [
+    { name = "onnxruntime" },
+]
 
 [package.dev-dependencies]
 browser-models = [
@@ -3989,6 +3992,7 @@ requires-dist = [
     { name = "huggingface-hub", marker = "(implementation_name == 'cpython' and platform_machine == 'arm64' and sys_platform == 'darwin') or (implementation_name == 'cpython' and platform_machine == 'aarch64' and sys_platform == 'linux') or (implementation_name == 'cpython' and platform_machine == 'x86_64' and sys_platform == 'linux') or (implementation_name == 'cpython' and platform_machine == 'AMD64' and sys_platform == 'win32')", specifier = ">=1.5" },
     { name = "mcp", specifier = ">=2.0.0" },
     { name = "mlflow-skinny", marker = "extra == 'mlflow'", specifier = ">=3.18.0" },
+    { name = "onnxruntime", marker = "extra == 'onnx'", specifier = "==1.29.0" },
     { name = "packaging", specifier = ">=24.0" },
     { name = "pillow", specifier = ">=11.0" },
     { name = "pillow-heif", specifier = ">=1.5.0" },
@@ -4002,7 +4006,7 @@ requires-dist = [
     { name = "typer", specifier = ">=0.12" },
     { name = "uvicorn", specifier = ">=0.52.0" },
 ]
-provides-extras = ["local-inference", "mlflow"]
+provides-extras = ["local-inference", "mlflow", "onnx"]
 
 [package.metadata.requires-dev]
 browser-models = [

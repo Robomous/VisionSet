@@ -76,6 +76,7 @@ from visionset.inference.families import family_of
 from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
 from visionset.inference.integrity import recheck_standing_damage, repair_snapshot
 from visionset.inference.manifests import manifest_for
+from visionset.inference.pinned_artifacts import artifact_price, pinned_manifest
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.snapshot_guard import snapshot_lock, standing_damage_message
 from visionset.inference.stub_provider import STUB_MODEL_ID, stub_family_of
@@ -139,16 +140,23 @@ def weights_source_for(connection: InferenceConnection) -> WeightsSource:
     module-level functions have always been. That keeps every row written before
     the column existed downloading exactly as it did, and it is honest about the
     limit: with no provider named, a source other than the default one is not
-    something this can work out.
+    something this can work out. The exception is a revision a curated ONNX
+    manifest pins: that file is not on the hub, and the manifest names the
+    driver that fetches it.
 
     Raises:
         InferenceConnectionNotRunnable: the recorded provider is not installed.
         InferenceConnectionNotDownloadable: it is installed and declares no
             weights of its own.
     """
-    if connection.provider_id is None:
-        return HuggingFaceWeights()
-    driver = recorded(registered().providers, connection.provider_id)
+    if connection.provider_id is not None:
+        driver = recorded(registered().providers, connection.provider_id)
+    else:
+        pinned = pinned_manifest(connection.model_id, connection.model_revision)
+        found = None if pinned is None else serving(registered().providers, pinned.adapter.name)
+        if found is None:
+            return HuggingFaceWeights()
+        driver = found
     if not isinstance(driver, WeightsSource):
         raise InferenceConnectionNotDownloadable(
             f"connection {connection.name!r} is served by provider {driver.provider_id!r}, which "
@@ -372,14 +380,16 @@ def weights_cache_of(connection: InferenceConnection) -> WeightsCache | None:
 
 
 def _held_phrase(connection: InferenceConnection, size: DownloadSize) -> str:
+    pinned = pinned_manifest(connection.model_id, connection.model_revision) is not None
+    cache = "VisionSet's per-user model directory" if pinned else "the shared Hugging Face cache"
     if size.needed_bytes == 0:
         return (
             f"every file of {connection.model_id} at {connection.model_revision} is already in "
-            "the shared Hugging Face cache; nothing to transfer"
+            f"{cache}; nothing to transfer"
         )
     return (
-        f"{size.cached_bytes} of {size.total_bytes} bytes are already in the shared Hugging "
-        f"Face cache; {size.needed_bytes} bytes to transfer"
+        f"{size.cached_bytes} of {size.total_bytes} bytes are already in {cache}; "
+        f"{size.needed_bytes} bytes to transfer"
     )
 
 
@@ -1171,6 +1181,9 @@ def download_size(model_id: str, model_revision: str) -> DownloadSize:
     holds of it (``cached_bytes``) is read from the disk on every call, because
     other workspaces and applications fill and evict that cache.
     """
+    pinned = pinned_manifest(model_id, model_revision)
+    if pinned is not None:
+        return artifact_price(pinned)
     published = known_sizes().get(model_id, model_revision)
     if model_id == STUB_MODEL_ID:
         return published

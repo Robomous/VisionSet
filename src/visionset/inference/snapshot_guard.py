@@ -39,6 +39,7 @@ from typing import Any, Final
 from visionset.inference.checkpoints import fetched
 from visionset.inference.digests import PublishedDigest, as_entry, from_entry
 from visionset.inference.hub_cache import metadata_dir
+from visionset.inference.pinned_artifacts import pinned_manifest
 from visionset.kernel.errors import RuntimeRefusal
 
 _logger: Final = logging.getLogger(__name__)
@@ -180,6 +181,8 @@ def recorded_damage(model_id: str, revision: str) -> tuple[PublishedDigest, ...]
     except (KeyError, TypeError, ValueError) as exc:
         _logger.warning("ignoring the malformed damage verdict for %s: %s", model_id, exc)
         return ()
+    if pinned_manifest(model_id, revision) is not None:
+        return files
     return tuple(one for one in files if fetched(one.path))
 
 

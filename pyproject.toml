@@ -117,6 +117,9 @@ local-inference = []
 mlflow = [
     "mlflow-skinny>=3.18.0",
 ]
+onnx = [
+    "onnxruntime==1.29.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/Robomous/VisionSet"
@@ -207,6 +210,7 @@ dfine = "visionset.inference.dfine_provider:DFineProvider"
 siglip = "visionset.inference.siglip_provider:SiglipProvider"
 owl = "visionset.inference.owl_provider:OwlProvider"
 upernet = "visionset.inference.upernet_provider:UperNetProvider"
+rtmpose = "visionset.inference.rtmpose_provider:RtmPoseProvider"
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 

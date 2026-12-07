@@ -20,6 +20,7 @@ from visionset.inference.checkpoints import SAFETENSORS_WEIGHTS, fetched
 from visionset.inference.registry import registered
 from visionset.kernel.domain import (
     AdmissionState,
+    ArtifactKind,
     ArtifactManifest,
     CuratedModel,
     EvidenceVerdict,
@@ -36,7 +37,18 @@ DOCS = REPO_ROOT / "docs/content/architecture/backend/model-admission.md"
 LOCK = REPO_ROOT / "uv.lock"
 BROWSER_PACKAGE = REPO_ROOT / "frontend/browser-inference/package.json"
 
-SHIPPED = ("sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet", "stub", "http")
+SHIPPED = (
+    "sam",
+    "grounding-dino",
+    "rf-detr",
+    "dfine",
+    "siglip",
+    "owl",
+    "upernet",
+    "rtmpose",
+    "stub",
+    "http",
+)
 
 
 def shipped_entries() -> list[CuratedModel]:
@@ -221,9 +233,21 @@ def test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it(entry: Curat
 
 def test_a_manifest_lists_only_files_the_downloader_fetches() -> None:
     for manifest in backend_manifests().values():
+        if manifest.kind is ArtifactKind.ONNX:
+            continue
         paths = [one.path for one in manifest.files]
         assert all(fetched(path) for path in paths), manifest.model_id
         assert any(path in SAFETENSORS_WEIGHTS for path in paths), manifest.model_id
+
+
+def test_a_conversion_names_an_exporter_this_repository_holds() -> None:
+    """The conversion is reproducible only if the script that made it is here to run."""
+    conversions = [one for one in backend_manifests().values() if one.kind is ArtifactKind.ONNX]
+    assert conversions, "no curated ONNX conversion is shipped"
+    for manifest in conversions:
+        assert manifest.onnx is not None
+        exporter = REPO_ROOT / manifest.onnx.conversion.exporter
+        assert exporter.is_file(), f"{manifest.model_id}: no {exporter}"
 
 
 def test_no_model_identity_has_two_manifests() -> None:
