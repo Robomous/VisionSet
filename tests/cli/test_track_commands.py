@@ -319,6 +319,13 @@ def test_propose_refuses_mask_propagation_and_a_range_past_the_clip(
         *("--start", "0", "--end", "99"),
     )
     assert beyond["code"] == "INVALID_SEQUENCE_RANGE"
+    no_overlap = run(
+        root,
+        *("track", "propose", world.jobs[0], "--connection", "multi", "--source", world.source),
+        *("--start", "0", "--end", "2", "--iou-threshold", "0"),
+    )
+    assert no_overlap.exit_code == 2, no_overlap.output
+    assert "be above 0" in no_overlap.output
 
 
 def test_accept_refuses_a_document_for_another_job(

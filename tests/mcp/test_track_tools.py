@@ -202,6 +202,9 @@ def test_track_proposals_are_refused_in_the_envelope(world: TrackWorld) -> None:
     assert error(call("propose_tracks", **{**arguments, "end": 99}))["code"] == (
         "INVALID_SEQUENCE_RANGE"
     )
+    assert error(call("propose_tracks", **{**arguments, "start": 5, "end": 4}))["code"] == (
+        "INVALID_SEQUENCE_RANGE"
+    )
 
     proposed = payload(call("propose_tracks", **arguments))
     proposed["tracks"][0]["label_class"] = "van"

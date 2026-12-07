@@ -66,6 +66,8 @@ from visionset.inference import (
 )
 from visionset.kernel.domain import (
     DEFAULT_EXTRACTION_FPS,
+    MAX_ASSOCIATION_GAP,
+    MAX_TRACKING_OCCURRENCES,
     AcceptIntent,
     ActivityEntry,
     ActivityKind,
@@ -3297,9 +3299,9 @@ class AssociationParametersBody(BaseModel):
     #: The least overlap with a track's last box that continues it.
     iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0)
     #: How many positions a track may be missing from and still continue, at most 30.
-    max_gap: int = Field(default=2, ge=0, le=30)
+    max_gap: int = Field(default=2, ge=0, le=MAX_ASSOCIATION_GAP)
     #: Tracks observing fewer frames than this are not proposed.
-    minimum_track_length: int = Field(default=1, ge=1, le=300)
+    minimum_track_length: int = Field(default=1, ge=1, le=MAX_TRACKING_OCCURRENCES)
 
     @classmethod
     def of(cls, value: AssociationParameters) -> Self:

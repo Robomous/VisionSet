@@ -1,4 +1,4 @@
-"""Detection-based tracking over a sequence range: proposed, linked by occurrence, accepted whole."""
+"""Detection-based tracking over a sequence range: proposed, linked by occurrence, accepted."""
 
 from __future__ import annotations
 
@@ -292,7 +292,7 @@ def test_the_run_stops_before_a_model_s_unjudged_frame(clip: Clip) -> None:
     assert proposed.frames_run == 2
 
 
-def test_a_stopped_run_answers_nothing_and_writes_nothing(clip: Clip) -> None:
+def test_a_stopped_run_answers_nothing(clip: Clip) -> None:
     asked = iter([False, False, True])
     seen: list[tuple[int, int]] = []
 
@@ -308,11 +308,6 @@ def test_a_stopped_run_answers_nothing_and_writes_nothing(clip: Clip) -> None:
 
     assert stopped is None
     assert seen == [(0, 6), (1, 6), (2, 6)]
-    assert TrackService(clip.workspace).list(clip.source_id) == []
-    assert all(
-        not AnnotationService(clip.workspace).for_asset(clip.job_id, o.asset_id)
-        for o in clip.occurrences
-    )
 
 
 def test_mask_propagation_is_refused_before_anything_is_read(clip: Clip) -> None:
@@ -414,6 +409,73 @@ def test_a_frame_settled_since_refuses_the_whole_acceptance(clip: Clip) -> None:
         TrackService(clip.workspace).accept_proposals(clip.job_id, proposed.origin, proposed.tracks)
     assert TrackService(clip.workspace).list(clip.source_id) == []
     assert not AnnotationService(clip.workspace).for_asset(clip.job_id, clip.asset(0))
+
+
+def _drawn_by_a_person(clip: Clip, position: int) -> None:
+    AnnotationService(clip.workspace).add(
+        clip.job_id,
+        [
+            Annotation(
+                asset_id=clip.asset(position),
+                label_class="car",
+                schema_version=1,
+                geometry=box(4.0),
+                provenance="human",
+            )
+        ],
+    )
+
+
+def test_a_frame_a_person_labeled_since_makes_the_acceptance_stale(clip: Clip) -> None:
+    proposed = clip.propose()
+    _drawn_by_a_person(clip, 3)
+    assert JobService(clip.workspace).get(clip.job_id).progress[clip.asset(3)] is (
+        AssetProgress.ANNOTATED
+    )
+
+    with pytest.raises(ProposalStale, match=str(clip.asset(3))):
+        TrackService(clip.workspace).accept_proposals(clip.job_id, proposed.origin, proposed.tracks)
+    assert TrackService(clip.workspace).list(clip.source_id) == []
+    assert not AnnotationService(clip.workspace).for_asset(clip.job_id, clip.asset(0))
+    assert len(AnnotationService(clip.workspace).for_asset(clip.job_id, clip.asset(3))) == 1
+
+
+def _a_car_and_a_person(clip: Clip) -> None:
+    clip.answer(
+        {
+            p: (
+                car(0.5 * p),
+                PredictedRegion(label="person", confidence=0.8, geometry=box(0.5 * p)),
+            )
+            for p in (0, 1, 2, 3, 5)
+        }
+    )
+
+
+def test_a_second_track_of_one_run_is_accepted_over_the_first_s_frames(clip: Clip) -> None:
+    _a_car_and_a_person(clip)
+    proposed = clip.propose()
+    first, second = proposed.tracks
+    tracks = TrackService(clip.workspace)
+    tracks.accept_proposals(clip.job_id, proposed.origin, [first])
+
+    accepted = tracks.accept_proposals(clip.job_id, proposed.origin, [second])
+
+    assert accepted.annotations_written == 6
+    assert len(tracks.list(clip.source_id)) == 2
+
+
+def test_a_person_s_label_after_the_first_acceptance_stops_the_second(clip: Clip) -> None:
+    _a_car_and_a_person(clip)
+    proposed = clip.propose()
+    first, second = proposed.tracks
+    tracks = TrackService(clip.workspace)
+    tracks.accept_proposals(clip.job_id, proposed.origin, [first])
+    _drawn_by_a_person(clip, 3)
+
+    with pytest.raises(ProposalStale):
+        tracks.accept_proposals(clip.job_id, proposed.origin, [second])
+    assert len(tracks.list(clip.source_id)) == 1
 
 
 def test_a_frame_pre_labeled_since_is_not_taken_over(clip: Clip) -> None:

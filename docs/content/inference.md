@@ -1613,8 +1613,8 @@ The answer is `202` and a background run: poll `GET /background-jobs/{id}` (its 
 `total` count occurrences), cancel it with `POST /background-jobs/{id}/cancel`, and read the
 proposed tracks from `GET /jobs/{job_id}/track-proposals/{run_id}` once it has succeeded. Accept
 the ones a person keeps with `POST /jobs/{job_id}/track-proposals/accept`, sending each track and
-the `origin` back unchanged. On the command line the same run is `tracks propose` (inline) and
-`tracks accept-proposals`; over MCP, `propose_tracks` and `accept_track_proposals`.
+the `origin` back unchanged. On the command line the same run is `track propose` (inline) and
+`track accept-proposals`; over MCP, `propose_tracks` and `accept_track_proposals`.
 
 **The range.** `start` and `end` are positions the source holds, at most 300 occurrences apart.
 Frames are taken in ascending position, the source's own order. A position the source does not
@@ -1642,10 +1642,13 @@ second, overlapping track.
 
 **Reviewed work stops the run.** It covers occurrences from `start` up to the first one whose
 asset the job does not hold at `unannotated`, or that carries any label: work somebody did, a frame a person settled, or a
-model's unjudged `pre_labeled` labels. `stopped_at` and `stopped_progress` name that frame. An
-acceptance only adds labels and never replaces or deletes one. It is refused as a whole with
-`ASSET_NOT_WRITABLE` when a frame was settled after the run, and with `ASSET_NOT_JUDGED` when a
-frame was pre-labeled after the run.
+model's unjudged `pre_labeled` labels. `stopped_at` and `stopped_progress` name that frame. The
+boundary is checked at the run's start and again at acceptance, which only adds labels and never
+replaces or deletes one. An acceptance is refused as a whole with `ASSET_NOT_WRITABLE` when a
+frame was settled after the run, with `ASSET_NOT_JUDGED` when a frame was pre-labeled after the
+run, and with `PROPOSAL_STALE` when a frame that would gain a box now carries a label no accepted
+track from the same detector wrote, such as a box a person drew after the run. A second track
+from the same run is still accepted over frames the first one labeled.
 
 **Nothing is written before acceptance.** The run's answer lives only in its background job row.
 A cancelled run, a failed run or a crash leaves every frame as it was. An acceptance is one

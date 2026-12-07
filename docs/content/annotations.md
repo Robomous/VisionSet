@@ -673,7 +673,7 @@ everything above - schema validation, provenance, progress - is untouched by tra
 - **A detector's tracks are proposed, and a person accepts them.** A tracking run links a
   detector's boxes through a range of occurrences and writes nothing
   ([tracking through a sequence](inference.md#tracking-through-a-sequence)). Accepting a proposed
-  track (`POST /jobs/{job_id}/track-proposals/accept`, `tracks accept-proposals`,
+  track (`POST /jobs/{job_id}/track-proposals/accept`, `track accept-proposals`,
   `accept_track_proposals`) is one transaction. It writes each box as a reviewed model label
   through `add`, one per occurrence even where two occurrences are one asset, then the track and
   its observations, so every rule above applies. A frame that is `pre_labeled` refuses it with

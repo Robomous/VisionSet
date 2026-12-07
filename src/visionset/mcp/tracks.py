@@ -23,8 +23,10 @@ from pydantic import BaseModel, ConfigDict, Field
 from visionset import wire
 from visionset.inference import named_prompt
 from visionset.inference import propose_tracks as run_tracking
-from visionset.kernel import ProposalMismatch
+from visionset.kernel import InvalidSequenceRange, ProposalMismatch
 from visionset.kernel.domain import (
+    MAX_ASSOCIATION_GAP,
+    MAX_TRACKING_OCCURRENCES,
     AssociationParameters,
     BboxGeometry,
     SequenceRange,
@@ -282,8 +284,8 @@ class AssociationParametersInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0)
-    max_gap: int = Field(default=2, ge=0, le=30)
-    minimum_track_length: int = Field(default=1, ge=1, le=300)
+    max_gap: int = Field(default=2, ge=0, le=MAX_ASSOCIATION_GAP)
+    minimum_track_length: int = Field(default=1, ge=1, le=MAX_TRACKING_OCCURRENCES)
 
 
 class TrackProposalOriginInput(BaseModel):
@@ -301,7 +303,7 @@ class TrackProposalOriginInput(BaseModel):
     model_revision: str
     model_ref: str
     prompt: str
-    runtime: str | None = None
+    runtime: str | None
     mode: str
     algorithm: str
     parameters: AssociationParametersInput
@@ -383,11 +385,14 @@ def propose_tracks(
 
     Refused before a model loads: `mask_propagation`, an end the source does not
     hold or a range over 300 occurrences, a source that is no video or image
-    sequence, a model that does not detect, a batch that is not `in_annotation`.
+    sequence, a model that does not detect, a batch that is not `in_annotation`;
+    a `start` after `end` is INVALID_SEQUENCE_RANGE.
 
     To store some, pass `origin` and the chosen `tracks` unchanged to
     `accept_track_proposals`.
     """
+    if start > end:
+        raise InvalidSequenceRange(f"the range starts at {start}, after its end {end}")
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved = InferenceConnectionService(workspace).resolve(connection)
         proposed = run_tracking(

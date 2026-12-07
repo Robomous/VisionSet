@@ -663,7 +663,8 @@ class TrackService:
             JobFinished: the job is already completed.
             ProposalStale: the pinned schema version, the connection's model,
                 revision or recorded driver, an occurrence or an asset's content
-                changed, or the connection or the source is gone.
+                changed, a frame that would gain a box carries a label no accepted
+                track of this detector wrote, or the connection or the source is gone.
             SourceNotSequence: the source is not a sequence.
             LabelClassNotInSchema: the pinned version does not declare a class.
             AssetNotInJob: the job does not carry a frame's asset.
@@ -699,7 +700,9 @@ class TrackService:
                     self._judge_proposed_frame(uow, job, source.id, frame)
                     stored = uow.annotations.get(frame.annotation_id)
                     if stored is None:
-                        fresh.append(_proposed_annotation(origin, proposal.label_class, frame))
+                        box = _proposed_annotation(origin, proposal.label_class, frame)
+                        _require_unlabeled_since(uow, box)
+                        fresh.append(box)
                         continue
                     if (stored.asset_id, stored.geometry) != (frame.asset_id, frame.geometry):
                         raise ProposalStale(
@@ -1013,6 +1016,25 @@ def _proposed_annotation(
             runtime=origin.runtime,
         ),
     )
+
+
+def _require_unlabeled_since(uow: UnitOfWork, box: Annotation) -> None:
+    """Refuse a new box on an asset that carries a label no acceptance of this detector wrote.
+
+    The run stopped before any labeled frame, so such a label arrived after it.
+    """
+    for other in uow.annotations.list(box.asset_id):
+        accepted = (
+            other.provenance == box.provenance
+            and other.model_ref == box.model_ref
+            and other.inference == box.inference
+            and uow.observation_of(other.id) is not None
+        )
+        if not accepted:
+            raise ProposalStale(
+                f"asset {box.asset_id} gained annotation {other.id} after these tracks were "
+                "proposed; propose again"
+            )
 
 
 def _require_external_id_free(uow: UnitOfWork, source_id: UUID, external_id: str | None) -> None:

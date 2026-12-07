@@ -29,6 +29,8 @@ from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import MinimumConfidenceOption, PromptOption
 from visionset.inference import named_prompt, propose_tracks
 from visionset.kernel.domain import (
+    MAX_ASSOCIATION_GAP,
+    MAX_TRACKING_OCCURRENCES,
     AssetProgress,
     AssociationParameters,
     SequenceRange,
@@ -378,15 +380,29 @@ def track_propose(
     iou_threshold: Annotated[
         float,
         typer.Option(
-            "--iou-threshold", min=0.0, max=1.0, help="The least overlap that continues a track."
+            "--iou-threshold",
+            min=0.0,
+            max=1.0,
+            help="The least overlap that continues a track.",
         ),
     ] = 0.5,
     max_gap: Annotated[
-        int, typer.Option("--max-gap", min=0, max=30, help="Positions a track may be missing for.")
+        int,
+        typer.Option(
+            "--max-gap",
+            min=0,
+            max=MAX_ASSOCIATION_GAP,
+            help="Positions a track may be missing for.",
+        ),
     ] = 2,
     min_track_length: Annotated[
         int,
-        typer.Option("--min-track-length", min=1, max=300, help="Fewest frames a track may have."),
+        typer.Option(
+            "--min-track-length",
+            min=1,
+            max=MAX_TRACKING_OCCURRENCES,
+            help="Fewest frames a track may have.",
+        ),
     ] = 1,
     min_confidence: MinimumConfidenceOption = None,
     json_out: JsonOption = False,
@@ -400,6 +416,8 @@ def track_propose(
     """
     if start > end:
         raise typer.BadParameter("--start must not be after --end")
+    if iou_threshold <= 0.0:
+        raise typer.BadParameter("--iou-threshold must be above 0")
     with opened_workspace(workspace) as service:
         connection_id = InferenceConnectionService(service).resolve(connection).id
         proposed = propose_tracks(
