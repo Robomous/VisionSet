@@ -33,6 +33,9 @@ export interface ArtifactAdmission {
   readonly contentType: "application/octet-stream";
 }
 
+/** The browser execution providers; the manifest's wider vocabulary also names `cpu` and `cuda`. */
+export type BrowserExecutionProvider = "webgpu" | "wasm";
+
 export interface BrowserModelAdmission {
   readonly id: string;
   readonly label: string;
@@ -54,6 +57,8 @@ export interface BrowserModelAdmission {
     readonly format: "onnx";
     readonly opset: number;
     readonly onnxruntimeWeb: string;
+    /** The providers this artifact was verified on, each recorded separately in the manifest. */
+    readonly executionProviders: readonly BrowserExecutionProvider[];
   };
   readonly capabilities: {
     readonly pointSuggest: true;
@@ -110,6 +115,15 @@ function opsetOf(manifest: ArtifactManifest): number {
   return manifest.onnx.opset;
 }
 
+function browserProvidersOf(manifest: ArtifactManifest): readonly BrowserExecutionProvider[] {
+  if (manifest.onnx === null) throw new Error(`${manifest.model_id} is not an ONNX artifact`);
+  const providers = manifest.onnx.execution_providers.filter(
+    (provider): provider is BrowserExecutionProvider => provider === "webgpu" || provider === "wasm",
+  );
+  if (providers.length === 0) throw new Error(`${manifest.model_id} records no browser execution provider`);
+  return providers;
+}
+
 function maxPointsOf(manifest: ArtifactManifest): number {
   const value = manifest.constraints["max_points"];
   if (typeof value !== "number") throw new Error(`${manifest.model_id} states no max_points`);
@@ -131,7 +145,9 @@ export const EFFICIENT_SAM_TI_ADMISSION: BrowserModelAdmission = Object.freeze({
     repository: EFFICIENT_SAM_TI_MANIFEST.source.repository,
     revision: EFFICIENT_SAM_TI_MANIFEST.source.revision,
   },
-  runtime: { format: "onnx", opset: opsetOf(EFFICIENT_SAM_TI_MANIFEST), onnxruntimeWeb: "1.29.0" },
+  runtime: { format: "onnx", opset: opsetOf(EFFICIENT_SAM_TI_MANIFEST), onnxruntimeWeb: "1.29.0",
+    executionProviders: browserProvidersOf(EFFICIENT_SAM_TI_MANIFEST),
+  },
   capabilities: {
     pointSuggest: true,
     positivePoints: true,

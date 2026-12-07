@@ -174,6 +174,11 @@ control on the strength of a stronger reading is exactly the failure
 [a connection is not a browser](../decisions/a-connection-is-not-a-browser.md) exists to
 prevent, one layer down.
 
+The policy is not the app's choice to make freely. The app reads the providers an artifact's manifest
+records as verified and derives the policy from them; a request outside that set is refused with
+`unverified-execution-provider`. EfficientSAM-Ti records both `wasm` and `webgpu`, each from its own
+run ([browser execution evidence](../../inference.md#browser-execution-evidence)).
+
 WASM works without cross-origin isolation. When `crossOriginIsolated` is false the runtime uses
 a single WASM thread - slower, and correct. No COOP/COEP headers are added anywhere in
 VisionSet for this.
@@ -237,6 +242,12 @@ The real EfficientSAM-Ti graphs are covered by `efficientSam.spec.ts` and by `br
 in the app, but both skip when `model-artifacts/efficientsam-ti/` is absent. That directory is git-ignored
 and no CI job builds it, so CI exercises the runtime on the generated graph and not the model. Setting
 `VISIONSET_REQUIRE_BROWSER_MODELS=1` turns the skip into a failure for a run that has the artifacts.
+
+`efficientSamWebgpu.spec.ts` is the WebGPU half of the real-graph evidence. It needs a real
+adapter, which headless Chromium lacks unless `VISIONSET_WEBGPU=1` adds the launch flags; it skips
+without one and `VISIONSET_REQUIRE_WEBGPU=1` turns the skip into a failure. Under `require-webgpu` it
+compares the answers with the Python reference and with the WebAssembly run, and repeats cancellation,
+supersession and disposal on the GPU path.
 
 The fixture is emitted by a small protobuf writer rather than committed as a `.onnx`, so a
 reviewer can read what the model is.
