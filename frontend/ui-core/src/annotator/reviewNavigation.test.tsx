@@ -56,6 +56,7 @@ function summary(frame: Frame): Record<string, unknown> {
   return {
     annotation_count: frame.tags.length,
     model_count: model.length,
+    unscored_model_count: model.filter((tag) => tag.score === null).length,
     min_confidence: scores.length === 0 ? null : Math.min(...scores),
     classes: [...new Set(frame.tags.map((tag) => tag.name))].sort(),
     model_classes: [...new Set(model.map((tag) => tag.name))].sort(),
@@ -365,6 +366,7 @@ describe("per-tag review", () => {
     const popover = await openTags();
 
     await userEvent.click(within(popover).getByTestId("tag-policy-single_label"));
+    expect(within(popover).queryByTestId("tag-policy-refusal")).toBeNull();
 
     const accept = within(popover).getByTestId("tag-accept-cat");
     expect(accept.getAttribute("aria-disabled")).toBe("true");
@@ -374,6 +376,40 @@ describe("per-tag review", () => {
     expect(within(popover).getByTestId("tag-chip-dog").getAttribute("aria-disabled")).toBe("true");
     await userEvent.click(within(popover).getByTestId("tag-chip-dog"));
     expect(within(screen.getByTestId("frame-tags")).queryByTestId("frame-tag-chip-dog")).toBeNull();
+    expect(within(popover).getByTestId("tag-policy-refusal").textContent).toContain("Single-label: reject indoor first");
+  });
+
+  it("rejects only the model's own tag, so a person's tag of the same class stays", async () => {
+    frames[0] = { progress: "pre_labeled", tags: [{ name: "cat", model: true, score: 0.31 }, { name: "cat", model: false, score: null }] };
+    await open();
+    const popover = await openTags();
+    expect(within(popover).getAllByTestId("tag-review-cat")).toHaveLength(2);
+
+    await userEvent.click(within(popover).getByTestId("tag-reject-cat"));
+
+    const left = within(popover).getAllByTestId("tag-review-cat");
+    expect(left.map((row) => row.getAttribute("data-provenance"))).toEqual(["other"]);
+    expect(within(screen.getByTestId("frame-tags")).getByTestId("frame-tag-chip-cat")).toBeDefined();
+  });
+
+  it("refuses Confirm labels under single-label while the frame holds two tags, and sends nothing", async () => {
+    await open();
+    const popover = await openTags();
+    await userEvent.click(within(popover).getByTestId("tag-policy-single_label"));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByTestId("confirm-policy-refusal")).toBeNull();
+
+    await userEvent.click(screen.getByTestId("confirm"));
+
+    expect(screen.getByTestId("confirm-policy-refusal").textContent).toContain("2 tags (cat, indoor) — reject all but one");
+    expect(writes().filter((request) => request.path.includes("progress"))).toEqual([]);
+  });
+
+  it("lets Confirm labels through under multi-label", async () => {
+    await open();
+    await userEvent.click(screen.getByTestId("confirm"));
+    await waitFor(() => expect(writes().filter((request) => request.path.includes("progress"))).toHaveLength(1));
+    expect(screen.queryByTestId("confirm-policy-refusal")).toBeNull();
   });
 
   it("holds the class hotkeys to single-label review too, with a notice and no removal", async () => {

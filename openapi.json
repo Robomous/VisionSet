@@ -1782,6 +1782,10 @@
             ],
             "title": "Thumbnail Hash"
           },
+          "unscored_model_count": {
+            "title": "Unscored Model Count",
+            "type": "integer"
+          },
           "width": {
             "anyOf": [
               {
@@ -1824,6 +1828,7 @@
           "annotation_count",
           "min_confidence",
           "model_count",
+          "unscored_model_count",
           "classes",
           "model_classes",
           "bulk_confirmed"

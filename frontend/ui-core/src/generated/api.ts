@@ -5157,6 +5157,8 @@ export interface components {
             source_id: string | null;
             /** Thumbnail Hash */
             thumbnail_hash: string | null;
+            /** Unscored Model Count */
+            unscored_model_count: number;
             /** Width */
             width: number | null;
             /** Withheld Actions */

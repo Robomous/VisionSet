@@ -913,7 +913,8 @@ be multi-label - every class at or above the floor, the default - or single-labe
 tag, the top-scoring class, only if it reaches the floor, ties to the class listed first; every
 pre-label launch and proposal takes it as `label_policy` (`--label-policy` on the command line).
 The policy is a run argument and is not stored with the labels. Reviewing them in the editor
-therefore has its own *Labels per image* choice, made at review time and independent of the run's;
+therefore has its own *Labels per image* choice, made at review time, starting at multi-label on
+every job, and independent of the run's;
 the review shows the same raw score, labelled as not a probability, and its low-score threshold
 (0.50 by default) is a reading aid, not a calibrated cut — see
 [the annotator](ui/annotator.md#reviewing-model-labels).

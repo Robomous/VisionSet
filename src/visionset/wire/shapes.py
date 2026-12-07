@@ -314,6 +314,7 @@ class BatchAsset(Asset):
     annotation_count: int
     min_confidence: float | None
     model_count: int
+    unscored_model_count: int
     classes: list[str]
     model_classes: list[str]
     bulk_confirmed: bool

@@ -110,6 +110,8 @@ export interface PointCloudStageProps {
   readonly onToggleHelp?: () => void;
   /** `i`: the scan's information card, on the stage's corner. */
   readonly onToggleInfo?: () => void;
+  /** `u` / `l`: the review queue's next frame, on the host's save-first path. */
+  readonly onReviewNext?: (target: "unsettled" | "low-score") => void;
   /**
    * Where the host wants the view's own controls — the zoom and the display menu:
    * the frame pill's end. Absent, they float bottom-right of the view.
@@ -202,6 +204,7 @@ export function PointCloudStage({
   onSave,
   onToggleHelp,
   onToggleInfo,
+  onReviewNext,
   controlsSlot,
   viewRef,
   display,
@@ -244,6 +247,7 @@ export function PointCloudStage({
       {...(onSave === undefined ? {} : { onSave })}
       {...(onToggleHelp === undefined ? {} : { onToggleHelp })}
       {...(onToggleInfo === undefined ? {} : { onToggleInfo })}
+      {...(onReviewNext === undefined ? {} : { onReviewNext })}
       {...(viewRef === undefined ? {} : { viewRef })}
     />
   );
@@ -260,6 +264,7 @@ function ScanView({
   onSave,
   onToggleHelp,
   onToggleInfo,
+  onReviewNext,
   controlsSlot,
   sourceFailure,
   viewRef,
@@ -491,6 +496,11 @@ function ScanView({
         return true;
       case "frame-selection":
         frameSelection();
+        return true;
+      case "next-unsettled":
+      case "next-low-score":
+        if (onReviewNext === undefined) return false;
+        onReviewNext(intent === "next-unsettled" ? "unsettled" : "low-score");
         return true;
       case "delete":
         if (!editing) return false;

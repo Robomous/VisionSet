@@ -39,7 +39,9 @@ export type ScanKeyIntent =
   | "info"
   | "select-tool"
   | "orbit-tool"
-  | "frame-selection";
+  | "frame-selection"
+  | "next-unsettled"
+  | "next-low-score";
 
 export interface ScanKeyPress {
   readonly key: string;
@@ -70,6 +72,8 @@ export const SCAN_KEY_BINDINGS: readonly ScanKeyBinding[] = [
   { chord: "v", intent: "select-tool" },
   { chord: "h", intent: "orbit-tool" },
   { chord: "f", intent: "frame-selection" },
+  { chord: "u", intent: "next-unsettled" },
+  { chord: "l", intent: "next-low-score" },
 ];
 
 const BY_CHORD: ReadonlyMap<string, ScanKeyIntent> = new Map(

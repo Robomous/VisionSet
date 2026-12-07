@@ -196,6 +196,9 @@ class AnnotationSummary(BaseModel):
     min_model_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
     #: Labels a model wrote, whether or not they carry a score.
     model_count: int = Field(default=0, ge=0)
+    #: Labels a model wrote with no score. ``min_model_confidence`` cannot show them,
+    #: so a frame can read high-scoring while holding an unscored model label.
+    unscored_model_count: int = Field(default=0, ge=0)
     #: Distinct classes on the asset, sorted; ``model_classes`` is the subset a model wrote.
     classes: tuple[str, ...] = ()
     model_classes: tuple[str, ...] = ()

@@ -383,6 +383,8 @@ const SCAN_PHRASES: Readonly<Record<ScanKeyIntent, string>> = {
   "select-tool": "Select: adjust a label, a left drag editing",
   "orbit-tool": "Orbit: look round the scan, a left drag orbiting",
   "frame-selection": "Bring the selected label into view",
+  "next-unsettled": "Save and go to the next scan still needing review, within the gallery's filters",
+  "next-low-score": "Save and go to the next scan whose model score is below the review threshold",
 };
 
 const SCAN_GESTURES: readonly GestureRow[] = [

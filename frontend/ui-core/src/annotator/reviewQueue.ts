@@ -5,8 +5,9 @@
  * Pure and wire-shaped: every answer is read off `BatchAssetOut`'s summary
  * fields. Nothing here decides legality; confirm, submit and accept stay the
  * wire's `allowed_actions`. A model score is a raw similarity, never a
- * calibrated probability, so a frame whose model labels carry no score is
- * "unscored" and is never counted as low or high.
+ * calibrated probability. A model label with no score makes its frame
+ * "unscored" — never read as high because the labels beside it scored well —
+ * and a frame can be both low and unscored.
  */
 
 import { inSegment, segmentOf, type Segment } from "../screens/batchState";
@@ -17,10 +18,10 @@ export type { LabelPolicy };
 
 export type ReviewAsset = Pick<
   BatchAsset,
-  "progress" | "annotation_count" | "model_count" | "min_confidence" | "bulk_confirmed" | "classes" | "model_classes"
+  "progress" | "annotation_count" | "model_count" | "unscored_model_count" | "min_confidence" | "bulk_confirmed" | "classes" | "model_classes"
 >;
 
-export type ProvenanceFilter = "any" | "model" | "person" | "mixed" | "none";
+export type ProvenanceFilter = "any" | "model" | "person" | "mixed" | "none" | "bulk";
 export type ScoreFilter = "any" | "low" | "unscored";
 
 export interface ReviewFilter {
@@ -41,6 +42,7 @@ export const PROVENANCE_WORD: Record<ProvenanceFilter, string> = {
   person: "Person or imported",
   mixed: "Mixed",
   none: "No labels",
+  bulk: "Bulk-confirmed — not individually reviewed",
 };
 
 export const SCORE_WORD: Record<ScoreFilter, string> = {
@@ -77,7 +79,7 @@ export function assetProvenance(asset: ReviewAsset): Exclude<ProvenanceFilter, "
 }
 
 export function isUnscored(asset: ReviewAsset): boolean {
-  return needsLook(asset) && asset.model_count > 0 && asset.min_confidence === null;
+  return needsLook(asset) && asset.unscored_model_count > 0;
 }
 
 export function isLowScore(asset: ReviewAsset, threshold: number): boolean {
@@ -126,8 +128,9 @@ export function reviewReasons(asset: ReviewAsset, context: ReviewContext): reado
       kind: "low-score",
       text: `Score ${formatScore(asset.min_confidence)} below ${formatScore(context.threshold)}`,
     });
-  } else if (isUnscored(asset)) {
-    reasons.push({ kind: "unscored", text: "No score" });
+  }
+  if (isUnscored(asset)) {
+    reasons.push({ kind: "unscored", text: asset.min_confidence === null ? "No score" : "Some model labels have no score" });
   }
   return reasons;
 }
@@ -135,16 +138,20 @@ export function reviewReasons(asset: ReviewAsset, context: ReviewContext): reado
 export function matchesFilter(asset: ReviewAsset, filter: ReviewFilter, threshold: number): boolean {
   if (!inSegment(asset.progress, filter.segment)) return false;
   if (filter.labelClass !== null && !asset.classes.includes(filter.labelClass)) return false;
-  if (filter.provenance !== "any" && assetProvenance(asset) !== filter.provenance) return false;
+  if (filter.provenance === "bulk") {
+    if (!asset.bulk_confirmed) return false;
+  } else if (filter.provenance !== "any" && assetProvenance(asset) !== filter.provenance) return false;
   if (filter.score === "low" && !isLowScore(asset, threshold)) return false;
   if (filter.score === "unscored" && !isUnscored(asset)) return false;
   return true;
 }
 
-export type ReviewTarget = "unsettled" | "low-score";
+/** `unsettled` never reaches a bulk-confirmed frame — it is settled; `bulk-confirmed` is how one is reached. */
+export type ReviewTarget = "unsettled" | "low-score" | "bulk-confirmed";
 
 export function eligible(asset: ReviewAsset, target: ReviewTarget, filter: ReviewFilter, threshold: number): boolean {
-  const wanted = target === "unsettled" ? unsettled(asset) : isLowScore(asset, threshold);
+  const wanted =
+    target === "unsettled" ? unsettled(asset) : target === "low-score" ? isLowScore(asset, threshold) : asset.bulk_confirmed;
   return wanted && matchesFilter(asset, filter, threshold);
 }
 
@@ -269,6 +276,17 @@ export function acceptBlockedBy(policy: LabelPolicy, rows: readonly TagReviewRow
 }
 
 /** Why turning this class's tag on is withheld under the review policy, or `null`. Turning one off never is. */
+/**
+ * Why Confirm labels is withheld under the review policy, or `null`: single-label
+ * keeps one tag, and confirming would keep every tag on the frame as its own.
+ */
+export function confirmBlockedBy(policy: LabelPolicy, rows: readonly TagReviewRow[]): string | null {
+  if (policy !== "single_label") return null;
+  const classes = [...new Set(rows.map((row) => row.labelClass))];
+  if (classes.length <= 1) return null;
+  return `Single-label: this frame has ${classes.length} tags (${classes.join(", ")}) — reject all but one before confirming`;
+}
+
 export function tagOnBlockedBy(policy: LabelPolicy, rows: readonly TagReviewRow[], labelClass: string): string | null {
   if (policy !== "single_label") return null;
   if (rows.some((row) => row.labelClass === labelClass)) return null;

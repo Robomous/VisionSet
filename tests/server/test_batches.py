@@ -1267,10 +1267,12 @@ def test_listed_assets_name_their_classes_and_the_ones_a_model_wrote(
 
     assert by_id[mixed]["annotation_count"] == 3
     assert by_id[mixed]["model_count"] == 2
+    assert by_id[mixed]["unscored_model_count"] == 1
     assert by_id[mixed]["classes"] == ["night", "sign"]
     assert by_id[mixed]["model_classes"] == ["night", "sign"]
     assert by_id[mixed]["min_confidence"] == 0.3
     assert by_id[human_only]["model_count"] == 0
+    assert by_id[human_only]["unscored_model_count"] == 0
     assert by_id[human_only]["classes"] == ["night"]
     assert by_id[human_only]["model_classes"] == []
     assert by_id[bare]["annotation_count"] == 0

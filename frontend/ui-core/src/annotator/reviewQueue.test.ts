@@ -8,6 +8,7 @@ import {
   assetProvenance,
   clampThreshold,
   clearFilterKey,
+  confirmBlockedBy,
   eligible,
   isLowScore,
   isUnscored,
@@ -28,6 +29,7 @@ function asset(overrides: Partial<ReviewAsset> = {}): ReviewAsset {
     progress: "unannotated",
     annotation_count: 0,
     model_count: 0,
+    unscored_model_count: 0,
     min_confidence: null,
     bulk_confirmed: false,
     classes: [],
@@ -37,7 +39,15 @@ function asset(overrides: Partial<ReviewAsset> = {}): ReviewAsset {
 }
 
 const modelLabeled = (score: number | null, classes: string[] = ["cat"]): ReviewAsset =>
-  asset({ progress: "pre_labeled", annotation_count: classes.length, model_count: classes.length, min_confidence: score, classes, model_classes: classes });
+  asset({
+    progress: "pre_labeled",
+    annotation_count: classes.length,
+    model_count: classes.length,
+    unscored_model_count: score === null ? classes.length : 0,
+    min_confidence: score,
+    classes,
+    model_classes: classes,
+  });
 
 const CONTEXT = { threshold: 0.5, preLabelRan: true };
 
@@ -72,6 +82,19 @@ describe("scores", () => {
     expect(isUnscored(unscored)).toBe(true);
     expect(isLowScore(unscored, 1)).toBe(false);
     expect(isUnscored(asset())).toBe(false);
+  });
+
+  it("reads a frame unscored when one model label lacks a score, however high the rest", () => {
+    const high = { ...modelLabeled(0.9, ["cat", "dog"]), unscored_model_count: 1 };
+    expect(isUnscored(high)).toBe(true);
+    expect(isLowScore(high, 0.5)).toBe(false);
+    expect(reviewReasons(high, CONTEXT).map((reason) => reason.text)).toEqual([
+      "Model-labeled, not yet reviewed",
+      "Some model labels have no score",
+    ]);
+    const both = { ...modelLabeled(0.2, ["cat", "dog"]), unscored_model_count: 1 };
+    expect([isLowScore(both, 0.5), isUnscored(both)]).toEqual([true, true]);
+    expect(reviewReasons(both, CONTEXT).map((reason) => reason.kind)).toEqual(["model-unreviewed", "low-score", "unscored"]);
   });
 
   it("clamps the threshold to two decimals", () => {
@@ -159,6 +182,15 @@ describe("next eligible", () => {
     expect(nextEligible([], 0, 1, unsettledOnly)).toBeNull();
   });
 
+  it("reaches bulk-confirmed frames by their own filter and target, never by `unsettled`", () => {
+    const bulk = { ...modelLabeled(0.9), progress: "annotated" as const, bulk_confirmed: true };
+    const frames = [modelLabeled(0.2), bulk, asset({ progress: "annotated", annotation_count: 1 })];
+    const bulkOnly = { ...NO_FILTER, provenance: "bulk" as const };
+    expect(frames.filter((one) => matchesFilter(one, bulkOnly, 0.5))).toEqual([bulk]);
+    expect(nextEligible(frames, 0, 1, (one) => eligible(one, "bulk-confirmed", NO_FILTER, 0.5))).toBe(1);
+    expect(nextEligible(frames, 0, 1, (one) => eligible(one, "unsettled", bulkOnly, 0.5))).toBeNull();
+  });
+
   it("respects the active filter", () => {
     const dogs = { ...NO_FILTER, labelClass: "dog" };
     expect(nextEligible(job, 1, 1, (one) => eligible(one, "unsettled", dogs, 0.5))).toBeNull();
@@ -213,6 +245,15 @@ describe("per-tag review", () => {
     expect(tagOnBlockedBy("single_label", rows, "car")).toBe("Single-label: reject indoor first");
     // Turning an existing tag off is never withheld.
     expect(tagOnBlockedBy("single_label", rows, "indoor")).toBeNull();
+  });
+
+  it("withholds Confirm under single-label while the frame holds more than one tag, naming them", () => {
+    const rows = tagReviewRows(tags, () => false);
+    expect(confirmBlockedBy("multi_label", rows)).toBeNull();
+    expect(confirmBlockedBy("single_label", rows)).toBe(
+      "Single-label: this frame has 3 tags (cat, dog, indoor) — reject all but one before confirming",
+    );
+    expect(confirmBlockedBy("single_label", rows.slice(0, 1))).toBeNull();
   });
 
   it("lets the first accept through on a frame of only model tags, then holds the rest", () => {

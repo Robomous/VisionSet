@@ -79,7 +79,9 @@ for `u` and `l`, and whether a tag may go on, are the host's rules: in `@visions
 the review session — gallery filter, score threshold, label policy, per-tag accept marks —
 lives in the job screen (`annotator/reviewQueue.ts`), above the per-frame remount, and is
 never persisted. Core stays headless: it receives a yes or no and never sees a policy, a
-score threshold or React. The full key table is in
+score threshold or React. A scan has its own table (`SCAN_KEY_BINDINGS`), whose
+`next-unsettled` and `next-low-score` intents reach the same host step through
+`PointCloudStage`'s `onReviewNext`. The full key table is in
 [annotations.md](../../annotations.md#keys-are-bound-in-one-place-and-the-table-is-data).
 
 ### A new wire field is not additive here

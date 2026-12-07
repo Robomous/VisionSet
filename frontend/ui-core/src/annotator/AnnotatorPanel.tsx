@@ -83,7 +83,6 @@ import {
   selectOnly,
   taggedClassNames,
   toggleTagCommand,
-  untagCommand,
   type Annotation,
   type AnnotationDocument,
   type AnnotationSchema,
@@ -511,7 +510,10 @@ function TagRegion({
   // Counted over the chips, not the document: a tag whose class a later schema
   // version removed has no chip, and a count the section cannot show is a lie.
   const assigned = tagClasses.filter((declared) => tagged.has(declared.name)).length;
-  const policyRefusal = review === undefined ? null : tagClasses.map((declared) => tagOnBlockedBy(policy, rows, declared.name)).find((reason) => reason !== null) ?? null;
+  // Said only after a withheld chip was pressed: a frame that already holds its
+  // one label is complying, and a standing sentence about it would be noise.
+  const [triedTag, setTriedTag] = useState<string | null>(null);
+  const policyRefusal = review === undefined || triedTag === null ? null : tagOnBlockedBy(policy, rows, triedTag);
 
   return (
     <div className="flex shrink-0 flex-col gap-2" data-testid="tag-region">
@@ -573,7 +575,12 @@ function TagRegion({
                   title={blocked ?? undefined}
                   disabled={readOnly}
                   onClick={() => {
-                    if (blocked === null) press(declared);
+                    if (blocked !== null) {
+                      setTriedTag(declared.name);
+                      return;
+                    }
+                    setTriedTag(null);
+                    press(declared);
                   }}
                 >
                   <span
@@ -658,7 +665,7 @@ function TagReviewList({
         <ul className="flex flex-col gap-1" aria-label="Tags on this frame">
           {rows.map((row) => {
             const blocked = acceptBlockedBy(review.policy, rows, row.id);
-            const reject = (): void => store.execute(untagCommand(store.document, row.labelClass));
+            const reject = (): void => store.execute(removeAnnotationsCommand([row.id]));
             return (
               <li
                 key={row.id}

@@ -162,6 +162,7 @@ function assetRow(id: string, hash: string): Record<string, unknown> {
     annotation_count: 0,
     min_confidence: null,
     model_count: 0,
+    unscored_model_count: 0,
     classes: [],
     model_classes: [],
     bulk_confirmed: false,

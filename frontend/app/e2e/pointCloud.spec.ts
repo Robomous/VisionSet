@@ -110,6 +110,7 @@ function scanAsset(lifecycle: Lifecycle, id = "asset-1"): Wire["BatchAssetOut"] 
     annotation_count: 1,
     min_confidence: null,
     model_count: 0,
+    unscored_model_count: 0,
     classes: [],
     model_classes: [],
     bulk_confirmed: false,

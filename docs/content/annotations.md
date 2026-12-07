@@ -161,14 +161,15 @@ still removes every tag of the class.
 
 **Reviewing a model's tags writes nothing new.** The editor lists each tag with its provenance and,
 for a model's tag, its `confidence` — a raw similarity score from the classifier, not a calibrated
-probability. *Reject* is the ordinary untag: one class's tags go, undoably, and a person's tag of
-another class is never touched. *Accept* is a mark the editor's session keeps: it is not stored,
+probability. *Reject* deletes that model annotation by its id, undoably; a person's tag is never
+touched, whatever its class. *Accept* is a mark the editor's session keeps: it is not stored,
 changes no provenance (an update refuses that, above) and moves no progress; the asset's own
 *Confirm labels* (`pre_labeled → annotated`) is what records the review. A review may hold the
 frame to one label (*single-label*); that is the editor's choice made while reviewing, not a rule
-of the kernel, which allows one tag per class and any number of classes. Under it, turning a tag on
-— by chip or by digit — is withheld while another person's or accepted tag stands, and nothing is
-removed for the person. See [the annotator](ui/annotator.md#reviewing-model-labels).
+of the kernel, which allows one tag per class and any number of classes. It starts multi-label on
+every job, because the run's `label_policy` is not stored. Under single-label, turning a tag on —
+by chip or by digit — is withheld while another person's or accepted tag stands, *Confirm labels*
+is refused while more than one tag is on the frame, and nothing is removed for the person. See [the annotator](ui/annotator.md#reviewing-model-labels).
 
 ## A polyline may say which of its vertices are visible
 
@@ -815,7 +816,7 @@ thing that turns one into a store call.
 | `e` | toggle the brush between paint and erase, while the brush is in hand | **#1505** |
 | `n` | the brush's next stroke starts a new mask; with the keypoints tool, the next press starts a new person | **#1505**, **#1508** |
 | `.` / `,` | select the next / previous joint of the selected pose, in the skeleton's order | **#1508** |
-| `u` | ask the host for the next frame needing review, within the gallery's filters (saving first); while poses hold the keyboard, skip the joint being placed or mark the selected joint unlabeled | **#1514**, **#1508** |
+| `u` | ask the host for the next unsettled frame, within the gallery's filters (saving first; bulk-confirmed frames are settled and never reached); while poses hold the keyboard, skip the joint being placed or mark the selected joint unlabeled, and with no joint to skip, the same review step | **#1514**, **#1508** |
 | `l` | ask the host for the next frame whose model score is below the review threshold (saving first) | **#1514** |
 | `o` | switch the selected joint between visible and occluded | **#1508** |
 | `arrowleft` / `arrowright` / `arrowup` / `arrowdown` | while a joint is selected, nudge it one image pixel; with `shift`, ten | **#1508** |

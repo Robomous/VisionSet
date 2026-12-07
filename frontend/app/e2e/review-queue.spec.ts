@@ -75,6 +75,7 @@ function batchAsset(index: number, progress: Wire["AssetProgress"]): Wire["Batch
     withheld_actions: assetWithheld(progress, { batchState: "in_annotation", jobState: "in_progress" }),
     annotation_count: frame.tags.length,
     model_count: model.length,
+    unscored_model_count: model.filter((tag) => tag.score === null).length,
     min_confidence: scores.length === 0 ? null : Math.min(...scores),
     classes: [...new Set(frame.tags.map((tag) => tag.name))].sort(),
     model_classes: [...new Set(model.map((tag) => tag.name))].sort(),

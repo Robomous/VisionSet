@@ -110,6 +110,7 @@ import {
   TOGGLE_FRAMES,
   NEXT_UNSETTLED,
   NEXT_LOW_SCORE,
+  SKIP_JOINT,
   SAVE_AND_NEXT,
   TOGGLE_HELP,
   TOGGLE_TAGS,
@@ -300,6 +301,7 @@ import {
   formatScore,
   isFiltered,
   nextEligible,
+  confirmBlockedBy,
   tagOnBlockedBy,
   tagReviewRows,
   type LabelPolicy,
@@ -1885,6 +1887,12 @@ function Workspace({
     if (masks?.hostAction(name, suggesting !== null) === true) return true;
     // The pose rows: the pose history's undo, redo and delete, and the joint keys.
     if (poses?.hostAction(name) === true) return true;
+    // `u` is the pose's joint skip while poses hold the keyboard; with no joint
+    // to skip it is still the review queue's step, rather than a swallowed key.
+    if (name === SKIP_JOINT) {
+      goToReview("unsettled");
+      return true;
+    }
     if (name === COARSER_SUGGESTION) return stepTolerance(-1);
     if (name === FINER_SUGGESTION) return stepTolerance(1);
     return false;
@@ -2230,6 +2238,15 @@ function Workspace({
   }
   const tagRefusal = refusedTag === null ? null : tagBlockedBy(snapshot.document, refusedTag);
 
+  const [confirmTried, setConfirmTried] = useState(false);
+  const reviewPolicy = review.policy;
+  useEffect(() => setConfirmTried(false), [reviewPolicy]);
+  function confirmBlocked(document: AnnotationDocument): string | null {
+    const tags = annotationsInDrawOrder(document).filter(isTagAnnotation);
+    return confirmBlockedBy(review.policy, tagReviewRows(tags, (id) => review.isAccepted(asset.id, id)));
+  }
+  const confirmRefusal = confirmTried ? confirmBlocked(snapshot.document) : null;
+
   /** The review queue's next frame, through `goTo`'s save-first path; with none, a sentence and no move. */
   function goToReview(target: ReviewTarget): void {
     const next = nextEligible(assets, assetIndex, 1, (one) => eligible(one, target, reviewFilter, reviewThreshold));
@@ -2238,7 +2255,9 @@ function Workspace({
       const what =
         target === "unsettled"
           ? `No other ${noun} needs review`
-          : `No other ${noun} has a model score below ${formatScore(reviewThreshold)}`;
+          : target === "low-score"
+            ? `No other ${noun} has a model score below ${formatScore(reviewThreshold)}`
+            : `No other ${noun} was bulk-confirmed`;
       setReviewNone(`${what}${narrowed ? " within the gallery's filters" : " in this job"}.`);
       return;
     }
@@ -2877,7 +2896,14 @@ function Workspace({
               data-testid={confirmMove.testId}
               disabled={setProgress.isPending}
               onMouseDown={keepCanvasFocus}
-              onClick={() => attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }))}
+              onClick={() => {
+                if (confirmBlocked(store.document) !== null) {
+                  setConfirmTried(true);
+                  return;
+                }
+                setConfirmTried(false);
+                attempt(() => setProgress.mutate({ assetId: asset.id, progress: confirmMove.progress }));
+              }}
             >
               <CheckCheck className="size-3.5" aria-hidden="true" />
               {confirmMove.label}
@@ -3346,6 +3372,7 @@ function Workspace({
               }}
               onToggleHelp={() => setHelpOpen((open) => !open)}
               onToggleInfo={() => setInfoOpen((open) => !open)}
+              onReviewNext={goToReview}
               viewRef={scanViewRef}
             />
           ) : (
@@ -3621,6 +3648,12 @@ function Workspace({
             {reviewNone !== null && (
               <EditorNotice testId="review-nav-none" tone="calm" icon={<ListChecks className="size-4" />}>
                 {reviewNone}
+              </EditorNotice>
+            )}
+
+            {confirmRefusal !== null && !readOnly && (
+              <EditorNotice testId="confirm-policy-refusal" tone="calm" icon={<ListChecks className="size-4" />}>
+                {confirmRefusal}. Nothing is removed for you.
               </EditorNotice>
             )}
 

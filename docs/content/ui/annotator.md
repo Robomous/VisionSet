@@ -902,37 +902,47 @@ job never fetches its thumbnails.
 ### Reviewing model labels
 
 The panel is also the classification review queue. Beside the segments it filters by
-**class**, by **where the labels came from** (model-written, person or imported, mixed, none) and
-by **model score** — below a threshold (0.50 by default, in steps of 0.05) or *unscored*. A score
-is a raw similarity, not a calibrated probability, and the panel says so; a frame whose model
-labels carry no score is *unscored* and is never counted as low or high. The head counts what
+**class**, by **where the labels came from** (model-written, person or imported, mixed, none, or
+*bulk-confirmed — not individually reviewed*, with its count) and by **model score** — below a
+threshold (0.50 by default, in steps of 0.05) or *unscored*. A score is a raw similarity, not a
+calibrated probability, and the panel says so. A frame holding any model label with no score is
+*unscored* (`unscored_model_count`), however high its other labels scored, so a frame can be both
+low and unscored; a missing score is never read as low or high. The head counts what
 needs review, what scores low, what is unscored, what was bulk-confirmed and how many frames are
 shown; each narrowing is a chip that clears on its own. A tile that still wants a look says why
-under its state — *Model-labeled, not yet reviewed*, *Score 0.31 below 0.50*, *No score*,
-*Bulk-confirmed — not individually reviewed*, *Model predicted nothing — not reviewed*.
+under its state — *Model-labeled, not yet reviewed*, *Score 0.31 below 0.50*, *No score* (or
+*Some model labels have no score*), *Bulk-confirmed — not individually reviewed*, *Model predicted
+nothing — not reviewed*.
 
 **Next to review** (`u`) and **Next low score** (`l`) open the next such frame in job order,
 wrapping at the end, within the active filters and through the same save-first path; with none
 left the stage says so and nothing moves or saves. A frame is waiting on a person while its
 progress is not settled; a frame where a finished pre-label run left nothing stays unsettled — an
-empty prediction is not a review. Bulk confirmation settles frames for the job, so they leave
-*Next to review*, but they stay visible as bulk-confirmed and still count for a low score.
+empty prediction is not a review. Bulk confirmation settles frames for the job, so `u` never
+reaches them — it is unsettled-only. They stay visible as bulk-confirmed, still count for a low
+score, and are reached by the bulk-confirmed filter and **Next bulk-confirmed**, a button with no
+key that appears while there are any. `u` and `l` answer on a scan too, and with a pose selected
+`u` is the joint skip only while there is a joint to skip; otherwise it steps the queue.
 
 The filters, the threshold, the label policy and the accept marks below belong to the job's
 session: they survive moving between frames and are forgotten on leaving the job. Nothing is
 persisted.
 
 **Per-tag review.** The frame's tags popover lists every tag with where it came from and, for a
-model's tag, its raw score and **Accept** / **Reject**. Reject is the ordinary untag — undoable and
-autosaved — so it removes that class and never a person's tag of another class. Accept is a mark
+model's tag, its raw score and **Accept** / **Reject**. Reject deletes that model annotation and
+nothing else — undoable and autosaved — so a person's tag, of the same class or another, stays.
+Accept is a mark
 the session keeps: it changes no provenance and moves no progress; once every model tag is
 decided, the frame's wire-declared *Confirm labels* is the next step, never pressed for you. The
 pre-label policy is not stored with the labels, so the review has its own **Labels per image**
-control: under *One*, Accept and turning a tag on are withheld with the reason while another
-person's or accepted tag is on the frame — *Single-label: reject indoor first* — and nothing is
-removed for you. The rule holds for every way a tag goes on: the popover's chips and a class's
-digit alike. A refused digit changes nothing and the stage says why; turning a tag off is never
-refused. This policy is the review's, chosen while reviewing — it is not the pre-label run's
+control, and it always starts at *Several* (multi-label): the run's choice cannot be recovered.
+Under *One*, Accept and turning a tag on are withheld while another person's or accepted tag is on
+the frame, and *Confirm labels* is refused while the frame holds more than one tag, naming them —
+*Single-label: this frame has 2 tags (cat, indoor) — reject all but one before confirming* — with
+no request sent. Nothing is removed for you. The rule holds for every way a tag goes on: the
+popover's chips and a class's digit alike. The sentence appears when a withheld press is tried,
+not on a frame that already complies; a withheld chip carries the reason as its tooltip. Turning
+a tag off is never refused. This policy is the review's, chosen while reviewing — it is not the pre-label run's
 `label_policy`, which is a run argument and is not recorded.
 
 ## Zoom, pan, and the device model

@@ -104,7 +104,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function editingCuboids(): Promise<() => ScanWorkspace> {
+async function editingCuboids(onReviewNext?: (target: "unsettled" | "low-score") => void): Promise<() => ScanWorkspace> {
   let latest: ScanWorkspace | null = null;
   function Page(): JSX.Element {
     const scan = useScanWorkspace({
@@ -117,7 +117,7 @@ async function editingCuboids(): Promise<() => ScanWorkspace> {
     return (
       <>
         {scan !== null && <ScanToolOptions scan={scan} preset="perspective" />}
-        <PointCloudStage projectId={PROJECT} asset={ASSET} loaded={NOTHING_LOADED} schema={SCHEMA as AnnotationSchema} scan={scan} />
+        <PointCloudStage projectId={PROJECT} asset={ASSET} loaded={NOTHING_LOADED} schema={SCHEMA as AnnotationSchema} scan={scan} {...(onReviewNext === undefined ? {} : { onReviewNext })} />
       </>
     );
   }
@@ -171,6 +171,15 @@ describe("keyboard focus in the scan editor", () => {
     fireEvent.keyDown(view, { key: "1", code: "Digit1" });
     expect(scan().toolKind).toBe("cuboid");
     expect(scan().drawClass).toBe("vehicle");
+  });
+
+  it("hands `u` and `l` to the host's review queue", async () => {
+    const asked: string[] = [];
+    await editingCuboids((target) => asked.push(target));
+    const view = screen.getByTestId("perspective-gl");
+    fireEvent.keyDown(view, { key: "u", code: "KeyU" });
+    fireEvent.keyDown(view, { key: "l", code: "KeyL" });
+    expect(asked).toEqual(["unsettled", "low-score"]);
   });
 
   it("commits nothing on Enter in the class dropdown before any footprint", async () => {

@@ -599,6 +599,9 @@ const FramesPanel = forwardRef<
         <span className="ml-auto flex flex-wrap items-center gap-1">
           <ReviewNextButton target="unsettled" keyName="U" label="Next to review" onNext={review.onNext} />
           <ReviewNextButton target="low-score" keyName="L" label="Next low score" onNext={review.onNext} />
+          {counts.bulkConfirmed > 0 && (
+            <ReviewNextButton target="bulk-confirmed" keyName={null} label="Next bulk-confirmed" onNext={review.onNext} />
+          )}
           {onReview !== undefined && (
             <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="gallery-review" onClick={onReview}>
               Review job
@@ -657,7 +660,7 @@ const FramesPanel = forwardRef<
           >
             {PROVENANCES.map((one) => (
               <option key={one} value={one}>
-                {PROVENANCE_WORD[one]}
+                {one === "bulk" ? `${PROVENANCE_WORD[one]} (${counts.bulkConfirmed})` : PROVENANCE_WORD[one]}
               </option>
             ))}
           </select>
@@ -761,7 +764,7 @@ const FramesPanel = forwardRef<
   );
 });
 
-const PROVENANCES: readonly ProvenanceFilter[] = ["any", "model", "person", "mixed", "none"];
+const PROVENANCES: readonly ProvenanceFilter[] = ["any", "model", "person", "mixed", "none", "bulk"];
 const SCORES: readonly ScoreFilter[] = ["any", "low", "unscored"];
 
 const FIELD =
@@ -813,7 +816,7 @@ function ReviewNextButton({
   onNext,
 }: {
   readonly target: ReviewTarget;
-  readonly keyName: string;
+  readonly keyName: string | null;
   readonly label: string;
   readonly onNext: (target: ReviewTarget) => void;
 }): JSX.Element {
@@ -825,12 +828,12 @@ function ReviewNextButton({
           size="sm"
           className="h-7 gap-1 text-xs pointer-coarse:h-10"
           data-testid={`review-next-${target}`}
-          aria-keyshortcuts={keyName}
+          aria-keyshortcuts={keyName ?? undefined}
           onMouseDown={keepCanvasFocus}
           onClick={() => onNext(target)}
         >
           {label}
-          <Kbd>{keyName}</Kbd>
+          {keyName !== null && <Kbd>{keyName}</Kbd>}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="top" sideOffset={8}>

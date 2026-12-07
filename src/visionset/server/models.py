@@ -2351,6 +2351,8 @@ class BatchAssetOut(AssetOut):
     min_confidence: float | None
     #: Labels a model wrote, scored or not.
     model_count: int
+    #: Labels a model wrote with no score; `min_confidence` cannot show them.
+    unscored_model_count: int
     #: Distinct classes on this asset, sorted, and the subset a model wrote.
     classes: list[str]
     model_classes: list[str]
@@ -2400,6 +2402,7 @@ class BatchAssetOut(AssetOut):
             annotation_count=summary.count,
             min_confidence=summary.min_model_confidence,
             model_count=summary.model_count,
+            unscored_model_count=summary.unscored_model_count,
             classes=list(summary.classes),
             model_classes=list(summary.model_classes),
             bulk_confirmed=bulk_confirmed,
