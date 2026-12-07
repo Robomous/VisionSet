@@ -203,6 +203,8 @@ export interface AnnotatorPanelProps {
    * sequence source.
    */
   readonly tracks?: ReactNode;
+  /** The automatic proposal review (`ProposalReviewSection`), composed by the page, above the classes. */
+  readonly proposals?: ReactNode;
   /** The image's masks (`MaskSection`), composed by the page, under the annotations. */
   readonly masks?: ReactNode;
   /** The image's poses (`PoseSection`), composed by the page, under the masks. */
@@ -250,6 +252,7 @@ export function AnnotatorPanel({
   tagsInPanel = true,
   onReturnFocus,
   tracks,
+  proposals,
   masks,
   poses,
   trackMarks = NO_TRACK_MARKS,
@@ -318,6 +321,12 @@ export function AnnotatorPanel({
           `shrink-0`, and it sizes itself in rows — see `ClassRegion` for the
           rule and for why it is computed from the schema's count rather than
           from the filtered one. */}
+      {proposals !== undefined && proposals !== null && (
+        <>
+          {proposals}
+          <div className={cn("h-px shrink-0 bg-border", layout === "flush" && "-mx-2")} aria-hidden="true" />
+        </>
+      )}
       {!readOnly && scan?.classes != null && scan.classes.schema.classes.length > 0 && (
         <>
           <ClassRegion schema={scan.classes.schema} counts={perClass} activeClass={scan.classes.active} onActivateClass={scan.classes.onArm} listed={listsEveryClass} />

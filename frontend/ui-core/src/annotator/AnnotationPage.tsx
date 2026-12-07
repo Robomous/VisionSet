@@ -256,6 +256,8 @@ import { useMaskWorkspace } from "./maskWorkspace";
 import { MaskOptions, MaskStrokeRefusal } from "./MaskOptions";
 import { MaskSection } from "./MaskSection";
 import { usePoseWorkspace } from "./poseWorkspace";
+import { ProposalReviewSection } from "./ProposalReviewSection";
+import { useProposalReview } from "./useProposalReview";
 import { PoseEditRefusal, PoseOptions } from "./PoseOptions";
 import { PoseSection } from "./PoseSection";
 import {
@@ -1327,23 +1329,35 @@ function Workspace({
     sceneSelected: snapshot.selection.size > 0,
     suggesting: session !== null,
   });
+  const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
+  const commitLatest = useRef<(() => Promise<void>) | null>(null);
+  const proposalReview = useProposalReview({
+    jobId,
+    assetId: asset.id,
+    schema: store.document.schema,
+    schemaVersion: schemaVersion ?? 0,
+    readOnly: !declares(asset, ASSET_ACTION.annotate),
+    frameSession,
+    commit: commitLatest,
+    onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
+  });
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
+  const reviewKeys = proposalReview.bindings;
   const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !declares(asset, ASSET_ACTION.annotate));
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
     () =>
-      maskKeys === undefined && poseKeys === undefined && nudgeKeys.length === 0
+      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && nudgeKeys.length === 0
         ? undefined
-        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? [])],
-    [nudgeKeys, maskKeys, poseKeys],
+        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? [])],
+    [nudgeKeys, maskKeys, poseKeys, reviewKeys],
   );
   /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
   const [snapping, setSnapping] = useState(false);
   /** Accepted labels' claims about the connection that suggested them, sent with their first save. */
   const suggestedBy = useRef(new Map<string, SuggestedBy>());
-  const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
   /**
    * Which of a proposal's candidates the canvas's review bar is on.
    *
@@ -2015,6 +2029,7 @@ function Workspace({
       discardSuggestion();
       return true;
     }
+    if (proposalReview.hostAction(name)) return true;
     // The brackets answer `false` when there is no session, or when the server
     // has not declared the tolerance as applying here — a box class — so the
     // chord falls through to the browser rather than being swallowed by a
@@ -2197,6 +2212,9 @@ function Workspace({
     saveQueue.current = turn.then(nothing, nothing);
     return turn;
   }, [sendSave, frameSession]);
+  useEffect(() => {
+    commitLatest.current = commit;
+  }, [commit]);
 
   /**
    * Adding a class, and the reason this is one callback rather than three buttons.
@@ -3608,6 +3626,8 @@ function Workspace({
                     focusCandidate(index);
                   }}
                   focusedSuggestion={reviewing ? focusIndex : null}
+                  proposals={proposalReview.state}
+                  onToggleProposal={proposalReview.toggle}
                   // Autosave waits for a gesture to end — see `busy`.
                   onGestureChange={setGesturing}
                   // The halo and the busy cursor. Keyed to `diverting` for the same
@@ -3911,6 +3931,7 @@ function Workspace({
           savedRecords={savedRecords}
           attributesHandle={attributesHandle}
           snapping={{ on: snapping, onChange: setSnapping }}
+          {...(readOnly || isScan ? {} : { proposals: <ProposalReviewSection review={proposalReview} /> })}
           {...(masks === null || masks.rows.length === 0
             ? {}
             : {
