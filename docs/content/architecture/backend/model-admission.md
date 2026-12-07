@@ -329,6 +329,37 @@ unreviewed connection at most.
 | `openmmlab/upernet-convnext-large` | `b029b4fb01ac63f0f9507b9eb60ac716cfb1f568` | as small; its backbone is ImageNet-22k pre-trained | not curated, as small |
 | `tue-mps/ade20k_semantic_eomt_large_512` | `aeb262f5a0bc609236d27f1277c3173ce57aeb27` | `license: mit`, `model.safetensors` 1,264,130,192 bytes; architecture `EomtForUniversalSegmentation` | not curated: a second architecture with its own post-processing, at five times the larger UperNet's size, for a task two checkpoints already answer. Its evidence was not recorded axis by axis |
 
+### Lane detection candidates
+
+The 2D lane detectors reviewed for [#1586](https://github.com/Robomous/VisionSet/issues/1586),
+read on 2026-12-07 at the revisions named. **None is admitted, none is curated and no lane
+provider ships**: the `polyline` geometry, the per-vertex visibility and the five lane exporters
+exist, but no reviewed checkpoint answers in lanes. This is the recorded blocker the issue allows,
+not unfinished work.
+
+Two things decide it. The well-known lane detectors are trained on lane benchmarks, and the
+benchmark's terms are the `training_data` axis. And their checkpoints are a Google Drive link or a
+repository with no model card, which the `provenance` and `integrity` axes cannot read.
+
+| Candidate | Revision read | What the source says | Outcome |
+| --- | --- | --- | --- |
+| `litert-community/Ultra-Fast-Lane-Detection-LiteRT` (UFLD ResNet18, CULane) | `00279fd6c85a654452754f56021ce336fb70e38f` | `license: mit`; `ufld.tflite`, 178 MB; the card names the weights as cfzd's CULane ResNet18 model. CULane's [licence](https://xingangpan.github.io/projects/CULane.html) grants use "for non-commercial purposes" and says "you may not use the dataset or any derivative work for commercial purposes" | denied: training data restricted. The publisher is also a converter, not the weights' author |
+| `mlboydaisuke/Ultra-Fast-Lane-Detection-OpenVINO` | `29569eb73c104feb88d202b9f5ce56f7aa0a61f6` | `license: mit`; an ONNX, OpenVINO and NPU conversion of the LiteRT file above, `ufld.onnx` 178,141,391 bytes | denied, as the file it derives from |
+| `Aniket200325/ultrafast_lane_detection_culane_res18` | `5bc5c10c68448d0e6338e4824c81b5a77238cfee` | `license: mit`, a bare re-upload of `culane_res18.pth`, a pickle, with no card | denied, as above; safetensors-only loading also refuses a pickle |
+| `cfzd/Ultra-Fast-Lane-Detection`, TuSimple ResNet18 | code `353df107756b8c03c22c27201e33fc63d84ecfe6` | MIT code; the weights are a Google Drive and Baidu link in the README, with no revision, no digest and no weights licence. The TuSimple benchmark repository (`d1f5ef1b6fff78c92c61864abcc07a9714900360`) is Apache-2.0 and states no terms for the data | not admitted: weights licence, training-data terms, provenance and integrity are unknown, so pending at best, and no pinned artifact exists to put in a manifest |
+| `Turoad/CLRNet` | `7269e9d1c1c650343b6c7febb8e764be538b1aed` | Apache-2.0 code; checkpoints for CULane, TuSimple and LLAMAS reachable only through external links, with no revision, no digest and no weights licence; it builds a CUDA NMS extension from source | not admitted: no pinned artifact, weights terms unstated, and a compiled runtime dependency; its CULane checkpoint is also restricted by lineage |
+| `8bits-ai/SegFormer-Lane-Marking` | `99090d96a860bd21a0cc5096c321a039d93b4d7e` | `license: mit`, no card; `config.json` names a publisher-local `_name_or_path`; no training data, base model or label set is recorded | not admitted: lineage unrecorded. It is also a semantic segmenter, so it would need an unspecified mask-to-polyline step |
+| `8bits-ai/YoloV8-Seg-Lane-Markings` | `6d1909e02609e71cdcb1dca4906403a5374fec2b` | `license: mit`, no card; named for YOLOv8, whose Ultralytics code and weights are AGPL-3.0; `best.pt` is a pickle | not admitted: base-model terms and lineage unrecorded |
+| `kim2548TH/attn-lanenet-lane-segmentation` | `0513e3f384a1f36b5cd681a0be384e094f7851d4` | `license: mit`; a 0.9M-parameter custom network trained from scratch on 650 frames of one reservoir road for a coursework assignment; input 36 by 64; code is a bundled `model.py` | not admitted: a single-class mask at thumbnail resolution, a custom architecture VisionSet does not run, and training data from one site |
+| `Tilak1812/lane-detection-unet-tusimple` | `40960af3f68c6402b5bbf874cc5119301846778f` | no licence declared; a Keras U-Net on TuSimple at 224 by 224 | not admitted: no licence |
+
+What would change the decision is a lane checkpoint published at an immutable revision, with a
+stated weights licence, trained on data whose terms permit commercial use, as an ONNX or
+safetensors file a manifest can pin. Admitting one is then a driver plus a task: `Task` has no
+lane member and `TASK_GEOMETRIES` no `polyline` entry today, so a provider adds both. Its output
+would be a `polyline` carrying no visibility unless the checkpoint reports it, because none
+reviewed does.
+
 ## The artifact manifest
 
 `ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of
