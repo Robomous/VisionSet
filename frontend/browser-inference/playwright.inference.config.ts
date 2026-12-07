@@ -67,6 +67,23 @@ function resolvePort(): number {
 const PORT = resolvePort();
 
 /**
+ * Headless Chromium has no WebGPU adapter by default, so a run could only ever prove the
+ * refusal. `VISIONSET_WEBGPU=1` opts a machine with a real GPU into the flags that make
+ * the bundled Chromium acquire one (an NVIDIA adapter on Linux, Vulkan through ANGLE).
+ * Without a GPU the flags yield a software adapter or none, and the WebGPU specs then
+ * record that outcome instead of a pass.
+ */
+function launchArgs(): string[] {
+  if (process.env["VISIONSET_WEBGPU"] !== "1") return [];
+  return [
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-angle=vulkan",
+    "--ignore-gpu-blocklist",
+  ];
+}
+
+/**
  * The machine-readable half of the require-not-skip gate.
  *
  * `VISIONSET_REQUIRE_BROWSER_MODELS=1` already makes `efficientSam.spec.ts` throw when the
@@ -119,5 +136,10 @@ export default defineConfig({
     stdout: "pipe",
     stderr: "pipe",
   },
-  projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
+  projects: [
+    {
+      name: "chromium",
+      use: { ...devices["Desktop Chrome"], launchOptions: { args: launchArgs() } },
+    },
+  ],
 });

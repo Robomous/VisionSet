@@ -39,7 +39,8 @@
     "opset": 17,
     "dtype": "float32",
     "execution_providers": [
-      "wasm"
+      "wasm",
+      "webgpu"
     ],
     "graphs": [
       {

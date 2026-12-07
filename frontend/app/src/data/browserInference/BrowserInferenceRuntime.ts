@@ -1,4 +1,4 @@
-import type { PromptableSegmentationRuntime } from "@visionset/browser-inference";
+import type { ExecutionPolicy, PromptableSegmentationRuntime } from "@visionset/browser-inference";
 import { browserSupports, createEfficientSamRuntime } from "@visionset/browser-inference/browser";
 import type {
   BrowserSuggestionAssetSource,
@@ -12,12 +12,15 @@ import { createCacheArtifactStore, type BrowserArtifactStore, type BrowserModelA
 import { acquireEfficientSam } from "./acquireEfficientSam.js";
 import { createBrowserModelCatalog } from "./BrowserModelCatalog.js";
 import { createBrowserSuggestionExecutor } from "./BrowserSuggestionExecutor.js";
+import { executionPolicyFor } from "./executionPolicy.js";
 import { MODEL_CDN_BASE_URL } from "./manifest.js";
 import { fetchAdmittedBrowserModels } from "./registryClient.js";
 
 interface Deps {
   readonly acquire: (signal?: AbortSignal) => Promise<BrowserModelArtifacts>;
-  readonly createRuntime: (artifacts: BrowserModelArtifacts) => PromptableSegmentationRuntime;
+  readonly createRuntime: (artifacts: BrowserModelArtifacts, policy: ExecutionPolicy) => PromptableSegmentationRuntime;
+  /** A host's explicit choice of execution policy; refused when the artifact was not verified on it. */
+  readonly requestedPolicy?: ExecutionPolicy;
   readonly supported: () => boolean;
   readonly store?: BrowserArtifactStore;
   readonly discover?: (admission: BrowserModelAdmission, signal?: AbortSignal) => Promise<boolean>;
@@ -30,7 +33,8 @@ function ortAssetBaseUrl(): string {
 
 const REAL_DEPS: Deps = {
   acquire: acquireEfficientSam,
-  createRuntime: (artifacts) => createEfficientSamRuntime({ ...artifacts, assetBaseUrl: ortAssetBaseUrl() }),
+  createRuntime: (artifacts, policy) =>
+    createEfficientSamRuntime({ ...artifacts, policy, assetBaseUrl: ortAssetBaseUrl() }),
   supported: browserSupports,
   store: createCacheArtifactStore(),
   discover: async (admission, signal) => {
@@ -57,7 +61,7 @@ export function createOssBrowserInferenceRuntime(deps: Deps = REAL_DEPS): Vision
     discover: deps.discover ?? (async () => true),
     download: (_admission, signal) => deps.acquire(signal),
     activate: async (admission, artifacts) => {
-      const runtime = deps.createRuntime(artifacts);
+      const runtime = deps.createRuntime(artifacts, executionPolicyFor(admission, deps.requestedPolicy));
       const target: BrowserSuggestionTarget = {
         id: admission.id,
         label: admission.label,

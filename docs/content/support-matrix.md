@@ -197,7 +197,7 @@ every row.
 | Local inference on `mps` | Unverified | No macOS runner and no GPU. Device choice and refusal of an absent device are tested against a stub: `tests/inference/test_device.py` |
 | Local inference runtime, default install | Conditional | A default dependency of the distribution with a platform marker allowlist (`pyproject.toml`); the `inference-smoke` job installs it on Linux x86_64 CPU only, and every other platform in [the platform table](#local-inference-by-platform) is unverified, limited or unsupported, including platforms where the install itself fails. The `local-inference` extra is an empty alias |
 | `mlflow` extra | Conditional | `pyproject.toml` requires `mlflow-skinny>=3.18.0`; `uv.lock` and the Compose server image are at 3.18.0, and the `tracking-smoke` job runs the extra on Python 3.11 and 3.14. No other client or server version is run in CI; see [tracking](tracking.md#turning-it-on) |
-| Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, and WebGPU is used only where the browser offers it |
+| Browser inference | Conditional | A frontend package, not a pip extra: `@visionset/browser-inference`, verified in Chromium by `frontend/browser-inference/browser/efficientSam.spec.ts`. It runs one model, EfficientSAM-Ti. WebAssembly and WebGPU were each run against the reference on demand (WebGPU on one NVIDIA adapter in Chromium; [evidence](inference.md#browser-execution-evidence)), and neither runs in CI |
 
 ## Local inference by platform
 

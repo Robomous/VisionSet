@@ -1,3 +1,5 @@
+import type { PromptableSegmentationRuntime } from "@visionset/browser-inference";
+import type { ExecutionPolicy } from "@visionset/browser-inference";
 import { describe, expect, it, vi } from "vitest";
 import type { SuggestionRequest } from "@visionset/ui-core";
 import {
@@ -17,10 +19,11 @@ function fakeDeps(overrides?: {
   supported?: () => boolean;
   store?: BrowserArtifactStore;
   discover?: () => Promise<boolean>;
+  requestedPolicy?: ExecutionPolicy;
 }) {
   const prepareImage = vi.fn(async () => ({ width: 4, height: 4 }));
   const dispose = vi.fn();
-  const createRuntime = vi.fn(() => ({
+  const createRuntime = vi.fn<(artifacts: BrowserModelArtifacts, policy: ExecutionPolicy) => PromptableSegmentationRuntime>(() => ({
     ready: overrides?.ready ?? (async () => []),
     prepareImage,
     suggest: async () => ({ width: 4, height: 4, mask: new Uint8Array(16).fill(1), confidence: 1 }),
@@ -40,6 +43,7 @@ function fakeDeps(overrides?: {
     supported: overrides?.supported ?? ((): boolean => true),
     store,
     ...(overrides?.discover === undefined ? {} : { discover: overrides.discover }),
+    ...(overrides?.requestedPolicy === undefined ? {} : { requestedPolicy: overrides.requestedPolicy }),
     prepareImage,
     dispose,
   };
@@ -109,6 +113,18 @@ describe("createOssBrowserInferenceRuntime", () => {
     expect(runtime.listAcquisitions?.()).toEqual([]);
     expect(deps.acquire).toHaveBeenCalledTimes(1);
     expect(deps.createRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the model under the policy its verified providers cover", async () => {
+    const deps = fakeDeps();
+    await (await acquisition(createOssBrowserInferenceRuntime(deps))).acquire();
+    expect(deps.createRuntime).toHaveBeenCalledWith(expect.anything(), "prefer-webgpu");
+  });
+
+  it("honours a requested policy the manifest covers", async () => {
+    const deps = fakeDeps({ requestedPolicy: "wasm-only" });
+    await (await acquisition(createOssBrowserInferenceRuntime(deps))).acquire();
+    expect(deps.createRuntime).toHaveBeenCalledWith(expect.anything(), "wasm-only");
   });
 
   it("leaves the model unacquired (retryable) when acquire() rejects", async () => {

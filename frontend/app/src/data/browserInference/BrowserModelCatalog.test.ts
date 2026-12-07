@@ -28,7 +28,7 @@ const ADMISSION: BrowserModelAdmission = {
   adapter: "efficient-sam-ti",
   license: "Apache-2.0",
   source: { label: "EfficientSAM", repository: "https://example.test/source", revision: "source-rev" },
-  runtime: { format: "onnx", opset: 17, onnxruntimeWeb: "1.29.0" },
+  runtime: { format: "onnx", opset: 17, onnxruntimeWeb: "1.29.0", executionProviders: ["wasm"] },
   capabilities: { pointSuggest: true, positivePoints: true, negativePoints: false, maxPoints: 6 },
   offers: [{ task: "segment", prompt: "point_suggest", produces: ["mask"], modality: "image" }],
   verdict: { state: "pending", reason: "no permissive evidence for: weights_license" },

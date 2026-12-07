@@ -1652,6 +1652,45 @@ weights (`frontend/browser-inference/THIRD-PARTY-NOTICES.md`), so a model's lice
 the artifact that carries it. Recording a licence and checksums for another model is part of
 admitting it, not of defining it.
 
+### Browser execution evidence
+
+Each artifact/runtime pair is its own claim. `execution_providers` in a browser manifest lists the
+providers the artifact was **run on**, never every provider that could load it, and the app derives
+its execution policy from that list (`executionPolicyFor`): `wasm-only` when only WebAssembly is
+recorded, `require-webgpu` when only WebGPU is, `prefer-webgpu` when both are. A host that asks for a
+policy the manifest does not cover is refused with `unverified-execution-provider` before any graph
+loads. Nothing falls back to the server, to a remote endpoint or to a provider the manifest omits.
+
+**Recorded run, 2026-12-07**, on `main` at `929e8a95` plus this change. Linux x86_64, bundled Chromium
+(Playwright 1.x build 1255), `onnxruntime-web` 1.29.0, NVIDIA GeForce RTX 5070 Ti (Blackwell, Vulkan
+through ANGLE). Artifact `robomous/efficient-sam-ti` revision `b19782d049c0-843761ca46f4`, downloaded
+from `models.robomous.ai` and checked against the manifest: `encoder.onnx` 24,799,777 bytes SHA-256
+`b19782d0…e7f2`, `decoder.onnx` 16,501,901 bytes SHA-256 `843761ca…2172`. Reference: `parity.py` on
+those same graphs against the eager PyTorch model at upstream `d525f622` (export fidelity: confidence
+error at most 5.4e-7, mask IoU 1.0 on all three cases).
+
+| Provider | How it was forced | Result |
+| --- | --- | --- |
+| `wasm` | `wasm-only` | Pass. Masks match the reference digest on all three cases; confidence error at most 1.8e-7. Encode 6.1 to 6.5 s, decode 0.12 s |
+| `webgpu` | `require-webgpu`, so a pass means WebGPU executed | Pass. Providers reported `["webgpu"]`; masks match the reference digest on all three cases, IoU 1.0 against the WebAssembly masks; confidence error at most 4.8e-7. Encode 1.45 s, decode 14 ms after the first (0.5 s) |
+
+```bash
+VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1 \
+    pnpm --filter @visionset/browser-inference test:browser
+```
+
+19 tests passed. `efficientSamWebgpu.spec.ts` also cancels a `prepareImage`, shows the next one is
+unpoisoned, shows a superseded handle refused with `image-superseded`, and shows an outstanding call
+settled with `disposed` when the runtime is disposed, all on WebGPU. Without `VISIONSET_WEBGPU=1`
+headless Chromium has no adapter, the WebGPU specs skip, and the older spec records the refusal
+(`graph-load-failed`); `VISIONSET_REQUIRE_WEBGPU=1` makes the skip a failure.
+
+**Not verified:** any other GPU or driver, other operating systems, Firefox and Safari, fp16, and
+MobileSAM and EfficientViT-SAM-L0 on either provider (no admission, so no artifact to run). The
+EfficientSAM-Ti weights licence is still pending, so the model remains an explicit download and is
+not curated. The other browser tasks have no browser graph: D-FINE, SigLIP 2 and UperNet are
+exportable but were never run in a browser, and are refused as unavailable, not offered.
+
 ## Tested and not tested
 
 What CI exercises, by what a reader might assume it proves. "Stand-in" means a fake processor, model
@@ -1671,7 +1710,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | OWLv2, OWL-ViT (`owl`) | text detect | cpu | Admission, manifests, the safetensors refusal of OWL-ViT large, family resolution and every refusal; the query rules, padded and unpadded coordinate restoration, clipping, the floor and suppression on literals; the real OWL image processors over hand-written outputs, EXIF orientation, a phrase that matches nothing (`test_owl_provider.py`) | In CI, any forward pass. On demand: both checkpoints on cpu and two CUDA GPUs on a COCO photograph and its transpose, and a CLI flow through export, recorded below; detection quality is not measured |
 | SlimSAM, SAM 2.1, SAM 3, Grounding DINO | either | cuda, mps | Device refusal (no CPU fallback), device vocabulary and fp16 gating against a stub torch (`test_device.py`) | On demand, each ran in fp32 on two CUDA GPUs, as `cuda` and `cuda:1`. Still unverified: fp16, `mps`, out-of-memory text from a real device |
 | Remote HTTP | point suggest, text detect | remote | Contract, host policy, credential handling and error text against a loopback server (`test_http_provider.py`, `tests/security/test_inference_credentials_never_logged.py`) | Any real hosted endpoint |
-| Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs; WebGPU did not, because the test browser had no adapter |
+| Browser EfficientSAM-Ti | point suggest | browser | Worker protocol against a fake channel; the built worker running a generated single-node graph in Chromium (`browser-inference-e2e`) | In CI, the real graphs: their specs skip when `model-artifacts/` is absent, and CI does not build it; the editor scenarios in `browserSuggestion.spec.ts` skip likewise. On demand: both specs ran against the real graphs, on WebAssembly and, with `VISIONSET_WEBGPU=1`, on one WebGPU adapter (see [Browser execution evidence](#browser-execution-evidence)); other GPUs, drivers and browsers are untested |
 | Browser MobileSAM, EfficientViT-SAM-L0 | point suggest | browser | Each model's definition and arithmetic against its own unit tests (`mobileSam.test.ts`, `efficientVitSam.test.ts`) | The real graphs: no admission, so the app cannot download them, and no CI job builds or runs them |
 | Grounding DINO (text detect) | batch pre-label | cpu | The pre-label engine and job handler against a fake provider pool, including cancel, failure and restart (`test_prelabel.py`, `tests/jobs/test_prelabel_interruptions.py`) | In CI, a real model. On demand: a two-image batch on CPU and two CUDA GPUs on the synthetic fixture, and on CPU and one GPU on a photograph and its transpose. Still unverified: long batches |
 | RF-DETR-Seg (`rf-detr`) | class list segment | cpu | Admission, manifests, family resolution and every refusal; unasked categories masked before the top-K, exact holes, separate pieces and overlaps through the RLE, per-axis inversion on a non-square picture, EXIF orientation, the floor; the real `RfDetrImageProcessor` over hand-written outputs; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, release and COCO export decoded independently (`test_rfdetr_segmentation.py`) | In CI, any forward pass. On demand: all six checkpoints on five photographs and on `coffee.png` and its transpose, recorded below; mask quality against an answer key is not measured |
@@ -2065,7 +2104,7 @@ a throwaway environment (onnx 1.23.2, onnxruntime 1.29.0, onnxscript 0.7.2, the 
 phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's and UperNet's masks were checked against the library's
 own post-processing, not against an answer key, and SigLIP 2's tags were checked for consistency, not for recall. Also unverified: fp16 (except RF-DETR's and
 RF-DETR-Seg nano's), `mps`, the larger checkpoint of each family, a real hosted HTTP
-endpoint, WebGPU in the browser (the test browser had no adapter), and MobileSAM and
+endpoint, WebGPU beyond one NVIDIA adapter, and MobileSAM and
 EfficientViT-SAM-L0 in the browser. An earlier run found a fault in a test. In
 `browserSuggestion.spec.ts`, the storage-refusal scenario waited for an exact "Ready", but a model
 kept only for the session shows "Ready, not saved". CI skips that file, so the failure had gone
