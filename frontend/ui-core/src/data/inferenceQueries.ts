@@ -650,6 +650,43 @@ export interface ProposeInput {
   readonly labelClass: string;
 }
 
+/** What an automatic proposal ask needs: one model, or a detector and the segmenter outlining its finds. */
+export interface ProposeAnnotationsInput {
+  readonly jobId: string;
+  readonly assetId: string;
+  readonly connectionId: string;
+  readonly segmenterConnectionId: string | null;
+  readonly task: string | null;
+  readonly classGeometries: Readonly<Record<string, readonly GeometryType[]>>;
+  readonly minimumConfidence: number | null;
+  /** Aborting it cancels the request; the mutation then rejects and its answer never arrives. */
+  readonly signal?: AbortSignal;
+}
+
+/** Ask what a model would label on one asset of a job, under the pinned schema. Nothing is written. */
+export function useProposeAnnotations() {
+  const client = useApiClient();
+  return useMutation({
+    mutationFn: async (input: ProposeAnnotationsInput): Promise<ProposalSet> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/assets/{asset_id}/proposals", {
+          params: { path: { job_id: input.jobId, asset_id: input.assetId } },
+          body: {
+            connection_id: input.connectionId,
+            class_geometries: Object.fromEntries(
+              Object.entries(input.classGeometries).map(([name, shapes]) => [name, [...shapes]]),
+            ),
+            ...(input.segmenterConnectionId === null ? {} : { segmenter_connection_id: input.segmenterConnectionId }),
+            ...(input.task === null ? {} : { task: input.task }),
+            ...(input.minimumConfidence === null ? {} : { minimum_confidence: input.minimumConfidence }),
+          },
+          ...(input.signal === undefined ? {} : { signal: input.signal }),
+        }),
+        checkProposeAnnotations,
+      ),
+  });
+}
+
 /** Ask a detector to find a class and a segmenter to outline each find. Nothing is written. */
 export function useProposeOutlines() {
   const client = useApiClient();

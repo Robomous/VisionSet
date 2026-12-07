@@ -412,3 +412,14 @@ export const NUDGE_SELECTION_LEFT_FAR = "nudge-selection-left-far";
 export const NUDGE_SELECTION_RIGHT_FAR = "nudge-selection-right-far";
 export const NUDGE_SELECTION_UP_FAR = "nudge-selection-up-far";
 export const NUDGE_SELECTION_DOWN_FAR = "nudge-selection-down-far";
+
+/**
+ * An automatic proposal review's keys (`PROPOSAL_REVIEW_BINDINGS`), bound by a
+ * host only while proposals are shown: move the focus, reject the focused one,
+ * accept the selected ones or every one shown.
+ */
+export const NEXT_PROPOSAL = "next-proposal";
+export const PREV_PROPOSAL = "prev-proposal";
+export const REJECT_PROPOSAL = "reject-proposal";
+export const ACCEPT_SELECTED_PROPOSALS = "accept-selected-proposals";
+export const ACCEPT_SHOWN_PROPOSALS = "accept-shown-proposals";

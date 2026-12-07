@@ -107,6 +107,11 @@ import {
   TOGGLE_HELP,
   TOGGLE_TAGS,
   TOGGLE_INFO,
+  NEXT_PROPOSAL,
+  PREV_PROPOSAL,
+  REJECT_PROPOSAL,
+  ACCEPT_SELECTED_PROPOSALS,
+  ACCEPT_SHOWN_PROPOSALS,
   type Action,
   type ActionKind,
   type Registry,
@@ -206,6 +211,11 @@ function hostPhrase(name: string): string {
   ) {
     return "Move the selected shapes ten pixels";
   }
+  if (name === NEXT_PROPOSAL) return "Proposals: focus the next one";
+  if (name === PREV_PROPOSAL) return "Proposals: focus the previous one";
+  if (name === REJECT_PROPOSAL) return "Proposals: reject the focused one — it is never written";
+  if (name === ACCEPT_SELECTED_PROPOSALS) return "Proposals: accept the selected ones";
+  if (name === ACCEPT_SHOWN_PROPOSALS) return "Proposals: accept every one shown";
   if (name === COARSER_SUGGESTION) return "A smaller brush, or a coarser suggested outline";
   if (name === FINER_SUGGESTION) return "A larger brush, or a finer suggested outline";
   return name;
@@ -282,6 +292,17 @@ function touching(): readonly GestureRow[] {
 }
 
 /** The keys the panel's vertex list answers while it has the focus, for a lane and a polygon alike. */
+function proposalKeys(): readonly GestureRow[] {
+  return [
+    { gesture: "J, K or the arrows", means: "Move between proposals" },
+    { gesture: "Space", means: "Select or let go of the focused proposal" },
+    { gesture: "X", means: "Reject the focused proposal — it is never written" },
+    { gesture: "A", means: "Accept the selected proposals" },
+    { gesture: "Shift + A", means: "Accept every proposal shown" },
+    { gesture: "Escape", means: "Discard the proposals; nothing is written" },
+  ];
+}
+
 function vertexKeys(): readonly GestureRow[] {
   return [
     { gesture: "Arrows, Home, End, Page keys", means: "Move between vertices" },
@@ -353,6 +374,9 @@ export function ShortcutSheet({ open, onOpenChange, registry }: ShortcutSheetPro
         <Gestures testId="shortcut-pan-rows" caption="Move the picture" rows={panning(mod)} />
         <Gestures testId="shortcut-zoom-rows" caption="Change the zoom" rows={zooming(mod)} />
         <Gestures testId="shortcut-touch-rows" caption="On a touchscreen" rows={touching()} />
+
+        <h3 className="mt-2 text-base font-semibold">In the proposal list</h3>
+        <Gestures testId="shortcut-proposal-rows" caption="With the model proposals list focused" rows={proposalKeys()} />
 
         <h3 className="mt-2 text-base font-semibold">In the vertex list</h3>
         <Gestures testId="shortcut-vertex-rows" caption="With a vertex in the panel focused" rows={vertexKeys()} />

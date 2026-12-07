@@ -154,6 +154,11 @@ import {
   TOGGLE_ERASER,
   NEW_MASK,
   MASK_UNDO,
+  NEXT_PROPOSAL,
+  PREV_PROPOSAL,
+  REJECT_PROPOSAL,
+  ACCEPT_SELECTED_PROPOSALS,
+  ACCEPT_SHOWN_PROPOSALS,
   MASK_REDO,
   DELETE_MASK,
   POSE_UNDO,
@@ -288,6 +293,19 @@ export const MASK_BINDINGS: readonly Binding[] = [
   { chord: "mod+z", action: { kind: "host", name: MASK_UNDO } },
   { chord: "mod+shift+z", action: { kind: "host", name: MASK_REDO } },
   { chord: "delete", action: { kind: "host", name: DELETE_MASK } },
+];
+
+/**
+ * The overrides a host passes while an automatic proposal review has candidates
+ * shown. `Space` and `Escape` stay the canvas's hand and cancel; the review
+ * list answers both while it has the focus.
+ */
+export const PROPOSAL_REVIEW_BINDINGS: readonly Binding[] = [
+  { chord: "j", action: { kind: "host", name: NEXT_PROPOSAL } },
+  { chord: "k", action: { kind: "host", name: PREV_PROPOSAL } },
+  { chord: "x", action: { kind: "host", name: REJECT_PROPOSAL } },
+  { chord: "a", action: { kind: "host", name: ACCEPT_SELECTED_PROPOSALS } },
+  { chord: "shift+a", action: { kind: "host", name: ACCEPT_SHOWN_PROPOSALS } },
 ];
 
 /**

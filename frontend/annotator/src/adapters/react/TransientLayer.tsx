@@ -39,7 +39,7 @@ import {
   rubberBand,
   screenPx,
 } from "./paint";
-import type { PaintedAnnotation, PaintedSuggestion, PaintedVertex } from "./paint";
+import type { PaintedAnnotation, PaintedProposal, PaintedSuggestion, PaintedVertex, ProposalOutline } from "./paint";
 import {
   AnnotationShape,
   GRIP_STROKE_PX,
@@ -81,6 +81,8 @@ export interface TransientLayerProps {
    * ones are accepted together.
    */
   readonly suggestions?: readonly PaintedSuggestion[];
+  /** An automatic proposal review's visible candidates. */
+  readonly proposals?: readonly PaintedProposal[];
   /**
    * Every click of the suggest session so far, drawn whatever the answer is
    * doing — including while one is in flight and after a refusal.
@@ -111,6 +113,7 @@ const NEGATIVE_POINT = "#ef4444";
  * before anything looks at it.
  */
 const NO_SUGGESTIONS: readonly PaintedSuggestion[] = [];
+const NO_PROPOSALS: readonly PaintedProposal[] = [];
 
 export function TransientLayer({
   edited,
@@ -123,6 +126,7 @@ export function TransientLayer({
   crosshair,
   asset,
   suggestions = NO_SUGGESTIONS,
+  proposals = NO_PROPOSALS,
   promptPoints,
   highlightedVertex = null,
 }: TransientLayerProps): JSX.Element {
@@ -177,6 +181,14 @@ export function TransientLayer({
       {suggestions.map((one) => (
         <SuggestedShape key={suggestionKey(one)} suggestion={one} zoom={zoom} />
       ))}
+
+      {proposals.length > 0 && (
+        <g data-testid="proposal-candidates">
+          {proposals.map((one) => (
+            <ProposalCandidate key={one.id} proposal={one} zoom={zoom} />
+          ))}
+        </g>
+      )}
 
       {promptPoints !== undefined && promptPoints.length > 0 && (
         <PromptPoints points={promptPoints} zoom={zoom} />
@@ -277,6 +289,129 @@ function suggestionOutline(suggestion: PaintedSuggestion, zoom: number, hatchId:
     strokeLinecap: undefined,
     strokeLinejoin: "round" as const,
   };
+}
+
+/**
+ * A proposal under review, in the suggestion's vocabulary: a dashed outline in
+ * its class colour, weaker when the model was unsure. Selected candidates are
+ * drawn solid-edged and filled stronger, and the focused one carries a white
+ * halo, so the three states read apart without colour.
+ */
+function ProposalCandidate({ proposal, zoom }: { readonly proposal: PaintedProposal; readonly zoom: number }): JSX.Element {
+  const { outline, selected, focused } = proposal;
+  const look = candidateLook(proposal, zoom);
+  return (
+    <g
+      data-testid="proposal-candidate"
+      data-proposal-id={proposal.id}
+      data-geometry={proposal.geometryType}
+      data-selected={selected ? "true" : "false"}
+      data-focused={focused ? "true" : undefined}
+    >
+      {outline.kind === "area" && <CandidateArea points={outline.points} color={proposal.color} selected={selected} look={look} />}
+      {outline.kind === "path" && <CandidatePath points={outline.points} look={look} />}
+      {outline.kind === "joints" && <CandidateJoints outline={outline} proposal={proposal} look={look} zoom={zoom} />}
+    </g>
+  );
+}
+
+interface CandidateLook {
+  readonly receding: boolean;
+  readonly stroke: {
+    readonly stroke: string;
+    readonly strokeOpacity: number;
+    readonly strokeWidth: number;
+    readonly strokeDasharray: string | undefined;
+    readonly strokeLinejoin: "round";
+    readonly strokeLinecap: "round";
+  };
+  readonly halo: { readonly stroke: string; readonly strokeOpacity: number; readonly strokeWidth: number; readonly fill: "none" } | null;
+}
+
+function candidateLook(proposal: PaintedProposal, zoom: number): CandidateLook {
+  const { color, selected, focused } = proposal;
+  const receding = !selected && !focused && confidenceTier(proposal.confidence) === "low";
+  const width = screenPx(selected || focused ? STROKE_PX : STROKE_PX - 0.5, zoom);
+  const dash = selected ? undefined : dashAt(receding ? WEAK_SUGGESTION_DASH_PX : SUGGESTION_DASH_PX, zoom);
+  return {
+    receding,
+    stroke: {
+      stroke: color,
+      strokeOpacity: receding ? WEAK_SUGGESTION_OPACITY : 1,
+      strokeWidth: width,
+      strokeDasharray: dash,
+      strokeLinejoin: "round",
+      strokeLinecap: "round",
+    },
+    halo: focused ? { stroke: "#ffffff", strokeOpacity: 0.85, strokeWidth: width * 3, fill: "none" } : null,
+  };
+}
+
+function pointList(list: readonly Point[]): string {
+  return list.map((point) => `${point[0]},${point[1]}`).join(" ");
+}
+
+function CandidateArea({
+  points,
+  color,
+  selected,
+  look,
+}: {
+  readonly points: readonly Point[];
+  readonly color: string;
+  readonly selected: boolean;
+  readonly look: CandidateLook;
+}): JSX.Element {
+  const fillOpacity = selected ? FOCUSED_SUGGESTION_FILL_OPACITY : SUGGESTION_FILL_OPACITY;
+  return (
+    <>
+      {look.halo !== null && <polygon points={pointList(points)} {...look.halo} />}
+      <polygon points={pointList(points)} fill={color} fillOpacity={fillOpacity} {...look.stroke} />
+    </>
+  );
+}
+
+function CandidatePath({ points, look }: { readonly points: readonly Point[]; readonly look: CandidateLook }): JSX.Element {
+  return (
+    <>
+      {look.halo !== null && <polyline points={pointList(points)} {...look.halo} />}
+      <polyline points={pointList(points)} fill="none" {...look.stroke} />
+    </>
+  );
+}
+
+function CandidateJoints({
+  outline,
+  proposal,
+  look,
+  zoom,
+}: {
+  readonly outline: Extract<ProposalOutline, { readonly kind: "joints" }>;
+  readonly proposal: PaintedProposal;
+  readonly look: CandidateLook;
+  readonly zoom: number;
+}): JSX.Element {
+  const { color, focused } = proposal;
+  const radius = screenPx(VERTEX_PX, zoom);
+  return (
+    <>
+      {outline.edges.map((edge, index) => (
+        <line key={index} x1={edge.from[0]} y1={edge.from[1]} x2={edge.to[0]} y2={edge.to[1]} {...look.stroke} />
+      ))}
+      {outline.points.map((mark) => (
+        <circle
+          key={mark.index}
+          cx={mark.at[0]}
+          cy={mark.at[1]}
+          r={radius}
+          fill={mark.occluded ? "#ffffff" : color}
+          fillOpacity={look.receding ? WEAK_SUGGESTION_OPACITY : 1}
+          stroke={focused ? "#ffffff" : color}
+          strokeWidth={screenPx(GRIP_STROKE_PX, zoom)}
+        />
+      ))}
+    </>
+  );
 }
 
 /**

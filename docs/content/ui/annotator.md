@@ -622,6 +622,69 @@ nothing; the browser's menu stays suppressed there, because a secondary press is
 ([`annotations.md`](../annotations.md)). The menu closes back onto the stage, so the keys keep
 working.
 
+### Reviewing model proposals
+
+**Model proposals** sits above the classes. **Propose…** opens it; connections are fetched only
+then. The model select lists the usable models that answer when asked with the pinned schema (a
+text, class-list or unprompted question, producing a shape some pinned class holds). A model that
+would answer but cannot run now (not set up, weights missing, a runtime refusal) is listed
+disabled with its reason; a model that never answers without a click, such as the point
+suggester, is not listed. **No silent fallback**: a refused ask is shown as prose and nothing
+else is tried. A **Task** select appears when the model answers more than one task the schema
+holds; **Outline each find with** names an optional box-prompted polygon segmenter when the model
+detects boxes from words (a composite pipeline); **Minimum confidence** (0 to 1) is empty for the
+model's default. Each class is asked only for the shapes it holds and the model writes.
+
+**Propose on this asset** writes nothing. The answer opens with its provenance: a badge
+(*Automatic*, *Composite pipeline* or *Interactive prompt*), the model, its exact revision, the
+runtime and the task, and for a pipeline each stage in run order with the last marked as the
+author. Below it, chips filter by class and by task, a slider sets a minimum confidence, and
+**All / None / Invert** select; rows are sorted by confidence and each carries a checkbox, the
+shape's icon (whole-image tags show as chips), class, task, confidence and a reject (✕). A line
+counts *shown · selected · rejected*.
+
+Candidates are drawn on the picture as dashed, non-writing shapes: boxes, rotated boxes,
+polygons, masks (their traced boundary), polylines and keypoints joined by the class skeleton. A
+selected candidate has a solid edge and a stronger fill, the focused one a white halo, and a low
+confidence recedes like a suggestion. Under the select tool, a click on a candidate toggles its
+selection; every other tool keeps its own presses.
+
+- **Accept selected (n)** and **Accept all shown (n)** (every candidate the filters leave
+  visible) save local edits first, then send the kept proposals unchanged, with their origin, for
+  acceptance as reviewed, all or none. The stored labels join the frame as **one undo step**
+  (masks and poses each in their own history), and keep the model, revision and stages that made
+  them.
+- **Accept and edit** accepts the selection, ends the review and leaves the accepted shapes
+  selected for the usual tools: brush, pose editor, lane tools and the box, rotated box and
+  polygon precision edits.
+- **Discard** drops everything shown. Rejected and discarded proposals are never sent and never
+  persist.
+
+A candidate cannot be edited before it is accepted: accept it, then correct it, and Undo takes
+the acceptance back. A refused acceptance (the proposal went stale or no longer matches, the
+batch is not in annotation, the job is finished, the frame is not writable, a stale write) keeps
+the candidates, says why in the product's own words and offers **Propose again**. A label a person
+already reviewed is still protected by the server. Changing the job, frame, pinned version,
+model, task or segmenter clears what is shown and cancels the request in flight; an answer that
+arrives late is dropped, and leaving the frame with candidates pending writes nothing.
+
+| Where | Key | Does |
+| --- | --- | --- |
+| Canvas | `J` / `K` | Focus the next / previous candidate |
+| Canvas | `X` | Reject the focused candidate |
+| Canvas | `A` / `Shift+A` | Accept selected / accept all shown |
+| Proposal list | `J` `K` or arrows | Move the focus |
+| Proposal list | `Space` | Toggle the focused candidate |
+| Proposal list | `X`, `A`, `Shift+A` | Reject, accept selected, accept all shown |
+| Proposal list | `Escape` | Discard |
+
+While candidates are shown, `Space` on the canvas stays the hand and `Escape` the canvas cancel.
+The shortcut sheet lists the canvas chords and an *In the proposal list* section. Point
+suggestion and its **Detect** buttons are separate and unchanged, as is the classification review
+queue below. Candidate review works for any contract-valid proposal of these kinds. The editor
+is desktop-first; the section works at tablet widths, with controls growing to touch size on
+coarse pointers.
+
 ## The pinned version, and adding a class
 
 **The pinned version is in the frame's information card.** Its footer, `v{n} pinned`, names the

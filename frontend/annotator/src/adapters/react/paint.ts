@@ -48,11 +48,17 @@ import type { Selection } from "../../core/state/selection";
 import type { VertexRef } from "../../core/state/store";
 import type { InteractionState } from "../../core/interaction/state";
 import type { PromptPoint, SuggestionState } from "../../core/interaction/suggestion";
+import { visibleProposals, type ProposalReviewState } from "../../core/interaction/proposalReview";
+import { keypointLabels, type KeypointEdge, type KeypointMark } from "../../core/geometry/keypoints";
+import { obbCorners } from "../../core/geometry/obb";
+import { contour } from "../../core/mask/outline";
+import { decodeMask, MaskEncodingError } from "../../core/mask/rle";
 import {
   VERTEX_VISIBILITY,
   type Annotation,
   type BboxGeometry,
   type LabelClass,
+  type MaskGeometry,
   type ObbGeometry,
   type Point,
   type PolygonGeometry,
@@ -415,6 +421,83 @@ export function paintSuggestions(
       focused: index === focused,
     });
   });
+  return painted;
+}
+
+/** A candidate's outline: a closed area, an open path, or a set of joints. */
+export type ProposalOutline =
+  | { readonly kind: "area"; readonly points: readonly Point[] }
+  | { readonly kind: "path"; readonly points: readonly Point[] }
+  | { readonly kind: "joints"; readonly points: readonly KeypointMark[]; readonly edges: readonly KeypointEdge[] };
+
+/** A proposal under review, ready to draw. Tags have no outline and are not painted. */
+export interface PaintedProposal {
+  readonly id: string;
+  readonly geometryType: string;
+  readonly outline: ProposalOutline;
+  readonly color: string;
+  readonly confidence: number;
+  readonly label: string;
+  readonly selected: boolean;
+  readonly focused: boolean;
+}
+
+const MASK_OUTLINES = new WeakMap<MaskGeometry, readonly Point[]>();
+
+/** A mask is drawn by its canonical boundary, the one the editor and the kernel trace. */
+function maskOutline(geometry: MaskGeometry): readonly Point[] {
+  const known = MASK_OUTLINES.get(geometry);
+  if (known !== undefined) return known;
+  let ring: readonly Point[] = [];
+  try {
+    ring = contour(decodeMask(geometry));
+  } catch (error) {
+    if (!(error instanceof MaskEncodingError)) throw error;
+  }
+  MASK_OUTLINES.set(geometry, ring);
+  return ring;
+}
+
+/**
+ * The visible candidates of a review as a draw list, highest confidence first so
+ * the least confident is on top — the order `candidateAt` hit-tests in.
+ */
+export function paintProposals(state: ProposalReviewState, classes: readonly LabelClass[]): readonly PaintedProposal[] {
+  const painted: PaintedProposal[] = [];
+  const byName = new Map<string, LabelClass>();
+  for (const one of classes) if (!byName.has(one.name)) byName.set(one.name, one);
+  for (const candidate of visibleProposals(state)) {
+    const { geometry } = candidate;
+    let outline: ProposalOutline;
+    if (geometry.type === "bbox") {
+      const { x, y, width, height } = geometry;
+      outline = { kind: "area", points: [[x, y], [x + width, y], [x + width, y + height], [x, y + height]] };
+    } else if (geometry.type === "obb") {
+      outline = { kind: "area", points: obbCorners(geometry) };
+    } else if (geometry.type === "polygon") {
+      outline = { kind: "area", points: geometry.points };
+    } else if (geometry.type === "mask") {
+      outline = { kind: "area", points: maskOutline(geometry) };
+    } else if (geometry.type === "polyline") {
+      outline = { kind: "path", points: geometry.points };
+    } else if (geometry.type === "keypoints") {
+      const [joints] = keypointLabels([{ id: candidate.id, label_class: candidate.labelClass, geometry }], classes);
+      outline = { kind: "joints", points: joints?.points ?? [], edges: joints?.edges ?? [] };
+    } else {
+      continue;
+    }
+    const declared = byName.get(candidate.labelClass);
+    painted.push({
+      id: candidate.id,
+      geometryType: geometry.type,
+      outline,
+      color: classColor(declared, candidate.labelClass),
+      confidence: candidate.confidence,
+      label: confidenceLabel(candidate.labelClass, candidate.confidence),
+      selected: state.selected.has(candidate.id),
+      focused: state.focused === candidate.id,
+    });
+  }
   return painted;
 }
 
