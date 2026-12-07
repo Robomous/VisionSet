@@ -39,7 +39,7 @@ import {
   rubberBand,
   screenPx,
 } from "./paint";
-import type { PaintedAnnotation, PaintedSuggestion, PaintedVertex } from "./paint";
+import type { PaintedAnnotation, PaintedProposal, PaintedSuggestion, PaintedVertex } from "./paint";
 import {
   AnnotationShape,
   GRIP_STROKE_PX,
@@ -81,6 +81,8 @@ export interface TransientLayerProps {
    * ones are accepted together.
    */
   readonly suggestions?: readonly PaintedSuggestion[];
+  /** An automatic proposal review's visible candidates. */
+  readonly proposals?: readonly PaintedProposal[];
   /**
    * Every click of the suggest session so far, drawn whatever the answer is
    * doing — including while one is in flight and after a refusal.
@@ -111,6 +113,7 @@ const NEGATIVE_POINT = "#ef4444";
  * before anything looks at it.
  */
 const NO_SUGGESTIONS: readonly PaintedSuggestion[] = [];
+const NO_PROPOSALS: readonly PaintedProposal[] = [];
 
 export function TransientLayer({
   edited,
@@ -123,6 +126,7 @@ export function TransientLayer({
   crosshair,
   asset,
   suggestions = NO_SUGGESTIONS,
+  proposals = NO_PROPOSALS,
   promptPoints,
   highlightedVertex = null,
 }: TransientLayerProps): JSX.Element {
@@ -177,6 +181,14 @@ export function TransientLayer({
       {suggestions.map((one) => (
         <SuggestedShape key={suggestionKey(one)} suggestion={one} zoom={zoom} />
       ))}
+
+      {proposals.length > 0 && (
+        <g data-testid="proposal-candidates">
+          {proposals.map((one) => (
+            <ProposalCandidate key={one.id} proposal={one} zoom={zoom} />
+          ))}
+        </g>
+      )}
 
       {promptPoints !== undefined && promptPoints.length > 0 && (
         <PromptPoints points={promptPoints} zoom={zoom} />
@@ -277,6 +289,71 @@ function suggestionOutline(suggestion: PaintedSuggestion, zoom: number, hatchId:
     strokeLinecap: undefined,
     strokeLinejoin: "round" as const,
   };
+}
+
+/**
+ * A proposal under review, in the suggestion's vocabulary: a dashed outline in
+ * its class colour, weaker when the model was unsure. Selected candidates are
+ * drawn solid-edged and filled stronger, and the focused one carries a white
+ * halo, so the three states read apart without colour.
+ */
+function ProposalCandidate({ proposal, zoom }: { readonly proposal: PaintedProposal; readonly zoom: number }): JSX.Element {
+  const { outline, color, selected, focused } = proposal;
+  const receding = !selected && !focused && confidenceTier(proposal.confidence) === "low";
+  const width = screenPx(selected || focused ? STROKE_PX : STROKE_PX - 0.5, zoom);
+  const stroke = {
+    stroke: color,
+    strokeOpacity: receding ? WEAK_SUGGESTION_OPACITY : 1,
+    strokeWidth: width,
+    strokeDasharray: selected ? undefined : dashAt(receding ? WEAK_SUGGESTION_DASH_PX : SUGGESTION_DASH_PX, zoom),
+    strokeLinejoin: "round" as const,
+    strokeLinecap: "round" as const,
+  };
+  const fillOpacity = selected ? FOCUSED_SUGGESTION_FILL_OPACITY : SUGGESTION_FILL_OPACITY;
+  const halo = focused ? { stroke: "#ffffff", strokeOpacity: 0.85, strokeWidth: width * 3, fill: "none" } : null;
+  const points = (list: readonly Point[]): string => list.map((point) => `${point[0]},${point[1]}`).join(" ");
+  const radius = screenPx(VERTEX_PX, zoom);
+  return (
+    <g
+      data-testid="proposal-candidate"
+      data-proposal-id={proposal.id}
+      data-geometry={proposal.geometryType}
+      data-selected={selected ? "true" : "false"}
+      data-focused={focused ? "true" : undefined}
+    >
+      {outline.kind === "area" && (
+        <>
+          {halo !== null && <polygon points={points(outline.points)} {...halo} />}
+          <polygon points={points(outline.points)} fill={color} fillOpacity={fillOpacity} {...stroke} />
+        </>
+      )}
+      {outline.kind === "path" && (
+        <>
+          {halo !== null && <polyline points={points(outline.points)} {...halo} />}
+          <polyline points={points(outline.points)} fill="none" {...stroke} />
+        </>
+      )}
+      {outline.kind === "joints" && (
+        <>
+          {outline.edges.map((edge, index) => (
+            <line key={index} x1={edge.from[0]} y1={edge.from[1]} x2={edge.to[0]} y2={edge.to[1]} {...stroke} />
+          ))}
+          {outline.points.map((mark) => (
+            <circle
+              key={mark.index}
+              cx={mark.at[0]}
+              cy={mark.at[1]}
+              r={radius}
+              fill={mark.occluded ? "#ffffff" : color}
+              fillOpacity={receding ? WEAK_SUGGESTION_OPACITY : 1}
+              stroke={focused ? "#ffffff" : color}
+              strokeWidth={screenPx(GRIP_STROKE_PX, zoom)}
+            />
+          ))}
+        </>
+      )}
+    </g>
+  );
 }
 
 /**

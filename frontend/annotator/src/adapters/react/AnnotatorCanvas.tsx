@@ -187,6 +187,7 @@ import {
 import type { Action, Binding, InputHost } from "../../core/input";
 import { choiceAt, hasPending, isDetection, isProposed } from "../../core/interaction/suggestion";
 import type { Polarity, SuggestionState } from "../../core/interaction/suggestion";
+import { candidateAt, type ProposalReviewState } from "../../core/interaction/proposalReview";
 import { createClipboard } from "../../core/interaction/clipboard";
 import type { Clipboard } from "../../core/interaction/clipboard";
 import type { IdFactory } from "../../core/ids";
@@ -228,8 +229,8 @@ import { KeypointLayer } from "./KeypointLayer";
 import { createDecodedAssetImage, type DecodedAssetImage } from "./decodedAssetImage";
 import { useAnnotatorSnapshot } from "./hooks";
 import { digitFromCode, isComposing, isTextEntry } from "./keyboard";
-import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintSuggestions } from "./paint";
-import type { PaintedSuggestion } from "./paint";
+import { classColor, editedId, paintAnnotation, paintHighlightedVertex, paintProposals, paintSuggestions } from "./paint";
+import type { PaintedProposal, PaintedSuggestion } from "./paint";
 import { stageScreenSizes } from "./Shapes";
 import { ShapeTags } from "./ShapeTags";
 import { chipAt, tagPlan, type TagFacts } from "./tagFacts";
@@ -597,6 +598,13 @@ export interface AnnotatorCanvasProps {
    */
   readonly focusedSuggestion?: number | null;
   /**
+   * An automatic proposal review the host holds. Its visible candidates are drawn
+   * as candidates, never as annotations; a plain press on one is reported through
+   * `onToggleProposal` and goes nowhere else.
+   */
+  readonly proposals?: ProposalReviewState | null;
+  readonly onToggleProposal?: (id: string) => void;
+  /**
    * The hand: while it is on, a **primary** drag pans instead of drawing.
    *
    * The host holds it for the reason it holds `suggestion` — the palette lights
@@ -660,6 +668,7 @@ export interface AnnotatorView {
 
 /** See `TransientLayer`'s `NO_SUGGESTIONS`: one reference, so `memo` can bail. */
 const EMPTY_SUGGESTIONS: readonly PaintedSuggestion[] = [];
+const EMPTY_PROPOSALS: readonly PaintedProposal[] = [];
 
 export function AnnotatorCanvas({
   store,
@@ -689,6 +698,8 @@ export function AnnotatorCanvas({
   onSuggestPoint,
   onToggleSuggestion,
   focusedSuggestion = null,
+  proposals = null,
+  onToggleProposal,
   panTool = false,
   preciseDeviceSeen = false,
   onPreciseDevice,
@@ -1673,6 +1684,14 @@ export function AnnotatorCanvas({
     //
     // A session with no handler swallows the press rather than falling through,
     // for the reason the prop's docstring gives.
+    if (proposals !== null && onToggleProposal !== undefined && !event.altKey) {
+      const hit = candidateAt(proposals, point, assetTolerances(viewNow.current.zoom).shape, maskCache);
+      if (hit !== null) {
+        onToggleProposal(hit);
+        return;
+      }
+    }
+
     if (suggestion !== null) {
       // The stage surround is not the asset. The pane spans the whole viewport
       // on purpose (see the input surface's note below), so `point` here can be
@@ -2032,6 +2051,10 @@ export function AnnotatorCanvas({
           ),
     [suggestion, schema, focusedSuggestion],
   );
+  const paintedProposals = useMemo(
+    () => (proposals === null ? EMPTY_PROPOSALS : paintProposals(proposals, schema.classes)),
+    [proposals, schema],
+  );
   // Where every chip goes, decided once at the stepped zoom: the tag layer draws
   // it and the pane hit-tests it, so a chip is pressed exactly where it is shown.
   // Memoized over what the tag layer's `memo` was over, so a pointer-move — and a
@@ -2256,6 +2279,7 @@ export function AnnotatorCanvas({
               crosshair={tool === "select" ? null : pointing}
               asset={asset}
               suggestions={painted}
+              proposals={paintedProposals}
               highlightedVertex={highlightedVertex}
               {...(suggestion === null ? {} : { promptPoints: suggestion.points })}
             />
