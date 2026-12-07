@@ -5386,6 +5386,7 @@ export interface components {
             end_seconds?: number | null;
             /**
              * File
+             * Format: binary
              * @description The clip, as one multipart part.
              */
             file: string;

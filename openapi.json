@@ -2213,6 +2213,7 @@
             "description": "The frames, as one multipart part each, JPEG.",
             "items": {
               "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -2232,6 +2233,7 @@
             "description": "The images, as one multipart part each.",
             "items": {
               "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -2263,6 +2265,7 @@
             "description": "The PCD and PLY scans, as one multipart part each.",
             "items": {
               "contentMediaType": "application/octet-stream",
+              "format": "binary",
               "type": "string"
             },
             "title": "Files",
@@ -2324,6 +2327,7 @@
           "file": {
             "contentMediaType": "application/octet-stream",
             "description": "The clip, as one multipart part.",
+            "format": "binary",
             "title": "File",
             "type": "string"
           },

@@ -50,7 +50,9 @@ def _pypi(
     )
 
 
-TRANSFORMERS: Final = _pypi("transformers", "5.24.1", "Apache-2.0", "Apache 2.0 License")
+TRANSFORMERS: Final = _pypi(
+    "transformers", "5.26.0", "Apache-2.0", "Apache 2.0 License", on=date(2026, 12, 6)
+)
 
 CUDA: Final = Evidence(
     source="https://pypi.org/project/cuda-toolkit/13.2.2/",
