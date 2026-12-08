@@ -5,14 +5,12 @@ surface that offers it. Ids, timestamps and paths are scrubbed; what is compared
 a client reads and the code and detail it branches on. A refusal is a result too, so a row
 says which code every surface must answer with.
 
-An operation a surface does not offer is a named row in ``NOT_OFFERED``, asserted against the
-real command tree or tool list, so giving one a surface fails a test until the row is moved
-into ``SCENARIOS`` on purpose.
+Which operations a surface offers, which are deliberately absent and which of them these
+scenarios verify is declared in ``_coverage.py`` and enforced by ``test_surface_coverage.py``.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -20,17 +18,13 @@ from typing import Any, Final
 from uuid import uuid4
 
 import pytest
-import typer.main
 from tests.formats.test_obb_export import ROTATED, SHIP
 from tests.formats.test_ultralytics import Fixture
-from tests.mcp._flow import tool_names
 from tests.server._jobs import InlineDispatcher
 from tests.surfaces import _world as world_
 from tests.surfaces._surfaces import Cli, Mcp, Outcome, Rest, Sdk, Surface, rest_client
 
-from visionset.cli.main import app
 from visionset.kernel.domain import Annotation
-from visionset.server.main import create_app
 
 ALL: Final = ("sdk", "rest", "cli", "mcp")
 NO_CLI: Final = ("sdk", "rest", "mcp")
@@ -543,98 +537,7 @@ def test_every_offering_surface_answers_the_same(
         assert reference["refused"]["code"] == scenario.refusal, reference
 
 
-def _cli_paths() -> set[tuple[str, ...]]:
-    found: set[tuple[str, ...]] = set()
-
-    def walk(command: Any, path: tuple[str, ...]) -> None:
-        for name, child in getattr(command, "commands", {}).items():
-            found.add((*path, name))
-            walk(child, (*path, name))
-
-    walk(typer.main.get_command(app), ())
-    return found
-
-
-def _cli_has(*words: str) -> bool:
-    return any(word in segment for path in _cli_paths() for segment in path for word in words)
-
-
-@dataclass(frozen=True)
-class Gap:
-    probe: Callable[[], bool]
-    reason: str
-    doc: str
-    limit: str
-
-
-def _rest_paths() -> set[str]:
-    return {getattr(route, "path", "") for route in create_app().routes}
-
-
-NOT_OFFERED: Final[dict[tuple[str, str], Gap]] = {
-    ("batch_create", "cli"): Gap(
-        lambda: ("batch", "create") in _cli_paths(),
-        "the CLI opens batches by ingest; creating one directly is an API and MCP step",
-        "batches.md",
-        "There is no `batch create`",
-    ),
-    ("cancel_job", "cli"): Gap(
-        lambda: any(
-            "cancel" in segment
-            for path in _cli_paths() - {("job", "cancel-pre-label")}
-            for segment in path
-        ),
-        "the CLI has no background-job commands; it cancels a pre-labeling run by its job only",
-        "surfaces.md",
-        "The CLI and MCP cancel only pre-labeling runs.",
-    ),
-    ("cancel_job", "mcp"): Gap(
-        lambda: any("cancel" in name for name in set(tool_names()) - {"cancel_pre_label"}),
-        "background jobs are followed and stopped by a browser or a REST client, not a tool call",
-        "surfaces.md",
-        "The CLI and MCP cancel only pre-labeling runs.",
-    ),
-    ("import_dataset", "rest"): Gap(
-        lambda: any("import" in path and "video-import" not in path for path in _rest_paths()),
-        "a server-side path route would give every token holder an arbitrary-directory read",
-        "surfaces.md",
-        "No dataset import over REST or in the browser.",
-    ),
-}
-"""Each known gap: the probe that finds the entry point if someone adds it, why it is absent,
-and the sentence in the docs that states the limit."""
-
 DRIVERS: Final = {"sdk": Sdk, "rest": Rest, "cli": Cli, "mcp": Mcp}
-
-
-@pytest.mark.parametrize("gap", NOT_OFFERED, ids=lambda g: f"{g[0]}-on-{g[1]}")
-def test_a_known_gap_has_no_entry_point(gap: tuple[str, str]) -> None:
-    assert not NOT_OFFERED[gap].probe(), (
-        f"{gap[1]} now offers {gap[0]}: move it from NOT_OFFERED into the scenarios that cover it"
-    )
-
-
-def test_the_gaps_are_exactly_the_verbs_no_scenario_runs_on_a_surface() -> None:
-    verbs = {scenario.verb for scenario in SCENARIOS}
-    covered = {(s.verb, surface) for s in SCENARIOS for surface in s.surfaces}
-    uncovered = {(verb, surface) for verb in verbs for surface in ALL} - covered
-
-    assert uncovered == set(NOT_OFFERED)
-    for verb, surface in covered | uncovered:
-        assert hasattr(DRIVERS[surface], verb) is ((verb, surface) in covered)
-
-
-DOCS: Final = Path(__file__).resolve().parents[2] / "docs" / "content"
-
-
-@pytest.mark.parametrize("gap", NOT_OFFERED, ids=lambda g: f"{g[0]}-on-{g[1]}")
-def test_a_known_gap_has_a_reason_and_the_docs_state_the_limit(gap: tuple[str, str]) -> None:
-    entry = NOT_OFFERED[gap]
-
-    assert entry.reason.strip(), f"{gap} has no reason"
-    assert entry.limit in (DOCS / entry.doc).read_text(encoding="utf-8"), (
-        f"{entry.doc} no longer states the limit for {gap}: {entry.limit!r}"
-    )
 
 
 def _checked_everywhere(

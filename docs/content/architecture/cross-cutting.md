@@ -135,8 +135,8 @@ Two consequences follow, and both are load-bearing:
 - **A declared action obliges every client to offer it.** So a name lands on the
   wire only in the same change as the route, the tool and the control that honour
   it. [`tests/architecture/test_capability_reachability.py`](../../../tests/architecture/test_capability_reachability.py)
-  resolves every declared batch action against the real routing table and the real
-  MCP listing.
+  resolves every declared batch, job and asset action against the published OpenAPI
+  document, and against the CLI commands and MCP tools the surface coverage table offers.
 
 The authority is
 [`kernel/domain/capabilities.py`](../../../src/visionset/kernel/domain/capabilities.py).

@@ -40,9 +40,13 @@ package may.
 That test checks the shapes. A separate suite,
 [`tests/surfaces/test_cross_surface_parity.py`](../../../../tests/surfaces/test_cross_surface_parity.py),
 checks the behavior: it runs the same verb on the same world through the SDK, REST, the CLI and
-MCP and compares the data read and the code a refusal carries. An operation a surface does not
-offer is a named row in `NOT_OFFERED`, with a reason and the sentence in
-[surfaces](../../surfaces.md) that states the limit.
+MCP and compares the data read and the code a refusal carries.
+
+Which operations a surface offers is checked separately, and from the real surfaces rather than
+from the scenarios. [`tests/surfaces/test_surface_coverage.py`](../../../../tests/surfaces/test_surface_coverage.py)
+reads every REST operation from the generated OpenAPI document, every CLI command from the Typer
+tree and every MCP tool from the registry, and holds them against one row per operation in
+`tests/surfaces/_coverage.py`. See [surfaces](../../surfaces.md#how-the-gaps-are-enforced).
 
 ## A field reaches a caller because somebody wrote it here
 

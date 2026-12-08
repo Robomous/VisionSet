@@ -689,7 +689,7 @@ MCP layer trims what it has no tool for, so an agent is never told to do somethi
   (`VISIONSET_MCP_ALLOW_DESTRUCTIVE=1`) alone.
 
 Every other `BatchAction` has a tool; `tests/architecture/test_capability_reachability.py` checks
-that for REST and MCP.
+that for REST, the CLI and MCP, and pins `start` as the one job action with no tool.
 
 ## For contributors
 

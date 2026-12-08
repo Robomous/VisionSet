@@ -79,6 +79,28 @@ Use the following routes when an operation is available through a different surf
 | **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `inference propose` and `inference accept` (and `pre-label`) are the terminal's way to ask a model for labels without a click or a class name. | Use the browser or REST, or propose and accept. See [inference](inference.md#suggesting-a-shape-from-a-click). |
 | **MCP asset listings carry no original filename.** | An asset is identified by its id and content hash; the name it arrived under is not part of its identity. | Identify an asset by `asset_id`. |
 
+## How the gaps are enforced
+
+The limits above are checked, not only written. `tests/surfaces/_coverage.py` holds one row per
+operation, and `tests/surfaces/test_surface_coverage.py` compares the rows with the generated
+OpenAPI document, the CLI command tree and the MCP tool registry. For REST, the CLI and MCP, a row
+says one of four things:
+
+| Stance | Meaning |
+| --- | --- |
+| `Offered` | The surface has it, under the command or tool named; the name must exist. |
+| `Intended` | Deliberately absent. It names a limit whose sentence must still appear in `docs/content`. |
+| `Tracked` | Absent for now, owned by an open issue. Not a permanent exemption. |
+| `NotApplicable` | Transport-specific; it carries a reason. |
+
+An operation offered on two or more surfaces is `Verified` (named scenario verbs in
+`test_cross_surface_parity.py` run it on every offering surface) or `Pending`, owned by an issue.
+Offering is not parity: a `Pending` operation is not compared. A new REST route, command or tool
+with no row, a row whose target vanished, a limit whose sentence left the docs, and a `Verified`
+operation that no scenario runs on one of its surfaces each fail a test, and
+`tests/surfaces/test_surface_coverage_enforcement.py` proves each one does. A change that closes a
+gap edits its row in the same change.
+
 ## Destructive operations
 
 Every surface follows one policy, and the kernel decides it. Destroying a lifecycle entity, a
