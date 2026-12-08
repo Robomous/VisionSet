@@ -589,7 +589,7 @@ the merge, `137fcfdd67a11ffce7ccc65d49019637114ae3e9`, in a separate worktree; i
 script and manifest are unchanged in the merged code. Its ONNX graph was rebuilt with `scripts/pose_models/rtmpose/export.py` from OpenMMLab's
 `rtmpose-m_simcc-coco_pt-aic-coco_420e-256x192` checkpoint, reproducing the manifest's sha256
 `1a921cb472a657801d8912931b36bf4e4329431e2c04e108d0c045bc323500ab` exactly (the published copy at
-`models.robomous.ai` returned 404 that day). It ran through
+`models.robomous.ai` returned 404 that day; on 2026-12-08 it served the file with HTTP 200, 54,368,104 bytes and the same SHA-256, so the hosting gap is closed). It ran through
 `RtmPoseEstimator`, with ONNX Runtime 1.29.0 on CPU and 1.32.0 on CUDA, **given RF-DETR's person boxes
 as its ROIs**: the same people by construction, and RTMPose's latency excludes a detector.
 
