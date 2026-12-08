@@ -21,9 +21,11 @@ starts a job by hand; the first write starts it and says so in `job_started`.
 - An image's geometry is in the asset's own pixels, never normalized. `get_asset_image` sends
   a smaller preview by default: `width` and `height` are the asset's size, `image_width` and
   `image_height` are the size of what was sent, and every coordinate measured on the preview
-  is multiplied by `scale` before it is written. With `full` set to true the image is the
-  asset's own size and `scale` is one. A point-cloud scan has no pixel frame: its preview is
-  the scan seen from above, `width`, `height` and `scale` come back null, and nothing measured
+  is converted before it is written: x is multiplied by `scale_x` and y by `scale_y`, never one
+  factor for both, because the preview's edges are rounded independently (`scale` is a legacy
+  alias of `scale_x`). With `full` set to true the image is the asset's own size and both factors
+  are one. A point-cloud scan has no pixel frame: its preview is the scan seen from above,
+  `width`, `height`, `scale`, `scale_x` and `scale_y` come back null, and nothing measured
   on that preview is a coordinate to write.
 - A pose is a `keypoints` label whose position in `points` is the joint. When `get_schema`
   gives the class a `keypoints` spec, send one point per name, in that order, or the write is

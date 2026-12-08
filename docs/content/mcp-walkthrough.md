@@ -130,13 +130,13 @@ cursor to hold and nothing to page past.
 ```
 get_asset_image project="road-signs" asset_id=...
 ->  image bytes, and
-    {"width": 640, "height": 480, "image_width": 256, "image_height": 192, "scale": 2.5, ...}
+    {"width": 640, "height": 480, "image_width": 256, "image_height": 192, "scale": 2.5, "scale_x": 2.5, "scale_y": 2.5, ...}
 ```
 
 **Those are two different frames, and the whole design turns on saying so.** `width`/`height` are
 the asset's own size and the coordinate system every annotation uses. `image_width`/`image_height`
 are what was actually sent - by default the cached preview, capped at 256 on its long edge, because
-the bytes travel base64-encoded inside one JSON-RPC message. `scale` is the factor between them.
+the bytes travel base64-encoded inside one JSON-RPC message. `scale_x` and `scale_y` are the per-axis factors between them (`scale` is a legacy alias of `scale_x`).
 
 A box measured on the preview and submitted unscaled is **individually plausible and uniformly
 wrong**: every number is in range, every shape is well formed, and nothing downstream can tell. So:

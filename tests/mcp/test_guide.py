@@ -46,7 +46,15 @@ def test_the_guide_names_only_tools_that_exist() -> None:
     shipped = {tool.__name__ for tool, _ in TOOLS}
     named = set(re.findall(r"`([a-z]+(?:_[a-z]+)+)`", INSTRUCTIONS + WORKFLOW))
     # Parameters and codes in backticks are not tools; a tool name is registered.
-    parameters = {"retry_with", "allowed_actions", "classification_tag", "isError", "is_refused"}
+    parameters = {
+        "retry_with",
+        "allowed_actions",
+        "classification_tag",
+        "isError",
+        "is_refused",
+        "scale_x",
+        "scale_y",
+    }
     assert named - parameters <= shipped, sorted(named - parameters - shipped)
 
 

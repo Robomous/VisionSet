@@ -360,7 +360,8 @@ It returns the image **and four numbers**, because they are not the same frame:
 
 ```json
 { "asset_id": "…", "width": 4032, "height": 3024, "format": "jpeg",
-  "image_width": 256, "image_height": 192, "resolution": "thumbnail", "scale": 15.75 }
+  "image_width": 256, "image_height": 192, "resolution": "thumbnail", "scale": 15.75,
+  "scale_x": 15.75, "scale_y": 15.75 }
 ```
 
 - `width` / `height` are the **asset's own size**, and that is the coordinate system every
@@ -370,15 +371,20 @@ It returns the image **and four numbers**, because they are not the same frame:
   JSON-RPC message and an original would cost an agent its context window.
   The same measurements also come back as a text block beside the image, so a client that forwards
   only `content` to the model still sees `scale`.
-- `scale` is the factor between them. **Multiply any coordinate measured on the returned image
-  by `scale` before writing it.**
+- `scale_x` / `scale_y` are the factors between them, each computed from the encoded size on its
+  own axis. **Convert a coordinate measured on the returned image as `native_x = x * scale_x` and
+  `native_y = y * scale_y` before writing it.** The two differ because the preview's width and
+  height are rounded to whole pixels independently: a 1000x333 asset previewed at 256x85 has
+  `scale_x` 3.90625 and `scale_y` 3.91765, and using the x factor for y puts the bottom edge at
+  332.03 instead of 333. The same rule is sent as a sentence in the text block beside the image.
+- `scale` is kept for compatibility and equals `scale_x`. It is not valid for y.
 
 That last line is the whole reason four numbers travel instead of two. An agent that measures a
 box on a 256-pixel preview and submits it unscaled produces annotations that are individually
 plausible and uniformly wrong - wrong in a way nothing downstream can detect, because every
 number is in range and every shape is well formed.
 
-`full: true` returns the original bytes at the asset's own size, where `scale` is 1.
+`full: true` returns the original bytes at the asset's own size, where both factors are 1.
 
 An asset whose preview has never been rendered - or whose cached preview has gone from the blob
 store - is refused, and the refusal names `backfill_thumbnails`, which renders it again from the
@@ -387,7 +393,7 @@ reported back as an absolute one. An asset with no recorded image format has no 
 measurements come back with an explanation rather than pixels.
 
 A point-cloud asset's preview is its scan seen from above (see
-[media.md](media.md#point-cloud-scans)); `width`, `height` and `scale` are null, because a scan
+[media.md](media.md#point-cloud-scans)); `width`, `height`, `scale`, `scale_x` and `scale_y` are null, because a scan
 has no pixel frame to write in. `full: true` is refused for one with `UNSUPPORTED_MEDIA`.
 
 ## How a tool refuses

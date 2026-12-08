@@ -39,8 +39,9 @@ only with the parameter `retry_with` names, and only when it is set. A call with
 argument the tool does not declare, or the wrong type, fails with `isError` true.
 
 Geometry is in the asset's own pixels. `get_asset_image` sends a smaller preview: \
-multiply any coordinate you measured on it by `scale`. Video cannot be ingested \
-here. Read `visionset://workflow` for the full walk-through; `visionset://pre-labeling`, \
+convert coordinates measured on it with `scale_x` (x) and `scale_y` (y). Video \
+cannot be ingested here. Read `visionset://workflow` for the full walk-through; \
+`visionset://pre-labeling`, \
 `visionset://export` and `visionset://schema-changes` hold the detail behind those tools.
 
 A reproducible VisionSet defect or a material workflow gap, not a setup or usage mistake, may \
@@ -63,7 +64,7 @@ WORKFLOW: Final = """\
    `start_batch` (or `approve_batch` with `start=true`) opens its jobs.
 5. **Annotate.** Loop: `next_pending_assets` for a job, `get_asset_image` to look,
    `add_annotations` to label, or `set_asset_progress` with `skipped` to pass on one.
-   Coordinates are in the asset's native pixels; multiply preview coordinates by `scale`.
+   Coordinates are in the asset's native pixels; native x = x * `scale_x`, native y = y * `scale_y`.
 6. **Finish.** Once every asset is settled, `finish_batch` completes the jobs and the batch
    together; with `promote=true` it moves the finished work into the dataset.
    `complete_job` closes one job on its own, and `complete_batch` needs every job closed.

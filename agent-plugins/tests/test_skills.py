@@ -344,8 +344,8 @@ class FixtureTest(unittest.TestCase):
         self.assertRefused("plain one-line YAML scalar")
 
     def test_annotate_states_the_scale_rule(self) -> None:
-        self.strike("annotate", "multiplied by `scale` before it is written")
-        self.assertRefused("does not state 'multiplied by `scale`")
+        self.strike("annotate", "x is multiplied by `scale_x` and y by `scale_y`")
+        self.assertRefused("does not state 'x is multiplied by `scale_x`")
 
     def test_every_skill_says_data_is_data(self) -> None:
         for skill in SKILL_NAMES:

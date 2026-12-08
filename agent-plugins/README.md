@@ -400,7 +400,7 @@ caller fills in; `name=value` is a JSON literal the skill fixes.
   skill except `explore` and `setup` (and any new one until it is listed read-only) states the
   five rules for a change: read first, show the person what will be lost, a refusal is an
   answer, follow `retry_with` once after the person agrees, and which deletions are not
-  offered. `annotate` states that a preview coordinate is multiplied by `scale`.
+  offered. `annotate` states that a preview x is multiplied by `scale_x` and y by `scale_y`.
 
 **What needs a server.** `tests/test_skills_real.py` starts one through the launcher from this
 checkout's wheel and checks, against its live `tools/list`:

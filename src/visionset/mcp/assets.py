@@ -13,8 +13,10 @@ agent that reads a 256-pixel preview and writes boxes in preview pixels produces
 annotations that are silently wrong — wrong in a way nothing downstream can
 detect, because the numbers are individually plausible. So the structured half
 publishes the asset's own ``width``/``height`` (the frame to write in), the
-``image_width``/``image_height`` actually sent, and the ``scale`` between them,
-and the description says which to multiply by. Publishing only one pair would
+``image_width``/``image_height`` actually sent, and the per-axis ``scale_x``/
+``scale_y`` between them, and the description says which to multiply by. The
+preview's two edges are rounded independently, so one scalar cannot map both
+axes; ``scale`` survives only as a legacy alias of ``scale_x``. Publishing only one pair would
 have been smaller and would have made the mistake invisible.
 
 **The preview's dimensions are measured, never derived.** The port pins a maximum
@@ -91,6 +93,14 @@ class AssetImage(TypedDict):
     image_height: int | None
     resolution: Literal["thumbnail", "full"]
     scale: float | None
+    scale_x: float | None
+    scale_y: float | None
+
+
+def _factor(native: int | None, sent: int | None) -> float | None:
+    if native is None or sent is None or native <= 0 or sent <= 0:
+        return None
+    return native / sent
 
 
 def _payload(
@@ -101,11 +111,8 @@ def _payload(
 ) -> AssetImage:
     """The asset's own frame, the frame that was sent, and the factor between them."""
     image_width, image_height = sent
-    scale = (
-        asset.width / image_width
-        if asset.width is not None and image_width not in (None, 0)
-        else None
-    )
+    scale_x = _factor(asset.width, image_width)
+    scale_y = _factor(asset.height, image_height)
     return {
         "asset_id": str(asset.id),
         "width": asset.width,
@@ -115,7 +122,9 @@ def _payload(
         "image_width": image_width,
         "image_height": image_height,
         "resolution": resolution,
-        "scale": scale,
+        "scale": scale_x,
+        "scale_x": scale_x,
+        "scale_y": scale_y,
     }
 
 
@@ -130,6 +139,26 @@ def _measurements(payload: AssetImage) -> TextContent:
     return TextContent(type="text", text=json.dumps(payload, indent=2))
 
 
+def _conversion(payload: AssetImage) -> TextContent | None:
+    """The conversion rule as a sentence, for a client that forwards only text."""
+    if payload["scale_x"] is None or payload["scale_y"] is None:
+        return None
+    return TextContent(
+        type="text",
+        text=(
+            f"To write a coordinate measured on this image: native_x = x * "
+            f"{payload['scale_x']!r}, native_y = y * {payload['scale_y']!r}. "
+            f"The factors can differ because the preview's width and height are "
+            f"rounded independently; `scale` equals `scale_x` and is not valid for y."
+        ),
+    )
+
+
+def _conversion_blocks(payload: AssetImage) -> list[TextContent]:
+    rule = _conversion(payload)
+    return [] if rule is None else [rule]
+
+
 def _preview(workspace: WorkspaceService, asset: Asset) -> CallToolResult:
     with IngestService(workspace).open_thumbnail(asset) as handle:
         buffer = io.BytesIO(handle.read())
@@ -139,6 +168,7 @@ def _preview(workspace: WorkspaceService, asset: Asset) -> CallToolResult:
         content=[
             Image(data=buffer.getvalue(), format=SUFFIXES[THUMBNAIL_FORMAT]).to_image_content(),
             _measurements(payload),
+            *_conversion_blocks(payload),
         ],
         structured_content=dict(payload),
     )
@@ -170,6 +200,7 @@ def _original(workspace: WorkspaceService, asset: Asset) -> CallToolResult:
         content=[
             Image(data=data, format=SUFFIXES[asset.format]).to_image_content(),
             _measurements(payload),
+            *_conversion_blocks(payload),
         ],
         structured_content=dict(payload),
     )
@@ -190,24 +221,26 @@ def get_asset_image(
 ) -> Annotated[CallToolResult, AssetImage]:
     """Look at an asset's pixels, so you can annotate what is actually there.
 
-    Returns the image itself plus its measurements. By default it serves the
-    cached preview, capped at 256 pixels on its long edge, because the bytes
-    travel base64-encoded in one message and an original would be enormous. Pass
-    `full=true` when you genuinely need the detail.
+    Returns the image plus its measurements. By default it serves the cached
+    preview, capped at 256 pixels on its long edge, because an original would be
+    enormous base64-encoded. Pass `full=true` when you need the detail.
 
     **Write geometry in the asset's own frame.** `width` and `height` are the
     asset's true size and are the coordinate system every annotation uses;
     `image_width` and `image_height` are what was actually sent. When they differ,
-    multiply any coordinate you measured on the returned image by `scale` before
-    passing it to `add_annotations`. Coordinates are never normalized, so an
-    unscaled preview coordinate is silently wrong rather than obviously wrong.
+    convert any coordinate you measured on the returned image before passing it to
+    `add_annotations`: `native_x = x * scale_x`, `native_y = y * scale_y`. The
+    factors differ slightly (width and height round independently), so never use
+    one for both axes. `scale` equals `scale_x`, kept for compatibility; it is not
+    valid for y. Coordinates are never normalized, so an unconverted preview
+    coordinate is silently wrong.
 
     Refuses if no preview has been rendered yet, and names `backfill_thumbnails`
     as the remedy. An asset with no recorded image format has no honest media
     type, so its measurements come back with an explanation instead of pixels.
 
     A point-cloud asset's preview is its scan seen from above, with no pixel
-    frame to write in (`width`, `height` and `scale` are null); `full=true` is
+    frame to write in (`width`, `height`, `scale`, `scale_x` and `scale_y` are null); `full=true` is
     refused for one, since a scan is not an image.
     """
     with opened_workspace() as workspace:
