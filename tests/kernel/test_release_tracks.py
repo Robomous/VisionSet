@@ -18,6 +18,8 @@ from visionset.kernel.domain import (
     TRACKED_MANIFEST_VERSION,
     AnnotationJob,
     AssetProgress,
+    AugmentOp,
+    AugmentStep,
     BboxGeometry,
     GeometryType,
     Manifest,
@@ -28,6 +30,7 @@ from visionset.kernel.domain import (
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
+    SplitAssignment,
     TimeRange,
     TrackObservation,
     canonical_bytes,
@@ -454,6 +457,36 @@ def test_a_crop_that_drops_an_observed_annotation_drops_its_observation() -> Non
     assert [a.id for a in handed.assets[0].annotations] == [kept.id]
     assert [o.annotation_id for t in handed.tracks for o in t.observations] == [kept.id]
     assert Manifest.model_validate_json(canonical_bytes(handed)) == handed
+
+
+def test_an_augmented_variant_never_observes_a_track() -> None:
+    asset, kept, _ = _cropped_asset()
+    track = ManifestTrack(
+        id=uuid4(),
+        source_id=uuid4(),
+        label_class="car",
+        observations=(
+            ManifestObservation(
+                position=0, timestamp=0.0, asset_id=asset.asset_id, annotation_id=kept.id
+            ),
+        ),
+    )
+    manifest = Manifest(schema_version=1, assets=(asset,), tracks=(track,))
+    spec = RecipeSpec(
+        target=None,
+        steps=(AugmentStep(op=AugmentOp.HFLIP),),
+        variants_per_asset=2,
+    )
+
+    view = transform_manifest(manifest, spec, SplitAssignment(train=(asset.asset_id,)))
+    handed = plugin_manifest(manifest, view)
+
+    assert len(handed.assets) == 3
+    base = next(a for a in handed.assets if "-aug" not in a.content_hash)
+    observed = [o.annotation_id for t in handed.tracks for o in t.observations]
+    variant_ids = {x.id for a in handed.assets if a is not base for x in a.annotations}
+    assert observed == [kept.id] and kept.id in {a.id for a in base.annotations}
+    assert variant_ids and not variant_ids & set(observed)
 
 
 class _PolygonsOnly:
