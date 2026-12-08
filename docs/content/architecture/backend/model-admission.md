@@ -224,6 +224,9 @@ sources behind each verdict are in the next table.
 | `openmmlab/upernet-convnext-base` | `13a9c410ff779f25236a8d24802d2742e4694e9c` | server | admitted | as tiny |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
+| `yunyangx/EfficientSAM` `efficient_sam_vitt.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | weights permitted by the rule above (the first author's own Hub repository, `apache-2.0` since its initial commit); refused on use instead: a pickled `.pt` only, which safetensors-only loading refuses, no better than `sam2.1-hiera-tiny` on either device, and negative points unsupported ([measured](../../inference.md#lightweight-promptable-alternatives-evaluated)) |
+| `yunyangx/EfficientSAM` `efficient_sam_vits.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | as Ti; 2.7x the size of SlimSAM and 2 to 3x slower than SAM 2.1 tiny |
+| `ChaoningZhang/MobileSAM` `weights/mobile_sam.pt` | `f706ad9c4eb7f219c00d9050e46328518ffb65d2` | server | not curated, weights licence unknown | the repository states only its code licence (Apache-2.0); the Hub mirrors tag the same bytes `mit` and `apache-2.0` and none is the revision read; a pickled `.pt` loaded by the `mobile_sam` package and timm, with no `transformers` class. The fastest candidate measured, so this is the one a stated weights licence and a safetensors release would change |
 
 ### The sources
 
@@ -278,6 +281,10 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | UperNet ConvNeXt | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `SegformerImageProcessor` resizes and normalises with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
+| EfficientSAM-Ti, -S (server) | weights | [`yunyangx/EfficientSAM@1cf49585` card](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) and its commit history | `license: apache-2.0`, declared since the initial commit `57b22ac7` of the first author's own repository; `efficient_sam_vitt.pt` (40,982,470 bytes, SHA-256 `dff858b1...`) and `efficient_sam_vits.pt` (105,742,022 bytes, SHA-256 `33937694...`). Both are pickles: the repository holds no safetensors. The same rule that admits SlimSAM applies; no weights-specific licence text exists, and the SA-1B and SAM-teacher lineage is a caveat |
+| EfficientSAM (server) | provenance | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0) README and LICENSE; [`transformers` PR 28050](https://github.com/huggingface/transformers/pull/28050) | Apache-2.0 code; the README says only that checkpoints are in `weights/`; no `transformers` class (the PR was closed unmerged on 2024-02-28) |
+| MobileSAM | weights | [`ChaoningZhang/MobileSAM@f706ad9c`](https://github.com/ChaoningZhang/MobileSAM/tree/f706ad9c4eb7f219c00d9050e46328518ffb65d2) README and LICENSE; Hub tags of `dhkim2810/MobileSAM` (`mit`), `Uminosachi/MobileSAM` and `kornia/mobile_sam` (`apache-2.0`) | the repository's LICENSE is Apache-2.0 and its README has no weights terms; `weights/mobile_sam.pt` is 40,728,226 bytes, SHA-256 `6dbb9052...` on the Hub mirrors (the GitHub copy was not hashed). The mirrors contradict each other, so no declaration by the weights' publisher settles the axis |
+| MobileSAM | base model, training data | the README; [`segment-anything@dca509fe`](https://github.com/facebookresearch/segment-anything/blob/dca509fe793f601edb92606367a655c15ac00fdf/README.md#license) | Tiny-ViT encoder distilled from SAM ViT-H on 1% of SA-1B (about 100k images), SAM's mask decoder kept; SAM is Apache-2.0 and SA-1B is research-licensed. Training code was never released |
 | all server checkpoints | runtime | `uv.lock` and each package's PyPI or wheel metadata | as [above](#runtime-dependencies-what-executes-the-checkpoint) |
 
 What would move a pending verdict is new evidence on the named axis - for example a weights
@@ -290,6 +297,14 @@ weights by the rule above. It is another repository and revision than the manife
 and moving the source is not a manifest edit alone: the registry manifest served from the model
 host names the same GitHub commit, and the app refuses a download whose source differs. The
 verdict moves when both are re-pointed together.
+
+The server side is a separate question and is closed for now ([#1501](https://github.com/Robomous/VisionSet/issues/1501)).
+The Hub repository's evidence would admit both EfficientSAM checkpoints as weights, but neither is
+curated, because curating is for a model that is useful and that the driver can load: they load only
+through a pickle, and they measure no better than the SAM 2.1 tiny rung that already ships. What
+would change a verdict: for EfficientSAM, a safetensors or `transformers` release plus a
+measurement that beats `sam2.1-hiera-tiny`; for MobileSAM, a weights licence stated by the authors
+(not a Hub tag) plus the same safetensors release. Nothing here moves the browser verdict above.
 
 ### Maintainer-visible caveats
 
