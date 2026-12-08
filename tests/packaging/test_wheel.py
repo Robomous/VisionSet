@@ -55,7 +55,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: invisible in a directory listing.
 #: Raised from 2752 to 2768 KiB for sequence-aware track proposals (#1585): the wheel measured
 #: 2826347 bytes, 8 KB over the old ceiling.
-MAX_WHEEL_BYTES = 2768 * 1024
+#: Raised from 2768 to 2800 KiB for RTMPose pose proposals (#1506): the wheel measured 2852000
+#: bytes, 17 KB over the old ceiling, of which the new provider, pipeline, port and manifest are
+#: about 19 KB compressed.
+MAX_WHEEL_BYTES = 2800 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
