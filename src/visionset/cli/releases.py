@@ -23,7 +23,10 @@ kernel beside the index that enforces them, and neither is restated here.
 
 from __future__ import annotations
 
-from typing import Annotated, Final
+import os
+import shutil
+from pathlib import Path
+from typing import Annotated, BinaryIO, Final
 from uuid import UUID
 
 import typer
@@ -240,6 +243,120 @@ def release_list(
     )
     if not releases:
         note(f"Project {resolved.name!r} has published no releases.")
+
+
+@release_app.command("show")
+def release_show(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Print one release: its id, counts, schema version and manifest hash.
+
+    `schema_version`, `asset_count` and `annotation_count` are the row's read
+    cache of facts inside the manifest; `release verify` cross-checks them.
+    """
+    with opened_workspace(workspace) as service:
+        release = ReleaseService(service).resolve(project, tag)
+    if json_out:
+        document(wire.release(release))
+        return
+    table(
+        _COLUMNS + ("MANIFEST",),
+        [
+            (
+                str(release.id),
+                release.tag,
+                str(release.asset_count),
+                str(release.annotation_count),
+                str(release.schema_version),
+                moment(release.created_at),
+                release.manifest_hash,
+            )
+        ],
+    )
+
+
+@release_app.command("manifest")
+def release_manifest(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    output: Annotated[
+        Path | None,
+        typer.Option(
+            "--output",
+            "-o",
+            dir_okay=False,
+            help="Write the manifest to this file instead of stdout. Refuses an existing file.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Write the release's frozen manifest, byte for byte.
+
+    The bytes are streamed off the blob store and never re-serialized, so they
+    hash to the release's `manifest_hash`. A manifest can be large; `--output`
+    writes it to a file without holding it in memory, and nothing else is
+    printed on stdout. The manifest is JSON either way; `--json` only makes a
+    refusal JSON too.
+    """
+    with opened_workspace(workspace) as service:
+        releases = ReleaseService(service)
+        release = releases.resolve(project, tag)
+        with releases.open_manifest(release) as blob:
+            if output is None:
+                shutil.copyfileobj(blob, typer.get_binary_stream("stdout"))
+                return
+            _write_exclusively(blob, output)
+    note(f"Wrote the manifest of {release.tag!r} ({release.manifest_hash}) to {output}.")
+
+
+def _write_exclusively(source: BinaryIO, target: Path) -> None:
+    """Copy to a sibling file and link it into place, so a failure leaves no partial file."""
+    if target.exists():
+        raise typer.BadParameter(f"{target} already exists", param_hint="--output")
+    partial = target.with_name(f".{target.name}.partial")
+    try:
+        with partial.open("wb") as handle:
+            shutil.copyfileobj(source, handle)
+        try:
+            os.link(partial, target)
+        except FileExistsError as exc:
+            raise typer.BadParameter(f"{target} already exists", param_hint="--output") from exc
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+@release_app.command("assignment")
+def release_assignment(
+    tag: Annotated[str, typer.Argument(help="The release tag, case-sensitively.")],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Materialize the release's split into train, val and test asset ids.
+
+    Computed from the frozen manifest and keyed on content hash, so asking twice
+    gives the same answer. A release published without `--split` is refused with
+    `NO_SPLIT_RECIPE`. Plain output lists one asset per line as `FOLD ASSET`.
+    """
+    with opened_workspace(workspace) as service:
+        releases = ReleaseService(service)
+        assignment = releases.assignment(releases.resolve(project, tag).id)
+    shown = wire.split_assignment(assignment)
+    if json_out:
+        document(shown)
+        return
+    table(
+        ("FOLD", "ASSET"),
+        [
+            *(("train", asset) for asset in shown["train"]),
+            *(("val", asset) for asset in shown["val"]),
+            *(("test", asset) for asset in shown["test"]),
+        ],
+    )
 
 
 @release_app.command("verify")

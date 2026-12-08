@@ -130,12 +130,14 @@ from visionset.kernel.domain import (
     PreLabelRun,
     ProjectDigest,
     ProjectStage,
+    ProjectStats,
     Proposal,
     ProposalOrigin,
     ReleaseDigest,
     ReplayOutcome,
     ReplayResult,
     RestoreSummary,
+    SplitAssignment,
     Task,
     Track,
     TrackDetail,
@@ -325,6 +327,36 @@ DATASET_CHANGE = DatasetChange(
     occurred_at=datetime(2026, 12, 3, 4, 5, 6, 789012, tzinfo=UTC),
 )
 
+PROJECT_STATS = ProjectStats(
+    project_id=PROJECT.id,
+    asset_count=4,
+    annotated_asset_count=2,
+    annotation_count=5,
+    class_count=3,
+    per_class=DATASET_STATS.per_class,
+    last_ingest_at=datetime(2026, 12, 3, 4, 5, 6, 789012, tzinfo=UTC),
+)
+EMPTY_PROJECT_STATS = ProjectStats(
+    project_id=PROJECT.id, asset_count=0, annotated_asset_count=0, annotation_count=0, class_count=0
+)
+TRUNK_FIELDS: dict[str, Any] = {
+    "annotation_count": 5,
+    "label_classes": ("lane", "sign"),
+    "class_counts": (("lane", 2), ("sign", 3)),
+    "promoted_at": datetime(2026, 12, 3, 4, 5, 6, 789012, tzinfo=UTC),
+    "promoted_by_batch_id": BATCH.id,
+    "release_tags": ("v1.0",),
+}
+UNPROMOTED_TRUNK_FIELDS: dict[str, Any] = {
+    "annotation_count": 0,
+    "label_classes": (),
+    "class_counts": (),
+    "promoted_at": None,
+    "promoted_by_batch_id": None,
+    "release_tags": (),
+}
+SPLIT_ASSIGNMENT = SplitAssignment(train=(uuid4(), uuid4()), val=(uuid4(),), test=())
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
     (
@@ -490,6 +522,15 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("geometry_keypoints", wire.geometry(KEYPOINTS), models.KeypointsBody),
     ("dataset_stats", wire.dataset_stats(DATASET_STATS), models.DatasetStatsOut),
     ("dataset_change", wire.dataset_change(DATASET_CHANGE), models.DatasetChangeOut),
+    ("project_stats", wire.project_stats(PROJECT_STATS), models.ProjectStatsOut),
+    ("project_stats_unstamped", wire.project_stats(EMPTY_PROJECT_STATS), models.ProjectStatsOut),
+    ("dataset_asset", wire.dataset_asset(ASSET, **TRUNK_FIELDS), models.DatasetAssetOut),
+    (
+        "dataset_asset_unpromoted",
+        wire.dataset_asset(ASSET, **UNPROMOTED_TRUNK_FIELDS),
+        models.DatasetAssetOut,
+    ),
+    ("split_assignment", wire.split_assignment(SPLIT_ASSIGNMENT), models.SplitAssignmentOut),
     ("class_count", wire.class_count(DATASET_STATS.per_class[0]), models.ClassCountOut),
     ("release", wire.release(RELEASE), models.ReleaseOut),
     ("split_recipe", wire.split_recipe(SPLIT), models.SplitRecipeBody),
@@ -968,6 +1009,11 @@ SHAPES: dict[str, Any] = {
     "geometry_keypoints": shapes.Geometry,
     "dataset_stats": shapes.DatasetStats,
     "dataset_change": shapes.DatasetChange,
+    "project_stats": shapes.ProjectStats,
+    "project_stats_unstamped": shapes.ProjectStats,
+    "dataset_asset": shapes.DatasetAsset,
+    "dataset_asset_unpromoted": shapes.DatasetAsset,
+    "split_assignment": shapes.SplitAssignment,
     "class_count": shapes.ClassCount,
     "release": shapes.Release,
     "split_recipe": shapes.SplitRecipe,

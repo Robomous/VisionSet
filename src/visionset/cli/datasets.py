@@ -24,7 +24,13 @@ from visionset.cli._quality import print_quality
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.kernel.domain import DatasetActor, DatasetChange
-from visionset.kernel.services import DatasetService, ProjectService, QualityService
+from visionset.kernel.services import (
+    DatasetService,
+    ProjectService,
+    QualityService,
+    ReleaseService,
+)
+from visionset.kernel.services.dataset_service import file_name_of
 
 dataset_app = typer.Typer(help="Read and curate a project's dataset.", no_args_is_help=True)
 
@@ -32,6 +38,169 @@ CHANGES_PAGE: Final = 100
 CHANGES_PAGE_MAX: Final = 1000
 
 _CHANGE_COLUMNS: Final = ("OCCURRED", "OPERATION", "ACTOR", "SUBJECTS", "FIRST SUBJECT")
+
+_ASSET_COLUMNS: Final = ("ID", "FILE", "ANNOTATIONS", "CLASSES", "RELEASES")
+
+_ANNOTATION_COLUMNS: Final = ("ID", "CLASS", "GEOMETRY", "PROVENANCE")
+
+
+@dataset_app.command("show")
+def dataset_show(
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Print the project's dataset identity: its id, name and project."""
+    with opened_workspace(workspace) as service:
+        found = ProjectService(service).get_dataset(ProjectService(service).resolve(project).id)
+    if json_out:
+        document(wire.dataset(found))
+        return
+    table(("ID", "NAME"), [(str(found.id), found.name)])
+
+
+@dataset_app.command("stats")
+def dataset_stats(
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Count what the curated trunk holds now, overall and per label class.
+
+    Counts only what promotion put in the dataset; `project stats` counts
+    everything ingested, and the two disagree by design.
+    """
+    with opened_workspace(workspace) as service:
+        dataset = ProjectService(service).get_dataset(ProjectService(service).resolve(project).id)
+        stats = DatasetService(service).stats(dataset.id)
+    shown = wire.dataset_stats(stats)
+    if json_out:
+        document(shown)
+        return
+    table(
+        ("METRIC", "VALUE"),
+        [
+            ("assets", str(shown["asset_count"])),
+            ("annotated assets", str(shown["annotated_asset_count"])),
+            ("annotations", str(shown["annotation_count"])),
+        ],
+    )
+    if shown["classes"]:
+        typer.echo("")
+        table(
+            ("CLASS", "ANNOTATIONS", "ASSETS"),
+            [(c["label_class"], str(c["annotations"]), str(c["assets"])) for c in shown["classes"]],
+        )
+
+
+@dataset_app.command("assets")
+def dataset_assets(
+    project: ProjectOption,
+    limit: Annotated[
+        int | None, typer.Option("--limit", min=1, help="How many members to show at most.")
+    ] = None,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="How many to skip.")] = 0,
+    name: Annotated[
+        str | None,
+        typer.Option("--name", "-q", help="Keep members whose file name contains this."),
+    ] = None,
+    label_class: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--label-class", help="Keep members labeled with this class; repeat for any of several."
+        ),
+    ] = None,
+    release: Annotated[
+        str | None,
+        typer.Option("--release", help="Keep members this release tag names (case-sensitive)."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List the trunk's members in promotion order, each with its labels summarised.
+
+    Order is the stored insertion order, so a page read twice is the same page
+    and promoting a batch appends. `total` counts the narrowed set, not the
+    page; an offset past the end is an empty page. Reads the trunk, never a
+    batch's drafts.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        releases = ReleaseService(service)
+        only = (
+            None
+            if release is None
+            else releases.member_asset_ids(dataset.id, releases.resolve(project, release).id)
+        )
+        found, total = DatasetService(service).asset_page(
+            dataset.id,
+            limit=limit,
+            offset=offset,
+            name=name,
+            label_classes=label_class or (),
+            only=only,
+        )
+        tags = releases.tags_naming(dataset.id, [one.asset.id for one in found])
+    items = [
+        wire.dataset_asset(
+            one.asset,
+            annotation_count=one.annotation_count,
+            label_classes=one.label_classes,
+            class_counts=one.class_counts,
+            promoted_at=one.promoted_at,
+            promoted_by_batch_id=one.promoted_by_batch_id,
+            release_tags=tags.get(one.asset.id, ()),
+        )
+        for one in found
+    ]
+    if json_out:
+        document({"items": items, "total": total})
+        return
+    table(
+        _ASSET_COLUMNS,
+        [
+            (
+                str(one.asset.id),
+                file_name_of(one.asset),
+                str(one.annotation_count),
+                ",".join(one.label_classes) or "-",
+                ",".join(tags.get(one.asset.id, ())) or "-",
+            )
+            for one in found
+        ],
+    )
+    if not found:
+        note(f"No matching assets in {resolved.name!r}'s dataset.")
+    elif offset + len(found) < total:
+        note(f"Showing {len(found)} of {total}; --offset {offset + len(found)} for the next page.")
+
+
+@dataset_app.command("annotations")
+def dataset_annotations(
+    asset_id: Annotated[UUID, typer.Argument(help="A member of the dataset.")],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List the promoted annotations on one dataset member, in the order they were added.
+
+    The trunk's view, so no job is needed; a batch's unpromoted drafts are
+    `annotation list`. Empty for a member nobody labeled. An asset the dataset does
+    not hold is refused with `ASSET_NOT_IN_DATASET`.
+    """
+    with opened_workspace(workspace) as service:
+        dataset = ProjectService(service).get_dataset(ProjectService(service).resolve(project).id)
+        found = DatasetService(service).annotations_for(dataset.id, asset_id)
+    if json_out:
+        document(wire.page([wire.annotation(one) for one in found]))
+        return
+    table(
+        _ANNOTATION_COLUMNS,
+        [(str(one.id), one.label_class, one.geometry.type, one.provenance) for one in found],
+    )
+    if not found:
+        note(f"Asset {asset_id} has no annotations.")
 
 
 @dataset_app.command("quality")

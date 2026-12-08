@@ -19,7 +19,6 @@ from typing import Final
 I_PARITY: Final = 1627
 I_GAPS: Final = 1628
 I_BATCH_CLI: Final = 1619
-I_CLI_READS: Final = 1620
 I_MCP_GAPS: Final = 1622
 
 
@@ -174,7 +173,7 @@ LIMITS: Final[dict[str, Limit]] = {
     "preprocessing-preview": Limit(
         "mcp.md",
         "`POST /projects/{id}/preprocessing-preview`",
-        "renders one asset for the recipe editor; the CLI has no equivalent either",
+        "renders one asset for the recipe editor; the CLI has `recipe preview`",
     ),
     "mcp-no-suggest": Limit(
         "mcp.md", "`POST /inference/suggest`", "the annotator's point-click preview"
@@ -236,22 +235,22 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "list_projects": Operation(_o("project list"), _o("list_projects"), _P),
     "create_project": Operation(_o("project create"), _o("create_project"), _P),
-    "get_project": Operation(_todo(I_GAPS), _o("get_project"), _P),
+    "get_project": Operation(_o("project show"), _o("get_project"), _P),
     "update_project": Operation(_o("project update"), _o("update_project"), _P),
     "delete_project": Operation(_o("project delete"), _o("delete_project"), _P),
-    "get_project_stats": Operation(_todo(I_GAPS), _no("mcp-project-stats"), _P),
-    "get_project_progress": Operation(_todo(I_GAPS), _o("get_project"), _P),
+    "get_project_stats": Operation(_o("project stats"), _no("mcp-project-stats"), _P),
+    "get_project_progress": Operation(_o("project progress"), _o("get_project"), _P),
     "pre_label_project_batches": Operation(
         _o("project pre-label"), _o("pre_label_project"), _P, sdk=_OUTSIDE
     ),
     "create_schema_version": Operation(
         _o("schema apply"), _o("create_schema_version"), _v("schema_create")
     ),
-    "list_schema_versions": Operation(_todo(I_CLI_READS), _FOLDED, _P),
-    "get_schema_version": Operation(_todo(I_CLI_READS), _o("get_schema"), _P),
-    "get_active_schema": Operation(_o("schema list"), _o("get_schema"), _P),
-    "compare_schema_versions": Operation(_todo(I_GAPS), _o("compare_schema_versions"), _P),
-    "preview_schema_change": Operation(_todo(I_GAPS), _o("preview_schema_change"), _P),
+    "list_schema_versions": Operation(_o("schema list"), _FOLDED, _P),
+    "get_schema_version": Operation(_o("schema show"), _o("get_schema"), _P),
+    "get_active_schema": Operation(_o("schema show"), _o("get_schema"), _P),
+    "compare_schema_versions": Operation(_o("schema compare"), _o("compare_schema_versions"), _P),
+    "preview_schema_change": Operation(_o("schema preview"), _o("preview_schema_change"), _P),
     "list_blocking_assets": Operation(_o("schema blocking-assets"), _o("list_blocking_assets"), _P),
     "get_schema_draft": Operation(_o("schema draft show"), _o("get_schema_draft"), _P),
     "save_schema_draft": Operation(_o("schema draft set"), _o("set_schema_draft"), _P),
@@ -260,8 +259,8 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_geometries": Operation(_todo(I_GAPS), _todo(I_GAPS), _P),
     "register_image_source": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
     "register_point_cloud_source": Operation(_o("ingest"), _o("ingest"), _P),
-    "list_sources": Operation(_todo(I_CLI_READS), _o("list_sources"), _P),
-    "get_source": Operation(_todo(I_CLI_READS), _FOLDED, _P),
+    "list_sources": Operation(_o("source list"), _o("list_sources"), _P),
+    "get_source": Operation(_o("source show"), _FOLDED, _P),
     "list_frame_occurrences": Operation(_todo(I_GAPS), _o("list_frame_occurrences"), _P),
     "get_source_calibration": Operation(_o("calibration show"), _o("get_calibration"), _P),
     "set_source_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
@@ -279,14 +278,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "append_video_import_frames": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
     "commit_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
     "start_video_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest_video")),
-    "list_project_assets": Operation(_todo(I_CLI_READS), _o("list_project_assets"), _P),
-    "get_asset": Operation(_todo(I_CLI_READS), _o("get_asset"), _P),
-    "list_asset_batches": Operation(_todo(I_CLI_READS), _o("list_asset_batches"), _P),
+    "list_project_assets": Operation(_o("asset list"), _o("list_project_assets"), _P),
+    "get_asset": Operation(_o("asset show"), _o("get_asset"), _P),
+    "list_asset_batches": Operation(_o("asset batches"), _o("list_asset_batches"), _P),
     "list_asset_occurrences": Operation(_o("track occurrences"), _o("list_asset_occurrences"), _P),
-    "get_asset_content": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
-    "get_asset_thumbnail": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
+    "get_asset_content": Operation(_o("asset content"), _o("get_asset_image"), _P),
+    "get_asset_thumbnail": Operation(_o("asset thumbnail"), _o("get_asset_image"), _P),
     "get_asset_points": Operation(
-        _todo(I_CLI_READS), _o("get_asset_points", "mcp-points-bounded"), _P
+        _o("asset points"), _o("get_asset_points", "mcp-points-bounded"), _P
     ),
     "launch_thumbnail_backfill": Operation(
         _o("backfill-thumbnails"), _o("backfill_thumbnails"), _P
@@ -348,15 +347,15 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "merge_tracks": Operation(_o("track merge"), _o("merge_tracks"), _P),
     "split_track": Operation(_o("track split"), _o("split_track"), _P),
     "delete_track": Operation(_o("track delete"), _o("delete_track"), _P),
-    "get_project_dataset": Operation(_todo(I_GAPS), _FOLDED, _P),
-    "get_dataset": Operation(_todo(I_GAPS), _FOLDED, _P),
-    "dataset_stats": Operation(_todo(I_GAPS), _o("dataset_stats"), _P),
+    "get_project_dataset": Operation(_o("project dataset"), _FOLDED, _P),
+    "get_dataset": Operation(_o("dataset show"), _FOLDED, _P),
+    "dataset_stats": Operation(_o("dataset stats"), _o("dataset_stats"), _P),
     "dataset_quality": Operation(
         _o("dataset quality"), _o("get_quality_report"), _v("quality_dataset")
     ),
-    "list_dataset_assets": Operation(_todo(I_GAPS), _no("mcp-no-agent-caller"), _P),
+    "list_dataset_assets": Operation(_o("dataset assets"), _no("mcp-no-agent-caller"), _P),
     "list_dataset_asset_annotations": Operation(
-        _todo(I_GAPS), _no("mcp-dataset-asset-annotations"), _P
+        _o("dataset annotations"), _no("mcp-dataset-asset-annotations"), _P
     ),
     "remove_dataset_asset": Operation(
         _o("dataset remove-asset"), _no("curation"), _v("dataset_remove_asset")
@@ -368,13 +367,13 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("release publish"), _o("publish_release"), _v("release_publish")
     ),
     "list_releases": Operation(_o("release list"), _o("list_releases"), _P),
-    "get_release": Operation(_todo(I_CLI_READS), _FOLDED, _P),
-    "get_release_manifest": Operation(_todo(I_CLI_READS), _no("mcp-release-membership"), _P),
+    "get_release": Operation(_o("release show"), _FOLDED, _P),
+    "get_release_manifest": Operation(_o("release manifest"), _no("mcp-release-membership"), _P),
     "get_release_assignment": Operation(
-        _todo(I_CLI_READS), _o("list_release_assets", "mcp-release-membership"), _P
+        _o("release assignment"), _o("list_release_assets", "mcp-release-membership"), _P
     ),
     "list_asset_releases": Operation(
-        _todo(I_CLI_READS),
+        _o("asset releases"),
         _o("list_asset_releases"),
         _P,
         rest=_na("no route; the browser reads release tags beside each dataset asset"),
@@ -405,9 +404,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "delete_preprocessing_recipe": Operation(
         _o("recipe delete"), _o("delete_preprocessing_recipe"), _P
     ),
-    "preview_preprocessing": Operation(
-        _no("preprocessing-preview"), _no("preprocessing-preview"), _P
-    ),
+    "preview_preprocessing": Operation(_o("recipe preview"), _no("preprocessing-preview"), _P),
     "list_augmentation_operations": Operation(
         _o("recipe operations"), _o("list_augmentation_operations"), _P, sdk=_OUTSIDE
     ),

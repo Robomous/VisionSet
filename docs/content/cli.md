@@ -27,10 +27,17 @@ visionset init [PATH] [--name NAME]                      # neither --json nor --
 
 visionset project create NAME [--description TEXT]
 visionset project list                                   # --json: each project carries its digest
+visionset project show PROJECT                          # --json: the project, as REST returns it
+visionset project dataset PROJECT                       # the project's one dataset
+visionset project stats PROJECT                         # everything ingested, not the trunk
+visionset project progress PROJECT                      # assets per annotation state, all batches
 visionset project update PROJECT [--name NAME] [--description TEXT]   # at least one; "" clears the description
 visionset project delete PROJECT [--yes]                 # states the cascade, then asks
 visionset schema apply FILE --project P [--description TEXT] [--provenance curated|annotation] [--allow-destructive]
 visionset schema list --project P
+visionset schema show --project P [--version N]          # the active version when omitted
+visionset schema compare FROM TO --project P
+visionset schema preview FILE --project P                # what applying FILE would do, writing nothing
 visionset schema blocking-assets FILE --project P [--limit N] [--offset N]
 visionset schema draft show --project P [--kind curated|annotation]
 visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision N] [--based-on V | --clear-based-on]
@@ -84,9 +91,16 @@ visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N]
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
+visionset dataset show --project P
+visionset dataset stats --project P                      # the trunk, not the project
+visionset dataset assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]
+visionset dataset annotations ASSET_ID --project P       # promoted labels, not a batch's drafts
 visionset dataset remove-asset ASSET_ID --project P      # membership only, no prompt
 visionset dataset changes --project P [--limit N] [--offset N]
 visionset release list --project P
+visionset release show TAG --project P
+visionset release manifest TAG --project P [--output PATH]   # the frozen bytes, unparsed
+visionset release assignment TAG --project P             # asset ids per fold
 visionset release verify TAG --project P
 visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
 visionset export --project P --release TAG --target T|--format F --check   # writes nothing; exit 1 = it loses something
@@ -406,6 +420,14 @@ unless `--yes`. A declined prompt, or one nobody can answer because stdin is not
 refuses with `CONFIRMATION_REQUIRED` at exit 1 and deletes nothing. `--json` prints
 `{"deleted": project}`.
 
+`show PROJECT` → `ProjectService.get` and `preview`, the project `GET /projects/{id}` returns.
+`dataset PROJECT` prints the project's one dataset, the id REST's `/projects/{id}/dataset` turns a
+project into. `stats PROJECT` → `ProjectService.stats`: everything ingested, whatever its batch and
+whether or not it was promoted, so it disagrees by design with `dataset stats`, which counts the
+curated trunk. `progress PROJECT` → `JobService.project_progress`: the assets in each annotation
+state across every batch, with every state present and zeros for a project with no batches. All
+four take the name or id positionally and print, under `--json`, the document REST publishes.
+
 Everything downstream takes `--project` / `-p`, which accepts **a name or an id**. A name matches
 case-insensitively, the way the unique index compares. See
 [projects.md](projects.md#at-a-terminal).
@@ -416,7 +438,12 @@ case-insensitively, the way the unique index compares. See
 and is **the same document** `POST /projects/{id}/schema/versions` takes, with one leniency: a file
 that still spells a class's shape as the old singular `"geometry": "bbox"` is read as `"geometries": ["bbox"]`,
 where REST refuses the old key by name. `list --project P` →
-`SchemaService.list_versions`; the last one is active. `blocking-assets FILE --project P [--limit N] [--offset N]` →
+`SchemaService.list_versions`; the last one is active. `show --project P [--version N]` →
+`SchemaService.get_active`, or `get` with `--version`: one version in full. `compare FROM TO
+--project P` → `SchemaService.compare`, the classified diff REST's `/compare` returns; the order
+matters, and a version against itself is an empty, non-destructive diff. `preview FILE --project P` →
+`SchemaService.preview`: reads the same file `apply` takes and says whether applying it would be
+destructive and whether it would be refused for orphaning annotations, writing nothing. `blocking-assets FILE --project P [--limit N] [--offset N]` →
 `SchemaService.blocking_assets`: reads the same JSON document as a *proposal* and lists the frames
 whose annotations it would orphan - the remedy behind `apply`'s no-override refusal. `--json`
 prints the REST page, `{items, total}`, with `total` every blocking frame; the order is stable, so
@@ -543,6 +570,24 @@ it - is refused with `CALIBRATION_RESOLUTION_MISMATCH`, and clearing
 one that 3D labels still resolve to, or replacing it with a different one, with
 `CALIBRATION_IN_USE` - for an asset, the one in effect, so a first override other than the
 source calibration it inherits is refused too, as is `clear --asset` onto a different one.
+
+### `visionset source` and `visionset asset`
+
+Read-only, and addressed with the project first: `source list PROJECT`, `source show PROJECT
+SOURCE`, `asset list PROJECT`, `asset show PROJECT ASSET`, `asset batches PROJECT ASSET` and `asset releases PROJECT ASSET`. A
+project is a name or an id; a source or asset is a UUID, and one that belongs to another project
+is `SOURCE_NOT_FOUND` or `ASSET_NOT_FOUND`, never an empty answer. A source's `kind` says its
+modality. `asset list` takes `--source ID`, `--limit` and `--offset`, in the REST order (newest
+ingest first, stable inside a run); `--json` is the page or document the REST routes return, and
+`asset batches` and `asset releases` answer an empty page for an asset in no batch or release.
+
+`asset content`, `asset thumbnail` and `asset points` write bytes and **require `--output PATH`**.
+They stream the stored bytes in chunks, replace the file atomically, and never change a
+coordinate: `content` is the asset as ingested, `thumbnail` the cached JPEG (a missing one is
+`THUMBNAIL_NOT_CACHED`; `backfill-thumbnails` fills it), and `points` the VSPC buffer
+`GET .../points` returns, thinned to `--max-points`. `--output -` writes to stdout for a pipe and
+is refused on a terminal or beside `--json`. With `--json` the result is `{path, bytes,
+media_type, ...}`.
 
 ### `visionset batch`
 
@@ -757,7 +802,14 @@ destroyed. It exits 0 whether or not the asset was a member and says which; `--j
 P [--limit N] [--offset N]` → `DatasetService.changes`, the append-only log oldest first, 100
 entries a page by default and at most 1000; `--json` prints the same entries
 `GET /datasets/{id}/changes` does, with `total` counting the whole log. See
-[datasets.md](datasets.md#which-surface-reaches-curation).
+[datasets.md](datasets.md#which-surface-reaches-curation). `show --project P` prints the dataset
+and `stats --project P` counts what the trunk holds, per class, as `GET /datasets/{id}/stats` does.
+`assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]` →
+`DatasetService.asset_page`: the trunk in promotion order, so a page read twice is the same page,
+each member with its label summary, promotion and release tags; `total` counts the narrowed set and
+an offset past the end is an empty page. `annotations ASSET_ID --project P` →
+`DatasetService.annotations_for`: the **promoted** labels, never a batch's drafts (those are
+`annotation list`); an asset the dataset does not hold is `ASSET_NOT_IN_DATASET`.
 
 ### `visionset release` and `visionset export`
 
@@ -765,6 +817,7 @@ entries a page by default and at most 1000; `--json` prints the same entries
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
 When `--allow-unreviewed` lifted the guard, stderr also says how many assets the consent covered,
 and `--json` carries the same count as `unreviewed_asset_count`.
+`release show TAG --project P` prints one release. `release manifest TAG --project P [--output PATH]` streams the frozen manifest unparsed, so the bytes hash to `manifest_hash`: to stdout, or with `--output` to a file it refuses to overwrite, written whole or not at all. `release assignment TAG --project P` → `ReleaseService.assignment`, the asset ids of each fold; a release with no recipe is `NO_SPLIT_RECIPE`.
 `release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units, groups (a `GROUPS` column, for a grouped recipe only) and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
@@ -845,6 +898,12 @@ its parameters, semantics, loss and tasks; `--json` prints the document that
 `GET /augmentation-operations` and the `list_augmentation_operations` tool publish. A step's `version`
 and `params` are written with `--spec FILE`, and `recipe show --json` prints them back in the
 shape `--spec` reads.
+
+`recipe preview --project P --asset ID --output FILE` renders one asset through a spec as an
+export would (`--spec FILE` or the flag form, `--variant N`, `--showcase`, `--target`) and writes
+the image, at most 512 pixels on its longer side. Nothing is saved. `--json` prints the document
+`POST /projects/{id}/preprocessing-preview` returns, with `image_base64` replaced by `path` and
+`bytes`.
 
 `recipe assess --project P --release TAG` (with `--target` or `--format`, exactly one, as for
 `export`) judges a draft before it is saved: the spec comes from `--spec FILE` or the same flag
@@ -1002,14 +1061,8 @@ Use the comparison below to find which surface offers an operation.
 
 | Capability | Reachable over |
 | --- | --- |
-| `project show`, `source list`, a project's asset listing and asset images (a batch's is `batch assets`) | REST, MCP |
-| Dataset stats | REST, MCP |
-| Schema compare and schema preview | REST, MCP |
-| A release's manifest and fold assignment (`release split-report` is on the CLI) | REST |
-| Project stats, an asset's batches, a trunk asset's annotations | REST |
 | Model-suggested bounds | REST |
 | Ingest jobs, video imports, background jobs, and the home summary | REST |
-| Preprocessing preview | REST |
 
 The CLI does not expose these. `job mark` moves progress and writes no labels; labels are
 written by `annotation` and `pre-label`.

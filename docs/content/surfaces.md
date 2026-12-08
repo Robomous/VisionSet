@@ -21,6 +21,9 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Rename a project or edit its description | yes | `PATCH /projects/{id}` | `project update … --name`, `--description` | `update_project` with `name`, `description` |
 | Read workspace settings | yes, read-only: Settings shows integrations and the job executor | `GET /settings` | `settings` | `get_workspace_settings` |
 | Define a schema | yes | yes | `schema apply`, `schema draft ...` | `create_schema_version`, `*_schema_draft` |
+| Read a project, its dataset identity, stats and progress | yes | `GET /projects/{id}`, `/stats`, `/progress`, `GET /projects/{id}/dataset` | `project show`, `project dataset`, `project stats`, `project progress` | `get_project` (project, dataset and progress together) |
+| Read schema versions and compare or preview a change | yes | `GET .../schema`, `/versions`, `/versions/{n}`, `/compare`, `POST .../preview` | `schema show [--version N]`, `schema list`, `schema compare`, `schema preview` | `get_schema`, `compare_schema_versions`, `preview_schema_change` |
+| Read a project's sources and assets | yes | `GET .../sources`, `GET .../assets`, `GET .../assets/{asset_id}` and its `/batches` | `source list`, `source show`, `asset list`, `asset show`, `asset batches` | `list_sources`, `list_project_assets` |
 | Add still images | upload | multipart upload, then an ingest job | `ingest DIR` (a directory on this machine) | `ingest` (same) |
 | Add point-cloud scans | upload, with a frame chosen on the screen | multipart upload with a `frame`, then an ingest job | `ingest DIR --point-clouds FRAME` | `ingest` with `frame` |
 | Import a labeled dataset | - | - | `import FORMAT DIR` (a directory on this machine) | `inspect_import`, `import_dataset` (same) |
@@ -30,8 +33,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Work a job: read assets, set progress, name an assignee | yes | yes | `job next`, `job mark`, `job assign` | `next_pending_assets`, `set_asset_progress` |
 | Confirm a job's pre-labeled assets in bulk, unseen | no: **Confirm labels** one frame at a time | `POST /jobs/{id}/confirm-pre-labeled` | `job confirm-pre-labeled` | `confirm_pre_labeled` |
 | Create and edit annotations | yes | yes | `annotation add`, `annotation update`, `annotation delete`, `annotation list` (a JSON payload from a file or stdin) | `add_annotations`, `update_annotations`, `delete_annotations` |
-| See the image | yes | yes | no | `get_asset_image` |
-| View a scan | a 3D view | `GET .../points` (thinned points) | no | `get_asset_image` (the top-down thumbnail only) |
+| See the image | yes | yes | `asset content`, `asset thumbnail` (a file written with `--output`) | `get_asset_image` |
+| View a scan | a 3D view | `GET .../points` (thinned points) | `asset points` (the same buffer, written with `--output`) | `get_asset_image` (the top-down thumbnail only) |
 | Tracks across frame occurrences in a sequence | The annotator's Tracks popover | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `*_track`, `*_tracks`, `get_track_status` |
 | Camera calibration of a source or an asset | - | `GET/PUT/DELETE .../calibration` | `calibration show/set/clear` | `get_calibration`, `set_calibration`, `clear_calibration` |
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
@@ -44,12 +47,15 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Configure model connections | yes | yes | `inference ...` | `*_inference_connection`, `download_connection_weights` |
 | Complete a batch and promote | yes | yes | `batch complete --promote`, `batch finish --promote` | `complete_batch`, `finish_batch`, `promote_batch` |
 | Publish and verify a release | yes | yes | `release publish`, `release verify` | `publish_release`, `verify_release` |
+| Read the dataset, its stats, members and a member's promoted annotations | yes | `GET /datasets/{id}`, `/stats`, `/assets`, `/assets/{asset_id}/annotations` | `dataset show`, `dataset stats`, `dataset assets`, `dataset annotations` | `dataset_stats` |
+| Read a release, its frozen manifest and its fold assignment | yes | `GET /releases/{id}`, `/manifest`, `/assignment` | `release show`, `release manifest [--output PATH]`, `release assignment` | **no** |
 | Remove an asset from the dataset | yes | `DELETE /datasets/{id}/assets/{asset_id}` | `dataset remove-asset` | **no** |
 | Read the dataset's change log | the *Changes* panel | `GET /datasets/{id}/changes` | `dataset changes` | `list_dataset_changes` |
 | Quality report of a dataset or a release | yes, the Dataset section's *Quality* panel (draft, release) | `GET /datasets/{id}/quality`, `GET /releases/{id}/quality` | `dataset quality`, `release quality` | `get_quality_report` |
 | See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
+| Render one asset through a recipe spec | yes, the recipe editor | `POST /projects/{id}/preprocessing-preview` | `recipe preview` | **no** |
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |
 | List the registered augmentation operations | no | `GET /augmentation-operations` | `recipe operations` | `list_augmentation_operations` |
 | List the recipe presets | yes | `GET /recipe-presets` | `recipe presets` | `list_recipe_presets` |

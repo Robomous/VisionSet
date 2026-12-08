@@ -11,6 +11,7 @@ from visionset import __version__
 from visionset.cli._errors import unexpected_failure
 from visionset.cli._output import document, reset_json_requested
 from visionset.cli.annotations import annotation_app
+from visionset.cli.assets import asset_app
 from visionset.cli.batches import batch_app
 from visionset.cli.calibration import calibration_app
 from visionset.cli.datasets import dataset_app
@@ -29,6 +30,7 @@ from visionset.cli.releases import release_app
 from visionset.cli.schemas import schema_app
 from visionset.cli.server import server
 from visionset.cli.settings import settings
+from visionset.cli.sources import source_app
 from visionset.cli.targets import target_app
 from visionset.cli.tokens import token_app
 from visionset.cli.tracks import track_app
@@ -92,6 +94,8 @@ app.command("init")(init)
 app.add_typer(project_app, name="project")
 app.add_typer(schema_app, name="schema")
 app.command("ingest")(ingest)
+app.add_typer(source_app, name="source")
+app.add_typer(asset_app, name="asset")
 app.command("import")(import_dataset)
 app.add_typer(calibration_app, name="calibration")
 app.add_typer(batch_app, name="batch")
