@@ -26,7 +26,7 @@ I_MCP_GAPS: Final = 1622
 
 @dataclass(frozen=True)
 class Limit:
-    """A stated limit: the sentence in ``docs/content/<doc>`` that must keep saying it."""
+    """A stated limit: the sentence in the named docs page that must keep saying it."""
 
     doc: str
     sentence: str

@@ -158,9 +158,7 @@ def violations(
         if not limit.reason.strip():
             out.append(f"limit {name!r} has no reason")
         if limit.sentence not in read_doc(limit.doc):
-            out.append(
-                f"docs/content/{limit.doc} no longer states limit {name!r}: {limit.sentence!r}"
-            )
+            out.append(f"{limit.doc} no longer states limit {name!r}: {limit.sentence!r}")
     return out
 
 
