@@ -78,7 +78,9 @@ class FakePool:
         *,
         produces: frozenset[GeometryType] = BOXES,
         segmenter: bool = False,
+        capability: ModelCapability = ModelCapability.TEXT_DETECT,
     ) -> None:
+        self.capability = capability
         self.regions = regions
         self.produces = produces
         self.segmenter = segmenter
@@ -88,7 +90,7 @@ class FakePool:
         return FakeSegmenter() if self.segmenter else FakeProvider(self)
 
     def served(self, connection: InferenceConnection, *, workspace_root: Path) -> ServedFamily:
-        return ServedFamily(capability=ModelCapability.TEXT_DETECT, produces=self.produces)
+        return ServedFamily(capability=self.capability, produces=self.produces)
 
 
 class World:
@@ -273,6 +275,16 @@ def test_a_region_off_the_asset_is_dropped(world: World) -> None:
 def test_a_point_segmenter_is_refused_before_anything_is_asked(world: World) -> None:
     with pytest.raises(UnsupportedPrompt):
         world.detect(FakePool(segmenter=True))
+
+
+def test_a_class_list_detector_is_refused_a_phrase_before_anything_is_asked(
+    world: World,
+) -> None:
+    pool = FakePool((box(5, 5),), capability=ModelCapability.CLASS_LIST)
+
+    with pytest.raises(UnsupportedPrompt):
+        world.detect(pool)
+    assert pool.requests == []
 
 
 def test_an_asset_of_another_project_is_not_found(world: World) -> None:

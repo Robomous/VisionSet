@@ -645,8 +645,10 @@ test("the whole cycle, from opening the app to a downloaded export", async ({ pa
     // would die on a bare, undiagnosable timeout on such an installation.
     // Assert the seed landed on a curated model before waiting on the price
     // probe only a curated model triggers.
+    // `.first()`: a checkpoint offered for several tasks is listed, and checked,
+    // under each of their headings.
     await expect(
-      page.getByTestId("connection-model").getByRole("radio", { checked: true }),
+      page.getByTestId("connection-model").getByRole("radio", { checked: true }).first(),
     ).not.toHaveText(/Custom model/);
 
     // Let the seeded model's size probe settle before moving off it: clicking

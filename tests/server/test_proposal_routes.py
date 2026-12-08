@@ -10,6 +10,11 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from tests.inference._scripted_pose import (
+    install_pose_pool,
+    person_class,
+    reordered_person,
+)
 from tests.server._api import api_client
 from tests.server._flow import asset_ids, batch_from_ingest, open_job, project_with_schema
 from tests.server._jobs import InlineDispatcher
@@ -441,3 +446,63 @@ def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
 
     assert response.status_code == 422, response.text
     assert response.json()["code"] == code
+
+
+@pytest.fixture()
+def pose_world(tmp_path: Path) -> Iterator[Pipeline]:
+    runner = InlineDispatcher()
+    with api_client(tmp_path / "ws", dispatcher=runner) as client:
+        detector = _stand_in(client, runner, "words", STUB_TEXT_REVISION)
+        estimator = _stand_in(client, runner, "poses", "stub")
+        batch_id, job_id = open_job(client, runner, tmp_path, images=1, classes=[person_class()])
+        asset_id = asset_ids(client, batch_id)[0]
+        yield Pipeline(
+            client, f"/jobs/{job_id}/assets/{asset_id}/proposals", detector, estimator, estimator
+        )
+
+
+def test_a_detector_and_a_pose_model_propose_one_person_with_both_stages_recorded(
+    pose_world: Pipeline, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_pose_pool(monkeypatch, pose_world.detector)
+
+    response = pose_world.client.post(
+        pose_world.proposals_url,
+        json={"connection_id": pose_world.detector, "pose_connection_id": pose_world.segmenter},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    (proposal,) = body["proposals"]
+    assert (proposal["label_class"], proposal["geometry"]["type"], proposal["task"]) == (
+        "person",
+        "keypoints",
+        "pose",
+    )
+    assert [one["component"]["role"] for one in body["origin"]["components"]] == [
+        "detector",
+        "pose_estimator",
+    ]
+
+
+def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    runner = InlineDispatcher()
+    with api_client(tmp_path / "ws", dispatcher=runner) as client:
+        detector = _stand_in(client, runner, "words", STUB_TEXT_REVISION)
+        estimator = _stand_in(client, runner, "poses", "stub")
+        batch_id, job_id = open_job(
+            client, runner, tmp_path, images=1, classes=[reordered_person()]
+        )
+        asset_id = asset_ids(client, batch_id)[0]
+        pool = install_pose_pool(monkeypatch, detector)
+
+        response = client.post(
+            f"/jobs/{job_id}/assets/{asset_id}/proposals",
+            json={"connection_id": detector, "pose_connection_id": estimator},
+        )
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "KEYPOINT_SKELETON_MISMATCH"
+    assert (pool.detector_asked, pool.estimator_asked) == ([], [])

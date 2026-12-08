@@ -36,7 +36,8 @@
  */
 
 import type { KnownMembers } from "../generated/api";
-import { offeredEntries, type OfferedEntry } from "../data/modelOffers";
+import { offeredEntries, offersOf, type OfferedEntry } from "../data/modelOffers";
+import { offerLabel } from "./modelCopy";
 import { SUGGEST_CAPABILITY, type CuratedEntry, type InstalledProvider, type Precision } from "../data/inferenceQueries";
 
 export type { Precision };
@@ -99,8 +100,15 @@ export function precisionOn(device: string, current: Precision): Precision {
   return offered.includes(current) ? current : offered[0]!;
 }
 
+interface PromptHeading {
+  /** The task the heading names; a legacy entry declaring only this prompt is read as it. */
+  readonly task?: string;
+  readonly label: string;
+}
+
 /**
- * The heading each ability gets in the model select.
+ * The heading each prompt gets in the model select when it is asked for the task
+ * the heading names. Any other pairing reads through {@link offerLabel}.
  *
  * A `Record` over the vocabulary's *known* members, so a member added to the
  * kernel fails this build until its heading exists — the same enforcement
@@ -108,32 +116,31 @@ export function precisionOn(device: string, current: Precision): Precision {
  * the copy a plugin does not ship: a driver declares which ability it serves and
  * never how that ability is named on screen.
  */
-const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
-  point_suggest: "Segment — click to mask",
-  text_detect: "Detect — describe in text",
-  class_list: "Detect — from the model's own classes",
-  unprompted: "Answer — no prompt needed",
-  box_suggest: "Segment — outline a box",
+const PROMPT_HEADING: Record<KnownMembers["ModelCapability"], PromptHeading> = {
+  point_suggest: { task: "segment", label: "Segment — click to mask" },
+  text_detect: { task: "detect", label: "Detect — describe in text" },
+  class_list: { task: "detect", label: "Detect — from the model's own classes" },
+  unprompted: { label: "Answer — no prompt needed" },
+  box_suggest: { task: "segment", label: "Segment — outline a box" },
 };
 
 /**
- * The heading over a model whose first offer is a pose. A prompt kind says how a
- * model is asked, not what it answers: a box prompt answered with joints is not an
- * outline, so pose is grouped by its task.
+ * A box prompt says how a model is asked, not what it answers: joints are not an
+ * outline, so a pose offer gets its own heading rather than the box-outline one.
  */
-const POSE_GROUP = { key: "pose", label: "Pose — joints of each person" } as const;
+const POSE_HEADING = { task: "pose", prompt: "box_suggest", label: "Pose — joints of each person" } as const;
 
-const GROUP_ORDER: readonly (readonly [string, string])[] = [...Object.entries(CAPABILITY_GROUP), [POSE_GROUP.key, POSE_GROUP.label]];
+function headingFor(prompt: string): PromptHeading | undefined {
+  return Object.hasOwn(PROMPT_HEADING, prompt) ? PROMPT_HEADING[prompt as KnownMembers["ModelCapability"]] : undefined;
+}
 
-function groupKey(entry: OfferedEntry): string {
-  const first = entry.offers?.[0];
-  if (first?.task === POSE_GROUP.key) return POSE_GROUP.key;
-  return first?.prompt ?? entry.capability;
+function groupKey(task: string | undefined, prompt: string): string {
+  return task === undefined ? prompt : `${task}:${prompt}`;
 }
 
 /** One heading in the select, and the offers under it. */
 export interface CatalogGroup<T extends OfferedEntry = OfferedEntry> {
-  /** The capability value the group holds. */
+  /** The `task:prompt` pair the group holds, or the bare capability of a legacy entry with no task. */
   readonly key: string;
   readonly label: string;
   readonly entries: readonly T[];
@@ -158,41 +165,71 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Off
 }
 
 /**
- * The offers under their headings, in the order the dashboard reads abilities.
+ * The offers under their headings: one group per `(task, prompt)` pair, and an
+ * entry under **every** pair one of its offers answers — once each, keeping one
+ * identity across them, never under a pair it does not offer. An entry with no
+ * declared offers is read through its legacy `capability` and the task that
+ * prompt's heading names.
+ *
+ * The five headed pairs come first, in the order the dashboard reads abilities;
+ * any other pair follows in the order the catalog first mentions it — a `Map`
+ * keeps insertion order, so the ordering is the installation's rather than an
+ * alphabetisation nobody asked for.
  *
  * A group with nothing in it is **not** rendered — an empty group in a select is
  * a heading over nothing — on the rule the Models page's filters follow when
  * they withhold a dimension below two values.
  *
- * An ability this build has no heading for is shown under its own value rather
- * than dropped. The capability vocabulary is open, so a newer server or an
- * installed driver may name one — and hiding it would hide a model the
- * installation can actually run.
+ * A pair this build has no heading for is named by {@link offerLabel}, and a
+ * prompt it has never heard of reads as itself rather than being dropped: the
+ * vocabularies are open, and hiding one would hide a model the installation can
+ * actually run.
  */
 export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
-  const held = new Map<string, T[]>();
-  for (const entry of entries) {
-    const key = groupKey(entry);
-    const bucket = held.get(key);
-    if (bucket === undefined) held.set(key, [entry]);
-    else bucket.push(entry);
+  const held = new Map<string, { label: string; entries: T[] }>();
+  function hold(key: string, label: string, entry: T): void {
+    const group = held.get(key);
+    if (group === undefined) held.set(key, { label, entries: [entry] });
+    else if (!group.entries.includes(entry)) group.entries.push(entry);
   }
 
-  const groups: CatalogGroup<T>[] = [];
-  const named = new Set<string>();
-  for (const [key, label] of GROUP_ORDER) {
-    named.add(key);
-    const under = held.get(key);
-    if (under !== undefined) groups.push({ key, label, entries: under });
+  for (const entry of entries) {
+    const offers = offersOf(entry);
+    if (offers.length === 0) {
+      const heading = headingFor(entry.capability);
+      hold(groupKey(heading?.task, entry.capability), heading?.label ?? entry.capability, entry);
+      continue;
+    }
+    for (const offer of offers) {
+      const heading = headingFor(offer.prompt);
+      const label =
+        offer.task === POSE_HEADING.task && offer.prompt === POSE_HEADING.prompt
+          ? POSE_HEADING.label
+          : heading?.task === offer.task
+            ? heading.label
+            : offerLabel(offer);
+      hold(groupKey(offer.task, offer.prompt), label, entry);
+    }
   }
-  // Then whatever was offered that this build cannot name, in the order the
-  // catalog first mentions it — a `Map` keeps insertion order, so the ordering is
-  // the installation's rather than an alphabetisation nobody asked for.
-  for (const [capability, under] of held) {
-    if (named.has(capability)) continue;
-    groups.push({ key: capability, label: capability, entries: under });
+
+  const headed = new Set([
+    ...Object.entries(PROMPT_HEADING).map(([prompt, heading]) => groupKey(heading.task, prompt)),
+    groupKey(POSE_HEADING.task, POSE_HEADING.prompt),
+  ]);
+  const groups: CatalogGroup<T>[] = [];
+  for (const key of headed) {
+    const group = held.get(key);
+    if (group !== undefined) groups.push({ key, ...group });
+  }
+  for (const [key, group] of held) {
+    if (!headed.has(key)) groups.push({ key, ...group });
   }
   return groups;
+}
+
+function answersPrompt(entry: OfferedEntry, prompt: string): boolean {
+  const offers = offersOf(entry);
+  return offers.length === 0 ? entry.capability === prompt : offers.some((offer) => offer.prompt === prompt);
 }
 
 /** Whether the project has admitted this checkpoint revision to be offered by name. */
@@ -210,11 +247,11 @@ export function isAdmitted(entry: Pick<CuratedEntry, "admission">): boolean {
  * consumes a suggestion is the editor's suggest tool, and opening on a model
  * nothing in the app can ask would be a default that leads nowhere.
  */
-export function defaultEntry(entries: readonly CuratedEntry[]): CuratedEntry | undefined {
+export function defaultEntry<T extends OfferedEntry>(entries: readonly T[]): T | undefined {
   const admitted = entries.filter(isAdmitted);
   const preferred = admitted.find((entry) => entry.model_id === PREFERRED_MODEL_ID);
   if (preferred !== undefined) return preferred;
-  return admitted.find((entry) => entry.capability === SUGGEST_CAPABILITY);
+  return admitted.find((entry) => answersPrompt(entry, SUGGEST_CAPABILITY));
 }
 
 /**

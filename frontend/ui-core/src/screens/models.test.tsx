@@ -1949,12 +1949,18 @@ it("puts no admission badge on an admitted connection, and the sheet says it is 
 
 it("flags a pending entry, disables a denied one with its reason, and never opens on either", async () => {
   const served = structuredClone(SERVED) as {
-    items: { offers?: Record<string, unknown>; curated: { model_id: string; family: string; admission: { state: string; reason: string | null } }[] }[];
+    items: {
+      offers?: Record<string, unknown>;
+      curated: { model_id: string; family: string; capability: string; admission: { state: string; reason: string | null } }[];
+    }[];
   };
+  // Each family offers what its entry declares, so the detector is no point-prompt fallback.
+  const offerOf = (capability: string) =>
+    capability === "text_detect"
+      ? { task: "detect", prompt: "text_detect", produces: ["bbox"], modality: "image" }
+      : { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" };
   for (const item of served.items) {
-    item.offers = Object.fromEntries(
-      item.curated.map((entry) => [entry.family, [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }]]),
-    );
+    item.offers = Object.fromEntries(item.curated.map((entry) => [entry.family, [offerOf(entry.capability)]]));
     for (const entry of item.curated) {
       if (entry.model_id === SAM_BASE_PLUS) entry.admission = { state: "denied", reason: "The weights licence forbids redistribution." };
       if (entry.model_id === SAM3) entry.admission = { state: "pending", reason: "Weight licence not reviewed." };
@@ -1983,6 +1989,39 @@ it("flags a pending entry, disables a denied one with its reason, and never open
   expect(modelRow(SAM3).getAttribute("aria-checked")).toBe("false");
   expect(denied.getAttribute("aria-checked")).toBe("false");
   expect(screen.getAllByTestId("admission-badge")).toHaveLength(1);
+});
+
+it("lists a multi-offer checkpoint under each pair it offers as one choice with one tab stop", async () => {
+  const served = structuredClone(SERVED) as {
+    items: { offers?: Record<string, unknown>; curated: { model_id: string; family: string }[] }[];
+  };
+  for (const item of served.items) {
+    item.offers = Object.fromEntries(
+      item.curated.map((entry) => [
+        entry.family,
+        entry.model_id === SAM3
+          ? [
+              { task: "segment", prompt: "box_suggest", produces: ["polygon"], modality: "image" },
+              { task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" },
+            ]
+          : [{ task: "segment", prompt: "point_suggest", produces: ["polygon"], modality: "image" }],
+      ]),
+    );
+  }
+  listing([]);
+  catalog(served);
+  renderModels();
+
+  await openNew();
+  const list = await screen.findByTestId("connection-model");
+  const rows = within(list).getAllByTestId(`model-option-${SAM3}`);
+  expect(rows).toHaveLength(2);
+  expect(within(list).getAllByTestId(`model-option-${SAM_BASE_PLUS}`)).toHaveLength(1);
+
+  await userEvent.click(rows[1]!);
+  await waitFor(() => expect(rows.every((row) => row.getAttribute("aria-checked") === "true")).toBe(true));
+  expect(rows.map((row) => row.tabIndex)).toEqual([0, -1]);
+  expect(within(list).getAllByRole("radio").filter((radio) => radio.tabIndex === 0)).toHaveLength(1);
 });
 
 it("says the catalog is being read rather than showing a dead control", async () => {

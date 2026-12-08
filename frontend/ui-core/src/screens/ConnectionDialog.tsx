@@ -888,7 +888,7 @@ function ModelList({
       onKeyDown={onKeyDown}
       className="vs-scroll-fade-y flex max-h-[min(17rem,38dvh)] flex-col overflow-y-auto rounded-xl border border-border p-1"
     >
-      {groups.map((group) => (
+      {groups.map((group, at) => (
         <div key={group.key} className="flex flex-col">
           <p className="px-2.5 pt-2 pb-1 text-[11px] font-medium text-muted-foreground">{group.label}</p>
           {group.entries.map((entry) => (
@@ -896,7 +896,9 @@ function ModelList({
               key={entry.model_id}
               entry={entry}
               selected={choice === entry.model_id}
-              tabbable={tabbable === entry.model_id}
+              // A model listed under several headings is one choice, so it is
+              // one tab stop: the first heading that lists it.
+              tabbable={tabbable === entry.model_id && !groups.slice(0, at).some((earlier) => earlier.entries.includes(entry))}
               onSelect={() => onChoose(entry.model_id)}
             />
           ))}

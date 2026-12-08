@@ -206,10 +206,15 @@ evidence ids and no `target` report.
   Pre-labeling a job, batch or project still asks one model, so it does not offer the pipeline.
   The pipeline answers `polygon` and refuses `bbox` or a mask class rather than converting, and
   claims no semantic or panoptic output. Oriented-box inference is not offered: no evaluated
-  checkpoint was admitted, while drawing and editing oriented boxes by hand is unaffected. A label
-  loaded from the server and brought back by an undo after a page reload cannot be re-recorded with
-  its two stages, because the page no longer knows the connections, so the editor warns that the
-  record is not kept.
+  checkpoint was admitted, while drawing and editing oriented boxes by hand is unaffected.
+- **A model label brought back by an undo or redo after a page reload loses its model record in
+  the editor, whichever model made it.** The shared contract keeps ordered stages (the `components`
+  column from migration 34, `InferenceProvenanceOut.components`), so a stored label still lists
+  every stage. The loss is an editor restoration limit: a restored label whose stored record
+  carries `inference` but has no claim in the page (`warnUnclaimed`) is re-created without it,
+  because a stored record holds no connection ids to claim and a write requires a claim on a live
+  connection. The editor warns when it happens, for a single model and for detect and outline
+  alike. Tracked in #1518.
 - **RTMPose body keypoints run only behind a detector, and only as a proposal.** One checkpoint is
   curated: RTMPose-m, COCO, 256 x 192, as this project's ONNX conversion. It answers COCO's 17
   joints and nothing else, so a `keypoints` class with another skeleton or another joint order is
