@@ -239,10 +239,11 @@ def cancel_pre_label(job_id: JobRef) -> JobDetail:
 
     Answers `get_job`'s shape. `pre_label_run.state` reads `cancelled` once the run has
     stopped (a running one may still read `running` for a moment). A run whose process
-    is gone is only asked, and stays `running` until it is recovered: one a stopped
-    server held, at that server's next start; one held on another machine or under
-    Windows, never automatically. A job with no live run is answered unchanged, so
-    cancelling twice is not an error.
+    is gone is only asked, and stays `running` until it is recovered: one provably gone
+    on this machine, by the next launch or server start; one whose owner cannot be shown
+    alive (`pre_label_run.owner_liveness` reads `unknown`), only when the operator abandons
+    it, which this server does not offer - ask them. A job with no live run is answered
+    unchanged, so cancelling twice is not an error.
 
     Proposals are not runs: `propose_annotations` writes nothing and
     `accept_proposals` lands whole or not at all, so neither is cancelled here.

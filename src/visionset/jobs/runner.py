@@ -57,6 +57,7 @@ from visionset.jobs._tracking import (
 from visionset.jobs._worker import WorkerResult, execute
 from visionset.jobs.context import initialize_worker
 from visionset.jobs.registry import resolve
+from visionset.kernel.adapters.process_owner import DISPATCHER_KIND, owner_tag
 from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobFailed,
@@ -80,6 +81,9 @@ DEFAULT_POLL_INTERVAL_S: Final = 0.5
 
 #: The default pool size. See the module docstring: a property of the store.
 DEFAULT_WORKERS: Final = 1
+
+#: The kind a dispatcher's claim names in ``worker`` before its host and process.
+DISPATCHER_WORKER: Final = DISPATCHER_KIND
 
 #: What a job's ``error`` says when the server died holding it.
 ORPHAN_REASON: Final = "the server stopped while this job was running"
@@ -132,6 +136,9 @@ class JobRunner:
         self._poll_interval_s = poll_interval_s
         self._progress_min_interval_s = progress_min_interval_s
         self._executor_factory = executor_factory or _spawn_pool
+        #: The ``worker`` every claim names: this process, so a row a crashed
+        #: server held reads as gone and one a live server holds is never swept.
+        self._worker = owner_tag(DISPATCHER_WORKER)
 
         self._executor: Executor | None = None
         self._thread: threading.Thread | None = None
@@ -272,7 +279,7 @@ class JobRunner:
         if self._stopping.is_set():
             return None
         try:
-            return self._queue.claim("dispatcher")
+            return self._queue.claim(self._worker)
         except VisionSetError:
             # A busy or damaged store. Logged at debug because contention is
             # ordinary here — the poll runs forever — and the remedy is the next
@@ -313,6 +320,7 @@ class JobRunner:
                 dict(job.payload),
                 self._progress_min_interval_s,
                 tracking,
+                job.worker,
             )
         except (BrokenExecutor, RuntimeError) as exc:
             # RuntimeError is what an already-shut-down executor raises.
@@ -375,7 +383,7 @@ class JobRunner:
             return
 
         state = BackgroundJobState.CANCELLED if outcome.cancelled else BackgroundJobState.SUCCEEDED
-        self._finish(
+        landed = self._finish(
             job,
             BackgroundJobOutcome(
                 state=state,
@@ -385,7 +393,7 @@ class JobRunner:
                 failures=outcome.failures,
             ),
         )
-        if state is BackgroundJobState.SUCCEEDED:
+        if landed and state is BackgroundJobState.SUCCEEDED:
             self._announce(
                 BackgroundJobSucceeded(
                     job_id=job.id,
@@ -399,27 +407,32 @@ class JobRunner:
         return None if self._error_code is None else self._error_code(exc)
 
     def _settle_failure(self, job: BackgroundJob, error: str, code: str | None = None) -> None:
-        self._finish(
+        if not self._finish(
             job, BackgroundJobOutcome(state=BackgroundJobState.FAILED, error=error, error_code=code)
-        )
+        ):
+            return
         self._announce(
             BackgroundJobFailed(job_id=job.id, job_type=job.type, error=error, attempt=job.attempt)
         )
 
-    def _finish(self, job: BackgroundJob, outcome: BackgroundJobOutcome) -> None:
+    def _finish(self, job: BackgroundJob, outcome: BackgroundJobOutcome) -> bool:
+        """Write ``outcome`` while this claim still holds the row; say whether it landed."""
         try:
-            self._queue.finish(job.id, outcome)
+            self._queue.finish(job.id, outcome, worker=job.worker)
         except VisionSetError:
-            # The row was deleted, or is no longer running because a cancel
-            # settled it first. Either way the work is over and there is nothing
-            # left to write — losing the run over a missing receipt would be the
-            # worse answer, which is the rule ``_record_progress`` already states.
+            # The row was deleted, or is no longer running because a cancel or an
+            # explicit abandon settled it first. Either way the work is over and
+            # there is nothing left to write — losing the run over a missing
+            # receipt would be the worse answer, which is the rule
+            # ``_record_progress`` already states.
             _logger.warning(
                 "job %s finished as %s but its row would not take it",
                 job.id,
                 outcome.state,
                 exc_info=True,
             )
+            return False
+        return True
 
     def _announce(self, event: BackgroundJobSucceeded | BackgroundJobFailed) -> None:
         """Publish on the API process's bus. See the events' own docstrings.

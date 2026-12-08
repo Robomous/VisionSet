@@ -29,6 +29,7 @@ from pydantic import JsonValue
 from visionset.inference import outcome_result, pre_label
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
+from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     BATCH_JOB_KEY,
@@ -131,6 +132,11 @@ def run(
     and ``prompt``, when the launch named them, choose among the model's offers;
     absent, the run asks what it always asked. ``label_policy`` absent is
     ``multi_label``.
+
+    **It writes only while its claim holds.** The dispatcher's reporter carries
+    the claim as a fence, and every frame's write checks it first, so a row
+    abandoned or swept under this run stops it at its next frame with
+    ``PreLabelRunSuperseded`` and nothing more written.
     """
     if reporter.is_cancelled():
         return {}
@@ -164,6 +170,7 @@ def run(
     # Never a ``with``: the handle belongs to the worker and outlives this task.
     # See ``jobs/context.py``.
     workspace = workspace_for(workspace_root)
+    fence = reporter.fence if isinstance(reporter, SqliteProgressReporter) else None
     outcome = pre_label(
         workspace,
         job_id=job_id,
@@ -174,5 +181,6 @@ def run(
         **chosen,  # type: ignore[arg-type]
         on_progress=lambda done, total: reporter.report(processed=done, total=total),
         should_stop=reporter.is_cancelled,
+        fence=fence,
     )
     return outcome_result(outcome, job_id=job_id, batch_id=batch_id)

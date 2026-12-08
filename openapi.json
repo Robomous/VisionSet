@@ -5823,6 +5823,16 @@
         "title": "LabelPolicy",
         "type": "string"
       },
+      "Liveness": {
+        "description": "What can be proven about the process a ``running`` row names.\n\n``unknown`` is never read as dead: a row with no owner process, a worker\nspelled some other way, another machine's process, or a probe the platform\nrefused all land here.",
+        "enum": [
+          "alive",
+          "gone",
+          "unknown"
+        ],
+        "title": "Liveness",
+        "type": "string"
+      },
       "LossPolicy": {
         "description": "Whether an augmentation can cut a label it supports down or away.\n\n``lossless`` never does, over every geometry it declares. ``lossy`` may,\nand a recipe holding it asks for the same explicit consent a cropping\nresize does.",
         "enum": [
@@ -6504,6 +6514,28 @@
         "title": "PolylineGeometry",
         "type": "object"
       },
+      "PreLabelAbandonRequest": {
+        "additionalProperties": false,
+        "description": "The pre-labeling run to abandon, exactly as `JobOut.pre_label_run` showed it.\n\n`run_id` is that run's `job_id` and `owner` its `owner`. Either no longer\nmatching the job's running run answers 409 `PRE_LABEL_RUN_STALE`, so a\ndecision made on an old reading never settles a newer run.",
+        "properties": {
+          "owner": {
+            "minLength": 1,
+            "title": "Owner",
+            "type": "string"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "owner"
+        ],
+        "title": "PreLabelAbandonRequest",
+        "type": "object"
+      },
       "PreLabelClassGeometryOut": {
         "description": "One asked class, and the shapes a run writes it in.",
         "properties": {
@@ -6920,6 +6952,27 @@
             "title": "Job Id",
             "type": "string"
           },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "owner_liveness": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Liveness"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "regions_discarded": {
             "anyOf": [
               {
@@ -6970,7 +7023,9 @@
           "regions_discarded",
           "regions_out_of_bounds",
           "annotations_replaced",
-          "assets_protected"
+          "assets_protected",
+          "owner",
+          "owner_liveness"
         ],
         "title": "PreLabelRunOut",
         "type": "object"
@@ -18415,6 +18470,127 @@
           }
         ],
         "summary": "Pre Label Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/pre-label/abandon": {
+      "post": {
+        "description": "Settle this job's running pre-labeling run `failed`, for a run nobody can show is alive.\n\nFor a run whose owner is gone, on another machine, or a process this\nplatform will not be asked about: `pre_label_run.owner_liveness` reads\n`gone` or `unknown`. Scoped to the run `body` names and the owner it was\nseen with. Kills nothing and re-queues nothing: what the run entered stays\n`pre_labeled`, the row ends `failed` with `error_code`\n`PRE_LABEL_RUN_ABANDONED`, and the next `POST /jobs/{job_id}/pre-label`\nstarts a new run over what is still unlabeled. Should the owner still be\nrunning, it writes nothing more: each of its writes first checks that its\nrow still runs under it.\n\n409 `PRE_LABEL_RUN_STALE` when the run named is not this job's running run\nunder that owner (settled, still queued, a newer run, or another owner);\n409 `PRE_LABEL_RUN_OWNER_ALIVE` when its owner is provably running on this\nmachine, which a cancel stops; and, both passed, 409\n`CONFIRMATION_REQUIRED` without `confirm=true`. Supported for one\nworkspace on one machine.",
+        "operationId": "abandon_pre_label_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required to destroy data. The kernel refuses the request without it.",
+            "in": "query",
+            "name": "confirm",
+            "required": false,
+            "schema": {
+              "default": false,
+              "description": "Required to destroy data. The kernel refuses the request without it.",
+              "title": "Confirm",
+              "type": "boolean"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreLabelAbandonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Abandon Pre Label Run",
         "tags": [
           "jobs"
         ]

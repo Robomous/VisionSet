@@ -347,6 +347,11 @@ def _release_fields(document: dict[str, Any]) -> Outcome:
     )
 
 
+def _abandoned_fields(document: dict[str, Any]) -> Outcome:
+    run = document["pre_label_run"]
+    return ok(state=run["state"], error_code=run["error_code"], owner=run["owner"])
+
+
 def _confirmation_fields(document: dict[str, Any], names: dict[str, str]) -> Outcome:
     fields = scrub(plain(document), names)
     fields.pop("job_started", None)
@@ -574,6 +579,17 @@ class Sdk(Surface):
 
         return self._try(act)
 
+    def abandon_pre_label(self, owner: str) -> Outcome:
+        assert self.world.queued_job is not None
+
+        def act(ws: WorkspaceService) -> Outcome:
+            run = JobService(ws).abandon_pre_label_run(
+                self.world.job_id, run_id=self.world.queued_job, owner=owner, confirm=True
+            )
+            return ok(state=run.state.value, error_code=run.error_code, owner=run.owner)
+
+        return self._try(act)
+
     def ingest(
         self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
     ) -> Outcome:
@@ -794,6 +810,14 @@ class Rest(Surface):
             lambda body: ok(state=body["pre_label_run"]["state"]),
         )
 
+    def abandon_pre_label(self, owner: str) -> Outcome:
+        response = self.client.post(
+            f"/jobs/{self.world.job_id}/pre-label/abandon",
+            params={"confirm": True},
+            json={"run_id": str(self.world.queued_job), "owner": owner},
+        )
+        return self._fold(self._answer(response, 200), _abandoned_fields)
+
     def ingest(
         self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
     ) -> Outcome:
@@ -917,6 +941,19 @@ class Cli(Surface):
         target = uuid4() if which == "unknown" else self.world.job_id
         code, body = self._run("job", "cancel-pre-label", str(target))
         return self._fold(code, body, lambda found: ok(state=found["pre_label_run"]["state"]))
+
+    def abandon_pre_label(self, owner: str) -> Outcome:
+        code, body = self._run(
+            "job",
+            "abandon-pre-label",
+            str(self.world.job_id),
+            "--run",
+            str(self.world.queued_job),
+            "--owner",
+            owner,
+            "--yes",
+        )
+        return self._fold(code, body, _abandoned_fields)
 
     def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
         document = self.scratch / "annotations.json"

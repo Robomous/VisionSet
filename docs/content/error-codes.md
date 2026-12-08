@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-163 codes, alphabetical.
+166 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -120,6 +120,9 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` | 409 | A recipe step met an annotation geometry it cannot transform. |  |  |
 | `PRE_LABEL_RUN_CONFLICT` | 409 | A pre-labeling run of this job is already live, asked with different settings. |  |  |
 | `PRE_LABEL_RUN_FAILED` | 409 | The live pre-labeling run a request joined, owned by another caller, failed. |  |  |
+| `PRE_LABEL_RUN_OWNER_ALIVE` | 409 | The pre-labeling run's owner process is provably still running on this machine. | Its process is running on this machine: `cancel_pre_label` stops it. Ask the operator before anything else. |  |
+| `PRE_LABEL_RUN_STALE` | 409 | The pre-labeling run named is not the job's running run, held by the owner named. | The run no longer matches what was read. Read `get_job` again and ask the operator; abandoning a run is their decision and is not offered here. |  |
+| `PRE_LABEL_RUN_SUPERSEDED` | 409 | This pre-labeling run's row was settled under it, so it may write nothing more. | The run's row was settled while it ran, so it wrote nothing more; what it entered stays. Read `get_job` and tell the operator before starting a new run. |  |
 | `PROJECT_NAME_TAKEN` | 409 | Another project in this workspace already uses that name. |  |  |
 | `PROJECT_NOT_FOUND` | 404 | No project with that id lives in this workspace. |  |  |
 | `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A prompt point names a place that is not on the asset. |  |  |

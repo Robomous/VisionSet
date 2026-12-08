@@ -195,6 +195,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "the browser decodes and streams frames; a clip on the machine is `ingest`",
     ),
     "mcp-home": Limit("mcp.md", "`GET /home`", "the landing-page summary for the UI"),
+    "mcp-operator-abandon": Limit(
+        "mcp.md",
+        "`POST /jobs/{job_id}/pre-label/abandon`",
+        "abandoning a run is an operator's decision; an agent-supplied flag is not consent",
+    ),
 }
 
 
@@ -316,6 +321,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "start_job": Operation(_o("job start"), _no("mcp-start-job"), _P),
     "pre_label_job": Operation(_o("job pre-label"), _o("pre_label_job"), _P, sdk=_OUTSIDE),
     "complete_job": Operation(_o("job complete"), _o("complete_job"), _P),
+    "abandon_pre_label_run": Operation(
+        _o("job abandon-pre-label"), _no("mcp-operator-abandon"), _v("abandon_pre_label")
+    ),
     "assign_job": Operation(_o("job assign"), _no("mcp-assignee"), _v("job_assign")),
     "next_pending_assets": Operation(_o("job next"), _o("next_pending_assets"), _P),
     "set_asset_progress": Operation(_o("job mark"), _o("set_asset_progress"), _P),

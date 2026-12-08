@@ -398,6 +398,8 @@ class PreLabelRun(TypedDict):
     regions_out_of_bounds: int | None
     annotations_replaced: int | None
     assets_protected: int | None
+    owner: str | None
+    owner_liveness: str | None
 
 
 @closed

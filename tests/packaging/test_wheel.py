@@ -64,7 +64,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: 2887697 bytes, 4 KB over the old ceiling, from the new run-ownership module and its migration.
 #: Raised from 2832 to 2848 KiB for the CLI resource-discovery commands (#1620): the wheel measured
 #: 2900025 bytes, 57 bytes over the old ceiling, from the new source, asset and inspection modules.
-MAX_WHEEL_BYTES = 2848 * 1024
+#: Raised from 2848 to 2864 KiB for abandoned pre-label run recovery (#1634): the wheel measured
+#: 2919232 bytes, 2880 bytes over the old ceiling, from the Windows liveness probe, the run fence
+#: and the recovery operation with its REST route and CLI command.
+MAX_WHEEL_BYTES = 2864 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

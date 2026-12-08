@@ -347,6 +347,8 @@ it("marks a batch whose remembered run is live, on its row in the batches panel"
         regions_out_of_bounds: null,
         annotations_replaced: null,
         assets_protected: null,
+        owner: null,
+        owner_liveness: null,
       },
     },
   ]);

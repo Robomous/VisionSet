@@ -25,14 +25,21 @@ cancelling the other caller's run, and reports it ``joined``; a live row still
 dispatcher to wait for. Stopped by its claimer, such a row is handed back: it
 settles and an equivalent queued row takes its place.
 
-**A stale row.** An inline row is ``running`` from the moment it is written and
-names its process in ``worker`` (``process_owner.owner_tag``). A row whose
-process is provably gone on this machine is settled ``failed`` by whoever meets
-it next, here or in the server's start-up sweep, which leaves a live owner's row
-alone. A row a dead server's dispatcher held names no process and waits for that
-server's next start; a row owned on another machine, or on a platform where
-liveness cannot be asked (Windows), is never judged gone, and nothing here
-settles it automatically.
+**A stale row.** An inline row is ``running`` from the moment it is written, a
+dispatched one from its claim, and either names its process in ``worker``
+(``process_owner.owner_tag``). A row whose process is provably gone on this
+machine is settled ``failed`` by whoever meets it next, here or in a server's
+start-up sweep, which leaves a live owner's row alone. An inline row whose owner
+cannot be shown alive or gone — another machine, a probe the platform refused, no
+recorded start time — is never settled automatically:
+``JobService.abandon_pre_label_run`` settles it when a person asks. A server's
+own row it cannot prove alive is settled by that server's start-up sweep.
+
+**A run writes only while its row holds.** Every frame's write checks, as its
+transaction's first statement, that the row is still ``running`` under this run's
+worker. A row settled under its run stops the run at its next write with
+``PreLabelRunSuperseded``; its receipt is never written over the settled row, a
+handed-back row is never re-queued, and its report says failed, never completed.
 
 **Fan-out.** ``run_launch`` runs the targets one after another and always returns
 a :class:`PreLabelFanOutReport`: a job that fails is reported ``failed`` with its
@@ -90,14 +97,18 @@ from visionset.kernel.domain import (
     GeometryType,
     LabelPolicy,
     ModelCapability,
+    RunFence,
     Task,
     pre_label_job_payload,
     pre_label_run_differences,
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
+    BackgroundJobNotFound,
+    InvalidTransition,
     PreLabelRunConflict,
     PreLabelRunFailed,
+    PreLabelRunSuperseded,
     VisionSetError,
     WorkspaceBusy,
 )
@@ -780,6 +791,7 @@ def _run_owned(
     calls.plan(target)
     hand_back = joined and row.idempotent
     caller_stopped = False
+    fence = None if row.worker is None else RunFence(job_id=row.id, worker=row.worker)
 
     def progress(done: int, total: int) -> None:
         reporter.report(processed=done, total=total)
@@ -792,15 +804,39 @@ def _run_owned(
         caller_stopped = calls.stopping()
         return caller_stopped
 
-    def settle(outcome: BackgroundJobOutcome, error: BaseException | None = None) -> None:
+    def superseded_error() -> PreLabelRunSuperseded:
+        return PreLabelRunSuperseded(
+            f"pre-label run {row.id} was settled under this process before it finished; "
+            "its outcome was not written"
+        )
+
+    def settle(
+        outcome: BackgroundJobOutcome, error: BaseException | None = None
+    ) -> VisionSetError | None:
+        refusal: VisionSetError | None = None
+        told, cause = outcome, error
         try:
             # A row that will not take its receipt — settled by a sweep that took
             # this process for dead, say — must not cost the run its result.
-            with suppress(VisionSetError):
-                queue.finish(row.id, outcome)
+            queue.finish(row.id, outcome, worker=row.worker)
+        except VisionSetError as exc:
+            refusal = exc
+            if _superseded_by(exc):
+                cause = superseded_error()
+                told = BackgroundJobOutcome(
+                    state=BackgroundJobState.FAILED,
+                    error=str(cause),
+                    error_code=error_code(cause),
+                    processed=reporter.reported_processed,
+                    total=reporter.reported_total,
+                )
         finally:
             if calls.observer is not None:
-                calls.observer.settled(row, outcome, error)
+                calls.observer.settled(row, told, cause)
+        return refusal
+
+    def superseded() -> PreLabelJobReport:
+        return _failed(target, superseded_error(), run_id=row.id, joined=joined)
 
     try:
         outcome = execute_pre_label(
@@ -811,6 +847,7 @@ def _run_owned(
             on_progress=progress,
             should_stop=stop,
             pool=calls.pool,
+            fence=fence,
         )
     except BaseException as exc:
         if hand_back and not isinstance(exc, Exception):
@@ -833,7 +870,9 @@ def _run_owned(
     # a cancellation: a request on the row, or the caller's own.
     cancelled = outcome.stopped_early
     if cancelled and caller_stopped and hand_back:
-        requeued = _hand_back(workspace, row, reporter, settle, None)
+        refused, requeued = _hand_back(workspace, row, reporter, settle, None)
+        if _superseded_by(refused):
+            return superseded()
         return PreLabelJobReport(
             target.batch,
             target.job.id,
@@ -843,7 +882,7 @@ def _run_owned(
             plan=target.plan,
             outcome=outcome,
         )
-    settle(
+    refused = settle(
         BackgroundJobOutcome(
             state=BackgroundJobState.CANCELLED if cancelled else BackgroundJobState.SUCCEEDED,
             result=outcome_result(outcome, job_id=target.job.id, batch_id=target.batch.id),
@@ -851,6 +890,8 @@ def _run_owned(
             total=reporter.reported_total,
         )
     )
+    if _superseded_by(refused):
+        return superseded()
     return PreLabelJobReport(
         target.batch,
         target.job.id,
@@ -868,20 +909,29 @@ HANDED_BACK_REASON: Final = (
 )
 
 
+def _superseded_by(refusal: VisionSetError | None) -> bool:
+    """Whether a refused receipt means the row was settled, or vanished, under its run."""
+    return isinstance(refusal, InvalidTransition | BackgroundJobNotFound)
+
+
 def _hand_back(
     workspace: WorkspaceService,
     row: BackgroundJob,
     reporter: SqliteProgressReporter,
-    settle: Callable[[BackgroundJobOutcome, BaseException | None], None],
+    settle: Callable[[BackgroundJobOutcome, BaseException | None], VisionSetError | None],
     error: BaseException | None,
-) -> BackgroundJob | None:
+) -> tuple[VisionSetError | None, BackgroundJob | None]:
     """Settle a claimed row this caller stopped, and queue its equivalent for a dispatcher.
 
     The state machine never takes a row back to ``queued``, so the run continues
     as a new row, as the start-up sweep re-queues an idempotent orphan; what the
     stopped attempt entered stays, and the new row resumes over what is left.
+
+    Only a settle that landed queues the equivalent: a row settled under this
+    caller belongs to whoever settled it, and is never re-queued from here.
+    Answers the settle's refusal, if any, and the queued row, if any.
     """
-    settle(
+    refused = settle(
         BackgroundJobOutcome(
             state=BackgroundJobState.FAILED,
             error=HANDED_BACK_REASON,
@@ -890,11 +940,13 @@ def _hand_back(
         ),
         error,
     )
+    if refused is not None:
+        return refused, None
     with suppress(VisionSetError):
-        return workspace.job_queue.add_live(
+        return None, workspace.job_queue.add_live(
             BackgroundJob(type=row.type, payload=dict(row.payload), idempotent=True)
         )
-    return None
+    return None, None
 
 
 # --- the earlier spellings ------------------------------------------------------

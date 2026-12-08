@@ -139,6 +139,7 @@ from visionset.kernel.domain import (
     LabelClass,
     LabelKind,
     LabelPolicy,
+    Liveness,
     LossPolicy,
     MaskGeometry,
     MembershipChange,
@@ -1823,6 +1824,15 @@ class PreLabelRunOut(BaseModel):
     #: open or completed, confirmed their labels or they are in the dataset.
     #: `null` until the job settles with a result.
     assets_protected: int | None
+    #: The worker holding the run, exactly as stored, while `state` is
+    #: `running`; `null` otherwise. With `job_id`, what an explicit abandon is
+    #: scoped to.
+    owner: str | None
+    #: What could be proven about `owner`'s process when this was read:
+    #: `alive` (running on this machine), `gone`, or `unknown` (another
+    #: machine, or a probe the platform refused), never read as dead. `null`
+    #: unless `state` is `running`.
+    owner_liveness: Liveness | None
 
     @classmethod
     def of(cls, run: PreLabelRun) -> Self:
@@ -1840,6 +1850,8 @@ class PreLabelRunOut(BaseModel):
             regions_out_of_bounds=run.regions_out_of_bounds,
             annotations_replaced=run.annotations_replaced,
             assets_protected=run.assets_protected,
+            owner=run.owner,
+            owner_liveness=run.owner_liveness,
         )
 
 
@@ -2465,6 +2477,20 @@ class PreLabelConfirmationSet(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class PreLabelAbandonRequest(BaseModel):
+    """The pre-labeling run to abandon, exactly as `JobOut.pre_label_run` showed it.
+
+    `run_id` is that run's `job_id` and `owner` its `owner`. Either no longer
+    matching the job's running run answers 409 `PRE_LABEL_RUN_STALE`, so a
+    decision made on an old reading never settles a newer run.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: UUID
+    owner: str = Field(min_length=1)
 
 
 class AssetProgressSet(BaseModel):

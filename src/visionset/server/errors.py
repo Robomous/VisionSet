@@ -140,6 +140,9 @@ from visionset.kernel import (
     PoseAnswerMisaligned,
     PreLabelRunConflict,
     PreLabelRunFailed,
+    PreLabelRunOwnerAlive,
+    PreLabelRunStale,
+    PreLabelRunSuperseded,
     PreprocessingDriverNotFound,
     PreprocessingRecipeNameTaken,
     PreprocessingRecipeNotFound,
@@ -406,6 +409,11 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # Only a fan-out a surface turns into an error raises it; the joined run's
     # row names its own reason, and asking again starts a new run.
     PreLabelRunFailed: _Http(409),
+    # Recovery scoped to a reading that no longer holds, a live owner, and a
+    # run whose row was settled under it: each is about state, not the body.
+    PreLabelRunStale: _Http(409),
+    PreLabelRunOwnerAlive: _Http(409),
+    PreLabelRunSuperseded: _Http(409),
     BatchNotComplete: _Http(409),
     JobNotComplete: _Http(409),
     EmptyBatch: _Http(409),

@@ -183,8 +183,11 @@ export const checkBatchAction: Check<Schemas["BatchAction"]> =
 export const checkBatchState: Check<Schemas["BatchState"]> =
   /*#__PURE__*/ oneOf(["draft", "approved", "in_annotation", "completed"] as const);
 
+export const checkLiveness: Check<Schemas["Liveness"]> =
+  /*#__PURE__*/ oneOf(["alive", "gone", "unknown"] as const);
+
 export const checkPreLabelRunOut: Check<Schemas["PreLabelRunOut"]> =
-  /*#__PURE__*/ object({ "annotation_job_id": [true, isString], "annotations_replaced": [true, either([isInteger, isNull] as const)], "assets_labeled": [true, either([isInteger, isNull] as const)], "assets_processed": [true, isInteger], "assets_protected": [true, either([isInteger, isNull] as const)], "assets_total": [true, either([isInteger, isNull] as const)], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "job_id": [true, isString], "regions_discarded": [true, either([isInteger, isNull] as const)], "regions_out_of_bounds": [true, either([isInteger, isNull] as const)], "state": [true, checkBackgroundJobState], "stopped_early": [true, either([isBoolean, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "annotation_job_id": [true, isString], "annotations_replaced": [true, either([isInteger, isNull] as const)], "assets_labeled": [true, either([isInteger, isNull] as const)], "assets_processed": [true, isInteger], "assets_protected": [true, either([isInteger, isNull] as const)], "assets_total": [true, either([isInteger, isNull] as const)], "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "job_id": [true, isString], "owner": [true, either([isString, isNull] as const)], "owner_liveness": [true, either([checkLiveness, isNull] as const)], "regions_discarded": [true, either([isInteger, isNull] as const)], "regions_out_of_bounds": [true, either([isInteger, isNull] as const)], "state": [true, checkBackgroundJobState], "stopped_early": [true, either([isBoolean, isNull] as const)] } as const);
 
 export const checkProgressCounts: Check<Schemas["ProgressCounts"]> =
   /*#__PURE__*/ object({ "accepted": [true, isInteger], "annotated": [true, isInteger], "pre_labeled": [true, isInteger], "review_pending": [true, isInteger], "skipped": [true, isInteger], "total": [true, isInteger], "unannotated": [true, isInteger] } as const);
@@ -744,6 +747,7 @@ export const checkWorkspaceSettingsOut: Check<Schemas["WorkspaceSettingsOut"]> =
 // One alias per operation. `unwrap` takes these, never a schema check directly, so that
 // `tests/scripts/checks_wiring.test.mjs` can pair every call with its own operationId.
 
+export const checkAbandonPreLabelRun = checkJobOut;
 export const checkAbortVideoImport = checkNoContent;
 export const checkAcceptProposals = checkProposalAcceptanceOut;
 export const checkAcceptTrackProposals = checkTrackProposalAcceptanceOut;

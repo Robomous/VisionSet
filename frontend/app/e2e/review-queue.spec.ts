@@ -118,6 +118,8 @@ async function openReviewJob(page: Page, sent: Request[]): Promise<void> {
             assets_total: FRAMES.length,
             assets_labeled: 2,
             assets_protected: 0,
+            owner: null,
+            owner_liveness: null,
             annotations_replaced: 0,
             regions_discarded: 0,
             regions_out_of_bounds: 0,

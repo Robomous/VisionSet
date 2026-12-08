@@ -51,8 +51,10 @@ from visionset.server.models import (
     AssetProgressOut,
     AssetProgressSet,
     BackgroundJobOut,
+    ConfirmQuery,
     JobAssign,
     JobOut,
+    PreLabelAbandonRequest,
     PreLabelConfirmationOut,
     PreLabelConfirmationSet,
     PreLabelRequest,
@@ -244,6 +246,37 @@ def pre_label_job(
     runner.wake()
     response.headers["Location"] = f"/background-jobs/{row.id}"
     return BackgroundJobOut.of(row)
+
+
+@router.post("/{job_id}/pre-label/abandon", responses=documented(404, 409))
+def abandon_pre_label_run(
+    workspace: WorkspaceDep,
+    job_id: UUID,
+    body: PreLabelAbandonRequest,
+    confirm: ConfirmQuery = False,
+) -> JobOut:
+    """Settle this job's running pre-labeling run `failed`, for a run nobody can show is alive.
+
+    For a run whose owner is gone, on another machine, or a process this
+    platform will not be asked about: `pre_label_run.owner_liveness` reads
+    `gone` or `unknown`. Scoped to the run `body` names and the owner it was
+    seen with. Kills nothing and re-queues nothing: what the run entered stays
+    `pre_labeled`, the row ends `failed` with `error_code`
+    `PRE_LABEL_RUN_ABANDONED`, and the next `POST /jobs/{job_id}/pre-label`
+    starts a new run over what is still unlabeled. Should the owner still be
+    running, it writes nothing more: each of its writes first checks that its
+    row still runs under it.
+
+    409 `PRE_LABEL_RUN_STALE` when the run named is not this job's running run
+    under that owner (settled, still queued, a newer run, or another owner);
+    409 `PRE_LABEL_RUN_OWNER_ALIVE` when its owner is provably running on this
+    machine, which a cancel stops; and, both passed, 409
+    `CONFIRMATION_REQUIRED` without `confirm=true`. Supported for one
+    workspace on one machine.
+    """
+    jobs = JobService(workspace)
+    run = jobs.abandon_pre_label_run(job_id, run_id=body.run_id, owner=body.owner, confirm=confirm)
+    return JobOut.of(jobs.get(job_id), batch=jobs.batch(job_id), pre_label_run=run)
 
 
 @router.post("/{job_id}/complete", responses=documented(404, 409))

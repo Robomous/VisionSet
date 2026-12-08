@@ -65,6 +65,7 @@ from visionset.kernel.domain import (
     PredictionRequest,
     PredictionTarget,
     Prompt,
+    RunFence,
     ServedCapability,
     ServedFamily,
     Task,
@@ -1037,6 +1038,7 @@ def pre_label(
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     pool: ProviderPool | None = None,
+    fence: RunFence | None = None,
 ) -> PreLabelOutcome:
     """Ask a model about every untouched asset in a job, and enter what it finds.
 
@@ -1094,6 +1096,9 @@ def pre_label(
     every refusal has passed and before the first forward pass — what a surface
     needs to say which classes a run will and will not ask for.
 
+    ``fence`` is the queue row this run executes under, as for
+    :func:`execute_pre_label`.
+
     Raises:
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
@@ -1111,6 +1116,7 @@ def pre_label(
             broken invariant, since approval is what pins one.
         SchemaHasNoDetectableClass: the pinned schema holds no class a shape
             this model produces could be written as.
+        PreLabelRunSuperseded: ``fence``'s row was settled under this run.
     """
     parameters = PreLabelParameters(
         connection_id=connection_id,
@@ -1133,6 +1139,7 @@ def pre_label(
         on_progress=on_progress,
         should_stop=should_stop,
         pool=pool,
+        fence=fence,
     )
 
 
@@ -1145,16 +1152,22 @@ def execute_pre_label(
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     pool: ProviderPool | None = None,
+    fence: RunFence | None = None,
 ) -> PreLabelOutcome:
     """Run an already prepared target: build the runner, then enter what it finds.
 
     The job and its batch are read again here, so a job finished or a batch
     closed between the preparation and this run is refused before a forward pass.
 
+    ``fence`` is the row this run executes under. Every frame's write checks it
+    first, so once the row is settled under the run — abandoned, say — the run
+    stops at its next write with nothing more written.
+
     Raises:
         InferenceConnectionNotRunnable: nothing here runs that kind.
         UnsupportedPrompt: the built runner answers places, not words.
         JobNotFound, BatchNotInAnnotation, JobFinished: as :func:`target_for`.
+        PreLabelRunSuperseded: ``fence``'s row was settled under this run.
     """
     connection = prepared.connection
     offers = prepared.offers
@@ -1294,7 +1307,7 @@ def execute_pre_label(
             )
             try:
                 annotations_service.enter_unreviewed(
-                    job.id, in_bounds, replacing={asset_id} if replacing else ()
+                    job.id, in_bounds, replacing={asset_id} if replacing else (), fence=fence
                 )
             except (AssetNotWritable, DuplicateClassificationTag):
                 # A tag a person added to this asset in another batch since the

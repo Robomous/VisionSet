@@ -70,6 +70,7 @@ visionset job mark JOB_ID ASSET_ID --progress STATE
 visionset job confirm-pre-labeled JOB_ID [--min-confidence FLOAT]
 visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset job cancel-pre-label JOB_ID
+visionset job abandon-pre-label JOB_ID --run RUN_ID --owner OWNER [--yes]
 
 visionset annotation list JOB_ID ASSET_ID
 visionset annotation add|update JOB_ID FILE|-            # add accepts [] as a no-op
@@ -725,6 +726,19 @@ flight lands or rolls back whole. A job with no live run is left as it is, and a
 `pre_label_run` showing the run. Ctrl-C on a running `pre-label` interrupts the command instead:
 the frame in flight rolls back and the run reads `failed`. See
 [batches.md](batches.md#pre-labeling) for what each surface can cancel.
+
+`abandon-pre-label JOB --run RUN_ID --owner OWNER` settles a running pre-labeling run `failed`
+when nobody can show its process is alive: `pre_label_run.owner_liveness` in `job list --json`
+reads `unknown` (another machine, or a probe the platform refused) or `gone`. `--run` and
+`--owner` are that run's `job_id` and `owner`, exactly as read. A run that settled, a newer
+run or another owner is refused `PRE_LABEL_RUN_STALE`, and an owner provably running here
+`PRE_LABEL_RUN_OWNER_ALIVE`; use `cancel-pre-label` for that one. It prints the run and its
+owner and asks first. `--yes` skips the question, and declining, or a session that cannot answer,
+refuses `CONFIRMATION_REQUIRED`. It kills nothing: the frames the run entered stay
+`pre_labeled`, the row reads `failed` with `PRE_LABEL_RUN_ABANDONED`, and the next `pre-label`
+resumes what is still unlabeled. Should the old run still be going, its next write is refused
+and it stops. Supported for one workspace on one machine; see
+[recovery.md](recovery.md#interrupted-work).
 
 **`--progress annotated` records that somebody labeled an asset and writes no label.** Labels come
 from `pre-label`, `inference accept` or `visionset annotation` below. A release published off a

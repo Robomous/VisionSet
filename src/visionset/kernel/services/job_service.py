@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from visionset.kernel.adapters.process_owner import describe_owner, liveness
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     ASSET_MOVES,
@@ -57,27 +58,38 @@ from visionset.kernel.domain import (
     AssetAction,
     AssetProgress,
     BackgroundJob,
+    BackgroundJobState,
     Batch,
     BatchState,
+    Liveness,
     Modality,
     PreLabelConfirmation,
     PreLabelRun,
     normalize_name,
     require_move,
 )
+from visionset.kernel.error_codes import PRE_LABEL_RUN_ABANDONED
 from visionset.kernel.errors import (
     AssetNotInJob,
     BatchNotInAnnotation,
+    ConfirmationRequired,
     EntityNotFound,
     JobFinished,
     JobNotComplete,
     JobNotFound,
+    PreLabelRunOwnerAlive,
+    PreLabelRunStale,
     ProjectNotFound,
     StaleWrite,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import UnitOfWork
-from visionset.kernel.services.batch_service import BatchService, jobs_of, tally
+from visionset.kernel.services.batch_service import (
+    BatchService,
+    jobs_of,
+    pre_label_run_of,
+    tally,
+)
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 
@@ -175,7 +187,7 @@ class JobService:
                 continue
             job_id = UUID(named)
             if job_id not in latest:
-                latest[job_id] = PreLabelRun.of(row)
+                latest[job_id] = pre_label_run_of(row)
         return latest
 
     def cancel_pre_label(self, job_id: UUID) -> PreLabelRun | None:
@@ -194,11 +206,12 @@ class JobService:
         cannot outlive a cancel.
 
         **Asking is all this does.** A ``running`` row whose process is gone has
-        nobody to read the flag, and stays ``running`` until it is recovered: an
-        inline row whose process is provably gone on this machine, by the next
-        launch that meets it or the server's start-up sweep; a dispatcher's row,
-        at that server's next start; a row owned on another machine or under
-        Windows, never automatically, since its owner's liveness cannot be asked.
+        nobody to read the flag, and stays ``running`` until it is recovered: a
+        row whose process is provably gone on this machine, by the next launch
+        that meets it or a server's start-up sweep, which also settles a server's
+        own row it cannot prove alive; an inline row whose owner cannot be shown
+        alive or gone — another machine, a refused probe, no recorded start time —
+        only by :meth:`abandon_pre_label_run`, which a person asks for.
 
         Raises:
             JobNotFound: no such job in this workspace.
@@ -209,6 +222,84 @@ class JobService:
             if row.payload.get(ANNOTATION_JOB_KEY) == str(job_id):
                 queue.request_cancel(row.id)
         return self.latest_pre_label_run(job_id)
+
+    def abandon_pre_label_run(
+        self, job_id: UUID, *, run_id: UUID, owner: str, confirm: bool = False
+    ) -> PreLabelRun:
+        """Settle this job's running pre-label run ``failed``, deliberately, and answer it.
+
+        For a run nobody can show is alive: its owner gone, on another
+        machine, or a process the platform will not be asked about. Scoped to
+        what the caller saw — ``run_id`` and ``owner``, the stored ``worker``
+        — so acting on an old reading is refused rather than settling a newer
+        run. The settle is one guarded write on both, so of two concurrent
+        calls exactly one lands and the other is refused stale.
+
+        Kills nothing and re-queues nothing. What the run committed stays; the
+        next launch starts a new run over what is still unlabeled. The row
+        settled, the run's process — should it still be running — writes
+        nothing more: every write it makes checks that its row still runs
+        under it. Supported for one workspace on one machine's pid space,
+        sharing one SQLite file; a run of a build older than that check has no
+        such fence.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+            PreLabelRunStale: ``run_id`` is not this job's pre-label run, is
+                queued (``cancel_pre_label`` settles that) or settled, is held
+                by another owner than ``owner``, or settled while this was asked.
+            PreLabelRunOwnerAlive: the owner's process is provably running on
+                this machine; cancel the run instead.
+            ConfirmationRequired: ``confirm`` was not ``True``. Checked after the
+                two refusals above, so it never names a flag that would not help.
+        """
+        self.get(job_id)
+        queue = self._workspace.job_queue
+        row = queue.get(run_id)
+        if (
+            row is None
+            or row.type != PRE_LABEL_JOB_TYPE
+            or row.payload.get(ANNOTATION_JOB_KEY) != str(job_id)
+        ):
+            raise PreLabelRunStale(f"job {job_id} has no pre-label run {run_id}")
+        if row.state is BackgroundJobState.QUEUED:
+            raise PreLabelRunStale(
+                f"pre-label run {run_id} is queued, so no process holds it; "
+                "cancel_pre_label settles a queued run"
+            )
+        if row.state is not BackgroundJobState.RUNNING:
+            raise PreLabelRunStale(f"pre-label run {run_id} is already {row.state.value}")
+        if row.worker != owner:
+            raise PreLabelRunStale(
+                f"pre-label run {run_id} is held by {row.worker!r}, not {owner!r}; "
+                "read the run again"
+            )
+        verdict = liveness(owner)
+        if verdict is Liveness.ALIVE:
+            raise PreLabelRunOwnerAlive(
+                f"pre-label run {run_id} is held by {describe_owner(owner)}, which is running "
+                "on this machine; cancel_pre_label stops it at its next asset"
+            )
+        if not confirm:
+            raise ConfirmationRequired(
+                f"abandoning pre-label run {run_id}, held by {owner!r}, settles it failed "
+                "for good; confirm to proceed"
+            )
+        reason = (
+            f"abandoned deliberately: its owner, {describe_owner(owner)} ({owner}), could not "
+            f"be shown to be running here ({verdict.value}); nothing was stopped, and what "
+            "it entered stays"
+        )
+        if not queue.abandon(
+            run_id, worker=owner, reason=reason, error_code=PRE_LABEL_RUN_ABANDONED
+        ):
+            raise PreLabelRunStale(
+                f"pre-label run {run_id} settled or changed hands while it was being abandoned"
+            )
+        settled = queue.get(run_id)
+        if settled is None:
+            raise PreLabelRunStale(f"pre-label run {run_id} disappeared once it was abandoned")
+        return pre_label_run_of(settled)
 
     def next_pending(self, job_id: UUID, count: int) -> list[Asset]:
         """The next assets waiting to be annotated, in the batch's own order.

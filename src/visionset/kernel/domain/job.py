@@ -280,3 +280,30 @@ class BackgroundJob(BaseModel):
         a state somebody adds later.
         """
         return self.state in SETTLED_JOB_STATES
+
+
+class Liveness(StrEnum):
+    """What can be proven about the process a ``running`` row names.
+
+    ``unknown`` is never read as dead: a row with no owner process, a worker
+    spelled some other way, another machine's process, or a probe the platform
+    refused all land here.
+    """
+
+    ALIVE = "alive"
+    GONE = "gone"
+    UNKNOWN = "unknown"
+
+
+class RunFence(BaseModel):
+    """The execution a write belongs to: one ``running`` row, held by one worker.
+
+    A replacement run is always a new row, so a row that is no longer
+    ``running`` under ``worker`` never becomes so again, and a write carrying
+    this fence is refused for good once it fails.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    job_id: UUID
+    worker: str

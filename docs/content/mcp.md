@@ -680,6 +680,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered, except that `cancel_pre_label` cancels a job's pre-labeling run and `get_job` reads it. |
 | `POST /projects/{id}/video-imports`, `/video-imports/{id}/frames`, `/video-imports/{id}/commit`, `GET` and `DELETE /video-imports/{id}` | Browser-side video import; see the dropped `register_video_source` above. |
 | `GET /home` | The landing-page summary for the UI. Not offered. |
+| `POST /jobs/{job_id}/pre-label/abandon` | Abandons a running pre-labeling run whose owner cannot be shown alive. Operator-only, never offered here: an agent-supplied flag is not a person's consent. When `get_job`'s `pre_label_run.owner_liveness` reads `unknown` or `gone`, ask the operator, who runs `visionset job abandon-pre-label`. |
 
 ### Reachable here, not over REST
 

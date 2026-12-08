@@ -69,6 +69,9 @@ from visionset.kernel import (
     LossyExportNotConsented,
     ModelNotFound,
     NotAWorkspace,
+    PreLabelRunOwnerAlive,
+    PreLabelRunStale,
+    PreLabelRunSuperseded,
     ReleaseContentWouldViolateSchema,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
@@ -210,6 +213,20 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     ReleaseContentWouldViolateSchema: (
         "Reconcile the annotations or publish a schema that describes them, then "
         "publish the release again."
+    ),
+    # Abandoning a run is an operator's decision and no tool here makes it: an
+    # agent-supplied flag is not a person's consent.
+    PreLabelRunSuperseded: (
+        "The run's row was settled while it ran, so it wrote nothing more; what it entered "
+        "stays. Read `get_job` and tell the operator before starting a new run."
+    ),
+    PreLabelRunStale: (
+        "The run no longer matches what was read. Read `get_job` again and ask the operator; "
+        "abandoning a run is their decision and is not offered here."
+    ),
+    PreLabelRunOwnerAlive: (
+        "Its process is running on this machine: `cancel_pre_label` stops it. Ask the "
+        "operator before anything else."
     ),
 }
 """A next step this surface can add under the kernel's sentence.

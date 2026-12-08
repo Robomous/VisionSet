@@ -34,6 +34,8 @@ import pytest
 
 from visionset.jobs import JobRunner
 from visionset.jobs.export import JOB_TYPE, payload_for
+from visionset.jobs.runner import DISPATCHER_WORKER
+from visionset.kernel.adapters.process_owner import owner_tag
 from visionset.kernel.domain import (
     BackgroundJobFailed,
     BackgroundJobSpec,
@@ -98,7 +100,7 @@ def test_a_job_crosses_into_a_spawned_worker_and_reports_back(
     assert "no release" in (stored.error or "")
     # Claimed exactly once, by the dispatcher, and stamped.
     assert stored.attempt == 1
-    assert stored.worker == "dispatcher"
+    assert stored.worker == owner_tag(DISPATCHER_WORKER)
     assert stored.started_at is not None
 
     assert [one.job_id for one in announced] == [job.id]

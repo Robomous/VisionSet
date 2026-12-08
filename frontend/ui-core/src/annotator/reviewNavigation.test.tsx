@@ -81,6 +81,8 @@ function answer(path: string): unknown {
         assets_total: frames.length,
         assets_labeled: 2,
         assets_protected: 0,
+        owner: null,
+        owner_liveness: null,
         annotations_replaced: 0,
         regions_discarded: 0,
         regions_out_of_bounds: 0,

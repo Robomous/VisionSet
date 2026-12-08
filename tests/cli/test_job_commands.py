@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
@@ -37,7 +38,9 @@ from visionset.jobs import prelabel
 from visionset.kernel.domain import (
     PRE_LABEL_JOB_TYPE,
     AssetProgress,
+    BackgroundJob,
     BackgroundJobSpec,
+    BackgroundJobState,
     GeometryType,
 )
 from visionset.kernel.services import WORKSPACE_ENV_VAR, WorkspaceService
@@ -420,3 +423,117 @@ def test_cancel_pre_label_refuses_an_unknown_job_with_mcps_code(
     monkeypatch.setenv(WORKSPACE_ENV_VAR, str(root))
     mcp_code = mcp_error(mcp_call("cancel_pre_label", job_id=unknown))["code"]
     assert json.loads(result.stdout)["error"]["code"] == mcp_code == "JOB_NOT_FOUND"
+
+
+# --- abandon-pre-label ---------------------------------------------------------
+
+ELSEWHERE = "inline:elsewhere:4242:1:another-machine"
+
+
+def _running_elsewhere(root: Path, tmp_path: Path) -> tuple[str, str, str]:
+    _, batch = started_batch(root, tmp_path)
+    (job,) = jobs_of(root, batch)
+    with WorkspaceService.open(root) as service:
+        row = service.job_queue.add_live(
+            BackgroundJob(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=prelabel.payload_for(UUID(job), UUID(batch), UUID(_connection(root)), 0.35),
+                state=BackgroundJobState.RUNNING,
+                attempt=1,
+                worker=ELSEWHERE,
+                started_at=datetime.now(UTC),
+            )
+        )
+    assert row is not None
+    return batch, job, str(row.id)
+
+
+def _run_state(root: Path, run_id: str) -> BackgroundJobState:
+    with WorkspaceService.open(root) as service:
+        row = service.job_queue.get(UUID(run_id))
+    assert row is not None
+    return row.state
+
+
+def test_job_list_shows_the_owner_a_recovery_is_scoped_to(root: Path, tmp_path: Path) -> None:
+    batch, _job, run_id = _running_elsewhere(root, tmp_path)
+    seen = payload(root, "job", "list", "--batch", batch)["items"][0]["pre_label_run"]
+    assert (seen["job_id"], seen["owner"], seen["owner_liveness"]) == (
+        run_id,
+        ELSEWHERE,
+        "unknown",
+    )
+
+
+@pytest.mark.parametrize("answer", ["n\n", "\n", None], ids=["no", "default", "no-stdin"])
+def test_abandon_pre_label_declined_at_the_prompt_refuses_and_changes_nothing(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str | None
+) -> None:
+    monkeypatch.setattr("visionset.cli.jobs._stdin_is_terminal", lambda: True)
+    _batch, job, run_id = _running_elsewhere(root, tmp_path)
+
+    result = run(
+        root,
+        "job",
+        "abandon-pre-label",
+        job,
+        "--run",
+        run_id,
+        "--owner",
+        ELSEWHERE,
+        "--json",
+        input=answer,
+    )
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "CONFIRMATION_REQUIRED"
+    said = " ".join(plain(result.stderr).split())
+    assert run_id in said and ELSEWHERE in said
+    assert _run_state(root, run_id) is BackgroundJobState.RUNNING
+
+
+def test_abandon_pre_label_answered_yes_settles_the_run(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("visionset.cli.jobs._stdin_is_terminal", lambda: True)
+    _batch, job, run_id = _running_elsewhere(root, tmp_path)
+
+    result = run(
+        root, "job", "abandon-pre-label", job, "--run", run_id, "--owner", ELSEWHERE, input="y\n"
+    )
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == f"{run_id}\n"
+    assert _run_state(root, run_id) is BackgroundJobState.FAILED
+
+
+def test_abandon_pre_label_with_yes_answers_the_job_and_its_settled_run(
+    root: Path, tmp_path: Path
+) -> None:
+    _batch, job, run_id = _running_elsewhere(root, tmp_path)
+
+    found = payload(
+        root, "job", "abandon-pre-label", job, "--run", run_id, "--owner", ELSEWHERE, "--yes"
+    )
+
+    assert found["id"] == job
+    run_seen = found["pre_label_run"]
+    assert (run_seen["job_id"], run_seen["state"], run_seen["error_code"]) == (
+        run_id,
+        "failed",
+        "PRE_LABEL_RUN_ABANDONED",
+    )
+    assert (run_seen["owner"], run_seen["owner_liveness"]) == (None, None)
+
+
+def test_abandon_pre_label_under_a_stale_reading_is_refused(root: Path, tmp_path: Path) -> None:
+    _batch, job, run_id = _running_elsewhere(root, tmp_path)
+
+    for argv in (
+        ("--run", str(uuid4()), "--owner", ELSEWHERE),
+        ("--run", run_id, "--owner", "inline:elsewhere:1:1:another-machine"),
+    ):
+        result = run(root, "job", "abandon-pre-label", job, *argv, "--yes", "--json")
+        assert result.exit_code == 1, result.output
+        assert json.loads(result.stdout)["error"]["code"] == "PRE_LABEL_RUN_STALE"
+    assert _run_state(root, run_id) is BackgroundJobState.RUNNING

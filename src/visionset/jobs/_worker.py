@@ -22,7 +22,7 @@ from visionset.jobs._tracking import AttemptTracking, open_attempt
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, load
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
-from visionset.kernel.domain import ItemFailure
+from visionset.kernel.domain import ItemFailure, RunFence
 
 
 class WorkerResult(BaseModel):
@@ -53,6 +53,7 @@ def execute(
     payload: dict[str, JsonValue],
     progress_min_interval_s: float,
     tracking: AttemptTracking | None = None,
+    worker: str | None = None,
 ) -> WorkerResult:
     """Resolve the handler, run it, and report what happened.
 
@@ -67,6 +68,10 @@ def execute(
     one process that has no queue to write it to. The tracking run sees it on the
     way past and records its class, then it is re-raised unchanged.
 
+    ``worker`` is who claimed the row. The reporter carries it as the run's
+    fence, so a handler that writes can refuse to once the row is settled
+    under it.
+
     **Tracking only queues.** Opening and closing the run are handed to this
     process's delivery thread, so ``duration_seconds`` is the execution alone and
     a tracking server cannot delay or fail the job.
@@ -76,7 +81,10 @@ def execute(
     try:
         workspace = workspace_for(workspace_root)
         reporter = SqliteProgressReporter(
-            workspace.metadata_store, job_id, min_interval_s=progress_min_interval_s
+            workspace.metadata_store,
+            job_id,
+            min_interval_s=progress_min_interval_s,
+            fence=None if worker is None else RunFence(job_id=job_id, worker=worker),
         )
         handler = load(ref)
         result = handler(workspace_root, payload, reporter)
