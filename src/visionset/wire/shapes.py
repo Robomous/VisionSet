@@ -786,6 +786,41 @@ class DatasetStats(TypedDict):
 
 
 @closed
+class ProjectStats(TypedDict):
+    project_id: str
+    asset_count: int
+    annotated_asset_count: int
+    annotation_count: int
+    class_count: int
+    annotated_pct: float
+    classes: list[ClassCount]
+    last_ingest_at: str | None
+
+
+@closed
+class AssetClassCount(TypedDict):
+    label_class: str
+    annotations: int
+
+
+@closed
+class DatasetAsset(Asset):
+    annotation_count: int
+    label_classes: list[str]
+    class_counts: list[AssetClassCount]
+    promoted_at: str | None
+    promoted_by_batch_id: str | None
+    release_tags: list[str]
+
+
+@closed
+class SplitAssignment(TypedDict):
+    train: list[str]
+    val: list[str]
+    test: list[str]
+
+
+@closed
 class DatasetChange(TypedDict):
     id: str
     dataset_id: str

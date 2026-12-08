@@ -673,7 +673,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `PUT /jobs/{id}/assignee` | Sets the informational assignee of a job. |
 | `GET /projects/{id}/stats` | Project-wide counts, overall and per class. `dataset_stats` counts the trunk, which is not the same set. |
 | `GET /datasets/{id}/assets/{asset_id}/annotations` | An asset's annotations on the dataset trunk. `list_asset_annotations` reads them through a job. |
-| `POST /projects/{id}/preprocessing-preview` | Renders one asset through a recipe spec. The CLI has no equivalent either. |
+| `POST /projects/{id}/preprocessing-preview` | Renders one asset through a recipe spec. The CLI renders it with `recipe preview`. |
 | `POST /inference/suggest` | Model-suggested bounds for the annotator. Not offered. |
 | `POST /inference/detect` | Every instance of one class, proposed for the annotator to choose from. Not offered. |
 | `POST /jobs/{job_id}/start` | Takes a pending job; see [below](#actions-with-no-matching-tool). |

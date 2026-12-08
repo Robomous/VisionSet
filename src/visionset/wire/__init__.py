@@ -52,7 +52,7 @@ way key-set comparison cannot see.
 from __future__ import annotations
 
 import base64
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import UTC, datetime
 from typing import Any, Literal, TypeVar, assert_never
@@ -148,6 +148,7 @@ from visionset.kernel.domain import (
     Project,
     ProjectDigest,
     ProjectPreview,
+    ProjectStats,
     ProposalOrigin,
     QualityIssue,
     QualityReport,
@@ -168,6 +169,7 @@ from visionset.kernel.domain import (
     SchemaPublication,
     ServedCapability,
     Source,
+    SplitAssignment,
     SplitFoldReport,
     SplitRecipe,
     SplitReport,
@@ -1199,6 +1201,51 @@ def dataset_stats(value: DatasetStats) -> shapes.DatasetStats:
         "annotated_asset_count": value.annotated_asset_count,
         "annotation_count": value.annotation_count,
         "classes": [class_count(c) for c in value.per_class],
+    }
+
+
+def project_stats(value: ProjectStats) -> shapes.ProjectStats:
+    """Everything the project holds, ingested or not; ``dataset_stats`` counts the trunk."""
+    return {
+        "project_id": str(value.project_id),
+        "asset_count": value.asset_count,
+        "annotated_asset_count": value.annotated_asset_count,
+        "annotation_count": value.annotation_count,
+        "class_count": value.class_count,
+        "annotated_pct": value.annotated_fraction * 100,
+        "classes": [class_count(c) for c in value.per_class],
+        "last_ingest_at": None if value.last_ingest_at is None else _moment(value.last_ingest_at),
+    }
+
+
+def dataset_asset(
+    value: Asset,
+    *,
+    annotation_count: int,
+    label_classes: Iterable[str],
+    class_counts: Iterable[tuple[str, int]],
+    promoted_at: datetime | None,
+    promoted_by_batch_id: UUID | None,
+    release_tags: Iterable[str],
+) -> shapes.DatasetAsset:
+    """One trunk member: the asset, its labels summarised, and where it came from."""
+    return {
+        **asset(value),
+        "annotation_count": annotation_count,
+        "label_classes": list(label_classes),
+        "class_counts": [{"label_class": n, "annotations": c} for n, c in class_counts],
+        "promoted_at": None if promoted_at is None else _moment(promoted_at),
+        "promoted_by_batch_id": None if promoted_by_batch_id is None else str(promoted_by_batch_id),
+        "release_tags": list(release_tags),
+    }
+
+
+def split_assignment(value: SplitAssignment) -> shapes.SplitAssignment:
+    """The asset ids in each fold of a release's recipe."""
+    return {
+        "train": [str(i) for i in value.train],
+        "val": [str(i) for i in value.val],
+        "test": [str(i) for i in value.test],
     }
 
 

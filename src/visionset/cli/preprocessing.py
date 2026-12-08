@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Annotated, Any, Final
+from uuid import UUID
 
 import typer
 from pydantic import ValidationError
@@ -403,6 +404,88 @@ def recipe_show(
         document(wire.preprocessing_recipe(recipe, used_by=used_by))
         return
     table(_COLUMNS, [_row(recipe)])
+
+
+@recipe_app.command("preview")
+def recipe_preview(
+    project: ProjectOption,
+    asset: Annotated[UUID, typer.Option("--asset", help="The asset to render, by id.")],
+    output: Annotated[
+        Path,
+        typer.Option(
+            "--output", "-o", help="Where to write the rendered image, at most 512 px on a side."
+        ),
+    ],
+    variant: Annotated[
+        int, typer.Option("--variant", min=0, help="0 is the base image; 1.. are augmented.")
+    ] = 0,
+    showcase: Annotated[
+        bool, typer.Option("--showcase", help="Fix augmentation draws at each step's strength.")
+    ] = False,
+    target: Annotated[
+        str | None,
+        typer.Option("--target", help="Narrow the labels as an export to this target does."),
+    ] = None,
+    spec: SpecOption = None,
+    resize: ResizeOption = None,
+    pad: PadOption = 114,
+    augment: AugmentOption = None,
+    amount: AmountOption = 0.2,
+    variants: VariantsOption = None,
+    preset: PresetOption = None,
+    balance: BalanceOption = None,
+    max_variants: MaxVariantsOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Render one asset through a spec the way an export would, and write the image.
+
+    The spec is `--spec FILE` or the flag form, as for `recipe create`; nothing is
+    saved. The image goes to `--output`; `--json` prints the preview document as
+    REST answers it, with `image_base64` replaced by the written `path` and `bytes`.
+    """
+    built = spec_of(
+        spec,
+        resize=resize,
+        pad=pad,
+        augment=augment,
+        amount=amount,
+        variants=variants,
+        target=None,
+        preset=preset,
+        balance=balance,
+        max_variants=max_variants,
+    )
+    if variant > built.variants_per_asset:
+        raise typer.BadParameter(
+            f"variant {variant} is not one this spec makes; it makes 0 to "
+            f"{built.variants_per_asset}",
+            param_hint="--variant",
+        )
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        addressed = None if target is None else resolve_target(registry.exporters(), target)[1]
+        preview = PreprocessingRecipeService(service).preview(
+            resolved.id,
+            built,
+            asset,
+            variant=variant,
+            drivers=preprocessing_registry.drivers(),
+            showcase=showcase,
+            target=addressed,
+        )
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_bytes(preview.image)
+    if json_out:
+        shown = {
+            key: value
+            for key, value in wire.preprocessing_preview(preview).items()
+            if key != "image_base64"
+        }
+        document({**shown, "path": str(output), "bytes": len(preview.image)})
+        return
+    note(f"Wrote {len(preview.image)} bytes ({preview.media_type}) to {output}.")
+    typer.echo(str(output))
 
 
 @recipe_app.command("update")

@@ -444,6 +444,128 @@ def schema_blocking_assets(
     )
 
 
+def _print_version(version: wire.shapes.SchemaVersion) -> None:
+    note(f"Schema version {version['version']}, {len(version['classes'])} class(es).")
+    table(
+        ("CLASS", "GEOMETRIES", "ATTRIBUTES"),
+        [
+            (
+                c["name"],
+                ",".join(sorted(c["geometries"])),
+                ",".join(a["name"] for a in c["attributes"]) or "-",
+            )
+            for c in version["classes"]
+        ],
+    )
+
+
+@schema_app.command("show")
+def schema_show(
+    project: ProjectOption,
+    version: Annotated[
+        int | None,
+        typer.Option("--version", min=1, help="Which version; omitted, the active (highest) one."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Print one schema version in full: the active one, or `--version N`.
+
+    A project with no schema yet is refused with `SCHEMA_NOT_FOUND`, as is a
+    version that does not exist.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        schemas = SchemaService(service)
+        found = (
+            schemas.get_active(resolved.id)
+            if version is None
+            else schemas.get(resolved.id, version)
+        )
+    shown = wire.schema_version(found)
+    if json_out:
+        document(shown)
+        return
+    _print_version(shown)
+
+
+@schema_app.command("compare")
+def schema_compare(
+    from_version: Annotated[int, typer.Argument(min=1, help="The version to start from.")],
+    to_version: Annotated[int, typer.Argument(min=1, help="The version to end at.")],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Classify what going from one schema version to another changes.
+
+    Order matters: `compare 1 2` and `compare 2 1` are different questions, and
+    the second says what going back would cost. A version compared with itself is
+    an empty, non-destructive diff.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        diff = SchemaService(service).compare(resolved.id, from_version, to_version)
+    shown = wire.schema_diff(diff)
+    if json_out:
+        document(shown)
+        return
+    _print_diff(shown)
+
+
+def _print_diff(diff: wire.shapes.SchemaDiff) -> None:
+    kind = "destructive" if diff["is_destructive"] else "non-destructive"
+    note(f"{len(diff['changes'])} change(s), {kind}.")
+    table(
+        ("KIND", "CLASS", "ATTRIBUTE", "DETAIL"),
+        [
+            (c["kind"], c["label_class"], c["attribute"] or "-", c["detail"])
+            for c in diff["changes"]
+        ],
+    )
+
+
+@schema_app.command("preview")
+def schema_preview(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True,
+            dir_okay=False,
+            readable=True,
+            help='The proposed schema, a JSON document: {"classes": [...]}.',
+        ),
+    ],
+    project: ProjectOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Say what applying a proposed schema would do, without applying it.
+
+    Answers both gates at once: whether the change is destructive and so needs
+    `--allow-destructive`, and whether annotations already exist under a dropped
+    class, which no flag overrides. Writes nothing; `schema apply` takes the same
+    file.
+    """
+    classes = _read_classes(file)
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        preview = SchemaService(service).preview(resolved.id, classes)
+    shown = wire.schema_change_preview(preview)
+    if json_out:
+        document(shown)
+        return
+    _print_diff(shown["diff"])
+    verdict = (
+        "refused: annotations exist under a dropped class" if shown["is_refused"] else "not refused"
+    )
+    note(f"This change would be {verdict}.")
+    table(
+        ("CLASS", "ANNOTATIONS", "ASSETS"),
+        [(b["label_class"], str(b["annotations"]), str(b["assets"])) for b in shown["blockers"]],
+    )
+
+
 @schema_app.command("list")
 def schema_list(
     project: ProjectOption,

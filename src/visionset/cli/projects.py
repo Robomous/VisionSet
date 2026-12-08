@@ -56,6 +56,7 @@ from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import LabelPolicy
 from visionset.kernel.services import (
     InferenceConnectionService,
+    JobService,
     ProjectService,
 )
 
@@ -115,6 +116,103 @@ def project_list(
     table(_COLUMNS, [(str(p.id), p.name, p.description or _NONE) for p in projects])
     if not projects:
         note(f"No projects in {root}.")
+
+
+ProjectArgument = Annotated[str, typer.Argument(help="The project, by name or by id.")]
+
+
+@project_app.command("show")
+def project_show(
+    project: ProjectArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Describe one project: its id, name, description and preview.
+
+    Reads the same project `GET /projects/{id}` returns. The project's dataset
+    is `project dataset`, and what it holds counted is `project stats`.
+    """
+    with opened_workspace(workspace) as service:
+        projects = ProjectService(service)
+        resolved = projects.resolve(project)
+        preview = projects.preview(resolved.id)
+    if json_out:
+        document(wire.project(resolved, preview))
+        return
+    table(_COLUMNS, [(str(resolved.id), resolved.name, resolved.description or _NONE)])
+
+
+@project_app.command("dataset")
+def project_dataset(
+    project: ProjectArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Print the project's dataset identity: the one id `dataset` commands report.
+
+    There is exactly one dataset per project, created with it and renamed with it.
+    """
+    with opened_workspace(workspace) as service:
+        projects = ProjectService(service)
+        found = projects.get_dataset(projects.resolve(project).id)
+    if json_out:
+        document(wire.dataset(found))
+        return
+    table(("ID", "NAME"), [(str(found.id), found.name)])
+
+
+@project_app.command("stats")
+def project_stats(
+    project: ProjectArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Count what the project holds: everything ingested, overall and per class.
+
+    Counts every asset whatever its batch and whether or not it was promoted, so
+    it disagrees by design with `dataset stats`, which counts the curated trunk.
+    """
+    with opened_workspace(workspace) as service:
+        projects = ProjectService(service)
+        stats = projects.stats(projects.resolve(project).id)
+    if json_out:
+        document(wire.project_stats(stats))
+        return
+    shown = wire.project_stats(stats)
+    table(
+        ("METRIC", "VALUE"),
+        [
+            ("assets", str(shown["asset_count"])),
+            ("annotated assets", str(shown["annotated_asset_count"])),
+            ("annotations", str(shown["annotation_count"])),
+            ("schema classes", str(shown["class_count"])),
+            ("annotated %", f"{shown['annotated_pct']:.1f}"),
+            ("last ingest", shown["last_ingest_at"] or _NONE),
+        ],
+    )
+    if shown["classes"]:
+        typer.echo("")
+        table(
+            ("CLASS", "ANNOTATIONS", "ASSETS"),
+            [(c["label_class"], str(c["annotations"]), str(c["assets"])) for c in shown["classes"]],
+        )
+
+
+@project_app.command("progress")
+def project_progress(
+    project: ProjectArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Count the project's assets in each annotation state, across every batch."""
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        counts = JobService(service).project_progress(resolved.id)
+    shown = wire.progress_counts(counts)
+    if json_out:
+        document(shown)
+        return
+    table(("STATE", "ASSETS"), [(state, str(count)) for state, count in shown.items()])
 
 
 @project_app.command("update")
