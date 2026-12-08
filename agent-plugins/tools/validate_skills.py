@@ -61,7 +61,7 @@ MUTATING_RULES = (
     "through this plugin",
 )
 SKILL_RULES: Mapping[str, tuple[str, ...]] = {
-    "annotate": ("multiplied by `scale` before it is written",),
+    "annotate": ("x is multiplied by `scale_x` and y by `scale_y`",),
 }
 DESTRUCTIVE_SKILL = "setup"
 DESTRUCTIVE_SENTENCE = (

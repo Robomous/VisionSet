@@ -61,8 +61,9 @@ def test_a_preview_comes_back_as_image_content_with_the_rows_own_dimensions(
     assert meta["resolution"] == "thumbnail"
     # The measurements also travel as text, for a client that forwards `content`
     # alone: without `scale` an unscaled preview coordinate is silently wrong.
-    texts = [json.loads(b.text) for b in result.content if getattr(b, "type", "") == "text"]
-    assert texts == [meta]
+    texts = _text_blocks(result)
+    assert json.loads(texts[0]) == meta
+    assert "native_x = x *" in texts[1]
 
 
 def test_the_bytes_decode_to_an_image_of_the_size_the_answer_claims(
@@ -79,6 +80,91 @@ def test_the_bytes_decode_to_an_image_of_the_size_the_answer_claims(
             result.structured_content["image_height"],  # type: ignore[index]
         )
         assert opened.format == "JPEG"
+
+
+def _text_blocks(result: object) -> list[str]:
+    return [b.text for b in result.content if getattr(b, "type", "") == "text"]  # type: ignore[attr-defined]
+
+
+def _preview_of(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, size: tuple[int, int], *, full: bool = False
+) -> tuple[object, dict[str, object], tuple[int, int]]:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "odd", count=1, size=size)
+    batch_id = payload(call("ingest", project=named, path=str(tmp_path / "odd")))["batch_id"]
+    result = call(
+        "get_asset_image", project=named, asset_id=_first_asset(named, batch_id), full=full
+    )
+    meta = result.structured_content
+    assert meta is not None
+    with PillowImage.open(io.BytesIO(base64.b64decode(_image_block(result).data))) as opened:  # type: ignore[attr-defined]
+        return result, meta, opened.size
+
+
+@pytest.mark.parametrize(
+    ("native", "differs"),
+    [((1000, 333), True), ((333, 1000), True), ((2000, 37), True), ((1021, 509), True)],
+)
+def test_each_axis_is_converted_by_its_own_factor_measured_from_the_encoded_preview(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    native: tuple[int, int],
+    differs: bool,
+) -> None:
+    result, meta, decoded = _preview_of(monkeypatch, tmp_path, native)
+
+    assert (meta["width"], meta["height"]) == native
+    assert (meta["image_width"], meta["image_height"]) == decoded
+    assert decoded != native
+    assert meta["scale_x"] == pytest.approx(native[0] / decoded[0])
+    assert meta["scale_y"] == pytest.approx(native[1] / decoded[1])
+    assert (meta["scale_x"] != pytest.approx(meta["scale_y"], rel=1e-9)) is differs
+    # The far preview corner lands exactly on the asset's far corner; one shared
+    # factor would miss it on the axis it was not measured from.
+    assert decoded[0] * meta["scale_x"] == pytest.approx(native[0])
+    assert decoded[1] * meta["scale_y"] == pytest.approx(native[1])
+    # Legacy alias: the horizontal factor, unchanged in value from before.
+    assert meta["scale"] == meta["scale_x"]
+    wrong_edge = decoded[1] * meta["scale"]
+    if native[1] != decoded[1] * native[0] / decoded[0]:
+        assert wrong_edge != pytest.approx(native[1])
+
+
+def test_a_known_preview_box_maps_to_the_native_extent_on_both_axes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, meta, decoded = _preview_of(monkeypatch, tmp_path, (1000, 333))
+    # 1000x333 previews at 256 on the long edge; the whole preview is one box.
+    assert decoded[0] == DEFAULT_THUMBNAIL_MAX_EDGE
+    box = (0, 0, decoded[0], decoded[1])
+    native_box = (
+        box[0] * meta["scale_x"],
+        box[1] * meta["scale_y"],
+        box[2] * meta["scale_x"],
+        box[3] * meta["scale_y"],
+    )
+    assert native_box == pytest.approx((0, 0, 1000, 333))
+
+
+def test_the_text_block_states_both_factors_for_a_client_that_forwards_only_text(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    result, meta, _ = _preview_of(monkeypatch, tmp_path, (1000, 333))
+    texts = _text_blocks(result)
+    assert json.loads(texts[0]) == meta
+    assert len(texts) == 2
+    assert f"native_x = x * {meta['scale_x']!r}" in texts[1]
+    assert f"native_y = y * {meta['scale_y']!r}" in texts[1]
+
+
+def test_full_resolution_and_unresized_images_map_by_one_on_both_axes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, full, _ = _preview_of(monkeypatch, tmp_path / "a", (1000, 333), full=True)
+    assert (full["scale"], full["scale_x"], full["scale_y"]) == (1.0, 1.0, 1.0)
+    _, small, decoded = _preview_of(monkeypatch, tmp_path / "b", (97, 51))
+    assert decoded == (97, 51)
+    assert (small["scale"], small["scale_x"], small["scale_y"]) == (1.0, 1.0, 1.0)
 
 
 def test_a_large_asset_is_previewed_smaller_and_the_scale_says_by_how_much(
@@ -284,6 +370,8 @@ def test_a_scan_is_previewed_from_above_with_no_pixel_frame(
     meta = result.structured_content
     assert meta is not None
     assert (meta["width"], meta["height"], meta["scale"]) == (None, None, None)
+    assert (meta["scale_x"], meta["scale_y"]) == (None, None)
+    assert _text_blocks(result) == [json.dumps(meta, indent=2)]
 
 
 def test_a_scan_is_not_sent_in_full_as_an_image(

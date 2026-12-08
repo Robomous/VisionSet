@@ -292,15 +292,18 @@ async def _walk(root: Path, incoming: Path, export: Path) -> Summary:
                     preview = opened.size
 
                 native = (frame["width"], frame["height"])
-                scale = frame["scale"]
+                scale = frame["scale_x"]
+                scale_y = frame["scale_y"]
                 assert native == FRAME_SIZE, native
                 assert scale == native[0] / preview[0], frame
+                assert scale_y == native[1] / preview[1], frame
                 assert scale > 1, "the preview was not smaller — this example proves nothing now"
 
                 if index == 0:
                     # Measured on what was seen; submitted in what the asset is.
                     measured = {"x": 10.0, "y": 12.0, "width": 40.0, "height": 30.0}
-                    scaled = {edge: value * scale for edge, value in measured.items()}
+                    factors = {"x": scale, "width": scale, "y": scale_y, "height": scale_y}
+                    scaled = {edge: value * factors[edge] for edge, value in measured.items()}
                     labels = ok(
                         await tool(
                             "add_annotations",
