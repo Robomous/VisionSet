@@ -70,6 +70,7 @@ from uuid import UUID
 # sibling that owns the verification descriptor, and imports nothing from here.
 from visionset.formats.matrix import Evidence, FormatMatrix, MatrixRow
 from visionset.inference import (
+    ConnectionReading,
     PreLabelPlan,
     ProposalSet,
     capabilities_of,
@@ -144,6 +145,7 @@ from visionset.kernel.domain import (
     PreprocessingRecipe,
     PreviewLoss,
     Project,
+    ProjectDigest,
     ProjectPreview,
     ProposalOrigin,
     QualityIssue,
@@ -232,6 +234,39 @@ def project(value: Project, preview: ProjectPreview | None) -> shapes.Project:
         "thumbnail_hash": preview.thumbnail_hash if preview else None,
         "created_at": None if value.created_at is None else _moment(value.created_at),
     }
+
+
+def project_digest(value: ProjectDigest) -> shapes.ProjectDigest:
+    """A project's listing numbers; the same fields ``GET /projects`` carries per row."""
+    release = value.latest_release
+    return {
+        "asset_count": value.asset_count,
+        "annotated_asset_count": value.annotated_asset_count,
+        "annotated_fraction": value.annotated_fraction,
+        "class_count": value.class_count,
+        "batch_count": value.batch_count,
+        "frames_left": value.frames_left,
+        "frames_in_review": value.frames_in_review,
+        "dataset_asset_count": value.dataset_asset_count,
+        "latest_release": None
+        if release is None
+        else {
+            "tag": release.tag,
+            "asset_count": release.asset_count,
+            "published_at": _moment(release.published_at),
+        },
+        "last_activity_at": (
+            None if value.last_activity_at is None else _moment(value.last_activity_at)
+        ),
+        "stage": value.stage.value,
+    }
+
+
+def project_list_item(
+    value: Project, preview: ProjectPreview | None, digest: ProjectDigest
+) -> shapes.ProjectListItem:
+    """A project as a list carries it: :func:`project` plus its digest."""
+    return {**project(value, preview), "digest": project_digest(digest)}
 
 
 def dataset(value: Dataset) -> shapes.Dataset:
@@ -2095,6 +2130,11 @@ def connection(
         "created_at": _moment(value.created_at),
         "updated_at": _moment(value.updated_at),
     }
+
+
+def connection_reading(value: ConnectionReading) -> shapes.Connection:
+    """:func:`connection` over what ``visionset.inference.read_connections`` gathered."""
+    return connection(value.connection, value.download, value.integrity_check, value.weights_cache)
 
 
 def download_size(value: DownloadSize) -> shapes.DownloadSize:

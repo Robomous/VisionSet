@@ -159,7 +159,7 @@ kernel stores it verbatim:
 | Writer | Records |
 | --- | --- |
 | The browser's Classes section | `curated` |
-| `visionset schema apply` | `curated` |
+| `visionset schema apply` | `curated`, unless the caller passes `--provenance` |
 | MCP `create_schema_version` | `curated`, unless the caller passes `provenance` |
 | The annotator's add-class dialog | `annotation` |
 | An SDK call that says nothing | absent |
@@ -269,7 +269,8 @@ narrowing that needs `allow_destructive` and nothing more. Delete or re-draw tho
 a project with none changes the spec freely.
 
 **`mask` (#1162): a run-length encoded raster over the whole asset.** A class may
-declare it, and `GET /geometries`, the CLI and MCP list it, since each reads the union. One `mask`
+declare it, and `GET /geometries` lists it, since it reads the union; the CLI and MCP have no
+geometry listing of their own, but both accept it wherever a class names its shapes. One `mask`
 annotation is one instance of one class; see
 [annotations](annotations.md#a-mask-is-run-length-encoded-pixels-over-the-whole-asset). It is a 2D
 shape: a scan refuses it, and the annotator paints, erases and reviews masks with its brush.
@@ -653,7 +654,16 @@ on top would silently discard it. `publish` runs the identical check against its
 `expected_revision`, so a draft cannot be published out from under the person about to save it
 either. There is deliberately no flag that writes or publishes anyway - re-reading and deciding
 again is the only way past it, the same rule [Concurrency](#concurrency) above states for a
-version's own race.
+version's own race. Every surface requires that revision to publish: REST's body, MCP
+`publish_schema_draft` and `visionset schema draft publish --revision N` alike.
+
+**`based_on` survives a write that does not mention it.** It is the version the draft was seeded
+from, and a draft whose `based_on` is behind the active version was written against a contract
+that has since moved. Classes and note are replaced whole on every write, but an omitted
+`based_on` keeps the stored value - REST's omitted field, MCP `set_schema_draft`'s omitted
+parameter and the CLI's omitted `--based-on` alike - so a rewrite cannot silently erase that
+signal. Clearing it is explicit: `null` in the REST body, `clear_based_on` in MCP,
+`--clear-based-on` at the CLI.
 
 **Publishing spends the draft.** A successful `publish` discards the row whether or not a new
 version was actually written - a draft that proposed the contract already in force has nothing

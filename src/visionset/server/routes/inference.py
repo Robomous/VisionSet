@@ -33,9 +33,10 @@ from visionset.inference import (
     ask_endpoint,
     detect,
     download_size,
+    read_connection,
+    read_connections,
     suggest,
     weights_cache_of,
-    with_families,
 )
 from visionset.inference import require as require_local_inference
 from visionset.jobs.integrity import JOB_TYPE as integrity_job_type
@@ -91,19 +92,7 @@ def list_inference_connections(workspace: WorkspaceDep) -> ConnectionPage:
     the kernel cannot reach a model cache and a migration runs in the kernel.
     """
     service = InferenceConnectionService(workspace)
-    connections = with_families(workspace, service.list())
-    # One queue read for both kinds and the whole page rather than one per row:
-    # this is a poll path while anything is running.
-    jobs = service.connection_jobs()
-    items = [
-        ConnectionOut.of(
-            one,
-            download=jobs.downloads.get(one.id),
-            integrity_check=jobs.checks.get(one.id),
-            weights_cache=weights_cache_of(one),
-        )
-        for one in connections
-    ]
+    items = [ConnectionOut.read(one) for one in read_connections(workspace, service.list())]
     return ConnectionPage(items=items, total=len(items))
 
 
@@ -133,16 +122,8 @@ def get_inference_connection(workspace: WorkspaceDep, connection_id: UUID) -> Co
     one connection and reading the list never disagree about what it can be asked
     for or about what is happening to it.
     """
-    service = InferenceConnectionService(workspace)
-    connection = service.get(connection_id)
-    (resolved,) = with_families(workspace, [connection])
-    jobs = service.connection_jobs()
-    return ConnectionOut.of(
-        resolved,
-        download=jobs.downloads.get(resolved.id),
-        integrity_check=jobs.checks.get(resolved.id),
-        weights_cache=weights_cache_of(resolved),
-    )
+    connection = InferenceConnectionService(workspace).get(connection_id)
+    return ConnectionOut.read(read_connection(workspace, connection))
 
 
 @router.patch("/{connection_id}", responses=documented(404, 409))
@@ -165,13 +146,7 @@ def update_inference_connection(
     # An edit can land while a run is in flight, so the response says the same
     # thing the listing would. A shape that carried the fields only on some routes
     # would be a client having to know which reads it can believe.
-    jobs = service.connection_jobs()
-    return ConnectionOut.of(
-        edited,
-        download=jobs.downloads.get(edited.id),
-        integrity_check=jobs.checks.get(edited.id),
-        weights_cache=weights_cache_of(edited),
-    )
+    return ConnectionOut.read(read_connection(workspace, edited))
 
 
 @router.post(
@@ -365,14 +340,7 @@ def test_connection_endpoint(workspace: WorkspaceDep, connection_id: UUID) -> Co
     answered while you wait.
     """
     answered = ask_endpoint(workspace, connection_id)
-    service = InferenceConnectionService(workspace)
-    jobs = service.connection_jobs()
-    return ConnectionOut.of(
-        answered,
-        download=jobs.downloads.get(answered.id),
-        integrity_check=jobs.checks.get(answered.id),
-        weights_cache=weights_cache_of(answered),
-    )
+    return ConnectionOut.read(read_connection(workspace, answered))
 
 
 @beside_connections.get("/download-size")

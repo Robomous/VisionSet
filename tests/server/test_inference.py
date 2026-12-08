@@ -840,8 +840,11 @@ def test_checking_a_ready_connection_launches_the_check(
 
         settled = client.get(f"/background-jobs/{job['id']}").json()
         assert settled["state"] == BackgroundJobState.SUCCEEDED.value, settled
-        assert settled["result"]["files_checked"] == 3
-        assert settled["result"]["bytes_read"] == 99
+        assert settled["result"] == {
+            "connection_id": made["id"],
+            "files_checked": 3,
+            "bytes_read": 99,
+        }
         # Success is no transition: the row is where it was.
         assert client.get(f"/inference/connections/{made['id']}").json()["setup_state"] == "ready"
 

@@ -41,6 +41,7 @@ from visionset.kernel.services import (
     SchemaDraftService,
     SchemaService,
 )
+from visionset.mcp._errors import Refusal, refused
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
@@ -137,8 +138,32 @@ PublishRevisionParam = Annotated[
 ]
 """The required revision :func:`publish_schema_draft` must be told."""
 
+BasedOnParam = Annotated[
+    int | None,
+    Field(
+        ge=1,
+        description=(
+            "The schema version this draft was seeded from — what tells a reader "
+            "the draft is behind the active version. Omit to keep the version the "
+            "draft already names; use `clear_based_on` to record none."
+        ),
+    ),
+]
+"""The version a draft was seeded from. Omitted keeps the stored value."""
+
+ClearBasedOnParam = Annotated[
+    StrictBool,
+    Field(
+        description=(
+            "True records that this draft was seeded from no version. Cannot be "
+            "combined with `based_on`."
+        )
+    ),
+]
+"""The explicit clear :data:`BasedOnParam` cannot spell, since omitted and null look alike."""
+
 AllowDestructiveParam = Annotated[
-    bool,
+    StrictBool,
     Field(
         description=(
             "Must be true to publish a change that removes or narrows something. "
@@ -377,7 +402,9 @@ def set_schema_draft(
     kind: KindParam = SchemaProvenance.CURATED,
     note: NoteParam = "",
     revision: RevisionParam = None,
-) -> shapes.SchemaDraft:
+    based_on: BasedOnParam = None,
+    clear_based_on: ClearBasedOnParam = False,
+) -> shapes.SchemaDraft | Refusal:
     """Write the whole draft, creating it when there is none.
 
     `classes` replaces the draft entirely — this is not an append. Read the draft
@@ -399,14 +426,32 @@ def set_schema_draft(
     `note` is the version message the draft will publish under. It replaces
     whatever note the draft carried, like `classes` does.
 
+    `based_on` is the version the draft was seeded from. Unlike `classes` and
+    `note` it is **kept** when omitted, so a read-modify-write that does not
+    mention it leaves the "behind the active version" signal intact;
+    `clear_based_on=true` records that the draft was seeded from none.
+
     Answers with the saved draft itself — not wrapped in `draft` the way
     `get_schema_draft` is, since by now there is always one.
     """
+    if based_on is not None and clear_based_on:
+        return refused("give at most one of `based_on` and `clear_based_on`")
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
-        saved = SchemaDraftService(workspace).save(
-            resolved.id, kind, classes=classes, note=note, expected_revision=revision
-        )
+        drafts = SchemaDraftService(workspace)
+        if based_on is None and not clear_based_on:
+            saved = drafts.save(
+                resolved.id, kind, classes=classes, note=note, expected_revision=revision
+            )
+        else:
+            saved = drafts.save(
+                resolved.id,
+                kind,
+                classes=classes,
+                note=note,
+                based_on=based_on,
+                expected_revision=revision,
+            )
     return wire.schema_draft(saved)
 
 

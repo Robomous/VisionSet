@@ -127,7 +127,9 @@ answer lives in. So `with_families` fills a row in on the first read of it, from
 files already on the disk, once - a row that has an answer is never asked again,
 including when the answer is "the config declared nothing". A build without the
 runtime records nothing rather than recording that it found nothing,
-because a build that cannot look has not looked.
+because a build that cannot look has not looked. Every surface reads a connection through
+`read_connections`, which applies this backfill and gathers the latest runs and the cache status,
+so REST, the CLI and MCP publish the same document.
 
 ## Importing this package imports nothing heavy
 

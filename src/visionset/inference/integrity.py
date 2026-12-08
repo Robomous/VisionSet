@@ -102,7 +102,7 @@ from visionset.inference.snapshot_guard import (
     recorded_damage,
     snapshot_lock,
 )
-from visionset.kernel.domain import InferenceConnection
+from visionset.kernel.domain import CONNECTION_JOB_KEY, InferenceConnection
 from visionset.kernel.errors import (
     LocalInferenceUnavailable,
     WeightsDamaged,
@@ -168,9 +168,13 @@ class IntegrityReport:
     files_repaired: int = 0
     """How many files a repair re-fetched. Always 0 for a check."""
 
-    def counts(self) -> dict[str, int]:
-        """The report as the job result and the command's ``--json`` publish it."""
-        return {"files_checked": self.files_checked, "bytes_read": self.bytes_read}
+    def result(self, connection_id: UUID) -> dict[str, str | int]:
+        """The report as the job result, the MCP tool and the command's ``--json`` publish it."""
+        return {
+            CONNECTION_JOB_KEY: str(connection_id),
+            "files_checked": self.files_checked,
+            "bytes_read": self.bytes_read,
+        }
 
 
 def check_integrity(

@@ -21,6 +21,7 @@ from pydantic import (
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     MAXIMUM_CANDIDATES,
+    ConnectionReading,
     Detection,
     capabilities_of,
     legacy_capability,
@@ -585,6 +586,15 @@ class ConnectionOut(BaseModel):
             updated_at=connection.updated_at,
         )
 
+    @classmethod
+    def read(cls, reading: ConnectionReading) -> Self:
+        return cls.of(
+            reading.connection,
+            download=reading.download,
+            integrity_check=reading.integrity_check,
+            weights_cache=reading.weights_cache,
+        )
+
 
 class ConnectionPage(Page[ConnectionOut]):
     """A page of inference connections."""
@@ -634,7 +644,9 @@ class ConnectionCreate(BaseModel):
     #: Where the weights come from. Omitted means what the kind implies —
     #: `huggingface` for `local`, `custom` for `http` — and a caller that knows
     #: better states it. Not editable afterwards: it is a fact about the
-    #: weights, and the weights are what a connection is.
+    #: weights, and the weights are what a connection is. A label the caller
+    #: states, not verified provenance: no admission, compatibility or runtime
+    #: decision reads it.
     origin: ModelOrigin | None = None
 
 

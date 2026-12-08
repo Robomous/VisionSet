@@ -152,6 +152,26 @@ def test_create_and_update_name_the_credential_variable(root: Path) -> None:
     assert edited["credential_env"] is None
 
 
+def test_create_records_a_stated_origin_and_defaults_by_kind(root: Path) -> None:
+    """The REST create's `origin`, reached by an agent; omitted, the kind implies it."""
+    stated = payload(
+        call("create_inference_connection", **{**LOCAL, "name": "registry"}, origin="robomous")
+    )
+    assert stated["origin"] == "robomous"
+    payload(call("create_inference_connection", **LOCAL))
+    payload(call("create_inference_connection", **HTTP))
+    listed = {
+        one["name"]: one["origin"] for one in payload(call("list_inference_connections"))["items"]
+    }
+    assert listed == {"registry": "robomous", "local-gd": "huggingface", "remote": "custom"}
+
+
+def test_an_origin_outside_the_vocabulary_is_refused(root: Path) -> None:
+    result = call("create_inference_connection", **LOCAL, origin="somewhere")
+    assert result.is_error
+    assert payload(call("list_inference_connections"))["total"] == 0
+
+
 def test_create_answers_the_connection_document(root: Path) -> None:
     document = payload(call("create_inference_connection", **LOCAL))
     assert document["name"] == "local-gd"
@@ -406,10 +426,11 @@ def checked(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 def test_check_integrity_answers_what_the_job_result_carries(
     root: Path, fetched: list[str], checked: list[str]
 ) -> None:
-    """One projection, two surfaces: the keys agree because both call ``counts``."""
-    payload(call("create_inference_connection", **LOCAL))
+    """One projection, three surfaces: the keys agree because all call ``result``."""
+    made = payload(call("create_inference_connection", **LOCAL))
     payload(call("download_connection_weights", connection="local-gd"))
     assert payload(call("check_connection_integrity", connection="local-gd")) == {
+        "connection_id": made["id"],
         "files_checked": 4,
         "bytes_read": 2048,
     }

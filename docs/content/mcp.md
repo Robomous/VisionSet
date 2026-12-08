@@ -210,8 +210,9 @@ behind you. `job_started` is `false` on every later call.
 A write that is **refused** can still have started the job, because the start comes first - the
 annotator page works the same way. `complete_job` is the exception: it checks that every asset is
 settled *before* it starts anything, so a `JOB_NOT_COMPLETE` refusal leaves a `pending` job
-`pending`. The three annotation tools refuse an empty list rather than report a start for a write
-that wrote nothing.
+`pending`. `update_annotations` and `delete_annotations` refuse an empty list, and `add_annotations` treats
+one as a no-op that starts nothing (`job_started: false`, `total: 0`), rather than report a start for
+a write that wrote nothing.
 
 Only `pending` moves. A job that is already `in_progress` reports no start; a `completed` one is
 left alone here and then **refused by the write's own gate** - `JobFinished` (409
@@ -296,11 +297,11 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_inference_connections` | Every configured connection, with setup state and actions. |
 | `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from, plus this machine's runtime profile and whether each model can run here, with the reason when it cannot. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |
-| `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. |
+| `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. `origin` is optional and defaults by kind, as on REST. |
 | `download_connection_weights` | Fetch a local connection's weights; `repair: true` re-fetches damaged files only. Synchronous, sending progress notifications in bytes. |
-| `check_connection_integrity` | Re-read every byte against the hub's digests. Synchronous. |
+| `check_connection_integrity` | Re-read every byte against the hub's digests. Synchronous; answers `connection_id`, `files_checked` and `bytes_read`, the result the REST background job records. |
 | `test_inference_connection` | Ask an http connection's endpoint what it answers, and record it. Synchronous. |
-| `update_inference_connection` | Edit one. The type cannot change, and neither can the model once the connection is set up. |
+| `update_inference_connection` | Edit one. The type cannot change, and neither can the model once the connection is set up. Answers the connection as the listing would, its latest `download` and `integrity_check` included. |
 
 The tools that make a workspace auto-label-ready without a browser — the SDK-first half of the
 Models page (#421). Connections are workspace infrastructure, so nothing here takes a

@@ -90,6 +90,12 @@ transaction.
 A payload with one bad box stores nothing at all: a half-labeled asset is not a state a caller
 can reach.
 
+`add` over an empty sequence is a no-op, the same at the SDK, REST (`[]`, a 201 with `total: 0`),
+the CLI (`[]` file) and MCP: the job must still exist and its batch be `in_annotation`, so an
+unknown job or a closed batch is refused as for any write, but nothing is stored, no event is
+published and no job, batch or asset changes state - MCP's auto-start does not run either.
+`update` and `delete` still refuse an empty list at the CLI and MCP.
+
 Which is also why each publishes exactly one [`AnnotationsWritten`](events.md) after the commit,
 naming its operation - one per call, not one per box, because the call is the thing that
 happened. `enter_unreviewed` names its operation `add`, the same as `add` itself - both are new

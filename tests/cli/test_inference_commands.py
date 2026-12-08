@@ -110,6 +110,22 @@ def test_create_records_no_driver_when_none_is_named(root: Path) -> None:
     assert stored.provider_id is None
 
 
+def test_create_records_a_stated_origin_and_defaults_by_kind(root: Path) -> None:
+    """The REST create's `origin`, at the terminal; omitted, the kind implies it."""
+    ok(root, *LOCAL[:2], "registry", *LOCAL[3:], "--origin", "robomous")
+    ok(root, *LOCAL)
+    ok(root, *HTTP)
+    assert payload(root, "inference", "show", "registry")["origin"] == "robomous"
+    listed = {one["name"]: one["origin"] for one in payload(root, "inference", "list")["items"]}
+    assert listed == {"registry": "robomous", "local-gd": "huggingface", "remote": "custom"}
+
+
+def test_an_origin_outside_the_vocabulary_exits_two(root: Path) -> None:
+    result = run(root, *LOCAL, "--origin", "somewhere")
+    assert result.exit_code == 2, result.output
+    assert _stored(root) == []
+
+
 def test_the_new_id_is_the_only_thing_on_stdout(root: Path) -> None:
     result = run(root, *LOCAL)
     assert result.stdout.strip().count("\n") == 0
@@ -550,11 +566,11 @@ def test_check_integrity_prints_what_it_read(
 def test_check_integrity_json_is_what_the_job_result_carries(
     root: Path, fetched: list[str], checked: list[str]
 ) -> None:
-    """One projection, two surfaces. The keys agree because both call ``counts``."""
+    """One projection, three surfaces. The keys agree because all call ``result``."""
     ok(root, *LOCAL)
     ok(root, "inference", "download", "local-gd")
     document = payload(root, "inference", "check-integrity", "local-gd")
-    assert document == {"files_checked": 4, "bytes_read": 2048}
+    assert document == {"connection_id": checked[0], "files_checked": 4, "bytes_read": 2048}
 
 
 def test_check_integrity_refuses_a_connection_with_nothing_to_read(root: Path) -> None:

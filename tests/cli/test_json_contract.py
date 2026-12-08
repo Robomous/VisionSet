@@ -127,8 +127,11 @@ from visionset.kernel.domain import (
     PolylineGeometry,
     PreLabelConfirmation,
     PreLabelRun,
+    ProjectDigest,
+    ProjectStage,
     Proposal,
     ProposalOrigin,
+    ReleaseDigest,
     ReplayOutcome,
     ReplayResult,
     RestoreSummary,
@@ -298,8 +301,28 @@ ABSENT = profile_of(
 )
 
 
+PROJECT_DIGEST = ProjectDigest(
+    asset_count=4,
+    annotated_asset_count=1,
+    class_count=2,
+    batch_count=1,
+    frames_left=3,
+    frames_in_review=0,
+    dataset_asset_count=1,
+    latest_release=ReleaseDigest(
+        tag="v1", asset_count=1, published_at=datetime(2026, 12, 1, tzinfo=UTC)
+    ),
+    last_activity_at=datetime(2026, 12, 2, tzinfo=UTC),
+    stage=ProjectStage.ANNOTATING,
+)
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
+    (
+        "project_list_item",
+        wire.project_list_item(PROJECT, PROJECT_PREVIEW, PROJECT_DIGEST),
+        models.ProjectListItemOut,
+    ),
     ("connection", wire.connection(INFERENCE_CONNECTION), inference_models.ConnectionOut),
     ("dataset", wire.dataset(DATASET), models.DatasetOut),
     ("schema_version", wire.schema_version(SCHEMA_VERSION), models.SchemaVersionOut),
@@ -965,6 +988,7 @@ SHAPES: dict[str, Any] = {
     "proposal_acceptance": shapes.ProposalAcceptance,
     "frame_occurrence": shapes.FrameOccurrence,
     "track_observation": shapes.TrackObservation,
+    "project_list_item": shapes.ProjectListItem,
     "track": shapes.Track,
     "track_unnamed": shapes.Track,
     "track_status": shapes.TrackStatus,

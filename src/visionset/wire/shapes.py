@@ -36,6 +36,39 @@ class Project(TypedDict):
 
 
 @closed
+class ReleaseDigest(TypedDict):
+    tag: str
+    asset_count: int
+    published_at: str
+
+
+@closed
+class ProjectDigest(TypedDict):
+    asset_count: int
+    annotated_asset_count: int
+    annotated_fraction: float
+    class_count: int
+    batch_count: int
+    frames_left: int
+    frames_in_review: int
+    dataset_asset_count: int
+    latest_release: ReleaseDigest | None
+    last_activity_at: str | None
+    stage: str
+
+
+@closed
+class ProjectListItem(TypedDict):
+    id: str
+    name: str
+    description: str | None
+    thumbnail_asset_id: str | None
+    thumbnail_hash: str | None
+    created_at: str | None
+    digest: ProjectDigest
+
+
+@closed
 class Dataset(TypedDict):
     id: str
     project_id: str

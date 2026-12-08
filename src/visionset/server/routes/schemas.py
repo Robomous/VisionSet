@@ -319,17 +319,29 @@ def save_schema_draft(
     answer that had expired. Read it again and resubmit — nothing is merged, and
     nothing is overwritten.
 
+    `based_on`, unlike `classes` and `note`, is **kept** when the field is
+    omitted, so a write that does not mention it cannot erase the signal that
+    the draft is behind the active version. Sending it as `null` records that
+    the draft was seeded from no version.
+
     The response carries the new `revision`, which is what the next write and the
     publish must name.
     """
-    saved = SchemaDraftService(workspace).save(
-        project_id,
-        kind,
-        classes=[declared.to_domain() for declared in body.classes],
-        note=body.note,
-        based_on=body.based_on,
-        expected_revision=body.revision,
-    )
+    drafts = SchemaDraftService(workspace)
+    classes = [declared.to_domain() for declared in body.classes]
+    if "based_on" in body.model_fields_set:
+        saved = drafts.save(
+            project_id,
+            kind,
+            classes=classes,
+            note=body.note,
+            based_on=body.based_on,
+            expected_revision=body.revision,
+        )
+    else:
+        saved = drafts.save(
+            project_id, kind, classes=classes, note=body.note, expected_revision=body.revision
+        )
     return SchemaDraftOut.of(saved)
 
 

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from tests.cli._flow import ok, payload, run, workspace
+from tests.cli._flow import ok, payload, run, usage_error, workspace
 
 from visionset.kernel.services import WORKSPACE_ENV_VAR
 
@@ -69,7 +69,7 @@ def test_a_bare_set_against_an_existing_draft_is_refused_and_names_the_revision(
 def test_publish_creates_the_version_and_clears_the_draft(root: Path, tmp_path: Path) -> None:
     document = _document(tmp_path, [{"name": "car", "geometries": ["bbox"]}])
     ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
-    result = run(root, "schema", "draft", "publish", "-p", "road-signs")
+    result = run(root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1")
     assert result.exit_code == 0, result.output
     assert result.stdout.strip().endswith("1")
     assert (
@@ -81,7 +81,7 @@ def test_publish_creates_the_version_and_clears_the_draft(root: Path, tmp_path: 
 def test_publishing_an_unfinished_class_fails_and_names_it(root: Path, tmp_path: Path) -> None:
     document = _document(tmp_path, [{"name": ""}])
     ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
-    result = run(root, "schema", "draft", "publish", "-p", "road-signs")
+    result = run(root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1")
     assert result.exit_code != 0
     assert "classes.0" in result.stdout + result.stderr
 
@@ -94,3 +94,91 @@ def test_clear_removes_it(root: Path, tmp_path: Path) -> None:
         "has no curated draft"
         in run(root, "schema", "draft", "show", "-p", "road-signs").stderr.lower()
     )
+
+
+def test_publish_without_a_revision_is_a_usage_error_and_publishes_nothing(
+    root: Path, tmp_path: Path
+) -> None:
+    document = _document(tmp_path, [{"name": "car", "geometries": ["bbox"]}])
+    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
+    result = run(root, "schema", "draft", "publish", "-p", "road-signs")
+    assert result.exit_code == 2
+    assert "--revision" in usage_error(result)
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
+    assert payload(root, "schema", "draft", "show", "-p", "road-signs")["revision"] == 1
+
+
+def test_publish_naming_a_stale_revision_is_refused_and_publishes_nothing(
+    root: Path, tmp_path: Path
+) -> None:
+    document = _document(tmp_path, [{"name": "car", "geometries": ["bbox"]}])
+    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
+    ok(root, "schema", "draft", "set", str(document), "-p", "road-signs", "--revision", "1")
+    result = run(
+        root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1", "--json"
+    )
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "STALE_WRITE"
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
+    assert payload(root, "schema", "draft", "show", "-p", "road-signs")["revision"] == 2
+
+
+def test_based_on_is_recorded_kept_when_omitted_and_cleared_explicitly(
+    root: Path, tmp_path: Path
+) -> None:
+    document = _document(tmp_path, [{"name": "car"}])
+    created = payload(
+        root, "schema", "draft", "set", str(document), "-p", "road-signs", "--based-on", "3"
+    )
+    assert created["based_on"] == 3
+    kept = payload(
+        root, "schema", "draft", "set", str(document), "-p", "road-signs", "--revision", "1"
+    )
+    assert kept["based_on"] == 3
+    assert payload(root, "schema", "draft", "show", "-p", "road-signs")["based_on"] == 3
+    moved = payload(
+        root,
+        "schema",
+        "draft",
+        "set",
+        str(document),
+        "-p",
+        "road-signs",
+        "--revision",
+        "2",
+        "--based-on",
+        "4",
+    )
+    assert moved["based_on"] == 4
+    cleared = payload(
+        root,
+        "schema",
+        "draft",
+        "set",
+        str(document),
+        "-p",
+        "road-signs",
+        "--revision",
+        "3",
+        "--clear-based-on",
+    )
+    assert cleared["based_on"] is None
+
+
+def test_based_on_and_its_clear_together_are_a_usage_error(root: Path, tmp_path: Path) -> None:
+    document = _document(tmp_path, [{"name": "car"}])
+    result = run(
+        root,
+        "schema",
+        "draft",
+        "set",
+        str(document),
+        "-p",
+        "road-signs",
+        "--based-on",
+        "1",
+        "--clear-based-on",
+    )
+    assert result.exit_code == 2
+    assert "at most one of --based-on and --clear-based-on" in usage_error(result)
+    assert "has no curated draft" in run(root, "schema", "draft", "show", "-p", "road-signs").stderr

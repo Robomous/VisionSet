@@ -39,7 +39,8 @@ client shows a placeholder without fetching anything.
 
 `digests` computes, in one unit of work for the whole workspace, the numbers a dense project
 table needs per row, and `GET /projects` returns each project as `ProjectListItemOut`: every
-`ProjectOut` field plus a `digest` (the single-project routes stay on `ProjectOut`). The digest
+`ProjectOut` field plus a `digest` (the single-project routes stay on `ProjectOut`). `visionset
+project list --json` and the MCP `list_projects` return the same items through `wire.project_list_item`. The digest
 holds the counts `stats` defines (`asset_count`, `annotated_asset_count`, `annotated_fraction`,
 `class_count`), `batch_count`, the work waiting in `in_annotation` batches (`frames_left` for
 labeling, `frames_in_review` for review), `dataset_asset_count`, `latest_release` (`tag`,

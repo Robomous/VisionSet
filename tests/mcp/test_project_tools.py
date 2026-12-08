@@ -44,6 +44,30 @@ def test_listing_an_empty_workspace_is_a_collection_and_not_an_error(
     assert payload(call("list_projects")) == {"items": [], "total": 0}
 
 
+def test_each_listed_project_carries_the_digest_the_kernel_computes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    project(monkeypatch, tmp_path)
+
+    (item,) = payload(call("list_projects"))["items"]
+
+    assert set(item["digest"]) == {
+        "asset_count",
+        "annotated_asset_count",
+        "annotated_fraction",
+        "class_count",
+        "batch_count",
+        "frames_left",
+        "frames_in_review",
+        "dataset_asset_count",
+        "latest_release",
+        "last_activity_at",
+        "stage",
+    }
+    assert item["digest"]["stage"] == "empty"
+    assert item["digest"]["latest_release"] is None
+
+
 def test_a_project_is_reachable_by_name_and_by_id(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

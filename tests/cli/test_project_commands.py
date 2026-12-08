@@ -96,6 +96,13 @@ def test_list_json_is_the_envelope(root: Path) -> None:
     assert [item["name"] for item in document["items"]] == ["a", "b"]
 
 
+def test_list_json_carries_each_projects_digest(root: Path) -> None:
+    ok(root, "project", "create", "a")
+    (item,) = payload(root, "project", "list")["items"]
+    assert item["digest"]["stage"] == "empty"
+    assert item["digest"]["asset_count"] == 0
+
+
 def test_an_empty_listing_json_is_an_object(root: Path) -> None:
     assert payload(root, "project", "list") == {"items": [], "total": 0}
 

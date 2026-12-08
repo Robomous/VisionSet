@@ -84,7 +84,7 @@ def add_annotations(
     job_id: JobRef,
     annotations: Annotated[
         list[AnnotationInput],
-        Field(description="The labels to write. All are written, or none are.", min_length=1),
+        Field(description="The labels to write. All are written, or none are."),
     ],
 ) -> AnnotationsWritten:
     """Write new annotations into a job. All succeed together or none are written.
@@ -102,6 +102,8 @@ def add_annotations(
     Writing an annotation moves its asset to `annotated` on its own, and starts
     the job if nobody had — `job_started` in the answer says whether that
     happened, so you never have to mark a job as being worked on yourself.
+    An empty list writes nothing, starts nothing and answers `total: 0`; the job
+    must still exist and its batch be `in_annotation`.
     Refuses if the job's batch is not `in_annotation`, and if any single item is
     bad the refusal names its position in `index` — nothing was written, so that
     position is the only thing that identifies it.
@@ -116,7 +118,7 @@ def add_annotations(
         sources = [a.source() for a in annotations]
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved)
+        started = autostarted(workspace, resolved) if domain else False
         written = AnnotationService(workspace).add(
             resolved, domain, suggested_by=sources, offers_of=offers_of
         )
