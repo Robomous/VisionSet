@@ -55,6 +55,7 @@ import {
   type PoseDocument,
   type ProposalReviewState,
   type ReviewFilters,
+  type SuggestedBy,
 } from "@visionset/annotator";
 
 import { useConnections, useProposeAnnotations, useProviders, type Connection, type ProposalSet } from "../data/inferenceQueries";
@@ -62,7 +63,7 @@ import { refusalProse } from "../data/refusals";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { GeometryType } from "../screens/queries";
 import type { FrameSession } from "./frameSession";
-import { useAcceptProposals, type WireAnnotation } from "./jobQueries";
+import { acceptedClaims, useAcceptProposals, type WireAnnotation } from "./jobQueries";
 import {
   classGeometriesFor,
   outlinersFor,
@@ -84,6 +85,8 @@ export interface ProposalReviewOptions {
   /** The page's save-first step, read when an acceptance starts. */
   readonly commit: RefObject<(() => Promise<void>) | null>;
   readonly onRecorded: (records: Records) => void;
+  /** What each accepted row claims if an undone delete creates it again; see `acceptedClaims`. */
+  readonly onClaimed: (claims: readonly (readonly [string, SuggestedBy])[]) => void;
 }
 
 export interface ProposalReviewConfig {
@@ -277,6 +280,7 @@ export function useProposalReview({
   frameSession,
   commit,
   onRecorded,
+  onClaimed,
 }: ProposalReviewOptions): ProposalReview {
   const [open, setOpen] = useState(false);
   const [accepting, setAccepting] = useState(false);
@@ -353,6 +357,7 @@ export function useProposalReview({
           adoptAccepted(frameSession, stored.written);
           const recorded = recordsOf(stored.written);
           if (recorded.length > 0) onRecorded(recorded);
+          onClaimed(acceptedClaims(held.set, stored.written));
           setState((current) => {
             const accepted = acceptedReview(current, now.serial, ids);
             return edit ? reviewDiscarded(accepted) : accepted;

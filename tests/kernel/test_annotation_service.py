@@ -52,12 +52,15 @@ from visionset.kernel.domain import (
     BatchState,
     BboxGeometry,
     ClassificationGeometry,
+    ComponentRole,
     ConnectionType,
     GeometryType,
+    InferenceComponent,
     InferenceConnection,
     InferenceProvenance,
     LabelClass,
     ModelCapability,
+    OriginComponent,
     PolygonGeometry,
     ServedCapability,
     SuggestionSource,
@@ -1932,3 +1935,156 @@ def test_a_claim_the_connection_does_not_support_is_refused_whole(
     assert refused.value.index == 1
     assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
     fixture.close()
+
+
+_BOX_OFFERS = (
+    ServedCapability(
+        task=Task.SEGMENT,
+        prompt=ModelCapability.BOX_SUGGEST,
+        produces=frozenset({GeometryType.POLYGON}),
+    ),
+)
+
+
+def _pipeline_offers_of(family: str | None) -> tuple[ServedCapability, ...]:
+    return _BOX_OFFERS if family == "sam2" else ()
+
+
+def _detector(fixture: Fixture) -> InferenceConnection:
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    with fixture.workspace.unit_of_work() as uow:
+        return uow.inference_connections.add(
+            InferenceConnection(
+                name="detector",
+                connection_type=ConnectionType.LOCAL,
+                model_id="acme/detector",
+                model_revision="77",
+                device="cpu",
+                precision="fp32",
+                model_family="grounding_dino",
+                provider_id="grounding-dino",
+                created_at=now,
+                updated_at=now,
+            )
+        )
+
+
+def _outline(asset_id: UUID) -> Annotation:
+    return _suggested(
+        asset_id, geometry=PolygonGeometry(points=[(0.0, 0.0), (9.0, 0.0), (9.0, 9.0)])
+    )
+
+
+def _stages(detector_id: UUID, segmenter_id: UUID, **detector: Any) -> tuple[OriginComponent, ...]:
+    return (
+        OriginComponent(
+            connection_id=detector_id,
+            component=InferenceComponent(
+                role=ComponentRole.DETECTOR,
+                model_id="acme/detector",
+                model_revision="77",
+                task=Task.DETECT,
+                prompt=ModelCapability.TEXT_DETECT,
+                runtime="grounding-dino",
+                parameters={"minimum_confidence": 0.3},
+            ).model_copy(update=detector),
+        ),
+        OriginComponent(
+            connection_id=segmenter_id,
+            component=InferenceComponent(
+                role=ComponentRole.SEGMENTER,
+                model_id="acme/segmenter",
+                model_revision="0123abc",
+                task=Task.SEGMENT,
+                prompt=ModelCapability.BOX_SUGGEST,
+                runtime="sam",
+                parameters={"minimum_confidence": 0},
+            ),
+        ),
+    )
+
+
+def test_a_pipeline_claim_records_both_stages_in_order(tmp_path: Path) -> None:
+    """A detect-and-outline label written again (an undone delete) keeps its whole record."""
+    fixture = Fixture(tmp_path, classes=(BOTH,))
+    job = fixture.working()
+    detector, segmenter = _detector(fixture), _segmenter(fixture)
+    stages = _stages(detector.id, segmenter.id)
+
+    (stored,) = fixture.annotations.add(
+        job.id,
+        [_outline(fixture.assets[0])],
+        suggested_by=[
+            SuggestionSource(
+                connection_id=segmenter.id,
+                prompt=ModelCapability.BOX_SUGGEST,
+                task=Task.SEGMENT,
+                components=stages,
+            )
+        ],
+        offers_of=_pipeline_offers_of,
+    )
+
+    assert stored.inference == InferenceProvenance(
+        model_id="acme/segmenter",
+        model_revision="0123abc",
+        task=Task.SEGMENT,
+        prompt=ModelCapability.BOX_SUGGEST,
+        runtime="sam",
+        components=tuple(stage.component for stage in stages),
+    )
+    assert fixture.annotations.get(stored.id).inference == stored.inference
+    fixture.close()
+
+
+@pytest.mark.parametrize(
+    "detector_id, detector, refusal",
+    [
+        (UUID(int=7), {}, "ran the detector .* which does not exist"),
+        (None, {"model_revision": "66"}, "no longer runs the detector"),
+        (None, {"runtime": "http"}, "no longer runs the detector"),
+    ],
+    ids=["connection-gone", "re-pointed", "another-driver"],
+)
+def test_a_pipeline_claim_whose_stage_moved_is_refused_whole(
+    tmp_path: Path, detector_id: UUID | None, detector: dict[str, Any], refusal: str
+) -> None:
+    fixture = Fixture(tmp_path, classes=(BOTH,))
+    job = fixture.working()
+    stored_detector, segmenter = _detector(fixture), _segmenter(fixture)
+    stages = _stages(detector_id or stored_detector.id, segmenter.id, **detector)
+
+    with pytest.raises(InvalidAnnotation, match=refusal) as refused:
+        fixture.annotations.add(
+            job.id,
+            [_outline(fixture.assets[0]), _outline(fixture.assets[0])],
+            suggested_by=[
+                None,
+                SuggestionSource(
+                    connection_id=segmenter.id,
+                    prompt=ModelCapability.BOX_SUGGEST,
+                    task=Task.SEGMENT,
+                    components=stages,
+                ),
+            ],
+            offers_of=_pipeline_offers_of,
+        )
+
+    assert refused.value.index == 1
+    assert fixture.annotations.for_asset(job.id, fixture.assets[0]) == []
+    fixture.close()
+
+
+def test_a_pipeline_claim_must_end_at_the_named_connection() -> None:
+    stages = _stages(uuid4(), uuid4())
+
+    with pytest.raises(ValidationError, match="last stage"):
+        SuggestionSource(
+            connection_id=uuid4(), prompt=ModelCapability.BOX_SUGGEST, components=stages
+        )
+    with pytest.raises(ValidationError, match="each role appears once"):
+        SuggestionSource(
+            connection_id=stages[1].connection_id,
+            prompt=ModelCapability.BOX_SUGGEST,
+            components=(stages[1], stages[1]),
+        )

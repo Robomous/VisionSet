@@ -208,8 +208,9 @@ class AnnotationService:
             AssetNotInJob: an annotation names an asset the job does not carry.
             AssetNotWritable: an asset's progress says its labeling is over.
             InvalidAnnotation: an annotation does not satisfy the pinned version,
-                or its ``suggested_by`` names no connection, another model, or a
-                prompt or task the connection does not offer.
+                or its ``suggested_by`` names no connection, another model, a
+                prompt or task the connection does not offer, or a pipeline stage
+                whose connection is gone or no longer runs what the stage claims.
             CalibrationMissing: a 3D label names an asset with no calibration,
                 neither its own nor its source's.
             CalibrationResolutionMismatch: a 3D label names an asset whose
@@ -791,24 +792,38 @@ def _attributed(
 ) -> list[Annotation]:
     attributed = list(annotations)
     read: dict[UUID, tuple[InferenceConnection, Sequence[ServedCapability]] | None] = {}
+
+    def resolved(
+        connection_id: UUID,
+    ) -> tuple[InferenceConnection, Sequence[ServedCapability]] | None:
+        if connection_id not in read:
+            found = uow.inference_connections.get(connection_id)
+            read[connection_id] = None if found is None else (found, offers_of(found.model_family))
+        return read[connection_id]
+
     for index, source in enumerate(suggested_by):
         if source is None:
             continue
         with _blaming(index):
-            if source.connection_id not in read:
-                found = uow.inference_connections.get(source.connection_id)
-                read[source.connection_id] = (
-                    None if found is None else (found, offers_of(found.model_family))
-                )
-            known = read[source.connection_id]
+            known = resolved(source.connection_id)
             if known is None:
                 raise InvalidAnnotation(
                     f"suggested_by names connection {source.connection_id}, which does not "
                     "exist; leave suggested_by out to write the label without a record"
                 )
             connection, offers = known
+            stages: list[InferenceConnection] = []
+            for stage in source.components:
+                ran = resolved(stage.connection_id)
+                if ran is None:
+                    raise InvalidAnnotation(
+                        f"connection {stage.connection_id} ran the "
+                        f"{stage.component.role.value} of this label, which does not exist "
+                        "any more; leave suggested_by out to write the label without a record"
+                    )
+                stages.append(ran[0])
             annotation = attributed[index]
-            record = suggestion_inference(annotation, source, connection, offers)
+            record = suggestion_inference(annotation, source, connection, offers, stages)
             attributed[index] = annotation.model_copy(update={"inference": record})
     return attributed
 

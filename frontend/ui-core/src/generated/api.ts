@@ -1786,6 +1786,9 @@ export interface paths {
          *     connection's `model_id@model_revision`, and the connection must exist and be
          *     asked with that prompt (and answer that task in this shape, when one is
          *     named), or this is 422 `INVALID_ANNOTATION`. Without it, `inference` is null.
+         *     A pipeline's label also names its stages in `suggested_by.components`, as the
+         *     proposal origin did; each stage's connection must exist and still run the
+         *     model, revision and driver it names, or this is 422 `INVALID_ANNOTATION`.
          */
         post: operations["add_annotations"];
         /**
@@ -9530,6 +9533,8 @@ export interface components {
          *     here names a model. The prompt's contents are never sent or stored.
          */
         SuggestedByBody: {
+            /** Components */
+            components?: components["schemas"]["OriginComponentBody"][];
             /**
              * Connection Id
              * Format: uuid

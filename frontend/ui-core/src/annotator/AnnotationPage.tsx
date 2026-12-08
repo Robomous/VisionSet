@@ -275,6 +275,8 @@ import {
   planMaskSave,
   planPoseSave,
   planSave,
+  acceptedClaims,
+  warnUnclaimed,
   useAcceptProposals,
   useAssetAnnotations,
   useAssetCalibration,
@@ -1344,6 +1346,9 @@ function Workspace({
     sceneSelected: snapshot.selection.size > 0,
     suggesting: session !== null,
   });
+  const suggestedBy = useRef(new Map<string, SuggestedBy>());
+  const claimed = (c: ReturnType<typeof acceptedClaims>) =>
+    c.forEach(([id, by]) => suggestedBy.current.set(id, by));
   const [savedRecords, setSavedRecords] = useState<ReadonlyMap<string, InferenceProvenance>>(() => new Map());
   const commitLatest = useRef<(() => Promise<void>) | null>(null);
   const proposalReview = useProposalReview({
@@ -1355,6 +1360,7 @@ function Workspace({
     frameSession,
     commit: commitLatest,
     onRecorded: (recorded) => setSavedRecords((known) => new Map([...known, ...recorded])),
+    onClaimed: claimed,
   });
   const maskKeys = masks?.bindings;
   const poseKeys = poses?.bindings;
@@ -1374,8 +1380,6 @@ function Workspace({
   );
   /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
   const [snapping, setSnapping] = useState(false);
-  /** Accepted labels' claims about the connection that suggested them, sent with their first save. */
-  const suggestedBy = useRef(new Map<string, SuggestedBy>());
   /**
    * Which of a proposal's candidates the canvas's review bar is on.
    *
@@ -1804,6 +1808,7 @@ function Workspace({
           }
           const recorded = stored.written.flatMap((one) => (one.inference == null ? [] : [[one.id, one.inference] as const]));
           if (recorded.length > 0) setSavedRecords((known) => new Map([...known, ...recorded]));
+          claimed(acceptedClaims(set, stored.written));
           setSession((now) => (now === null || now.serial !== asked ? now : cleared(now)));
           toast.success(
             stored.written.length === 1 ? "Added 1 outline" : `Added ${stored.written.length} outlines`,
@@ -2220,6 +2225,7 @@ function Workspace({
       if (isEmptyPlan(next)) return;
       const answer = await sendSave(next);
       frameSession.saved(next, answer);
+      warnUnclaimed(next.created, suggestedBy.current, toast.warning);
       const recorded = next.created.flatMap((one, position) => {
         const inference = answer.created[position]?.inference;
         return inference == null ? [] : [[one.id, inference] as const];

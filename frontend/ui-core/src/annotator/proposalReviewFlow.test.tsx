@@ -255,6 +255,7 @@ beforeEach(() => {
       stored = [...stored, ...written];
       return json({ already_accepted: 0, written });
     }
+    if (request.method === "DELETE") return new Response(null, { status: 204 });
     return json({});
   });
 });
@@ -415,6 +416,13 @@ describe("reviewing and accepting", () => {
     await waitFor(() => expect(writes().length).toBeGreaterThan(0));
     expect(writes().map((one) => one.method)).toEqual(["DELETE"]);
     expect(writes()[0]!.body).toContain(storedId);
+
+    await userEvent.click(screen.getByTestId("tool-redo"));
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("{Control>}s{/Control}");
+    await waitFor(() => expect(writes().map((one) => one.method)).toEqual(["DELETE", "POST"]));
+    const [created] = JSON.parse(writes()[1]!.body) as Record<string, unknown>[];
+    expect(created?.["suggested_by"]).toEqual({ connection_id: DETECTOR, prompt: "text_detect", task: "detect" });
   });
 
   it("a stale acceptance keeps the candidates and says to propose again", async () => {

@@ -703,6 +703,18 @@ selection; every other tool keeps its own presses.
 - **Discard** drops everything shown. Rejected and discarded proposals are never sent and never
   persist.
 
+**Undone deletes keep their record.** A model label this page accepted - a suggestion, a
+detection, a reviewed proposal or a detect-and-outline pipeline - remembers the connection that
+answered and, for a pipeline, every stage as the proposal's origin named them. When an undo or
+redo brings such a label back after its delete was saved, the save creates it again with that
+claim in `suggested_by`, and the server records the same model, revision, driver and stages, or
+refuses the save if a stage's connection is gone or now runs another model
+([annotations.md](../annotations.md#provenance-is-the-models-own-rule-not-the-services)). A model
+label loaded from the server has a record but no connection id - the record is a value, never a
+reference - so after a reload this page cannot claim it: brought back by an undo, it is saved
+without a record, and the page says so in a warning rather than dropping it quietly. Suggest or
+propose it again to record it.
+
 A candidate cannot be edited before it is accepted: accept it, then correct it, and Undo takes
 the acceptance back. A refused acceptance (the proposal went stale or no longer matches, the
 batch is not in annotation, the job is finished, the frame is not writable, a stale write) keeps
@@ -880,6 +892,9 @@ because both would be offers the canvas cannot keep.
   proposals and the returned origin to `.../proposals/accept` as `reviewed`, so the stored label
   keeps both stages. The page saves local edits first, then adopts the stored rows into the
   document as one command: one undo step, and undoing it deletes them through the ordinary save.
+  Redoing it creates them again through the ordinary save, claiming the origin's connection and
+  both stages in `suggested_by`, so the record keeps the pipeline; see *Undone deletes keep their
+  record* under [Reviewing model proposals](#reviewing-model-proposals).
   A stale or refused acceptance renders as the bar's refusal and stores nothing.
 - **Detail**, once the answer declares it: a chip, `Detail · N pts`, opening a card — see
   *Detail* in [`ui.md`](../ui.md).

@@ -662,6 +662,16 @@ outside the id, like `label`. The origin names the segmenter as the label's auth
 both stages, so the existing acceptance writes the composite record and goes stale when either
 stage moves. Nothing here is written. Pre-label runs still ask one model.
 
+Once accepted, a label can only be written again through `add`, when an undone delete brings it
+back in the editor. Its `suggested_by` claim then carries the origin's stages as
+`SuggestionSource.components` (the same `OriginComponent` values), and `AnnotationService.add`
+resolves every stage's connection in the write's transaction. `suggestion_inference` holds each
+stage to the check `ProposalService` makes on an origin's stages - the connection exists and
+still runs the stage's model, revision and recorded driver - and refuses with
+`InvalidAnnotation`, not `ProposalStale`, because a claim is not a proposal. The record's
+`components` are the claimed stages; its top-level model, revision and driver are still read from
+the last stage's connection.
+
 ## A sequence is tracked by linking per-frame detections
 
 `visionset.inference.propose_tracks` asks a detector's `(detect, *, bbox)` offer about each

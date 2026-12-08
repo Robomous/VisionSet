@@ -194,6 +194,14 @@ evidence ids and no `target` report.
   `google/owlv2-base-patch16-ensemble` and `google/owlvit-base-patch32` are admitted;
   `google/owlvit-large-patch14` publishes only `pytorch_model.bin` and is refused by
   safetensors-only loading.
+- **Detect and outline (detector plus SAM) is a proposal, one asset at a time, and polygon-only.**
+  Pre-labeling a job, batch or project still asks one model, so it does not offer the pipeline.
+  The pipeline answers `polygon` and refuses `bbox` or a mask class rather than converting, and
+  claims no semantic or panoptic output. Oriented-box inference is not offered: no evaluated
+  checkpoint was admitted, while drawing and editing oriented boxes by hand is unaffected. A label
+  loaded from the server and brought back by an undo after a page reload cannot be re-recorded with
+  its two stages, because the page no longer knows the connections, so the editor warns that the
+  record is not kept.
 - **RTMPose body keypoints run only behind a detector, and only as a proposal.** One checkpoint is
   curated: RTMPose-m, COCO, 256 x 192, as this project's ONNX conversion. It answers COCO's 17
   joints and nothing else, so a `keypoints` class with another skeleton or another joint order is

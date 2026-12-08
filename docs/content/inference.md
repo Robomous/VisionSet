@@ -1582,7 +1582,10 @@ label, and its `components` list the detector then the segmenter, each with its 
 model, revision, prompt kind, driver and floor. Accepting stores them on each label as
 [a composite record](annotations.md#provenance-is-the-models-own-rule-not-the-services). Each proposal is accepted on its own, through the same
 acceptance as any other, and a change to *either* connection's model, revision or driver, or the
-removal of either, makes the outstanding proposals `PROPOSAL_STALE`.
+removal of either, makes the outstanding proposals `PROPOSAL_STALE`. The editor keeps the stages with each
+accepted label, so a label an undo brings back is written again with both, checked against the
+connections the same way; see
+[a pipeline's label claims every stage](annotations.md#provenance-is-the-models-own-rule-not-the-services).
 
 **What is refused, before either model loads.** The same connection named twice is
 `PIPELINE_CONNECTION_REUSED`. A detector without a text-prompted box offer, or a segmenter

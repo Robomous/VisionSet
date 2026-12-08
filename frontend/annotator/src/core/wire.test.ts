@@ -680,6 +680,22 @@ describe("what leaves for the API", () => {
     expect(create).not.toHaveProperty("schema_version");
   });
 
+  it("carries a pipeline's claim, stages in order, on a model's create and on no other", () => {
+    const claim = {
+      connection_id: "seg",
+      prompt: "box_suggest",
+      task: "segment",
+      components: [
+        { connection_id: "det", component: { role: "detector", model_id: "org/det", model_revision: "main" } },
+        { connection_id: "seg", component: { role: "segmenter", model_id: "org/sam", model_revision: "r2" } },
+      ],
+    };
+    const annotation = drawn(fixture.annotations[0]);
+    const model = { ...annotation, provenance: "model" as const, model_ref: "org/sam@r2" };
+    expect(toAnnotationCreate(model, claim).suggested_by).toEqual(claim);
+    expect(toAnnotationCreate({ ...annotation, provenance: "human" }, claim).suggested_by).toBeNull();
+  });
+
   it("keeps the id on an update and drops asset_id", () => {
     // An update is addressed by id and by nothing else; the stored asset wins, so
     // moving a label to another asset is a delete and an add.
