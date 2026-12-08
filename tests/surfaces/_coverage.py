@@ -19,7 +19,6 @@ from typing import Final
 I_PARITY: Final = 1627
 I_GAPS: Final = 1628
 I_BATCH_CLI: Final = 1619
-I_CLI_READS: Final = 1620
 I_MCP_GAPS: Final = 1622
 
 
@@ -374,7 +373,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("release assignment"), _o("list_release_assets", "mcp-release-membership"), _P
     ),
     "list_asset_releases": Operation(
-        _todo(I_CLI_READS),
+        _o("asset releases"),
         _o("list_asset_releases"),
         _P,
         rest=_na("no route; the browser reads release tags beside each dataset asset"),

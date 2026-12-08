@@ -14,6 +14,7 @@ from tests.cli._flow import (
     ok,
     payload,
     project,
+    published_release,
     run,
     usage_error,
     workspace,
@@ -334,3 +335,29 @@ def test_json_refusals_are_machine_readable(root: Path, rig: tuple[str, str]) ->
     result = run(root, "asset", "show", name, str(uuid4()), "--json")
 
     assert json.loads(result.stdout)["error"]["code"] == "ASSET_NOT_FOUND"
+
+
+def test_releases_lists_the_release_that_froze_the_asset(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+    asset = payload(root, "asset", "list", name)["items"][0]["id"]
+
+    listed = payload(root, "asset", "releases", name, asset)
+    published = payload(root, "release", "list", "--project", name)
+
+    assert listed["items"] == published["items"]
+    assert [one["tag"] for one in listed["items"]] == ["v1.0"]
+
+
+def test_releases_of_an_unreleased_asset_is_an_empty_page(root: Path, rig: tuple[str, str]) -> None:
+    name, asset = rig
+
+    assert payload(root, "asset", "releases", name, asset)["items"] == []
+
+
+def test_releases_of_an_unknown_asset_is_refused(root: Path, rig: tuple[str, str]) -> None:
+    name, _ = rig
+
+    result = run(root, "asset", "releases", name, str(uuid4()), "--json")
+
+    assert result.exit_code == 1
+    assert '"ASSET_NOT_FOUND"' in result.stdout

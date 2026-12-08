@@ -574,12 +574,12 @@ source calibration it inherits is refused too, as is `clear --asset` onto a diff
 ### `visionset source` and `visionset asset`
 
 Read-only, and addressed with the project first: `source list PROJECT`, `source show PROJECT
-SOURCE`, `asset list PROJECT`, `asset show PROJECT ASSET` and `asset batches PROJECT ASSET`. A
+SOURCE`, `asset list PROJECT`, `asset show PROJECT ASSET`, `asset batches PROJECT ASSET` and `asset releases PROJECT ASSET`. A
 project is a name or an id; a source or asset is a UUID, and one that belongs to another project
 is `SOURCE_NOT_FOUND` or `ASSET_NOT_FOUND`, never an empty answer. A source's `kind` says its
 modality. `asset list` takes `--source ID`, `--limit` and `--offset`, in the REST order (newest
 ingest first, stable inside a run); `--json` is the page or document the REST routes return, and
-`asset batches` answers an empty page for an asset in no batch.
+`asset batches` and `asset releases` answer an empty page for an asset in no batch or release.
 
 `asset content`, `asset thumbnail` and `asset points` write bytes and **require `--output PATH`**.
 They stream the stored bytes in chunks, replace the file atomically, and never change a

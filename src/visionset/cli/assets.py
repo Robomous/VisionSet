@@ -47,6 +47,7 @@ from visionset.kernel.services import (
     BatchService,
     IngestService,
     ProjectService,
+    ReleaseService,
     SourceService,
     WorkspaceService,
 )
@@ -55,6 +56,7 @@ asset_app = typer.Typer(help="Inspect a project's assets.", no_args_is_help=True
 
 _COLUMNS: Final = ("ID", "MODALITY", "FORMAT", "SIZE", "SOURCE", "FRAME", "INGESTED")
 _BATCH_COLUMNS: Final = ("ID", "NAME", "STATE", "ASSETS")
+_RELEASE_COLUMNS: Final = ("ID", "TAG", "ASSETS", "CREATED")
 _CHUNK: Final = 1024 * 1024
 STDOUT: Final = "-"
 
@@ -159,6 +161,32 @@ def asset_batches(
     )
     if not documents:
         note(f"Asset {asset} is in no batch.")
+
+
+@asset_app.command("releases")
+def asset_releases(
+    project: ProjectArgument,
+    asset: AssetArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List the releases that froze an asset, oldest first."""
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        found = IngestService(service).asset(resolved.id, asset)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        releases = ReleaseService(service)
+        tags = releases.tags_naming(dataset.id, [found.id]).get(found.id, ())
+        held = [one for one in releases.list(dataset.id) if one.tag in tags]
+    if json_out:
+        document(wire.page([wire.release(one) for one in held]))
+        return
+    table(
+        _RELEASE_COLUMNS,
+        [(str(one.id), one.tag, str(one.asset_count), moment(one.created_at)) for one in held],
+    )
+    if not held:
+        note(f"Asset {asset} is in no release.")
 
 
 def _stdout_is_terminal() -> bool:
