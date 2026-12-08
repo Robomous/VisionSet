@@ -2296,19 +2296,20 @@ on the same cup in six frames, which became a second track: association does not
 duplicates. No answer key was used, so this proves the workflow, the occurrence identity and
 the determinism. It does not prove tracking quality.
 
-**RTMPose behind D-FINE on a photograph, 2026-12-07.** `verify_real_inference.py --models rtmpose-m
---devices cpu,cuda` ran from a wheel built from this change, on a 1280 x 720 photograph of
-people (an Ultralytics sample asset) and its transpose. D-FINE small asked for `person`, and
-RTMPose-m @ `1a921cb472a6` estimated each box. ONNX Runtime 1.29.0 ran it, the CPU build for
-`cpu` and `onnxruntime-gpu[cuda,cudnn]` for `cuda`, on an NVIDIA GPU. The ONNX file had been
-placed in the per-user directory by hand, because it had not been published to
-`models.robomous.ai` yet. The download step of that build compared only its size and kept it; the
-integrity check then read it against the pinned SHA-256 and found it matched. (The download step
-now also hashes a file it finds in place.) On each device D-FINE found three people on the
-photograph and one on the transpose, and all four proposals were accepted, released and verified.
-The most confident proposal's confidence, D-FINE's score for that person, was 0.937. With the CPU build installed, a `cuda` connection was refused with
-`INFERENCE_DEVICE_UNAVAILABLE` rather than run on the CPU. Pose quality was not measured against an
-answer key. The detector found fewer people on the transpose, so the two orientations' joints were
+**RTMPose behind D-FINE on photographs, 2026-12-07.** `verify_real_inference.py --models rtmpose-m
+--devices cpu,cuda` ran from a wheel built from this change, in a fresh environment with an empty
+Hugging Face cache and no pose weights on disk, on two photographs of people (Ultralytics sample
+assets: `zidane.jpg`, 1280 x 720, and `bus.jpg`) and their transposes. D-FINE small asked for
+`person`, and RTMPose-m @ `1a921cb472a6` estimated each box. The ONNX file was downloaded from
+`https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/` and its SHA-256, read
+with `sha256sum`, matched the manifest. ONNX Runtime 1.29.0 ran it from `onnxruntime-gpu[cuda,cudnn]`,
+on the CPU provider for `cpu` and on an RTX 5070 Ti and an RTX 4070 for `cuda`. On `zidane.jpg`
+every device proposed three people on the photograph and one on the transpose, and on `bus.jpg`
+five and two. All four poses of the first and all seven of the second were accepted, released and
+verified. The script does not export; the exports are tested in `test_coco_keypoints.py` and
+`test_yolo_pose.py`. The CUDA runs were not compared against an answer key, and a CPU build
+installed alone was refused on `cuda` with `INFERENCE_DEVICE_UNAVAILABLE` in an earlier run of the
+same script. The detector found fewer people on a transpose, so the two orientations' joints were
 not compared one to one.
 
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
