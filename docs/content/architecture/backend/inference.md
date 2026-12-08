@@ -458,14 +458,18 @@ restore coordinates differently. Image-guided queries are not offered.
 
 ### `point_suggest` - lightweight alternatives
 
-| Candidate | Publisher | License | `transformers` | Cost |
-| --- | --- | --- | --- | --- |
-| `dhkim2810/MobileSAM` | the author's repository | `mit`, not Apache-2.0 | no - the repository holds `mobile_sam.pt` alone | own loader + adapter |
-| `yunyangx/EfficientSAM` | the author's repository | `apache-2.0` | no - `.pt` / `.onnx` only | own loader + adapter |
+Evaluated in #1501, measured against `sam2.1-hiera-tiny` and SlimSAM on one CPU and one GPU
+([the numbers](../../inference.md#lightweight-promptable-alternatives-evaluated)). None is curated.
 
-Neither is `transformers`-native, so both cost far more than "small model, small
-change" suggests. Curate only if one is measured to beat `sam2.1-hiera-tiny` on a
-CPU, since that rung already exists and already works.
+| Candidate | Publisher | Weights licence | Loads through | Outcome |
+| --- | --- | --- | --- | --- |
+| EfficientSAM-Ti, -S (`yunyangx/EfficientSAM`) | the first author's repository | `apache-2.0` on the Hub, permitted by the publisher rule | a pickled `.pt` and the author's package; no `transformers` class | not curated: slower than `sam2.1-hiera-tiny` (Ti) or much slower and larger (S); negative points unsupported; the pickle is refused by safetensors-only loading |
+| MobileSAM (`ChaoningZhang/MobileSAM`) | the authors' repository | none stated; the Hub mirrors disagree (`mit`, `apache-2.0`) | a pickled `.pt`, the `mobile_sam` package and timm; no `transformers` class | not curated: weights licence unknown. 1.7x faster than `sam2.1-hiera-tiny` on a CPU and 2.3x on CUDA, so it is the one worth revisiting |
+
+Curating either would add a driver with its own loader, a runtime dependency (`timm`, or the
+authors' packages, or `onnxruntime` for an ONNX route) and a new weights format that the
+safetensors-only rule refuses today. A future entry is a new driver beside `sam`, not a row in
+`SAM_FAMILIES`, because neither is a `transformers` `Sam*Model`.
 
 ### A new capability: `embed`
 
