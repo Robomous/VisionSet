@@ -276,7 +276,6 @@ import {
   planPoseSave,
   planSave,
   acceptedClaims,
-  claimFromRecord,
   warnUnclaimed,
   useAcceptProposals,
   useAssetAnnotations,
@@ -297,7 +296,6 @@ import { CanvasSuggestionWait } from "./CanvasSuggestionWait";
 import { outlinePipeline, suggestModels } from "./suggestModels";
 import {
   defaultModel,
-  useConnectionLookup,
   useConnections,
   useProposeOutlines,
   useProviders,
@@ -2214,7 +2212,6 @@ function Workspace({
    */
   const saveQueue = useRef<Promise<void>>(NOTHING_OUT);
   const { mutateAsync: sendSave } = save;
-  const lookupConnections = useConnectionLookup();
 
   /**
    * Save whatever differs from the server, now — or nothing, when nothing does.
@@ -2226,17 +2223,9 @@ function Workspace({
     const turn = saveQueue.current.then(async () => {
       const next = frameSession.plan();
       if (isEmptyPlan(next)) return;
-      const unclaimed = next.created.filter((one) => one.inference != null && !suggestedBy.current.has(one.id));
-      if (unclaimed.length > 0) {
-        const known = await lookupConnections().catch(() => []);
-        unclaimed.forEach((one) => {
-          const by = one.inference == null ? null : claimFromRecord(one.inference, known);
-          if (by !== null) suggestedBy.current.set(one.id, by);
-        });
-      }
       const answer = await sendSave(next);
       frameSession.saved(next, answer);
-      warnUnclaimed(next.created, suggestedBy.current, toast.warning);
+      warnUnclaimed(next.created, answer.created, toast.warning);
       const recorded = next.created.flatMap((one, position) => {
         const inference = answer.created[position]?.inference;
         return inference == null ? [] : [[one.id, inference] as const];
@@ -2247,7 +2236,7 @@ function Workspace({
     // caller's, who holds `turn`.
     saveQueue.current = turn.then(nothing, nothing);
     return turn;
-  }, [sendSave, frameSession, lookupConnections]);
+  }, [sendSave, frameSession]);
   useEffect(() => {
     commitLatest.current = commit;
   }, [commit]);

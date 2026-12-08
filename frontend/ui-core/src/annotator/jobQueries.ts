@@ -71,6 +71,7 @@ import {
   checkAddAnnotations,
   checkCompleteJob,
   checkDeleteAnnotations,
+  checkListInferenceConnections,
   checkGetAssetCalibration,
   checkGetBatch,
   checkGetJob,
@@ -631,10 +632,26 @@ export function useSaveAnnotations(
         ).items;
       }
       if (plan.created.length > 0) {
+        const unclaimed = plan.created.filter((one) => one.inference != null && suggestedByOf(one.id) === null);
+        const known =
+          unclaimed.length === 0
+            ? []
+            : await client.GET("/inference/connections", {}).then(
+                (answer) => unwrap(answer, checkListInferenceConnections).items,
+                () => [],
+              );
+        const recovered = new Map(
+          unclaimed.flatMap((one) => {
+            const by = one.inference == null ? null : claimFromRecord(one.inference, known);
+            return by === null ? [] : [[one.id, by] as const];
+          }),
+        );
         created = unwrap(
           await client.POST("/jobs/{job_id}/annotations", {
             params: { path: { job_id: jobId } },
-            body: plan.created.map((one) => toAnnotationCreate(one, suggestedByOf(one.id))) as never,
+            body: plan.created.map((one) =>
+              toAnnotationCreate(one, suggestedByOf(one.id) ?? recovered.get(one.id) ?? null),
+            ) as never,
           }),
         checkAddAnnotations,
         ).items;
@@ -726,13 +743,13 @@ export function claimFromRecord(
   };
 }
 
-/** Warns of model labels a save re-created with no claim to record them by. */
+/** Warns of model labels a save re-created that the server stored with no model record. */
 export function warnUnclaimed(
-  created: readonly { readonly id: string; readonly inference?: unknown }[],
-  claims: ReadonlyMap<string, SuggestedBy>,
+  created: readonly { readonly inference?: unknown }[],
+  stored: readonly { readonly inference?: unknown }[],
   warn: (message: string) => void,
 ): void {
-  const count = created.filter((one) => one.inference != null && !claims.has(one.id)).length;
+  const count = created.filter((one, at) => one.inference != null && stored[at]?.inference == null).length;
   if (count === 0) return;
   warn(
     count === 1
