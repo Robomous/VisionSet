@@ -29,6 +29,7 @@ import {
   checkSplitTrack,
   checkStartTrack,
   checkUnobserveTrack,
+  checkUnobserveTrackMany,
 } from "../generated/checks";
 import type { components } from "../generated/api";
 import { outstandingWork } from "../screens/batchState";
@@ -216,6 +217,26 @@ export function useUnobserveTrack(jobId: string, batchId: string) {
         checkUnobserveTrack,
       );
     },
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: trackKeys.all });
+      void queries.invalidateQueries({ queryKey: batchKeys.jobAssets(batchId, jobId) });
+    },
+  });
+}
+
+/** Remove several observations in one request: every one goes, or none does. */
+export function useUnobserveTrackMany(jobId: string, batchId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { readonly trackId: string; readonly occurrenceIds: readonly string[] }): Promise<Track> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/tracks/{track_id}/unobserve", {
+          params: { path: { job_id: jobId, track_id: input.trackId } },
+          body: { occurrence_ids: [...input.occurrenceIds] },
+        }),
+        checkUnobserveTrackMany,
+      ),
     onSettled: () => {
       void queries.invalidateQueries({ queryKey: trackKeys.all });
       void queries.invalidateQueries({ queryKey: batchKeys.jobAssets(batchId, jobId) });

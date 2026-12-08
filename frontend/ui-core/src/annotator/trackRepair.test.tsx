@@ -35,7 +35,7 @@ const JOB_ASSETS = new Map<string, TimelineAsset>([
 ]);
 
 let refuse: { status: number; body: { code: string; message: string } } | null;
-let refuseDeleteOf: string | null;
+let refuseUnobserve: boolean;
 const sent: { method: string; path: string; body: unknown }[] = [];
 
 function json(body: unknown, status = 200): Response {
@@ -44,7 +44,7 @@ function json(body: unknown, status = 200): Response {
 
 beforeEach(() => {
   refuse = null;
-  refuseDeleteOf = null;
+  refuseUnobserve = false;
   sent.length = 0;
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -55,9 +55,9 @@ beforeEach(() => {
     if (refuse !== null) return json(refuse.body, refuse.status);
     if (path.endsWith("/split")) return json({ kept: track("track-1", [1]), created: track("track-9", [2, 3, 4, 5]) });
     if (path.endsWith("/merge")) return json(track("track-1", [1, 2, 3, 4, 5, 7, 8]));
-    if (request.method === "DELETE") {
-      if (refuseDeleteOf !== null && path.endsWith(refuseDeleteOf)) return json({ code: "ASSET_NOT_WRITABLE", message: "settled" }, 409);
-      return new Response(null, { status: 204 });
+    if (path.endsWith("/unobserve")) {
+      if (refuseUnobserve) return json({ code: "ASSET_NOT_WRITABLE", message: "settled" }, 409);
+      return json(track("track-1", [1, 3, 5]));
     }
     return json({ code: "NOT_FOUND", message: path }, 404);
   });
@@ -155,20 +155,20 @@ describe("resetting a track from here", () => {
     expect(screen.getByTestId("track-reset-kept").textContent).toBe("Frame 3 stays: accepted, not writable hereFrame 5 stays: outside this job");
     await userEvent.click(screen.getByTestId("track-repair-yes"));
     await waitFor(() => expect(props.onOutcome).toHaveBeenLastCalledWith({ tone: "done", text: expect.stringMatching(/^Removed 2 frames from car #1 — the objects stay/) }));
-    expect(writes().map((one) => `${one.method} ${one.path}`)).toEqual([
-      `DELETE /jobs/${JOB}/tracks/track-1/observations/occ-2`,
-      `DELETE /jobs/${JOB}/tracks/track-1/observations/occ-4`,
+    expect(writes()).toEqual([
+      { method: "POST", path: `/jobs/${JOB}/tracks/track-1/unobserve`, body: { occurrence_ids: ["occ-2", "occ-4"] } },
     ]);
   });
 
-  it("stops at the first refusal and says how far it got", async () => {
-    refuseDeleteOf = "occ-4";
+  it("sends one request, and says nothing was removed when it is refused", async () => {
+    refuseUnobserve = true;
     const props = mount();
     await userEvent.click(screen.getByTestId("track-reset"));
     await userEvent.click(screen.getByTestId("track-repair-yes"));
     await waitFor(() =>
-      expect(props.onOutcome).toHaveBeenLastCalledWith({ tone: "error", text: `Removed 1 of 2 frames from car #1, then: ${REFUSAL_PROSE.ASSET_NOT_WRITABLE}` }),
+      expect(props.onOutcome).toHaveBeenLastCalledWith({ tone: "error", text: `Nothing was removed from car #1: ${REFUSAL_PROSE.ASSET_NOT_WRITABLE}` }),
     );
+    expect(writes()).toHaveLength(1);
   });
 
   it("withholds every write on a read-only frame, and tracking again needs none", async () => {

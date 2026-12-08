@@ -557,13 +557,13 @@ only where the wire carries it: a stored observation has none, a proposed box ha
 
 **Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
 /jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),
-and *Reset from here* takes its observations at this frame and after off the track, one `DELETE` per
-frame, leaving the objects; a frame that does not declare `annotate`, or another job holds, stays
+and *Reset from here* takes its observations at this frame and after off the track in one request
+(`…/unobserve`), leaving the objects; a frame that does not declare `annotate`, or another job holds, stays
 and is named. Each asks first, inline, and says that the change is stored at once and outside the
 undo history. *Track again from here* fills the tracking run's range from this frame, and is withheld
 while a run is still working. A refusal is
-the kernel's, in the one vocabulary (`TRACK_SPLIT_EMPTY`, `TRACK_CLASS_MISMATCH`, …); a reset that
-is refused partway says how many frames it removed first.
+the kernel's, in the one vocabulary (`TRACK_SPLIT_EMPTY`, `TRACK_CLASS_MISMATCH`, …); a refused
+reset says that nothing was removed.
 
 **Tracking with a detector** (*Track with a detector*) runs [detection and
 association](../inference.md#tracking-through-a-sequence) over a range of the sequence: a first and

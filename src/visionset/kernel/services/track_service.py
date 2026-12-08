@@ -415,26 +415,50 @@ class TrackService:
             AssetNotInJob: the job does not carry the observed asset.
             AssetNotWritable: that asset's progress says its labeling is over.
         """
+        return self.unobserve_many(job_id, track_id, [occurrence_id])
+
+    def unobserve_many(
+        self, job_id: UUID, track_id: UUID, occurrence_ids: Sequence[UUID]
+    ) -> TrackDetail:
+        """Remove the track's observations at every occurrence, or none of them.
+
+        Every occurrence is checked before any observation is removed, in one
+        transaction, so a refusal at any of them leaves the track exactly as it
+        was. A repeated occurrence counts once; an empty list removes nothing and
+        returns the track. The annotations stay.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            TrackNotFound: no such track in the job's project.
+            ObservationNotFound: the track observes nothing at one of the occurrences.
+            AssetNotInJob: the job does not carry an observed asset.
+            AssetNotWritable: an observed asset's progress says its labeling is over.
+            WorkspaceCorrupt: an observed annotation is named by no observation.
+        """
         with self._workspace.unit_of_work() as uow:
             job, batch = self._open(uow, job_id)
             track = self._require_track(uow, track_id, project_id=batch.project_id)
-            frame = next(
-                (f for f in _detail(uow, track).observations if f.occurrence_id == occurrence_id),
-                None,
-            )
-            if frame is None:
-                raise ObservationNotFound(
-                    f"track {track.id} observes nothing at occurrence {occurrence_id}"
-                )
-            require_writable(job, frame.asset_id)
-            observation = uow.observation_of(frame.annotation_id)
-            if observation is None:
-                raise WorkspaceCorrupt(
-                    f"track {track.id} lists annotation {frame.annotation_id}, which no "
-                    f"observation names"
-                )
-            uow.track_observations.delete(observation.id)
-            _stamp_touched(uow, job, (frame.asset_id,))
+            frames = {f.occurrence_id: f for f in _detail(uow, track).observations}
+            targets = []
+            for occurrence_id in dict.fromkeys(occurrence_ids):
+                frame = frames.get(occurrence_id)
+                if frame is None:
+                    raise ObservationNotFound(
+                        f"track {track.id} observes nothing at occurrence {occurrence_id}"
+                    )
+                require_writable(job, frame.asset_id)
+                observation = uow.observation_of(frame.annotation_id)
+                if observation is None:
+                    raise WorkspaceCorrupt(
+                        f"track {track.id} lists annotation {frame.annotation_id}, which no "
+                        f"observation names"
+                    )
+                targets.append((frame.asset_id, observation.id))
+            for _, observation_id in targets:
+                uow.track_observations.delete(observation_id)
+            _stamp_touched(uow, job, (asset_id for asset_id, _ in targets))
             return _detail(uow, track)
 
     def change_class(self, job_id: UUID, track_id: UUID, label_class: str) -> TrackDetail:

@@ -11,7 +11,7 @@ import { useState, type JSX } from "react";
 import { Withheld } from "./Withheld";
 import { trackRunRefusal } from "./trackRunModel";
 import { resetPlan, type TimelineAsset } from "./trackTimelineModel";
-import { useMergeTracks, useSplitTrack, useUnobserveTrack, type FrameOccurrence, type Track } from "./trackQueries";
+import { useMergeTracks, useSplitTrack, useUnobserveTrackMany, type FrameOccurrence, type Track } from "./trackQueries";
 import type { TrackFocus, TrackOutcome } from "./TrackRegion";
 
 export interface TrackRepairProps {
@@ -148,34 +148,23 @@ function useRepairWrites(
   return { busy: split.isPending || merge.isPending || reset.busy, apply };
 }
 
-/** Take the track off frame by frame, in order, stopping at the first refusal and saying how far it got. */
+/** Take the track off every planned frame in one request: all of them or, on a refusal, none. */
 function useResetFromHere(
   { jobId, batchId, track, onOutcome }: TrackRepairProps,
   name: string,
 ): { readonly busy: boolean; readonly run: (occurrenceIds: readonly string[]) => Promise<void> } {
-  const unobserve = useUnobserveTrack(jobId, batchId);
-  const [resetting, setResetting] = useState(false);
+  const unobserve = useUnobserveTrackMany(jobId, batchId);
 
   async function run(occurrenceIds: readonly string[]): Promise<void> {
-    setResetting(true);
-    let removed = 0;
     try {
-      for (const occurrenceId of occurrenceIds) {
-        await unobserve.mutateAsync({ trackId: track.id, occurrenceId });
-        removed += 1;
-      }
-      onOutcome({ tone: "done", text: `Removed ${removed} ${removed === 1 ? "frame" : "frames"} from ${name} — the objects stay. ${OFF_THE_STACK}` });
+      await unobserve.mutateAsync({ trackId: track.id, occurrenceIds });
+      onOutcome({ tone: "done", text: `Removed ${occurrenceIds.length} ${occurrenceIds.length === 1 ? "frame" : "frames"} from ${name} — the objects stay. ${OFF_THE_STACK}` });
     } catch (cause) {
-      onOutcome({
-        tone: "error",
-        text: `Removed ${removed} of ${occurrenceIds.length} frames from ${name}, then: ${trackRunRefusal(cause)}`,
-      });
-    } finally {
-      setResetting(false);
+      onOutcome({ tone: "error", text: `Nothing was removed from ${name}: ${trackRunRefusal(cause)}` });
     }
   }
 
-  return { busy: unobserve.isPending || resetting, run };
+  return { busy: unobserve.isPending, run };
 }
 
 function MergeControl({

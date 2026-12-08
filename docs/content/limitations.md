@@ -98,6 +98,13 @@ evidence ids and no `target` report.
   CurveLanes, BDD100K, OpenLane) has read an export.
 - **Video tracking carries 2D boxes in `mot`.** Mask tracking (MOTS) is not supported, and no
   CLEAR-MOT or IDF1 figure is claimed for an export.
+- **Automatic tracking is detection association only.** Prompted mask propagation is refused with
+  `TRACKING_MODE_UNSUPPORTED`, and point-cloud sequences are refused with `UNSUPPORTED_MEDIA`.
+  Proposals are previewed on the timeline, not drawn on the canvas, and a stored observation shows
+  no confidence of its own (its annotation carries one). Track writes in the editor are server
+  writes outside the annotation undo stack. Tracking availability follows the page's per-frame
+  viewing rule because the wire declares no tracking capability. Real-model evidence is D-FINE
+  on CPU and CUDA, run on demand and never in CI.
 - **Every export format that loses something says so before it writes.** Run
   `visionset export --check`, or call `check_export`, to read what would be dropped or degraded.
   Writing then needs a deliberate `--allow-lossy` or `allow_lossy`. See

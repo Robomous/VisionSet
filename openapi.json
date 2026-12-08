@@ -6072,6 +6072,25 @@
         "title": "ObservationCreate",
         "type": "object"
       },
+      "ObservationsRemove": {
+        "additionalProperties": false,
+        "description": "The occurrences whose observations leave the track, all together or not at all.",
+        "properties": {
+          "occurrence_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Occurrence Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "occurrence_ids"
+        ],
+        "title": "ObservationsRemove",
+        "type": "object"
+      },
       "ObservedLabelOut": {
         "description": "An annotation of this asset a track observes, and the class that track keeps it to.",
         "properties": {
@@ -19722,6 +19741,125 @@
           }
         ],
         "summary": "Split Track",
+        "tags": [
+          "tracks"
+        ]
+      }
+    },
+    "/jobs/{job_id}/tracks/{track_id}/unobserve": {
+      "post": {
+        "description": "Remove the track's observations at several occurrences, all or none. The annotations stay.\n\nEvery occurrence is checked before any observation is removed, in one\ntransaction: a refusal at any of them leaves the track as it was. A repeated\noccurrence counts once, and an empty list removes nothing. Answers the track.\n404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`, `OBSERVATION_NOT_FOUND`. 409:\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a\n409 here: another job carries an observed asset), `ASSET_NOT_WRITABLE`.",
+        "operationId": "unobserve_track_many",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "track_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Track Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ObservationsRemove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Unobserve Track Many",
         "tags": [
           "tracks"
         ]

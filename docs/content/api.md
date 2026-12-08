@@ -114,6 +114,7 @@ DELETE /jobs/{job_id}/annotations                         ?id=&id=
 POST   /jobs/{job_id}/tracks                              start a track observing an annotation; one write
 POST   /jobs/{job_id}/tracks/{track_id}/observations      an annotation already drawn
 DELETE /jobs/{job_id}/tracks/{track_id}/observations/{occurrence_id}  204; the annotation stays
+POST   /jobs/{job_id}/tracks/{track_id}/unobserve         body.occurrence_ids, all-or-nothing; the track; annotations stay
 PUT    /jobs/{job_id}/tracks/{track_id}/class             the track and every annotation it observes
 POST   /jobs/{job_id}/tracks/{track_id}/merge             absorbs body.track_id
 POST   /jobs/{job_id}/tracks/{track_id}/split             { kept, created }
