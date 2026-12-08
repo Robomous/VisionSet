@@ -250,7 +250,7 @@ jobs:
           uv run python scripts/export_target_catalog.py --check
           uv run python scripts/export_augmentation_matrix.py --check
           uv run python scripts/export_format_matrix.py --check
-          uv run pytest tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
+          uv run pytest tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/surfaces/test_surface_coverage.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
 
   # The agent-plugin bundle under `agent-plugins/`. Its own job rather than steps in
   # `python`, because the bundle's contract is that it needs nothing the distribution
