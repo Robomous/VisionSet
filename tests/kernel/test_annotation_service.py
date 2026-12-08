@@ -2108,7 +2108,7 @@ def test_an_empty_add_is_a_no_op_that_announces_and_changes_nothing(tmp_path: Pa
     fixture.close()
 
 
-def test_an_empty_add_is_still_refused_for_an_unknown_job_a_closed_batch_or_a_finished_job(
+def test_an_empty_add_is_still_refused_for_an_unknown_job_or_a_closed_batch(
     tmp_path: Path,
 ) -> None:
     fixture = Fixture(tmp_path)
@@ -2118,5 +2118,16 @@ def test_an_empty_add_is_still_refused_for_an_unknown_job_a_closed_batch_or_a_fi
     job = fixture.working()
     fixture.close_the_batch(job)
     with pytest.raises(BatchNotInAnnotation):
+        fixture.annotations.add(job.id, [])
+    fixture.close()
+
+
+def test_an_empty_add_is_refused_for_a_finished_job(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    for asset_id in fixture.assets:
+        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
+    fixture.jobs.complete(job.id)
+    with pytest.raises(JobFinished):
         fixture.annotations.add(job.id, [])
     fixture.close()
