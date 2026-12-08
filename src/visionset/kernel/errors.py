@@ -128,6 +128,9 @@ class WorkspaceBusy(VisionSetError):
     contend with the writer at all.
     """
 
+    #: As ``PreLabelRunConflict.launched``, for a queued pre-label launch.
+    launched: object | None = None
+
 
 class WorkspaceFormatTooNew(VisionSetError):
     """The stored ``format_version`` is newer than this VisionSet understands.
@@ -485,6 +488,30 @@ class BatchNotInAnnotation(VisionSetError):
     ``AnnotationService`` raises this too — writing an annotation into a job
     whose batch is not ``in_annotation`` is the same refusal, and there should be
     one error for it rather than two.
+    """
+
+
+class PreLabelRunConflict(VisionSetError):
+    """A pre-labeling run of this job is already live, asked with different settings.
+
+    One live run per annotation job, whoever launched it: an equivalent request
+    joins the live run, and one asking for another connection, floor, task,
+    prompt, shape selection, label policy or replacement is refused rather than
+    started beside it or silently answered with a run it did not ask for. The
+    remedy is to wait for the live run to settle, or cancel it, and ask again.
+    """
+
+    #: The rows a queued fan-out launch had already queued or joined when this
+    #: was met — a ``tuple`` of JSON-ready mappings — so a caller is told of every
+    #: row it left live. Set by the launch, not the constructor.
+    launched: object | None = None
+
+
+class PreLabelRunFailed(VisionSetError):
+    """The live pre-labeling run a request joined, owned by another caller, failed.
+
+    Raised only where a surface wants an error from a fan-out report: the
+    joined run's own row carries its reason and code. Asking again starts a new run.
     """
 
 

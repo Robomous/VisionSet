@@ -24,14 +24,13 @@ from visionset.inference.prelabel import (
     open_jobs_of,
     planned,
     pre_label,
-    pre_label_recorded,
-    pre_label_selection,
     prompt_plan,
     require_detectable_schema,
     resolve_offers,
     select_pre_labelable,
     served_for,
 )
+from visionset.inference.prelabel_run import pre_label_recorded, pre_label_selection
 from visionset.kernel import (
     AssetNotWritable,
     BatchNotFound,

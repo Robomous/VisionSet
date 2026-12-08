@@ -177,8 +177,16 @@ class JobService:
         whole. With no live run this changes nothing and answers the latest
         settled one, or ``None``: cancelling twice is not an error.
 
-        Every live run is asked, not only the newest: an inline run does not join
-        a live row the way a REST launch does, so a job can have two.
+        The store holds at most one live run per job (``uq_job_live_pre_label``);
+        every live row found is asked all the same, so a row the index never saw
+        cannot outlive a cancel.
+
+        **Asking is all this does.** A ``running`` row whose process is gone has
+        nobody to read the flag, and stays ``running`` until it is recovered: an
+        inline row whose process is provably gone on this machine, by the next
+        launch that meets it or the server's start-up sweep; a dispatcher's row,
+        at that server's next start; a row owned on another machine or under
+        Windows, never automatically, since its owner's liveness cannot be asked.
 
         Raises:
             JobNotFound: no such job in this workspace.

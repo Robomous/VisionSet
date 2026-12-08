@@ -22,6 +22,8 @@ from tests.server._flow import batch_from_ingest, project_with_schema
 from tests.server._jobs import InlineDispatcher, ManualDispatcher
 
 from visionset.inference import PreLabelOutcome
+from visionset.inference import prelabel_run as prelabel_run_module
+from visionset.inference import providers as providers_module
 from visionset.inference import weights as weights_module
 from visionset.inference.families import produces_of
 from visionset.inference.registry import capabilities, registered
@@ -91,6 +93,8 @@ def _local_setup_is_faked(monkeypatch: pytest.MonkeyPatch) -> None:
     """
     monkeypatch.setattr(inference_routes, "require_local_inference", lambda: None)
     monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+    monkeypatch.setattr(providers_module, "require", lambda: None)
+    monkeypatch.setattr(providers_module, "family_of", lambda connection: connection.model_family)
     monkeypatch.setattr(weights_module, "download", lambda connection, *, on_bytes=None: None)
     monkeypatch.setattr(weights_module, "require", lambda: None)
     monkeypatch.setattr(
@@ -1014,6 +1018,143 @@ def test_asking_again_joins_the_rows_already_in_flight(
         ]
         assert all(item["joined"] is True for item in again["items"])
         assert second in {item["batch_id"] for item in again["items"]}
+
+
+@pytest.fixture()
+def held(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Iterator[tuple[TestClient, OpenBatch, ManualDispatcher]]:
+    """An open batch whose runs stay queued, so a live run is there for the next request to meet."""
+    manual = ManualDispatcher()
+    with api_client(tmp_path / "ws", dispatcher=manual) as client:
+        manual.bind(client.app.state.workspace_handle)
+        batch = _open_batch(client, manual, tmp_path, monkeypatch, classes=[DETECTABLE])
+        yield client, batch, manual
+
+
+def _live_run(client: TestClient, job_id: str) -> dict[str, Any]:
+    items = client.get("/background-jobs").json()["items"]
+    (run,) = (i for i in items if i["type"] == "annotation.pre_label")
+    assert client.get(f"/jobs/{job_id}").json()["pre_label_run"]["job_id"] == run["id"]
+    return run
+
+
+def test_an_equivalent_job_launch_joins_the_live_row(
+    held: tuple[TestClient, OpenBatch, ManualDispatcher],
+) -> None:
+    client, batch, manual = held
+    body = {"connection_id": batch.connection_id, "replace_model_labels": True}
+
+    first = client.post(f"/jobs/{batch.job_id}/pre-label", json=body)
+    second = client.post(f"/jobs/{batch.job_id}/pre-label", json=body)
+
+    assert first.status_code == second.status_code == 202
+    assert first.json()["id"] == second.json()["id"]
+    assert _pre_label_job_count(client) == 1
+
+
+def test_a_job_launch_with_another_replace_flag_is_a_conflict_and_leaves_the_run_alone(
+    held: tuple[TestClient, OpenBatch, ManualDispatcher],
+) -> None:
+    client, batch, manual = held
+    first = client.post(
+        f"/jobs/{batch.job_id}/pre-label", json={"connection_id": batch.connection_id}
+    )
+    before = _live_run(client, batch.job_id)
+
+    second = client.post(
+        f"/jobs/{batch.job_id}/pre-label",
+        json={"connection_id": batch.connection_id, "replace_model_labels": True},
+    )
+
+    assert second.status_code == 409, second.text
+    assert second.json()["code"] == "PRE_LABEL_RUN_CONFLICT"
+    assert _pre_label_job_count(client) == 1
+    assert _live_run(client, batch.job_id) == before
+    assert before["id"] == first.json()["id"]
+
+
+def test_a_batch_launch_with_another_connection_is_a_conflict_and_leaves_the_run_alone(
+    held: tuple[TestClient, OpenBatch, ManualDispatcher], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, batch, manual = held
+    other = _connection(client, manual, monkeypatch, family="owlv2", capability="text_detect")
+    assert (
+        client.post(
+            f"/batches/{batch.id}/pre-label", json={"connection_id": batch.connection_id}
+        ).status_code
+        == 202
+    )
+    before = _live_run(client, batch.job_id)
+
+    second = client.post(f"/batches/{batch.id}/pre-label", json={"connection_id": other})
+
+    assert second.status_code == 409, second.text
+    assert second.json()["code"] == "PRE_LABEL_RUN_CONFLICT"
+    assert _live_run(client, batch.job_id) == before
+
+
+def test_a_conflict_in_one_batch_refuses_the_whole_project_launch_before_any_row(
+    held: tuple[TestClient, OpenBatch, ManualDispatcher], tmp_path: Path
+) -> None:
+    client, batch, manual = held
+    other_batch = _another_open_batch(client, manual, tmp_path, batch.project_id)
+    other_job = client.get(f"/batches/{other_batch}/jobs").json()["items"][0]["id"]
+    assert (
+        client.post(
+            f"/jobs/{other_job}/pre-label",
+            json={
+                "connection_id": batch.connection_id,
+                "minimum_confidence": 0.35,
+                "replace_model_labels": True,
+            },
+        ).status_code
+        == 202
+    )
+    assert _pre_label_job_count(client) == 1
+
+    response = _launch(client, batch.project_id, batch.connection_id)
+
+    assert response.status_code == 409, response.text
+    assert response.json()["code"] == "PRE_LABEL_RUN_CONFLICT"
+    assert _pre_label_job_count(client) == 1
+
+
+def test_a_conflict_met_after_the_check_reports_every_row_already_queued_and_wakes(
+    held: tuple[TestClient, OpenBatch, ManualDispatcher],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, batch, manual = held
+    other_batch = _another_open_batch(client, manual, tmp_path, batch.project_id)
+    other_job = client.get(f"/batches/{other_batch}/jobs").json()["items"][0]["id"]
+    assert (
+        client.post(
+            f"/jobs/{other_job}/pre-label",
+            json={"connection_id": batch.connection_id, "replace_model_labels": True},
+        ).status_code
+        == 202
+    )
+    # The conflicting run is already there, so skipping the up-front check stands
+    # in for one another caller starts between the check and the queueing.
+    monkeypatch.setattr(prelabel_run_module, "_checked", lambda _workspace, launch: launch)
+    wakes = manual.wakes
+
+    response = _launch(client, batch.project_id, batch.connection_id)
+
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert body["code"] == "PRE_LABEL_RUN_CONFLICT"
+    (launched,) = body["detail"]["launched"]
+    assert (launched["batch_id"], launched["annotation_job_id"], launched["joined"]) == (
+        batch.id,
+        batch.job_id,
+        False,
+    )
+    run = client.get(f"/jobs/{batch.job_id}").json()["pre_label_run"]
+    assert (run["job_id"], run["state"]) == (launched["job_id"], "queued")
+    assert _pre_label_job_count(client) == 2
+    assert manual.wakes == wakes + 1
 
 
 def test_a_named_batch_of_another_project_is_404_and_creates_no_job(

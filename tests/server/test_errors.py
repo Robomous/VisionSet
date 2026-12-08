@@ -136,6 +136,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "BatchNotEditable": (409, "BATCH_NOT_EDITABLE"),
     "BatchNotInAnnotation": (409, "BATCH_NOT_IN_ANNOTATION"),
     "JobFinished": (409, "JOB_FINISHED"),
+    "PreLabelRunConflict": (409, "PRE_LABEL_RUN_CONFLICT"),
+    "PreLabelRunFailed": (409, "PRE_LABEL_RUN_FAILED"),
     "BatchImmutable": (409, "BATCH_IMMUTABLE"),
     "AssetNotWritable": (409, "ASSET_NOT_WRITABLE"),
     "BatchNotComplete": (409, "BATCH_NOT_COMPLETE"),

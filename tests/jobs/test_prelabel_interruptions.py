@@ -14,7 +14,9 @@ import pytest
 from tests.inference.test_prelabel import Fixture, _open_over
 
 import visionset.inference.prelabel as prelabel_engine
-from visionset.inference.prelabel import pre_label, pre_label_recorded, pre_label_selection
+import visionset.inference.prelabel_run as prelabel_run
+from visionset.inference.prelabel import pre_label
+from visionset.inference.prelabel_run import pre_label_recorded, pre_label_selection
 from visionset.jobs import JobRunner, prelabel
 from visionset.jobs.runner import ORPHAN_REASON
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
@@ -25,7 +27,7 @@ from visionset.kernel.domain import (
     BackgroundJobSpec,
     BackgroundJobState,
 )
-from visionset.kernel.errors import JobNotFound
+from visionset.kernel.errors import ConstraintViolated, JobNotFound
 from visionset.kernel.services import JobService
 
 ASSETS = 4
@@ -215,7 +217,7 @@ def test_a_replacing_restart_keeps_every_label_a_person_reviewed(world: Fixture)
 def eager_cancel_reads(monkeypatch: pytest.MonkeyPatch) -> None:
     """An inline run's reporter re-reads its cancel flag before every asset."""
     monkeypatch.setattr(
-        prelabel_engine,
+        prelabel_run,
         "SqliteProgressReporter",
         partial(SqliteProgressReporter, min_interval_s=0),
     )
@@ -313,10 +315,11 @@ def test_a_stopped_selection_starts_no_further_job(world: Fixture) -> None:
     assert JobService(world.workspace).latest_pre_label_run(world.job_id) is None
 
 
-def test_cancelling_by_job_reaches_every_live_run_on_it(world: Fixture) -> None:
-    older, newer = enqueue(world), enqueue(world)
+def test_a_job_holds_one_live_run_and_cancelling_by_job_reaches_it(world: Fixture) -> None:
+    live = enqueue(world)
+    with pytest.raises(ConstraintViolated, match="uq_job_live_pre_label"):
+        enqueue(world)
 
     JobService(world.workspace).cancel_pre_label(world.job_id)
 
-    assert settled(world, older).state is BackgroundJobState.CANCELLED
-    assert settled(world, newer).state is BackgroundJobState.CANCELLED
+    assert settled(world, live).state is BackgroundJobState.CANCELLED

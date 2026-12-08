@@ -1,7 +1,8 @@
 # usage: from visionset.server.routes import _prelabel
-"""What the three pre-label launches share: the connection gate, the offer
-resolution and the enqueue-or-join. One spelling, so a job launched alone and a
-job launched inside a batch or project fan-out get the same row.
+"""What the pre-label routes share: the request-to-parameters mapping and the connection gates
+the tracking and text-detect routes ask before their own checks.
+
+The launch checks and the enqueue-or-join live in ``visionset.inference``.
 
 Underscored because it carries no router: ``routes/__init__`` lists the modules
 ``create_app`` includes, and this is not one of them.
@@ -9,41 +10,53 @@ Underscored because it carries no router: ``routes/__init__`` lists the modules
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
 
 from visionset.inference import (
     STUB_MODEL_ID,
-    OutputSelection,
-    ResolvedOffers,
+    PreLabelParameters,
     capabilities_of,
     named_prompt,
     named_task,
     not_set_up_message,
-    offers_of,
-    resolve_offers,
     unsupported_prompt_message,
     with_families,
 )
 from visionset.inference import require as require_local_inference
 from visionset.inference.runtime import admit
-from visionset.jobs.prelabel import JOB_TYPE as pre_label_job_type
-from visionset.jobs.prelabel import payload_for as pre_label_payload_for
 from visionset.kernel.domain import (
-    AnnotationJob,
-    BackgroundJob,
-    BackgroundJobSpec,
-    Batch,
     ConnectionSetupState,
     ConnectionType,
     GeometryType,
     InferenceConnection,
     LabelPolicy,
     ModelCapability,
-    ServedFamily,
 )
 from visionset.kernel.errors import InferenceConnectionNotSetUp, UnsupportedPrompt
-from visionset.kernel.services import InferenceConnectionService, JobService
+from visionset.kernel.services import InferenceConnectionService
 from visionset.server.dependencies import WorkspaceDep
+
+
+def pre_label_parameters(
+    connection_id: UUID,
+    *,
+    minimum_confidence: float | None = None,
+    replace_model_labels: bool = False,
+    geometries: Sequence[GeometryType] | None = None,
+    task: str | None = None,
+    prompt: str | None = None,
+    label_policy: LabelPolicy | None = None,
+) -> PreLabelParameters:
+    return PreLabelParameters(
+        connection_id=connection_id,
+        minimum_confidence=minimum_confidence,
+        replace_model_labels=replace_model_labels,
+        geometries=None if geometries is None else frozenset(geometries),
+        task=named_task(task),
+        prompt=named_prompt(prompt),
+        label_policy=label_policy or LabelPolicy.MULTI_LABEL,
+    )
 
 
 def text_detect_connection(workspace: WorkspaceDep, connection_id: UUID) -> InferenceConnection:
@@ -114,89 +127,3 @@ def ready_connection(workspace: WorkspaceDep, connection_id: UUID) -> InferenceC
     if connection.setup_state is not ConnectionSetupState.READY or not connection.model_family:
         raise InferenceConnectionNotSetUp(not_set_up_message(connection))
     return connection
-
-
-def pre_label_offers(
-    workspace: WorkspaceDep,
-    connection_id: UUID,
-    *,
-    geometries: list[GeometryType] | None,
-    task: str | None,
-    prompt: str | None,
-    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
-) -> ResolvedOffers:
-    """What a run of that connection asks and writes for this selection, refused up front.
-
-    The gate the plan and every launch share. It reads the family's declared
-    offers through the resolution the run itself uses, so a launch accepted here
-    is one the run will not refuse for its task, prompt or shapes, and nothing
-    is built.
-
-    Raises:
-        InferenceConnectionNotFound: no such connection.
-        InferenceConnectionNotSetUp: its weights are not here, or its endpoint
-            has not been asked what it answers.
-        LocalInferenceUnavailable: a local connection on a machine without the
-            optional runtime.
-        UnsupportedPlatform: no inference runtime is published for this platform.
-        UnsupportedRuntimeVersion: the installed versions are not a supported pair.
-        BrokenRuntimeDependency: a runtime package is missing or will not import.
-        InferenceSecurityRestricted: the installed runtime carries a model-loading advisory.
-        InferenceDeviceUnavailable: a local connection whose device is not here.
-        UnsupportedTask: the model has no offer for the task.
-        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
-        GeometryNotProduced: the selection names a shape the model does not produce.
-    """
-    connection = ready_connection(workspace, connection_id)
-    offers = offers_of(connection.model_family)
-    if not offers:
-        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-    return resolve_offers(
-        ServedFamily(offers=offers),
-        OutputSelection(
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            geometries=None if geometries is None else frozenset(geometries),
-            label_policy=label_policy,
-        ),
-        connection_name=connection.name,
-    )
-
-
-def launch(
-    workspace: WorkspaceDep,
-    job: AnnotationJob,
-    batch: Batch,
-    *,
-    connection_id: UUID,
-    minimum_confidence: float,
-    replace_model_labels: bool,
-    geometries: frozenset[GeometryType] | None,
-    task: str | None = None,
-    prompt: str | None = None,
-    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
-) -> tuple[BackgroundJob, bool]:
-    """The run for this job: joined if one is live, queued otherwise.
-
-    The second element says which — true where the row existed before this
-    call, so a fan-out can report per row whether it started anything.
-    """
-    running = JobService(workspace).live_job(job.id, job_type=pre_label_job_type)
-    row = running or workspace.job_queue.enqueue(
-        BackgroundJobSpec(
-            type=pre_label_job_type,
-            payload=pre_label_payload_for(
-                job.id,
-                batch.id,
-                connection_id,
-                minimum_confidence,
-                replace_model_labels,
-                geometries,
-                task=named_task(task),
-                prompt=named_prompt(prompt),
-                label_policy=label_policy,
-            ),
-            idempotent=True,
-        )
-    )
-    return row, running is not None

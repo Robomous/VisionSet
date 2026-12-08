@@ -26,6 +26,7 @@ import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any, Final
+from uuid import UUID
 
 import anyio.from_thread
 import anyio.lowlevel
@@ -116,6 +117,7 @@ class PreLabelProgress:
         self._job = 0
         self._base = 0
         self._job_total = 0
+        self._waiting = ""
         self.plans: list[PreLabelPlan] = []
 
     def planned(self, plan: PreLabelPlan) -> None:
@@ -123,6 +125,21 @@ class PreLabelProgress:
         self._base += self._job_total
         self._job_total = 0
         self._job += 1
+        self._waiting = ""
+
+    def joined(self, run_id: UUID, owner: str) -> None:
+        """Say which run the call is waiting on, and who holds it, now and with every count.
+
+        Repeated on the counts because a throttled notification may be replaced
+        before it is sent.
+        """
+        self._waiting = f"waiting for pre-label run {run_id}, already under way ({owner})"
+        self._report(
+            self._base,
+            None,
+            f"{self._waiting}; a run a server's dispatcher holds is waited on until that "
+            "server finishes it or restarts",
+        )
 
     def asset_done(self, done: int, total: int) -> None:
         self._job_total = total
@@ -134,6 +151,8 @@ class PreLabelProgress:
             message = f"job {self._job}: {message}"
         elif self._jobs > 1:
             message = f"job {self._job} of {self._jobs}: {message}"
+        if self._waiting:
+            message = f"{message}; {self._waiting}"
         self._report(self._base + done, self._base + total if last else None, message)
 
     def finish(self) -> None:

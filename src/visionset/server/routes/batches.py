@@ -35,13 +35,16 @@ from uuid import UUID
 from fastapi import Query, status
 
 from visionset.inference import (
-    minimum_confidence_for,
-    open_jobs_of,
+    PreLabelLaunch,
+    PreLabelParameters,
+    enqueue_or_join_launch,
     plan_for,
+    prepare_batch_launch,
+    prepare_connection,
+    prepare_project_launch,
     require_detectable_schema,
-    select_pre_labelable,
 )
-from visionset.kernel.domain import AssetSort, DatasetActor, LabelPolicy, MembershipChange
+from visionset.kernel.domain import AssetSort, DatasetActor, MembershipChange
 from visionset.kernel.services import (
     BatchService,
     DatasetService,
@@ -78,7 +81,7 @@ from visionset.server.models import (
     ProjectPreLabelRequest,
     SortQuery,
 )
-from visionset.server.routes._prelabel import launch, pre_label_offers
+from visionset.server.routes._prelabel import pre_label_parameters
 
 project_router = protected_router(prefix="/projects/{project_id}/batches", tags=["batches"])
 router = protected_router(prefix="/batches", tags=["batches"])
@@ -332,6 +335,43 @@ def create_correction_batch(
     )
 
 
+def _parameters_of(
+    body: PreLabelRequest | ProjectPreLabelRequest, *, replace_model_labels: bool
+) -> PreLabelParameters:
+    return pre_label_parameters(
+        body.connection_id,
+        minimum_confidence=body.minimum_confidence,
+        replace_model_labels=replace_model_labels,
+        geometries=body.geometries,
+        task=body.task,
+        prompt=body.prompt,
+        label_policy=body.label_policy,
+    )
+
+
+def _fan_out(
+    workspace: WorkspaceDep, runner: RunnerDep, launch: PreLabelLaunch
+) -> PreLabelFanOutOut:
+    # Woken even where every row already existed, or a late refusal cut the launch
+    # short: what is live may be `queued`, and the dispatcher sleeps on its own
+    # interval.
+    try:
+        queued = enqueue_or_join_launch(workspace, launch)
+    finally:
+        runner.wake()
+    items = [
+        PreLabelFanOutItemOut(
+            batch_id=one.target.batch.id,
+            batch_name=one.target.batch.name,
+            annotation_job_id=one.target.job.id,
+            job=BackgroundJobOut.of(one.row),
+            joined=one.joined,
+        )
+        for one in queued
+    ]
+    return PreLabelFanOutOut(items=items, total=len(items))
+
+
 @router.get("/{batch_id}/pre-label", responses=documented(404, 409))
 def pre_label_plan(
     workspace: WorkspaceDep,
@@ -375,14 +415,19 @@ def pre_label_plan(
     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
     (an advisory, or no safetensors) — and
     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
-    rather than running on the CPU. Each carries the platform and runtime in `detail`.
+    rather than running on the CPU. Each carries the platform and runtime in `detail`. A
+    connection of a kind nothing in this build runs answers 500
+    `INFERENCE_CONNECTION_NOT_RUNNABLE`.
     """
-    offers = pre_label_offers(
-        workspace, connection_id, geometries=geometries, task=task, prompt=prompt
+    prepared = prepare_connection(
+        workspace,
+        pre_label_parameters(connection_id, geometries=geometries, task=task, prompt=prompt),
     )
     batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
-    return PreLabelPlanOut.of(plan_for(schema, offers))
+    schema = require_detectable_schema(
+        workspace, batch, prepared.offers.produces, prepared.offers.tasks
+    )
+    return PreLabelPlanOut.of(plan_for(schema, prepared.offers))
 
 
 @router.post(
@@ -426,9 +471,9 @@ def pre_label_batch(
     a frame anyone edited, confirmed or skipped in this job is never touched,
     nor is one in the dataset or confirmed in another batch, open or completed
     (`assets_protected` counts them), and a frame the model now finds nothing on
-    returns to `unannotated`. A
-    replacing request arriving while a run is in flight joins that run,
-    whichever flag it carries.
+    returns to `unannotated`. An
+    equivalent request arriving while a run is in flight joins that run; one
+    asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
     **The batch's pinned schema is the prompt, narrowed to what this run
     writes.** The model is asked for each class the schema declares that admits
@@ -456,8 +501,9 @@ def pre_label_batch(
     re-read the batch's assets. Progress on a row is counted in assets. There is
     no `Location` header, because there is no single row for it to name.
 
-    **Everything a caller can be told now is told now**, and no refusal creates a
-    row — so a caller holding a row's id holds one that will run. These refusals
+    **Everything a caller can be told now is told now**, and no refusal checked up
+    front creates a row — so a caller holding a row's id holds one that will run.
+    These refusals
     are about the request, and the caller can act on each. They are checked in
     this order, and it is the order `pre_label` itself checks in, so a request
     wrong about the connection and the batch both always names the connection:
@@ -469,7 +515,8 @@ def pre_label_batch(
     a `geometries` naming a shape the model does not
     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
-    selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+    selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; an open job
+    with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
     These failures are about this installation rather than about the request, and answer 500
     carrying the message that says which: a machine without the optional local runtime is
@@ -485,50 +532,23 @@ def pre_label_batch(
     there is no state here a caller can change, so the remedy is the one the message names.
 
     **Asking twice joins the runs already in flight rather than starting second
-    ones.** A request arriving while a job here has a pre-labeling run queued or
-    running is answered with that run's row and `joined` true, so a double-click
-    and a second tab watch one run per job instead of paying for the same
-    inference twice.
-    """
-    offers = pre_label_offers(
-        workspace,
-        body.connection_id,
-        geometries=body.geometries,
-        task=body.task,
-        prompt=body.prompt,
-        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
-    )
-    batch = BatchService(workspace).require_pre_labelable(batch_id)
-    require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
+    ones.** An equivalent request arriving while a job here has a pre-labeling run
+    queued or running is answered with that run's row and `joined` true, so a
+    double-click and a second tab watch one run per job instead of paying for the
+    same inference twice. A request asked differently from any live run here is
+    409 `PRE_LABEL_RUN_CONFLICT`, refused whole before any row is written.
 
-    geometries = None if body.geometries is None else frozenset(body.geometries)
-    items: list[PreLabelFanOutItemOut] = []
-    for job in open_jobs_of(workspace, batch_id):
-        row, joined = launch(
-            workspace,
-            job,
-            batch,
-            connection_id=body.connection_id,
-            minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
-            replace_model_labels=body.replace_model_labels,
-            geometries=geometries,
-            task=body.task,
-            prompt=body.prompt,
-            label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
-        )
-        items.append(
-            PreLabelFanOutItemOut(
-                batch_id=batch.id,
-                batch_name=batch.name,
-                annotation_job_id=job.id,
-                job=BackgroundJobOut.of(row),
-                joined=joined,
-            )
-        )
-    # Woken even where every row already existed: what came back may be `queued`,
-    # and the dispatcher it waits for sleeps on its own interval.
-    runner.wake()
-    return PreLabelFanOutOut(items=items, total=len(items))
+    **The one refusal that can come after rows were written** is a run asked
+    differently that another caller starts on a later job while this launch is
+    queueing, or a job whose live run kept changing: 409 `PRE_LABEL_RUN_CONFLICT`
+    or 503 `WORKSPACE_BUSY`. The rows already queued or joined stay live and are
+    listed in `detail.launched` — `batch_id`, `annotation_job_id`, the row's
+    `job_id` and `joined` — so none is left unreported.
+    """
+    launch = prepare_batch_launch(
+        workspace, batch_id, _parameters_of(body, replace_model_labels=body.replace_model_labels)
+    )
+    return _fan_out(workspace, runner, launch)
 
 
 @project_router.post(
@@ -571,51 +591,26 @@ def pre_label_project_batches(
     `batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose
     pinned schema has no class the selected shapes can be written as is 409
     `SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the
-    caller can leave it out by name and ask again. A partly launched project
-    would leave rows the caller was never told about, which is why the whole
-    request is refused instead.
+    caller can leave it out by name and ask again; a selected job with a live run asked
+    differently is 409 `PRE_LABEL_RUN_CONFLICT`, while an equivalent live run is joined.
+
+    **One refusal can come after rows were written**: a differently asked run
+    another caller starts on a later job while this launch is queueing (409
+    `PRE_LABEL_RUN_CONFLICT`), or a job whose live run kept changing (503
+    `WORKSPACE_BUSY`). The rows already queued or joined stay live, and
+    `detail.launched` lists each — `batch_id`, `annotation_job_id`, the row's
+    `job_id` and `joined` — so the caller is told of every one.
 
     What each run writes, passes over and counts is the single-batch launch's
     contract, `geometries` included; read `POST /batches/{batch_id}/pre-label`.
     """
-    offers = pre_label_offers(
+    launch = prepare_project_launch(
         workspace,
-        body.connection_id,
-        geometries=body.geometries,
-        task=body.task,
-        prompt=body.prompt,
-        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
+        project_id,
+        _parameters_of(body, replace_model_labels=False),
+        batch_ids=body.batch_ids,
     )
-    selected = select_pre_labelable(
-        workspace, project_id, offers.produces, body.batch_ids, offers.tasks
-    )
-    geometries = None if body.geometries is None else frozenset(body.geometries)
-    items: list[PreLabelFanOutItemOut] = []
-    for batch in selected:
-        for job in open_jobs_of(workspace, batch.id):
-            row, joined = launch(
-                workspace,
-                job,
-                batch,
-                connection_id=body.connection_id,
-                minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
-                replace_model_labels=False,
-                geometries=geometries,
-                task=body.task,
-                prompt=body.prompt,
-                label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
-            )
-            items.append(
-                PreLabelFanOutItemOut(
-                    batch_id=batch.id,
-                    batch_name=batch.name,
-                    annotation_job_id=job.id,
-                    job=BackgroundJobOut.of(row),
-                    joined=joined,
-                )
-            )
-    runner.wake()
-    return PreLabelFanOutOut(items=items, total=len(items))
+    return _fan_out(workspace, runner, launch)
 
 
 @router.get("/{batch_id}/jobs", responses=documented(404))

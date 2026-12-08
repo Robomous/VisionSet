@@ -550,7 +550,9 @@ class SqlUnitOfWork:
         self.jobs = SqlRepository(session, m.BACKGROUND_JOBS)
         self.inference_connections = SqlRepository(session, m.INFERENCE_CONNECTIONS)
 
-    def claim_job(self, *, worker: str, now: datetime) -> BackgroundJob | None:
+    def claim_job(
+        self, *, worker: str, now: datetime, job_id: UUID | None = None
+    ) -> BackgroundJob | None:
         """One guarded ``UPDATE`` — see the port's docstring for why it exists.
 
         Two statements, and the **second** one is the whole guarantee. The first
@@ -573,15 +575,16 @@ class SqlUnitOfWork:
         hydrates the row this caller now owns, inside this transaction, so
         nothing can change it before the caller sees it.
         """
+        nominated = select(t.JobRow.id).where(t.JobRow.state == BackgroundJobState.QUEUED)
+        if job_id is not None:
+            nominated = nominated.where(t.JobRow.id == job_id)
         candidate = self._session.scalar(
-            select(t.JobRow.id)
-            .where(t.JobRow.state == BackgroundJobState.QUEUED)
+            nominated
             # ``rowid`` breaks a tie, and ties are real: ``created_at`` has
             # microsecond resolution and two jobs queued by one request handler
             # can share one. Without it "oldest first" would be arbitrary among
             # them, which is the kind of ordering a test discovers on CI.
-            .order_by(t.JobRow.created_at, text("rowid"))
-            .limit(1)
+            .order_by(t.JobRow.created_at, text("rowid")).limit(1)
         )
         if candidate is None:
             return None
@@ -603,6 +606,23 @@ class SqlUnitOfWork:
         if result.rowcount != 1:
             return None
         return self.jobs.get(candidate)
+
+    def abandon_job(self, job_id: UUID, *, worker: str, reason: str, now: datetime) -> bool:
+        result = cast(
+            "CursorResult[Any]",
+            self._session.execute(
+                update(t.JobRow)
+                .where(t.JobRow.id == job_id)
+                .where(t.JobRow.state == BackgroundJobState.RUNNING)
+                .where(t.JobRow.worker == worker)
+                .values(
+                    state=BackgroundJobState.FAILED,
+                    error=reason,
+                    finished_at=now.isoformat(),
+                )
+            ),
+        )
+        return result.rowcount == 1
 
     def request_job_cancel(self, job_id: UUID, *, now: datetime) -> BackgroundJob | None:
         """Two guarded ``UPDATE`` statements, queued first — see the port for the race they close.

@@ -460,7 +460,8 @@ def test_a_job_remembers_its_own_run_and_not_its_siblings(tmp_path: Path) -> Non
 def test_a_jobs_newest_run_is_the_one_reported(workspace: WorkspaceService) -> None:
     """A job pre-labeled twice reports the second attempt, not the first."""
     job_id = uuid4()
-    enqueue_run(workspace, uuid4(), job_id)
+    first = enqueue_run(workspace, uuid4(), job_id)
+    workspace.job_queue.request_cancel(first.id)
     second = enqueue_run(workspace, uuid4(), job_id)
 
     latest = JobService(workspace).latest_pre_label_run(job_id)

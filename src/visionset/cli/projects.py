@@ -23,7 +23,6 @@ landing them together is how that gets documented once instead of twice.
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -38,17 +37,18 @@ from visionset.cli.batches import (
     MinimumConfidenceOption,
     PromptOption,
     TaskOption,
+    announce_join,
     announce_plan,
+    finish_pre_label,
 )
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
-    OutputSelection,
+    PreLabelParameters,
     geometry_selection,
     named_prompt,
     named_task,
-    pre_label_selection,
-    resolved_for,
-    select_pre_labelable,
+    prepare_project_launch,
+    run_launch,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import LabelPolicy
@@ -168,58 +168,28 @@ def project_pre_label(
     """
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        connection_id = InferenceConnectionService(service).resolve(connection).id
-        geometries = geometry_selection(geometry)
-        chosen_task, chosen_prompt = named_task(task), named_prompt(prompt)
-        offers = resolved_for(
+        launch = prepare_project_launch(
             service,
-            connection_id,
-            OutputSelection(
-                task=chosen_task,
-                prompt=chosen_prompt,
-                geometries=geometries,
+            resolved.id,
+            PreLabelParameters(
+                connection_id=InferenceConnectionService(service).resolve(connection).id,
+                minimum_confidence=minimum_confidence,
+                geometries=geometry_selection(geometry),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
                 label_policy=label_policy,
             ),
+            batch_ids=batch,
         )
-        selected = select_pre_labelable(service, resolved.id, offers.produces, batch, offers.tasks)
-        ran = pre_label_selection(
+        report = run_launch(
             service,
-            selected,
-            connection_id=connection_id,
-            minimum_confidence=minimum_confidence,
-            geometries=geometries,
-            task=chosen_task,
-            prompt=chosen_prompt,
-            label_policy=label_policy,
+            launch,
             on_batch=lambda one: note(f"Batch {one.name!r}:"),
             on_plan=lambda _one, index, plan: announce_plan(plan) if index == 0 else None,
             on_progress=lambda one, done, total: note(
                 f"Pre-labeling {one.name!r} {done}/{total} asset(s)."
             ),
+            on_join=announce_join,
             observer=pre_label_observer(Surface.CLI),
         )
-    written = sum(job.outcome.annotations_written for job in ran)
-    if json_out:
-        document(
-            {
-                "items": [
-                    {
-                        "batch_id": str(job.batch.id),
-                        "batch_name": job.batch.name,
-                        "job_id": str(job.job_id),
-                        **asdict(job.outcome),
-                    }
-                    for job in ran
-                ],
-                "annotations_written": written,
-            }
-        )
-        return
-    for job in ran:
-        note(
-            f"Batch {job.batch.name!r} job {job.job_id}: pre-labeled "
-            f"{job.outcome.assets_labeled} asset(s), "
-            f"wrote {job.outcome.annotations_written} annotation(s)."
-        )
-    note(f"Pre-labeled {len(selected)} batch(es), wrote {written} annotation(s).")
-    typer.echo(str(written))
+    finish_pre_label(report, json_out=json_out, per_batch=True)

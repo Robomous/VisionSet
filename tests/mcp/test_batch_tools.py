@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.fixtures.media import write_images
@@ -25,16 +26,20 @@ from tests.mcp._flow import (
 
 from visionset.inference import prelabel as prelabel_module
 from visionset.kernel.domain import (
+    PRE_LABEL_JOB_TYPE,
     AssetPrediction,
+    BackgroundJobSpec,
     BboxGeometry,
     GeometryType,
     ModelCapability,
     PolygonGeometry,
     PredictedRegion,
     ServedFamily,
+    pre_label_job_payload,
 )
+from visionset.kernel.errors import InferenceOutOfMemory
 from visionset.kernel.services import DatasetService, ProjectService, WorkspaceService
-from visionset.mcp import _progress
+from visionset.mcp import _progress, batches
 from visionset.mcp.main import ALLOW_DESTRUCTIVE_ENV
 
 
@@ -803,9 +808,21 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
     outcome = payload(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
 
     assert outcome["annotations_written"] == 2
+    assert outcome["counts"] == {
+        "completed": 1,
+        "joined": 0,
+        "failed": 0,
+        "cancelled": 0,
+        "skipped": 0,
+    }
+    assert (outcome["failed"], outcome["stopped"]) == (None, False)
+    [run_id] = {item["run_id"] for item in outcome["items"]}
     assert outcome["items"] == [
         {
             "job_id": job_id,
+            "status": "completed",
+            "joined": False,
+            "run_id": run_id,
             "assets_considered": 2,
             "assets_labeled": 2,
             "annotations_written": 2,
@@ -858,10 +875,14 @@ def test_pre_labeling_a_batch_with_no_open_job_writes_nothing(
     payload(call("set_asset_progress", job_id=job_id, asset_id=asset_id, progress="skipped"))
     payload(call("complete_job", job_id=job_id))
     connection_id = _connection()
+    _predicting(monkeypatch)
 
     outcome = payload(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
 
-    assert outcome == {"items": [], "annotations_written": 0}
+    assert outcome["items"] == []
+    assert outcome["annotations_written"] == 0
+    assert outcome["failed"] is None
+    assert set(outcome["counts"].values()) == {0}
 
 
 def test_a_replacing_run_rewrites_the_frames_the_first_run_labeled(
@@ -1370,9 +1391,9 @@ def test_a_project_run_reports_one_rising_count_over_its_selection(
 
     _, heard = call_with_progress("pre_label_project", project=project, connection=connection_id)
 
-    # The kernel picks each batch's jobs as it reaches it, so no total until the end.
-    assert [(progress, total) for progress, total, _ in heard] == [(1, None), (3, None), (4, 4)]
-    assert heard[0][2] == "job 1: pre-labeled 1 of 2 assets"
+    # The selection is read whole before the run, so the last job's total is exact.
+    assert [(progress, total) for progress, total, _ in heard] == [(1, None), (3, 4), (4, 4)]
+    assert heard[0][2] == "job 1 of 2: pre-labeled 1 of 2 assets"
 
 
 def _plan() -> Any:
@@ -1510,3 +1531,142 @@ def test_batch_delete_is_listed_only_when_delete_batch_is_registered(
     assert all("delete" not in actions for actions in offered())
     monkeypatch.setenv(ALLOW_DESTRUCTIVE_ENV, "1")
     assert all("delete" in actions for actions in offered())
+
+
+def _three_open_jobs(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> tuple[str, str, list[str]]:
+    named, batch_id = ingested(monkeypatch, tmp_path, count=6)
+    payload(call("approve_batch", batch_id=batch_id, jobs_of=2))
+    started = payload(call("start_batch", batch_id=batch_id))
+    return named, batch_id, [str(job["id"]) for job in started["jobs"]]
+
+
+def _queue_pre_label(job_id: str, batch_id: str, connection_id: str, floor: float) -> str:
+    with WorkspaceService.open(Path(os.environ["VISIONSET_WORKSPACE"])) as service:
+        row = service.job_queue.enqueue(
+            BackgroundJobSpec(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=pre_label_job_payload(
+                    UUID(job_id), UUID(batch_id), UUID(connection_id), floor
+                ),
+                idempotent=True,
+            )
+        )
+    return str(row.id)
+
+
+def _passing(monkeypatch: pytest.MonkeyPatch, *, fail_on: int | None = None) -> list[object]:
+    _predicting(monkeypatch, label="sign")
+    return _count_passes(monkeypatch, fail_on)
+
+
+def _count_passes(monkeypatch: pytest.MonkeyPatch, fail_on: int | None) -> list[object]:
+    predict = _FakePredictor.predict
+    passes: list[object] = []
+
+    def counted(self: _FakePredictor, request: object) -> object:
+        passes.append(request)
+        if len(passes) == fail_on:
+            raise InferenceOutOfMemory("the device ran out of memory")
+        return predict(self, request)
+
+    monkeypatch.setattr(_FakePredictor, "predict", counted)
+    return passes
+
+
+@pytest.mark.parametrize("tool", ["pre_label_batch", "pre_label_project"])
+def test_a_failure_after_a_success_returns_the_report_rather_than_an_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str
+) -> None:
+    named, batch_id, jobs = _three_open_jobs(monkeypatch, tmp_path)
+    connection_id = _connection()
+    _passing(monkeypatch, fail_on=3)
+    target = {"batch_id": batch_id} if tool == "pre_label_batch" else {"project": named}
+
+    result = payload(call(tool, **target, connection=connection_id))
+
+    assert [item["status"] for item in result["items"]] == ["completed", "failed", "skipped"]
+    assert [item["job_id"] for item in result["items"]] == jobs
+    first, failed, skipped = result["items"]
+    assert first["annotations_written"] == 2
+    assert failed["error"]["code"] == "INFERENCE_OUT_OF_MEMORY"
+    assert "assets_labeled" not in failed and "error" not in skipped
+    assert "assets_labeled" not in skipped
+    assert result["failed"]["job_id"] == jobs[1]
+    assert result["failed"]["code"] == "INFERENCE_OUT_OF_MEMORY"
+    assert result["counts"] == {
+        "completed": 1,
+        "joined": 0,
+        "failed": 1,
+        "cancelled": 0,
+        "skipped": 1,
+    }
+    assert result["annotations_written"] == 2
+    assert payload(call("get_job", job_id=jobs[0]))["progress"]["pre_labeled"] == 2
+    assert payload(call("get_job", job_id=jobs[2]))["progress"]["pre_labeled"] == 0
+
+
+def test_a_queued_equivalent_run_is_claimed_here_and_reported_joined(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=2)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+    queued = _queue_pre_label(
+        job_id, batch_id, connection_id, prelabel_module.DEFAULT_MINIMUM_CONFIDENCE
+    )
+
+    result = payload(call("pre_label_job", job_id=job_id, connection=connection_id))
+
+    assert (result["joined"], result["run_id"]) == (True, queued)
+    assert result["annotations_written"] == 2
+
+
+def test_a_run_asked_differently_is_refused_before_any_job_of_the_batch_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, jobs = _three_open_jobs(monkeypatch, tmp_path)
+    connection_id = _connection()
+    passes = _passing(monkeypatch)
+    _queue_pre_label(jobs[1], batch_id, connection_id, 0.9)
+
+    refused = error(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
+
+    assert refused["code"] == "PRE_LABEL_RUN_CONFLICT"
+    assert passes == []
+    assert payload(call("get_job", job_id=jobs[0]))["pre_label_run"] is None
+    assert payload(call("get_job", job_id=jobs[0]))["progress"]["pre_labeled"] == 0
+
+
+def test_a_call_cancelled_mid_run_reports_the_job_cancelled_and_the_rest_skipped(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, jobs = _three_open_jobs(monkeypatch, tmp_path)
+    connection_id = _connection()
+    _predicting(monkeypatch, label="sign")
+    passes = _count_passes(monkeypatch, None)
+    monkeypatch.setattr(batches, "call_cancelled", lambda: len(passes) >= 1)
+
+    result = payload(call("pre_label_batch", batch_id=batch_id, connection=connection_id))
+
+    assert [item["status"] for item in result["items"]] == ["cancelled", "skipped", "skipped"]
+    assert result["items"][0]["stopped_early"] is True
+    assert (result["stopped"], result["failed"]) == (True, None)
+    assert result["counts"]["cancelled"] == 1
+    assert payload(call("get_job", job_id=jobs[1]))["pre_label_run"] is None
+
+
+def test_a_wait_on_another_calls_run_names_it_and_who_holds_it_on_every_count() -> None:
+    heard: list[tuple[float, float | None, str]] = []
+    counted = _progress.PreLabelProgress(lambda *sent: heard.append(sent), 2)
+    run_id = uuid4()
+
+    counted.planned(_plan())
+    counted.joined(run_id, "the server's dispatcher")
+    counted.asset_done(1, 2)
+    counted.planned(_plan())
+    counted.asset_done(1, 3)
+
+    first, counting, after = (message for _, _, message in heard)
+    assert f"run {run_id}" in first and "until that server finishes it or restarts" in first
+    assert f"run {run_id}" in counting and "the server's dispatcher" in counting
+    assert str(run_id) not in after

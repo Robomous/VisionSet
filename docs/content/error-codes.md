@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-161 codes, alphabetical.
+163 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -118,6 +118,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `PREPROCESSING_RECIPE_NAME_TAKEN` | 409 | Another recipe of this project already carries that name. |  |  |
 | `PREPROCESSING_RECIPE_NOT_FOUND` | 404 | The project has no pre-processing recipe under that name. |  |  |
 | `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` | 409 | A recipe step met an annotation geometry it cannot transform. |  |  |
+| `PRE_LABEL_RUN_CONFLICT` | 409 | A pre-labeling run of this job is already live, asked with different settings. |  |  |
+| `PRE_LABEL_RUN_FAILED` | 409 | The live pre-labeling run a request joined, owned by another caller, failed. |  |  |
 | `PROJECT_NAME_TAKEN` | 409 | Another project in this workspace already uses that name. |  |  |
 | `PROJECT_NOT_FOUND` | 404 | No project with that id lives in this workspace. |  |  |
 | `PROMPT_POINT_OUT_OF_BOUNDS` | 422 | A prompt point names a place that is not on the asset. |  |  |

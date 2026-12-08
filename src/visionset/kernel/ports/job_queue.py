@@ -83,8 +83,31 @@ class JobQueue(Protocol):
         """
         ...
 
-    def claim(self, worker: str) -> BackgroundJob | None:
+    def add_live(self, job: BackgroundJob) -> BackgroundJob | None:
+        """Write ``job`` as given, unless the store already holds the one live run it may have.
+
+        Answers ``None`` — never a refusal — when the store's one-live-run rule
+        refuses the row: today one live ``annotation.pre_label`` row per
+        annotation job. **The test and the write are one statement**, the
+        guarantee a read followed by :meth:`enqueue` cannot give two processes
+        sharing a workspace. Any other refusal of the write raises as it would.
+        """
+        ...
+
+    def abandon(self, job_id: UUID, *, worker: str, reason: str) -> bool:
+        """Settle a ``running`` row ``failed`` with ``reason`` while ``worker`` still holds it.
+
+        For a row whose owner is provably gone. Answers whether this call settled
+        it; a row that settled, or was claimed by somebody else, in between is
+        left alone.
+        """
+        ...
+
+    def claim(self, worker: str, *, job_id: UUID | None = None) -> BackgroundJob | None:
         """Take the oldest queued job for ``worker``, or ``None`` if there is none.
+
+        ``job_id`` narrows the claim to that row: an inline caller taking over a
+        queued run no dispatcher has claimed. Exactly-once all the same.
 
         **The one operation two callers may race, and the only one that has to be
         atomic.** An implementation moves the row ``queued -> running``, stamps
@@ -145,7 +168,10 @@ class JobQueue(Protocol):
         Called once at startup, before any worker starts. **It is exact rather
         than heuristic, and only because of how this product is deployed**: one
         server process owns every worker, so a ``running`` row observed before
-        that process has started anything cannot belong to anybody. That is the
+        that process has started anything cannot belong to anybody — except a row
+        an inline caller (the CLI, MCP) is running in its own process beside this
+        server. Such a row names its owner (``process_owner.owner_tag``) and is
+        left alone while that process is alive on this machine. That is the
         entire argument for shipping no lease column and no heartbeat — there is
         no third party whose liveness would have to be guessed at. A queue shared
         by several servers needs both, and needs them in *its* adapter.

@@ -118,6 +118,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.InvalidSchema: "INVALID_SCHEMA",
     errors.InvalidTransition: "INVALID_TRANSITION",
     errors.JobFinished: "JOB_FINISHED",
+    errors.PreLabelRunConflict: "PRE_LABEL_RUN_CONFLICT",
+    errors.PreLabelRunFailed: "PRE_LABEL_RUN_FAILED",
     errors.JobNotComplete: "JOB_NOT_COMPLETE",
     errors.JobNotFound: "JOB_NOT_FOUND",
     errors.KeypointCountMismatch: "KEYPOINT_COUNT_MISMATCH",
@@ -307,6 +309,10 @@ def error_detail(exc: BaseException) -> dict[str, Any] | None:
         return {"blockers": _class_counts(exc.blockers)}
     if isinstance(exc, errors.ReleaseContentWouldViolateSchema) and isinstance(exc.blockers, tuple):
         return {"blockers": _class_counts(exc.blockers)}
+    if isinstance(exc, errors.PreLabelRunConflict | errors.WorkspaceBusy) and isinstance(
+        exc.launched, tuple
+    ):
+        return {"launched": [dict(one) for one in exc.launched if isinstance(one, dict)]}
     if isinstance(exc, errors.DestructiveSchemaChange) and isinstance(exc.classes, tuple):
         return {"classes": [name for name in exc.classes if isinstance(name, str)]}
     if isinstance(exc, errors.VisionSetError) and exc.index is not None:

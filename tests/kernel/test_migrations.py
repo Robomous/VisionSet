@@ -66,6 +66,9 @@ _UNIQUENESS_INDEXES = {
     # under one class are two facts, two tags of one class are one statement
     # made twice.
     "uq_annotation_asset_classification": ("classification_tag", "WHERE"),
+    # Partial over live pre-label rows, keyed by the annotation job inside the
+    # payload: one live run per job, whichever process writes it.
+    "uq_job_live_pre_label": ("$.annotation_job_id", "annotation.pre_label", "'running'"),
 }
 
 
@@ -233,6 +236,7 @@ def _at_generation_one(path: Path) -> None:
         connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
+        connection.execute(text("DROP INDEX uq_job_live_pre_label"))
         connection.execute(text("DROP INDEX uq_source_project_kind_path_fps_ranges_scale"))
         connection.execute(
             text(
@@ -1918,4 +1922,50 @@ def test_a_generation_33_record_reads_back_as_a_single_model_after_migration_34(
             text("select components from inference_provenance")
         ).one()
     assert components is None
+    migrated.close()
+
+
+def _live_pre_label(connection: Connection, row_id: str, job: str, state: str, at: str) -> None:
+    connection.execute(
+        text(
+            "insert into job (id, type, payload, state, idempotent, processed, failures, result,"
+            " cancel_requested, attempt, created_at)"
+            " values (:id, 'annotation.pre_label', :payload, :state, 1, 0, '[]', '{}', 0, 0, :at)"
+        ),
+        {"id": row_id, "payload": json.dumps({"annotation_job_id": job}), "state": state, "at": at},
+    )
+
+
+def test_migration_35_keeps_one_live_pre_label_run_per_job_and_then_refuses_a_second(
+    tmp_path: Path,
+) -> None:
+    """Duplicates an inline run could leave are settled, then the index has teeth."""
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    with store.engine.begin() as connection:
+        connection.execute(text("DROP INDEX uq_job_live_pre_label"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 34"))
+        _live_pre_label(connection, "q-old", "job-a", "queued", "2026-01-01T00:00:00+00:00")
+        _live_pre_label(connection, "r-new", "job-a", "running", "2026-01-02T00:00:00+00:00")
+        _live_pre_label(connection, "q-new", "job-a", "queued", "2026-01-03T00:00:00+00:00")
+        _live_pre_label(connection, "q-other", "job-b", "queued", "2026-01-01T00:00:00+00:00")
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[34].name == "live_pre_label_run"
+    with migrated.engine.connect() as connection:
+        states = dict(connection.execute(text("select id, state from job")).all())
+    assert states == {
+        "r-new": "running",
+        "q-old": "cancelled",
+        "q-new": "cancelled",
+        "q-other": "queued",
+    }
+    with pytest.raises(IntegrityError), migrated.engine.begin() as connection:
+        _live_pre_label(connection, "again", "job-b", "running", "2026-01-04T00:00:00+00:00")
+    with migrated.engine.begin() as connection:
+        connection.execute(text("update job set state = 'succeeded' where id = 'q-other'"))
+        _live_pre_label(connection, "after", "job-b", "queued", "2026-01-05T00:00:00+00:00")
     migrated.close()

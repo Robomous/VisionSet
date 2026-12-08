@@ -23,7 +23,6 @@ previous command's stdout.
 
 from __future__ import annotations
 
-from dataclasses import asdict
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -38,14 +37,18 @@ from visionset.cli.batches import (
     MinimumConfidenceOption,
     PromptOption,
     TaskOption,
+    announce_join,
     announce_plan,
+    finish_pre_label,
 )
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
+    PreLabelParameters,
     geometry_selection,
     named_prompt,
     named_task,
-    pre_label_recorded,
+    prepare_job_launch,
+    run_launch,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -320,7 +323,12 @@ def job_cancel_pre_label(
     if run is None:
         note(f"Job {job} has no pre-labeling run.")
     elif run.state is BackgroundJobState.RUNNING:
-        note(f"Asked pre-labeling run {run.job_id} to stop; it stops at an asset boundary.")
+        note(
+            f"Asked pre-labeling run {run.job_id} to stop; it stops at an asset boundary. "
+            "A run whose process is gone stays running until it is recovered: one a "
+            "stopped server held, at that server's next start; one held on another "
+            "machine or under Windows, never automatically."
+        )
     else:
         note(f"Pre-labeling run {run.job_id} on job {job} is {run.state.value}.")
     typer.echo(str(job))
@@ -351,35 +359,25 @@ def job_pre_label(
     Blocks because a terminal has no dispatcher to claim an enqueued run.
     """
     with opened_workspace(workspace) as service:
-        outcome = pre_label_recorded(
+        launch = prepare_job_launch(
             service,
-            job_id=job,
-            connection_id=InferenceConnectionService(service).resolve(connection).id,
-            minimum_confidence=minimum_confidence,
-            replace_model_labels=replace_model_labels,
-            geometries=geometry_selection(geometry),
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            label_policy=label_policy,
-            on_plan=announce_plan,
-            on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
+            job,
+            PreLabelParameters(
+                connection_id=InferenceConnectionService(service).resolve(connection).id,
+                minimum_confidence=minimum_confidence,
+                replace_model_labels=replace_model_labels,
+                geometries=geometry_selection(geometry),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                label_policy=label_policy,
+            ),
+        )
+        report = run_launch(
+            service,
+            launch,
+            on_plan=lambda _batch, _index, plan: announce_plan(plan),
+            on_progress=lambda _batch, done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
+            on_join=announce_join,
             observer=pre_label_observer(Surface.CLI),
         )
-    if json_out:
-        document({"job_id": str(job), **asdict(outcome)})
-        return
-    replaced = (
-        f", replaced {outcome.annotations_replaced} earlier model label(s)"
-        if outcome.annotations_replaced
-        else ""
-    )
-    protected = (
-        f", passed over {outcome.assets_protected} frame(s) confirmed in another batch"
-        if outcome.assets_protected
-        else ""
-    )
-    note(
-        f"Pre-labeled {outcome.assets_labeled} asset(s), "
-        f"wrote {outcome.annotations_written} annotation(s){replaced}{protected}."
-    )
-    typer.echo(str(outcome.annotations_written))
+    finish_pre_label(report, json_out=json_out)

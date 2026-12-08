@@ -565,10 +565,26 @@ sends class names as words, `class_list` names them from the model's closed clas
 `unprompted` asks nothing. Omitted, the run asks as it always has. A task or prompt the model does
 not offer is refused before a model loads, and `inference plan` with the same options prints
 the plan the run will use. Progress and the summary are written to stderr; normal
-stdout contains `annotations_written`. With `--json`, `items` holds one outcome per job, each
-under its own `job_id`, and `annotations_written` the total - every outcome including
-`regions_discarded` for unmappable model labels and regions in a shape left out, and
-`regions_out_of_bounds` for mapped regions without overlap with a measured asset.
+stdout contains `annotations_written`.
+
+**`--json` on any of the three pre-label commands prints one report document**, and prints it
+even when nothing ran: `{"items": [...], "counts": {...}, "annotations_written": N, "stopped": bool}`.
+Each item carries `batch_id`, `batch_name`, `job_id`, `status` (`completed`, `joined`, `failed`,
+`cancelled` or `skipped`), `joined`, `run_id`, `error` (`code` and `message`, or `null`) and
+`outcome` (the counters, including `regions_discarded` for unmappable model labels and regions in a
+shape left out, and `regions_out_of_bounds` for mapped regions without overlap with a measured
+asset; `null` for a job never run). `counts` tallies the statuses, and a launch with no open job is
+`items: []` with every count `0`. A job that **fails** is a line in the report, not an exception:
+the report is still printed, the later jobs read `skipped`, the jobs before it keep what they
+entered, and the command then exits `1` with the failure's message on stderr. Without `--json`
+the same lines go to stderr and the total to stdout, except after a failure, when stdout stays empty.
+
+The command asks the same way a live run of the job was asked or it is refused: a job that already
+has a live run (from the browser, the API, an agent or another terminal) is **joined** when the
+request is equivalent, waiting for it and reporting the item `joined`, and refused
+`PRE_LABEL_RUN_CONFLICT` otherwise, before anything runs
+([the rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
+An inline run is a row too, its `worker` naming this process.
 
 `project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT]
 [--geometry SHAPE]...` is the same run over every batch of the project that is open for
@@ -577,8 +593,8 @@ job after another; every batch is announced and reported by name on stderr, with
 `annotations_written` on stdout, and `--geometry` applies to all of them. The selection is refused
 whole before the first forward pass: a batch outside the project, a named batch that is not open,
 a project with no open batch, or a pin with no class a shape the run writes can be written as (the
-message names the batch). With `--json`, `items` holds one outcome per job, each carrying its
-`batch_id`, `batch_name` and `job_id`, and `annotations_written` the total.
+message names the batch), or a live run of any selected job asked differently. `--json` prints
+the report described under `batch pre-label`.
 
 `list` shows, beside each batch's asset count, how many assets are `PRE_LABELED` (a model's labels
 nobody has judged), `ANNOTATED` and `SETTLED`, so a pre-labeling run that worked is visible before
@@ -610,8 +626,8 @@ unscored model label. See
 `pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry
 SHAPE]...` is `batch pre-label`'s run over the one job named, on the same options and the same
 inline execution, and it is what that command loops. A `completed` job is refused rather than
-passed over - naming one job is a decision to run it. With `--json` the outcome carries the
-`job_id` beside the counts.
+passed over - naming one job is a decision to run it. With `--json` it prints the same report, with
+one item.
 
 `cancel-pre-label JOB` stops the pre-labeling run under way on the job, whichever surface started
 it - another terminal, an agent, the browser or the API - through `JobService.cancel_pre_label`. A

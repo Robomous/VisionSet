@@ -22,14 +22,14 @@ from uuid import UUID
 from fastapi import Query, Response, status
 
 from visionset.inference import (
-    minimum_confidence_for,
+    enqueue_or_join,
     named_prompt,
     named_task,
     plan_tracks,
+    prepare_job_launch,
     propose,
     propose_pipeline,
     propose_pose_pipeline,
-    require_detectable_schema,
     require_one_second_stage,
 )
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
@@ -71,7 +71,7 @@ from visionset.server.models import (
     TrackProposalRequest,
     TrackProposalSetOut,
 )
-from visionset.server.routes._prelabel import launch, pre_label_offers, ready_connection
+from visionset.server.routes._prelabel import pre_label_parameters, ready_connection
 
 router = protected_router(prefix="/jobs", tags=["jobs"])
 
@@ -160,9 +160,9 @@ def pre_label_job(
     a frame anyone edited, confirmed or skipped in this job is never touched,
     nor is one in the dataset or confirmed in another batch, open or completed
     (`assets_protected` counts them), and a frame the model now finds nothing on
-    returns to `unannotated`. A
-    replacing request arriving while a run is in flight joins that run,
-    whichever flag it carries.
+    returns to `unannotated`. An
+    equivalent request arriving while a run is in flight joins that run; one
+    asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
     **The batch's pinned schema is the prompt, narrowed to what this run
     writes.** The model is asked for each class the schema declares that admits
@@ -207,7 +207,8 @@ def pre_label_job(
     `BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,
     and there is no remedy on this route — settled work is corrected through a
     new batch rather than reopened. A pinned schema with no class the selected
-    shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+    shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; a live run asked
+    differently is 409 `PRE_LABEL_RUN_CONFLICT`.
 
     These failures are about this installation rather than about the request, and answer 500
     carrying the message that says which: a machine without the optional local runtime is
@@ -223,33 +224,26 @@ def pre_label_job(
     there is no state here a caller can change, so the remedy is the one the message names.
 
     **Asking twice joins the run already in flight rather than starting a second
-    one.** A request arriving while this job has a pre-labeling run queued or
-    running is answered with that run's id, so a double-click and a second tab
-    watch one run instead of paying for the same inference twice — and so does
-    `POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.
+    one.** An equivalent request — the same connection, floor, shapes, task,
+    prompt, label policy and `replace_model_labels` — arriving while this job has
+    a pre-labeling run queued or running is answered with that run's id, so a
+    double-click and a second tab watch one run instead of paying for the same
+    inference twice — and so does `POST /batches/{batch_id}/pre-label`, whose
+    fan-out reaches this same job. A request asked differently is 409
+    `PRE_LABEL_RUN_CONFLICT`, checked before any row is written and leaving the
+    live run untouched.
     """
-    offers = pre_label_offers(
-        workspace,
+    asked = pre_label_parameters(
         body.connection_id,
+        minimum_confidence=body.minimum_confidence,
+        replace_model_labels=body.replace_model_labels,
         geometries=body.geometries,
         task=body.task,
         prompt=body.prompt,
-        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
+        label_policy=body.label_policy,
     )
-    job, batch = JobService(workspace).require_pre_labelable(job_id)
-    require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
-    row, _ = launch(
-        workspace,
-        job,
-        batch,
-        connection_id=body.connection_id,
-        minimum_confidence=minimum_confidence_for(body.minimum_confidence, offers.tasks),
-        replace_model_labels=body.replace_model_labels,
-        geometries=None if body.geometries is None else frozenset(body.geometries),
-        task=body.task,
-        prompt=body.prompt,
-        label_policy=body.label_policy or LabelPolicy.MULTI_LABEL,
-    )
+    launch = prepare_job_launch(workspace, job_id, asked)
+    row, _ = enqueue_or_join(workspace, launch, launch.targets[0])
     # Woken even when the answer is a run that already existed: what came back
     # may be `queued`, and the dispatcher it waits for sleeps on its own interval.
     runner.wake()

@@ -26,17 +26,26 @@ from tests.fixtures.media import write_images
 
 from visionset.cli import batches as batch_commands
 from visionset.cli.main import app
-from visionset.inference import DEFAULT_MINIMUM_CONFIDENCE, PreLabelExclusionReason
+from visionset.inference import (
+    DEFAULT_MINIMUM_CONFIDENCE,
+    PreLabelExclusionReason,
+    PreLabelParameters,
+    prepare_connection,
+)
 from visionset.inference import prelabel as prelabel_module
+from visionset.kernel import InferenceConnectionNotSetUp
 from visionset.kernel.domain import (
+    PRE_LABEL_JOB_TYPE,
     AssetPrediction,
     AssetProgress,
+    BackgroundJob,
     BboxGeometry,
     GeometryType,
     ModelCapability,
     PolygonGeometry,
     PredictedRegion,
     ServedFamily,
+    pre_label_job_payload,
 )
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
@@ -656,8 +665,12 @@ def test_pre_label_json_emits_the_complete_outcome(
 
     body = payload(root, "batch", "pre-label", batch, _connection(root))
 
-    assert body["items"][0] == {
-        "job_id": jobs_of(root, batch)[0],
+    item = body["items"][0]
+    assert item["job_id"] == jobs_of(root, batch)[0]
+    assert item["status"] == "completed"
+    assert item["joined"] is False
+    assert item["error"] is None
+    assert item["outcome"] == {
         "assets_considered": 6,
         "assets_labeled": 6,
         "annotations_written": 6,
@@ -680,7 +693,7 @@ def test_batch_pre_label_json_reports_one_item_per_job(
     body = payload(root, "batch", "pre-label", batch, _connection(root))
 
     assert [item["job_id"] for item in body["items"]] == [job]
-    assert body["annotations_written"] == body["items"][0]["annotations_written"]
+    assert body["annotations_written"] == body["items"][0]["outcome"]["annotations_written"]
 
 
 def test_batch_pre_label_runs_a_job_at_a_time_across_two_jobs(
@@ -692,12 +705,164 @@ def test_batch_pre_label_runs_a_job_at_a_time_across_two_jobs(
     body = payload(root, "batch", "pre-label", batch, _connection(root))
 
     assert [item["job_id"] for item in body["items"]] == jobs
-    assert [item["annotations_written"] for item in body["items"]] == [3, 3]
+    assert [item["outcome"]["annotations_written"] for item in body["items"]] == [3, 3]
     assert body["annotations_written"] == 6
 
 
+class _FailsAfter(_FakePredictor):
+    """A detector that serves ``served`` assets and then refuses every request."""
+
+    def __init__(self, served: int) -> None:
+        super().__init__()
+        self._left = served
+
+    def predict(self, request: object) -> object:
+        if self._left <= 0:
+            raise InferenceConnectionNotSetUp("the detector went away")
+        self._left -= len(request.targets)  # type: ignore[attr-defined]
+        return super().predict(request)
+
+
+@pytest.fixture()
+def failing_after_one_job(monkeypatch: pytest.MonkeyPatch) -> _FakePredictor:
+    predictor = _FailsAfter(2)
+    monkeypatch.setattr(
+        prelabel_module,
+        "resident",
+        lambda: _FakePool(predictor, produces=frozenset({GeometryType.BBOX})),
+    )
+    return predictor
+
+
+def _queue_pre_label_run(
+    root: Path, batch: str, connection: str, *, minimum_confidence: float | None = None
+) -> UUID:
+    job = UUID(jobs_of(root, batch)[0])
+    with WorkspaceService.open(root) as service:
+        prepared = prepare_connection(
+            service, PreLabelParameters(UUID(connection), minimum_confidence=minimum_confidence)
+        )
+        row = service.job_queue.add_live(
+            BackgroundJob(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=pre_label_job_payload(
+                    job, UUID(batch), UUID(connection), prepared.minimum_confidence
+                ),
+            )
+        )
+        assert row is not None
+        return row.id
+
+
+def test_batch_pre_label_with_no_open_job_json_is_an_empty_report(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    for job in jobs_of(root, batch):
+        ok(root, "job", "start", job)
+        for line in ok(root, "job", "next", job, "-n", "100").splitlines()[1:]:
+            ok(root, "job", "mark", job, line.split()[0], "--progress", "annotated")
+        ok(root, "job", "complete", job)
+
+    body = payload(root, "batch", "pre-label", batch, _connection(root))
+
+    assert body["items"] == []
+    assert body["annotations_written"] == 0
+    assert body["counts"] == {
+        "completed": 0,
+        "joined": 0,
+        "failed": 0,
+        "cancelled": 0,
+        "skipped": 0,
+    }
+
+
+def test_batch_pre_label_partial_failure_reports_every_job_and_exits_1(
+    root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path, jobs_of=2)
+    jobs = jobs_of(root, batch)
+    assert len(jobs) == 3
+
+    result = run(root, "batch", "pre-label", batch, _connection(root), "--json")
+
+    assert result.exit_code == 1, result.output
+    body = json.loads(result.stdout)
+    assert [item["job_id"] for item in body["items"]] == jobs
+    assert [item["status"] for item in body["items"]] == ["completed", "failed", "skipped"]
+    assert body["items"][0]["outcome"]["annotations_written"] == 2
+    assert body["items"][1]["error"]["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
+    assert "went away" in body["items"][1]["error"]["message"]
+    assert body["items"][2]["outcome"] is None
+    assert body["counts"]["completed"] == body["counts"]["failed"] == body["counts"]["skipped"] == 1
+    assert body["annotations_written"] == 2
+
+
+def test_batch_pre_label_partial_failure_prints_the_report_and_the_error(
+    root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path, jobs_of=2)
+    first, second, third = jobs_of(root, batch)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root))
+
+    assert result.exit_code == 1
+    assert result.stdout == ""
+    assert "Pre-labeled 2 asset(s), wrote 2 annotation(s)." in result.stderr
+    lines = result.stderr.splitlines()
+    assert f"Job {second}: failed (INFERENCE_CONNECTION_NOT_SET_UP)." in lines
+    assert f"Job {third}: skipped." in result.stderr
+    (error,) = (line for line in lines if "Error:" in line)
+    reason = error.split("Error:", 1)[1].strip()
+    assert reason and result.stderr.count(reason) == 1
+
+
+def test_batch_pre_label_joins_a_queued_run_and_reports_it_joined(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    connection = _connection(root)
+    queued = _queue_pre_label_run(root, batch, connection)
+
+    body = payload(root, "batch", "pre-label", batch, connection)
+
+    (item,) = body["items"]
+    assert (item["status"], item["joined"], item["run_id"]) == ("completed", True, str(queued))
+    assert body["counts"]["joined"] == 0
+    assert body["annotations_written"] == 6
+
+
+def test_batch_pre_label_says_it_ran_a_claimed_run_rather_than_joined_one(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    connection = _connection(root)
+    _queue_pre_label_run(root, batch, connection)
+
+    result = run(root, "batch", "pre-label", batch, connection)
+
+    assert result.exit_code == 0, result.output
+    assert "(ran a queued run another caller launched)" in result.stderr
+    assert "joined a run already under way" not in result.stderr
+    assert "waiting for pre-label run" not in result.stderr
+
+
+def test_batch_pre_label_refuses_a_live_run_asked_differently(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    connection = _connection(root)
+    _queue_pre_label_run(root, batch, connection, minimum_confidence=0.9)
+
+    result = run(root, "batch", "pre-label", batch, connection, "--json")
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "PRE_LABEL_RUN_CONFLICT"
+    assert predicting.minimum_confidences == []
+
+
 def test_batch_pre_label_with_no_open_job_notes_it_and_echoes_zero(
-    root: Path, tmp_path: Path
+    root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
     # Every job closed but the batch itself still ``in_annotation`` — reachable
     # because ``batch complete`` is a separate, deliberate step.
@@ -729,7 +894,7 @@ def test_pre_label_replace_model_labels_rewrites_the_first_runs_frames(
     assert result.stdout == "6\n"
     assert "replaced 6 earlier model label(s)" in result.stderr
     body = payload(root, "batch", "pre-label", batch, connection, "--replace-model-labels")
-    assert body["items"][0]["annotations_replaced"] == 6
+    assert body["items"][0]["outcome"]["annotations_replaced"] == 6
 
 
 def test_batch_pre_label_help_lists_the_replace_option() -> None:
@@ -796,8 +961,8 @@ def test_pre_label_without_geometry_writes_every_shape_the_model_produces(
 
     body = payload(root, "batch", "pre-label", batch, _connection(root))
 
-    assert body["items"][0]["annotations_written"] == 12
-    assert body["items"][0]["regions_discarded"] == 0
+    assert body["items"][0]["outcome"]["annotations_written"] == 12
+    assert body["items"][0]["outcome"]["regions_discarded"] == 0
 
 
 def test_pre_label_geometry_json_counts_the_discarded_shape(
@@ -807,8 +972,8 @@ def test_pre_label_geometry_json_counts_the_discarded_shape(
 
     body = payload(root, "batch", "pre-label", batch, _connection(root), "--geometry", "polygon")
 
-    assert body["items"][0]["annotations_written"] == 6
-    assert body["items"][0]["regions_discarded"] == 6
+    assert body["items"][0]["outcome"]["annotations_written"] == 6
+    assert body["items"][0]["outcome"]["regions_discarded"] == 6
 
 
 def test_pre_label_geometry_repeats(
@@ -828,8 +993,8 @@ def test_pre_label_geometry_repeats(
         "polygon",
     )
 
-    assert body["items"][0]["annotations_written"] == 12
-    assert body["items"][0]["regions_discarded"] == 0
+    assert body["items"][0]["outcome"]["annotations_written"] == 12
+    assert body["items"][0]["outcome"]["regions_discarded"] == 0
 
 
 def test_pre_label_geometry_outside_what_the_model_produces_exits_1(
@@ -1011,8 +1176,44 @@ def test_project_pre_label_json_lists_one_outcome_per_batch(
         jobs_of(root, first)[0],
         jobs_of(root, second)[0],
     ]
-    assert [item["annotations_written"] for item in outcome["items"]] == [6, 2]
+    assert [item["outcome"]["annotations_written"] for item in outcome["items"]] == [6, 2]
     assert outcome["annotations_written"] == 8
+
+
+def test_project_pre_label_partial_failure_reports_every_batch_and_exits_1(
+    root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
+) -> None:
+    name, first = started_batch(root, tmp_path, jobs_of=2)
+    second = _second_started_batch(root, tmp_path, name)
+
+    result = run(root, "project", "pre-label", name, _connection(root), "--json")
+
+    assert result.exit_code == 1, result.output
+    body = json.loads(result.stdout)
+    assert [item["batch_id"] for item in body["items"]] == [first, first, first, second]
+    assert [item["status"] for item in body["items"]] == [
+        "completed",
+        "failed",
+        "skipped",
+        "skipped",
+    ]
+    assert body["items"][1]["error"]["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
+    assert body["annotations_written"] == 2
+
+
+def test_project_pre_label_refuses_a_live_run_asked_differently(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    name, first = started_batch(root, tmp_path)
+    _second_started_batch(root, tmp_path, name)
+    connection = _connection(root)
+    _queue_pre_label_run(root, first, connection, minimum_confidence=0.9)
+
+    result = run(root, "project", "pre-label", name, connection)
+
+    assert result.exit_code == 1
+    assert "minimum_confidence" in result.stderr
+    assert predicting.minimum_confidences == []
 
 
 def test_project_pre_label_with_no_open_batch_exits_1_naming_the_project(
@@ -1037,8 +1238,8 @@ def test_project_pre_label_geometry_reaches_every_batch(
     )
 
     assert [item["batch_id"] for item in outcome["items"]] == [first, second]
-    assert [item["annotations_written"] for item in outcome["items"]] == [6, 2]
-    assert [item["regions_discarded"] for item in outcome["items"]] == [6, 2]
+    assert [item["outcome"]["annotations_written"] for item in outcome["items"]] == [6, 2]
+    assert [item["outcome"]["regions_discarded"] for item in outcome["items"]] == [6, 2]
 
 
 def test_project_pre_label_geometry_outside_what_the_model_produces_exits_1(
