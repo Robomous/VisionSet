@@ -94,12 +94,16 @@ class JobQueue(Protocol):
         """
         ...
 
-    def abandon(self, job_id: UUID, *, worker: str, reason: str) -> bool:
+    def abandon(
+        self, job_id: UUID, *, worker: str, reason: str, error_code: str | None = None
+    ) -> bool:
         """Settle a ``running`` row ``failed`` with ``reason`` while ``worker`` still holds it.
 
-        For a row whose owner is provably gone. Answers whether this call settled
-        it; a row that settled, or was claimed by somebody else, in between is
-        left alone.
+        For a row whose owner is provably gone, or one an operator abandons
+        deliberately; ``error_code`` names which. Answers whether this call
+        settled it; a row that settled, or was claimed by somebody else, in
+        between is left alone, so of two concurrent calls exactly one answers
+        true.
         """
         ...
 
@@ -126,8 +130,14 @@ class JobQueue(Protocol):
         """
         ...
 
-    def finish(self, job_id: UUID, outcome: BackgroundJobOutcome) -> BackgroundJob:
+    def finish(
+        self, job_id: UUID, outcome: BackgroundJobOutcome, *, worker: str | None = None
+    ) -> BackgroundJob:
         """Settle a running job and stamp ``finished_at``.
+
+        ``worker`` names who must still hold the row: a run settled under its
+        holder — abandoned, say — is never overwritten by that holder's late
+        receipt. The test and the write are one statement.
 
         Takes an outcome rather than a state plus three optionals so that the
         model's own validator can refuse a succeeded run carrying an error, and so
@@ -136,9 +146,10 @@ class JobQueue(Protocol):
 
         Raises:
             BackgroundJobNotFound: no such job.
-            InvalidTransition: the job is not running, or the outcome is not a
-                state it can reach. Both go through
-                ``BACKGROUND_JOB_TRANSITIONS`` rather than being restated here.
+            InvalidTransition: the job is not running, is held by another
+                worker than ``worker``, or the outcome is not a state it can
+                reach. The state checks go through ``BACKGROUND_JOB_TRANSITIONS``
+                rather than being restated here.
         """
         ...
 
@@ -169,9 +180,13 @@ class JobQueue(Protocol):
         than heuristic, and only because of how this product is deployed**: one
         server process owns every worker, so a ``running`` row observed before
         that process has started anything cannot belong to anybody — except a row
-        an inline caller (the CLI, MCP) is running in its own process beside this
-        server. Such a row names its owner (``process_owner.owner_tag``) and is
-        left alone while that process is alive on this machine. That is the
+        another live process holds: an inline caller (the CLI, MCP) running beside
+        this server. A row names its owner (``process_owner.owner_tag``). An
+        inline row is left alone unless that process is provably gone; a
+        dispatcher's row is settled unless its process is provably alive, since
+        a claim from another boot or container is this server's own previous
+        incarnation; a row naming no process (an earlier build's bare
+        ``dispatcher``) is settled as before. That is the
         entire argument for shipping no lease column and no heartbeat — there is
         no third party whose liveness would have to be guessed at. A queue shared
         by several servers needs both, and needs them in *its* adapter.

@@ -138,9 +138,11 @@ commits or rolls back whole and the run's row reads `cancelled` in `get_job`'s
 `pre_label_run`. Cancelling a `pre_label_batch` or `pre_label_project` request also
 starts no further job; `cancel_pre_label` stops only the job it names, so a batch or
 project call still running goes on to its next job. Cancelling a job with no live run
-changes nothing. A run whose process is gone only stops once it is recovered: one a
-stopped server held is settled at that server's next start, and one held on another
-machine or under Windows is never settled automatically. `propose_annotations` and
+changes nothing. A run whose process is gone only stops once it is recovered: one
+provably gone on this machine is settled by the next launch or server start, and one
+whose owner cannot be shown alive (`owner_liveness` reads `unknown`) only when the
+operator abandons it with `visionset job abandon-pre-label`. This server does not
+offer that: ask the operator. `propose_annotations` and
 `accept_proposals` are not runs: a proposal writes nothing, and an acceptance is one
 transaction that lands whole or not at all, so neither has anything to cancel.
 

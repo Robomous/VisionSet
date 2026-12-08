@@ -29,17 +29,28 @@ from datetime import UTC, datetime
 from uuid import UUID
 
 from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE
-from visionset.kernel.adapters.process_owner import is_gone, is_owned
+from visionset.kernel.adapters.process_owner import DISPATCHER_KIND, is_owned, liveness, owner_kind
 from visionset.kernel.domain import (
     BACKGROUND_JOB_TRANSITIONS,
     BackgroundJob,
     BackgroundJobOutcome,
     BackgroundJobSpec,
     BackgroundJobState,
+    Liveness,
     require_move,
 )
-from visionset.kernel.errors import BackgroundJobNotFound, ConstraintViolated
+from visionset.kernel.errors import BackgroundJobNotFound, ConstraintViolated, InvalidTransition
 from visionset.kernel.ports.metadata_store import MetadataStore
+
+
+def _orphaned(worker: str | None) -> bool:
+    """Whether the start-up sweep settles a ``running`` row ``worker`` holds."""
+    if not is_owned(worker):
+        return True
+    verdict = liveness(worker)
+    if owner_kind(worker) == DISPATCHER_KIND:
+        return verdict is not Liveness.ALIVE
+    return verdict is Liveness.GONE
 
 
 def _subject(job_id: UUID) -> str:
@@ -95,16 +106,22 @@ class SqliteJobQueue:
                 return None
             raise
 
-    def abandon(self, job_id: UUID, *, worker: str, reason: str) -> bool:
+    def abandon(
+        self, job_id: UUID, *, worker: str, reason: str, error_code: str | None = None
+    ) -> bool:
         with self._store.unit_of_work() as uow:
-            return uow.abandon_job(job_id, worker=worker, reason=reason, now=datetime.now(UTC))
+            return uow.abandon_job(
+                job_id, worker=worker, reason=reason, now=datetime.now(UTC), error_code=error_code
+            )
 
     def claim(self, worker: str, *, job_id: UUID | None = None) -> BackgroundJob | None:
         """Delegate to the store's guarded ``UPDATE``. See ``claim_job``."""
         with self._store.unit_of_work() as uow:
             return uow.claim_job(worker=worker, now=datetime.now(UTC), job_id=job_id)
 
-    def finish(self, job_id: UUID, outcome: BackgroundJobOutcome) -> BackgroundJob:
+    def finish(
+        self, job_id: UUID, outcome: BackgroundJobOutcome, *, worker: str | None = None
+    ) -> BackgroundJob:
         """Settle a running job, refusing anything the table does not allow.
 
         ``processed`` and ``failures`` come off the outcome rather than being left
@@ -112,24 +129,23 @@ class SqliteJobQueue:
         have published the final numbers — the last item's progress write is the
         one most likely to be swallowed by the interval, and it is the one a
         finished job is read for.
+
+        The write is the store's guarded ``settle_job``: the row must still be
+        ``running``, and held by ``worker`` when one is named, at the moment it
+        is written. The read after a refusal only says why.
         """
         with self._store.unit_of_work() as uow:
+            settled = uow.settle_job(job_id, outcome, worker=worker, now=datetime.now(UTC))
             job = self._require(uow.jobs.get(job_id), job_id)
-            require_move(BACKGROUND_JOB_TRANSITIONS, job.state, outcome.state, _subject(job_id))
-            return uow.jobs.update(
-                job.model_copy(
-                    update={
-                        "state": outcome.state,
-                        "error": outcome.error,
-                        "error_code": outcome.error_code,
-                        "result": dict(outcome.result),
-                        "processed": outcome.processed,
-                        "total": outcome.total if outcome.total is not None else job.total,
-                        "failures": outcome.failures,
-                        "finished_at": datetime.now(UTC),
-                    }
-                )
-            )
+        if settled:
+            return job
+        require_move(BACKGROUND_JOB_TRANSITIONS, job.state, outcome.state, _subject(job_id))
+        holder = (
+            f"held by {job.worker!r}, not {worker!r}"
+            if job.state is BackgroundJobState.RUNNING
+            else f"{job.state.value}, not {BackgroundJobState.RUNNING.value}"
+        )
+        raise InvalidTransition(f"{_subject(job_id)} is {holder}; its outcome was not written")
 
     def request_cancel(self, job_id: UUID) -> BackgroundJob:
         """Settle a queued job; flag a running one; leave a settled one alone.
@@ -145,38 +161,52 @@ class SqliteJobQueue:
         """Fail every orphaned ``running`` row, and re-queue the idempotent ones as new jobs.
 
         Exact rather than heuristic — see the port for the deployment fact that
-        licenses it. A row naming an owner process that is still alive here (an
-        inline run beside this server) is not an orphan and is left running.
+        licenses it. A row naming an owner process not provably gone (an inline
+        run beside this server, another machine's) is not an orphan and is left
+        running.
+
+        A dispatcher's row is an orphan unless its process is provably alive:
+        one server owns a workspace's dispatcher, so a row naming another boot or
+        another container is a previous incarnation of this server. Any other
+        owner's row — an inline run — is an orphan only once provably gone.
 
         The re-enqueue is a fresh row on purpose: a retry is never
         the same row, so a list of jobs shows the crash *and* the recovery instead
         of one line that quietly changed its mind.
 
-        Everything happens in one transaction. A sweep that failed halfway would
-        leave a workspace where some orphans had been retried and others were
-        still claiming to run, which is worse than not having swept at all.
+        Each orphan is settled, and its replacement queued, in one transaction of
+        its own, by a guarded write: a row somebody else settled in between —
+        abandoned, say — keeps what they wrote and is neither returned nor
+        re-queued. A replacement the live-run index refuses is dropped and the
+        orphan settled alone, so one refusal never rolls the sweep back.
         """
-        settled: list[BackgroundJob] = []
         with self._store.unit_of_work() as uow:
-            for job in uow.jobs.list():
-                if job.state is not BackgroundJobState.RUNNING:
-                    continue
-                if is_owned(job.worker) and not is_gone(job.worker):
-                    continue
-                settled.append(
-                    uow.jobs.update(
-                        job.model_copy(
-                            update={
-                                "state": BackgroundJobState.FAILED,
-                                "error": reason,
-                                "finished_at": datetime.now(UTC),
-                            }
-                        )
-                    )
-                )
-                if job.idempotent:
-                    uow.jobs.add(BackgroundJob(type=job.type, payload=job.payload, idempotent=True))
+            candidates = [
+                job
+                for job in uow.jobs.list()
+                if job.state is BackgroundJobState.RUNNING and _orphaned(job.worker)
+            ]
+        settled: list[BackgroundJob] = []
+        for job in candidates:
+            try:
+                row = self._settle_orphan(job, reason, requeue=job.idempotent)
+            except ConstraintViolated as exc:
+                if str(PRE_LABEL_LIVE_UNIQUE.name) not in str(exc):
+                    raise
+                row = self._settle_orphan(job, reason, requeue=False)
+            if row is not None:
+                settled.append(row)
         return settled
+
+    def _settle_orphan(
+        self, job: BackgroundJob, reason: str, *, requeue: bool
+    ) -> BackgroundJob | None:
+        with self._store.unit_of_work() as uow:
+            if not uow.abandon_job(job.id, worker=job.worker, reason=reason, now=datetime.now(UTC)):
+                return None
+            if requeue:
+                uow.jobs.add(BackgroundJob(type=job.type, payload=job.payload, idempotent=True))
+            return uow.jobs.get(job.id)
 
     @staticmethod
     def _require(job: BackgroundJob | None, job_id: UUID) -> BackgroundJob:

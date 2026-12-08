@@ -120,6 +120,9 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.JobFinished: "JOB_FINISHED",
     errors.PreLabelRunConflict: "PRE_LABEL_RUN_CONFLICT",
     errors.PreLabelRunFailed: "PRE_LABEL_RUN_FAILED",
+    errors.PreLabelRunOwnerAlive: "PRE_LABEL_RUN_OWNER_ALIVE",
+    errors.PreLabelRunStale: "PRE_LABEL_RUN_STALE",
+    errors.PreLabelRunSuperseded: "PRE_LABEL_RUN_SUPERSEDED",
     errors.JobNotComplete: "JOB_NOT_COMPLETE",
     errors.JobNotFound: "JOB_NOT_FOUND",
     errors.KeypointCountMismatch: "KEYPOINT_COUNT_MISMATCH",
@@ -210,6 +213,12 @@ INTERNAL_ERROR: Final = "INTERNAL_ERROR"
 
 VALIDATION_ERROR: Final = "VALIDATION_ERROR"
 """The code for input a domain model refused, the REST surface's 422."""
+
+PRE_LABEL_RUN_ABANDONED: Final = "PRE_LABEL_RUN_ABANDONED"
+"""The code a pre-label row carries once an operator abandoned it deliberately.
+
+Never raised: it names how a row was settled, not a refusal.
+"""
 
 
 def unexpected_error(exc: BaseException) -> tuple[str, str]:

@@ -9,9 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -28,7 +29,16 @@ from visionset.inference import weights as weights_module
 from visionset.inference.families import produces_of
 from visionset.inference.registry import capabilities, registered
 from visionset.jobs import prelabel as prelabel_handler
-from visionset.kernel.domain import DownloadSize, GeometryType, ModelCapability
+from visionset.kernel.adapters.process_owner import owner_tag
+from visionset.kernel.domain import (
+    PRE_LABEL_JOB_TYPE,
+    BackgroundJob,
+    BackgroundJobState,
+    DownloadSize,
+    GeometryType,
+    ModelCapability,
+)
+from visionset.kernel.services import WorkspaceService
 from visionset.server.routes import _prelabel as prelabel_routes
 from visionset.server.routes import inference as inference_routes
 
@@ -1525,3 +1535,137 @@ def test_every_launch_accepts_a_schema_whose_tag_classes_only_partly_collide(
 
     assert batch_launch.status_code == 202, batch_launch.text
     assert project_launch.status_code == 202, project_launch.text
+
+
+# --- abandoning a run nobody can show is alive ------------------------------------
+
+ELSEWHERE = "inline:elsewhere:4242:1:another-machine"
+
+
+def _running(root: Path, batch: OpenBatch, worker: str) -> str:
+    with WorkspaceService.open(root) as workspace:
+        row = workspace.job_queue.add_live(
+            BackgroundJob(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=prelabel_handler.payload_for(
+                    UUID(batch.job_id), UUID(batch.id), UUID(batch.connection_id), 0.35
+                ),
+                state=BackgroundJobState.RUNNING,
+                attempt=1,
+                worker=worker,
+                started_at=datetime.now(UTC),
+            )
+        )
+    assert row is not None
+    return str(row.id)
+
+
+def _abandon(client: TestClient, batch: OpenBatch, run_id: str, owner: str, **params: Any) -> Any:
+    return client.post(
+        f"/jobs/{batch.job_id}/pre-label/abandon",
+        params=params,
+        json={"run_id": run_id, "owner": owner},
+    )
+
+
+def test_the_job_shows_the_running_runs_owner_and_what_is_known_of_it(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
+
+    seen = client.get(f"/jobs/{in_annotation_batch.job_id}").json()["pre_label_run"]
+
+    assert (seen["job_id"], seen["owner"], seen["owner_liveness"]) == (
+        run_id,
+        ELSEWHERE,
+        "unknown",
+    )
+
+
+def test_abandoning_without_confirm_is_refused_and_changes_nothing(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
+
+    for params in ({}, {"confirm": False}):
+        refused = _abandon(client, in_annotation_batch, run_id, ELSEWHERE, **params)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "CONFIRMATION_REQUIRED"
+    still = client.get(f"/jobs/{in_annotation_batch.job_id}").json()["pre_label_run"]
+    assert (still["state"], still["owner"]) == ("running", ELSEWHERE)
+
+
+def test_a_confirm_in_the_body_is_not_a_confirmation(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
+
+    answer = client.post(
+        f"/jobs/{in_annotation_batch.job_id}/pre-label/abandon",
+        json={"run_id": run_id, "owner": ELSEWHERE, "confirm": True},
+    )
+
+    assert answer.status_code == 422, answer.text
+    assert answer.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_abandoning_a_run_owned_elsewhere_settles_it_and_answers_the_job(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
+
+    answer = _abandon(client, in_annotation_batch, run_id, ELSEWHERE, confirm=True)
+
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    assert body["id"] == in_annotation_batch.job_id
+    run = body["pre_label_run"]
+    assert (run["job_id"], run["state"], run["error_code"]) == (
+        run_id,
+        "failed",
+        "PRE_LABEL_RUN_ABANDONED",
+    )
+    assert (run["owner"], run["owner_liveness"]) == (None, None)
+    assert ELSEWHERE in run["error"]
+    assert client.get(f"/background-jobs/{run_id}").json()["state"] == "failed"
+
+
+def test_abandoning_under_a_stale_reading_is_refused(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    run_id = _running(tmp_path / "ws", in_annotation_batch, ELSEWHERE)
+
+    for stale_run, owner in (
+        (str(uuid4()), ELSEWHERE),
+        (run_id, "inline:elsewhere:1:1:another-machine"),
+    ):
+        refused = _abandon(client, in_annotation_batch, stale_run, owner, confirm=True)
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "PRE_LABEL_RUN_STALE"
+    assert _abandon(client, in_annotation_batch, run_id, ELSEWHERE, confirm=True).status_code == 200
+    again = _abandon(client, in_annotation_batch, run_id, ELSEWHERE, confirm=True)
+    assert again.status_code == 409
+    assert again.json()["code"] == "PRE_LABEL_RUN_STALE"
+
+
+def test_abandoning_a_run_whose_owner_is_alive_here_is_refused(
+    client: TestClient, in_annotation_batch: OpenBatch, tmp_path: Path
+) -> None:
+    alive = owner_tag("inline")
+    run_id = _running(tmp_path / "ws", in_annotation_batch, alive)
+
+    refused = _abandon(client, in_annotation_batch, run_id, alive, confirm=True)
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "PRE_LABEL_RUN_OWNER_ALIVE"
+    assert client.get(f"/background-jobs/{run_id}").json()["state"] == "running"
+
+
+def test_abandoning_on_an_unknown_job_is_not_found(client: TestClient) -> None:
+    answer = client.post(
+        f"/jobs/{uuid4()}/pre-label/abandon",
+        params={"confirm": True},
+        json={"run_id": str(uuid4()), "owner": ELSEWHERE},
+    )
+    assert answer.status_code == 404
+    assert answer.json()["code"] == "JOB_NOT_FOUND"

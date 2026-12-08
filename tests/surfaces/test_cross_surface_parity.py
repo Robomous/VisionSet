@@ -433,6 +433,22 @@ SCENARIOS: Final = (
         refusal="JOB_NOT_FOUND",
     ),
     Scenario(
+        "abandon-a-run-owned-elsewhere",
+        "open",
+        "abandon_pre_label",
+        {"owner": world_.ELSEWHERE},
+        NO_MCP,
+        expected={"state": "failed", "error_code": "PRE_LABEL_RUN_ABANDONED", "owner": None},
+    ),
+    Scenario(
+        "abandon-under-a-stale-owner",
+        "open",
+        "abandon_pre_label",
+        {"owner": "inline:elsewhere:4243:1:another-machine"},
+        NO_MCP,
+        refusal="PRE_LABEL_RUN_STALE",
+    ),
+    Scenario(
         "ingest-fresh-folder",
         "project",
         "ingest",
@@ -639,6 +655,8 @@ def run_scenario(
             world_.queue_job(world)
         if scenario.verb == "cancel_pre_label":
             world_.queue_pre_label(world)
+        if scenario.verb == "abandon_pre_label":
+            world_.run_pre_label_elsewhere(world)
         with ExitStack() as stack:
             surface = _surface(name, world, base, stack, monkeypatch)
             outcomes[name] = getattr(surface, scenario.verb)(**scenario.arguments)

@@ -231,7 +231,7 @@ person otherwise.
 flowchart TD
     Start["visionset server starts"] --> Open["WorkspaceService.open<br/>an older workspace is rehearsed, backed up, then migrated"]
     Open --> Temps["sweep stale temporaries<br/>blobs/.put-* and exports/*/.tmp-* untouched for 24 h<br/>a lone .tmp-*.old export directory is renamed back"]
-    Temps --> Orphans["sweep_orphans, before the first claim<br/>one transaction over every row still running"]
+    Temps --> Orphans["sweep_orphans, before the first claim<br/>one transaction over every row still running<br/>whose owner is provably gone, or that names none"]
     Orphans --> Failed["row settled failed<br/>the server stopped while this job was running"]
     Failed --> Idem{"idempotent?"}
     Idem -->|"export, weights, integrity,<br/>thumbnails, pre-label"| Requeue["a new queued row,<br/>same type and payload"]
@@ -243,14 +243,28 @@ flowchart TD
     Broken --> Pool["the pool is now broken: every later claim fails at once<br/>until the server is restarted"]
 ```
 
-- **A stale inline row.** A CLI or MCP run killed mid-flight leaves its row `running` with its
-  `worker` naming the dead process. Whoever meets it next, an inline launch of the same job or the
-  server's start-up sweep, settles it `failed` ("the process running this pre-label run ended
-  without settling it") when that process is provably gone, and the sweep leaves a live owner's row
-  alone. Honest limits: this is one machine; a row naming another host is never judged dead; a
-  row the dispatcher held records no pid and waits for that server's next start; Windows has no
-  side-effect-free pid liveness, so an inline row there is never judged dead; and where the platform
-  gives no start time a reused pid reads alive, erring toward never running twice.
+- **A stale pre-label row.** A run killed mid-flight leaves its row `running`, its `worker`
+  naming the process: `inline:…` for a CLI or MCP run, `dispatcher:…` for a server's claim, as
+  `<kind>:<host>:<pid>:<start>:<machine>`. Whoever meets it next, an inline launch of the same job
+  or a server's start-up sweep, settles it `failed` ("the process running this pre-label run ended
+  without settling it") when that process is provably gone. The sweep also settles a
+  `dispatcher:…` row whose owner is `unknown`: one server owns a workspace's dispatcher, so a
+  claim naming another boot or container is that server's previous incarnation. Only a
+  dispatcher row whose owner is provably alive here is left alone, and an inline row is left
+  alone unless gone. A row with no owner tag, as earlier builds wrote, is still swept. `pre_label_run.owner_liveness` publishes
+  the verdict. A row reading `unknown` (another host or pid namespace, or a probe the platform
+  refused, or a tag recorded with no start time) on an inline run is settled only by an explicit
+  abandon: `visionset job abandon-pre-label` or
+  `POST /jobs/{job_id}/pre-label/abandon`, scoped to the run id and owner, confirmed by a person,
+  and refused while the owner is provably alive here. An abandoned row reads `failed` with
+  `PRE_LABEL_RUN_ABANDONED`, and the run it belonged to, should it still be going, writes nothing
+  more: every frame's write first checks its row is still `running` under it. Limits: one
+  workspace on one machine, with the fence in the shared SQLite file and no distributed
+  guarantee; a run of a build older than the fence is not fenced; where the platform gives no
+  start time (no `/proc`, as on macOS), a running pid reads `unknown`, never alive or gone, since
+  it may have been reused; a dispatcher restarted inside one live server process does not sweep
+  the rows that process claimed before; and the Windows probe
+  (`OpenProcess`) is verified only with mocks, not on real Windows.
 - **A server restart** is the upper path. The orphan sweep logs what it settled and publishes no
   `BackgroundJobFailed`; the failed row is the record.
 - **A killed worker under a live server** fails its job through the pool's own error and

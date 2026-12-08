@@ -2222,6 +2222,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/pre-label/abandon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Abandon Pre Label Run
+         * @description Settle this job's running pre-labeling run `failed`, for a run nobody can show is alive.
+         *
+         *     For a run whose owner is gone, on another machine, or a process this
+         *     platform will not be asked about: `pre_label_run.owner_liveness` reads
+         *     `gone` or `unknown`. Scoped to the run `body` names and the owner it was
+         *     seen with. Kills nothing and re-queues nothing: what the run entered stays
+         *     `pre_labeled`, the row ends `failed` with `error_code`
+         *     `PRE_LABEL_RUN_ABANDONED`, and the next `POST /jobs/{job_id}/pre-label`
+         *     starts a new run over what is still unlabeled. Should the owner still be
+         *     running, it writes nothing more: each of its writes first checks that its
+         *     row still runs under it.
+         *
+         *     409 `PRE_LABEL_RUN_STALE` when the run named is not this job's running run
+         *     under that owner (settled, still queued, a newer run, or another owner);
+         *     409 `PRE_LABEL_RUN_OWNER_ALIVE` when its owner is provably running on this
+         *     machine, which a cancel stops; and, both passed, 409
+         *     `CONFIRMATION_REQUIRED` without `confirm=true`. Supported for one
+         *     workspace on one machine.
+         */
+        post: operations["abandon_pre_label_run"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/progress": {
         parameters: {
             query?: never;
@@ -7140,6 +7177,16 @@ export interface components {
          */
         LabelPolicy: "single_label" | "multi_label";
         /**
+         * Liveness
+         * @description What can be proven about the process a ``running`` row names.
+         *
+         *     ``unknown`` is never read as dead: a row with no owner process, a worker
+         *     spelled some other way, another machine's process, or a probe the platform
+         *     refused all land here.
+         * @enum {string}
+         */
+        Liveness: "alive" | "gone" | "unknown";
+        /**
          * LossPolicy
          * @description Whether an augmentation can cut a label it supports down or away.
          *
@@ -7617,6 +7664,23 @@ export interface components {
             visibility?: components["schemas"]["VertexVisibility"][];
         };
         /**
+         * PreLabelAbandonRequest
+         * @description The pre-labeling run to abandon, exactly as `JobOut.pre_label_run` showed it.
+         *
+         *     `run_id` is that run's `job_id` and `owner` its `owner`. Either no longer
+         *     matching the job's running run answers 409 `PRE_LABEL_RUN_STALE`, so a
+         *     decision made on an old reading never settles a newer run.
+         */
+        PreLabelAbandonRequest: {
+            /** Owner */
+            owner: string;
+            /**
+             * Run Id
+             * Format: uuid
+             */
+            run_id: string;
+        };
+        /**
          * PreLabelClassGeometryOut
          * @description One asked class, and the shapes a run writes it in.
          */
@@ -7834,6 +7898,9 @@ export interface components {
              * Format: uuid
              */
             job_id: string;
+            /** Owner */
+            owner: string | null;
+            owner_liveness: components["schemas"]["Liveness"] | null;
             /** Regions Discarded */
             regions_discarded: number | null;
             /** Regions Out Of Bounds */
@@ -14673,6 +14740,89 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    abandon_pre_label_run: {
+        parameters: {
+            query?: {
+                /** @description Required to destroy data. The kernel refuses the request without it. */
+                confirm?: boolean;
+            };
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreLabelAbandonRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

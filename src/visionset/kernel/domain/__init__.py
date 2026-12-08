@@ -328,6 +328,8 @@ from visionset.kernel.domain.job import (
     BackgroundJobState,
     ItemFailure,
     JobPayload,
+    Liveness,
+    RunFence,
 )
 from visionset.kernel.domain.media import (
     MEDIA_TYPES,
@@ -1286,6 +1288,8 @@ __all__ = [
     "InferenceComponent",
     "InferenceProvenance",
     "ItemFailure",
+    "Liveness",
+    "RunFence",
     "IssuedToken",
     "KeypointSpec",
     "LabelClass",

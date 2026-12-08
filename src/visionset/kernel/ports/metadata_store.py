@@ -23,6 +23,7 @@ from visionset.kernel.domain import (
     Asset,
     AssetProgress,
     BackgroundJob,
+    BackgroundJobOutcome,
     Batch,
     BatchState,
     Dataset,
@@ -40,6 +41,7 @@ from visionset.kernel.domain import (
     ProgressHeld,
     Project,
     Release,
+    RunFence,
     SchemaDraft,
     Source,
     StagedFrame,
@@ -284,12 +286,45 @@ class UnitOfWork(Protocol):
         """
         ...
 
-    def abandon_job(self, job_id: UUID, *, worker: str, reason: str, now: datetime) -> bool:
+    def abandon_job(
+        self,
+        job_id: UUID,
+        *,
+        worker: str | None,
+        reason: str,
+        now: datetime,
+        error_code: str | None = None,
+    ) -> bool:
         """Settle a ``running`` row ``failed`` if ``worker`` still holds it; say whether it did.
 
         A guarded ``UPDATE`` for :meth:`claim_job`'s reason: the row is settled
-        only while it is still ``running`` under that worker, so a run that
-        settled, or was claimed again, in between is left as it is.
+        only while it is still ``running`` under that worker (``None``: a row
+        naming none), so a run that settled, or was claimed again, in between
+        is left as it is. Progress, result and failures stay as they were.
+        """
+        ...
+
+    def settle_job(
+        self, job_id: UUID, outcome: BackgroundJobOutcome, *, worker: str | None, now: datetime
+    ) -> bool:
+        """Write ``outcome`` on a ``running`` row, held by ``worker`` when one is named.
+
+        One guarded ``UPDATE``: a row settled, or held by somebody else, in between
+        is left as it is, so a superseded run can never overwrite the receipt
+        somebody else wrote. ``total`` ``None`` keeps the stored one. Answers
+        whether this call settled it.
+        """
+        ...
+
+    def require_live_run(self, fence: RunFence) -> None:
+        """Refuse unless ``fence``'s row is still ``running`` under its worker.
+
+        A no-op guarded ``UPDATE``, so it also takes the write lock: issued as
+        the **first** statement of a transaction, nothing can settle the row
+        between this check and the transaction's commit.
+
+        Raises:
+            PreLabelRunSuperseded: the row is gone, settled, or held by another worker.
         """
         ...
 
@@ -318,8 +353,9 @@ class UnitOfWork(Protocol):
         """Write a job's progress columns and nothing else; ``total=None`` keeps the stored one.
 
         Never a whole-row write, so a cancel requested while a run reports is
-        never overwritten by the reporter's earlier read of the flag. Answers
-        whether the row exists.
+        never overwritten by the reporter's earlier read of the flag. Only a
+        ``running`` row takes it, so a settled row's final numbers stay final.
+        Answers whether the row took it.
         """
         ...
 

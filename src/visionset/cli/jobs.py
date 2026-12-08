@@ -1,10 +1,11 @@
 # usage: from visionset.cli.jobs import job_app
 """``visionset job`` — the annotator's unit of work, driven from a shell.
 
-Eleven commands: ``list``, ``show``, ``assign``, ``next``, ``progress``, ``start``, ``mark``,
+Twelve commands: ``list``, ``show``, ``assign``, ``next``, ``progress``, ``start``, ``mark``,
 ``confirm-pre-labeled``, ``complete``, ``pre-label``, which invokes shared
 inference inline because a terminal has no dispatcher — ``batch pre-label``'s pattern,
-one job down — and ``cancel-pre-label``, which stops a run started anywhere.
+one job down — ``cancel-pre-label``, which stops a run started anywhere, and
+``abandon-pre-label``, which settles a run nobody can show is alive.
 
 ``next`` and ``mark`` are what make "the full cycle without touching Python"
 true: a batch cannot be completed until every asset has settled, and nothing else
@@ -23,6 +24,8 @@ previous command's stdout.
 
 from __future__ import annotations
 
+import sys
+from contextlib import redirect_stdout
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -56,6 +59,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     BackgroundJobState,
     LabelPolicy,
+    PreLabelRun,
 )
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
 
@@ -402,13 +406,79 @@ def job_cancel_pre_label(
     elif run.state is BackgroundJobState.RUNNING:
         note(
             f"Asked pre-labeling run {run.job_id} to stop; it stops at an asset boundary. "
-            "A run whose process is gone stays running until it is recovered: one a "
-            "stopped server held, at that server's next start; one held on another "
-            "machine or under Windows, never automatically."
+            f"Its owner {run.owner or _UNKNOWN} reads {_liveness(run)}. A run whose process "
+            "is gone stays running until it is recovered: one provably gone here, by the next "
+            "launch or server start; one that cannot be shown alive, by "
+            "`job abandon-pre-label`."
         )
     else:
         note(f"Pre-labeling run {run.job_id} on job {job} is {run.state.value}.")
     typer.echo(str(job))
+
+
+@job_app.command("abandon-pre-label")
+def job_abandon_pre_label(
+    job: JobArgument,
+    run: Annotated[
+        UUID,
+        typer.Option("--run", help="The run's id: pre_label_run.job_id in `job list --json`."),
+    ],
+    owner: Annotated[
+        str,
+        typer.Option("--owner", help="The run's owner: pre_label_run.owner in `job list --json`."),
+    ],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask.")] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Settle a running pre-label run failed when nobody can show its process is alive.
+
+    For a run whose owner is gone, on another machine, or a process this platform
+    will not be asked about. Scoped to --run and --owner as last read: a run that
+    settled, a newer run or another owner is refused PRE_LABEL_RUN_STALE, and an
+    owner provably running here PRE_LABEL_RUN_OWNER_ALIVE (use `job
+    cancel-pre-label`). Kills nothing; what the run entered stays pre_labeled, and
+    the next `job pre-label` resumes the rest. Asks unless --yes is given;
+    declining refuses with CONFIRMATION_REQUIRED.
+    """
+    with opened_workspace(workspace) as service:
+        service_jobs = JobService(service)
+        note(
+            f"Abandoning pre-labeling run {run} on job {job}, held by {owner}. Nothing is "
+            "stopped; the run is settled failed and anything it still tries to write is refused."
+        )
+        confirmed = yes or _confirmed(f"Abandon pre-labeling run {run} held by {owner}?")
+        abandoned = service_jobs.abandon_pre_label_run(
+            job, run_id=run, owner=owner, confirm=confirmed
+        )
+        found = service_jobs.get(job)
+        batch = service_jobs.batch(job)
+    if json_out:
+        document(wire.job(found, batch_id=batch.id, batch_state=batch.state, pre_labeled=abandoned))
+        return
+    note(f"Pre-labeling run {abandoned.job_id} on job {job} is {abandoned.state.value}.")
+    typer.echo(str(abandoned.job_id))
+
+
+def _liveness(run: PreLabelRun) -> str:
+    return _UNKNOWN if run.owner_liveness is None else run.owner_liveness.value
+
+
+def _stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+def _confirmed(question: str) -> bool:
+    if not _stdin_is_terminal():
+        return False
+    # The prompt's input() writes part of the prompt to stdout, which must stay data;
+    # and end of input is an abort, which is no consent.
+    try:
+        with redirect_stdout(sys.stderr):
+            return typer.confirm(question, default=False, err=True)
+    except typer.Abort:
+        typer.echo(err=True)
+        return False
 
 
 @job_app.command("pre-label")

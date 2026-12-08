@@ -211,6 +211,16 @@ equivalent request joins it and a different one is refused `PRE_LABEL_RUN_CONFLI
 declaration says the job *may* be asked, not that nothing is already running
 ([the rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
 
+While a run is `running`, `JobOut.pre_label_run` also names its **`owner`**, the process holding
+it, and **`owner_liveness`**, what could be proven about that process here: `alive`, `gone` or
+`unknown`. A run whose owner is gone is settled by the next launch or server start, and so is a
+server's dispatched run reading `unknown`. An inline run reading `unknown`, on another machine,
+behind a refused probe or tagged with no start time, is settled only by an **explicit
+abandon** scoped to that run id and owner and confirmed by a person. It leaves the row `failed`
+with `PRE_LABEL_RUN_ABANDONED`, kills nothing, keeps every frame the run entered, and fences the
+old run so that it writes nothing more
+([ownership and recovery](architecture/backend/jobs.md#run-ownership-recovery-and-the-fence)).
+
 **Per asset, inside an open job in an `in_annotation` batch:**
 
 | Progress | Declares |
@@ -384,6 +394,7 @@ visionset job mark "$JOB" "$ASSET" --progress annotated
 visionset job confirm-pre-labeled "$JOB" --min-confidence 0.5
 visionset job progress "$JOB"
 visionset job pre-label "$JOB" "$CONNECTION"
+visionset job abandon-pre-label "$JOB" --run "$RUN" --owner "$OWNER"
 visionset job complete "$JOB"
 ```
 
@@ -397,7 +408,10 @@ at all - a batch cannot be completed until every asset has settled, and nothing 
 `pre_labeled` asset of a job at once, unseen, as
 [above](#confirming-a-jobs-pre-labeled-frames-in-bulk): it prints how many it confirmed, and with
 `--json` the `PreLabelConfirmation` document.
-`JobService.mark`'s own docstring invites the second by name.
+`JobService.mark`'s own docstring invites the second by name. `job abandon-pre-label` settles a
+running run whose owner cannot be shown alive. `--run` and `--owner` are `pre_label_run.job_id`
+and `pre_label_run.owner` from `job list --json`, exactly as read. It prints both and asks first;
+`--yes` skips the question, and declining refuses `CONFIRMATION_REQUIRED`.
 
 **`--progress annotated` records that somebody labeled an asset and writes no label.** Labels come
 from `pre-label`, `inference accept` or `visionset annotation`. A release published off a batch driven only with
@@ -425,6 +439,7 @@ GET  /jobs/{id}/next?n=                           → 200 AssetPage
 PUT  /jobs/{id}/assets/{asset_id}/progress        → 200 AssetProgressOut
 POST /jobs/{id}/confirm-pre-labeled               → 200 PreLabelConfirmationOut
 POST /jobs/{id}/pre-label                         → 202 BackgroundJobOut, Location: the row
+POST /jobs/{id}/pre-label/abandon?confirm=true    → 200 JobOut
 ```
 
 `POST /jobs/{id}/pre-label` is the launch [pre-labeling](batches.md#pre-labeling) describes,
@@ -435,6 +450,13 @@ run it — and a job whose batch is not `in_annotation` is 409 `BATCH_NOT_IN_ANN
 and project launches fan the same row out over open jobs; there is no `GET /jobs/{id}/pre-label`,
 because the plan is a property of the batch's pin and the model, and
 `GET /batches/{id}/pre-label` answers it for every job of the batch alike.
+
+`POST /jobs/{id}/pre-label/abandon` takes `{"run_id", "owner"}`, the running run's `job_id` and
+`owner` as `JobOut.pre_label_run` showed them, and answers the job with that run settled. It
+refuses 409 `PRE_LABEL_RUN_STALE` when the run named is no longer the job's running run under that
+owner, 409 `PRE_LABEL_RUN_OWNER_ALIVE` when the owner is provably running on this machine (cancel
+it instead), and 409 `CONFIRMATION_REQUIRED` without `confirm=true`. Like every gate, `confirm` is
+a query parameter, never a body field. MCP has no tool for it.
 
 `JobOut` carries **`batch_id`**, which an `AnnotationJob` does not: the model records only its
 task group, and a client holding a job id would otherwise have no route to the schema version

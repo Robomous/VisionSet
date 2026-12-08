@@ -101,9 +101,17 @@ def pre_label_rows(workspace: WorkspaceService) -> list[BackgroundJob]:
 
 
 def dead_pid() -> int:
-    child = subprocess.Popen([sys.executable, "-c", "pass"])
-    child.wait()
-    return child.pid
+    """A reaped child's pid, re-drawn should another process have taken it already."""
+    for _ in range(20):
+        child = subprocess.Popen([sys.executable, "-c", "pass"])
+        child.wait()
+        try:
+            os.kill(child.pid, 0)
+        except ProcessLookupError:
+            return child.pid
+        except PermissionError:
+            continue
+    raise AssertionError("every reaped pid was reused at once")
 
 
 def dead_owner() -> str:

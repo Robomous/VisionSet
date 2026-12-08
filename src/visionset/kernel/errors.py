@@ -515,6 +515,34 @@ class PreLabelRunFailed(VisionSetError):
     """
 
 
+class PreLabelRunSuperseded(VisionSetError):
+    """This pre-labeling run's row was settled under it, so it may write nothing more.
+
+    A run writes only while its own row is still ``running`` under the worker
+    that holds it. Once somebody settled the row - an explicit recovery, or a
+    sweep that found its owner gone - the run stops at its next write and
+    leaves that row as it was; what it committed before stays. Asking again
+    starts a new run over what is still unlabeled.
+    """
+
+
+class PreLabelRunStale(VisionSetError):
+    """The pre-labeling run named is not the job's running run, held by the owner named.
+
+    An explicit recovery is scoped to what its caller saw: the run id and its
+    owner. A run that settled, a newer run, a run still queued or another owner
+    means the caller acted on an old reading. Read the job's run again.
+    """
+
+
+class PreLabelRunOwnerAlive(VisionSetError):
+    """The pre-labeling run's owner process is provably still running on this machine.
+
+    Abandoning is for a run nobody can show is alive. One whose process is
+    running here is stopped with a cancel, which it honours at its next asset.
+    """
+
+
 class JobFinished(VisionSetError):
     """Work was attempted on a job that has already been completed.
 

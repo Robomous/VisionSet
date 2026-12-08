@@ -48,7 +48,7 @@ from visionset.kernel.domain.admission import (
     admission_verdict,
 )
 from visionset.kernel.domain.export_target import Task
-from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
+from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState, Liveness
 from visionset.kernel.domain.offers import (
     ModelCapability,
     ServedCapability,
@@ -1254,6 +1254,12 @@ class PreLabelRun(BaseModel):
     #: open or completed, confirmed their labels. ``None`` until the job settles
     #: with a result, and for a run settled before the count existed.
     assets_protected: int | None = None
+    #: The ``worker`` holding the run while it is ``running``, exactly as stored:
+    #: what an explicit recovery is scoped to. ``None`` otherwise.
+    owner: str | None = None
+    #: What could be proven about :attr:`owner`'s process when this was read.
+    #: ``None`` unless the run is ``running`` and the reader asked.
+    owner_liveness: Liveness | None = None
 
     @model_validator(mode="after")
     def _progress_is_within_its_total(self) -> Self:
@@ -1265,7 +1271,7 @@ class PreLabelRun(BaseModel):
         return self
 
     @classmethod
-    def of(cls, job: BackgroundJob) -> Self:
+    def of(cls, job: BackgroundJob, *, owner_liveness: Liveness | None = None) -> Self:
         """That job read as a batch's pre-labeling run.
 
         ``ConnectionJob.of``'s shape: check the type, read the batch out of the
@@ -1291,6 +1297,7 @@ class PreLabelRun(BaseModel):
         regions_out_of_bounds = result.get("regions_out_of_bounds")
         annotations_replaced = result.get("annotations_replaced")
         assets_protected = result.get("assets_protected")
+        running = job.state is BackgroundJobState.RUNNING
         return cls(
             batch_id=UUID(named),
             annotation_job_id=UUID(named_job),
@@ -1306,6 +1313,8 @@ class PreLabelRun(BaseModel):
             regions_out_of_bounds=(_result_int(regions_out_of_bounds)),
             annotations_replaced=_result_int(annotations_replaced),
             assets_protected=_result_int(assets_protected),
+            owner=job.worker if running else None,
+            owner_liveness=owner_liveness if running else None,
         )
 
 

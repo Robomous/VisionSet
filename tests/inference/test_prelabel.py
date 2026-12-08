@@ -1886,7 +1886,7 @@ def test_an_inline_run_whose_receipt_fails_unexpectedly_still_tells_the_observer
         ) -> None:
             settled.append((outcome.state, error))
 
-    def broken_finish(job_id: UUID, outcome: BackgroundJobOutcome) -> None:
+    def broken_finish(job_id: UUID, outcome: BackgroundJobOutcome, **_: object) -> None:
         raise RuntimeError("the store went away")
 
     monkeypatch.setattr(prelabel_fixture.workspace.job_queue, "finish", broken_finish)

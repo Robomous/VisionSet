@@ -40,6 +40,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from visionset.kernel.adapters.process_owner import liveness
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     BATCH_JOB_KEY,
@@ -59,6 +60,8 @@ from visionset.kernel.domain import (
     Asset,
     AssetProgress,
     AssetSort,
+    BackgroundJob,
+    BackgroundJobState,
     Batch,
     BatchAction,
     BatchApproved,
@@ -178,7 +181,7 @@ class BatchService:
                 continue
             batch_id = UUID(named)
             if batch_id not in latest:
-                latest[batch_id] = PreLabelRun.of(job)
+                latest[batch_id] = pre_label_run_of(job)
         return latest
 
     def assets(self, batch_id: UUID) -> list[Asset]:
@@ -1124,6 +1127,12 @@ def assets_of(uow: UnitOfWork, batch: Batch) -> list[Asset]:
             )
         assets.append(asset)
     return assets
+
+
+def pre_label_run_of(job: BackgroundJob) -> PreLabelRun:
+    """``job`` read as a pre-labeling run, with its owner's liveness while it runs."""
+    running = job.state is BackgroundJobState.RUNNING
+    return PreLabelRun.of(job, owner_liveness=liveness(job.worker) if running else None)
 
 
 def jobs_of(uow: UnitOfWork, batch: Batch) -> list[AnnotationJob]:

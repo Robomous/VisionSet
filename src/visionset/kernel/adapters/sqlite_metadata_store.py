@@ -71,6 +71,7 @@ from visionset.kernel.domain import (
     AnnotationTotals,
     AssetProgress,
     BackgroundJob,
+    BackgroundJobOutcome,
     BackgroundJobState,
     Batch,
     BatchState,
@@ -81,6 +82,7 @@ from visionset.kernel.domain import (
     OpenBatchWork,
     OrphanGuard,
     ProgressHeld,
+    RunFence,
     TrackObservation,
     VideoImportState,
 )
@@ -88,6 +90,7 @@ from visionset.kernel.errors import (
     ConstraintViolated,
     EntityAlreadyExists,
     EntityNotFound,
+    PreLabelRunSuperseded,
     VisionSetError,
     WorkspaceBusy,
     WorkspaceCorrupt,
@@ -607,22 +610,73 @@ class SqlUnitOfWork:
             return None
         return self.jobs.get(candidate)
 
-    def abandon_job(self, job_id: UUID, *, worker: str, reason: str, now: datetime) -> bool:
+    def abandon_job(
+        self,
+        job_id: UUID,
+        *,
+        worker: str | None,
+        reason: str,
+        now: datetime,
+        error_code: str | None = None,
+    ) -> bool:
+        held = t.JobRow.worker.is_(None) if worker is None else t.JobRow.worker == worker
         result = cast(
             "CursorResult[Any]",
             self._session.execute(
                 update(t.JobRow)
                 .where(t.JobRow.id == job_id)
                 .where(t.JobRow.state == BackgroundJobState.RUNNING)
-                .where(t.JobRow.worker == worker)
+                .where(held)
                 .values(
                     state=BackgroundJobState.FAILED,
                     error=reason,
+                    error_code=error_code,
                     finished_at=now.isoformat(),
                 )
             ),
         )
         return result.rowcount == 1
+
+    def settle_job(
+        self, job_id: UUID, outcome: BackgroundJobOutcome, *, worker: str | None, now: datetime
+    ) -> bool:
+        values: dict[str, Any] = {
+            "state": outcome.state,
+            "error": outcome.error,
+            "error_code": outcome.error_code,
+            "result": dict(outcome.result),
+            "processed": outcome.processed,
+            "failures": [failure.model_dump(mode="json") for failure in outcome.failures],
+            "finished_at": now.isoformat(),
+        }
+        if outcome.total is not None:
+            values["total"] = outcome.total
+        statement = (
+            update(t.JobRow)
+            .where(t.JobRow.id == job_id)
+            .where(t.JobRow.state == BackgroundJobState.RUNNING)
+        )
+        if worker is not None:
+            statement = statement.where(t.JobRow.worker == worker)
+        result = cast("CursorResult[Any]", self._session.execute(statement.values(**values)))
+        return result.rowcount == 1
+
+    def require_live_run(self, fence: RunFence) -> None:
+        result = cast(
+            "CursorResult[Any]",
+            self._session.execute(
+                update(t.JobRow)
+                .where(t.JobRow.id == fence.job_id)
+                .where(t.JobRow.state == BackgroundJobState.RUNNING)
+                .where(t.JobRow.worker == fence.worker)
+                .values(worker=t.JobRow.worker)
+            ),
+        )
+        if result.rowcount != 1:
+            raise PreLabelRunSuperseded(
+                f"pre-label run {fence.job_id} is no longer running under {fence.worker!r}; "
+                "it was settled under this run, which therefore writes nothing more"
+            )
 
     def request_job_cancel(self, job_id: UUID, *, now: datetime) -> BackgroundJob | None:
         """Two guarded ``UPDATE`` statements, queued first — see the port for the race they close.
@@ -671,7 +725,12 @@ class SqlUnitOfWork:
             values["total"] = total
         result = cast(
             "CursorResult[Any]",
-            self._session.execute(update(t.JobRow).where(t.JobRow.id == job_id).values(**values)),
+            self._session.execute(
+                update(t.JobRow)
+                .where(t.JobRow.id == job_id)
+                .where(t.JobRow.state == BackgroundJobState.RUNNING)
+                .values(**values)
+            ),
         )
         return result.rowcount == 1
 

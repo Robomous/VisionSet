@@ -32,7 +32,7 @@ from collections.abc import Callable, Sequence
 from typing import Final
 from uuid import UUID
 
-from visionset.kernel.domain import ItemFailure
+from visionset.kernel.domain import ItemFailure, RunFence
 from visionset.kernel.errors import VisionSetError
 from visionset.kernel.ports.metadata_store import MetadataStore
 
@@ -63,9 +63,13 @@ class SqliteProgressReporter:
         *,
         min_interval_s: float = DEFAULT_MIN_INTERVAL_S,
         clock: Callable[[], float] = time.monotonic,
+        fence: RunFence | None = None,
     ) -> None:
         self._store = store
         self._job_id = job_id
+        #: The claim this run executes under, for a handler whose writes must
+        #: stop once the row is settled under it. ``None`` when nobody said.
+        self.fence = fence
         self._min_interval_s = min_interval_s
         self._clock = clock
         #: ``None``, not ``0``, so the *first* report always lands. A run whose

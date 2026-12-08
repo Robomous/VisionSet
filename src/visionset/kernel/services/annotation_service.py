@@ -93,6 +93,7 @@ from visionset.kernel.domain import (
     ClassificationGeometry,
     GeometryType,
     InferenceConnection,
+    RunFence,
     ServedCapability,
     Source,
     SuggestionSource,
@@ -296,6 +297,7 @@ class AnnotationService:
         annotations: Sequence[Annotation],
         *,
         replacing: Collection[UUID] = (),
+        fence: RunFence | None = None,
     ) -> list[Annotation]:
         """Store a model's labels on untouched assets, unattended, atomically.
 
@@ -328,7 +330,12 @@ class AnnotationService:
         a run that found nothing any more, and the frame returns to
         ``unannotated``.
 
+        ``fence`` names the run writing: its row must still be ``running``
+        under the worker holding it, checked as the transaction's first
+        statement, so a run settled under its process writes nothing more.
+
         Raises:
+            PreLabelRunSuperseded: ``fence``'s row is no longer running under its worker.
             JobNotFound: no such job in this workspace.
             BatchNotInAnnotation: the job's batch is not open for annotation.
             JobFinished: the job is already completed.
@@ -349,6 +356,10 @@ class AnnotationService:
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
         with self._workspace.unit_of_work() as uow:
+            if fence is not None:
+                # First, so the write lock is taken on a fresh snapshot before
+                # anything is read: nothing can settle the row until this commits.
+                uow.require_live_run(fence)
             job = self._jobs.require_job(uow, job_id)
             batch = self._jobs.require_open_batch(uow, job)
             self._jobs.hold_open_job(uow, job)

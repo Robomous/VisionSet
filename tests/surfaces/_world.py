@@ -10,6 +10,7 @@ the scenario's one operation goes through.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
 from uuid import UUID, uuid4
@@ -20,7 +21,9 @@ from visionset.kernel.domain import (
     PRE_LABEL_JOB_TYPE,
     Annotation,
     AssetProgress,
+    BackgroundJob,
     BackgroundJobSpec,
+    BackgroundJobState,
     BboxGeometry,
     LabelClass,
     pre_label_job_payload,
@@ -64,6 +67,8 @@ one scored 0.9 and one 0.3, and the third left bare."""
 
 DRAFT: Final = "draft"
 """Off the chain: the ``open`` rung plus a draft batch over the first asset."""
+ELSEWHERE: Final = "inline:elsewhere:4242:1:another-machine"
+"""An owner on another machine: its liveness reads ``unknown`` here, never alive or gone."""
 
 
 @dataclass
@@ -214,6 +219,27 @@ def queue_pre_label(world: World) -> None:
             idempotent=True,
         )
         world.queued_job = workspace.job_queue.enqueue(spec).id
+    finally:
+        workspace.close()
+
+
+def run_pre_label_elsewhere(world: World) -> None:
+    """A pre-labeling run on the open job, ``running`` under an owner on another machine."""
+    assert world.job_id is not None and world.batch_id is not None
+    workspace = WorkspaceService.open(world.root)
+    try:
+        row = workspace.job_queue.add_live(
+            BackgroundJob(
+                type=PRE_LABEL_JOB_TYPE,
+                payload=pre_label_job_payload(world.job_id, world.batch_id, uuid4(), 0.35),
+                state=BackgroundJobState.RUNNING,
+                attempt=1,
+                worker=ELSEWHERE,
+                started_at=datetime.now(UTC),
+            )
+        )
+        assert row is not None
+        world.queued_job = row.id
     finally:
         workspace.close()
 

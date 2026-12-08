@@ -117,6 +117,7 @@ def test_a_finished_run_reports_progress_and_returns_the_outcome(
         geometries: frozenset[GeometryType] | None,
         on_progress: Any,
         should_stop: Any,
+        fence: Any,
     ) -> PreLabelOutcome:
         captured["job_id"] = job_id
         captured["connection_id"] = connection_id

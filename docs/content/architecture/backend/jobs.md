@@ -70,11 +70,100 @@ sequenceDiagram
 ```
 
 The index is the arbiter, not a read followed by an insert, so it holds across the server, the
-CLI and MCP on one workspace file. An inline run's row is written `running` with `worker`
-`inline:<machine>:<pid>:<start ticks>`; a row whose process is provably gone on this machine is
-settled `failed` by the next inline launch of that job or the start-up sweep, and a live owner's
-row is left alone. Dispatcher rows record no pid, other hosts are never judged dead, and Windows
-has no pid liveness check, so those wait for a restart.
+CLI and MCP on one workspace file. Who holds a live row, and how a stale one is recovered, is the
+next section.
+
+## Run ownership, recovery and the fence
+
+A `running` pre-label row names its owner in `worker` as
+`<kind>:<host>:<pid>:<start>:<machine>`: `inline` for a CLI or MCP run, written `running` from
+the start, and `dispatcher` for a server's claim. `start` is the process's start time (clock
+ticks from `/proc` on Linux, the creation time on Windows), so a reused pid is not mistaken for
+the owner. `machine` is a pid space, not a hostname: on Linux the boot id with the pid
+namespace. The row id is the run's identity. A replacement run is always a new row, and the
+state machine never moves a settled row back to `running`.
+
+What can be proven about the owner has three answers, read by
+[`process_owner.liveness`](../../../../src/visionset/kernel/adapters/process_owner.py) and
+published as `pre_label_run.owner_liveness` while the row runs:
+
+| Liveness | When | What settles the row |
+| --- | --- | --- |
+| `alive` | the pid runs on this machine and its recorded start time matches | nothing; `cancel_pre_label` stops it at its next frame |
+| `gone` | the pid is not running on this machine, or a different process holds it now | the next launch over the job, or a server's start-up sweep, settles it `failed` |
+| `unknown` | another machine, a worker spelled another way, a probe the platform refused, or a tag with no start time (no `/proc`, as on macOS), whose running pid may have been reused | an explicit abandon a person asks for; a `dispatcher` row, also a server's start-up sweep |
+
+`unknown` is never read as dead by a launch, and an inline row reading it is never swept. A
+`dispatcher` row is swept unless its owner is provably `alive`: one server owns a workspace's
+dispatcher, so a claim naming another boot or container is that server's previous incarnation.
+The bare `dispatcher` and `NULL` workers older builds wrote are still settled by the start-up
+sweep, as they always were. The sweep settles each orphan with the same guarded write, so a row
+somebody abandoned meanwhile keeps what they wrote, and a replacement the live-run index refuses
+is dropped rather than rolling the sweep back.
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    [*] --> queued: enqueue (REST)
+    [*] --> running: add_live (inline)
+    queued --> running: claim, worker = dispatcher:host:pid:start:machine
+    queued --> cancelled: cancel
+    running --> succeeded: finish, guarded on worker
+    running --> cancelled: finish after a cancel, guarded on worker
+    running --> failed: owner gone, settled by the next launch or start-up sweep
+    running --> failed: abandon (run id, owner, confirm), owner not provably alive
+    failed --> [*]
+    succeeded --> [*]
+    cancelled --> [*]
+```
+
+**Explicit recovery.** `JobService.abandon_pre_label_run(job_id, run_id=, owner=, confirm=)`
+is the one implementation. REST exposes it as `POST /jobs/{job_id}/pre-label/abandon`; the CLI
+as `visionset job abandon-pre-label`. It is scoped to what the caller read: the run id and the
+owner string. It refuses `PRE_LABEL_RUN_STALE` when either no longer matches the job's running
+run, including a queued run (cancel settles that) and a settled one. It refuses
+`PRE_LABEL_RUN_OWNER_ALIVE` when the owner is provably running here, and `CONFIRMATION_REQUIRED`
+without `confirm`. Otherwise one guarded `UPDATE … WHERE id AND state = 'running' AND worker =
+:owner` settles the row `failed` with `error_code` `PRE_LABEL_RUN_ABANDONED`. Of two concurrent
+abandons exactly one lands, and the other is refused stale. Nothing is killed or re-queued, and
+every frame the run entered stays `pre_labeled`. The next launch is a new row over what is still
+unlabeled. MCP does not offer it: an agent-supplied flag is not a person's consent, so the three
+codes' MCP hints tell the agent to ask the operator.
+
+```mermaid
+sequenceDiagram
+    participant O as operator
+    participant S as JobService
+    participant Q as job row (SQLite)
+    participant P as run (still alive elsewhere)
+    participant A as annotations
+
+    O->>S: abandon(run id, owner, confirm)
+    S->>Q: UPDATE … WHERE state = running AND worker = owner
+    Q-->>S: 1 row: failed, PRE_LABEL_RUN_ABANDONED
+    P->>A: enter_unreviewed(fence = row id + worker)
+    A->>Q: first statement: UPDATE … WHERE state = running AND worker = worker
+    Q-->>A: 0 rows
+    A-->>P: PRE_LABEL_RUN_SUPERSEDED, nothing written
+    P->>Q: finish(guarded on worker): refused, the failed row stands
+    Note over P: its report says failed, never completed,<br/>and a handed-back row is never re-queued
+```
+
+**The fence.** Each frame's write opens its transaction with that guarded no-op `UPDATE` on the
+run's own row, before any read, so it takes SQLite's write lock on a fresh snapshot. A row
+settled under its run therefore refuses the run's next frame with `PRE_LABEL_RUN_SUPERSEDED`, and
+the run stops there. A skipped frame (`ASSET_NOT_WRITABLE`) never swallows it. A settled row
+also refuses the run's receipt (`finish` is guarded on the worker) and its progress writes, so a
+superseded run never overwrites the terminal row or re-queues itself.
+
+**The supported boundary.** One workspace on one machine and one pid space. The fence is
+enforced by the shared SQLite file, so it holds for every process writing that file, but nothing
+here is a distributed lock: no guarantee is made for a workspace shared across machines, and a
+worker running a build older than the fence writes without it. A dispatcher stopped and started
+again inside one live server process does not sweep the rows that process claimed before, since
+they still read `alive`; only a new server process does. Windows liveness goes through
+`OpenProcess` and `GetProcessTimes`. Only mocked probes verify it; it has not run on real
+Windows.
 
 ## Pre-label cancellation and restart
 
@@ -97,7 +186,7 @@ sequenceDiagram
     W->>Q: row 1 cancelled
     Note over A: frames written so far stay,<br/>the rest are untouched
     Note over W,Q: or the process dies: row 1 stays running
-    Q->>Q: sweep_orphans at next start: row 1 failed,<br/>idempotent so row 2 queued
+    Q->>Q: sweep_orphans at next start: row 1's owner gone, so failed,<br/>idempotent so row 2 queued
     W->>P: run row 2
     P->>A: only frames still unannotated with no labels
     P-->>W: succeeded; reviewed frames never touched

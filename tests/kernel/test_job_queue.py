@@ -401,3 +401,69 @@ def test_the_two_filters_narrow_together(queue: JobQueue) -> None:
     narrowed = queue.list(states=[BackgroundJobState.QUEUED], types=["inference.download_weights"])
 
     assert [job.state for job in narrowed] == [BackgroundJobState.QUEUED]
+
+
+# --- a row settled under its holder ------------------------------------------
+
+
+def failed(reason: str) -> BackgroundJobOutcome:
+    return BackgroundJobOutcome(state=BackgroundJobState.FAILED, error=reason)
+
+
+def test_a_holder_whose_row_was_abandoned_cannot_overwrite_its_receipt(
+    queue: JobQueue,
+) -> None:
+    job = queue.enqueue(spec())
+    queue.claim("w")
+    assert queue.abandon(job.id, worker="w", reason="abandoned", error_code="CODE")
+
+    with pytest.raises(InvalidTransition):
+        queue.finish(job.id, succeeded(archive="late"), worker="w")
+    with pytest.raises(InvalidTransition):
+        queue.finish(job.id, failed("late"), worker="w")
+
+    stored = queue.get(job.id)
+    assert stored is not None
+    assert (stored.state, stored.error, stored.error_code, stored.result) == (
+        BackgroundJobState.FAILED,
+        "abandoned",
+        "CODE",
+        {},
+    )
+
+
+def test_finish_naming_another_worker_leaves_a_running_row_running(queue: JobQueue) -> None:
+    job = queue.enqueue(spec())
+    queue.claim("w")
+
+    with pytest.raises(InvalidTransition, match="held by 'w'"):
+        queue.finish(job.id, succeeded(), worker="somebody-else")
+
+    stored = queue.get(job.id)
+    assert stored is not None and stored.state is BackgroundJobState.RUNNING
+    assert queue.finish(job.id, succeeded(), worker="w").state is BackgroundJobState.SUCCEEDED
+
+
+def test_abandon_lands_once_and_only_under_its_holder(queue: JobQueue) -> None:
+    job = queue.enqueue(spec())
+    queue.claim("w")
+
+    assert not queue.abandon(job.id, worker="other", reason="no")
+    assert queue.abandon(job.id, worker="w", reason="yes")
+    assert not queue.abandon(job.id, worker="w", reason="again")
+
+
+def test_progress_on_a_settled_row_changes_nothing(workspace: WorkspaceService) -> None:
+    queue = workspace.job_queue
+    job = queue.enqueue(spec())
+    queue.claim("w")
+    queue.finish(job.id, failed("over"), worker="w")
+    before = queue.get(job.id)
+
+    with workspace.unit_of_work() as uow:
+        took = uow.record_job_progress(
+            job.id, processed=9, total=9, failures=[ItemFailure(name="a", reason="b")]
+        )
+
+    assert not took
+    assert queue.get(job.id) == before

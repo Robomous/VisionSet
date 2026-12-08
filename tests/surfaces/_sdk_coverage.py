@@ -179,6 +179,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     ),
     "JobService": _service(
         {
+            "abandon_pre_label_run": "abandon_pre_label_run",
             "assign": "assign_job",
             "batches_holding": "list_asset_batches",
             "cancel_pre_label": "cancel_background_job",

@@ -119,6 +119,7 @@ from visionset.kernel.domain import (
     ImportPlan,
     ImportRun,
     LabelClass,
+    Liveness,
     ModelCapability,
     ObservedFrame,
     ObservedLabel,
@@ -780,6 +781,24 @@ def test_a_settled_pre_label_run_has_wire_parity_when_nested_in_a_batch() -> Non
     assert set(projected["pre_label_run"] or {}) == set(models.PreLabelRunOut.model_fields)
     models.BatchOut.model_validate(projected)
     json.dumps(projected)
+
+
+def test_a_running_pre_label_runs_owner_agrees_value_for_value_with_the_rest_model() -> None:
+    run = PreLabelRun(
+        batch_id=BATCH.id,
+        annotation_job_id=JOB.id,
+        job_id=uuid4(),
+        state=BackgroundJobState.RUNNING,
+        assets_processed=1,
+        assets_total=3,
+        owner="inline:elsewhere:4242:1:another-machine",
+        owner_liveness=Liveness.UNKNOWN,
+    )
+
+    rest = models.PreLabelRunOut.of(run).model_dump(mode="json")
+
+    assert rest == wire.pre_label_run(run)
+    assert (rest["owner"], rest["owner_liveness"]) == (run.owner, "unknown")
 
 
 def test_the_compatibility_report_agrees_value_for_value_with_the_rest_model() -> None:

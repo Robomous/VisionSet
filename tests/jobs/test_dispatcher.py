@@ -12,23 +12,34 @@ line after it can assert on the row.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Iterator
 from concurrent.futures import Executor, Future
+from contextlib import contextmanager
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from uuid import uuid4
 
 import pytest
+from tests.inference.test_prelabel_run import dead_pid
+from tests.kernel.test_job_concurrency import between_its_read_and_its_write
 
 from visionset.jobs import HandlerRef, JobRunner, register
-from visionset.jobs.runner import ORPHAN_REASON
+from visionset.jobs.runner import DISPATCHER_WORKER, ORPHAN_REASON
+from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE
+from visionset.kernel.adapters.process_owner import liveness, owner_tag
+from visionset.kernel.adapters.sqlite_job_queue import SqliteJobQueue
+from visionset.kernel.adapters.sqlite_metadata_store import SqliteMetadataStore
 from visionset.kernel.domain import (
     BackgroundJobFailed,
     BackgroundJobSpec,
     BackgroundJobState,
     BackgroundJobSucceeded,
     DomainEvent,
+    Liveness,
 )
-from visionset.kernel.errors import BatchNotFound
+from visionset.kernel.errors import BatchNotFound, ConstraintViolated
 from visionset.kernel.services import WorkspaceService
 
 #: What the handler below was asked to do, per job id. A module global because a
@@ -327,3 +338,131 @@ def test_stopping_a_runner_that_never_started_is_safe(runner: JobRunner) -> None
     runner.stop(timeout=10)
 
     assert not runner.running
+
+
+# --- whose claim a row names ---------------------------------------------------
+
+
+def _dispatcher(pid: int, *, start: str = "", machine: str | None = None) -> str:
+    _kind, host, _pid, _start, here = owner_tag(DISPATCHER_WORKER).split(":")
+    return f"{DISPATCHER_WORKER}:{host}:{pid}:{start}:{machine or here}"
+
+
+def _dead_dispatcher() -> str:
+    return _dispatcher(dead_pid())
+
+
+def test_a_claim_names_this_server_process(workspace: WorkspaceService, runner: JobRunner) -> None:
+    job = queued(workspace, echo="mine")
+
+    runner.drain()
+
+    stored = workspace.job_queue.get(job.id)
+    assert stored is not None
+    assert stored.worker == owner_tag(DISPATCHER_WORKER)
+    assert liveness(stored.worker) is Liveness.ALIVE
+
+
+def test_the_start_up_sweep_spares_a_live_servers_row_and_settles_dead_and_legacy_ones(
+    workspace: WorkspaceService, runner: JobRunner
+) -> None:
+    alive, dead, legacy = (queued(workspace, echo=name) for name in ("a", "d", "l"))
+    queue = workspace.job_queue
+    for job, worker in (
+        (alive, owner_tag(DISPATCHER_WORKER)),
+        (dead, _dead_dispatcher()),
+        (legacy, DISPATCHER_WORKER),
+    ):
+        assert queue.claim(worker, job_id=job.id) is not None
+
+    swept = queue.sweep_orphans(reason=ORPHAN_REASON)
+
+    assert {row.id for row in swept} == {dead.id, legacy.id}
+    still = queue.get(alive.id)
+    assert still is not None and still.state is BackgroundJobState.RUNNING
+    replacements = queue.list(states=[BackgroundJobState.QUEUED])
+    assert sorted(str(row.payload["echo"]) for row in replacements) == ["d", "l"]
+
+
+def test_the_sweep_settles_a_dispatcher_row_it_cannot_prove_alive_but_spares_an_inline_one(
+    workspace: WorkspaceService,
+) -> None:
+    """One server per workspace: a dispatcher row from another boot or container is this
+    server's previous incarnation. An inline row is another process's, settled only once gone."""
+    rebooted, unstarted, inline = (queued(workspace, echo=name) for name in ("r", "u", "i"))
+    other_machine = f"another-boot-{uuid4().hex}"
+    _kind, host, pid, _start, _machine = owner_tag("inline").split(":")
+    queue = workspace.job_queue
+    for job, worker in (
+        (rebooted, _dispatcher(os.getpid(), start="1", machine=other_machine)),
+        (unstarted, _dispatcher(os.getpid())),
+        (inline, f"inline:{host}:{pid}::{other_machine}"),
+    ):
+        assert queue.claim(worker, job_id=job.id) is not None
+
+    swept = queue.sweep_orphans(reason=ORPHAN_REASON)
+
+    assert {row.id for row in swept} == {rebooted.id, unstarted.id}
+    spared = queue.get(inline.id)
+    assert spared is not None and spared.state is BackgroundJobState.RUNNING
+    replacements = queue.list(states=[BackgroundJobState.QUEUED])
+    assert sorted(str(row.payload["echo"]) for row in replacements) == ["r", "u"]
+
+
+def test_the_sweep_leaves_a_row_settled_under_it_as_its_settler_wrote_it(
+    workspace: WorkspaceService,
+) -> None:
+    orphan = queued(workspace, echo="x")
+    worker = _dead_dispatcher()
+    workspace.job_queue.claim(worker, job_id=orphan.id)
+    other = SqliteJobQueue(SqliteMetadataStore(workspace.root / "visionset.db"))
+
+    def abandoned_meanwhile() -> None:
+        assert other.abandon(orphan.id, worker=worker, reason="by hand", error_code="BY_HAND")
+
+    with between_its_read_and_its_write(workspace.metadata_store, abandoned_meanwhile):
+        swept = workspace.job_queue.sweep_orphans(reason=ORPHAN_REASON)
+
+    assert swept == []
+    stored = workspace.job_queue.get(orphan.id)
+    assert stored is not None
+    assert (stored.error, stored.error_code) == ("by hand", "BY_HAND")
+    assert workspace.job_queue.list(states=[BackgroundJobState.QUEUED]) == []
+
+
+class _RefusingReplacements:
+    """A store whose job inserts trip the live-run index, as a racing launch would."""
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._store, name)
+
+    @contextmanager
+    def unit_of_work(self) -> Iterator[Any]:
+        with self._store.unit_of_work() as uow:
+            jobs = uow.jobs
+
+            def refused(_job: Any) -> Any:
+                raise ConstraintViolated(f"UNIQUE constraint failed: {PRE_LABEL_LIVE_UNIQUE.name}")
+
+            uow.jobs = SimpleNamespace(add=refused, get=jobs.get, list=jobs.list)
+            yield uow
+
+
+def test_a_refused_replacement_settles_the_orphan_alone_and_the_runner_still_starts(
+    workspace: WorkspaceService,
+) -> None:
+    orphan = queued(workspace, echo="x")
+    workspace.job_queue.claim(_dead_dispatcher(), job_id=orphan.id)
+    queue = SqliteJobQueue(_RefusingReplacements(workspace.metadata_store))  # type: ignore[arg-type]
+    runner = JobRunner(queue, workspace.root, executor_factory=lambda _: InlineExecutor())
+
+    runner.start()
+    runner.stop(timeout=10)
+
+    stored = workspace.job_queue.get(orphan.id)
+    assert stored is not None
+    assert (stored.state, stored.error) == (BackgroundJobState.FAILED, ORPHAN_REASON)
+    assert workspace.job_queue.list(states=[BackgroundJobState.QUEUED]) == []

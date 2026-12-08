@@ -292,6 +292,15 @@
     "PreLabelRunFailed": [
       "VisionSetError"
     ],
+    "PreLabelRunOwnerAlive": [
+      "VisionSetError"
+    ],
+    "PreLabelRunStale": [
+      "VisionSetError"
+    ],
+    "PreLabelRunSuperseded": [
+      "VisionSetError"
+    ],
     "PreprocessingDriverNotFound": [
       "VisionSetError"
     ],
@@ -625,6 +634,9 @@
     "PoseAnswerMisaligned": "POSE_ANSWER_MISALIGNED",
     "PreLabelRunConflict": "PRE_LABEL_RUN_CONFLICT",
     "PreLabelRunFailed": "PRE_LABEL_RUN_FAILED",
+    "PreLabelRunOwnerAlive": "PRE_LABEL_RUN_OWNER_ALIVE",
+    "PreLabelRunStale": "PRE_LABEL_RUN_STALE",
+    "PreLabelRunSuperseded": "PRE_LABEL_RUN_SUPERSEDED",
     "PreprocessingDriverNotFound": "PREPROCESSING_DRIVER_NOT_FOUND",
     "PreprocessingRecipeNameTaken": "PREPROCESSING_RECIPE_NAME_TAKEN",
     "PreprocessingRecipeNotFound": "PREPROCESSING_RECIPE_NOT_FOUND",
@@ -739,7 +751,7 @@
         "announce": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "AnnotationOperation", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "operation"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "written"}], "returns": "None"},
         "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "int"},
         "delete_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "list[Annotation]"},
-        "enter_unreviewed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "list[Annotation]"},
+        "enter_unreviewed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}, {"annotation": "RunFence | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fence"}], "returns": "list[Annotation]"},
         "enter_unreviewed_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "tuple[list[Annotation], list[Annotation]]"},
         "for_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Annotation]"},
         "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_id"}], "returns": "Annotation"},
@@ -949,6 +961,7 @@
         "returns": "None"
       },
       "members": {
+        "abandon_pre_label_run": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "KEYWORD_ONLY", "name": "run_id"}, {"annotation": "str", "default": null, "kind": "KEYWORD_ONLY", "name": "owner"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "confirm"}], "returns": "PreLabelRun"},
         "assign": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "str | None", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "assignee"}], "returns": "AnnotationJob"},
         "batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "Batch"},
         "batch_of": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "Batch"},
