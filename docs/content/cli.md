@@ -42,7 +42,12 @@ visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
 visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
 visionset batch list --project P
-visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]...
+visionset batch create --project P --name NAME [--asset ASSET_ID]...
+visionset batch show BATCH_ID
+visionset batch assets BATCH_ID [--job JOB_ID] [--progress STATE]... [--sort membership|confidence] [--limit N] [--offset N]
+visionset batch add-assets|remove-assets BATCH_ID --asset ASSET_ID...
+visionset batch repin BATCH_ID [--allow-destructive]
+visionset batch delete BATCH_ID [--yes]
 visionset batch approve BATCH_ID [--jobs-of N] [--start]
 visionset batch pre-label BATCH_ID CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
 visionset project pre-label PROJECT CONNECTION [--batch BATCH_ID]... [--minimum-confidence FLOAT] [--geometry SHAPE]... [--task TASK] [--prompt KIND] [--label-policy POLICY]
@@ -50,6 +55,8 @@ visionset batch start|promote BATCH_ID
 visionset batch complete|finish BATCH_ID [--promote]
 
 visionset job list --batch BATCH_ID
+visionset job show JOB_ID
+visionset job assign JOB_ID --assignee NAME | --clear
 visionset job next JOB_ID [-n COUNT]
 visionset job progress|start|complete JOB_ID
 visionset job mark JOB_ID ASSET_ID --progress STATE
@@ -617,15 +624,35 @@ keeps only those states and `--job` only that job's assets, which is how a scrip
 `job mark` needs after a pre-label - `pre_labeled`, `skipped` and `review_pending` assets are not
 offered by `job next`. A draft has no jobs, so either filter matches nothing there.
 
-`--jobs-of N` is the `BySize` partition; with no flag the batch becomes one job. There is no
-`batch create` and no membership editing: a batch is born from an ingest. See
+`--jobs-of N` is the `BySize` partition; with no flag the batch becomes one job. See
 [batches.md](batches.md#at-a-terminal).
+
+`create` starts a draft over chosen assets of a project (`--asset`, repeated; none gives an empty
+draft), and `add-assets` / `remove-assets` edit a draft's membership: all or nothing, an id that is
+not an asset of the batch's project refuses the whole call with `ASSET_NOT_FOUND`, and a batch past
+`draft` is `BATCH_NOT_EDITABLE`. Removing takes the asset out of that batch alone; it stays in the
+project, in every other batch and in the blob store. `show` is the batch with its schema pin,
+progress counts and jobs (`--json` is the batch document plus `jobs`, as MCP's `get_batch`).
+`repin` moves an open batch's pin onto the active schema version: a narrowing version is refused
+as `DESTRUCTIVE_SCHEMA_CHANGE` until `--allow-destructive`, and one that would orphan this batch's
+annotations is `SCHEMA_CHANGE_WOULD_ORPHAN`, which no flag lifts.
+`delete` removes the batch, its jobs and their progress, and nothing else: assets, annotations
+and other batches stay. It asks first; `--yes` skips the question for scripts, and with no terminal
+to ask on it deletes nothing. A `completed` batch is `BATCH_IMMUTABLE` with or without `--yes`.
+`--json` of `delete` is `{"deleted": <the batch as it was>}`. `assets --sort`, `--limit` and
+`--offset` are `GET /batches/{id}/assets`'s: stored order by default, `confidence` lowest model
+score first, and an offset past the end is an empty page with the full `total`.
 
 ### `visionset job`
 
-`list --batch B`, `next JOB [-n N]`, `progress JOB`, `start JOB`, `mark JOB ASSET --progress STATE`,
+`list --batch B`, `show JOB`, `assign JOB`, `next JOB [-n N]`, `progress JOB`, `start JOB`, `mark JOB ASSET --progress STATE`,
 `confirm-pre-labeled JOB [--min-confidence FLOAT]`, `complete JOB`. Each is one `JobService` call.
 `mark --help` lists the legal moves from each state, read off the kernel's table.
+
+`show` is the job with the batch's state and pinned schema version and its progress counts
+(`--json` is MCP's `get_job`). `assign JOB --assignee NAME` records who is working it and
+`assign JOB --clear` removes the name; it is `JobService.assign`, legal in any state, and exactly one of
+the two flags is required.
 
 `confirm-pre-labeled` keeps a model's labels on every `pre_labeled` asset of the job in one
 transaction, and **skips human review**: nobody looks at the assets. Each moves to `annotated`, never
@@ -970,15 +997,11 @@ Use the comparison below to find which surface offers an operation.
 
 | Capability | Reachable over |
 | --- | --- |
-| `batch get`, a batch by id | REST, MCP |
 | `project show`, `source list`, a project's asset listing and asset images (a batch's is `batch assets`) | REST, MCP |
 | Dataset stats | REST, MCP |
 | Schema compare and schema preview | REST, MCP |
-| Re-pinning a batch's schema (`repin`) | REST, MCP |
-| Correction batches | REST, MCP |
-| Building a batch from assets already ingested, adding and removing its assets, and deleting a batch (`visionset ingest` does create a batch, from a new directory) | REST, MCP (`delete_batch` only with `--allow-destructive`) |
 | A release's manifest and fold assignment (`release split-report` is on the CLI) | REST |
-| Job assignee, project stats, an asset's batches, a trunk asset's annotations | REST |
+| Project stats, an asset's batches, a trunk asset's annotations | REST |
 | Model-suggested bounds | REST |
 | Ingest jobs, video imports, background jobs, and the home summary | REST |
 | Preprocessing preview | REST |
@@ -1003,8 +1026,8 @@ project, so REST has it too, as the background job `POST /projects/{id}/thumbnai
 
 `--json` documents carry `allowed_actions`, which the kernel declares for every surface:
 
-- `batch list --json` can list `repin`, `create_correction`, `edit_membership` and `delete`; there
-  is no CLI command for any of them.
+- `batch list --json` can list `repin`, `create_correction`, `edit_membership` and `delete`; each
+  is a command (`batch repin`, `batch correct`, `batch add-assets` / `remove-assets`, `batch delete`).
 - `job` documents list `start`, `pre_label` and `complete`; all three are commands.
 
 On MCP a pending job also lists `start`, for which there is no tool - see

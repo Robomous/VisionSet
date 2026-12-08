@@ -18,6 +18,7 @@ from typing import Any, Final
 from uuid import uuid4
 
 import pytest
+from tests.cli._flow import run as cli_run
 from tests.formats.test_obb_export import ROTATED, SHIP
 from tests.formats.test_ultralytics import Fixture
 from tests.server._jobs import InlineDispatcher
@@ -29,6 +30,7 @@ from visionset.kernel.domain import Annotation
 ALL: Final = ("sdk", "rest", "cli", "mcp")
 NO_CLI: Final = ("sdk", "rest", "mcp")
 KERNEL_AND_HTTP: Final = ("sdk", "rest")
+NO_MCP: Final = ("sdk", "rest", "cli")
 NO_REST: Final = ("sdk", "cli", "mcp")
 NO_MCP: Final = ("sdk", "rest", "cli")
 
@@ -109,14 +111,14 @@ SCENARIOS: Final = (
         "schema",
         "batch_create",
         {"name": "curated", "project": "known", "assets": []},
-        NO_CLI,
+        ALL,
     ),
     Scenario(
         "batch-of-existing-assets",
         "open",
         "batch_create",
         {"name": "curated", "project": "known", "assets": [0, 1]},
-        NO_CLI,
+        ALL,
         expected={"asset_count": 2, "state": "draft"},
     ),
     Scenario(
@@ -124,7 +126,7 @@ SCENARIOS: Final = (
         "schema",
         "batch_create",
         {"name": "curated", "project": "unknown", "assets": []},
-        NO_CLI,
+        ALL,
         refusal="PROJECT_NOT_FOUND",
     ),
     Scenario(
@@ -132,7 +134,7 @@ SCENARIOS: Final = (
         "open",
         "batch_create",
         {"name": "curated", "project": "known", "assets": [None]},
-        NO_CLI,
+        ALL,
         refusal="ASSET_NOT_FOUND",
     ),
     Scenario(
@@ -140,7 +142,103 @@ SCENARIOS: Final = (
         "schema",
         "batch_create",
         {"name": "   ", "project": "known", "assets": []},
-        NO_CLI,
+        ALL,
+        refusal="INVALID_NAME",
+    ),
+    Scenario(
+        "batch-delete-needs-confirmation",
+        "open",
+        "batch_delete",
+        {"target": "open", "confirm": False},
+        ALL,
+        refusal="CONFIRMATION_REQUIRED",
+    ),
+    Scenario(
+        "batch-delete-confirmed",
+        "open",
+        "batch_delete",
+        {"target": "open", "confirm": True},
+        ALL,
+        expected={"deleted": True},
+    ),
+    Scenario(
+        "batch-delete-completed-refused-even-confirmed",
+        "promoted",
+        "batch_delete",
+        {"target": "open", "confirm": True},
+        ALL,
+        refusal="BATCH_IMMUTABLE",
+    ),
+    Scenario(
+        "batch-add-assets-to-a-draft",
+        world_.DRAFT,
+        "batch_add_assets",
+        {"target": "draft", "assets": [1, 2]},
+        ALL,
+        expected={"asset_count": 3, "state": "draft", "changed": ["<asset-1>", "<asset-2>"]},
+    ),
+    Scenario(
+        "batch-add-assets-already-members",
+        world_.DRAFT,
+        "batch_add_assets",
+        {"target": "draft", "assets": [0]},
+        ALL,
+        expected={"asset_count": 1, "changed": []},
+    ),
+    Scenario(
+        "batch-add-unknown-asset",
+        world_.DRAFT,
+        "batch_add_assets",
+        {"target": "draft", "assets": [1, None]},
+        ALL,
+        refusal="ASSET_NOT_FOUND",
+    ),
+    Scenario(
+        "batch-add-assets-to-an-open-batch",
+        "open",
+        "batch_add_assets",
+        {"target": "open", "assets": [0]},
+        ALL,
+        refusal="BATCH_NOT_EDITABLE",
+    ),
+    Scenario(
+        "batch-remove-assets-from-a-draft",
+        world_.DRAFT,
+        "batch_remove_assets",
+        {"target": "draft", "assets": [0, 1]},
+        ALL,
+        expected={"asset_count": 0, "state": "draft", "changed": ["<asset-0>"]},
+    ),
+    Scenario(
+        "batch-remove-assets-from-an-open-batch",
+        "open",
+        "batch_remove_assets",
+        {"target": "open", "assets": [0]},
+        ALL,
+        refusal="BATCH_NOT_EDITABLE",
+    ),
+    Scenario(
+        "job-assign",
+        "open",
+        "job_assign",
+        {"assignee": "alice"},
+        NO_MCP,
+        expected={"assignee": "alice"},
+    ),
+    Scenario(
+        "job-assign-clear",
+        "open",
+        "job_assign",
+        {"assignee": None},
+        NO_MCP,
+        expected={"assignee": None},
+    ),
+    Scenario(
+        "job-assign-blank-name",
+        "open",
+        "job_assign",
+        {"assignee": "   "},
+        NO_MCP,
         refusal="INVALID_NAME",
     ),
     Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, ALL),
@@ -550,6 +648,18 @@ def test_every_offering_surface_answers_the_same(
             assert reference["ok"][key] == value, (key, reference)
     else:
         assert reference["refused"]["code"] == scenario.refusal, reference
+
+
+def test_the_cli_declines_an_unconfirmed_delete_by_aborting_its_prompt(tmp_path: Path) -> None:
+    world = world_.build(tmp_path / "ws", "open")
+
+    result = cli_run(world.root, "batch", "delete", str(world.batch_id))
+
+    assert result.exit_code == 1
+    assert "Aborted" in result.output
+    assert Cli(world, tmp_path).batch_add_assets("open", [0])["refused"]["code"] == (
+        "BATCH_NOT_EDITABLE"
+    )
 
 
 DRIVERS: Final = {"sdk": Sdk, "rest": Rest, "cli": Cli, "mcp": Mcp}

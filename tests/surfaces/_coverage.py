@@ -90,11 +90,6 @@ class Operation:
 
 
 LIMITS: Final[dict[str, Limit]] = {
-    "cli-batch-create": Limit(
-        "batches.md",
-        "There is no `batch create`",
-        "the CLI opens batches by ingest; creating one directly is an API and MCP step",
-    ),
     "cancel-pre-label-only": Limit(
         "surfaces.md",
         "The CLI and MCP cancel only pre-labeling runs.",
@@ -289,13 +284,13 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "launch_thumbnail_backfill": Operation(
         _o("backfill-thumbnails"), _o("backfill_thumbnails"), _P
     ),
-    "create_batch": Operation(_no("cli-batch-create"), _o("create_batch"), _v("batch_create")),
+    "create_batch": Operation(_o("batch create"), _o("create_batch"), _v("batch_create")),
     "list_batches": Operation(_o("batch list"), _o("list_batches"), _P),
-    "get_batch": Operation(_todo(I_BATCH_CLI), _o("get_batch"), _P),
-    "delete_batch": Operation(_todo(I_BATCH_CLI), _o("delete_batch"), _P),
+    "get_batch": Operation(_o("batch show"), _o("get_batch"), _P),
+    "delete_batch": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_delete")),
     "approve_batch": Operation(_o("batch approve"), _o("approve_batch"), _P),
     "start_batch": Operation(_o("batch start"), _o("start_batch"), _P),
-    "repin_batch": Operation(_todo(I_BATCH_CLI), _o("repin_batch"), _P),
+    "repin_batch": Operation(_o("batch repin"), _o("repin_batch"), _P),
     "complete_batch": Operation(_o("batch complete"), _o("complete_batch"), _P),
     "finish_batch": Operation(_o("batch finish"), _o("finish_batch"), _P),
     "create_correction_batch": Operation(_o("batch correct"), _o("create_correction_batch"), _P),
@@ -303,15 +298,19 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "pre_label_batch": Operation(_o("batch pre-label"), _o("pre_label_batch"), _P, sdk=_OUTSIDE),
     "list_batch_jobs": Operation(_o("job list"), _FOLDED, _P),
     "list_batch_assets": Operation(_o("batch assets"), _o("list_batch_assets"), _P),
-    "add_batch_assets": Operation(_todo(I_BATCH_CLI), _o("add_batch_assets"), _P),
-    "remove_batch_assets": Operation(_todo(I_BATCH_CLI), _o("remove_batch_assets"), _P),
+    "add_batch_assets": Operation(
+        _o("batch add-assets"), _o("add_batch_assets"), _v("batch_add_assets")
+    ),
+    "remove_batch_assets": Operation(
+        _o("batch remove-assets"), _o("remove_batch_assets"), _v("batch_remove_assets")
+    ),
     "promote_batch": Operation(_o("batch promote"), _o("promote_batch"), _P),
-    "get_job": Operation(_todo(I_BATCH_CLI), _o("get_job"), _P),
+    "get_job": Operation(_o("job show"), _o("get_job"), _P),
     "get_job_progress": Operation(_o("job progress"), _FOLDED, _P),
     "start_job": Operation(_o("job start"), _no("mcp-start-job"), _P),
     "pre_label_job": Operation(_o("job pre-label"), _o("pre_label_job"), _P, sdk=_OUTSIDE),
     "complete_job": Operation(_o("job complete"), _o("complete_job"), _P),
-    "assign_job": Operation(_todo(I_BATCH_CLI), _no("mcp-assignee"), _P),
+    "assign_job": Operation(_o("job assign"), _no("mcp-assignee"), _v("job_assign")),
     "next_pending_assets": Operation(_o("job next"), _o("next_pending_assets"), _P),
     "set_asset_progress": Operation(_o("job mark"), _o("set_asset_progress"), _P),
     "confirm_pre_labeled": Operation(
