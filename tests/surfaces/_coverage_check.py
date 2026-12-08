@@ -7,8 +7,11 @@ building a second application.
 
 from __future__ import annotations
 
+import importlib.util
+import sys
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import typer.main
@@ -25,22 +28,41 @@ from tests.surfaces._coverage import (
     Tracked,
     Verified,
 )
+from tests.surfaces._sdk_coverage import (
+    DATA_CLASSES,
+    FUNCTIONS,
+    MCP_DESTRUCTIVE,
+    SDK_BINDINGS,
+    Binding,
+    Implements,
+    Role,
+    SdkOnly,
+)
 
-SURFACES = ("rest", "cli", "mcp")
+SURFACES = ("sdk", "rest", "cli", "mcp")
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "export_public_surface.py"
 
 
 @dataclass(frozen=True)
 class Live:
-    """What the running code offers right now."""
+    """What the running code offers right now.
+
+    ``sdk`` holds ``Service.method`` for every public method of a service class; the generated
+    models and value classes are in ``sdk_data``. ``mcp`` is every registered tool and
+    ``mcp_destructive`` the subset that exists only when the server is started to allow it.
+    """
 
     rest: frozenset[str]
     cli: frozenset[str]
     mcp: frozenset[str]
+    sdk: frozenset[str] = frozenset()
+    sdk_data: frozenset[str] = frozenset()
+    mcp_destructive: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
 class ScenarioRuns:
-    """verb -> the surfaces some scenario runs it on (the SDK is not a compared surface)."""
+    """verb -> the surfaces some scenario runs it on, the SDK included."""
 
     surfaces: Mapping[str, frozenset[str]]
 
@@ -73,24 +95,63 @@ def live_cli() -> frozenset[str]:
     return frozenset(found)
 
 
-def live_mcp() -> frozenset[str]:
+def live_mcp() -> tuple[frozenset[str], frozenset[str]]:
     from visionset.mcp.main import DESTRUCTIVE_TOOLS, TOOLS
 
-    return frozenset(tool.__name__ for tool, _ in TOOLS + DESTRUCTIVE_TOOLS)
+    destructive = frozenset(tool.__name__ for tool, _ in DESTRUCTIVE_TOOLS)
+    return frozenset(tool.__name__ for tool, _ in TOOLS) | destructive, destructive
+
+
+def live_sdk() -> tuple[frozenset[str], frozenset[str]]:
+    spec = importlib.util.spec_from_file_location("export_public_surface", SCRIPT)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    methods: set[str] = set()
+    data: set[str] = set()
+    snapshot = module.sdk()
+    methods |= {f"{FUNCTIONS}.{name}" for name in snapshot["service_functions"]}
+    for name, service in snapshot["services"].items():
+        found = {m for m, member in service["members"].items() if member["kind"] == "method"}
+        if not found or "model_validate" in found:
+            data.add(name)
+        else:
+            methods |= {f"{name}.{m}" for m in found}
+    return frozenset(methods), frozenset(data)
 
 
 def live() -> Live:
-    return Live(live_rest(), live_cli(), live_mcp())
+    mcp, destructive = live_mcp()
+    sdk, data = live_sdk()
+    return Live(live_rest(), live_cli(), mcp, sdk, data, destructive)
 
 
-def stance(key: str, operation: Operation, surface: str) -> Stance:
+def sdk_members(
+    bindings: Mapping[str, Mapping[str, Binding]] = SDK_BINDINGS,
+) -> dict[str, tuple[str, ...]]:
+    """Operation row -> the SDK members that implement it."""
+    out: dict[str, list[str]] = {}
+    for service, members in bindings.items():
+        for member, binding in members.items():
+            if isinstance(binding, Implements):
+                for key in binding.keys:
+                    out.setdefault(key, []).append(f"{service}.{member}")
+    return {key: tuple(found) for key, found in out.items()}
+
+
+def stance(
+    key: str, operation: Operation, surface: str, bound: Mapping[str, tuple[str, ...]]
+) -> Stance | None:
     if surface == "rest":
         return operation.rest if operation.rest is not None else Offered(key)
+    if surface == "sdk":
+        return Offered(", ".join(bound[key])) if key in bound else operation.sdk
     return operation.cli if surface == "cli" else operation.mcp
 
 
-def offered_on(key: str, operation: Operation) -> set[str]:
-    return {s for s in SURFACES if isinstance(stance(key, operation, s), Offered)}
+def offered_on(key: str, operation: Operation, bound: Mapping[str, tuple[str, ...]]) -> set[str]:
+    return {s for s in SURFACES if isinstance(stance(key, operation, s, bound), Offered)}
 
 
 def violations(
@@ -100,9 +161,15 @@ def violations(
     limits: Mapping[str, Limit] = LIMITS,
     *,
     read_doc: Callable[[str], str],
+    bindings: Mapping[str, Mapping[str, Binding]] = SDK_BINDINGS,
+    destructive: frozenset[str] = MCP_DESTRUCTIVE,
+    data_classes: frozenset[str] = DATA_CLASSES,
 ) -> list[str]:
     out: list[str] = []
     out += [f"undeclared REST operation: {op}" for op in sorted(found.rest - operations.keys())]
+    bound = sdk_members(bindings)
+    out += _sdk_violations(found, operations, bindings, bound, data_classes)
+    out += _mcp_exposure_violations(found, destructive)
 
     claimed = {"cli": set[str](), "mcp": set[str]()}
     used_limits: set[str] = set()
@@ -115,11 +182,13 @@ def violations(
             out.append(f"{key} is a REST operation but its row declares REST absent")
 
         for surface in SURFACES:
-            declared = stance(key, operation, surface)
+            declared = stance(key, operation, surface, bound)
+            if declared is None:
+                continue
             if isinstance(declared, Offered):
-                if surface != "rest" and declared.name not in live_by_surface[surface]:
+                if surface in claimed and declared.name not in live_by_surface[surface]:
                     out.append(f"{key}: {surface} offers no {declared.name!r} any more")
-                if surface != "rest":
+                if surface in claimed:
                     claimed[surface].add(declared.name)
                 if declared.narrowed_by is not None:
                     used_limits.add(declared.narrowed_by)
@@ -134,7 +203,7 @@ def violations(
             elif isinstance(declared, NotApplicable) and not declared.reason.strip():
                 out.append(f"{key}: {surface} is not applicable with no reason")
 
-        out += _parity(key, operation, runs)
+        out += _parity(key, operation, runs, bound)
 
     for surface in ("cli", "mcp"):
         for name in sorted(live_by_surface[surface] - claimed[surface]):
@@ -157,8 +226,69 @@ def violations(
     return out
 
 
-def _parity(key: str, operation: Operation, runs: ScenarioRuns) -> list[str]:
-    offered = offered_on(key, operation)
+def _sdk_violations(
+    found: Live,
+    operations: Mapping[str, Operation],
+    bindings: Mapping[str, Mapping[str, Binding]],
+    bound: Mapping[str, tuple[str, ...]],
+    data_classes: frozenset[str],
+) -> list[str]:
+    out: list[str] = []
+    declared = {
+        f"{service}.{member}" for service, members in bindings.items() for member in members
+    }
+    out += [f"unclassified sdk member: {m}" for m in sorted(found.sdk - declared)]
+    out += [
+        f"stale sdk binding {m}: no such public method any more"
+        for m in sorted(declared - found.sdk)
+    ]
+    out += [f"unclassified sdk data class: {c}" for c in sorted(found.sdk_data - data_classes)]
+    out += [
+        f"stale sdk data class {c}: no such class" for c in sorted(data_classes - found.sdk_data)
+    ]
+    for service, members in sorted(bindings.items()):
+        for member, binding in sorted(members.items()):
+            if isinstance(binding, Implements):
+                if not binding.keys:
+                    out.append(f"sdk {service}.{member} implements no operation")
+                out += [
+                    f"sdk {service}.{member} implements unknown operation {k!r}"
+                    for k in binding.keys
+                    if k not in operations
+                ]
+            elif isinstance(binding, SdkOnly) and not binding.reason.strip():
+                out.append(f"sdk {service}.{member} is SDK-only with no reason")
+            elif not isinstance(binding, (Implements, SdkOnly, Role)):
+                out.append(f"sdk {service}.{member} has an unknown binding")
+    for key, operation in sorted(operations.items()):
+        if key in bound and operation.sdk is not None:
+            out.append(f"{key}: bound to {bound[key]} yet its row states an SDK stance")
+        if key not in bound and operation.sdk is None:
+            out.append(f"{key}: no SDK member implements it and the row states no SDK stance")
+    return out
+
+
+def _mcp_exposure_violations(found: Live, destructive: frozenset[str]) -> list[str]:
+    out: list[str] = []
+    out += [
+        f"mcp tool {n!r} is declared destructive-only but is not registered that way"
+        for n in sorted(destructive - found.mcp_destructive)
+    ]
+    out += [
+        f"mcp tool {n!r} is registered destructive-only but is not declared so"
+        for n in sorted(found.mcp_destructive - destructive)
+    ]
+    out += [
+        f"mcp destructive tool {n!r} is not a registered tool"
+        for n in sorted(found.mcp_destructive - found.mcp)
+    ]
+    return out
+
+
+def _parity(
+    key: str, operation: Operation, runs: ScenarioRuns, bound: Mapping[str, tuple[str, ...]]
+) -> list[str]:
+    offered = offered_on(key, operation, bound)
     parity = operation.parity
     if len(offered) < 2:
         return [f"{key}: one surface offers it, so there is nothing to compare"] if parity else []
@@ -173,7 +303,6 @@ def _parity(key: str, operation: Operation, runs: ScenarioRuns) -> list[str]:
         if verb not in runs.surfaces:
             out.append(f"{key}: verified by {verb!r}, which no scenario runs")
         ran |= runs.surfaces.get(verb, frozenset())
-    ran -= {"sdk"}
     for surface in sorted(offered - ran):
         out.append(f"{key}: declared verified but no scenario runs it on {surface}")
     for surface in sorted(ran - offered):
@@ -181,13 +310,23 @@ def _parity(key: str, operation: Operation, runs: ScenarioRuns) -> list[str]:
     return out
 
 
-def statistics(found: Live, operations: Mapping[str, Operation] = OPERATIONS) -> dict[str, int]:
+def statistics(
+    found: Live,
+    operations: Mapping[str, Operation] = OPERATIONS,
+    bindings: Mapping[str, Mapping[str, Binding]] = SDK_BINDINGS,
+) -> dict[str, int]:
+    bound = sdk_members(bindings)
     count: dict[str, int] = {"rest operations": len(found.rest)}
     for key, op in operations.items():
         for surface in SURFACES:
-            kind = type(stance(key, op, surface)).__name__.lower()
+            declared = stance(key, op, surface, bound)
+            kind = type(declared).__name__.lower()
             count[f"{surface} {kind}"] = count.get(f"{surface} {kind}", 0) + 1
         if isinstance(op.parity, (Verified, Pending)):
             name = type(op.parity).__name__.lower()
             count[f"parity {name}"] = count.get(f"parity {name}", 0) + 1
+    for binding in (b for members in bindings.values() for b in members.values()):
+        kind = binding.kind if isinstance(binding, Role) else type(binding).__name__.lower()
+        label = f"sdk member {kind}"
+        count[label] = count.get(label, 0) + 1
     return dict(sorted(count.items()))

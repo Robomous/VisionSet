@@ -77,12 +77,17 @@ Stance = Offered | Intended | Tracked | NotApplicable
 
 @dataclass(frozen=True)
 class Operation:
-    """``rest`` is ``None`` for an operation REST really offers (its key is the operationId)."""
+    """``rest`` is ``None`` for an operation REST really offers (its key is the operationId).
+
+    ``sdk`` is ``None`` when `_sdk_coverage.SDK_BINDINGS` binds a public SDK member to the row;
+    a row with no such member states here why the SDK does not offer it.
+    """
 
     cli: Stance
     mcp: Stance
     parity: Verified | Pending | None = None
     rest: Stance | None = None
+    sdk: Stance | None = None
 
 
 LIMITS: Final[dict[str, Limit]] = {
@@ -213,24 +218,33 @@ def _v(*verbs: str) -> Verified:
 
 _P = Pending(I_PARITY)
 _FOLDED = _no("mcp-folded-into-parent")
+_OUTSIDE = _na("implemented outside the governed SDK services; adapters call it directly")
 _BROWSER_ONLY = _na("the browser's upload protocol; a clip on the machine is `ingest`")
 
 OPERATIONS: Final[dict[str, Operation]] = {
-    "health": Operation(_na("an HTTP liveness probe"), _na("an HTTP liveness probe")),
-    "get_home": Operation(_na("the browser's landing summary"), _no("mcp-home")),
-    "get_workspace_settings": Operation(_o("settings"), _o("get_workspace_settings"), _P),
+    "health": Operation(
+        _na("an HTTP liveness probe"),
+        _na("an HTTP liveness probe"),
+        sdk=_na("an HTTP liveness probe"),
+    ),
+    "get_home": Operation(_na("the browser's landing summary"), _no("mcp-home"), _P),
+    "get_workspace_settings": Operation(
+        _o("settings"), _o("get_workspace_settings"), _P, sdk=_OUTSIDE
+    ),
     "list_projects": Operation(_o("project list"), _o("list_projects"), _P),
     "create_project": Operation(_o("project create"), _o("create_project"), _P),
     "get_project": Operation(_todo(I_GAPS), _o("get_project"), _P),
     "update_project": Operation(_o("project update"), _o("update_project"), _P),
     "delete_project": Operation(_todo(I_CURATION), _o("delete_project"), _P),
-    "get_project_stats": Operation(_todo(I_GAPS), _no("mcp-project-stats")),
+    "get_project_stats": Operation(_todo(I_GAPS), _no("mcp-project-stats"), _P),
     "get_project_progress": Operation(_todo(I_GAPS), _o("get_project"), _P),
-    "pre_label_project_batches": Operation(_o("project pre-label"), _o("pre_label_project"), _P),
+    "pre_label_project_batches": Operation(
+        _o("project pre-label"), _o("pre_label_project"), _P, sdk=_OUTSIDE
+    ),
     "create_schema_version": Operation(
         _o("schema apply"), _o("create_schema_version"), _v("schema_create")
     ),
-    "list_schema_versions": Operation(_todo(I_CLI_READS), _FOLDED),
+    "list_schema_versions": Operation(_todo(I_CLI_READS), _FOLDED, _P),
     "get_schema_version": Operation(_todo(I_CLI_READS), _o("get_schema"), _P),
     "get_active_schema": Operation(_o("schema list"), _o("get_schema"), _P),
     "compare_schema_versions": Operation(_todo(I_GAPS), _o("compare_schema_versions"), _P),
@@ -240,11 +254,11 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "save_schema_draft": Operation(_o("schema draft set"), _o("set_schema_draft"), _P),
     "discard_schema_draft": Operation(_o("schema draft clear"), _o("clear_schema_draft"), _P),
     "publish_schema_draft": Operation(_o("schema draft publish"), _o("publish_schema_draft"), _P),
-    "list_geometries": Operation(_todo(I_GAPS), _todo(I_GAPS)),
+    "list_geometries": Operation(_todo(I_GAPS), _todo(I_GAPS), _P),
     "register_image_source": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
     "register_point_cloud_source": Operation(_o("ingest"), _o("ingest"), _P),
     "list_sources": Operation(_todo(I_CLI_READS), _o("list_sources"), _P),
-    "get_source": Operation(_todo(I_CLI_READS), _FOLDED),
+    "get_source": Operation(_todo(I_CLI_READS), _FOLDED, _P),
     "list_frame_occurrences": Operation(_todo(I_GAPS), _o("list_frame_occurrences"), _P),
     "get_source_calibration": Operation(_o("calibration show"), _o("get_calibration"), _P),
     "set_source_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
@@ -253,22 +267,26 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "set_asset_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
     "clear_asset_calibration": Operation(_o("calibration clear"), _o("clear_calibration"), _P),
     "start_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
-    "list_ingest_jobs": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll")),
-    "get_ingest_job": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll")),
-    "resume_ingest": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll")),
-    "start_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import")),
-    "get_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import")),
-    "abort_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import")),
-    "append_video_import_frames": Operation(_BROWSER_ONLY, _no("mcp-video-import")),
-    "commit_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import")),
+    "list_ingest_jobs": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
+    "get_ingest_job": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
+    "resume_ingest": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
+    "start_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
+    "get_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
+    "abort_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
+    "append_video_import_frames": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
+    "commit_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
     "start_video_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest_video")),
     "list_project_assets": Operation(_todo(I_CLI_READS), _o("list_project_assets"), _P),
-    "get_asset": Operation(_todo(I_CLI_READS), _FOLDED),
-    "list_asset_batches": Operation(_todo(I_CLI_READS), _no("mcp-asset-batches")),
+    "get_asset": Operation(_todo(I_CLI_READS), _FOLDED, _P),
+    "list_asset_batches": Operation(
+        _todo(I_CLI_READS),
+        _no("mcp-asset-batches"),
+        sdk=_na("no SDK method; the REST route assembles it for the browser panel"),
+    ),
     "list_asset_occurrences": Operation(_o("track occurrences"), _o("list_asset_occurrences"), _P),
     "get_asset_content": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
     "get_asset_thumbnail": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
-    "get_asset_points": Operation(_todo(I_CLI_READS), _todo(I_MCP_GAPS)),
+    "get_asset_points": Operation(_todo(I_CLI_READS), _todo(I_MCP_GAPS), _P),
     "launch_thumbnail_backfill": Operation(
         _o("backfill-thumbnails"), _o("backfill_thumbnails"), _P
     ),
@@ -282,8 +300,8 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "complete_batch": Operation(_o("batch complete"), _o("complete_batch"), _P),
     "finish_batch": Operation(_o("batch finish"), _o("finish_batch"), _P),
     "create_correction_batch": Operation(_o("batch correct"), _o("create_correction_batch"), _P),
-    "pre_label_plan": Operation(_o("inference plan"), _o("get_pre_label_plan"), _P),
-    "pre_label_batch": Operation(_o("batch pre-label"), _o("pre_label_batch"), _P),
+    "pre_label_plan": Operation(_o("inference plan"), _o("get_pre_label_plan"), _P, sdk=_OUTSIDE),
+    "pre_label_batch": Operation(_o("batch pre-label"), _o("pre_label_batch"), _P, sdk=_OUTSIDE),
     "list_batch_jobs": Operation(_o("job list"), _FOLDED, _P),
     "list_batch_assets": Operation(_o("batch assets"), _o("list_batch_assets"), _P),
     "add_batch_assets": Operation(_todo(I_BATCH_CLI), _o("add_batch_assets"), _P),
@@ -292,18 +310,20 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "get_job": Operation(_todo(I_BATCH_CLI), _o("get_job"), _P),
     "get_job_progress": Operation(_o("job progress"), _FOLDED, _P),
     "start_job": Operation(_o("job start"), _no("mcp-start-job"), _P),
-    "pre_label_job": Operation(_o("job pre-label"), _o("pre_label_job"), _P),
+    "pre_label_job": Operation(_o("job pre-label"), _o("pre_label_job"), _P, sdk=_OUTSIDE),
     "complete_job": Operation(_o("job complete"), _o("complete_job"), _P),
-    "assign_job": Operation(_todo(I_BATCH_CLI), _no("mcp-assignee")),
+    "assign_job": Operation(_todo(I_BATCH_CLI), _no("mcp-assignee"), _P),
     "next_pending_assets": Operation(_o("job next"), _o("next_pending_assets"), _P),
     "set_asset_progress": Operation(_o("job mark"), _o("set_asset_progress"), _P),
     "confirm_pre_labeled": Operation(
         _o("job confirm-pre-labeled"), _o("confirm_pre_labeled"), _v("confirm_pre_labeled")
     ),
-    "propose_annotations": Operation(_o("inference propose"), _o("propose_annotations"), _P),
+    "propose_annotations": Operation(
+        _o("inference propose"), _o("propose_annotations"), _P, sdk=_OUTSIDE
+    ),
     "accept_proposals": Operation(_o("inference accept"), _o("accept_proposals"), _P),
-    "propose_tracks_job": Operation(_o("track propose"), _o("propose_tracks"), _P),
-    "get_track_proposals": Operation(_todo(I_GAPS), _todo(I_MCP_GAPS)),
+    "propose_tracks_job": Operation(_o("track propose"), _o("propose_tracks"), _P, sdk=_OUTSIDE),
+    "get_track_proposals": Operation(_todo(I_GAPS), _todo(I_MCP_GAPS), sdk=_OUTSIDE),
     "accept_track_proposals": Operation(
         _o("track accept-proposals"), _o("accept_track_proposals"), _P
     ),
@@ -318,30 +338,30 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "start_track": Operation(_o("track start"), _o("start_track"), _P),
     "observe_track": Operation(_o("track observe"), _o("observe_track"), _P),
     "unobserve_track": Operation(_o("track unobserve"), _o("unobserve_track"), _P),
-    "unobserve_track_many": Operation(_todo(I_MCP_GAPS), _todo(I_MCP_GAPS)),
+    "unobserve_track_many": Operation(_todo(I_MCP_GAPS), _todo(I_MCP_GAPS), _P),
     "set_track_class": Operation(_o("track set-class"), _o("set_track_class"), _P),
     "merge_tracks": Operation(_o("track merge"), _o("merge_tracks"), _P),
     "split_track": Operation(_o("track split"), _o("split_track"), _P),
     "delete_track": Operation(_o("track delete"), _o("delete_track"), _P),
-    "get_project_dataset": Operation(_todo(I_GAPS), _FOLDED),
-    "get_dataset": Operation(_todo(I_GAPS), _FOLDED),
+    "get_project_dataset": Operation(_todo(I_GAPS), _FOLDED, _P),
+    "get_dataset": Operation(_todo(I_GAPS), _FOLDED, _P),
     "dataset_stats": Operation(_todo(I_GAPS), _o("dataset_stats"), _P),
     "dataset_quality": Operation(
         _o("dataset quality"), _o("get_quality_report"), _v("quality_dataset")
     ),
-    "list_dataset_assets": Operation(_todo(I_GAPS), _no("mcp-no-agent-caller")),
+    "list_dataset_assets": Operation(_todo(I_GAPS), _no("mcp-no-agent-caller"), _P),
     "list_dataset_asset_annotations": Operation(
-        _todo(I_GAPS), _no("mcp-dataset-asset-annotations")
+        _todo(I_GAPS), _no("mcp-dataset-asset-annotations"), _P
     ),
-    "remove_dataset_asset": Operation(_no("curation"), _no("curation")),
-    "list_dataset_changes": Operation(_no("curation"), _no("curation")),
+    "remove_dataset_asset": Operation(_no("curation"), _no("curation"), _P),
+    "list_dataset_changes": Operation(_no("curation"), _no("curation"), _P),
     "publish_release": Operation(
         _o("release publish"), _o("publish_release"), _v("release_publish")
     ),
     "list_releases": Operation(_o("release list"), _o("list_releases"), _P),
-    "get_release": Operation(_todo(I_CLI_READS), _FOLDED),
-    "get_release_manifest": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller")),
-    "get_release_assignment": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller")),
+    "get_release": Operation(_todo(I_CLI_READS), _FOLDED, _P),
+    "get_release_manifest": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller"), _P),
+    "get_release_assignment": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller"), _P),
     "verify_release": Operation(_o("release verify"), _o("verify_release"), _P),
     "get_release_split_report": Operation(_o("release split-report"), _o("get_split_report"), _P),
     "get_release_quality": Operation(
@@ -350,9 +370,11 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "check_export": Operation(_o("export"), _o("check_export"), _v("export_check")),
     "export_release": Operation(_o("export"), _o("export_release"), _v("export")),
     "assess_recipe": Operation(_o("recipe assess"), _o("assess_recipe"), _P),
-    "list_formats": Operation(_o("format list"), _o("list_formats"), _P),
-    "format_matrix": Operation(_o("format matrix"), _o("format_matrix"), _P),
-    "list_export_targets": Operation(_o("target list"), _o("list_export_targets"), _P),
+    "list_formats": Operation(_o("format list"), _o("list_formats"), _P, sdk=_OUTSIDE),
+    "format_matrix": Operation(_o("format matrix"), _o("format_matrix"), _P, sdk=_OUTSIDE),
+    "list_export_targets": Operation(
+        _o("target list"), _o("list_export_targets"), _P, sdk=_OUTSIDE
+    ),
     "create_preprocessing_recipe": Operation(
         _o("recipe create"), _o("create_preprocessing_recipe"), _P
     ),
@@ -366,11 +388,15 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "delete_preprocessing_recipe": Operation(
         _o("recipe delete"), _o("delete_preprocessing_recipe"), _P
     ),
-    "preview_preprocessing": Operation(_no("preprocessing-preview"), _no("preprocessing-preview")),
-    "list_augmentation_operations": Operation(
-        _o("recipe operations"), _o("list_augmentation_operations"), _P
+    "preview_preprocessing": Operation(
+        _no("preprocessing-preview"), _no("preprocessing-preview"), _P
     ),
-    "list_recipe_presets": Operation(_o("recipe presets"), _o("list_recipe_presets"), _P),
+    "list_augmentation_operations": Operation(
+        _o("recipe operations"), _o("list_augmentation_operations"), _P, sdk=_OUTSIDE
+    ),
+    "list_recipe_presets": Operation(
+        _o("recipe presets"), _o("list_recipe_presets"), _P, sdk=_OUTSIDE
+    ),
     "list_inference_connections": Operation(
         _o("inference list"), _o("list_inference_connections"), _P
     ),
@@ -385,21 +411,25 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("inference delete"), _o("delete_inference_connection"), _P
     ),
     "download_connection_weights": Operation(
-        _o("inference download"), _o("download_connection_weights"), _P
+        _o("inference download"), _o("download_connection_weights"), _P, sdk=_OUTSIDE
     ),
     "check_connection_integrity": Operation(
-        _o("inference check-integrity"), _o("check_connection_integrity"), _P
+        _o("inference check-integrity"), _o("check_connection_integrity"), _P, sdk=_OUTSIDE
     ),
     "test_connection_endpoint": Operation(
-        _o("inference test-endpoint"), _o("test_inference_connection"), _P
+        _o("inference test-endpoint"), _o("test_inference_connection"), _P, sdk=_OUTSIDE
     ),
-    "inference_download_size": Operation(_o("inference size"), _o("model_download_size"), _P),
-    "list_providers": Operation(_o("inference providers"), _o("list_providers"), _P),
-    "suggest_region": Operation(_no("cli-no-suggest"), _no("mcp-no-suggest")),
-    "detect_instances": Operation(_no("cli-no-suggest"), _no("mcp-no-detect")),
-    "get_background_job": Operation(_todo(I_GAPS), _no("mcp-background-jobs")),
-    "list_background_jobs": Operation(_todo(I_GAPS), _no("mcp-background-jobs")),
-    "get_background_job_artifact": Operation(_todo(I_GAPS), _no("mcp-background-jobs")),
+    "inference_download_size": Operation(
+        _o("inference size"), _o("model_download_size"), _P, sdk=_OUTSIDE
+    ),
+    "list_providers": Operation(_o("inference providers"), _o("list_providers"), _P, sdk=_OUTSIDE),
+    "suggest_region": Operation(_no("cli-no-suggest"), _no("mcp-no-suggest"), sdk=_OUTSIDE),
+    "detect_instances": Operation(_no("cli-no-suggest"), _no("mcp-no-detect"), sdk=_OUTSIDE),
+    "get_background_job": Operation(_todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE),
+    "list_background_jobs": Operation(_todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE),
+    "get_background_job_artifact": Operation(
+        _todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE
+    ),
     "cancel_background_job": Operation(
         _o("job cancel-pre-label", "cancel-pre-label-only"),
         _o("cancel_pre_label", "cancel-pre-label-only"),
@@ -440,20 +470,24 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("init"), _o("init_workspace"), _P, rest=_no("workspace-cli-only")
     ),
     "create_token": Operation(
-        _o("token create"), _no("mcp-never-tokens"), rest=_no("workspace-cli-only")
+        _o("token create"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
     ),
     "list_tokens": Operation(
-        _o("token list"), _no("mcp-never-tokens"), rest=_no("workspace-cli-only")
+        _o("token list"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
     ),
     "revoke_token": Operation(
-        _o("token revoke"), _no("mcp-never-tokens"), rest=_no("workspace-cli-only")
+        _o("token revoke"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
     ),
     "serve_rest": Operation(
         _o("server"),
         _na("a stdio server cannot launch the HTTP server"),
         rest=_na("the server is the REST surface"),
+        sdk=_na("the server is the REST surface"),
     ),
     "serve_mcp": Operation(
-        _o("mcp"), _na("the server is the MCP surface"), rest=_na("a launcher, not an operation")
+        _o("mcp"),
+        _na("the server is the MCP surface"),
+        rest=_na("a launcher, not an operation"),
+        sdk=_na("a launcher, not an operation"),
     ),
 }
