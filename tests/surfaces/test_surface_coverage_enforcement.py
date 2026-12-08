@@ -91,7 +91,7 @@ def test_a_row_naming_an_unknown_limit_fails(live: check.Live) -> None:
 
 def test_verified_on_a_surface_no_scenario_runs_fails(live: check.Live) -> None:
     runs = dict(scenario_runs().surfaces)
-    runs["batch_create"] = frozenset({"sdk", "rest"})
+    runs["batch_create"] = frozenset({"sdk", "rest", "cli"})
     out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
     assert out == ["create_batch: declared verified but no scenario runs it on mcp"]
 
@@ -125,9 +125,9 @@ def test_a_scenario_that_verifies_nothing_fails(live: check.Live) -> None:
 
 def test_a_scenario_on_a_surface_declared_not_offered_fails(live: check.Live) -> None:
     runs = dict(scenario_runs().surfaces)
-    runs["batch_create"] = frozenset({"sdk", "rest", "mcp", "cli"})
+    runs["job_assign"] = frozenset({"sdk", "rest", "cli", "mcp"})
     out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
-    assert "create_batch: a scenario runs it on cli, which the row says is not offered" in out
+    assert "assign_job: a scenario runs it on mcp, which the row says is not offered" in out
 
 
 def test_an_offered_name_is_checked_against_the_live_surface(live: check.Live) -> None:
@@ -226,7 +226,7 @@ def test_a_vanished_data_class_is_stale(live: check.Live) -> None:
 
 def test_verified_without_an_sdk_scenario_fails(live: check.Live) -> None:
     runs = dict(scenario_runs().surfaces)
-    runs["batch_create"] = frozenset({"rest", "mcp"})
+    runs["batch_create"] = frozenset({"rest", "cli", "mcp"})
     out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
     assert out == ["create_batch: declared verified but no scenario runs it on sdk"]
 

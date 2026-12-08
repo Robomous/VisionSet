@@ -30,6 +30,7 @@ from tests.cli._flow import run as cli_run
 from tests.fixtures.coco_source import write_coco_source
 from tests.fixtures.video_decoder import MISSING_PROGRAM, real_clip
 from tests.mcp._flow import call as mcp_call
+from tests.mcp._flow import call_destructive as mcp_call_destructive
 from tests.server._api import served_app
 from tests.server._jobs import ManualDispatcher
 from tests.surfaces._world import PROJECT, TAG, World, write_folder
@@ -107,6 +108,7 @@ def _names(world: World) -> dict[str, str]:
         "project": world.project_id,
         "dataset": world.dataset_id,
         "batch": world.batch_id,
+        "draft": world.draft_id,
         "job": world.job_id,
         "release": world.release_id,
     }
@@ -286,6 +288,14 @@ class Surface:
     def _asset(self, index: int) -> UUID:
         return self.world.assets[index]
 
+    def _batch(self, target: str) -> UUID:
+        batch = self.world.draft_id if target == "draft" else self.world.batch_id
+        assert batch is not None
+        return batch
+
+    def _ids(self, assets: list[int | None]) -> list[UUID]:
+        return [uuid4() if i is None else self._asset(i) for i in assets]
+
     def _scrub(self, value: Any) -> Any:
         return scrub(value, self.names)
 
@@ -305,6 +315,25 @@ def _schema_fields(publication: dict[str, Any]) -> Outcome:
 
 def _batch_fields(document: dict[str, Any]) -> Outcome:
     return ok(name=document["name"], state=document["state"], asset_count=document["asset_count"])
+
+
+def _changed(change: Any) -> dict[str, Any]:
+    batch = change.batch
+    return {
+        "name": batch.name,
+        "state": batch.state.value,
+        "asset_count": len(batch.asset_ids),
+        "changed": [str(one) for one in change.changed],
+    }
+
+
+def _membership_fields(document: dict[str, Any], names: dict[str, str]) -> Outcome:
+    return ok(
+        name=document["name"],
+        state=document["state"],
+        asset_count=document["asset_count"],
+        changed=sorted(scrub(document["changed"], names)),
+    )
 
 
 def _release_fields(document: dict[str, Any]) -> Outcome:
@@ -401,6 +430,33 @@ class Sdk(Surface):
             ids = [uuid4() if i is None else self._asset(i) for i in assets]
             batch = BatchService(ws).create(project_id, name, ids)
             return ok(name=batch.name, state=batch.state.value, asset_count=len(batch.asset_ids))
+
+        return self._try(act)
+
+    def batch_delete(self, target: str, *, confirm: bool) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            BatchService(ws).delete(self._batch(target), confirm=confirm)
+            return ok(deleted=True)
+
+        return self._try(act)
+
+    def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            change = BatchService(ws).add_assets(self._batch(target), self._ids(assets))
+            return _membership_fields(_changed(change), self.names)
+
+        return self._try(act)
+
+    def batch_remove_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            change = BatchService(ws).remove_assets(self._batch(target), self._ids(assets))
+            return _membership_fields(_changed(change), self.names)
+
+        return self._try(act)
+
+    def job_assign(self, assignee: str | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            return ok(assignee=JobService(ws).assign(self.world.job_id, assignee).assignee)
 
         return self._try(act)
 
@@ -607,6 +663,40 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 201), _batch_fields)
 
+    def _membership(self, response: Any) -> Outcome:
+        return self._fold(
+            self._answer(response, 200),
+            lambda body: _membership_fields(
+                {**body["batch"], "changed": body["changed"]}, self.names
+            ),
+        )
+
+    def batch_delete(self, target: str, *, confirm: bool) -> Outcome:
+        response = self.client.delete(
+            f"/batches/{self._batch(target)}", params={"confirm": confirm}
+        )
+        return self._fold(self._answer(response, 204), lambda _: ok(deleted=True))
+
+    def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        response = self.client.post(
+            f"/batches/{self._batch(target)}/assets",
+            json={"asset_ids": [str(one) for one in self._ids(assets)]},
+        )
+        return self._membership(response)
+
+    def batch_remove_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        response = self.client.delete(
+            f"/batches/{self._batch(target)}/assets",
+            params={"id": [str(one) for one in self._ids(assets)]},
+        )
+        return self._membership(response)
+
+    def job_assign(self, assignee: str | None) -> Outcome:
+        response = self.client.put(
+            f"/jobs/{self.world.job_id}/assignee", json={"assignee": assignee}
+        )
+        return self._fold(self._answer(response, 200), lambda body: ok(assignee=body["assignee"]))
+
     def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:
         response = self.client.post(
             f"/jobs/{self.world.job_id}/annotations",
@@ -776,6 +866,41 @@ class Cli(Surface):
         assert code == 1 and "error" in body, (code, body)
         return _envelope(body, self.names)
 
+    def batch_create(self, name: str, *, project: str, assets: list[int | None]) -> Outcome:
+        flags = [f"--asset={one}" for one in self._ids(assets)]
+        code, body = self._run(
+            "batch",
+            "create",
+            "--project",
+            "no-such-project" if project == "unknown" else PROJECT,
+            "--name",
+            name,
+            *flags,
+        )
+        return self._fold(code, body, _batch_fields)
+
+    def batch_delete(self, target: str, *, confirm: bool) -> Outcome:
+        code, body = self._run(
+            "batch", "delete", str(self._batch(target)), *(["--yes"] if confirm else [])
+        )
+        return self._fold(code, body, lambda _: ok(deleted=True))
+
+    def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        return self._membership("add-assets", target, assets)
+
+    def batch_remove_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        return self._membership("remove-assets", target, assets)
+
+    def _membership(self, command: str, target: str, assets: list[int | None]) -> Outcome:
+        flags = [f"--asset={one}" for one in self._ids(assets)]
+        code, body = self._run("batch", command, str(self._batch(target)), *flags)
+        return self._fold(code, body, lambda found: _membership_fields(found, self.names))
+
+    def job_assign(self, assignee: str | None) -> Outcome:
+        who = ["--clear"] if assignee is None else [f"--assignee={assignee}"]
+        code, body = self._run("job", "assign", str(self.world.job_id), *who)
+        return self._fold(code, body, lambda found: ok(assignee=found["assignee"]))
+
     def schema_create(self, classes: list[dict[str, Any]], *, allow_destructive: bool) -> Outcome:
         document = self.scratch / "schema.json"
         document.write_text(json.dumps({"classes": classes}), encoding="utf-8")
@@ -918,8 +1043,15 @@ class Mcp(Surface):
         super().__init__(world, scratch)
         monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
 
-    def _fold(self, tool: str, shape: Callable[[Any], Outcome], **arguments: Any) -> Outcome:
-        result = mcp_call(tool, **arguments)
+    def _fold(
+        self,
+        tool: str,
+        shape: Callable[[Any], Outcome],
+        *,
+        destructive: bool = False,
+        **arguments: Any,
+    ) -> Outcome:
+        result = (mcp_call_destructive if destructive else mcp_call)(tool, **arguments)
         assert not result.is_error, result.content
         body = result.structured_content
         assert body is not None
@@ -943,6 +1075,31 @@ class Mcp(Surface):
             project="no-such-project" if project == "unknown" else PROJECT,
             name=name,
             asset_ids=[str(uuid4() if i is None else self._asset(i)) for i in assets],
+        )
+
+    def batch_delete(self, target: str, *, confirm: bool) -> Outcome:
+        return self._fold(
+            "delete_batch",
+            lambda _: ok(deleted=True),
+            destructive=True,
+            batch_id=str(self._batch(target)),
+            confirm=confirm,
+        )
+
+    def batch_add_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        return self._fold(
+            "add_batch_assets",
+            lambda body: _membership_fields(body, self.names),
+            batch_id=str(self._batch(target)),
+            asset_ids=[str(one) for one in self._ids(assets)],
+        )
+
+    def batch_remove_assets(self, target: str, assets: list[int | None]) -> Outcome:
+        return self._fold(
+            "remove_batch_assets",
+            lambda body: _membership_fields(body, self.names),
+            batch_id=str(self._batch(target)),
+            asset_ids=[str(one) for one in self._ids(assets)],
         )
 
     def annotation_add(self, items: list[dict[str, Any]]) -> Outcome:

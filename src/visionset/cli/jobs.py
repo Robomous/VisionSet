@@ -1,7 +1,7 @@
 # usage: from visionset.cli.jobs import job_app
 """``visionset job`` — the annotator's unit of work, driven from a shell.
 
-Nine commands: ``list``, ``next``, ``progress``, ``start``, ``mark``,
+Eleven commands: ``list``, ``show``, ``assign``, ``next``, ``progress``, ``start``, ``mark``,
 ``confirm-pre-labeled``, ``complete``, ``pre-label``, which invokes shared
 inference inline because a terminal has no dispatcher — ``batch pre-label``'s pattern,
 one job down — and ``cancel-pre-label``, which stops a run started anywhere.
@@ -129,6 +129,83 @@ def job_list(
     )
     if not jobs:
         note(f"Batch {batch} has no jobs; approve it first.")
+
+
+@job_app.command("show")
+def job_show(
+    job: JobArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show one job: its state, assignee, counts, and the batch and schema it answers to."""
+    with opened_workspace(workspace) as service:
+        jobs = JobService(service)
+        found = jobs.get(job)
+        batch = jobs.batch(job)
+        progress = wire.progress_counts(jobs.job_progress(job))
+        payload = {
+            **wire.job(
+                found,
+                batch_id=batch.id,
+                batch_state=batch.state,
+                pre_labeled=jobs.latest_pre_label_run(job),
+            ),
+            "batch_state": batch.state.value,
+            "schema_version": batch.schema_version,
+            "progress": progress,
+        }
+    if json_out:
+        document(payload)
+        return
+    typer.echo(f"Job {found.id}")
+    typer.echo(f"State: {found.state.value}")
+    typer.echo(f"Assignee: {found.assignee or _UNKNOWN}")
+    typer.echo(f"Batch: {batch.id} ({batch.state.value})")
+    typer.echo(
+        "Schema version: "
+        + (_UNKNOWN if batch.schema_version is None else str(batch.schema_version))
+    )
+    typer.echo(
+        "Progress: "
+        + ", ".join(f"{progress[state.value]} {state.value}" for state in AssetProgress)
+    )
+
+
+@job_app.command("assign")
+def job_assign(
+    job: JobArgument,
+    assignee: Annotated[
+        str | None,
+        typer.Option("--assignee", help="Who is working this job. A name, not an account."),
+    ] = None,
+    clear: Annotated[
+        bool, typer.Option("--clear", help="Clear the assignee instead of setting one.")
+    ] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Name who is working a job, or clear it. Legal in any job or batch state."""
+    if clear == (assignee is not None):
+        raise typer.BadParameter("pass exactly one of --assignee NAME or --clear")
+    with opened_workspace(workspace) as service:
+        jobs = JobService(service)
+        assigned = jobs.assign(job, None if clear else assignee)
+        batch = jobs.batch(job)
+        payload = wire.job(
+            assigned,
+            batch_id=batch.id,
+            batch_state=batch.state,
+            pre_labeled=jobs.latest_pre_label_run(job),
+        )
+    if json_out:
+        document(payload)
+        return
+    note(
+        f"Cleared the assignee of job {assigned.id}."
+        if assigned.assignee is None
+        else f"Job {assigned.id} is assigned to {assigned.assignee!r}."
+    )
+    typer.echo(str(assigned.id))
 
 
 @job_app.command("next")

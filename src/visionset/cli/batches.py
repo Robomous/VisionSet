@@ -16,11 +16,9 @@ is what makes the pair safe to chain without any new rule.
 
 ``correct`` opens a correction draft over a completed batch.
 
-**There is no ``batch create``, and none of the membership commands.** A batch is
-born from an ingest; curating one out of an arbitrary subset of assets has no
-caller until a gallery exists to pick that subset in. ``BatchService`` still has
-all four methods — this is a decision about the surface, not about the SDK, and
-it is the same one the REST API made.
+``create``, ``show``, ``repin``, ``add-assets``, ``remove-assets`` and ``delete`` are one
+``BatchService`` call each. ``delete`` asks unless ``--yes``; it lets the kernel refuse a
+completed batch first, so no question is asked about a remedy that does not exist.
 
 ``--jobs-of N`` is the ``BySize`` partition, and no flag spells ``BySegments``.
 That variant's own docstring says the caller has already decided the split, and
@@ -41,6 +39,7 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated, Any, Final
 from uuid import UUID
 
@@ -69,11 +68,12 @@ from visionset.inference import (
     shapes_prose,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
-from visionset.kernel import VisionSetError
+from visionset.kernel import ConfirmationRequired, VisionSetError
 from visionset.kernel.domain import (
     IMPLEMENTED_GEOMETRIES,
     SETTLED_PROGRESS,
     AssetProgress,
+    AssetSort,
     Batch,
     BySize,
     DatasetActor,
@@ -196,6 +196,19 @@ def batch_document(service: WorkspaceService, batch: Batch) -> shapes.Batch:
     )
 
 
+def batch_detail_document(service: WorkspaceService, batch: Batch) -> dict[str, Any]:
+    """The batch with its jobs, as MCP's ``get_batch`` carries it."""
+    batches = BatchService(service)
+    runs = JobService(service).pre_label_runs()
+    return {
+        **batch_document(service, batch),
+        "jobs": [
+            wire.job(j, batch_id=batch.id, batch_state=batch.state, pre_labeled=runs.get(j.id))
+            for j in batches.jobs(batch.id)
+        ],
+    }
+
+
 def approved_note(service: WorkspaceService, approved: Batch) -> None:
     """The line approval prints: the pin, and how many jobs it cut."""
     job_count = len(BatchService(service).jobs(approved.id))
@@ -299,6 +312,19 @@ def batch_assets(
             help="Keep only assets in this state; repeat for several.",
         ),
     ] = None,
+    sort: Annotated[
+        AssetSort,
+        typer.Option(
+            "--sort",
+            help="membership is stored order; confidence is lowest model confidence first, "
+            "unscored last.",
+        ),
+    ] = AssetSort.MEMBERSHIP,
+    limit: Annotated[
+        int | None,
+        typer.Option("--limit", min=1, help="How many assets to return. All from --offset on."),
+    ] = None,
+    offset: Annotated[int, typer.Option("--offset", min=0, help="How many assets to skip.")] = 0,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -312,7 +338,12 @@ def batch_assets(
         batch_service = BatchService(service)
         found = batch_service.get(batch)
         placed, total = batch_service.asset_page(
-            batch, job=job, progress=frozenset(progress) if progress else None
+            batch,
+            job=job,
+            progress=frozenset(progress) if progress else None,
+            sort=sort,
+            limit=limit,
+            offset=offset,
         )
     if json_out:
         document(
@@ -354,6 +385,190 @@ def batch_assets(
             + ", ".join(f"{tally[state]} {state.value}" for state in AssetProgress if tally[state])
             + "."
         )
+
+
+@batch_app.command("create")
+def batch_create(
+    project: ProjectOption,
+    name: Annotated[str, typer.Option("--name", help="What to call the batch.")],
+    asset: Annotated[
+        list[UUID] | None,
+        typer.Option(
+            "--asset",
+            help="An asset of the project to put in; repeat for several. Omit for an empty draft.",
+        ),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Start a draft batch over chosen assets of a project.
+
+    The batch is a draft, so `batch add-assets` and `batch remove-assets` still edit it
+    and `batch approve` is what freezes it. An empty draft is legal; approving one is not.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        created = BatchService(service).create(resolved.id, name, asset or [])
+        payload = batch_detail_document(service, created)
+    _echo(created.id, created.state.value, json_out, payload)
+
+
+@batch_app.command("show")
+def batch_show(
+    batch: BatchArgument,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show one batch: its state, schema pin, progress and jobs."""
+    with opened_workspace(workspace) as service:
+        found = BatchService(service).get(batch)
+        payload = batch_detail_document(service, found)
+        counts = JobService(service).batch_progress(found.id)
+        jobs = BatchService(service).jobs(found.id)
+    if json_out:
+        document(payload)
+        return
+    typer.echo(f"Batch {found.id}  {found.name!r}")
+    typer.echo(f"State: {found.state.value}")
+    typer.echo(
+        "Schema version: "
+        + (_NO_SCHEMA if found.schema_version is None else str(found.schema_version))
+    )
+    typer.echo(f"Assets: {len(found.asset_ids)}")
+    typer.echo(
+        "Progress: " + ", ".join(f"{counts[state]} {state.value}" for state in AssetProgress)
+    )
+    table(
+        ("JOB", "STATE", "ASSETS", "ASSIGNEE"),
+        [(str(j.id), j.state.value, str(len(j.progress)), j.assignee or _NO_SCHEMA) for j in jobs],
+    )
+    if not jobs:
+        note("No jobs yet; approve the batch to cut them.")
+
+
+@batch_app.command("repin")
+def batch_repin(
+    batch: BatchArgument,
+    allow_destructive: Annotated[
+        bool,
+        typer.Option(
+            "--allow-destructive",
+            help="Proceed although the active schema version narrows what the pin allowed. "
+            "Never overrides a refusal because the batch holds annotations the change would break.",
+        ),
+    ] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Move an open batch's schema pin onto the project's current active version.
+
+    Additive changes go through. A narrowing one is refused with
+    DESTRUCTIVE_SCHEMA_CHANGE until `--allow-destructive`; one that would orphan
+    annotations in this batch is SCHEMA_CHANGE_WOULD_ORPHAN and no flag lifts it.
+    Legal only while the batch is approved or in_annotation.
+    """
+    with opened_workspace(workspace) as service:
+        repinned = BatchService(service).repin(batch, allow_destructive=allow_destructive)
+        payload = batch_detail_document(service, repinned)
+    if json_out:
+        document(payload)
+        return
+    note(f"Batch {repinned.id} is pinned to schema version {repinned.schema_version}.")
+    typer.echo(str(repinned.id))
+
+
+def _membership(
+    batch: UUID, assets: list[UUID], json_out: bool, workspace: Path | None, *, add: bool
+) -> None:
+    with opened_workspace(workspace) as service:
+        batches = BatchService(service)
+        change = batches.add_assets(batch, assets) if add else batches.remove_assets(batch, assets)
+        payload = {
+            **batch_detail_document(service, change.batch),
+            "changed": [str(one) for one in change.changed],
+        }
+    if json_out:
+        document(payload)
+        return
+    verb = "Added" if add else "Removed"
+    note(f"{verb} {len(change.changed)} of {len(assets)} asset(s) in batch {change.batch.id}.")
+    for one in change.changed:
+        typer.echo(str(one))
+
+
+@batch_app.command("add-assets")
+def batch_add_assets(
+    batch: BatchArgument,
+    asset: Annotated[
+        list[UUID],
+        typer.Option("--asset", help="An asset of the batch's project; repeat for several."),
+    ],
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Put assets into a draft batch. Adding one it already holds changes nothing.
+
+    All or nothing: an id that is not an asset of the batch's project refuses the
+    whole call. Only a draft is editable.
+    """
+    _membership(batch, asset, json_out, workspace, add=True)
+
+
+@batch_app.command("remove-assets")
+def batch_remove_assets(
+    batch: BatchArgument,
+    asset: Annotated[
+        list[UUID],
+        typer.Option("--asset", help="An asset to take out; repeat for several."),
+    ],
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Take assets out of a draft batch. The assets themselves are not deleted.
+
+    They stay in the project and in every other batch that carries them; only this
+    batch stops listing them. An id the batch does not hold is ignored.
+    """
+    _membership(batch, asset, json_out, workspace, add=False)
+
+
+@batch_app.command("delete")
+def batch_delete(
+    batch: BatchArgument,
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask.")] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Delete a batch, its jobs and their progress.
+
+    The assets, their annotations and every other batch are untouched. A completed
+    batch cannot be deleted, with or without `--yes`. Without `--yes` this asks
+    first, and a non-interactive caller that cannot ask deletes nothing.
+    """
+    with opened_workspace(workspace) as service:
+        batches = BatchService(service)
+        found = batches.get(batch)
+        receipt = batch_detail_document(service, found)
+        if not yes:
+            # The kernel checks the lifecycle before it asks for confirmation, so a
+            # completed batch is refused here without ever prompting for a remedy
+            # that does not exist.
+            try:
+                batches.delete(batch, confirm=False)
+            except ConfirmationRequired:
+                if json_out:
+                    raise
+                typer.confirm(
+                    f"Delete batch {found.name!r}? Its jobs and their progress are destroyed; "
+                    "assets and annotations stay.",
+                    abort=True,
+                )
+        batches.delete(batch, confirm=True)
+    if json_out:
+        document({"deleted": receipt})
+        return
+    note(f"Deleted batch {found.name!r}; its assets and annotations remain.")
+    typer.echo(str(found.id))
 
 
 @batch_app.command("approve")

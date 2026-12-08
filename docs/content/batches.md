@@ -720,6 +720,12 @@ otherwise loop, which is the shape `SchemaChangeWouldOrphan` already argues for.
 
 ```bash
 visionset batch list --project road-signs
+visionset batch create --project road-signs --name curated --asset "$ASSET"
+visionset batch show "$BATCH"
+visionset batch add-assets "$BATCH" --asset "$ASSET"
+visionset batch remove-assets "$BATCH" --asset "$ASSET"
+visionset batch repin "$BATCH" [--allow-destructive]
+visionset batch delete "$BATCH" [--yes]
 visionset batch approve "$BATCH" --jobs-of 100 [--start]
 visionset batch start "$BATCH"
 visionset batch pre-label "$BATCH" CONNECTION [--minimum-confidence FLOAT] [--replace-model-labels] [--geometry SHAPE ...]
@@ -752,10 +758,11 @@ If it is ever wanted it arrives as `--segments FILE.json`.
 `--jobs-of` carries `min=1` at the Click layer, because `BySize.size` is `gt=0` and a pydantic error
 is not a `VisionSetError` - it would print a traceback rather than a sentence.
 
-**There is no `batch create`, and no membership editing.** Both are on the API and on MCP (#281),
-and the CLI is the one surface where they have found no caller: a batch is born from an ingest, and
-picking an arbitrary subset of assets by pasting UUIDs into a shell is what a gallery exists to do
-instead. `BatchService` still has all four methods; this is a decision about this surface alone.
+**`create`, `add-assets`, `remove-assets`, `repin`, `show` and `delete` are each one `BatchService`
+call**, so a CLI-only user can assemble, re-pin and discard a batch without an ingest or a
+correction batch. `delete` asks unless `--yes`, and a `completed` batch is refused before any
+question is asked, because no confirmation lifts `BATCH_IMMUTABLE`. Neither membership edit deletes
+an asset.
 
 `promote` is here rather than under a dataset group because `DatasetService.promote` takes a *batch*
 id and derives the dataset from it - the same argument its route makes.

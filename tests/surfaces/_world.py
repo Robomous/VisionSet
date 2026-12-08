@@ -62,6 +62,9 @@ PRE_LABELED: Final = "pre_labeled"
 """Off the chain: the ``open`` rung with a model's labels on the first two assets,
 one scored 0.9 and one 0.3, and the third left bare."""
 
+DRAFT: Final = "draft"
+"""Off the chain: the ``open`` rung plus a draft batch over the first asset."""
+
 
 @dataclass
 class World:
@@ -69,6 +72,7 @@ class World:
     project_id: UUID | None = None
     dataset_id: UUID | None = None
     batch_id: UUID | None = None
+    draft_id: UUID | None = None
     job_id: UUID | None = None
     release_id: UUID | None = None
     queued_job: UUID | None = None
@@ -76,7 +80,7 @@ class World:
 
 
 def _reached(stage: str, at: str) -> bool:
-    return STAGES.index("open" if stage == PRE_LABELED else stage) >= STAGES.index(at)
+    return STAGES.index("open" if stage in (PRE_LABELED, DRAFT) else stage) >= STAGES.index(at)
 
 
 def build(root: Path, stage: str) -> World:
@@ -103,6 +107,11 @@ def build(root: Path, stage: str) -> World:
             _messy(workspace, world)
         if stage == PRE_LABELED:
             _pre_label(workspace, world)
+        if stage == DRAFT:
+            assert world.project_id is not None
+            world.draft_id = (
+                BatchService(workspace).create(world.project_id, "curated", world.assets[:1]).id
+            )
     finally:
         workspace.close()
     return world

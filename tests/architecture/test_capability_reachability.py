@@ -102,7 +102,7 @@ ACTIONS: Final[dict[Enum, tuple[str, str, str]]] = {
 
 #: The actions a surface does not offer today, each recorded in the coverage table with a
 #: reason. Adding the command or tool empties its entry and must be done in the same change.
-NO_CLI: Final = {BatchAction.REPIN, BatchAction.EDIT_MEMBERSHIP, BatchAction.DELETE}
+NO_CLI: Final[set[Enum]] = set()
 NO_MCP: Final = {JobAction.START}
 
 

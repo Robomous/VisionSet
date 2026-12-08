@@ -471,4 +471,4 @@ annotations is the person named, and the field is legal to set in any job or
 batch state — naming who did a completed job is attribution, not a reopening.
 The name is normalized like every other name (NFC, outer whitespace stripped,
 blank refused with `INVALID_NAME`); an unassigned job reads `"assignee": null`,
-never an absent key.
+never an absent key. `visionset job assign JOB --assignee NAME` and `--clear` do the same from a shell.
