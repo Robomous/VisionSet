@@ -1952,7 +1952,7 @@ second click on the same image. Peak GPU memory is what torch allocated in the p
 | `facebook/sam2.1-hiera-tiny` @ `de431c40` | Apache-2.0, open | cpu, cuda, cuda:1 | Pass on all three. IoU 0.994, 0.988, 0.989; confidence 0.988 to 0.989. cpu 2.1 s, then 0.22 s; cuda 0.27 s, then 0.01 s; cuda:1 0.14 s, then 0.01 s. Peak 502 MiB |
 | `facebook/sam3` @ `3c879f39` | SAM License (`other` on the model card), gated with manual approval; `HF_TOKEN` | cpu, cuda, cuda:1 | Pass on all three. Access was granted to the token's account, and the download took 498 s. IoU 0.986, 0.989, 0.987; confidence 0.985 to 0.990. cpu 11.9 s, then 0.07 s; cuda 0.85 s, then 0.02 s; cuda:1 0.72 s, then 0.01 s. Peak 2,158 to 2,222 MiB |
 | `IDEA-Research/grounding-dino-tiny` @ `a2bb814d` | Apache-2.0, open | cpu, cuda, cuda:1 | Pass on all three on the synthetic fixture. Detection: best box IoU 0.984 (rectangle), 0.984 (circle) and 0.983 (portrait rectangle); top confidence 0.72 to 0.93; the first ask took 3.6 s on cpu and 0.6 s on cuda. Pre-labeling the two-image batch wrote 4 labels with the same IoU, in 9.7 s on cpu, 4.5 s on cuda and 4.4 s on cuda:1. Peak 1,743 to 1,916 MiB. The labels were reviewed, accepted and released |
-| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `pnpm --filter @visionset/browser-inference test:browser` with `VISIONSET_REQUIRE_BROWSER_MODELS=1`: 17 tests, 11 of them in `efficientSam.spec.ts`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 5.9 s and a decode 0.11 to 0.13 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the admitted 41.3 MB from `models.robomous.ai`. The first activation took 5.0 s, and reactivating after a reload took 0.7 s with no second download |
+| EfficientSAM-Ti browser graphs (`b19782d0…`, `843761ca…`) | Code Apache-2.0; no separate weights licence (see above) | Chromium, WebAssembly | Pass. `pnpm --filter @visionset/browser-inference test:browser` with `VISIONSET_REQUIRE_BROWSER_MODELS=1`: 17 tests, 11 of them in `efficientSam.spec.ts`. The browser matched the Python reference mask for every case (SHA-256), and confidence differed by at most 1.8e-7. Encoding took 5.9 s and a decode 0.11 to 0.13 s. `browserSuggestion.spec.ts`: 12 tests in the editor with `VISIONSET_LIVE_MODEL_SMOKE=1`, including the live download of the 41.3 MB from `models.robomous.ai`. The first activation took 5.0 s, and reactivating after a reload took 0.7 s with no second download |
 
 Every release in the run verified, and its manifest carried `provenance` `model`, the expected
 `model_ref` and a confidence on every label. The download time on `cuda` and `cuda:1` was a cache
@@ -2183,9 +2183,9 @@ its GPU. That CPU fallback has since been removed: the same connection is now re
 
 **The browser graphs are pinned by hash, not rebuilt identically.** A fresh `export.py` with the
 locked `browser-models` group (torch 2.15.0, onnx 1.23.2) wrote graphs of the same sizes as the
-admitted ones but with different SHA-256s; the admitted graphs were built with torch 2.14.0 and onnx
+published ones but with different SHA-256s; the published graphs were built with torch 2.14.0 and onnx
 1.22.0. `parity.py` passed on the fresh graphs and wrote a `reference.json` with the same masks and
-confidences. The browser runs above used the admitted graphs, which match the registry.
+confidences. The browser runs above used the published graphs, which match the registry.
 
 **OWLv2 and OWL-ViT on photographs, 2026-12-05.** The script ran
 `google/owlv2-base-patch16-ensemble` @ `cfd3195ba4ea9592eec887ded089f4c08eff231d` and

@@ -308,6 +308,16 @@ and moving the source is not a manifest edit alone: the registry manifest served
 host names the same GitHub commit, and the app refuses a download whose source differs. The
 verdict moves when both are re-pointed together.
 
+Re-pointing is the whole remaining blocker, and it has four parts that move together: the
+manifest's `source` and the weights, training-data and redistribution evidence read at
+`yunyangx/EfficientSAM@1cf49585` (the training-data items then follow the publisher rule above as
+caveats); the registry manifest served from `models.robomous.ai`; the exporter's pinned source in
+`scripts/browser_models/efficientsam/`; and a fresh `parity.py` run, because the conversion's
+provenance names the source. The checkpoint bytes are already the same (size 40,982,470, SHA-256
+`dff858b1...`), so no graph changes. Until then the runtime evidence from
+[#1598](https://github.com/Robomous/VisionSet/pull/1598) is a claim about execution, not about
+admission, and the model is offered for explicit download with its `pending` verdict shown.
+
 The server side is a separate question and is closed for now ([#1501](https://github.com/Robomous/VisionSet/issues/1501)).
 The Hub repository's evidence would admit both EfficientSAM checkpoints as weights, but neither is
 curated, because curating is for a model that is useful and that the driver can load: they load only

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  ADMITTED_BROWSER_MODELS,
+  OFFERED_BROWSER_MODELS,
   EFFICIENT_SAM_TI_ADMISSION,
   EFFICIENT_SAM_TI_MANIFEST,
   offerable,
@@ -27,7 +27,7 @@ describe("the admission's offers", () => {
 
 describe("offerable", () => {
   it("offers the pending EfficientSAM-Ti for explicit download", () => {
-    expect(ADMITTED_BROWSER_MODELS).toEqual([EFFICIENT_SAM_TI_ADMISSION]);
+    expect(OFFERED_BROWSER_MODELS).toEqual([EFFICIENT_SAM_TI_ADMISSION]);
   });
 
   it("never offers a manifest whose evidence records a restriction", () => {
