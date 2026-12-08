@@ -144,6 +144,7 @@ let connections: Record<string, unknown>[] = [];
 let answerOf: (assetId: string) => Record<string, unknown> = (assetId) => proposalSet(assetId);
 let acceptRefusal: { status: number; code: string } | null = null;
 let hold: { wait: Promise<void>; release: () => void } | null = null;
+let assetProgress: "unannotated" | "accepted" = "unannotated";
 
 function held(): { release: () => void } {
   let release = (): void => {};
@@ -175,8 +176,8 @@ function assetRow(assetId: string, hash: string): Record<string, unknown> {
     source_id: null,
     ingested_at: null,
     job_id: JOB,
-    progress: "unannotated",
-    allowed_actions: assetActions("unannotated", { batchState: "in_annotation" }),
+    progress: assetProgress,
+    allowed_actions: assetActions(assetProgress, { batchState: "in_annotation" }),
     annotation_count: 0,
     min_confidence: null,
     model_count: 0,
@@ -225,6 +226,7 @@ beforeEach(() => {
   answerOf = (assetId) => proposalSet(assetId);
   acceptRefusal = null;
   hold = null;
+  assetProgress = "unannotated";
   vi.stubGlobal("matchMedia", (query: string) => ({ media: query, matches: true, addEventListener: () => {}, removeEventListener: () => {} }));
   stubResizeObserver();
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -424,6 +426,27 @@ describe("reviewing and accepting", () => {
     await waitFor(() => expect(writes().map((one) => one.method)).toEqual(["DELETE", "POST"]));
     const [created] = JSON.parse(writes()[1]!.body) as Record<string, unknown>[];
     expect(created?.["suggested_by"]).toEqual({ connection_id: DETECTOR, prompt: "text_detect", task: "detect" });
+  });
+
+  it("sends and stores every accepted geometry in the asset's own pixels, unscaled", async () => {
+    await openPage();
+    await propose();
+    await waitFor(() => expect(rows()).toHaveLength(7));
+    await userEvent.click(screen.getByTestId("proposal-accept-shown"));
+    await waitFor(() => expect(accepts()).toHaveLength(1));
+    const { proposals } = JSON.parse(accepts()[0]!.body) as { proposals: { id: string; geometry: unknown }[] };
+    const offered = new Map(mixedProposals().map((one) => [one["id"], one["geometry"]]));
+    expect(proposals.length).toBeGreaterThan(0);
+    for (const one of proposals) expect(one.geometry).toEqual(offered.get(one.id));
+    expect(stored.find((row) => (row["geometry"] as { type: string }).type === "bbox")?.["geometry"]).toEqual({ type: "bbox", x: 10, y: 10, width: 40, height: 30 });
+  });
+
+  it("offers no proposal run on a frame whose labels are protected", async () => {
+    assetProgress = "accepted";
+    await openPage();
+    expect(screen.queryByTestId("proposal-run")).toBeNull();
+    expect(asks()).toHaveLength(0);
+    expect(accepts()).toHaveLength(0);
   });
 
   it("a stale acceptance keeps the candidates and says to propose again", async () => {

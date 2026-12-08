@@ -617,12 +617,49 @@ range, or a `PROPOSAL_STALE` / `PROPOSAL_MISMATCH` refusal, drops the proposals 
 asks nothing again; another sequence on screen only hides them. The timeline and run model (`trackTimelineModel.ts`, `trackRunModel.ts`) are pure and
 unit-tested; the behavior in a browser is `frontend/app/e2e/trackTimeline.spec.ts`.
 
-### Remaining work
+## Acceptance of the 2D editor
 
-Raster masks:
+What the 2D editor supports today, and the evidence behind each row. The tests named are the ones
+that fail when the behavior breaks; the paths are under `frontend/`.
 
-- a merge, split or polygon-region control on `maskRegionCommand`
-- panoptic ownership, once thing and stuff ownership is decided
+| Workflow | Manual authoring | Assisted proposals | Evidence |
+| --- | --- | --- | --- |
+| Box | draw, move, resize, nudge | yes | `app/e2e/bbox.spec.ts` |
+| Oriented box | draw, rotate, canonical angle on save | yes | `app/e2e/obb.spec.ts` |
+| Polygon | draw, vertex edit, split, merge | yes | `app/e2e/polygon.spec.ts`, `app/e2e/precision-editing.spec.ts` |
+| Polyline, lane | extend, cut, join, smooth, per-vertex visibility | yes | `app/e2e/lane-editing.spec.ts` |
+| Raster mask | brush, erase, pixel-exact round trip | yes | `app/e2e/mask.spec.ts` |
+| Pose | place, correct and hide joints | yes, behind a detector | `app/e2e/pose.spec.ts` |
+| Classification tag | frame tags, per-tag review | yes | `app/e2e/tags.spec.ts`, `ui-core/src/annotator/reviewNavigation.test.tsx` |
+| 2D track | observe, unobserve, gaps, split, merge, reset from here, proposals | detection association | `app/e2e/trackTimeline.spec.ts`, `ui-core/src/annotator/trackRepair.test.tsx` |
+
+Assisted proposals are a separate layer from manual authoring: a candidate is drawn and written
+nowhere until it is accepted, then it is a reviewed label that carries its model and composite
+stages. `ui-core/src/annotator/proposalReviewFlow.test.tsx` holds the contract: selective accept
+and reject, one undo step per acceptance, a stale or cancelled answer dropped, geometry sent and
+stored in the asset's own pixels, and no proposal run on a frame whose labels are protected.
+That a task *can* be proposed is a statement about the editor; which models are admitted to do so
+is owned by [the support matrix](../../support-matrix.md) and
+[model admission](../backend/model-admission.md), and is not repeated here.
+
+Mixed geometry: `app/cycle/annotation-conformance.spec.ts` saves, reloads and exports a frame with
+a box, a rotated box, a polygon, a polyline and a tag. A mask and a pose are carried in their own
+layers and are covered together by `proposalReviewFlow.test.tsx` and `posesPage.test.tsx`; no
+single browser test saves all of them on one frame.
+
+### Evidence that is automated, not a person's review
+
+The desktop and tablet-width claims rest on Playwright assertions of layout, overflow and touch
+gestures (`app/e2e/touch.spec.ts`, `lane-editing.spec.ts`, `precision-editing.spec.ts`,
+`trackTimeline.spec.ts`, `review-queue.spec.ts`). The only committed annotator screenshot
+baseline is desktop, light and dark. No person's visual review of a tablet viewport is recorded.
+Mask, box, OBB and polygon have no tablet-specific test.
+
+### Not supported
+
+- A merge, split or polygon-region control on `maskRegionCommand`.
+- Panoptic ownership, until thing and stuff ownership is decided; a panoptic output is refused.
+- Track reset from here has unit coverage only, no browser test.
 
 ## Zero runtime dependencies
 
