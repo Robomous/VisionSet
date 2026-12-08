@@ -28,15 +28,19 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from visionset.kernel.adapters.process_owner import describe_owner, is_gone
 from visionset.kernel.domain import (
     ASSET_WITHHOLDINGS,
     SEQUENCE_KINDS,
+    TRACK_PROPOSAL_JOB_TYPE,
+    TRACK_PROPOSALS_RESULT_KEY,
     Annotation,
     AnnotationJob,
     AnnotationOperation,
     AnnotationSchema,
     AssetAction,
     AssetProgress,
+    BackgroundJobState,
     Batch,
     FrameOccurrence,
     InferenceProvenance,
@@ -49,6 +53,7 @@ from visionset.kernel.domain import (
     TrackProposal,
     TrackProposalFrame,
     TrackProposalOrigin,
+    TrackProposalSet,
     TrackStatus,
     track_geometry_kind,
     track_proposal_matches,
@@ -57,6 +62,7 @@ from visionset.kernel.errors import (
     AnnotationAlreadyObserved,
     AnnotationNotAtOccurrence,
     AssetNotInBatch,
+    BackgroundJobNotFound,
     BatchNotFound,
     FrameOccurrenceNotFound,
     InvalidAnnotation,
@@ -74,6 +80,7 @@ from visionset.kernel.errors import (
     TrackGeometryMismatch,
     TrackMergeWithItself,
     TrackNotFound,
+    TrackProposalsNotReady,
     TrackSourceMismatch,
     TrackSplitEmpty,
     WorkspaceCorrupt,
@@ -123,6 +130,52 @@ class TrackService:
         with self._workspace.unit_of_work() as uow:
             self._sources.require_source(uow, source_id)
             return [_detail(uow, track) for track in uow.tracks.list(source_id)]
+
+    def proposals(self, job_id: UUID, run_id: UUID | None = None) -> TrackProposalRun:
+        """The tracks a succeeded tracking run of the job proposed. Nothing here is stored.
+
+        ``run_id`` names the run; omitted, the job's newest tracking run is read,
+        whichever surface started it. A run is a background job row, queued for a
+        dispatcher or written ``running`` by an inline caller, and its result is
+        the only place the proposals live.
+
+        Raises:
+            BackgroundJobNotFound: the run is not a tracking run of this job, or
+                the job has none.
+            TrackProposalsNotReady: the run is queued or running, failed, was
+                cancelled, or is held by a process that ended without settling it.
+        """
+        queue = self._workspace.job_queue
+        if run_id is None:
+            row = next(
+                (
+                    one
+                    for one in queue.list(types={TRACK_PROPOSAL_JOB_TYPE})
+                    if one.payload.get("job_id") == str(job_id)
+                ),
+                None,
+            )
+            if row is None:
+                raise BackgroundJobNotFound(f"job {job_id} has no tracking run")
+        else:
+            row = queue.get(run_id)
+            if (
+                row is None
+                or row.type != TRACK_PROPOSAL_JOB_TYPE
+                or row.payload.get("job_id") != str(job_id)
+            ):
+                raise BackgroundJobNotFound(f"no tracking run {run_id} of job {job_id}")
+        if row.state is BackgroundJobState.RUNNING and is_gone(row.worker):
+            raise TrackProposalsNotReady(
+                f"tracking run {row.id} was held by {describe_owner(row.worker)}, which ended "
+                "without finishing it, so it will propose nothing; propose again"
+            )
+        found = row.result.get(TRACK_PROPOSALS_RESULT_KEY)
+        if row.state is not BackgroundJobState.SUCCEEDED or found is None:
+            raise TrackProposalsNotReady(
+                f"tracking run {row.id} is {row.state.value} and has proposed nothing to read"
+            )
+        return TrackProposalRun(row.id, TrackProposalSet.model_validate(found))
 
     def status(self, track_id: UUID, batch_id: UUID) -> TrackStatus:
         """How far the batch's work on the track's observed assets has got.
@@ -956,6 +1009,14 @@ class TrackProposalAcceptance:
     tracks: tuple[TrackDetail, ...]
     annotations_written: int
     already_accepted: int
+
+
+@dataclass(frozen=True, slots=True)
+class TrackProposalRun:
+    """A tracking run's id and the tracks it proposed."""
+
+    run_id: UUID
+    proposals: TrackProposalSet
 
 
 def _require_recognised_tracks(

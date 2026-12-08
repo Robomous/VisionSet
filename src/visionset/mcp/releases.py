@@ -12,20 +12,23 @@ it is also the one comparison in the system that is **case-sensitive**, opposite
 to a project name, and that rule is a kernel read rather than something spelled
 here.
 
+``list_release_assets`` and ``list_asset_releases`` are the two bounded membership
+reads: which assets a release froze, paged and optionally by fold, and which releases
+froze one asset. Neither returns annotations or the manifest document.
+
 ``get_release`` folds into ``list_releases``: the listing already carries every
 published field, so a second tool to fetch one row is a round trip for nothing.
 
 ``get_split_report`` is the one split tool: counts per fold and warnings, never a
 list of ids.
 
-Two candidates are **dropped**. ``get_release_manifest`` returns the whole frozen
-document — every asset, every annotation — which for a real dataset is a token
-bill an agent cannot afford and does not need, since ``verify_release`` answers
-"is it intact" and ``export_release`` writes the contents where a trainer can
-read them. ``get_release_assignment`` returns the train/val/test folds as three
-lists of ids, which is the same information ``export_release`` puts on disk in
-the form anything downstream actually consumes; what an agent can use of the folds
-without the ids is ``get_split_report``.
+Two candidates are **not offered as such**. ``get_release_manifest`` returns the whole
+frozen document — every asset, every annotation — which for a real dataset is a token
+bill an agent cannot afford, since ``verify_release`` answers "is it intact" and
+``export_release`` writes the contents where a trainer can read them.
+``get_release_assignment`` returns the folds as three unbounded lists of ids. What
+an agent can ask instead is ``list_release_assets``: the same membership and folds,
+a page at a time.
 
 **Export is synchronous**, a stated limit rather than an oversight: launch-and-
 poll needs a row to poll, a row needs a table, and a table needs a migration.
@@ -35,18 +38,21 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Annotated, Final
+from uuid import UUID
 
-from pydantic import Field, StrictBool
+from pydantic import ConfigDict, Field, StrictBool, with_config
+from typing_extensions import TypedDict
 
 from visionset import wire
 from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, tracked_run
 from visionset.jobs.settings import export_budget
-from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitRecipe
+from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitFold, SplitRecipe
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
+    IngestService,
     PreprocessingRecipeService,
     ProjectService,
     QualityService,
@@ -54,7 +60,7 @@ from visionset.kernel.services import (
     replay_report,
 )
 from visionset.mcp._errors import Refusal, refused
-from visionset.mcp._resolve import ProjectRef
+from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.preprocessing import registry as preprocessing_registry
 from visionset.wire import shapes
@@ -135,6 +141,95 @@ def list_releases(project: ProjectRef) -> shapes.Page[shapes.Release]:
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         found = ReleaseService(workspace).list(dataset.id)
     return wire.page([wire.release(r) for r in found])
+
+
+@with_config(ConfigDict(extra="forbid"))
+class ReleaseAsset(TypedDict):
+    asset_id: str
+    content_hash: str
+    modality: str
+    width: int | None
+    height: int | None
+    annotation_count: int
+    split: str | None
+
+
+DEFAULT_RELEASE_PAGE: Final = 100
+MAX_RELEASE_PAGE: Final = 1_000
+
+
+def list_release_assets(
+    project: ProjectRef,
+    tag: TagRef,
+    split: Annotated[
+        SplitFold | None,
+        Field(description="Only the assets of this fold. Refused when the release has no split."),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(ge=1, le=MAX_RELEASE_PAGE, description="How many assets to return."),
+    ] = DEFAULT_RELEASE_PAGE,
+    offset: Annotated[int, Field(ge=0, description="How many assets to skip.")] = 0,
+) -> shapes.Page[ReleaseAsset]:
+    """List the assets a release froze, a page at a time, without its annotations.
+
+    Read from the release's frozen manifest, never from the dataset as it stands
+    now, so a later edit cannot change the answer. Each row names the asset, its
+    content hash, modality, size, how many annotations it carried and its `split`
+    fold (null when the release was published without a recipe). The order is the
+    manifest's own, by content hash then id, and is the same on every call.
+    `total` counts every asset matched, after `split`, and does not change as you
+    page; an offset past the end is an empty page.
+
+    `split` narrows to one fold, computed from the manifest's recipe like
+    `get_split_report`; a release published without one is refused
+    (`NO_SPLIT_RECIPE`). Defaults to 100 assets a page, at most 1000.
+    """
+    with opened_workspace() as workspace:
+        releases = ReleaseService(workspace)
+        release = releases.resolve(project, tag)
+        manifest = releases.manifest(release.id)
+        folds: dict[UUID, str] = {}
+        if split is not None or manifest.split is not None or release.split is not None:
+            assignment = releases.assignment(release.id)
+            for name in ("train", "val", "test"):
+                folds.update({one: name for one in getattr(assignment, name)})
+    held = [one for one in manifest.assets if split is None or folds.get(one.asset_id) == split]
+    rows: list[ReleaseAsset] = [
+        {
+            "asset_id": str(one.asset_id),
+            "content_hash": one.content_hash,
+            "modality": one.modality,
+            "width": one.width,
+            "height": one.height,
+            "annotation_count": len(one.annotations),
+            "split": folds.get(one.asset_id),
+        }
+        for one in held[offset : offset + limit]
+    ]
+    return {"items": rows, "total": len(held)}
+
+
+def list_asset_releases(
+    project: ProjectRef,
+    asset_id: Annotated[str, Field(description="The asset to look up, by id.")],
+) -> shapes.Page[shapes.Release]:
+    """List the releases that froze this asset, oldest first.
+
+    Answers "which published snapshots contain this asset", which is what decides
+    whether removing or relabeling it would reach a release (it never does: a
+    release is immutable). Each row is the same as in `list_releases`. An asset no
+    release holds is an empty page; an asset that is not this project's is refused
+    (`ASSET_NOT_FOUND`).
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        asset = IngestService(workspace).asset(resolved.id, identifier(asset_id, what="asset_id"))
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        service = ReleaseService(workspace)
+        tags = service.tags_naming(dataset.id, [asset.id]).get(asset.id, ())
+        found = [one for one in service.list(dataset.id) if one.tag in tags]
+    return wire.page([wire.release(one) for one in found])
 
 
 def verify_release(project: ProjectRef, tag: TagRef) -> shapes.ReleaseVerification:

@@ -196,6 +196,7 @@ from visionset.inference.stub_provider import (
 )
 from visionset.inference.suggestions import Suggestion, suggest
 from visionset.inference.tracking import TrackingPlan, plan_tracks, propose_tracks
+from visionset.inference.tracking_run import record_tracking_run, track_proposals_result
 from visionset.inference.transformers_provider import (
     GroundingDinoProvider,
     LocalTransformersProvider,
@@ -360,6 +361,8 @@ __all__ = [
     "propose",
     "propose_tracks",
     "plan_tracks",
+    "record_tracking_run",
+    "track_proposals_result",
     "TrackingPlan",
     "propose_pipeline",
     "propose_pose_pipeline",

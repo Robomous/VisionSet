@@ -680,6 +680,11 @@ class TrackProposalSet(TypedDict):
 
 
 @closed
+class TrackProposalRun(TrackProposalSet):
+    run_id: str
+
+
+@closed
 class FrameOccurrence(TypedDict):
     id: str
     source_id: str

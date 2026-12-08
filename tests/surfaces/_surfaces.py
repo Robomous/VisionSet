@@ -141,6 +141,12 @@ def _envelope(body: dict[str, Any], names: dict[str, str]) -> Outcome:
     return refused(error["code"], scrub(detail, names))
 
 
+def _target_batch(world: World, batch: str | None) -> UUID | None:
+    if batch is None:
+        return None
+    return uuid4() if batch == "unknown" else world.batch_id
+
+
 def _failure_fields(failures: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     return sorted((Path(f["name"]).name, f["kind"], f["reason"]) for f in failures)
 
@@ -512,13 +518,17 @@ class Sdk(Surface):
 
         return self._try(act)
 
-    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+    def ingest(
+        self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
+    ) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
 
         def act(ws: WorkspaceService) -> Outcome:
             project_id = uuid4() if project == "unknown" else self.world.project_id
             source = SourceService(ws).register_images(project_id, directory)
-            run = IngestService(ws).ingest(source.id, batch_name=batch_name)
+            run = IngestService(ws).ingest(
+                source.id, batch_id=_target_batch(self.world, batch), batch_name=batch_name
+            )
             return _ingest_fields(
                 self.world,
                 processed=run.read + run.failed,
@@ -694,7 +704,9 @@ class Rest(Surface):
             lambda body: ok(state=body["pre_label_run"]["state"]),
         )
 
-    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+    def ingest(
+        self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
+    ) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
         project_id = uuid4() if project == "unknown" else self.world.project_id
         parts = [
@@ -709,7 +721,12 @@ class Rest(Surface):
         launched = self._answer(
             self.client.post(
                 f"/sources/{source['id']}/ingest-jobs",
-                json={} if batch_name is None else {"batch_name": batch_name},
+                json={
+                    **({} if batch_name is None else {"batch_name": batch_name}),
+                    **(
+                        {} if batch is None else {"batch_id": str(_target_batch(self.world, batch))}
+                    ),
+                },
             ),
             202,
         )
@@ -836,7 +853,9 @@ class Cli(Surface):
         )
         return self._fold(code, body, lambda document: _export_fields(document, tree_hashes(dest)))
 
-    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+    def ingest(
+        self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
+    ) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
         argv = [
             "ingest",
@@ -844,7 +863,12 @@ class Cli(Surface):
             "--project",
             "no-such-project" if project == "unknown" else PROJECT,
         ]
-        code, body = self._run(*argv, *([] if batch_name is None else ["--batch-name", batch_name]))
+        target = _target_batch(self.world, batch)
+        code, body = self._run(
+            *argv,
+            *([] if batch_name is None else ["--batch-name", batch_name]),
+            *([] if target is None else ["--batch-id", str(target)]),
+        )
         return self._fold(
             code,
             body,
@@ -1001,7 +1025,9 @@ class Mcp(Surface):
             allow_lossy=allow_lossy,
         )
 
-    def ingest(self, folder: str, *, project: str, batch_name: str | None) -> Outcome:
+    def ingest(
+        self, folder: str, *, project: str, batch_name: str | None, batch: str | None = None
+    ) -> Outcome:
         directory = write_folder(self.scratch / "drop", folder)
         return self._fold(
             "ingest",
@@ -1015,6 +1041,7 @@ class Mcp(Surface):
             project="no-such-project" if project == "unknown" else PROJECT,
             path=str(directory),
             batch_name=batch_name,
+            batch_id=None if batch is None else str(_target_batch(self.world, batch)),
         )
 
     def import_dataset(self, source: str, *, lossy: bool, consent: list[str]) -> Outcome:

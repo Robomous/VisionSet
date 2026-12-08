@@ -33,7 +33,7 @@ handling for one GIL.
 | `inference.check_integrity` | `visionset/jobs/integrity.py` | `POST /inference/connections/{id}/check-integrity` |
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
-| `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals` |
+| `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals`; MCP `propose_tracks` writes the same row inline |
 
 Several operations can report progress for minutes. A weight download may be
 gigabytes, an integrity check reads every byte of them, and pre-labeling is one
@@ -47,7 +47,10 @@ check-integrity`, `visionset job pre-label`, `visionset batch pre-label`, and
 no worker. The MCP pre-label tools run inline too. An inline pre-label run is still
 a row: it is written `running` and its `worker` names its process as
 `inline:<machine>:<pid>:<start ticks>`, so it takes part in the one-live-run rule below
-and a crash leaves a row that says whose it was.
+and a crash leaves a row that says whose it was. MCP `propose_tracks` records its tracking run the
+same way, so `get_track_proposals` and `GET /jobs/{id}/track-proposals/{run_id}` read its
+proposals after the call; a row whose process ended without settling it is reported as never
+going to propose anything.
 
 **A pre-labeling row is keyed by the annotation job it is over**, `annotation_job_id`
 in its payload beside the `batch_id` that leads to the pinned schema. A batch is

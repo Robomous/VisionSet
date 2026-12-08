@@ -21,9 +21,8 @@ from mcp.server.mcpserver import Context
 from pydantic import BaseModel, ConfigDict, Field
 
 from visionset import wire
-from visionset.inference import named_prompt
-from visionset.inference import propose_tracks as run_tracking
-from visionset.kernel import InvalidSequenceRange, ProposalMismatch
+from visionset.inference import named_prompt, record_tracking_run
+from visionset.kernel import InvalidSequenceRange, ProposalMismatch, TrackProposalsNotReady
 from visionset.kernel.domain import (
     MAX_ASSOCIATION_GAP,
     MAX_TRACKING_OCCURRENCES,
@@ -204,6 +203,33 @@ def unobserve_track(
     return wire.track(found)
 
 
+def unobserve_tracks(
+    job_id: JobRef,
+    track_id: TrackRef,
+    occurrence_ids: Annotated[
+        list[str],
+        Field(
+            description="The frame occurrences to stop observing, by id.",
+            min_length=1,
+        ),
+    ],
+) -> shapes.Track:
+    """Remove the track's observations at several occurrences, all or none. The annotations stay.
+
+    Every occurrence is checked before any observation is removed, in one
+    transaction: a refusal at any of them - the track observes nothing there, or
+    the observed asset's labeling is over - leaves the track as it was. A repeated
+    occurrence counts once.
+    """
+    with opened_workspace() as workspace:
+        found = TrackService(workspace).unobserve_many(
+            identifier(job_id, what="job_id"),
+            identifier(track_id, what="track_id"),
+            [identifier(one, what="occurrence_id") for one in occurrence_ids],
+        )
+    return wire.track(found)
+
+
 def set_track_class(job_id: JobRef, track_id: TrackRef, label_class: LabelClassRef) -> shapes.Track:
     """Give a track and every annotation it observes a new class, in one transaction.
 
@@ -372,11 +398,18 @@ def propose_tracks(
         float | None, Field(ge=0.0, le=1.0, description="Detections below this are not linked.")
     ] = None,
     ctx: Context[Any, Any] | None = None,
-) -> shapes.TrackProposalSet:
-    """Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing.
+) -> shapes.TrackProposalRun:
+    """Run a detector over a range of a sequence and link its boxes into tracks.
+
+    Writes nothing to the dataset.
 
     Blocks until the run is done: one forward pass per distinct asset, so expect
-    minutes (send a `progressToken` to receive progress). Boxes of one class are
+    minutes (send a `progressToken` to receive progress). The run is recorded
+    under a `run_id`, named in every progress message and in the answer, and its
+    proposals stay readable with `get_track_proposals` after the call: if the
+    answer is lost, read them there rather than running again. Cancelling the
+    request, as a client's timeout may, stops the run, which then proposes
+    nothing. Boxes of one class are
     linked frame to frame by overlap, deterministically; a position the detector
     found nothing at is a gap, never filled in, and a repeated frame is two
     occurrences with two boxes. The run stops before the first occurrence whose
@@ -393,9 +426,15 @@ def propose_tracks(
     """
     if start > end:
         raise InvalidSequenceRange(f"the range starts at {start}, after its end {end}")
+    message = "Tracking occurrences"
+
+    def recorded(run_id: UUID) -> None:
+        nonlocal message
+        message = f"Tracking occurrences (run {run_id}; read with get_track_proposals)"
+
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved = InferenceConnectionService(workspace).resolve(connection)
-        proposed = run_tracking(
+        run_id, proposed = record_tracking_run(
             workspace,
             job_id=identifier(job_id, what="job_id"),
             connection_id=resolved.id,
@@ -408,13 +447,50 @@ def propose_tracks(
             mode=mode,
             prompt=named_prompt(prompt),
             minimum_confidence=minimum_confidence,
-            on_progress=lambda done, total: report(done, total, "Tracking occurrences"),
+            on_recorded=recorded,
+            on_progress=lambda done, total: report(done, total, message),
             should_stop=call_cancelled,
         )
     if proposed is None:
         anyio.from_thread.check_cancelled()
-        raise RuntimeError("a tracking run stops only when its request is cancelled")
-    return wire.track_proposal_set(proposed)
+        raise TrackProposalsNotReady(
+            f"tracking run {run_id} was cancelled and proposed nothing; propose again"
+        )
+    return wire.track_proposal_run(run_id, proposed)
+
+
+def get_track_proposals(
+    job_id: JobRef,
+    run_id: Annotated[
+        str | None,
+        Field(
+            description=(
+                "The tracking run, by the `run_id` `propose_tracks` answered or reported in "
+                "its progress. Omit to read the job's newest tracking run."
+            )
+        ),
+    ] = None,
+) -> shapes.TrackProposalRun:
+    """Read the tracks a finished tracking run of this job proposed. Writes nothing.
+
+    For a `propose_tracks` call whose answer was lost: a run its request did not
+    cancel keeps going, and its proposals are here once it succeeded, under the
+    same `run_id` and the same track and box ids. A run started over the API
+    reads the same way.
+
+    BACKGROUND_JOB_NOT_FOUND for a run that is not this job's tracking run, or a
+    job with none; TRACK_PROPOSALS_NOT_READY while it is still running, once it
+    failed or was cancelled, or when the server running it stopped first - propose
+    again then. Pass `origin` and the chosen `tracks` unchanged to
+    `accept_track_proposals`, which refuses them with PROPOSAL_STALE if what they
+    were proposed against has changed since.
+    """
+    with opened_workspace() as workspace:
+        found = TrackService(workspace).proposals(
+            identifier(job_id, what="job_id"),
+            None if run_id is None else identifier(run_id, what="run_id"),
+        )
+    return wire.track_proposal_run(found.run_id, found.proposals)
 
 
 def accept_track_proposals(

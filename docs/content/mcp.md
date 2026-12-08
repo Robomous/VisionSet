@@ -130,7 +130,7 @@ the exact tool names, parameters, and descriptions served to clients.
 
 | | |
 | --- | --- |
-| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. Synchronous. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
+| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. `batch_id` adds to an existing draft batch of the project instead (and excludes `batch_name`), `source_name` names the source. Synchronous. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
 | `list_sources` | The folders a project was built from, and the clips a browser import declared for it - read-only, both kinds. |
 | `backfill_thumbnails` | Render previews that are missing. |
 | `inspect_import` | What importing a labeled dataset from a local directory would do and drop. Writes nothing. |
@@ -185,7 +185,10 @@ wants the steps apart.
 | `cancel_pre_label` | Stop the pre-labeling run under way on a job, whichever surface started it; answers `get_job`'s shape. Cancelling a `pre_label_*` request stops its own run the same way, between whole frames. |
 | `propose_annotations` | Ask a model what it would label on one asset of a job. Writes nothing; geometry in the asset's native pixels. |
 | `accept_proposals` | Store selected proposals, all or none, as `pre_labeled` (default) or, when a person accepts them, `annotated`. Never replaces a stored label. |
-| `list_project_assets` | Every asset in the project, paged - including one removed from every batch. |
+| `list_project_assets` | Every asset in the project, paged - including one removed from every batch. `source_id` narrows it to one source. |
+| `get_asset` | One asset's metadata, with no image bytes. |
+| `list_asset_batches` | Every batch that carries an asset, oldest membership first. |
+| `get_asset_points` | A point-cloud scan's points, thinned to at most 20000, in the scan's own frame. |
 | `get_asset_image` | **Look at the pixels.** See below. |
 | `get_calibration` | The camera calibration of a source, or of one asset (its override and the one that applies). Exactly one of `source_id` and `asset_id`. See [sources.md](sources.md#camera-calibration). |
 | `set_calibration` | State a source's calibration, or override it for one asset; replaces whole. Refuses one measured at another size, and replacing one that 3D labels resolve to with a different one. |
@@ -256,10 +259,14 @@ annotation already drawn at each (see
 | `start_track` | Create a track of an annotation's class and observe the annotation with it, in one write: a refusal leaves no empty track. The class is judged against the batch's pinned version. |
 | `observe_track` | Attach an annotation drawn at an occurrence's asset, through the job carrying it. A `pre_labeled` asset is refused: a person edits or confirms it first. |
 | `unobserve_track` | Detach one observation; the annotation stays. |
+| `unobserve_tracks` | Detach several observations in one transaction, all or none; the annotations stay. |
 | `set_track_class` | Rename a track and every annotation it observes, in one transaction. |
 | `merge_tracks` | Absorb one track into another of the same source, class and geometry type. |
 | `split_track` | Cut a track at an occurrence; answers `{kept, created}`. |
 | `delete_track` | Delete a track, and its annotations with `with_annotations`. No confirmation. |
+| `propose_tracks` | Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing to the dataset; the run is recorded as a job. |
+| `get_track_proposals` | Read the proposals of a finished tracking run of a job, for a `propose_tracks` call whose answer was lost. Writes nothing. |
+| `accept_track_proposals` | Store proposed tracks as a person's acceptance, all or none. Only on a person's explicit say-so. |
 
 Every write but `create_track` names the job acting, and the job must carry every observed asset
 the operation touches at a writable progress - a job holding some of a track's assets cannot
@@ -274,6 +281,8 @@ annotation write already did. There is no `get_track`; every write answers the w
 | `list_dataset_changes` | The trunk's append-only log, oldest first: each promotion that added assets and each removal. Paged with `limit` (100 by default, at most 1000) and `offset`. Writes nothing. |
 | `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold, or `group_by: "sequence"` with `block_size` to keep each block of a clip or imported sequence in one fold (`SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or a fold would be empty). Refuses while an open batch holds unreviewed work; `allow_unreviewed` is the human's consent. |
 | `list_releases` | Everything published, with counts and hashes. |
+| `list_release_assets` | The assets a release froze, paged, with each one's fold; `split` narrows to one fold. |
+| `list_asset_releases` | The releases that froze one asset. |
 | `verify_release` | Re-hash every blob a release names. |
 | `get_split_report` | What a release's split recipe cut: assets, units and annotations per class for each fold, the requested and actual share, and `warnings` (stable `code` and `message`, an open set). No asset ids. A release with no recipe is refused with `NO_SPLIT_RECIPE`. |
 | `get_quality_report` | What is wrong with a dataset (no `tag`), a release (`tag`) or a release for one export context (`tag` and `target` or `format`): issues by `severity`, each with a stable `code`, `remedy`, `count`, capped sorted `evidence` and `guard`, the error code that refuses on it today or null for a check only the report makes. It reads and never fixes, and it cannot judge whether a label is right. See [quality](quality.md). |
@@ -621,7 +630,7 @@ the surfaces listed below.
 
 **Folded into a parent**, because the parent already reads it and a second tool is a second round
 trip: `get_project_dataset`, `get_dataset`, `list_schema_versions`, `get_source`,
-`list_batch_jobs`, `get_job_progress`, `get_asset`, `get_release`.
+`list_batch_jobs`, `get_job_progress`, `get_release`.
 
 **Folded into `ingest`**: `register_image_source`, `start_ingest`. Registering a directory of
 point-cloud scans, `POST /projects/{id}/sources/point-clouds` over REST, is `ingest` with a
@@ -630,14 +639,22 @@ point-cloud scans, `POST /projects/{id}/sources/point-clouds` over REST, is `ing
 **Dropped, no poll to make**: `get_ingest_job`, `list_ingest_jobs`, `resume_ingest` - see the
 synchronous limit above.
 
+**Points are thinned to 20000**: `get_asset_points` is `GET /projects/{id}/assets/{asset_id}/points`
+as JSON rows rather than a binary buffer, so it returns at most 20000 points (1000 to 20000, default
+5000), every Nth finite point in file order, with `total_points`, `returned_points` and `stride`
+saying how much was left out. The points are in the scan's own frame, with no calibration applied.
+
+**Release membership is paged**: the whole frozen manifest (with its annotations, sources and schema)
+and the three unbounded fold lists are not offered. `list_release_assets` pages the same membership (100 a page, at most 1000), optionally
+narrowed to one fold, and `list_asset_releases` names the releases that froze one asset.
+
 **Dropped, no agent caller**: `list_dataset_assets` (the annotation loop iterates batches, not the
 trunk), `remove_dataset_asset` (what a dataset should contain is a person's judgement, not a step
 in producing one, so editing the trunk's membership is not an agent workflow; it is not offered
-under `--allow-destructive` either, because it destroys nothing and so is not gated, only left out),
-`get_release_manifest` (the whole frozen document is a token bill an agent cannot afford;
-`verify_release` answers "is it intact" and `export_release` writes the contents somewhere
-usable), `get_release_assignment` (`export_release` puts the folds on disk in the form anything
-downstream actually consumes; `get_split_report` is the counts without the ids).
+under `--allow-destructive` either, because it destroys nothing and so is not gated, only left out).
+`get_release_manifest` and `get_release_assignment` are replaced by the paged
+`list_release_assets` above; `verify_release` answers "is it intact" and `export_release`
+writes the contents somewhere usable.
 
 **Never offered**: anything to do with tokens. Workspace creation is offered only as
 `init_workspace`, which takes no path and creates the workspace this server resolved when it is
@@ -655,7 +672,6 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | --- | --- |
 | `PUT /jobs/{id}/assignee` | Sets the informational assignee of a job. |
 | `GET /projects/{id}/stats` | Project-wide counts, overall and per class. `dataset_stats` counts the trunk, which is not the same set. |
-| `GET /projects/{id}/assets/{asset_id}/batches` | The batches an asset belongs to. |
 | `GET /datasets/{id}/assets/{asset_id}/annotations` | An asset's annotations on the dataset trunk. `list_asset_annotations` reads them through a job. |
 | `POST /projects/{id}/preprocessing-preview` | Renders one asset through a recipe spec. The CLI has no equivalent either. |
 | `POST /inference/suggest` | Model-suggested bounds for the annotator. Not offered. |

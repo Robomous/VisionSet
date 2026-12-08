@@ -37,7 +37,7 @@ visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision
 visionset schema draft clear --project P [--kind K]
 visionset schema draft publish --project P --revision N [--kind K] [--allow-destructive]
 
-visionset ingest DIRECTORY --project P [--batch-name NAME] [--group-label NAME] [--point-clouds FRAME] [--start]
+visionset ingest DIRECTORY --project P [--batch-name NAME | --batch-id ID] [--source-name NAME] [--group-label NAME] [--point-clouds FRAME] [--start]
 visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
 visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
@@ -67,7 +67,7 @@ visionset track status TRACK_ID --batch BATCH_ID
 visionset track create --source SOURCE_ID --class C [--external-id X]
 visionset track start --job JOB_ID --occurrence OCCURRENCE_ID --annotation ANNOTATION_ID
 visionset track observe TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID --annotation ANNOTATION_ID
-visionset track unobserve TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
+visionset track unobserve TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID [--occurrence OCCURRENCE_ID ...]
 visionset track set-class TRACK_ID --job JOB_ID --class C
 visionset track merge TRACK_ID ABSORBED_ID --job JOB_ID
 visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
@@ -458,6 +458,11 @@ that finds nothing new creates **no batch** unless `--batch-name` asks for one, 
 read nothing never creates one: stdout is then empty, stderr says so, `--json` carries
 `"batch_id": null`, and `--start` has nothing to start and says that too.
 
+`--batch-id ID` adds the run to an existing draft batch of the project, which is how a second
+source joins the first one's batch; it excludes `--batch-name`, and a batch of another project, an
+unknown one or one past `draft` is refused before anything is read. `--source-name NAME` calls the
+source that instead of its folder or file name.
+
 `--group-label NAME` declares the run one capture group: every asset it creates carries the
 label, so a release split with `--group-by group_label` keeps them in one fold. An asset the
 project already held keeps the label it arrived with, none included; stderr counts those, and
@@ -707,7 +712,7 @@ restructure it. `observe` attaches an annotation already drawn at the occurrence
 needs a canvas or a model, and refuses a `pre_labeled` asset with `ASSET_NOT_JUDGED` until a
 person edits or confirms it; `start` creates a track of the annotation's class on the
 occurrence's source and observes the annotation in one write, judging the class against the
-batch's pinned version, so a refusal leaves no track behind; `unobserve` detaches one and keeps the annotation; `set-class`
+batch's pinned version, so a refusal leaves no track behind; `unobserve` detaches one or several (all or none) and keeps the annotations; `set-class`
 rewrites the track and every annotation it observes in one transaction; `merge` absorbs the
 second track into the first; `split` moves the cut occurrence and every later one to a new track
 and prints `{kept, created}` with `--json`. `delete` keeps the annotations unless

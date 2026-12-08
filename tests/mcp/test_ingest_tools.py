@@ -20,7 +20,7 @@ from mcp.client import Client
 from tests.fixtures.media import write_image, write_images, write_unsupported_file
 from tests.fixtures.point_clouds import write_scans
 from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
-from tests.mcp._flow import call, call_with_progress, error, payload, schema
+from tests.mcp._flow import SCHEMA_CLASSES, call, call_with_progress, error, payload, schema
 
 from visionset.kernel.domain import VideoImportState
 from visionset.kernel.services import IngestService, ProjectService, WorkspaceService
@@ -124,6 +124,134 @@ def test_ingesting_the_same_directory_again_creates_nothing_new(
     assert second["source"]["id"] == first["source"]["id"]
     assert second["batch_id"] is None
     assert len(payload(call("list_batches", project=named))["items"]) == 1
+
+
+def test_batch_id_adds_a_second_source_to_the_first_ones_batch(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=3)
+    write_images(tmp_path / "second", count=2, first_seed=100)
+    first = payload(call("ingest", project=named, path=str(tmp_path / "incoming")))
+
+    second = payload(
+        call(
+            "ingest",
+            project=named,
+            path=str(tmp_path / "second"),
+            batch_id=first["batch_id"],
+            source_name="Second pass",
+        )
+    )
+
+    assert second["batch_id"] == first["batch_id"]
+    assert second["created"] == 2
+    assert second["source"]["name"] == "Second pass"
+    assert second["source"]["id"] != first["source"]["id"]
+    batch = payload(call("get_batch", batch_id=first["batch_id"]))
+    assert batch["asset_count"] == 5
+    assert len(payload(call("list_batches", project=named))["items"]) == 1
+
+
+def test_batch_id_and_batch_name_are_alternatives(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=1)
+    first = payload(call("ingest", project=named, path=str(tmp_path / "incoming")))
+    write_images(tmp_path / "second", count=1, first_seed=100)
+
+    refused = error(
+        call(
+            "ingest",
+            project=named,
+            path=str(tmp_path / "second"),
+            batch_id=first["batch_id"],
+            batch_name="other",
+        )
+    )
+
+    assert "give one" in refused["message"]
+    assert payload(call("get_batch", batch_id=first["batch_id"]))["asset_count"] == 1
+
+
+def test_a_batch_of_another_project_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    payload(call("create_project", name="elsewhere"))
+    write_images(tmp_path / "incoming", count=1)
+    elsewhere = payload(call("ingest", project="elsewhere", path=str(tmp_path / "incoming")))
+    write_images(tmp_path / "second", count=1, first_seed=100)
+
+    refused = error(
+        call(
+            "ingest",
+            project=named,
+            path=str(tmp_path / "second"),
+            batch_id=elsewhere["batch_id"],
+        )
+    )
+
+    assert refused["code"] == "BATCH_NOT_FOUND"
+    assert payload(call("get_batch", batch_id=elsewhere["batch_id"]))["asset_count"] == 1
+
+
+def test_an_approved_batch_of_another_project_reads_as_missing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    payload(call("create_project", name="elsewhere"))
+    payload(call("create_schema_version", project="elsewhere", classes=SCHEMA_CLASSES))
+    write_images(tmp_path / "incoming", count=1)
+    elsewhere = payload(call("ingest", project="elsewhere", path=str(tmp_path / "incoming")))
+    payload(call("approve_batch", batch_id=elsewhere["batch_id"], start=True))
+    write_images(tmp_path / "second", count=1, first_seed=100)
+
+    refused = error(
+        call(
+            "ingest",
+            project=named,
+            path=str(tmp_path / "second"),
+            batch_id=elsewhere["batch_id"],
+        )
+    )
+
+    assert refused["code"] == "BATCH_NOT_FOUND"
+
+
+def test_an_approved_batch_and_a_malformed_id_are_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=1)
+    first = payload(call("ingest", project=named, path=str(tmp_path / "incoming")))
+    payload(call("approve_batch", batch_id=first["batch_id"], start=True))
+    write_images(tmp_path / "second", count=1, first_seed=100)
+    path = str(tmp_path / "second")
+
+    frozen = error(call("ingest", project=named, path=path, batch_id=first["batch_id"]))
+    malformed = error(call("ingest", project=named, path=path, batch_id="not-a-uuid"))
+
+    assert frozen["code"] == "BATCH_NOT_EDITABLE"
+    assert malformed["code"] == "VALIDATION_ERROR"
+    assert payload(call("get_batch", batch_id=first["batch_id"]))["asset_count"] == 1
+
+
+def test_a_clip_joins_an_existing_batch(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    named = schema(monkeypatch, tmp_path)
+    write_images(tmp_path / "incoming", count=1)
+    first = payload(call("ingest", project=named, path=str(tmp_path / "incoming")))
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    _with_decoder(monkeypatch, FakeDecoder())
+
+    result = payload(
+        call("ingest", project=named, path=str(clip), batch_id=first["batch_id"], fps=1)
+    )
+
+    assert result["batch_id"] == first["batch_id"]
+    assert payload(call("get_batch", batch_id=first["batch_id"]))["asset_count"] > 1
 
 
 def test_a_home_relative_path_is_expanded(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

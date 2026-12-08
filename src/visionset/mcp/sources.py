@@ -36,6 +36,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 from typing import Annotated, Any, Final
+from uuid import UUID
 
 from mcp.server.mcpserver import Context
 from pydantic import ConfigDict, Field, ValidationError, with_config
@@ -61,7 +62,7 @@ from visionset.kernel.services import (
 )
 from visionset.mcp._errors import Refusal, refused
 from visionset.mcp._progress import call_cancelled, reporting
-from visionset.mcp._resolve import ProjectRef
+from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.video import default_decoder
 from visionset.wire import shapes
@@ -105,6 +106,27 @@ def ingest(
     batch_name: Annotated[
         str | None,
         Field(description="Name the batch this run fills. Defaults to the source's own name."),
+    ] = None,
+    batch_id: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Put what this run gathers into this existing draft batch of the project "
+                "instead of creating one - how a second source joins the first one's batch. "
+                "Refused if the batch is not a draft or belongs to another project. Excludes "
+                "`batch_name`."
+            )
+        ),
+    ] = None,
+    source_name: Annotated[
+        str | None,
+        Field(
+            description=(
+                "What to call the source, in place of the folder's or file's own name. "
+                "Registering the same directory again with a new name renames it; omitted "
+                "keeps the stored name."
+            )
+        ),
     ] = None,
     frame: Annotated[
         ScanFrame | None,
@@ -206,12 +228,17 @@ def ingest(
     `batch_id` is what `approve_batch` takes next. `ingest_job_id` names this run
     only: no tool reads it back, and it is not an annotation job.
     """
+    if batch_id is not None and batch_name is not None:
+        return refused(
+            "`batch_id` fills an existing batch and `batch_name` names a new one; give one"
+        )
     if names_a_protocol(path):
         return refused(f"{path!r} is a URL or protocol, not a path. {NOT_A_DIRECTORY_OR_CLIP}")
     # Absolute before anything is said about it: a relative path means the server
     # process's working directory, which is not the agent's, and an error echoing
     # it unresolved would not say which directory was meant.
     source_path = Path(path).expanduser().resolve()
+    target = None if batch_id is None else identifier(batch_id, what="batch_id")
     # Refusals the kernel raises *outside* the VisionSetError tree, which
     # `guarded` would only report as a generic INTERNAL_ERROR: `canonical_path`
     # resolves strictly (FileNotFoundError), `register_images` wants a directory
@@ -238,7 +265,9 @@ def ingest(
             source_path,
             sampling=sampling,
             scale=scale,
+            batch_id=target,
             batch_name=batch_name,
+            source_name=source_name,
             group_label=group_label,
             ctx=ctx,
         )
@@ -253,13 +282,15 @@ def ingest(
         resolved = ProjectService(workspace).resolve(project)
         sources = SourceService(workspace)
         registered = (
-            sources.register_images(resolved.id, source_path)
+            sources.register_images(resolved.id, source_path, display_name=source_name)
             if frame is None
-            else sources.register_point_clouds(resolved.id, source_path, frame=frame)
+            else sources.register_point_clouds(
+                resolved.id, source_path, frame=frame, display_name=source_name
+            )
         )
         with tracked_run(Surface.MCP, ingest_job.JOB_TYPE) as run:
             result = IngestService(workspace).ingest(
-                registered.id, batch_name=batch_name, group_label=group_label
+                registered.id, batch_id=target, batch_name=batch_name, group_label=group_label
             )
             run.ingested(result, workspace)
     return {
@@ -284,7 +315,9 @@ def _ingest_clip(
     *,
     sampling: VideoSampling,
     scale: int,
+    batch_id: UUID | None,
     batch_name: str | None,
+    source_name: str | None,
     group_label: str | None,
     ctx: Context[Any, Any] | None,
 ) -> shapes.VideoIngest | Refusal:
@@ -304,6 +337,8 @@ def _ingest_clip(
                 clip,
                 sampling=sampling,
                 scale_percent=scale,
+                display_name=source_name,
+                batch_id=batch_id,
                 batch_name=batch_name,
                 group_label=group_label,
                 should_stop=call_cancelled,

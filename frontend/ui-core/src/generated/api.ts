@@ -2356,8 +2356,9 @@ export interface paths {
          * @description The tracks a succeeded tracking run of this job proposed. Nothing here is stored.
          *
          *     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;
-         *     409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed
-         *     or was cancelled, which proposes nothing.
+         *     409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, once it failed or
+         *     was cancelled, which proposes nothing, or when the MCP server that ran it inline
+         *     ended without settling it.
          */
         get: operations["get_track_proposals"];
         put?: never;
