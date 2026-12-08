@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import typer.main
@@ -27,7 +26,6 @@ from tests.surfaces._coverage import (
     Verified,
 )
 
-DOCS = Path(__file__).resolve().parents[2] / "docs" / "content"
 SURFACES = ("rest", "cli", "mcp")
 
 
@@ -85,10 +83,6 @@ def live() -> Live:
     return Live(live_rest(), live_cli(), live_mcp())
 
 
-def _read_doc(doc: str) -> str:
-    return (DOCS / doc).read_text(encoding="utf-8")
-
-
 def stance(key: str, operation: Operation, surface: str) -> Stance:
     if surface == "rest":
         return operation.rest if operation.rest is not None else Offered(key)
@@ -104,7 +98,8 @@ def violations(
     runs: ScenarioRuns,
     operations: Mapping[str, Operation] = OPERATIONS,
     limits: Mapping[str, Limit] = LIMITS,
-    read_doc: Callable[[str], str] = _read_doc,
+    *,
+    read_doc: Callable[[str], str],
 ) -> list[str]:
     out: list[str] = []
     out += [f"undeclared REST operation: {op}" for op in sorted(found.rest - operations.keys())]

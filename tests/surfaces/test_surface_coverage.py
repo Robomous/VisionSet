@@ -9,9 +9,17 @@ fail here.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from tests.surfaces import _coverage_check as check
 from tests.surfaces._coverage import OPERATIONS
 from tests.surfaces.test_cross_surface_parity import ALL, DRIVERS, SCENARIOS
+
+DOCS = Path(__file__).resolve().parents[2] / "docs" / "content"
+
+
+def read_doc(doc: str) -> str:
+    return (DOCS / doc).read_text(encoding="utf-8")
 
 
 def scenario_runs() -> check.ScenarioRuns:
@@ -22,7 +30,7 @@ def scenario_runs() -> check.ScenarioRuns:
 
 
 def test_the_declared_coverage_matches_the_live_surfaces() -> None:
-    assert check.violations(check.live(), scenario_runs()) == []
+    assert check.violations(check.live(), scenario_runs(), read_doc=read_doc) == []
 
 
 def test_a_driver_implements_a_verb_exactly_where_a_scenario_runs_it() -> None:
