@@ -226,7 +226,7 @@ def test_a_vanished_data_class_is_stale(live: check.Live) -> None:
 
 def test_verified_without_an_sdk_scenario_fails(live: check.Live) -> None:
     runs = dict(scenario_runs().surfaces)
-    runs["batch_create"] = frozenset({"rest", "mcp"})
+    runs["batch_create"] = frozenset({"rest", "cli", "mcp"})
     out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
     assert out == ["create_batch: declared verified but no scenario runs it on sdk"]
 
