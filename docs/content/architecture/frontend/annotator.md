@@ -585,6 +585,31 @@ mask document, with its own `CommandLog`, and `planPoseSave` folds it into the f
 plan. A corrected model or imported pose keeps its stored provenance and confidence: the save never
 sends `human` for it. A proposal review keeps the ticked poses and discards the rest as one command.
 
+### Tracking in the editor
+
+The sequence tools under the Tracks popover live in `ui-core` (`TrackSequenceTools`), not in this
+package: a track is a sequence concept the engine never sees. The one thing that reaches the engine
+is `TRACK_BINDINGS`, six host-action chords a host passes while the frame sits in a sequence.
+
+```mermaid
+flowchart LR
+    Occ["GET /sources/{id}/occurrences"] --> Timeline["TrackTimeline\none cell per occurrence"]
+    Timeline --> Panel["TrackRunPanel\nrange · detector · link settings"]
+    Panel -->|"POST /jobs/{id}/track-proposals"| Bg["background job\npoll · cancel"]
+    Bg -->|succeeded| Read["GET …/track-proposals/{run}"]
+    Read --> Review["TrackProposalReview\nghosts on the timeline, nothing stored"]
+    Review -->|reject / discard| Gone["dropped, no request"]
+    Review -->|"POST …/track-proposals/accept\nkept tracks + origin"| TS["TrackService\nall-or-none write"]
+    TS -->|reread frames, tracks, progress| Timeline
+    Repair["TrackRepair\nsplit · merge · reset"] -->|"…/split · …/merge · DELETE observation"| TS
+```
+
+The run, the reviewer's choices and the range live in one `TrackRunSession` above the frame, so
+stepping keeps them. Once the run has succeeded, a change of job, schema, detector revision or
+range, or a `PROPOSAL_STALE` / `PROPOSAL_MISMATCH` refusal, drops the proposals with the reason and
+asks nothing again; another sequence on screen only hides them. The timeline and run model (`trackTimelineModel.ts`, `trackRunModel.ts`) are pure and
+unit-tested; the behavior in a browser is `frontend/app/e2e/trackTimeline.spec.ts`.
+
 ### Remaining work
 
 Raster masks:

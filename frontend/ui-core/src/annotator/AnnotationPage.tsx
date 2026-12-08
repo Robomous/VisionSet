@@ -117,6 +117,9 @@ import {
   TOGGLE_INFO,
   TOGGLE_HAND,
   TOGGLE_SUGGEST,
+  TRACK_BINDINGS,
+  PREV_TRACK,
+  NEXT_TRACK,
   acceptedAnnotations,
   chosenSuggestions,
   addAnnotationsCommand,
@@ -223,12 +226,16 @@ import {
   observedLocalId,
   sequenceTrackLabel,
   sequencesOf,
+  trackAnchor,
   useAssetOccurrences,
   usePrefetchAssetOccurrences,
   useSourceNames,
   useSourcesTracks,
   type TrackSequence,
 } from "./trackQueries";
+import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
+import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
+import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { classColor } from "../palette";
@@ -826,6 +833,8 @@ function JobScreen({
   const [popover, setPopover] = useState<RailPopover | null>(null);
   const [infoOpen, setInfoOpen] = useState(false);
   const [trackOutcome, setTrackOutcome] = useState<TrackOutcome | null>(null);
+  // A tracking run, its answer and the reviewer's choices outlive a step for the track focus's reason.
+  const [trackRun, setTrackRun] = useState<TrackRunSession>(IDLE_TRACK_RUN);
   const [trackArrival, setTrackArrival] = useState<TrackArrival | null>(null);
   // The review queue's session, here for the clipboard's reason: the gallery's
   // filter, the next-frame keys and the accept marks must outlive the remount.
@@ -961,6 +970,8 @@ function JobScreen({
       onInfoOpen={setInfoOpen}
       trackOutcome={trackOutcome}
       onTrackOutcome={setTrackOutcome}
+      trackRun={trackRun}
+      onTrackRun={setTrackRun}
       trackArrival={trackArrival}
       onTrackArrival={setTrackArrival}
       review={review}
@@ -1071,6 +1082,8 @@ interface WorkspaceProps {
   readonly onTrackFocus: (focus: TrackFocus | null) => void;
   readonly trackOutcome: TrackOutcome | null;
   readonly onTrackOutcome: (outcome: TrackOutcome | null) => void;
+  readonly trackRun: TrackRunSession;
+  readonly onTrackRun: Dispatch<SetStateAction<TrackRunSession>>;
   readonly trackArrival: TrackArrival | null;
   readonly onTrackArrival: (arrival: TrackArrival | null) => void;
   /** `JobScreen`'s review session — the gallery filter, threshold, label policy and accept marks. */
@@ -1136,6 +1149,8 @@ function Workspace({
   onInfoOpen: setInfoOpen,
   trackOutcome,
   onTrackOutcome,
+  trackRun,
+  onTrackRun,
   trackArrival,
   onTrackArrival,
   review,
@@ -1345,14 +1360,17 @@ function Workspace({
   const poseKeys = poses?.bindings;
   const reviewKeys = proposalReview.bindings;
   const nudgeKeys = selectionNudgeBindings(snapshot.document, snapshot.selection, !declares(asset, ASSET_ACTION.annotate));
+  // Read here, ahead of the Tracks region's own read of the same query, so the track keys can join the overrides.
+  const inSequence = (useAssetOccurrences(projectId, asset.id).data?.length ?? 0) > 0;
+  const trackKeys = inSequence ? TRACK_BINDINGS : undefined;
   // The layer that has the keyboard overrides the scene's undo, redo and delete; poses after masks.
   // The selection's arrow nudge goes first, so a selected joint's nudge wins over it.
   const maskBindings = useMemo(
     () =>
-      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && nudgeKeys.length === 0
+      maskKeys === undefined && poseKeys === undefined && reviewKeys === undefined && trackKeys === undefined && nudgeKeys.length === 0
         ? undefined
-        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? [])],
-    [nudgeKeys, maskKeys, poseKeys, reviewKeys],
+        : [...nudgeKeys, ...(maskKeys ?? []), ...(poseKeys ?? []), ...(reviewKeys ?? []), ...(trackKeys ?? [])],
+    [nudgeKeys, maskKeys, poseKeys, reviewKeys, trackKeys],
   );
   /** Whether a dragged polygon vertex snaps to other shapes: the panel's switch, the canvas's rule. */
   const [snapping, setSnapping] = useState(false);
@@ -2030,6 +2048,7 @@ function Workspace({
       return true;
     }
     if (proposalReview.hostAction(name)) return true;
+    if (trackHostAction(name)) return true;
     // The brackets answer `false` when there is no session, or when the server
     // has not declared the tolerance as applying here — a box class — so the
     // chord falls through to the browser rather than being swallowed by a
@@ -2583,6 +2602,47 @@ function Workspace({
     });
   }, [refetchOccurrences, refetchTracksOf, trackReads.bySource]);
   const regionFailure = occurrences.error ?? sourceNames.error;
+  /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
+  const timelineAssets = useMemo(
+    () =>
+      timelineAssetsOf(assets, (index) => {
+        const one = assets[index]!;
+        return declares(one, ASSET_ACTION.annotate)
+          ? null
+          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
+              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
+      }),
+    [assets],
+  );
+  const followed = trackFocus === null ? undefined : readTracks.find((one) => one.id === trackFocus.trackId);
+  const followedOccurrences = useSourceOccurrences(followed?.source_id ?? null);
+
+  /**
+   * The track keys: along the followed track, to its gaps, or to another track of
+   * the frame's sequences. `false` where there is nowhere to go, so the key falls through.
+   */
+  function trackHostAction(name: string): boolean {
+    if (name === PREV_TRACK || name === NEXT_TRACK) {
+      const listed = (trackSequences ?? []).flatMap((one) => one.tracks ?? []);
+      const to = adjacentTrack(listed, trackFocus?.trackId ?? null, name === NEXT_TRACK ? 1 : -1);
+      if (to === null) return false;
+      onTrackOutcome(null);
+      onTrackFocus({ trackId: to.id, position: null, passed: 0 });
+      if (popover?.kind !== "tracks") setPopover(railPopoverAt("tracks"));
+      return true;
+    }
+    const kind = trackMoveOfAction(name);
+    if (kind === undefined || followed === undefined) return false;
+    const here = sequences.find((one) => one.sourceId === followed.source_id)?.here ?? [];
+    const last = trackFocus?.trackId === followed.id ? trackFocus.position : null;
+    const move = trackMove(kind, followed, followedOccurrences.data ?? [], trackAnchor(followed, here, last), new Set(jobAssetIds));
+    const target = move.target;
+    if (target === null) return false;
+    openTrackStep(jobAssetIds.indexOf(target.assetId), () =>
+      onTrackFocus({ trackId: followed.id, position: target.position, passed: move.skipped }),
+    );
+    return true;
+  }
   const retryRegionReads = useCallback(() => {
     void refetchOccurrences();
     refetchNames();
@@ -3170,6 +3230,10 @@ function Workspace({
         assetId={asset.id}
         sequences={trackSequences}
         jobAssetIds={jobAssetIds}
+        timelineAssets={timelineAssets}
+        schemaVersion={schemaVersion}
+        run={trackRun}
+        onRun={onTrackRun}
         withheld={readOnly ? "Viewing only" : null}
         observeWithheld={observeWithheld}
         selectionCount={trackSelectionCount}

@@ -303,6 +303,11 @@ function answer(method: string, path: string, body: unknown): Response {
     const items = world.sourceId === null ? [] : world.occurrences.filter((one) => one.asset_id === assetOccurrences[1]);
     return json({ items, total: items.length });
   }
+  const sourceOccurrences = /^\/sources\/([^/]+)\/occurrences$/.exec(path);
+  if (sourceOccurrences !== null) {
+    const items = world.occurrences.filter((one) => one.source_id === sourceOccurrences[1]);
+    return json({ items, total: items.length });
+  }
   const sourceRead = /^\/sources\/([^/]+)$/.exec(path);
   if (sourceRead !== null && world.failSourceNames) return json({ code: "INTERNAL", message: "down" }, 500);
   if (sourceRead !== null && SOURCE_NAMES[sourceRead[1]!] !== undefined) {
@@ -873,6 +878,57 @@ describe("stepping along a track", () => {
     await open();
     await focusTrack("track-1");
     expect(screen.getByTestId("track-next").getAttribute("data-reason")).toBe("Every later frame of this track is outside this job (1)");
+  });
+});
+
+describe("the sequence's timeline", () => {
+  it("draws every occurrence of the source, the repeated frame twice and the other job's frame unopenable", async () => {
+    await open();
+    await focusTrack("track-1");
+    const timeline = await screen.findByTestId("track-timeline");
+    expect(within(timeline).getAllByRole("button").map((one) => one.dataset["testid"])).toEqual([
+      "track-cell-occ-1",
+      "track-cell-occ-2",
+      "track-cell-occ-3",
+      "track-cell-occ-4",
+      "track-cell-occ-5",
+    ]);
+    expect(screen.getByTestId("track-cell-occ-1").getAttribute("aria-current")).toBe("location");
+    expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBeNull();
+    expect(screen.getByTestId("track-cell-occ-3").getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("track-cell-occ-3").dataset["state"]).toBe("outside");
+  });
+
+  it("opens a cell's frame on the save-first path, and the repeated frame's second cell becomes current in place", async () => {
+    await open();
+    await focusTrack("track-1");
+    await userEvent.click(await screen.findByTestId("track-cell-occ-4"));
+    await waitFor(() => expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBe("location"));
+    expect(screen.getByTestId("asset-position").textContent).toBe("Frame 1 of 2");
+    await userEvent.click(screen.getByTestId("track-cell-occ-2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+  });
+});
+
+describe("the track keys", () => {
+  it("steps to the followed track's next frame with f, passing over the other job's", async () => {
+    await open();
+    await focusTrack("track-1");
+    await userEvent.keyboard("{Escape}");
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("f");
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+  });
+
+  it("follows the next track of the sequence with m, opening the tracks", async () => {
+    await open();
+    await screen.findByTestId("tool-tracks");
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("m");
+    expect((await screen.findByTestId("track-row-track-1")).getAttribute("aria-pressed")).toBe("true");
+    screen.getByTestId("annotator-root").focus();
+    await userEvent.keyboard("m");
+    await waitFor(() => expect(screen.getByTestId("track-row-track-2").getAttribute("aria-pressed")).toBe("true"));
   });
 });
 

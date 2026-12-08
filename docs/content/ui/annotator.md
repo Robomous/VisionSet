@@ -538,8 +538,51 @@ selected polyline is withheld from both writes with `A track follows a scan's cu
 polyline cannot be on one.`, and a track write the kernel refuses `INVALID_ANNOTATION` is said as
 that rule, for an image or a scan. What only the kernel can know — an asset
 another job carries, a declaration gone stale — is its refusal, rendered under the region as prose;
-what landed is said there too (`Added at frame 4`). Merging, splitting, changing a
-track's class and deleting a track are not offered in the editor.
+what landed is said there too (`Added at frame 4`). Changing a track's class and deleting a track
+are not offered in the editor; splitting and merging are, below.
+
+**The sequence's timeline** sits under the tracks: one cell per occurrence of the source (`GET
+/sources/{id}/occurrences`), never per asset, so a frame whose bytes repeat is two cells. The
+followed track's observations fill the cell, a frame not on it is a muted cell, and a frame another
+job holds is a dashed outline that cannot be opened (`Another job holds this frame`). A thin strip
+above each cell carries the frame's progress in the frame dock's tints, and a frame that does not
+declare `annotate` says why in its name. The cell of the occurrence on screen is ringed. A press, or
+Enter after moving with the arrow keys, opens that occurrence through the same save-first path as a
+step. Beside it, `‹ gap ›` steps to the followed track's previous or next frame it misses (only
+between its first and last observation, passing over frames outside the job), and the up and down
+chevrons follow the previous or next track. The keys are `b` / `f` along the followed track, `shift+b` / `shift+f` to
+its gaps, and `m` / `shift+m` to the next or previous track, listed on the shortcut sheet while the
+frame sits in a sequence; each answers nothing where there is nowhere to go. Confidence is drawn
+only where the wire carries it: a stored observation has none, a proposed box has its detector's.
+
+**Correcting the followed track from this frame**: *Split here* cuts it at this occurrence (`POST
+/jobs/{id}/tracks/{id}/split`), *Merge…* takes another track of the same source into it (`…/merge`),
+and *Reset from here* takes its observations at this frame and after off the track, one `DELETE` per
+frame, leaving the objects; a frame that does not declare `annotate`, or another job holds, stays
+and is named. Each asks first, inline, and says that the change is stored at once and outside the
+undo history. *Track again from here* fills the tracking run's range from this frame, and is withheld
+while a run is still working. A refusal is
+the kernel's, in the one vocabulary (`TRACK_SPLIT_EMPTY`, `TRACK_CLASS_MISMATCH`, …); a reset that
+is refused partway says how many frames it removed first.
+
+**Tracking with a detector** (*Track with a detector*) runs [detection and
+association](../inference.md#tracking-through-a-sequence) over a range of the sequence: a first and
+last frame (filled from the frame on screen with *From this frame* / *To this frame*, at most 300
+occurrences, and positions the source holds), a detector whose `detect` offer answers in boxes, how
+it is asked when it answers both words and its own class list, and the link settings with the
+kernel's bounds. *Propagate a mask* is shown and withheld: `Prompted temporal mask propagation is not
+supported`. The run's progress, a cancel asked for, a cancelled or failed run and a refusal are said in
+words; nothing is written until an Accept. What it proposed is listed with the model, revision,
+runtime, prompt, `greedy_iou_v1` and the parameters, each track with its span and mean confidence; the
+eye previews one on the timeline as a dashed row under the cells, apart from anything stored; a run
+that stopped at a frame already carrying work marks that cell and says why. Rejecting or discarding
+sends nothing; *Accept selected* saves first, then sends the chosen tracks unchanged with their origin,
+all or none, and rereads every frame it can touch; while it is in flight the selection and the
+rejects are held. A change of job, pinned schema, the detector's revision or the range, or a
+`PROPOSAL_STALE` / `PROPOSAL_MISMATCH` refusal, drops the proposals with the reason; nothing is asked
+again on its own. A run still working is never dropped — its answer is judged once it has one — and
+another sequence on screen only hides the review until the run's sequence is back. The run and the
+review are held above the frame, so stepping keeps them.
 
 **An observed object's row carries a track badge** (`Route`), after the model mark — a scan's
 cuboid row too, before its delete: its name and

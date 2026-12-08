@@ -268,6 +268,50 @@ export interface TrackWorld {
   tracks: Wire["TrackOut"][];
   /** When set, every observe refuses 409 with this code and this message. */
   refuseObserve?: { code: string; message: string };
+  /** A tracking run's background job and answer; absent, no detector is set up and no run is served. */
+  run?: TrackRunWorld;
+  /** When set, that route refuses 409 with this code and message. */
+  refuse?: Partial<Record<"accept" | "split" | "merge", { code: string; message: string }>>;
+}
+
+export const TRACK_RUN_ID = "88888888-8888-4888-8888-888888888888";
+
+export interface TrackRunWorld {
+  state: Wire["BackgroundJobState"];
+  processed: number;
+  total: number;
+  proposals: Wire["TrackProposalSetOut"];
+  /** Set by a cancel: a live run is only told and keeps its state, as the server's does, until the test stops it. */
+  cancelRequested?: boolean;
+}
+
+export const READY_DETECTOR = {
+  ...READY_SAM,
+  id: "77777777-7777-4777-8777-777777777777",
+  name: "grounding dino",
+  model_id: "IDEA-Research/grounding-dino-tiny",
+  capabilities: ["text_detect"],
+  produces: ["bbox"],
+  offers: offersFor(["text_detect"], ["bbox"]),
+} satisfies Wire["ConnectionOut"];
+
+function runJob(run: TrackRunWorld): Wire["BackgroundJobOut"] {
+  return {
+    id: TRACK_RUN_ID,
+    type: "track_proposals",
+    state: run.state,
+    processed: run.processed,
+    total: run.total,
+    attempt: 1,
+    cancel_requested: run.cancelRequested === true,
+    created_at: "2026-12-07T00:00:00Z",
+    started_at: run.state === "queued" ? null : "2026-12-07T00:00:01Z",
+    finished_at: run.state === "succeeded" || run.state === "cancelled" ? "2026-12-07T00:00:05Z" : null,
+    error: null,
+    error_code: null,
+    failures: [],
+    result: {},
+  };
 }
 
 function observationAt(world: TrackWorld, occurrenceId: string, annotationId: string): Wire["TrackObservationOut"] | null {
@@ -529,6 +573,11 @@ export async function serveApi(
         } satisfies Wire["AssetCalibrationOut"],
       });
     }
+    const sourceOccurrences = /^\/sources\/([^/]+)\/occurrences$/.exec(path);
+    if (sourceOccurrences !== null && tracks !== undefined && sourceOccurrences[1] === tracks.sourceId) {
+      const items = [...tracks.occurrences];
+      return route.fulfill({ json: { items, total: items.length } satisfies Wire["FrameOccurrencePage"] });
+    }
     const assetOccurrences = /^\/projects\/[^/]+\/assets\/([^/]+)\/occurrences$/.exec(path);
     if (assetOccurrences !== null) {
       const items = (tracks?.occurrences ?? []).filter((one) => one.asset_id === assetOccurrences[1]);
@@ -582,7 +631,7 @@ export async function serveApi(
   });
 }
 
-type Fulfilment = { status?: number; json?: unknown; body?: string };
+type Fulfilment = { status?: number; json?: unknown; body?: string; headers?: Record<string, string> };
 
 /** The track routes, against `world`; null for a path that is not one of them. */
 function trackRoute(
@@ -652,6 +701,69 @@ function trackRoute(
     if (track === undefined || seen === null) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
     track.observations = [...track.observations, seen].sort((a, b) => a.position - b.position);
     return { status: 201, json: track };
+  }
+  const run = world.run;
+  if (run !== undefined) {
+    if (path === "/inference/connections" && method === "GET") {
+      return { json: { items: [READY_DETECTOR], total: 1 } satisfies Wire["ConnectionPage"] };
+    }
+    if (path === `/jobs/${JOB}/track-proposals` && method === "POST") {
+      return { status: 202, json: runJob(run), headers: { Location: `/background-jobs/${TRACK_RUN_ID}` } };
+    }
+    if (path === `/background-jobs/${TRACK_RUN_ID}` && method === "GET") return { json: runJob(run) };
+    if (path === `/background-jobs/${TRACK_RUN_ID}/cancel` && method === "POST") {
+      if (run.state === "queued" || run.state === "running") run.cancelRequested = true;
+      return { json: runJob(run) };
+    }
+    if (path === `/jobs/${JOB}/track-proposals/${TRACK_RUN_ID}` && method === "GET") {
+      return run.state === "succeeded"
+        ? { json: run.proposals }
+        : { status: 409, json: { code: "TRACK_PROPOSALS_NOT_READY", message: path } };
+    }
+    if (path === `/jobs/${JOB}/track-proposals/accept` && method === "POST") {
+      if (world.refuse?.accept !== undefined) return { status: 409, json: world.refuse.accept };
+      const body = JSON.parse(posted ?? "{}") as Wire["TrackProposalAcceptRequest"];
+      const stored = body.tracks.map((one): Wire["TrackOut"] => ({
+        id: one.id,
+        source_id: world.sourceId,
+        label_class: one.label_class,
+        external_id: null,
+        observations: one.frames.map((frame) => ({
+          occurrence_id: frame.occurrence_id,
+          position: frame.position,
+          timestamp: world.occurrences.find((seen) => seen.id === frame.occurrence_id)?.timestamp ?? null,
+          asset_id: frame.asset_id,
+          annotation_id: frame.annotation_id,
+        })),
+      }));
+      world.tracks.push(...stored);
+      const boxes = stored.reduce((total, one) => total + one.observations.length, 0);
+      return { json: { tracks: stored, annotations_written: boxes, already_accepted: 0 } satisfies Wire["TrackProposalAcceptanceOut"] };
+    }
+  }
+  const split = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/split$`).exec(path);
+  if (split !== null && method === "POST") {
+    if (world.refuse?.split !== undefined) return { status: 409, json: world.refuse.split };
+    const body = JSON.parse(posted ?? "{}") as Wire["TrackSplit"];
+    const track = world.tracks.find((one) => one.id === split[1]);
+    const at = world.occurrences.find((one) => one.id === body.occurrence_id);
+    if (track === undefined || at === undefined) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
+    const later = track.observations.filter((one) => one.position >= at.position);
+    track.observations = track.observations.filter((one) => one.position < at.position);
+    const created: Wire["TrackOut"] = { ...track, id: `track-${world.tracks.length + 1}`, external_id: null, observations: later };
+    world.tracks.push(created);
+    return { json: { kept: track, created } satisfies Wire["TrackSplitOut"] };
+  }
+  const merge = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/merge$`).exec(path);
+  if (merge !== null && method === "POST") {
+    if (world.refuse?.merge !== undefined) return { status: 409, json: world.refuse.merge };
+    const body = JSON.parse(posted ?? "{}") as Wire["TrackMerge"];
+    const track = world.tracks.find((one) => one.id === merge[1]);
+    const absorbed = world.tracks.find((one) => one.id === body.track_id);
+    if (track === undefined || absorbed === undefined) return { status: 404, json: { code: "TRACK_NOT_FOUND", message: path } };
+    track.observations = [...track.observations, ...absorbed.observations].sort((a, b) => a.position - b.position);
+    world.tracks = world.tracks.filter((one) => one.id !== absorbed.id);
+    return { json: track };
   }
   const unobserve = new RegExp(`^/jobs/${JOB}/tracks/([^/]+)/observations/([^/]+)$`).exec(path);
   if (unobserve !== null && method === "DELETE") {

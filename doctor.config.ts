@@ -32,6 +32,20 @@ export default {
         files: ["src/data/inferenceQueries.ts"],
         rules: ["react-doctor/query-mutation-missing-invalidation"],
       },
+      {
+        // A tracking run's launch writes only its own new background job row,
+        // which no cached query holds yet: the run's poll reads it by its new
+        // id. Accepting the proposals is the write, and it invalidates.
+        files: ["src/annotator/trackProposalQueries.ts"],
+        rules: ["react-doctor/query-mutation-missing-invalidation"],
+      },
+      {
+        // Reset from here takes a track off frame by frame on purpose: it
+        // stops at the kernel's first refusal and says "removed k of n", which
+        // concurrent requests could not report truthfully.
+        files: ["src/annotator/TrackRepair.tsx"],
+        rules: ["react-doctor/async-await-in-loop"],
+      },
     ],
   },
 } satisfies ReactDoctorConfig;

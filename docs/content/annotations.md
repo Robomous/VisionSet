@@ -828,6 +828,9 @@ thing that turns one into a store call.
 | `l` | ask the host for the next frame whose model score is below the review threshold (saving first) | **#1514** |
 | `o` | switch the selected joint between visible and occluded | **#1508** |
 | `arrowleft` / `arrowright` / `arrowup` / `arrowdown` | while a joint is selected, nudge it one image pixel; with `shift`, ten | **#1508** |
+| `b` / `f` | while the frame sits in a sequence with tracks (`TRACK_BINDINGS`, a host override): save and go to the followed track's previous / next frame | **#1515** |
+| `shift+b` / `shift+f` | the same, to the previous / next frame the followed track misses | **#1515** |
+| `shift+m` / `m` | follow the previous / next track of the sequence | **#1515** |
 
 While the brush is in hand or a mask is selected, `MASK_BINDINGS` overrides `mod+z`,
 `mod+shift+z` and `delete` so they act on the mask document's own history and selection, not the

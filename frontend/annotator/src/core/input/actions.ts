@@ -423,3 +423,17 @@ export const PREV_PROPOSAL = "prev-proposal";
 export const REJECT_PROPOSAL = "reject-proposal";
 export const ACCEPT_SELECTED_PROPOSALS = "accept-selected-proposals";
 export const ACCEPT_SHOWN_PROPOSALS = "accept-shown-proposals";
+
+/**
+ * Moves along the tracks of the frame's sequence (`TRACK_BINDINGS`), bound by a
+ * host only while the frame sits in one: the followed track's previous or next
+ * observation (`b` / `f`), its previous or next gap (`shift+b` / `shift+f`), and
+ * the previous or next track (`shift+m` / `m`). Each leaves the frame on the
+ * host's save-first path, and answers `false` where there is nowhere to go.
+ */
+export const PREV_TRACK_OBSERVATION = "prev-track-observation";
+export const NEXT_TRACK_OBSERVATION = "next-track-observation";
+export const PREV_TRACK_GAP = "prev-track-gap";
+export const NEXT_TRACK_GAP = "next-track-gap";
+export const PREV_TRACK = "prev-track";
+export const NEXT_TRACK = "next-track";
