@@ -10,9 +10,10 @@ it on the REST wire for the same reason, and the geometry is the domain's own un
 
 from __future__ import annotations
 
+from typing import Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionset.kernel.domain import (
     Annotation,
@@ -20,12 +21,40 @@ from visionset.kernel.domain import (
     AttributeValue,
     Geometry,
     ModelCapability,
+    OriginComponent,
     Provenance,
     SuggestionSource,
     Task,
 )
 
-__all__ = ["AnnotationEdit", "AnnotationInput", "SuggestedBy"]
+__all__ = [
+    "AnnotationEdit",
+    "AnnotationInput",
+    "InferenceComponentInput",
+    "OriginComponentInput",
+    "SuggestedBy",
+]
+
+
+class InferenceComponentInput(BaseModel):
+    """One stage of a composite pipeline, as it came."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    role: str
+    model_id: str
+    model_revision: str
+    task: str | None = None
+    prompt: str | None = None
+    runtime: str | None = None
+    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
+
+
+class OriginComponentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponentInput
 
 
 class SuggestedBy(BaseModel):
@@ -52,6 +81,15 @@ class SuggestedBy(BaseModel):
             "this label's shape, or none."
         ),
     )
+    components: list[OriginComponentInput] = Field(
+        default_factory=list,
+        description=(
+            "For a detect-and-outline or detect-and-pose label: the pipeline's stages in run "
+            "order, exactly as the proposal origin's components named them; the last runs on "
+            "connection_id. Each stage's connection must still run the model, revision and "
+            "runtime it names, or the write is refused. Leave out for one model."
+        ),
+    )
 
     @field_validator("prompt")
     @classmethod
@@ -63,11 +101,19 @@ class SuggestedBy(BaseModel):
     def _is_a_task(cls, value: str | None) -> str | None:
         return None if value is None else Task(value).value
 
+    @model_validator(mode="after")
+    def _the_domain_accepts_it(self) -> Self:
+        self.to_domain()
+        return self
+
     def to_domain(self) -> SuggestionSource:
         return SuggestionSource(
             connection_id=self.connection_id,
             prompt=ModelCapability(self.prompt),
             task=None if self.task is None else Task(self.task),
+            components=tuple(
+                OriginComponent.model_validate(stage.model_dump()) for stage in self.components
+            ),
         )
 
 

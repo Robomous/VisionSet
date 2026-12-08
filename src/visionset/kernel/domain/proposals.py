@@ -28,7 +28,7 @@ from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from visionset.kernel.domain.annotation import InferenceComponent, InferenceProvenance
+from visionset.kernel.domain.annotation import InferenceProvenance, OriginComponent
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.offers import ModelCapability
@@ -46,15 +46,6 @@ class AcceptIntent(StrEnum):
     #: Nobody judged them: entered through the unattended door, landing at
     #: ``pre_labeled``, on an asset nothing has touched.
     UNREVIEWED = "unreviewed"
-
-
-class OriginComponent(BaseModel):
-    """A pipeline stage and the connection that ran it, so staleness is checked per stage."""
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    connection_id: UUID
-    component: InferenceComponent
 
 
 class ProposalOrigin(BaseModel):

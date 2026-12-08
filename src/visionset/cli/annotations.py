@@ -140,9 +140,10 @@ def annotation_add(
 
     Each is judged against the schema version the job's batch pinned; the pinned
     version is stamped on what comes back. A model's label may name the connection
-    that suggested it in suggested_by ({"connection_id", "prompt", "task"}); its
-    model revision, task, prompt kind and driver are then recorded from that
-    connection. Prints the written annotations.
+    that suggested it in suggested_by ({"connection_id", "prompt", "task"}, and a
+    pipeline's "components" as its proposal origin named them); its model
+    revision, task, prompt kind and driver are then recorded from that connection.
+    Prints the written annotations.
     """
     try:
         inputs = _INPUTS.validate_python(_read(payload))

@@ -38,6 +38,7 @@ from visionset.kernel.domain.annotation import (
     ComponentRole,
     InferenceComponent,
     InferenceProvenance,
+    OriginComponent,
     Provenance,
     SuggestionSource,
     suggestion_inference,
@@ -532,7 +533,6 @@ from visionset.kernel.domain.project import (
 from visionset.kernel.domain.proposals import (
     PROPOSAL_NAMESPACE,
     AcceptIntent,
-    OriginComponent,
     Proposal,
     ProposalOrigin,
     proposal_id,

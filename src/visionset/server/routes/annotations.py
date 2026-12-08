@@ -130,6 +130,9 @@ def add_annotations(
     connection's `model_id@model_revision`, and the connection must exist and be
     asked with that prompt (and answer that task in this shape, when one is
     named), or this is 422 `INVALID_ANNOTATION`. Without it, `inference` is null.
+    A pipeline's label also names its stages in `suggested_by.components`, as the
+    proposal origin did; each stage's connection must exist and still run the
+    model, revision and driver it names, or this is 422 `INVALID_ANNOTATION`.
     """
     try:
         stored = AnnotationService(workspace).add(

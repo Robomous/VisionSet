@@ -140,6 +140,15 @@ class InferenceProvenance(BaseModel):
         return self
 
 
+class OriginComponent(BaseModel):
+    """A pipeline stage and the connection that ran it, so staleness is checked per stage."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponent
+
+
 class SuggestionSource(BaseModel):
     """What a client says about the model behind a label it is writing.
 
@@ -155,6 +164,24 @@ class SuggestionSource(BaseModel):
     #: ``None`` asks for the one task whose offers under ``prompt`` produce the
     #: label's shape, and records none when that is not exactly one.
     task: Task | None = None
+    #: A composite pipeline's stages in run order, as its proposal origin named
+    #: them, the last run by ``connection_id``. Each stage's model, revision and
+    #: driver must still be what its stored connection runs. Empty for one model.
+    components: tuple[OriginComponent, ...] = ()
+
+    @model_validator(mode="after")
+    def _components_end_at_the_named_connection(self) -> SuggestionSource:
+        if self.components:
+            last = self.components[-1]
+            if last.connection_id != self.connection_id:
+                raise ValueError("the last stage must run on the claim's connection_id")
+            InferenceProvenance(
+                model_id=last.component.model_id,
+                model_revision=last.component.model_revision,
+                runtime=last.component.runtime,
+                components=tuple(stage.component for stage in self.components),
+            )
+        return self
 
 
 class AnnotationTotals(BaseModel):
@@ -299,6 +326,7 @@ def suggestion_inference(
     source: SuggestionSource,
     connection: InferenceConnection,
     offers: Sequence[ServedCapability],
+    stages: Sequence[InferenceConnection] = (),
 ) -> InferenceProvenance:
     """The record of how ``connection`` made ``annotation``, or the refusal saying why not.
 
@@ -307,9 +335,15 @@ def suggestion_inference(
     connection re-pointed since the suggestion was made is refused rather than
     recorded as a model that never saw the image.
 
+    ``stages`` are the stored connections ``source.components`` name, in order.
+    Each must still run the model, revision and driver its stage claims, as an
+    accepted proposal's origin is checked, so a pipeline is never recorded with
+    a stage that did not run.
+
     Raises:
-        InvalidAnnotation: the label is not a model's, names another model, or
-            claims a prompt or task the connection does not offer.
+        InvalidAnnotation: the label is not a model's, names another model,
+            claims a prompt or task the connection does not offer, or names a
+            pipeline stage its connection no longer runs.
     """
     configured = f"{connection.model_id}@{connection.model_revision}"
     if annotation.provenance != "model":
@@ -337,10 +371,25 @@ def suggestion_inference(
     else:
         tasks = {offer.task for offer in asked if shape in offer.produces}
         task = next(iter(tasks)) if len(tasks) == 1 else None
+    if len(stages) != len(source.components):
+        raise ValueError("stages must name one connection per claimed component")
+    for stage, ran in zip(source.components, stages, strict=True):
+        claimed = stage.component
+        if (ran.model_id, ran.model_revision, ran.recorded_runtime) != (
+            claimed.model_id,
+            claimed.model_revision,
+            claimed.runtime,
+        ):
+            raise InvalidAnnotation(
+                f"connection {ran.name!r} no longer runs the {claimed.role.value} this label "
+                f"came from ({claimed.model_id}@{claimed.model_revision}); suggest again, "
+                "or leave suggested_by out"
+            )
     return InferenceProvenance(
         model_id=connection.model_id,
         model_revision=connection.model_revision,
         task=task,
         prompt=source.prompt,
         runtime=connection.recorded_runtime,
+        components=tuple(stage.component for stage in source.components),
     )

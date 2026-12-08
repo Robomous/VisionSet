@@ -493,6 +493,18 @@ named task must be one it answers in the label's shape. Any miss refuses the who
 whose offers under that prompt produce the shape, or none - the pre-label rule. Admission is not
 consulted: a verdict decides what is offered, not what an existing connection's labels may say.
 A label written without `suggested_by` reads `inference: null`.
+
+**A pipeline's label claims every stage.** `suggested_by` may also carry `components`: a
+composite pipeline's stages in run order, exactly as the accepted proposal's `origin.components`
+named them - each a `connection_id` and the stage's `role`, model id, revision, task, prompt kind,
+driver and `parameters` - with the last run by the claim's own `connection_id`. Each stage is
+checked as an outstanding proposal's stage is: its connection must still exist and still run that
+model, revision and driver, or the whole call is refused with `INVALID_ANNOTATION` naming the
+stage's role, so a pipeline is never recorded with a stage that did not run. The record then
+carries those stages as its `components`. Roles, order and the last stage follow the composite
+record's rules below; a claim that breaks them is refused before anything is read. This is how
+the editor writes an accepted label again when an undone delete brings it back
+([ui/annotator.md](ui/annotator.md#reviewing-model-proposals)).
 `null` on the whole record or on one field means *not recorded*, never "none": every label older
 than [migration 33](persistence.md#migrations-and-format_version) is one, a shape two offered
 tasks both produce has no `task`, and a connection that never recorded its driver has no

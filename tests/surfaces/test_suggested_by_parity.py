@@ -32,14 +32,14 @@ RECORD = {
 Outcome = tuple[str | None, dict[str, Any] | None]
 
 
-def _connection(world: World) -> UUID:
+def _connection(world: World, name: str = "stub") -> UUID:
     now = datetime(2026, 12, 1, tzinfo=UTC)
     workspace = WorkspaceService.open(world.root)
     try:
         with workspace.unit_of_work() as uow:
             return uow.inference_connections.add(
                 InferenceConnection(
-                    name="stub",
+                    name=name,
                     connection_type=ConnectionType.LOCAL,
                     model_id=STUB_MODEL_ID,
                     model_revision="stub",
@@ -166,4 +166,65 @@ def test_no_door_takes_a_record_from_the_client(
     assert cli.exit_code == 2
     assert "inference" in cli.output
     assert call("add_annotations", job_id=str(world.job_id), annotations=[forged]).is_error
+    assert _stored(world) == []
+
+
+def _stage(connection_id: UUID, role: str, **component: Any) -> dict[str, Any]:
+    return {
+        "connection_id": str(connection_id),
+        "component": {
+            "role": role,
+            "model_id": STUB_MODEL_ID,
+            "model_revision": "stub",
+            "runtime": "stub",
+            **component,
+        },
+    }
+
+
+@pytest.mark.parametrize("door", DOORS)
+def test_every_door_records_a_pipeline_claim_with_both_stages(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str
+) -> None:
+    world = build(tmp_path / "ws", "open")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    detector, segmenter = _connection(world, "detector"), _connection(world, "segmenter")
+    stages = [
+        _stage(detector, "detector", task="detect", prompt="text_detect"),
+        _stage(segmenter, "segmenter", parameters={"minimum_confidence": 0.5}),
+    ]
+    label = _label(world, segmenter, f"{STUB_MODEL_ID}@stub")
+    label["suggested_by"]["components"] = stages
+
+    refusal, inference = DOORS[door](world, [label], tmp_path)
+
+    components = [stage["component"] for stage in stages]
+    expected = {
+        **RECORD,
+        "components": [
+            {"task": None, "prompt": None, "parameters": {}, **one} for one in components
+        ],
+    }
+    assert (refusal, inference) == (None, expected)
+    (stored,) = _stored(world)
+    assert stored.inference is not None
+    assert stored.inference.model_dump(mode="json") == expected
+
+
+@pytest.mark.parametrize("door", DOORS)
+def test_every_door_refuses_a_pipeline_stage_its_connection_no_longer_runs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, door: str
+) -> None:
+    world = build(tmp_path / "ws", "open")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    detector, segmenter = _connection(world, "detector"), _connection(world, "segmenter")
+    label = _label(world, segmenter, f"{STUB_MODEL_ID}@stub")
+    label["suggested_by"]["components"] = [
+        _stage(detector, "detector", model_revision="older"),
+        _stage(segmenter, "segmenter"),
+    ]
+
+    refusal, _ = DOORS[door](world, [label], tmp_path)
+
+    assert refusal == "INVALID_ANNOTATION"
     assert _stored(world) == []

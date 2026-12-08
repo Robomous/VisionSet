@@ -664,6 +664,34 @@ export function useSaveAnnotations(
   });
 }
 
+/**
+ * The claim each row an acceptance stored sends if it is ever created again — an
+ * undone delete — keyed by the row's id: the origin's connection and every stage
+ * it named, so the server records the same pipeline rather than none. A row the
+ * server recorded nothing for claims nothing.
+ */
+export function acceptedClaims(
+  set: ProposalSet,
+  written: readonly WireAnnotation[],
+): (readonly [string, SuggestedBy])[] {
+  const { connection_id, prompt, components } = set.origin;
+  return written.flatMap((row) =>
+    row.inference == null
+      ? []
+      : [
+          [
+            row.id,
+            {
+              connection_id,
+              prompt,
+              task: row.inference.task ?? null,
+              ...(components === undefined || components.length === 0 ? {} : { components }),
+            },
+          ] as const,
+        ],
+  );
+}
+
 /** One acceptance: the proposals a person kept, unchanged, with the origin they were made against. */
 export interface AcceptProposalsInput {
   readonly set: ProposalSet;

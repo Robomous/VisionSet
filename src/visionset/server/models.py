@@ -2827,6 +2827,53 @@ def geometry_of(
             assert_never(geometry)
 
 
+class InferenceComponentBody(BaseModel):
+    """One stage of a composite pipeline. `parameters` never hold a prompt's contents."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    #: A `ComponentRole` member.
+    role: str
+    model_id: str
+    model_revision: str
+    task: str | None = None
+    prompt: str | None = None
+    runtime: str | None = None
+    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
+
+    @classmethod
+    def of(cls, value: InferenceComponent) -> Self:
+        return cls(
+            role=value.role.value,
+            model_id=value.model_id,
+            model_revision=value.model_revision,
+            task=None if value.task is None else value.task.value,
+            prompt=None if value.prompt is None else value.prompt.value,
+            runtime=value.runtime,
+            parameters=dict(value.parameters),
+        )
+
+    def to_domain(self) -> InferenceComponent:
+        return InferenceComponent(
+            role=ComponentRole(self.role),
+            model_id=self.model_id,
+            model_revision=self.model_revision,
+            task=None if self.task is None else Task(self.task),
+            prompt=None if self.prompt is None else ModelCapability(self.prompt),
+            runtime=self.runtime,
+            parameters=self.parameters,
+        )
+
+
+class OriginComponentBody(BaseModel):
+    """A pipeline stage and the connection that ran it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+    component: InferenceComponentBody
+
+
 # ``schema_version`` is deliberately not on either request: ``AnnotationService``
 # stamps the version its batch pinned over whatever a caller passes, so a field
 # here would be one a client could set and never observe. ``to_domain`` passes 1
@@ -2853,12 +2900,23 @@ class SuggestedByBody(BaseModel):
     #: A `Task` member. Absent: the one task whose offers under `prompt` produce
     #: the label's shape, or none recorded when that is not exactly one.
     task: str | None = None
+    #: A composite pipeline's stages in run order, as the proposal origin named
+    #: them; the last runs on `connection_id`. A stage whose connection is gone
+    #: or no longer runs the model, revision and driver it names is 422
+    #: `INVALID_ANNOTATION`. Empty for one model.
+    components: list[OriginComponentBody] = Field(default_factory=list)
 
     def to_domain(self) -> SuggestionSource:
         return SuggestionSource(
             connection_id=self.connection_id,
             prompt=ModelCapability(self.prompt),
             task=None if self.task is None else Task(self.task),
+            components=tuple(
+                OriginComponent(
+                    connection_id=stage.connection_id, component=stage.component.to_domain()
+                )
+                for stage in self.components
+            ),
         )
 
 
@@ -2939,53 +2997,6 @@ class AnnotationUpdate(BaseModel):
             model_ref=self.model_ref,
             confidence=self.confidence,
         )
-
-
-class InferenceComponentBody(BaseModel):
-    """One stage of a composite pipeline. `parameters` never hold a prompt's contents."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    #: A `ComponentRole` member.
-    role: str
-    model_id: str
-    model_revision: str
-    task: str | None = None
-    prompt: str | None = None
-    runtime: str | None = None
-    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
-
-    @classmethod
-    def of(cls, value: InferenceComponent) -> Self:
-        return cls(
-            role=value.role.value,
-            model_id=value.model_id,
-            model_revision=value.model_revision,
-            task=None if value.task is None else value.task.value,
-            prompt=None if value.prompt is None else value.prompt.value,
-            runtime=value.runtime,
-            parameters=dict(value.parameters),
-        )
-
-    def to_domain(self) -> InferenceComponent:
-        return InferenceComponent(
-            role=ComponentRole(self.role),
-            model_id=self.model_id,
-            model_revision=self.model_revision,
-            task=None if self.task is None else Task(self.task),
-            prompt=None if self.prompt is None else ModelCapability(self.prompt),
-            runtime=self.runtime,
-            parameters=self.parameters,
-        )
-
-
-class OriginComponentBody(BaseModel):
-    """A pipeline stage and the connection that ran it."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    connection_id: UUID
-    component: InferenceComponentBody
 
 
 class InferenceProvenanceOut(BaseModel):

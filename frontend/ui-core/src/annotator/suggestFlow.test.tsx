@@ -349,6 +349,9 @@ beforeEach(() => {
         }));
         return json({ already_accepted: 0, written: stored });
       }
+      if (path.endsWith("/annotations") && request.method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
       if (path.endsWith("/annotations") && request.method === "POST") {
         const bodies = JSON.parse(sent[sent.length - 1].body) as Record<string, unknown>[];
         // As the kernel does: a claim becomes the connection's record, and is not stored itself.
@@ -1529,6 +1532,33 @@ describe("Detect and outline", () => {
     return { ...aDetector(), ...withOffers({ capabilities: ["text_detect"], produces: ["bbox"] }) };
   }
 
+  const STAGES = [
+    {
+      connection_id: DETECTOR,
+      component: {
+        role: "detector",
+        model_id: "IDEA-Research/grounding-dino-tiny",
+        model_revision: "main",
+        task: "detect",
+        prompt: "text_detect",
+        runtime: "grounding-dino",
+        parameters: { minimum_confidence: 0.3 },
+      },
+    },
+    {
+      connection_id: OUTLINER,
+      component: {
+        role: "segmenter",
+        model_id: "facebook/sam2.1-hiera-large",
+        model_revision: "main",
+        task: "segment",
+        prompt: "box_suggest",
+        runtime: "sam",
+        parameters: { minimum_confidence: 0 },
+      },
+    },
+  ];
+
   function outliner(overrides: Record<string, unknown> = {}): Record<string, unknown> {
     return connectionRow("ready", {
       id: OUTLINER,
@@ -1555,7 +1585,7 @@ describe("Detect and outline", () => {
         runtime: "sam",
         schema_version: 1,
         task: "segment",
-        components: [],
+        components: STAGES,
       },
       plan: {
         asked_classes: ["sign"],
@@ -1675,6 +1705,39 @@ describe("Detect and outline", () => {
     await userEvent.click(screen.getByTestId("tool-undo"));
     expect(screen.getByTestId("object-count").textContent).toBe("0");
     expect(screen.getByTestId("tool-undo").getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("re-creates an undone acceptance with both stages claimed, so its record keeps the pipeline", async () => {
+    await outline();
+    await userEvent.click(screen.getByTestId("suggest-accept"));
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("3"));
+    const writes = (): typeof sent => sent.filter((row) => row.path.endsWith("/annotations"));
+    async function save(): Promise<void> {
+      screen.getByTestId("annotator-root").focus();
+      await userEvent.keyboard("{Control>}s{/Control}");
+    }
+
+    await save();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(writes()).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("tool-undo"));
+    await save();
+    await waitFor(() => expect(writes().map((row) => row.method)).toEqual(["DELETE"]));
+
+    await userEvent.click(screen.getByTestId("tool-redo"));
+    expect(screen.getByTestId("object-count").textContent).toBe("3");
+    await save();
+    await waitFor(() => expect(writes().map((row) => row.method)).toEqual(["DELETE", "POST"]));
+    const created = JSON.parse(writes()[1]!.body) as Record<string, unknown>[];
+    expect(created.map((one) => one["suggested_by"])).toEqual(
+      Array.from({ length: 3 }, () => ({
+        connection_id: OUTLINER,
+        prompt: "box_suggest",
+        task: "segment",
+        components: STAGES,
+      })),
+    );
   });
 
   it("says so when nothing was found, and writes nothing", async () => {

@@ -73,6 +73,7 @@ from visionset.mcp.batches import (
     _pre_label_outcome,
 )
 from visionset.wire import shapes
+from visionset.wire.inputs import OriginComponentInput
 
 JobRef = Annotated[str, Field(description="The annotation job, by id.")]
 """The job a tool acts on. Module-level for the ``inspect.signature`` reason."""
@@ -361,27 +362,6 @@ def confirm_pre_labeled(
         started = autostarted(workspace, resolved)
         found = JobService(workspace).confirm_pre_labeled(resolved, min_confidence=min_confidence)
     return {**wire.pre_label_confirmation(found), "job_started": started}
-
-
-class InferenceComponentInput(BaseModel):
-    """One stage of a composite pipeline, as it came."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    role: str
-    model_id: str
-    model_revision: str
-    task: str | None = None
-    prompt: str | None = None
-    runtime: str | None = None
-    parameters: dict[str, bool | int | float | str] = Field(default_factory=dict)
-
-
-class OriginComponentInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    connection_id: UUID
-    component: InferenceComponentInput
 
 
 class ProposalOriginInput(BaseModel):

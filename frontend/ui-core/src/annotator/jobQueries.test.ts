@@ -30,6 +30,7 @@ import {
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  acceptedClaims,
   assetParamFor,
   assetPositionOf,
   isEmptyPlan,
@@ -41,6 +42,7 @@ import {
   settledSave,
   type WireAnnotation,
 } from "./jobQueries";
+import type { ProposalSet } from "../data/inferenceQueries";
 import { FrameSession } from "./frameSession";
 
 const SCHEMA = {
@@ -149,6 +151,24 @@ describe("planSave", () => {
     expect(plan.deleted).toEqual(["a"]);
     expect(plan.updated).toEqual([]);
     expect(plan.created).toEqual([]);
+  });
+
+  it("plans a create, under the row's own id, for a stored row an undo brings back after its delete was saved", () => {
+    const outline: WireAnnotation = {
+      ...loaded("srv-1"),
+      provenance: "model",
+      model_ref: "org/sam@r2",
+      confidence: 0.9,
+      inference: { model_id: "org/sam", model_revision: "r2", task: "segment", prompt: "box_suggest", runtime: "sam", components: [] },
+    };
+    const store = storeOf([outline]);
+    store.execute({ label: "drop", apply: (d) => ({ ...d, annotations: new Map() }) });
+    expect(planSave(store.document, [outline]).deleted).toEqual(["srv-1"]);
+
+    store.undo();
+    const plan = planSave(store.document, []);
+    expect(plan.created.map((one) => one.id)).toEqual(["srv-1"]);
+    expect(plan.created[0]?.inference).toEqual(outline.inference);
   });
 
   it("plans a delete for one the server has and the document does not", () => {
@@ -721,5 +741,41 @@ describe("planPoseSave (#1508)", () => {
     expect(plan.updated.map((one) => [one.id, one.provenance, one.confidence, one.geometry.points[0]])).toEqual([["p1", "model", 0.7, [12, 14]]]);
     expect(plan.created.map((one) => one.id)).toEqual(["local-1"]);
     expect(plan.deleted).toEqual(["p2"]);
+  });
+});
+
+describe("acceptedClaims", () => {
+  const STAGES = [
+    {
+      connection_id: "det",
+      component: { role: "detector", model_id: "org/det", model_revision: "main", task: "detect", prompt: "text_detect", runtime: "grounding-dino", parameters: { minimum_confidence: 0.3 } },
+    },
+    {
+      connection_id: "seg",
+      component: { role: "segmenter", model_id: "org/sam", model_revision: "r2", task: "segment", prompt: "box_suggest", runtime: "sam", parameters: {} },
+    },
+  ];
+
+  function setWith(components: typeof STAGES | []): ProposalSet {
+    return { origin: { connection_id: "seg", prompt: "box_suggest", components } } as unknown as ProposalSet;
+  }
+
+  const recorded: WireAnnotation = {
+    ...loaded("srv-1"),
+    provenance: "model",
+    model_ref: "org/sam@r2",
+    inference: { model_id: "org/sam", model_revision: "r2", task: "segment", prompt: "box_suggest", runtime: "sam", components: [] },
+  };
+
+  it("claims the origin's connection and every stage it named, keyed by the stored row", () => {
+    expect(acceptedClaims(setWith(STAGES), [recorded, loaded("srv-2")])).toEqual([
+      ["srv-1", { connection_id: "seg", prompt: "box_suggest", task: "segment", components: STAGES }],
+    ]);
+  });
+
+  it("names no stages for a single model's acceptance", () => {
+    expect(acceptedClaims(setWith([]), [recorded])).toEqual([
+      ["srv-1", { connection_id: "seg", prompt: "box_suggest", task: "segment" }],
+    ]);
   });
 });

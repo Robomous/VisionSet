@@ -363,15 +363,24 @@ export interface InferenceComponent {
   readonly parameters?: Readonly<Record<string, boolean | number | string>>;
 }
 
+/** A pipeline stage and the connection that ran it. Mirrors `OriginComponentBody`. */
+export interface OriginComponent {
+  readonly connection_id: string;
+  readonly component: InferenceComponent;
+}
+
 /**
  * Which inference connection suggested a model's label, and how it was asked.
  * Mirrors `SuggestedByBody`. The server records the connection's own model,
  * revision and driver; this names none of them, and never what the prompt said.
+ * A pipeline's label names its stages as the proposal origin did, and the server
+ * refuses one whose connection no longer runs the model it names.
  */
 export interface SuggestedBy {
   readonly connection_id: string;
   readonly prompt: string;
   readonly task: string | null;
+  readonly components?: readonly OriginComponent[];
 }
 
 /** One stored annotation, in the asset's own pixel frame. Mirrors `AnnotationOut`. */
