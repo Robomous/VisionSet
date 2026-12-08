@@ -1,5 +1,5 @@
 # usage: from visionset.mcp import projects
-"""Project tools: create, list, read, describe, delete.
+"""Project tools: create, list, read, rename and describe, delete.
 
 ``get_project`` folds three parity candidates into one call. ``get_project``,
 ``get_project_dataset`` and ``get_dataset`` are three round trips for facts an
@@ -8,10 +8,8 @@ needs, and it is 1:1 with the project, so making an agent fetch it separately bu
 nothing but a chance to lose it. The progress counts come along for the same
 reason: "what is in this project and how far along is it" is one question.
 
-``rename_project`` is **not** here. It is the only project write that changes
-nothing an agent can observe going wrong, and a tool that exists only so a model
-can fix a typo in a name it chose is list-padding. That is why ``update_project``
-takes the description and leaves the name out.
+A rename is ``update_project`` with ``name``, not a tool of its own. It changes
+no id and destroys nothing, and renaming back undoes it, so it is not gated.
 
 ``delete_project`` **is** here, and it is the widest of the two tools in this
 surface that destroy data (``delete_batch`` is the other). It carries ``confirm``,
@@ -125,21 +123,35 @@ def get_project(project: ProjectRef) -> ProjectDetail:
 
 def update_project(
     project: ProjectRef,
+    name: Annotated[
+        str | None,
+        Field(
+            description=(
+                "A new name, unique in this workspace case-insensitively. The dataset is "
+                "renamed with it. Omit to keep the name."
+            )
+        ),
+    ] = None,
     description: Annotated[
-        str,
-        Field(description="The new free-text description. An empty string clears it."),
-    ],
+        str | None,
+        Field(
+            description=(
+                "The new free-text description. An empty string clears it. Omit to keep it."
+            )
+        ),
+    ] = None,
 ) -> shapes.Project:
-    """Change a project's description. Returns the updated project.
+    """Rename a project, change its description, or both. Returns the updated project.
 
-    The description is free text for people; the name and everything under the
-    project are left alone. An empty or blank string clears it. An unknown
-    project is reported as missing.
+    The id never changes, and nothing under the project moves. A rename is refused
+    if the name is blank or another project holds it, compared case-insensitively;
+    then nothing is changed, the description included. Renaming back undoes it.
+    Passing neither field changes nothing. An unknown project is reported as missing.
     """
     with opened_workspace() as workspace:
         projects = ProjectService(workspace)
         resolved = projects.resolve(project)
-        updated = projects.update(resolved.id, description=description)
+        updated = projects.update(resolved.id, name=name, description=description)
         preview = projects.preview(updated.id)
     return wire.project(updated, preview)
 

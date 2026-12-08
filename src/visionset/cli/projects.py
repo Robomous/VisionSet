@@ -1,12 +1,13 @@
 # usage: from visionset.cli.projects import project_app
 """``visionset project`` — the container everything else hangs off.
 
-Four commands. ``create``, ``list`` and ``update`` are each one ``ProjectService``
+``create``, ``list``, ``update`` and ``delete`` are each one ``ProjectService``
 call, and the rules behind them — a name unique per workspace case-insensitively, a
-dataset created in the same transaction, a blank name refused — are the
-kernel's and not one of them is restated here. ``pre-label`` hangs off
-``project`` rather than off a group of its own because its subject is the
-project, the same way ``batch pre-label``'s subject is the batch.
+dataset created in the same transaction and renamed with the project, a blank name
+refused, a delete that needs ``confirm`` — are the kernel's and not one of them is
+restated here. ``pre-label`` hangs off ``project`` rather than off a group of its
+own because its subject is the project, the same way ``batch pre-label``'s subject
+is the batch.
 
 ``create`` takes its name **positionally** where ``token create`` takes ``--name``,
 and the difference is what the name is. A token's name is metadata attached to a
@@ -15,14 +16,15 @@ the way ``token revoke NAME`` already treats one. Its id goes to stdout alone, s
 ``P=$(visionset project create road-signs)`` works — though every other command
 also takes the name, which is usually what a person types.
 
-There is deliberately no ``rename`` and no ``delete``. Both are administration
-rather than flow, and both want a confirmation prompt and the cascade explained;
-landing them together is how that gets documented once instead of twice.
-``update`` changes the description alone, which cascades to nothing.
+``delete`` states the cascade before it asks, and a declined or unanswerable
+prompt is passed down as ``confirm=False``, so the refusal is the kernel's
+``CONFIRMATION_REQUIRED`` on every surface.
 """
 
 from __future__ import annotations
 
+import sys
+from contextlib import redirect_stdout
 from typing import Annotated, Final
 from uuid import UUID
 
@@ -57,7 +59,9 @@ from visionset.kernel.services import (
     ProjectService,
 )
 
-project_app = typer.Typer(help="Create, list and describe projects.", no_args_is_help=True)
+project_app = typer.Typer(
+    help="Create, list, describe, rename and delete projects.", no_args_is_help=True
+)
 
 _COLUMNS: Final = ("ID", "NAME", "DESCRIPTION")
 
@@ -116,24 +120,88 @@ def project_list(
 @project_app.command("update")
 def project_update(
     project: Annotated[str, typer.Argument(help="The project, by name or by id.")],
+    name: Annotated[
+        str | None,
+        typer.Option(
+            "--name",
+            help="A new name, unique in this workspace ignoring case. The dataset follows it.",
+        ),
+    ] = None,
     description: Annotated[
-        str,
+        str | None,
         typer.Option("--description", help="Free text, for people. An empty string clears it."),
-    ],
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Change a project's description."""
+    """Rename a project, change its description, or both.
+
+    The id never changes, so scripts holding it keep working.
+    """
+    if name is None and description is None:
+        raise typer.BadParameter("Give --name, --description or both.")
     with opened_workspace(workspace) as service:
         projects = ProjectService(service)
         resolved = projects.resolve(project)
-        updated = projects.update(resolved.id, description=description)
+        updated = projects.update(resolved.id, name=name, description=description)
         preview = projects.preview(updated.id) if json_out else None
     if json_out:
         document(wire.project(updated, preview))
         return
     note(f"Updated project {updated.name!r}.")
     typer.echo(str(updated.id))
+
+
+_CASCADE: Final = (
+    "This removes its schema versions and drafts, sources, assets, annotations, batches, "
+    "jobs, preprocessing recipes, video imports, tracks and frame occurrences, its "
+    "dataset with the dataset's membership and change log, and every release, published "
+    "ones included. Stored image bytes are shared by content hash across projects and "
+    "are kept in the workspace's blob store. It cannot be undone."
+)
+
+
+@project_app.command("delete")
+def project_delete(
+    project: Annotated[str, typer.Argument(help="The project, by name or by id.")],
+    yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask.")] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Delete a project and everything under it, releases included.
+
+    States what goes, then asks unless --yes is given. Declining, or a session
+    that cannot answer, refuses with CONFIRMATION_REQUIRED and deletes nothing.
+    """
+    with opened_workspace(workspace) as service:
+        projects = ProjectService(service)
+        resolved = projects.resolve(project)
+        note(f"Deleting project {resolved.name!r}. {_CASCADE}")
+        confirmed = yes or _confirmed(f"Delete project {resolved.name!r}?")
+        preview = projects.preview(resolved.id) if json_out else None
+        projects.delete(resolved.id, confirm=confirmed)
+    if json_out:
+        document({"deleted": wire.project(resolved, preview)})
+        return
+    note(f"Deleted project {resolved.name!r}.")
+    typer.echo(str(resolved.id))
+
+
+def _stdin_is_terminal() -> bool:
+    return sys.stdin.isatty()
+
+
+def _confirmed(question: str) -> bool:
+    if not _stdin_is_terminal():
+        return False
+    # The prompt's input() writes part of the prompt to stdout, which must stay data;
+    # and end of input is an abort, which is no consent.
+    try:
+        with redirect_stdout(sys.stderr):
+            return typer.confirm(question, default=False, err=True)
+    except typer.Abort:
+        typer.echo(err=True)
+        return False
 
 
 @project_app.command("pre-label")

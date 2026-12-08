@@ -86,7 +86,7 @@ def test_a_limit_no_row_uses_is_stale(live: check.Live) -> None:
 def test_a_row_naming_an_unknown_limit_fails(live: check.Live) -> None:
     missing = {k: v for k, v in LIMITS.items() if k != "curation"}
     out = check.violations(live, scenario_runs(), limits=missing, read_doc=read_doc)
-    assert "remove_dataset_asset: unknown limit 'curation' on cli" in out
+    assert "remove_dataset_asset: unknown limit 'curation' on mcp" in out
 
 
 def test_verified_on_a_surface_no_scenario_runs_fails(live: check.Live) -> None:

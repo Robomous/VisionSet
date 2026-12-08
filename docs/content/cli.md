@@ -27,7 +27,8 @@ visionset init [PATH] [--name NAME]                      # neither --json nor --
 
 visionset project create NAME [--description TEXT]
 visionset project list                                   # --json: each project carries its digest
-visionset project update PROJECT --description TEXT      # "" clears it
+visionset project update PROJECT [--name NAME] [--description TEXT]   # at least one; "" clears the description
+visionset project delete PROJECT [--yes]                 # states the cascade, then asks
 visionset schema apply FILE --project P [--description TEXT] [--provenance curated|annotation] [--allow-destructive]
 visionset schema list --project P
 visionset schema blocking-assets FILE --project P [--limit N] [--offset N]
@@ -76,6 +77,8 @@ visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N]
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
+visionset dataset remove-asset ASSET_ID --project P      # membership only, no prompt
+visionset dataset changes --project P [--limit N] [--offset N]
 visionset release list --project P
 visionset release verify TAG --project P
 visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
@@ -384,12 +387,20 @@ One command, one SDK call, with the rationale in the topic doc rather than here.
 ### `visionset project`
 
 `create NAME [--description TEXT]` → `ProjectService.create`, which writes the project and its one
-dataset in a single transaction. `list` → `ProjectService.list`. `update PROJECT --description
-TEXT` → `ProjectService.update`, changing the description alone; an empty string clears it.
+dataset in a single transaction. `list` → `ProjectService.list`. `update PROJECT [--name NAME]
+[--description TEXT]` → `ProjectService.update`: a new name renames the dataset with it and keeps
+the id, a name another project holds (ignoring case) or a blank one is refused with nothing
+changed, and an empty description clears it. At least one of the two is required (exit 2).
+`delete PROJECT [--yes]` → `ProjectService.delete`: it prints what goes (schema versions,
+sources, assets, annotations, batches, jobs, preprocessing recipes, schema drafts, video imports,
+tracks and frame occurrences, the dataset with its membership and change log, and every release,
+published ones included; stored image bytes are shared by content hash and are kept) and asks
+unless `--yes`. A declined prompt, or one nobody can answer because stdin is not a terminal,
+refuses with `CONFIRMATION_REQUIRED` at exit 1 and deletes nothing. `--json` prints
+`{"deleted": project}`.
 
 Everything downstream takes `--project` / `-p`, which accepts **a name or an id**. A name matches
-case-insensitively, the way the unique index compares. There is no `rename` and no `delete`: both
-are administration rather than flow, and both want the cascade explained. See
+case-insensitively, the way the unique index compares. See
 [projects.md](projects.md#at-a-terminal).
 
 ### `visionset schema`
@@ -703,6 +714,19 @@ and prints `{kept, created}` with `--json`. `delete` keeps the annotations unles
 `--with-annotations` is given, and `--json` prints `{track_id, annotations_deleted}`; there is
 no confirmation flag, as there is none for deleting an annotation.
 
+### `visionset dataset`
+
+The dataset is 1:1 with its project, so each command takes `--project` where REST takes a dataset
+id. `quality` is described with `release quality` below. `remove-asset ASSET_ID --project P` →
+`DatasetService.remove_asset`: membership only, so the asset, its annotations, its stored bytes
+and every release that already holds it are untouched, and there is no prompt because nothing is
+destroyed. It exits 0 whether or not the asset was a member and says which; `--json` prints
+`{dataset_id, asset_id, removed}`. Re-promoting the batch puts the asset back. `changes --project
+P [--limit N] [--offset N]` → `DatasetService.changes`, the append-only log oldest first, 100
+entries a page by default and at most 1000; `--json` prints the same entries
+`GET /datasets/{id}/changes` does, with `total` counting the whole log. See
+[datasets.md](datasets.md#which-surface-reaches-curation).
+
 ### `visionset release` and `visionset export`
 
 `release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Exit 1 with `RELEASE_HAS_DELETED_LABELS`, whatever the flag, when a member that had labels when an open batch began has none now (see [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` and `--block-size` need `--split`; alone any is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` needs `--block-size N` (exit 2 without it) and keeps each block of N consecutive positions of a browser-imported clip or an imported sequence in one fold, so neighbouring frames meet across folds only at block boundaries; exit 1 with `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or the blocks leave a requested fold empty (see [releases.md](releases.md#keeping-a-sequences-neighbours-apart)). A dataset whose assets carry no annotations still publishes, and
@@ -952,9 +976,7 @@ Use the comparison below to find which surface offers an operation.
 | Schema compare and schema preview | REST, MCP |
 | Re-pinning a batch's schema (`repin`) | REST, MCP |
 | Correction batches | REST, MCP |
-| Building a batch from assets already ingested, adding and removing its assets, and deleting a batch or a project (`visionset ingest` does create a batch, from a new directory) | REST, MCP (the MCP deletions only with `--allow-destructive`) |
-| Renaming a project | REST |
-| A dataset's change log, and removing an asset from a dataset | REST |
+| Building a batch from assets already ingested, adding and removing its assets, and deleting a batch (`visionset ingest` does create a batch, from a new directory) | REST, MCP (`delete_batch` only with `--allow-destructive`) |
 | A release's manifest and fold assignment (`release split-report` is on the CLI) | REST |
 | Job assignee, project stats, an asset's batches, a trunk asset's annotations | REST |
 | Model-suggested bounds | REST |

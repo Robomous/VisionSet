@@ -87,10 +87,15 @@ def _rich_rendering() -> Iterator[None]:
         typer.rich_utils.MAX_WIDTH = old_max_width
 
 
-def run(root: Path, *argv: str) -> Result:
-    """Invoke the real app against a workspace, without asserting anything."""
+def run(root: Path, *argv: str, input: str | None = None) -> Result:
+    """Invoke the real app against a workspace, without asserting anything.
+
+    ``input`` is what stdin holds; without it a prompt reads end of input.
+    """
     with _rich_rendering():
-        return runner.invoke(app, [*argv, "--workspace", str(root)], env=RENDERING, color=True)
+        return runner.invoke(
+            app, [*argv, "--workspace", str(root)], input=input, env=RENDERING, color=True
+        )
 
 
 def ok(root: Path, *argv: str) -> str:

@@ -118,23 +118,24 @@ not*.
 
 At a terminal that gate is `visionset batch promote BATCH_ID`, which prints the ids of the assets it
 admitted - none, when there were none to admit, because promotion is a union and a second call is a
-no-op. The rest of curation is deliberately not on the CLI: `remove_asset` is a gallery's operation,
-and the log above is what makes it reviewable.
+no-op. `visionset dataset remove-asset ASSET_ID --project P` takes one asset out, and
+`visionset dataset changes --project P` reads the log above, a page at a time.
 
 ### Which surface reaches curation
 
 | Operation | SDK | REST | Browser | CLI | MCP |
 | --- | --- | --- | --- | --- | --- |
 | Promote a batch | `promote` | `POST /batches/{id}/promote` | yes | `batch promote` | `promote_batch` |
-| Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | no | no |
-| Read the membership log | `changes` | `GET /datasets/{id}/changes` | no | no | no |
+| Remove an asset | `remove_asset` | `DELETE /datasets/{id}/assets/{asset_id}` | yes | `dataset remove-asset ASSET_ID --project P` | no |
+| Read the membership log | `changes` | `GET /datasets/{id}/changes` | the *Changes* panel | `dataset changes --project P [--limit N] [--offset N]` | `list_dataset_changes` |
 | Open a correction batch | `create_correction` | `POST /batches/{id}/corrections` | yes | `batch correct BATCH --name N` | `create_correction_batch` |
 
-The MCP omissions are deliberate: removal is a judgement about what a dataset should contain, and
-the log is an audit record a person reads ([mcp.md](mcp.md#what-is-not-here-and-why)). Removal and
-the log are deliberately not on the CLI.
-The browser reads the log, newest first, in the working copy's *Changes* panel; it has no view of
-it beyond that.
+Removal is deliberately not an MCP tool: what a dataset should contain is a person's judgement,
+not a step in producing one, so editing the trunk's membership is not an agent workflow
+([mcp.md](mcp.md#what-is-not-here-and-why)). The CLI and REST remove with no prompt, because
+removal destroys nothing. The CLI and MCP read the log oldest first, 100 entries a page by
+default and at most 1000; `total` counts the whole log. The browser reads it, newest first, in
+the working copy's *Changes* panel; it has no view of it beyond that.
 
 ### What a release sees of the trunk
 

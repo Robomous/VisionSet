@@ -30,6 +30,7 @@ ALL: Final = ("sdk", "rest", "cli", "mcp")
 NO_CLI: Final = ("sdk", "rest", "mcp")
 KERNEL_AND_HTTP: Final = ("sdk", "rest")
 NO_REST: Final = ("sdk", "cli", "mcp")
+NO_MCP: Final = ("sdk", "rest", "cli")
 
 SIGN = world_.SIGN
 LANE = world_.LANE
@@ -269,6 +270,19 @@ SCENARIOS: Final = (
         {"format_name": "cvat-images", "allow_lossy": True},
         ALL,
         expected={"file_count": 4, "format": "cvat-images"},
+    ),
+    Scenario("dataset-changes-none-yet", "schema", "dataset_changes", {}, ALL),
+    Scenario(
+        "dataset-changes-after-promotion",
+        "promoted",
+        "dataset_changes",
+        {},
+        ALL,
+        expected={"total": 1},
+    ),
+    Scenario("dataset-remove-a-member", "promoted", "dataset_remove_asset", {"asset": 0}, NO_MCP),
+    Scenario(
+        "dataset-remove-a-non-member", "promoted", "dataset_remove_asset", {"asset": None}, NO_MCP
     ),
     Scenario("quality-clean-draft", "promoted", "quality_dataset", {}, ALL),
     Scenario("quality-draft-with-open-work", "messy", "quality_dataset", {}, ALL),

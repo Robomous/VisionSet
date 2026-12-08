@@ -102,10 +102,12 @@ is blank once stripped clears it; any other is stored as written. A new name ren
 with it, as `rename` does, and the dataset's own description is never touched. `rename` is
 `update` with a name only.
 
-Every surface reaches the same method: `PATCH /projects/{project_id}` with `name`, `description`
-or both, where an omitted or null field is left alone; `visionset project update PROJECT
---description TEXT`; and the MCP tool `update_project`. The CLI and MCP change the description
-only, for the reason the next section gives for renaming.
+Every surface reaches the same method with the same fields: `PATCH /projects/{project_id}` with
+`name`, `description` or both, where an omitted or null field is left alone; `visionset project
+update PROJECT [--name NAME] [--description TEXT]`, which needs at least one; and the MCP tool
+`update_project` with optional `name` and `description`. A rename keeps the project's id, so
+every script and stored reference that holds the id keeps working. It is not gated on any surface:
+it destroys nothing, and renaming back undoes it.
 
 ## At a terminal
 
@@ -113,6 +115,8 @@ only, for the reason the next section gives for renaming.
 visionset project create road-signs --description "Motorway signage"
 visionset project list
 visionset project update road-signs --description "Motorway and trunk-road signage"
+visionset project update road-signs --name motorway-signs
+visionset project delete motorway-signs            # states what goes, then asks; --yes skips it
 ```
 
 `create` writes the project and its dataset in one transaction, and prints the new id on stdout
@@ -129,9 +133,10 @@ eventually get one of them wrong.
 A project whose *name* is a well-formed UUID string is unreachable by name. Harmless: the same
 string reaches it as an id.
 
-There is deliberately no `visionset project rename` and no `visionset project delete`. Both are
-administration rather than flow, and a delete wants the prompt and the cascade above spelled out at
-the point of use; landing them together is how that gets written once.
+A rename is `update --name`, not a command of its own. `delete` prints the cascade described below
+before it asks, and passes the answer down as `confirm`: declining, or a session with no terminal
+to answer from, refuses with `CONFIRMATION_REQUIRED` and deletes nothing, so a script must say
+`--yes`.
 
 ## Deleting a project
 
@@ -150,9 +155,9 @@ ask cannot delete anything by accident. A project id that does not exist raises
 ### What it destroys
 
 Metadata, and all of it. Every foreign key into the project subtree is `ON DELETE CASCADE`,
-so a single statement takes the annotation schema, sources, ingest jobs, assets,
-annotations, batches, task groups, annotation jobs, the dataset, its members, its change log
-and its releases. There is no hand-rolled cascade to keep in sync with the tables.
+so a single statement takes the annotation schemas and drafts, sources, ingest jobs, assets,
+annotations, batches, task groups, annotation jobs, preprocessing recipes, video imports,
+tracks and frame occurrences, the dataset, its members, its change log and its releases. There is no hand-rolled cascade to keep in sync with the tables.
 
 ### What it never destroys
 

@@ -18,7 +18,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | --- | --- | --- | --- | --- |
 | Create a workspace | - | - | `init` | - |
 | Create a project | yes | yes | `project create` | `create_project` |
-| Edit a project description | yes | `PATCH /projects/{id}` | `project update … --description` | `update_project` |
+| Rename a project or edit its description | yes | `PATCH /projects/{id}` | `project update … --name`, `--description` | `update_project` with `name`, `description` |
 | Read workspace settings | yes, read-only: Settings shows integrations and the job executor | `GET /settings` | `settings` | `get_workspace_settings` |
 | Define a schema | yes | yes | `schema apply`, `schema draft ...` | `create_schema_version`, `*_schema_draft` |
 | Add still images | upload | multipart upload, then an ingest job | `ingest DIR` (a directory on this machine) | `ingest` (same) |
@@ -43,6 +43,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Configure model connections | yes | yes | `inference ...` | `*_inference_connection`, `download_connection_weights` |
 | Complete a batch and promote | yes | yes | `batch complete --promote`, `batch finish --promote` | `complete_batch`, `finish_batch`, `promote_batch` |
 | Publish and verify a release | yes | yes | `release publish`, `release verify` | `publish_release`, `verify_release` |
+| Remove an asset from the dataset | yes | `DELETE /datasets/{id}/assets/{asset_id}` | `dataset remove-asset` | **no** |
+| Read the dataset's change log | the *Changes* panel | `GET /datasets/{id}/changes` | `dataset changes` | `list_dataset_changes` |
 | Quality report of a dataset or a release | yes, the Dataset section's *Quality* panel (draft, release) | `GET /datasets/{id}/quality`, `GET /releases/{id}/quality` | `dataset quality`, `release quality` | `get_quality_report` |
 | See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |
@@ -71,14 +73,25 @@ Use the following routes when an operation is available through a different surf
 | **No media upload over MCP.** `ingest` reads a directory on the machine the server runs on, top level only. | A stdio tool call carries JSON, not a file; media is a bulk transfer that REST (`multipart` upload, then an ingest job) already does. | Put the media on the server's machine, or upload over REST or the browser. |
 | **No dataset import over REST or in the browser.** `import` and `import_dataset` read a directory on the machine VisionSet runs on. | REST has no route that takes a server-side path, because it would hand every token holder an arbitrary-directory read, and there is no upload variant yet. | Run `visionset import` or the MCP tools on that machine. See [import.md](import.md). |
 | **The browser's quality report is a summary.** The Dataset section shows the `draft` and `release` reports' counts and findings, but no `target` report and no evidence ids. | An asset has no address of its own in the app to link to, and what one model's format loses is already the Export panel's preflight. | Read the evidence or a `target` report over REST, the CLI or MCP. See [quality.md](quality.md). |
-| **Dataset curation is not on the CLI or MCP.** Removing an asset and reading the membership log are REST, browser (removal only) and SDK operations; there is no CLI command for either. | Removal and the log are left off MCP and the CLI on purpose: removal is a judgement about what a dataset should contain, and the log is an audit record a person reads. | Use the browser or REST; the log is `GET /datasets/{id}/changes`. A correction batch can be opened over REST, in the browser, with `visionset batch correct` or with MCP `create_correction_batch`. See [datasets](datasets.md#which-surface-reaches-curation). |
+| **MCP does not remove an asset from a dataset.** There is no `remove_dataset_asset` tool, with or without `--allow-destructive`. | What a dataset should contain is a person's judgement, not a step in producing one, so editing the trunk's membership is not an agent workflow. Nothing is destroyed by a removal, which is why it is a limit rather than a gated tool. An agent can still read the change log with `list_dataset_changes`. | `visionset dataset remove-asset`, the browser or `DELETE /datasets/{id}/assets/{asset_id}`. To fix labels rather than drop a frame, open a correction batch (REST, the browser, `visionset batch correct` or MCP `create_correction_batch`). See [datasets](datasets.md#which-surface-reaches-curation). |
 | **Workspace creation and API tokens are CLI-only.** | They act on the machine's own files and credentials, so there is no remote tool to call. | `visionset init`, `visionset token ...`. |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
 | **The CLI and MCP cancel only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row. | Cancel over REST; the browser offers no cancel. |
 | **An integrity check is a background job over REST and a blocking call on the CLI and MCP.** `POST /inference/connections/{id}/check-integrity` answers `202` with a job; `inference check-integrity --json` and `check_connection_integrity` answer when the read is done. | The CLI and MCP have no worker to hand the job to. The document is the same either way: `{connection_id, files_checked, bytes_read}` is the REST job's `result` and the other two surfaces' answer, and a damaged snapshot is the same `WEIGHTS_DAMAGED` refusal. | Poll `GET /background-jobs/{id}` over REST, or read `integrity_check` on the connection. |
-| **MCP does not offer** a job assignee, project rename, dataset curation, release manifest and assignment reads, point-click suggestions, class detection, or background-job tracking and a cancel for anything but a pre-labeling run. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
+| **MCP does not offer** a job assignee, removing an asset from a dataset, release manifest and assignment reads, point-click suggestions, class detection, or background-job tracking and a cancel for anything but a pre-labeling run. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there. |
 | **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `inference propose` and `inference accept` (and `pre-label`) are the terminal's way to ask a model for labels without a click or a class name. | Use the browser or REST, or propose and accept. See [inference](inference.md#suggesting-a-shape-from-a-click). |
 | **MCP asset listings carry no original filename.** | An asset is identified by its id and content hash; the name it arrived under is not part of its identity. | Identify an asset by `asset_id`. |
+
+### Project and dataset curation
+
+Each curation operation was decided per surface; none of them is left as an untracked gap.
+
+| Operation | CLI | MCP |
+| --- | --- | --- |
+| Rename a project | offered: `project update PROJECT --name NAME`; the dataset is renamed with it and the id never changes | offered: `update_project` with `name`, listed by default because a rename destroys nothing and renaming back undoes it |
+| Delete a project | offered: `project delete PROJECT` states the cascade and asks, unless `--yes`; an unanswered or declined prompt refuses with `CONFIRMATION_REQUIRED` | offered: `delete_project` with `confirm: true`, listed only with `--allow-destructive` |
+| Remove an asset from the dataset | offered: `dataset remove-asset ASSET_ID --project P`, with no prompt, as REST has no `confirm` | a declared limit, above |
+| Read the dataset's change log | offered: `dataset changes --project P`, paged with `--limit` and `--offset` | offered: `list_dataset_changes`, paged with `limit` and `offset` |
 
 ## How the gaps are enforced
 
@@ -133,7 +146,7 @@ with `--allow-destructive`.
 
 | Operation | What it destroys | REST | CLI | MCP |
 | --- | --- | --- | --- | --- |
-| Delete a project | the project, its dataset, batches, jobs, annotations and releases (stored image bytes stay) | `?confirm=true` | - | `delete_project` with `confirm: true`, listed only with `--allow-destructive` |
+| Delete a project | the project, its schemas and drafts, sources, assets, annotations, batches, jobs, preprocessing recipes, video imports, tracks and frame occurrences, its dataset and every release, published ones included (stored image bytes are shared by content hash and are kept) | `?confirm=true` | `project delete` states the cascade and asks unless `--yes` | `delete_project` with `confirm: true`, listed only with `--allow-destructive` |
 | Delete a batch | the batch, its jobs and their progress; its annotations are not deleted, but no job reaches them any more; a `completed` batch is refused whatever `confirm` says | `?confirm=true` | - | `delete_batch` with `confirm: true`, listed only with `--allow-destructive` |
 | Delete an inference connection | its configuration; annotations keep their model provenance | no gate | `inference delete` asks unless `--yes` | `delete_inference_connection`, listed only with `--allow-destructive` |
 | Delete a preprocessing recipe | the recipe; every export kept its own copy | no gate | `recipe delete`, no prompt | `delete_preprocessing_recipe`, listed only with `--allow-destructive` |

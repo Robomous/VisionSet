@@ -168,6 +168,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (batches.promote_batch, WRITES),
     (batches.create_correction_batch, WRITES),
     (datasets.dataset_stats, READS),
+    (datasets.list_dataset_changes, READS),
     (releases.publish_release, WRITES),
     (releases.list_releases, READS),
     (releases.verify_release, READS),

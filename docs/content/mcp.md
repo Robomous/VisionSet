@@ -115,7 +115,7 @@ the exact tool names, parameters, and descriptions served to clients.
 | `create_project` | Make a project and the empty dataset that is its trunk. |
 | `list_projects` | Everything in this workspace. |
 | `get_project` | The project, its dataset id, and how far its work has got. |
-| `update_project` | Change the description. An empty string clears it. |
+| `update_project` | Rename the project (its dataset follows), change the description, or both. An empty description clears it. A rename is not gated: it destroys nothing and renaming back undoes it. |
 | `get_schema` | The classes, the active version, and every version that exists. |
 | `compare_schema_versions` | What one version did to another. Writes nothing. |
 | `preview_schema_change` | What a proposed change would do. Writes nothing. |
@@ -271,6 +271,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | | |
 | --- | --- |
 | `dataset_stats` | Class balance in the trunk right now. |
+| `list_dataset_changes` | The trunk's append-only log, oldest first: each promotion that added assets and each removal. Paged with `limit` (100 by default, at most 1000) and `offset`. Writes nothing. |
 | `publish_release` | Freeze it under a tag, immutably. `split` takes `group_by: "group_label"` to keep each import group, such as a nuScenes scene, in one fold, or `group_by: "sequence"` with `block_size` to keep each block of a clip or imported sequence in one fold (`SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or a fold would be empty). Refuses while an open batch holds unreviewed work; `allow_unreviewed` is the human's consent. |
 | `list_releases` | Everything published, with counts and hashes. |
 | `verify_release` | Re-hash every blob a release names. |
@@ -624,12 +625,13 @@ point-cloud scans, `POST /projects/{id}/sources/point-clouds` over REST, is `ing
 synchronous limit above.
 
 **Dropped, no agent caller**: `list_dataset_assets` (the annotation loop iterates batches, not the
-trunk), `list_dataset_changes` (an audit record a person reads), `remove_dataset_asset`
-(curation - a judgement about what a dataset should contain, not a step in producing one),
+trunk), `remove_dataset_asset` (what a dataset should contain is a person's judgement, not a step
+in producing one, so editing the trunk's membership is not an agent workflow; it is not offered
+under `--allow-destructive` either, because it destroys nothing and so is not gated, only left out),
 `get_release_manifest` (the whole frozen document is a token bill an agent cannot afford;
 `verify_release` answers "is it intact" and `export_release` writes the contents somewhere
 usable), `get_release_assignment` (`export_release` puts the folds on disk in the form anything
-downstream actually consumes; `get_split_report` is the counts without the ids), `rename_project`.
+downstream actually consumes; `get_split_report` is the counts without the ids).
 
 **Never offered**: anything to do with tokens. Workspace creation is offered only as
 `init_workspace`, which takes no path and creates the workspace this server resolved when it is
