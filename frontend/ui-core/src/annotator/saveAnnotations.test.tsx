@@ -90,3 +90,61 @@ it("sends a scan plan as DELETE, PATCH and POST on the job's annotations", async
     },
   ]);
 });
+
+it("recovers the claim for a restored model label from the one connection that runs its model", async () => {
+  const connection = {
+    id: "66666666-6666-4666-8666-666666666666",
+    name: "local sam",
+    connection_type: "local",
+    model_id: "m",
+    model_revision: "r1",
+    device: null,
+    precision: null,
+    endpoint_url: null,
+    provider_id: "sam",
+    credential_env: null,
+    origin: "huggingface",
+    setup_state: "ready",
+    allowed_actions: [],
+    capabilities: ["point_suggest"],
+    offers: [],
+    produces: ["bbox"],
+    download: null,
+    integrity_check: null,
+    weights_cache: null,
+    created_at: "2026-08-08T00:00:00Z",
+    updated_at: "2026-08-08T00:00:00Z",
+  };
+  const posted: unknown[] = [];
+  vi.stubGlobal("fetch", async (request: Request) => {
+    const json = { "content-type": "application/json" };
+    if (request.url.endsWith("/inference/connections")) {
+      return new Response(JSON.stringify({ items: [connection], total: 1 }), { status: 200, headers: json });
+    }
+    posted.push(JSON.parse(await request.text()));
+    return new Response(JSON.stringify({ items: [], total: 0 }), { status: 201, headers: json });
+  });
+  const restored: SavePlan<ScanAnnotation> = {
+    created: [
+      {
+        ...BOX,
+        id: "local-1",
+        provenance: "model",
+        job_id: null,
+        inference: { model_id: "m", model_revision: "r1", task: "detect", prompt: "point_suggest", runtime: null },
+      },
+    ],
+    updated: [],
+    deleted: [],
+  };
+
+  renderWithData(<Saver plan={restored} />);
+  fireEvent.click(screen.getByRole("button"));
+  await waitFor(() => expect(screen.getByRole("button").textContent).toBe("saved"));
+
+  expect((posted[0] as Record<string, unknown>[])[0]?.["suggested_by"]).toEqual({
+    connection_id: connection.id,
+    prompt: "point_suggest",
+    task: "detect",
+  });
+});

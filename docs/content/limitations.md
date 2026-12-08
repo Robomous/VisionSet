@@ -207,14 +207,12 @@ evidence ids and no `target` report.
   The pipeline answers `polygon` and refuses `bbox` or a mask class rather than converting, and
   claims no semantic or panoptic output. Oriented-box inference is not offered: no evaluated
   checkpoint was admitted, while drawing and editing oriented boxes by hand is unaffected.
-- **A model label brought back by an undo or redo after a page reload loses its model record in
-  the editor, whichever model made it.** The shared contract keeps ordered stages (the `components`
-  column from migration 34, `InferenceProvenanceOut.components`), so a stored label still lists
-  every stage. The loss is an editor restoration limit: a restored label whose stored record
-  carries `inference` but has no claim in the page (`warnUnclaimed`) is re-created without it,
-  because a stored record holds no connection ids to claim and a write requires a claim on a live
-  connection. The editor warns when it happens, for a single model and for detect and outline
-  alike. Tracked in #1518.
+- **A model label brought back by an undo or redo after a page reload keeps its model record only
+  when the editor can name the connection.** The stored record holds models, not connection ids,
+  and a write requires a claim on a live connection. The editor claims it when exactly one
+  configured connection runs each recorded model and revision (each stage, for detect and
+  outline). With two connections on one model, or none, the label is re-created without its
+  record and the editor warns (`warnUnclaimed`).
 - **RTMPose body keypoints run only behind a detector, and only as a proposal.** One checkpoint is
   curated: RTMPose-m, COCO, 256 x 192, as this project's ONNX conversion. It answers COCO's 17
   joints and nothing else, so a `keypoints` class with another skeleton or another joint order is

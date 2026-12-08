@@ -53,6 +53,7 @@ import {
   type PoseDocument,
   type ScanAnnotation,
   type ScanDocument,
+  type InferenceProvenance,
   type SuggestedBy,
 } from "@visionset/annotator";
 import {
@@ -70,6 +71,7 @@ import {
   checkAddAnnotations,
   checkCompleteJob,
   checkDeleteAnnotations,
+  checkListInferenceConnections,
   checkGetAssetCalibration,
   checkGetBatch,
   checkGetJob,
@@ -630,10 +632,26 @@ export function useSaveAnnotations(
         ).items;
       }
       if (plan.created.length > 0) {
+        const unclaimed = plan.created.filter((one) => one.inference != null && suggestedByOf(one.id) === null);
+        const known =
+          unclaimed.length === 0
+            ? []
+            : await client.GET("/inference/connections", {}).then(
+                (answer) => unwrap(answer, checkListInferenceConnections).items,
+                () => [],
+              );
+        const recovered = new Map(
+          unclaimed.flatMap((one) => {
+            const by = one.inference == null ? null : claimFromRecord(one.inference, known);
+            return by === null ? [] : [[one.id, by] as const];
+          }),
+        );
         created = unwrap(
           await client.POST("/jobs/{job_id}/annotations", {
             params: { path: { job_id: jobId } },
-            body: plan.created.map((one) => toAnnotationCreate(one, suggestedByOf(one.id))) as never,
+            body: plan.created.map((one) =>
+              toAnnotationCreate(one, suggestedByOf(one.id) ?? recovered.get(one.id) ?? null),
+            ) as never,
           }),
         checkAddAnnotations,
         ).items;
@@ -692,13 +710,46 @@ export function acceptedClaims(
   );
 }
 
-/** Warns of model labels a save re-created with no claim to record them by. */
+/**
+ * The claim a stored record supports when the page never saw its connection: the
+ * one configured connection running each named model and revision, or `null`.
+ *
+ * Never a guess. Two connections on one model, or none, name no connection, and
+ * the label is restored unclaimed as before. The server still checks the claim
+ * against the stored connection, so a resolution that is wrong is refused there.
+ */
+export function claimFromRecord(
+  inference: InferenceProvenance,
+  connections: readonly { readonly id: string; readonly model_id: string; readonly model_revision: string }[],
+): SuggestedBy | null {
+  const only = (model_id: string, model_revision: string): string | null => {
+    const same = connections.filter((one) => one.model_id === model_id && one.model_revision === model_revision);
+    return same.length === 1 ? same[0].id : null;
+  };
+  if (inference.prompt == null) return null;
+  const stages = inference.components ?? [];
+  if (stages.length === 0) {
+    const connection_id = only(inference.model_id, inference.model_revision);
+    return connection_id === null ? null : { connection_id, prompt: inference.prompt, task: inference.task };
+  }
+  const named = stages.map((component) => ({ connection_id: only(component.model_id, component.model_revision), component }));
+  const last = named[named.length - 1];
+  if (last.connection_id === null || named.some((one) => one.connection_id === null)) return null;
+  return {
+    connection_id: last.connection_id,
+    prompt: inference.prompt,
+    task: inference.task,
+    components: named.map((one) => ({ connection_id: one.connection_id as string, component: one.component })),
+  };
+}
+
+/** Warns of model labels a save re-created that the server stored with no model record. */
 export function warnUnclaimed(
-  created: readonly { readonly id: string; readonly inference?: unknown }[],
-  claims: ReadonlyMap<string, SuggestedBy>,
+  created: readonly { readonly inference?: unknown }[],
+  stored: readonly { readonly inference?: unknown }[],
   warn: (message: string) => void,
 ): void {
-  const count = created.filter((one) => one.inference != null && !claims.has(one.id)).length;
+  const count = created.filter((one, at) => one.inference != null && stored[at]?.inference == null).length;
   if (count === 0) return;
   warn(
     count === 1

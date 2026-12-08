@@ -374,9 +374,15 @@ sequenceDiagram
     Core-->>Host: document + carried ledger
     Host->>Core: edits, undo, redo
     Host->>Core: diff, mergeCarried, deletedIds
-    Host->>API: create, update, delete
+    Host->>Core: planMaskSave, planPoseSave
+    Host->>API: create, update, delete (one frame save plan)
     API->>Kernel: validate and store
     Kernel-->>API: accept or refuse
+    Host->>API: POST proposals/accept (chosen proposals)
+    API->>Kernel: validate and store as a person's acceptance
+    Kernel-->>API: stored rows
+    API-->>Host: written rows
+    Host->>Core: adopt rows, one add command (one undo entry)
 ```
 
 ### Automatic proposal review

@@ -2225,7 +2225,7 @@ function Workspace({
       if (isEmptyPlan(next)) return;
       const answer = await sendSave(next);
       frameSession.saved(next, answer);
-      warnUnclaimed(next.created, suggestedBy.current, toast.warning);
+      warnUnclaimed(next.created, answer.created, toast.warning);
       const recorded = next.created.flatMap((one, position) => {
         const inference = answer.created[position]?.inference;
         return inference == null ? [] : [[one.id, inference] as const];
