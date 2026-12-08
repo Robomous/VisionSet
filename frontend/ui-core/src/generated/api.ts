@@ -2240,6 +2240,104 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/track-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Tracks Job
+         * @description Run a detector over positions `start` to `end` of a sequence and link its boxes into tracks.
+         *
+         *     Nothing is written to the dataset: the run's answer is a set of proposed
+         *     tracks, read from `GET /jobs/{job_id}/track-proposals/{run_id}` once the run
+         *     has succeeded, and stored only through `.../track-proposals/accept`.
+         *
+         *     `mode` `detection_association` asks the connection's `detect` offer that answers
+         *     in boxes, once per distinct asset, and links boxes of one class frame to frame by
+         *     overlap, deterministically. Repeated bytes at two positions are two occurrences
+         *     and two proposed boxes. A position the detector found nothing at is a gap, never
+         *     filled in. The run stops before the first occurrence whose asset the job does not
+         *     carry at `unannotated` (`stopped_at`, `stopped_progress`), so it never proposes
+         *     over work somebody did or a model's unjudged labels.
+         *
+         *     **202.** Poll `GET /background-jobs/{id}` (the `Location` header) for
+         *     `processed` / `total` in occurrences; `POST /background-jobs/{id}/cancel`
+         *     stops it between occurrences, and a cancelled run proposes nothing.
+         *
+         *     Refused before anything runs: 422 `TRACKING_MODE_UNSUPPORTED` (`mask_propagation`),
+         *     `INVALID_SEQUENCE_RANGE`, `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA` (a point-cloud
+         *     sequence), `UNSUPPORTED_TASK` (the model does not detect), `UNSUPPORTED_PROMPT`,
+         *     `GEOMETRY_NOT_PRODUCED`; 404 `JOB_NOT_FOUND`, `SOURCE_NOT_FOUND`,
+         *     `INFERENCE_CONNECTION_NOT_FOUND`; 409 `INFERENCE_CONNECTION_NOT_SET_UP`,
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+         */
+        post: operations["propose_tracks_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/track-proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Track Proposals
+         * @description Store selected proposed tracks as a person's acceptance: boxes, tracks and observations.
+         *
+         *     All or none. Each box is written as a reviewed model label naming the detector's
+         *     exact revision, and the frame lands `annotated`; the track and one observation per
+         *     occurrence are written in the same transaction. A track already stored counts in
+         *     `already_accepted`. 422 `PROPOSAL_MISMATCH` for a track that is not, unchanged, one
+         *     proposed against `origin`; 409 `PROPOSAL_STALE` when the pin, the connection's
+         *     revision, an occurrence or an asset moved since; 409 `ASSET_NOT_WRITABLE` when a
+         *     frame was settled since, `ASSET_NOT_JUDGED` when it is `pre_labeled`,
+         *     `ANNOTATION_ALREADY_OBSERVED`, `TRACK_CLASS_MISMATCH`, and the write gate's
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`; 422 `INVALID_ANNOTATION`,
+         *     `LABEL_CLASS_NOT_IN_SCHEMA`, `SOURCE_NOT_SEQUENCE`.
+         */
+        post: operations["accept_track_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/track-proposals/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Track Proposals
+         * @description The tracks a succeeded tracking run of this job proposed. Nothing here is stored.
+         *
+         *     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;
+         *     409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed
+         *     or was cancelled, which proposes nothing.
+         */
+        get: operations["get_track_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/tracks": {
         parameters: {
             query?: never;
@@ -4809,6 +4907,27 @@ export interface components {
          * @enum {string}
          */
         AssetSort: "membership" | "confidence";
+        /**
+         * AssociationParametersBody
+         * @description What links one frame's boxes to the next. Every field may be left out.
+         */
+        AssociationParametersBody: {
+            /**
+             * Iou Threshold
+             * @default 0.5
+             */
+            iou_threshold: number;
+            /**
+             * Max Gap
+             * @default 2
+             */
+            max_gap: number;
+            /**
+             * Minimum Track Length
+             * @default 1
+             */
+            minimum_track_length: number;
+        };
         /**
          * AttentionItemOut
          * @description One thing in the workspace that is waiting on somebody.
@@ -9557,6 +9676,163 @@ export interface components {
             total: number;
         };
         /**
+         * TrackProposalAcceptRequest
+         * @description The proposed tracks a person accepts, and the origin they were proposed against.
+         */
+        TrackProposalAcceptRequest: {
+            origin: components["schemas"]["TrackProposalOriginBody"];
+            /** Tracks */
+            tracks: components["schemas"]["TrackProposalBody"][];
+        };
+        /**
+         * TrackProposalAcceptanceOut
+         * @description The tracks an acceptance stored, and how many selected were already stored.
+         */
+        TrackProposalAcceptanceOut: {
+            /** Already Accepted */
+            already_accepted: number;
+            /** Annotations Written */
+            annotations_written: number;
+            /** Tracks */
+            tracks: components["schemas"]["TrackOut"][];
+        };
+        /**
+         * TrackProposalBody
+         * @description One proposed track: a class and its frames in position order. Sent back unchanged.
+         */
+        TrackProposalBody: {
+            /** Frames */
+            frames: components["schemas"]["TrackProposalFrameBody"][];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label Class */
+            label_class: string;
+        };
+        /**
+         * TrackProposalFrameBody
+         * @description One occurrence a proposed track observes, and the box proposed there.
+         */
+        TrackProposalFrameBody: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Confidence */
+            confidence: number;
+            /** Content Hash */
+            content_hash: string;
+            geometry: components["schemas"]["BboxBody"];
+            /** Label */
+            label?: string | null;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Position */
+            position: number;
+        };
+        /**
+         * TrackProposalOriginBody
+         * @description What a tracking run was made against. Sent back unchanged to accept from it.
+         */
+        TrackProposalOriginBody: {
+            /** Algorithm */
+            algorithm: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** End */
+            end: number;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Minimum Confidence */
+            minimum_confidence: number;
+            /** Mode */
+            mode: string;
+            /** Model Id */
+            model_id: string;
+            /** Model Ref */
+            model_ref: string;
+            /** Model Revision */
+            model_revision: string;
+            parameters: components["schemas"]["AssociationParametersBody"];
+            /** Prompt */
+            prompt: string;
+            /** Runtime */
+            runtime: string | null;
+            /** Schema Version */
+            schema_version: number;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Start */
+            start: number;
+        };
+        /**
+         * TrackProposalRequest
+         * @description Which detector to run over which positions of a sequence, and how to link its boxes.
+         */
+        TrackProposalRequest: {
+            association?: components["schemas"]["AssociationParametersBody"] | null;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            /** End */
+            end: number;
+            /** Minimum Confidence */
+            minimum_confidence?: number | null;
+            /** @default detection_association */
+            mode: components["schemas"]["TrackingMode"];
+            /** Prompt */
+            prompt?: string | null;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Start */
+            start: number;
+        };
+        /**
+         * TrackProposalSetOut
+         * @description The tracks a run proposed over a range. Nothing is written; accept to store some.
+         */
+        TrackProposalSetOut: {
+            /** Detections Discarded */
+            detections_discarded: number;
+            /** Detections Out Of Bounds */
+            detections_out_of_bounds: number;
+            /** Detections Unlinked */
+            detections_unlinked: number;
+            /** Frames Run */
+            frames_run: number;
+            origin: components["schemas"]["TrackProposalOriginBody"];
+            /** Stopped At */
+            stopped_at: number | null;
+            stopped_progress: components["schemas"]["AssetProgress"] | null;
+            /** Tracks */
+            tracks: components["schemas"]["TrackProposalBody"][];
+        };
+        /**
          * TrackSplit
          * @description Where to cut: this occurrence and every later one move to a new track.
          */
@@ -9602,6 +9878,12 @@ export interface components {
          * @enum {string}
          */
         TrackingAuth: "none" | "basic" | "token" | "client_certificate";
+        /**
+         * TrackingMode
+         * @description How a sequence is tracked: linking per-frame detections, or carrying a mask forward.
+         * @enum {string}
+         */
+        TrackingMode: "detection_association" | "mask_propagation";
         /**
          * TrackingServerOut
          * @description The tracking server's scheme, host and port. Never its path, query or credentials.
@@ -14453,6 +14735,243 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["JobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    propose_tracks_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept_track_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TrackProposalAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackProposalAcceptanceOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_track_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackProposalSetOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

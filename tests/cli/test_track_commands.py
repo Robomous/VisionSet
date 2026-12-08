@@ -12,6 +12,7 @@ from tests.cli._flow import ok, payload, project, run, usage_error, workspace
 from tests.fixtures.tracks import FRAMES, TrackWorld, repeat_clip, track_world
 from tests.formats.test_cvat import TRACKS, _video_source
 
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
 from visionset.kernel.domain import ImportLossKind
 
 _EVERY_CONSENT = [arg for kind in ImportLossKind for arg in ("--consent-lossy", kind.value)]
@@ -256,3 +257,84 @@ def test_start_creates_and_observes_in_one_write_or_leaves_nothing(
     )
     assert refused["code"] == "ASSET_NOT_IN_JOB"
     assert payload(root, "track", "list", "--source", world.source)["total"] == listed
+
+
+def _detector(root: Path) -> None:
+    ok(
+        root,
+        *("inference", "create", "multi", "--type", "local", "--model", STUB_MODEL_ID),
+        *("--revision", STUB_MULTI_REVISION, "--device", "cpu", "--precision", "fp32"),
+    )
+    ok(root, "inference", "download", "multi")
+
+
+def _propose(root: Path, world: TrackWorld, *extra: str) -> dict[str, Any]:
+    return payload(
+        root,
+        *("track", "propose", world.jobs[1], "--connection", "multi"),
+        *("--source", world.source, "--start", "4", "--end", "5", *extra),
+    )
+
+
+def test_propose_writes_nothing_and_accept_stores_it_once(
+    root: Path, world: TrackWorld, tmp_path: Path
+) -> None:
+    _detector(root)
+    before = payload(root, "track", "list", "--source", world.source)
+
+    proposed = _propose(root, world)
+    assert [one["label_class"] for one in proposed["tracks"]] == ["car"]
+    assert all([f["position"] for f in t["frames"]] == [4, 5] for t in proposed["tracks"])
+    assert payload(root, "track", "list", "--source", world.source) == before
+
+    document = tmp_path / "tracks.json"
+    document.write_text(json.dumps(proposed), encoding="utf-8")
+    chosen = proposed["tracks"][0]["id"]
+    first = payload(
+        root, "track", "accept-proposals", world.jobs[1], str(document), "--only", chosen
+    )
+    again = payload(
+        root, "track", "accept-proposals", world.jobs[1], str(document), "--only", chosen
+    )
+
+    assert [t["id"] for t in first["tracks"]] == [chosen]
+    assert first["annotations_written"] == 2
+    assert (again["annotations_written"], again["already_accepted"]) == (0, 1)
+
+
+def test_propose_refuses_mask_propagation_and_a_range_past_the_clip(
+    root: Path, world: TrackWorld
+) -> None:
+    _detector(root)
+
+    masked = _refusal(
+        root,
+        *("track", "propose", world.jobs[0], "--connection", "multi", "--source", world.source),
+        *("--start", "0", "--end", "2", "--mode", "mask_propagation"),
+    )
+    assert masked["code"] == "TRACKING_MODE_UNSUPPORTED"
+    beyond = _refusal(
+        root,
+        *("track", "propose", world.jobs[0], "--connection", "multi", "--source", world.source),
+        *("--start", "0", "--end", "99"),
+    )
+    assert beyond["code"] == "INVALID_SEQUENCE_RANGE"
+    no_overlap = run(
+        root,
+        *("track", "propose", world.jobs[0], "--connection", "multi", "--source", world.source),
+        *("--start", "0", "--end", "2", "--iou-threshold", "0"),
+    )
+    assert no_overlap.exit_code == 2, no_overlap.output
+    assert "be above 0" in no_overlap.output
+
+
+def test_accept_refuses_a_document_for_another_job(
+    root: Path, world: TrackWorld, tmp_path: Path
+) -> None:
+    _detector(root)
+    document = tmp_path / "tracks.json"
+    document.write_text(json.dumps(_propose(root, world)), encoding="utf-8")
+
+    result = run(root, "track", "accept-proposals", world.jobs[0], str(document))
+
+    assert result.exit_code == 2, result.output

@@ -25,13 +25,27 @@ from visionset.inference import (
     minimum_confidence_for,
     named_prompt,
     named_task,
+    plan_tracks,
     propose,
     propose_pipeline,
     require_detectable_schema,
 )
-from visionset.kernel.domain import LabelPolicy
-from visionset.kernel.errors import ProposalMismatch
-from visionset.kernel.services import JobService, ProposalService
+from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
+from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
+from visionset.kernel.domain import (
+    TRACK_PROPOSALS_RESULT_KEY,
+    AssociationParameters,
+    BackgroundJobSpec,
+    BackgroundJobState,
+    LabelPolicy,
+    TrackProposalSet,
+)
+from visionset.kernel.errors import (
+    BackgroundJobNotFound,
+    ProposalMismatch,
+    TrackProposalsNotReady,
+)
+from visionset.kernel.services import JobService, ProposalService, TrackService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -50,8 +64,12 @@ from visionset.server.models import (
     ProposalAcceptRequest,
     ProposalRequest,
     ProposalSetOut,
+    TrackProposalAcceptanceOut,
+    TrackProposalAcceptRequest,
+    TrackProposalRequest,
+    TrackProposalSetOut,
 )
-from visionset.server.routes._prelabel import launch, pre_label_offers
+from visionset.server.routes._prelabel import launch, pre_label_offers, ready_connection
 
 router = protected_router(prefix="/jobs", tags=["jobs"])
 
@@ -437,3 +455,123 @@ def accept_proposals(
         job_id, origin, [one.to_domain() for one in body.proposals], intent=body.intent
     )
     return ProposalAcceptanceOut.of(accepted)
+
+
+@router.post(
+    "/{job_id}/track-proposals",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=documented(404, 409),
+)
+def propose_tracks_job(
+    workspace: WorkspaceDep,
+    runner: RunnerDep,
+    response: Response,
+    job_id: UUID,
+    body: TrackProposalRequest,
+) -> BackgroundJobOut:
+    """Run a detector over positions `start` to `end` of a sequence and link its boxes into tracks.
+
+    Nothing is written to the dataset: the run's answer is a set of proposed
+    tracks, read from `GET /jobs/{job_id}/track-proposals/{run_id}` once the run
+    has succeeded, and stored only through `.../track-proposals/accept`.
+
+    `mode` `detection_association` asks the connection's `detect` offer that answers
+    in boxes, once per distinct asset, and links boxes of one class frame to frame by
+    overlap, deterministically. Repeated bytes at two positions are two occurrences
+    and two proposed boxes. A position the detector found nothing at is a gap, never
+    filled in. The run stops before the first occurrence whose asset the job does not
+    carry at `unannotated` (`stopped_at`, `stopped_progress`), so it never proposes
+    over work somebody did or a model's unjudged labels.
+
+    **202.** Poll `GET /background-jobs/{id}` (the `Location` header) for
+    `processed` / `total` in occurrences; `POST /background-jobs/{id}/cancel`
+    stops it between occurrences, and a cancelled run proposes nothing.
+
+    Refused before anything runs: 422 `TRACKING_MODE_UNSUPPORTED` (`mask_propagation`),
+    `INVALID_SEQUENCE_RANGE`, `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA` (a point-cloud
+    sequence), `UNSUPPORTED_TASK` (the model does not detect), `UNSUPPORTED_PROMPT`,
+    `GEOMETRY_NOT_PRODUCED`; 404 `JOB_NOT_FOUND`, `SOURCE_NOT_FOUND`,
+    `INFERENCE_CONNECTION_NOT_FOUND`; 409 `INFERENCE_CONNECTION_NOT_SET_UP`,
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+    """
+    ready_connection(workspace, body.connection_id)
+    sequence = body.sequence()
+    plan_tracks(
+        workspace,
+        job_id=job_id,
+        connection_id=body.connection_id,
+        sequence=sequence,
+        mode=body.mode,
+        prompt=named_prompt(body.prompt),
+    )
+    parameters = (
+        AssociationParameters() if body.association is None else body.association.to_domain()
+    )
+    row = workspace.job_queue.enqueue(
+        BackgroundJobSpec(
+            type=track_proposal_job_type,
+            payload=track_proposal_payload_for(
+                job_id,
+                body.connection_id,
+                sequence,
+                parameters=parameters,
+                mode=body.mode,
+                prompt=named_prompt(body.prompt),
+                minimum_confidence=body.minimum_confidence,
+            ),
+            idempotent=True,
+        )
+    )
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{row.id}"
+    return BackgroundJobOut.of(row)
+
+
+@router.get("/{job_id}/track-proposals/{run_id}", responses=documented(404, 409))
+def get_track_proposals(workspace: WorkspaceDep, job_id: UUID, run_id: UUID) -> TrackProposalSetOut:
+    """The tracks a succeeded tracking run of this job proposed. Nothing here is stored.
+
+    404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;
+    409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed
+    or was cancelled, which proposes nothing.
+    """
+    row = workspace.job_queue.get(run_id)
+    if (
+        row is None
+        or row.type != track_proposal_job_type
+        or row.payload.get("job_id") != str(job_id)
+    ):
+        raise BackgroundJobNotFound(f"no tracking run {run_id} of job {job_id}")
+    found = row.result.get(TRACK_PROPOSALS_RESULT_KEY)
+    if row.state is not BackgroundJobState.SUCCEEDED or found is None:
+        raise TrackProposalsNotReady(
+            f"tracking run {run_id} is {row.state.value} and has proposed nothing to read"
+        )
+    return TrackProposalSetOut.of(TrackProposalSet.model_validate(found))
+
+
+@router.post("/{job_id}/track-proposals/accept", responses=documented(404, 409))
+def accept_track_proposals(
+    workspace: WorkspaceDep, job_id: UUID, body: TrackProposalAcceptRequest
+) -> TrackProposalAcceptanceOut:
+    """Store selected proposed tracks as a person's acceptance: boxes, tracks and observations.
+
+    All or none. Each box is written as a reviewed model label naming the detector's
+    exact revision, and the frame lands `annotated`; the track and one observation per
+    occurrence are written in the same transaction. A track already stored counts in
+    `already_accepted`. 422 `PROPOSAL_MISMATCH` for a track that is not, unchanged, one
+    proposed against `origin`; 409 `PROPOSAL_STALE` when the pin, the connection's
+    revision, an occurrence or an asset moved since; 409 `ASSET_NOT_WRITABLE` when a
+    frame was settled since, `ASSET_NOT_JUDGED` when it is `pre_labeled`,
+    `ANNOTATION_ALREADY_OBSERVED`, `TRACK_CLASS_MISMATCH`, and the write gate's
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`; 422 `INVALID_ANNOTATION`,
+    `LABEL_CLASS_NOT_IN_SCHEMA`, `SOURCE_NOT_SEQUENCE`.
+    """
+    try:
+        origin = body.origin.to_domain()
+        tracks = [one.to_domain() for one in body.tracks]
+    except ValueError as exc:
+        raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
+    return TrackProposalAcceptanceOut.of(
+        TrackService(workspace).accept_proposals(job_id, origin, tracks)
+    )

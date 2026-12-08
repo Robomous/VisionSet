@@ -25,6 +25,7 @@ SHIPPED = {
     "annotation.pre_label",
     "assets.backfill_thumbnails",
     "video.ingest",
+    "annotation.track_proposal",
 }
 
 

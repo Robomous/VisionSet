@@ -496,9 +496,25 @@ are on record if one is ever designed for them.
 ### Video
 
 `sam2_video` is already resident: the published SAM 2.1 checkpoints declare it and
-the shipped point-prompt driver serves it. Beyond that, tracker families such as ByteTrack
-(MIT) pair with any detector rather than replacing one, so they are a pipeline
-question and not a family entry.
+the shipped point-prompt driver serves it, one image at a time. Tracker families such as
+ByteTrack (MIT) pair with any detector rather than replacing one, so they are a pipeline
+question and not a family entry. The shipped answer to that question is
+[detection-based association](#a-sequence-is-tracked-by-linking-per-frame-detections), which
+adds no family and no dependency.
+
+**Prompted mask propagation is named and refused** (`TRACKING_MODE_UNSUPPORTED`). It was
+evaluated for [#1585](https://github.com/Robomous/VisionSet/issues/1585) and not built. The
+blockers are concrete:
+
+- The locked `transformers` (5.26.0) has `Sam2VideoModel` with `propagate_in_video_iterator`.
+  The driver deliberately loads the same checkpoints into `Sam2Model`, the single-image class,
+  because `Sam2VideoModel.forward` takes an inference session and a frame index, not an image.
+- The `ModelProvider` port has no sequence prompt. A request names image targets and a point,
+  box, text or class prompt. Seeding a propagation from a reviewed keyframe's mask, and
+  receiving one mask per later frame, needs a new port method and a new driver path.
+- A video session holds every frame's features on the device. No memory budget, parity check or
+  admission evidence exists for that path on the admitted SAM 2.1 checkpoints. Admission is per
+  runtime path, so the existing point-prompt verdict does not carry over.
 
 ### The gate a gated model hits
 
@@ -632,6 +648,83 @@ A proposal's `confidence` is the detector's and `mask_confidence` the segmenter'
 outside the id, like `label`. The origin names the segmenter as the label's author and carries
 both stages, so the existing acceptance writes the composite record and goes stale when either
 stage moves. Nothing here is written. Pre-label runs still ask one model.
+
+## A sequence is tracked by linking per-frame detections
+
+`visionset.inference.propose_tracks` asks a detector's `(detect, *, bbox)` offer about each
+occurrence of a sequence range and links the boxes with the kernel's pure `associate`
+(`kernel/domain/tracking.py`). A tracking mode is not an offer: `TrackingMode` names
+`detection_association`, which runs on offers already declared, and `mask_propagation`, which no
+driver serves. `ServedCapability.modality` stays `image`, so no list of models gains a temporal
+claim.
+
+```mermaid
+sequenceDiagram
+    participant C as caller (REST, CLI, MCP)
+    participant Q as background job (REST only)
+    participant P as propose_tracks
+    participant D as detector (detect, bbox)
+    participant A as associate (kernel, pure)
+    participant T as TrackService.accept_proposals
+
+    C->>P: job, connection, source, start..end, parameters
+    P->>P: mode, offers, job, source kind, range, schema, plan (no runner yet)
+    P->>P: stop before the first occurrence not unannotated in the job
+    Note over C,Q: REST answers 202; the run is a row with processed/total
+    loop each occurrence, ascending position
+        P->>P: should_stop? (cancel: answer nothing, write nothing)
+        P->>D: the occurrence's asset, once per distinct asset
+        D-->>P: boxes, labels, scores
+    end
+    P->>A: (position, mapped boxes) per occurrence, parameters
+    A-->>P: tracks as (frame, box) links
+    P-->>C: TrackProposalSet: origin, tracks, stopped_at (nothing stored)
+    C->>T: selected tracks + origin, unchanged
+    T->>T: ids, pin, revision, occurrences, content, write gates
+    T-->>C: boxes (model, reviewed), tracks, observations: one transaction
+```
+
+**Why proposals, not a run that writes.** A pre-label run enters unjudged labels at
+`pre_labeled`, and [a track observes frame occurrences](../decisions/a-track-observes-frame-occurrences.md)
+settles that `pre_labeled` model output carries no track: observing is withheld there. So a
+tracking run writes nothing. Its tracks reach the store only through a person's acceptance,
+which writes each box through `add` and the track and observations in the same transaction.
+Cancellation, a crash or a failed run therefore leave review state exactly as it was. The run's
+answer is the background row's result, bounded by `MAX_TRACKING_OCCURRENCES` (300).
+
+**Determinism.** Candidates are canonically ordered within a frame. Pairs are taken by
+descending IoU, then track creation order, then candidate order. No set iteration decides
+anything. A box's id is derived from what answered (job, pin, connection, model, revision,
+`model_ref`, driver, prompt kind), the occurrence, the asset content, the class, the box and its
+score, and not from the range or the association parameters. The same detection proposed by two
+overlapping runs is therefore one box, and accepting both cannot store it twice: the second
+acceptance meets it already observed. A track's id is derived from the whole origin (adding the
+range, mode, `greedy_iou_v1`, parameters and floor) and its box ids. Equal inputs give equal
+ids, and an acceptance re-derives them. At most `MAX_DETECTIONS_PER_FRAME` (100) boxes of a
+frame, the most confident, are linked.
+
+**Reviewed boundaries.** The run stops before the first occurrence whose asset the job does not
+hold at `unannotated`, or which carries any label (a frame skipped and restored reads
+`unannotated` with a person's labels still on it). Acceptance re-applies the write gates: `require_writable`, and the
+`observe` withholding for `pre_labeled`. A frame settled or pre-labeled after the run refuses the
+whole acceptance.
+
+**The contract the track editor consumes ([#1515](https://github.com/Robomous/VisionSet/issues/1515)).**
+Inputs: `connection_id`, `source_id`, `start`, `end`, optional `mode`, `prompt`, `association`
+(`iou_threshold`, `max_gap`, `minimum_track_length`) and `minimum_confidence`. Outputs:
+`TrackProposalSetOut` with `origin`, `tracks` (each with `id`, `label_class` and `frames` of
+occurrence, position, asset, content hash, annotation id, box and confidence), `frames_run`,
+`stopped_at`, `stopped_progress` and the discard counts. An acceptance also refuses a box outside
+the origin's range or under its floor (`PROPOSAL_MISMATCH`), and a stored box edited since
+(`PROPOSAL_STALE`). Progress is the background row's
+`processed` / `total`, counted in occurrences. Cancellation is between occurrences and proposes
+nothing. Refusals before running are `TRACKING_MODE_UNSUPPORTED`, `INVALID_SEQUENCE_RANGE`,
+`SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA`, `UNSUPPORTED_TASK`, `UNSUPPORTED_PROMPT` and
+`GEOMETRY_NOT_PRODUCED`, plus the job, batch and schema refusals a pre-label run has. Reading a
+run early is `TRACK_PROPOSALS_NOT_READY`. Acceptance refusals are `PROPOSAL_MISMATCH`,
+`PROPOSAL_STALE`, `ASSET_NOT_WRITABLE`, `ASSET_NOT_JUDGED` and the write gate's. Not supported:
+mask propagation, seeding from an existing track or keyframe, extending an existing track,
+interpolation, and suppressing a detector's duplicate boxes.
 
 ## A model's label reaches a release only after a person judged it
 

@@ -1,0 +1,388 @@
+# usage: from visionset.inference import propose_tracks, plan_tracks
+"""Detection-based tracking over a sequence range, proposed and never written.
+
+The detector is asked about each occurrence's asset once per distinct asset,
+exactly as a single-image proposal asks it, and the boxes are linked by the
+kernel's deterministic :func:`~visionset.kernel.domain.associate`. What comes
+back is a :class:`~visionset.kernel.domain.TrackProposalSet`; nothing is stored
+until :meth:`~visionset.kernel.services.TrackService.accept_proposals` is called
+with the tracks a person selected. A run that stops part-way therefore leaves
+the workspace exactly as it found it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from uuid import UUID
+
+from visionset.inference.prelabel import (
+    OutputSelection,
+    PreLabelPlan,
+    RegionDrop,
+    ResolvedOffers,
+    class_by_answer,
+    mapped_class,
+    minimum_confidence_for,
+    plan_for,
+    prompt_for,
+    require_detectable_schema,
+    resolve_offers,
+    unsupported_prompt_message,
+)
+from visionset.inference.providers import ProviderPool, resident
+from visionset.kernel.domain import (
+    Asset,
+    AssetProgress,
+    AssociationParameters,
+    BboxGeometry,
+    Candidate,
+    FrameOccurrence,
+    GeometryType,
+    InferenceConnection,
+    ModelCapability,
+    PredictionRequest,
+    PredictionTarget,
+    SequenceRange,
+    SourceKind,
+    Task,
+    TrackingMode,
+    TrackProposal,
+    TrackProposalFrame,
+    TrackProposalOrigin,
+    TrackProposalSet,
+    associate,
+    media_type_of,
+    occurrences_in,
+    open_run,
+    require_image,
+    require_supported_mode,
+    track_frame_annotation_id,
+    track_proposal_id,
+)
+from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.errors import (
+    SourceNotFound,
+    SourceNotSequence,
+    UnsupportedMedia,
+    UnsupportedPrompt,
+)
+from visionset.kernel.ports import ModelProvider
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    IngestService,
+    JobService,
+    SourceService,
+    WorkspaceService,
+)
+
+_BOXES = frozenset({GeometryType.BBOX})
+
+
+@dataclass(frozen=True, slots=True)
+class TrackingPlan:
+    """Everything a run needs, resolved and refused before a model is built."""
+
+    connection: InferenceConnection
+    offers: ResolvedOffers
+    plan: PreLabelPlan
+    job_id: UUID
+    project_id: UUID
+    sequence: SequenceRange
+    frames: tuple[FrameOccurrence, ...]
+    assets: dict[UUID, Asset]
+    stopped_at: int | None
+    stopped_progress: AssetProgress | None
+
+
+def plan_tracks(
+    workspace: WorkspaceService,
+    *,
+    job_id: UUID,
+    connection_id: UUID,
+    sequence: SequenceRange,
+    mode: TrackingMode = TrackingMode.DETECTION_ASSOCIATION,
+    prompt: ModelCapability | None = None,
+    pool: ProviderPool | None = None,
+) -> TrackingPlan:
+    """What a tracking run of that connection over that range would ask, refused up front.
+
+    The run starts at ``start`` and stops before the first occurrence whose asset
+    the job does not carry at ``unannotated``, or that carries any label: work
+    somebody did, or a model's
+    unjudged labels, are a boundary association never crosses.
+
+    Raises:
+        TrackingModeUnsupported: ``mode`` is named but not served.
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: a local connection whose weights are absent.
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        UnsupportedTask: the model does not detect.
+        UnsupportedPrompt: no detect offer answers with a prompt a schema can be turned into.
+        GeometryNotProduced: the model's detect offers do not answer in boxes.
+        JobNotFound: no such job in this workspace.
+        BatchNotInAnnotation: the job's batch is not open for annotation.
+        JobFinished: the job is completed.
+        SourceNotFound: no such source in the job's project.
+        SourceNotSequence: the source is not a sequence.
+        UnsupportedMedia: the source is a point-cloud sequence, which has no pixels.
+        InvalidSequenceRange: an end is not a held position, or the range is too long.
+        WorkspaceCorrupt: the batch is open but pinned no schema version.
+        SchemaHasNoDetectableClass: no class of the pinned schema can be asked.
+    """
+    require_supported_mode(mode)
+    connection = InferenceConnectionService(workspace).get(connection_id)
+    resolved = pool or resident()
+    offers = resolve_offers(
+        resolved.served(connection, workspace_root=workspace.root),
+        OutputSelection(task=Task.DETECT, prompt=prompt, geometries=_BOXES),
+        connection_name=connection.name,
+    )
+    jobs = JobService(workspace)
+    job, batch = jobs.require_pre_labelable(job_id)
+    sources = SourceService(workspace)
+    source = sources.get(sequence.source_id)
+    if source.project_id != batch.project_id:
+        raise SourceNotFound(f"no source {sequence.source_id} in project {batch.project_id}")
+    if source.kind is SourceKind.POINT_CLOUD_SEQUENCE:
+        raise UnsupportedMedia(
+            f"source {source.id} is a point-cloud sequence, and a detector reads pixels"
+        )
+    if source.kind not in (SourceKind.VIDEO, SourceKind.IMAGE_SEQUENCE):
+        raise SourceNotSequence(
+            f"source {source.id} is a {source.kind.value}, and only a video or an image "
+            f"sequence has ordered frames to track through"
+        )
+    occurrences = occurrences_in(sources.occurrences(source.id), sequence)
+    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
+    plan = plan_for(schema, offers)
+    with workspace.unit_of_work() as uow:
+        labeled = {one.asset_id for one in occurrences if uow.annotations.list(one.asset_id)}
+    run = open_run(occurrences, jobs.get(job.id).progress, labeled)
+    ingest = IngestService(workspace)
+    assets: dict[UUID, Asset] = {}
+    for occurrence in run.frames:
+        if occurrence.asset_id not in assets:
+            assets[occurrence.asset_id] = require_image(
+                ingest.asset(batch.project_id, occurrence.asset_id)
+            )
+    return TrackingPlan(
+        connection=connection,
+        offers=offers,
+        plan=plan,
+        job_id=job.id,
+        project_id=batch.project_id,
+        sequence=sequence,
+        frames=run.frames,
+        assets=assets,
+        stopped_at=run.stopped_at,
+        stopped_progress=run.stopped_progress,
+    )
+
+
+def propose_tracks(
+    workspace: WorkspaceService,
+    *,
+    job_id: UUID,
+    connection_id: UUID,
+    sequence: SequenceRange,
+    parameters: AssociationParameters | None = None,
+    mode: TrackingMode = TrackingMode.DETECTION_ASSOCIATION,
+    prompt: ModelCapability | None = None,
+    minimum_confidence: float | None = None,
+    pool: ProviderPool | None = None,
+    on_progress: Callable[[int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+) -> TrackProposalSet | None:
+    """Tracks the connection's detector finds through the range, linked and written nowhere.
+
+    Every refusal of :func:`plan_tracks` comes before a runner is built. Each
+    occurrence is reported as it is answered; ``should_stop`` is read between
+    occurrences, and a run told to stop answers ``None`` having written nothing.
+    Identical inputs, model revision and ``parameters`` answer identical tracks
+    and ids.
+
+    Raises:
+        Every refusal of :func:`plan_tracks`, and those of building the runner:
+        LocalInferenceUnavailable, UnsupportedPlatform, UnsupportedRuntimeVersion,
+        BrokenRuntimeDependency, InferenceSecurityRestricted,
+        InferenceDeviceUnavailable.
+    """
+    chosen = parameters or AssociationParameters()
+    resolved = pool or resident()
+    planned = plan_tracks(
+        workspace,
+        job_id=job_id,
+        connection_id=connection_id,
+        sequence=sequence,
+        mode=mode,
+        prompt=prompt,
+        pool=resolved,
+    )
+    floor = minimum_confidence_for(minimum_confidence, planned.offers.tasks)
+    connection = planned.connection
+    total = len(planned.frames)
+    if on_progress is not None:
+        on_progress(0, total)
+
+    def origin(model_ref: str) -> TrackProposalOrigin:
+        return TrackProposalOrigin(
+            job_id=planned.job_id,
+            sequence=sequence,
+            schema_version=planned.plan.schema_version,
+            connection_id=connection.id,
+            model_id=connection.model_id,
+            model_revision=connection.model_revision,
+            model_ref=model_ref,
+            prompt=planned.plan.prompt,
+            runtime=connection.recorded_runtime,
+            mode=mode,
+            parameters=chosen,
+            minimum_confidence=floor,
+        )
+
+    if not planned.frames:
+        return _empty(planned, origin(""))
+
+    runner = resolved.get(connection, workspace_root=workspace.root)
+    if not isinstance(runner, ModelProvider):
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
+    ingest = IngestService(workspace)
+    request_prompt = prompt_for(planned.plan.prompt, planned.plan.asked)
+    classes = class_by_answer({name: name for name in planned.plan.asked})
+    admits = {one.name: one.geometries for one in planned.plan.class_geometries}
+    answered: dict[UUID, tuple[list[Candidate], list[str | None], int, int]] = {}
+    model_refs: list[str] = []
+    discarded = out_of_bounds = 0
+    frames: list[tuple[int, list[Candidate]]] = []
+    labels: list[list[str | None]] = []
+    for done, occurrence in enumerate(planned.frames):
+        if should_stop is not None and should_stop():
+            return None
+        if occurrence.asset_id not in answered:
+            asset = planned.assets[occurrence.asset_id]
+            with ingest.open_content(asset) as handle:
+                content = handle.read()
+            answer = next(
+                iter(
+                    runner.predict(
+                        PredictionRequest(
+                            targets=(
+                                PredictionTarget(
+                                    asset_id=asset.id,
+                                    content=content,
+                                    media_type=media_type_of(asset.format),
+                                ),
+                            ),
+                            prompt=request_prompt,
+                            minimum_confidence=floor,
+                            task=Task.DETECT,
+                            geometries=_BOXES,
+                        )
+                    )
+                ),
+                None,
+            )
+            kept: list[Candidate] = []
+            said: list[str | None] = []
+            dropped = outside = 0
+            if answer is not None:
+                model_refs.append(answer.model_ref)
+                for region in answer.regions:
+                    if region.confidence < floor:
+                        continue
+                    label_class = mapped_class(region, classes=classes, admits=admits)
+                    if isinstance(label_class, RegionDrop) or not isinstance(
+                        region.geometry, BboxGeometry
+                    ):
+                        dropped += 1
+                        continue
+                    if not geometry_intersects_asset(
+                        region.geometry, width=asset.width, height=asset.height
+                    ):
+                        outside += 1
+                        continue
+                    kept.append(Candidate(label_class, region.geometry, region.confidence))
+                    said.append(region.label)
+            answered[occurrence.asset_id] = (kept, said, dropped, outside)
+        kept, said, dropped, outside = answered[occurrence.asset_id]
+        discarded += dropped
+        out_of_bounds += outside
+        frames.append((occurrence.position, kept))
+        labels.append(said)
+        if on_progress is not None:
+            on_progress(done + 1, total)
+
+    model_ref = model_refs[0] if model_refs else str(getattr(runner, "model_ref", ""))
+    made = origin(model_ref)
+    linked = associate(frames, chosen)
+    tracks = []
+    for links in linked:
+        first_frame, first_index = links[0]
+        label_class = frames[first_frame][1][first_index].label_class
+        proposed = []
+        for frame_index, index in links:
+            occurrence = planned.frames[frame_index]
+            candidate = frames[frame_index][1][index]
+            content_hash = planned.assets[occurrence.asset_id].content_hash
+            proposed.append(
+                TrackProposalFrame(
+                    occurrence_id=occurrence.id,
+                    position=occurrence.position,
+                    asset_id=occurrence.asset_id,
+                    content_hash=content_hash,
+                    annotation_id=track_frame_annotation_id(
+                        made,
+                        label_class=label_class,
+                        occurrence_id=occurrence.id,
+                        position=occurrence.position,
+                        asset_id=occurrence.asset_id,
+                        content_hash=content_hash,
+                        geometry=candidate.box,
+                        confidence=candidate.confidence,
+                    ),
+                    geometry=candidate.box,
+                    confidence=candidate.confidence,
+                    label=labels[frame_index][index],
+                )
+            )
+        tracks.append(
+            TrackProposal(
+                id=track_proposal_id(
+                    made,
+                    label_class=label_class,
+                    annotation_ids=[one.annotation_id for one in proposed],
+                ),
+                label_class=label_class,
+                frames=tuple(proposed),
+            )
+        )
+    linked_count = sum(len(track.frames) for track in tracks)
+    found = sum(len(_unique(candidates)) for _, candidates in frames)
+    return TrackProposalSet(
+        origin=made,
+        tracks=tuple(tracks),
+        frames_run=total,
+        stopped_at=planned.stopped_at,
+        stopped_progress=planned.stopped_progress,
+        detections_discarded=discarded,
+        detections_out_of_bounds=out_of_bounds,
+        detections_unlinked=found - linked_count,
+    )
+
+
+def _unique(candidates: list[Candidate]) -> set[tuple[str, float, float, float, float, float]]:
+    return {
+        (one.label_class, one.confidence, one.box.x, one.box.y, one.box.width, one.box.height)
+        for one in candidates
+    }
+
+
+def _empty(planned: TrackingPlan, origin: TrackProposalOrigin) -> TrackProposalSet:
+    return TrackProposalSet(
+        origin=origin,
+        tracks=(),
+        frames_run=0,
+        stopped_at=planned.stopped_at,
+        stopped_progress=planned.stopped_progress,
+    )

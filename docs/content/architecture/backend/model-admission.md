@@ -501,6 +501,20 @@ Runtime. MMRotate's rotated RoI-align and rotated NMS are custom operators and d
 stock ONNX. An admitted checkpoint would need a measured parity run, as EfficientSAM-Ti had, before
 any such claim.
 
+### Sequence tracking
+
+Tracking for [#1585](https://github.com/Robomous/VisionSet/issues/1585) admits no new checkpoint
+and changes no verdict. Detection-based association runs on a detector's existing `detect` offer
+in `bbox`, so every admitted detector above can be used, at the revision its manifest pins. The
+recorded run used `ustc-community/dfine-small-coco`
+([evidence](../../inference.md#real-inference-on-demand)).
+
+Prompted mask propagation is **not admitted** on the SAM 2.1 checkpoints, although their point-prompt
+verdict is `admitted`. Admission covers a checkpoint on a runtime path. The video path
+(`Sam2VideoModel`, a per-sequence inference session) has no driver, no memory budget and no
+parity evidence, so it is refused with `TRACKING_MODE_UNSUPPORTED` rather than offered.
+[`inference.md`](inference.md#video) lists the blockers.
+
 ## The artifact manifest
 
 `ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of

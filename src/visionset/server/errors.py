@@ -119,6 +119,7 @@ from visionset.kernel import (
     InvalidName,
     InvalidPartition,
     InvalidSchema,
+    InvalidSequenceRange,
     InvalidTransition,
     JobFinished,
     JobNotComplete,
@@ -167,9 +168,11 @@ from visionset.kernel import (
     TrackClassMismatch,
     TrackExternalIdTaken,
     TrackGeometryMismatch,
+    TrackingModeUnsupported,
     TrackingUnavailable,
     TrackMergeWithItself,
     TrackNotFound,
+    TrackProposalsNotReady,
     TrackSourceMismatch,
     TrackSplitEmpty,
     UnknownAttribute,
@@ -572,6 +575,13 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # What a proposal was made against moved. 409 beside STALE_WRITE: the request
     # was right for a state that no longer holds, and the remedy is to propose again.
     ProposalStale: _Http(409),
+    # A tracking mode named but not served. 422 beside UNSUPPORTED_TASK: the request
+    # is what is wrong, and the remedy is the supported mode.
+    TrackingModeUnsupported: _Http(422),
+    # A range whose ends are not held positions, or one too long. 422: the body is wrong.
+    InvalidSequenceRange: _Http(422),
+    # A tracking run read before it succeeded. 409: right request, wrong moment.
+    TrackProposalsNotReady: _Http(409),
     # One connection named as both stages of a pipeline. 422: the body is what is
     # wrong, and the remedy is another connection for one of the stages.
     PipelineConnectionReused: _Http(422),

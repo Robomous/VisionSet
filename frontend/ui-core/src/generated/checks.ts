@@ -693,6 +693,24 @@ export const checkTrackOut: Check<Schemas["TrackOut"]> =
 export const checkTrackPage: Check<Schemas["TrackPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkTrackOut)], "total": [true, isInteger] } as const);
 
+export const checkTrackProposalAcceptanceOut: Check<Schemas["TrackProposalAcceptanceOut"]> =
+  /*#__PURE__*/ object({ "already_accepted": [true, isInteger], "annotations_written": [true, isInteger], "tracks": [true, arrayOf(checkTrackOut)] } as const);
+
+export const checkTrackProposalFrameBody: Check<Schemas["TrackProposalFrameBody"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, isString], "asset_id": [true, isString], "confidence": [true, isNumber], "content_hash": [true, isString], "geometry": [true, checkBboxBody], "label": [false, either([isString, isNull] as const)], "occurrence_id": [true, isString], "position": [true, isInteger] } as const);
+
+export const checkTrackProposalBody: Check<Schemas["TrackProposalBody"]> =
+  /*#__PURE__*/ object({ "frames": [true, arrayOf(checkTrackProposalFrameBody)], "id": [true, isString], "label_class": [true, isString] } as const);
+
+export const checkAssociationParametersBody: Check<Schemas["AssociationParametersBody"]> =
+  /*#__PURE__*/ object({ "iou_threshold": [true, isNumber], "max_gap": [true, isInteger], "minimum_track_length": [true, isInteger] } as const);
+
+export const checkTrackProposalOriginBody: Check<Schemas["TrackProposalOriginBody"]> =
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "connection_id": [true, isString], "end": [true, isInteger], "job_id": [true, isString], "minimum_confidence": [true, isNumber], "mode": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "parameters": [true, checkAssociationParametersBody], "prompt": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "source_id": [true, isString], "start": [true, isInteger] } as const);
+
+export const checkTrackProposalSetOut: Check<Schemas["TrackProposalSetOut"]> =
+  /*#__PURE__*/ object({ "detections_discarded": [true, isInteger], "detections_out_of_bounds": [true, isInteger], "detections_unlinked": [true, isInteger], "frames_run": [true, isInteger], "origin": [true, checkTrackProposalOriginBody], "stopped_at": [true, either([isInteger, isNull] as const)], "stopped_progress": [true, either([checkAssetProgress, isNull] as const)], "tracks": [true, arrayOf(checkTrackProposalBody)] } as const);
+
 export const checkTrackSplitOut: Check<Schemas["TrackSplitOut"]> =
   /*#__PURE__*/ object({ "created": [true, checkTrackOut], "kept": [true, checkTrackOut] } as const);
 
@@ -728,6 +746,7 @@ export const checkWorkspaceSettingsOut: Check<Schemas["WorkspaceSettingsOut"]> =
 
 export const checkAbortVideoImport = checkNoContent;
 export const checkAcceptProposals = checkProposalAcceptanceOut;
+export const checkAcceptTrackProposals = checkTrackProposalAcceptanceOut;
 export const checkAddAnnotations = checkAnnotationPage;
 export const checkAddBatchAssets = checkBatchMembershipOut;
 export const checkAppendVideoImportFrames = checkVideoImportOut;
@@ -795,6 +814,7 @@ export const checkGetSchemaVersion = checkSchemaVersionOut;
 export const checkGetSource = checkSourceOut;
 export const checkGetSourceCalibration = checkSourceCalibrationOut;
 export const checkGetTrack = checkTrackOut;
+export const checkGetTrackProposals = checkTrackProposalSetOut;
 export const checkGetTrackStatus = checkTrackStatusOut;
 export const checkGetVideoImport = checkVideoImportOut;
 export const checkGetWorkspaceSettings = checkWorkspaceSettingsOut;
@@ -840,6 +860,7 @@ export const checkPreviewPreprocessing = checkPreprocessingPreviewOut;
 export const checkPreviewSchemaChange = checkSchemaChangePreviewOut;
 export const checkPromoteBatch = checkAssetPage;
 export const checkProposeAnnotations = checkProposalSetOut;
+export const checkProposeTracksJob = checkBackgroundJobOut;
 export const checkPublishRelease = checkReleaseOut;
 export const checkPublishSchemaDraft = checkSchemaPublicationOut;
 export const checkRegisterImageSource = checkSourceOut;

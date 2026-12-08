@@ -33,6 +33,7 @@ handling for one GIL.
 | `inference.check_integrity` | `visionset/jobs/integrity.py` | `POST /inference/connections/{id}/check-integrity` |
 | `assets.backfill_thumbnails` | `visionset/jobs/thumbnails.py` | `POST /projects/{id}/thumbnail-backfill-jobs` |
 | `annotation.pre_label` | `visionset/jobs/prelabel.py` | `POST /jobs/{id}/pre-label`, `POST /batches/{id}/pre-label`, `POST /projects/{id}/batches/pre-label` (one row per job) |
+| `annotation.track_proposal` | `visionset/jobs/track_proposal.py` | `POST /jobs/{id}/track-proposals` |
 
 Several operations can report progress for minutes. A weight download may be
 gigabytes, an integrity check reads every byte of them, and pre-labeling is one
@@ -150,6 +151,12 @@ starts and before every frame; a frame is one transaction, so a cancel (row `can
 inside a forward pass (row `failed`, the error on the row) leaves whole frames only: the ones already
 written stay `pre_labeled` with their labels, and the rest stay `unannotated` with none. A frame
 nobody can write any more, because a person started working on it, is skipped and counted, not fatal.
+
+**A tracking run stops between occurrences and writes nothing.** `annotation.track_proposal`
+checks for a cancel before it starts and before every occurrence. Its only output is the row's
+result, the proposed tracks, so a cancelled, failed or crashed run leaves every frame as it was, and
+the orphan sweep may run it again. Its tracks are stored only when a person accepts them
+([tracking through a sequence](inference.md#tracking-through-a-sequence)).
 
 **Restarting a pre-label run is a new row over the same frames.** The handler is idempotent, so the
 orphan sweep after a crash settles the dead row `failed` and queues a fresh one; launching again

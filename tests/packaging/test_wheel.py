@@ -53,7 +53,9 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: It still fails loudly the day `node_modules/`, a fixture video or a `.venv`
 #: gets swept in, which is the failure this exists for and the one that is
 #: invisible in a directory listing.
-MAX_WHEEL_BYTES = 2752 * 1024
+#: Raised from 2752 to 2768 KiB for sequence-aware track proposals (#1585): the wheel measured
+#: 2826347 bytes, 8 KB over the old ceiling.
+MAX_WHEEL_BYTES = 2768 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

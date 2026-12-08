@@ -857,6 +857,35 @@
         "title": "AssetSort",
         "type": "string"
       },
+      "AssociationParametersBody": {
+        "additionalProperties": false,
+        "description": "What links one frame's boxes to the next. Every field may be left out.",
+        "properties": {
+          "iou_threshold": {
+            "default": 0.5,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Iou Threshold",
+            "type": "number"
+          },
+          "max_gap": {
+            "default": 2,
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Max Gap",
+            "type": "integer"
+          },
+          "minimum_track_length": {
+            "default": 1,
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Minimum Track Length",
+            "type": "integer"
+          }
+        },
+        "title": "AssociationParametersBody",
+        "type": "object"
+      },
       "AttentionItemOut": {
         "description": "One thing in the workspace that is waiting on somebody.",
         "properties": {
@@ -11113,6 +11142,382 @@
         "title": "TrackPage",
         "type": "object"
       },
+      "TrackProposalAcceptRequest": {
+        "additionalProperties": false,
+        "description": "The proposed tracks a person accepts, and the origin they were proposed against.",
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/TrackProposalOriginBody"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackProposalBody"
+            },
+            "minItems": 1,
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "tracks"
+        ],
+        "title": "TrackProposalAcceptRequest",
+        "type": "object"
+      },
+      "TrackProposalAcceptanceOut": {
+        "description": "The tracks an acceptance stored, and how many selected were already stored.",
+        "properties": {
+          "already_accepted": {
+            "title": "Already Accepted",
+            "type": "integer"
+          },
+          "annotations_written": {
+            "title": "Annotations Written",
+            "type": "integer"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackOut"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "tracks",
+          "annotations_written",
+          "already_accepted"
+        ],
+        "title": "TrackProposalAcceptanceOut",
+        "type": "object"
+      },
+      "TrackProposalBody": {
+        "additionalProperties": false,
+        "description": "One proposed track: a class and its frames in position order. Sent back unchanged.",
+        "properties": {
+          "frames": {
+            "items": {
+              "$ref": "#/components/schemas/TrackProposalFrameBody"
+            },
+            "minItems": 1,
+            "title": "Frames",
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label_class",
+          "frames"
+        ],
+        "title": "TrackProposalBody",
+        "type": "object"
+      },
+      "TrackProposalFrameBody": {
+        "additionalProperties": false,
+        "description": "One occurrence a proposed track observes, and the box proposed there.",
+        "properties": {
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "geometry": {
+            "$ref": "#/components/schemas/BboxBody"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "position",
+          "asset_id",
+          "content_hash",
+          "annotation_id",
+          "geometry",
+          "confidence"
+        ],
+        "title": "TrackProposalFrameBody",
+        "type": "object"
+      },
+      "TrackProposalOriginBody": {
+        "additionalProperties": false,
+        "description": "What a tracking run was made against. Sent back unchanged to accept from it.",
+        "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "minimum_confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Minimum Confidence",
+            "type": "number"
+          },
+          "mode": {
+            "title": "Mode",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_ref": {
+            "title": "Model Ref",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/AssociationParametersBody"
+          },
+          "prompt": {
+            "title": "Prompt",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "schema_version": {
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "source_id",
+          "start",
+          "end",
+          "schema_version",
+          "connection_id",
+          "model_id",
+          "model_revision",
+          "model_ref",
+          "prompt",
+          "runtime",
+          "mode",
+          "algorithm",
+          "parameters",
+          "minimum_confidence"
+        ],
+        "title": "TrackProposalOriginBody",
+        "type": "object"
+      },
+      "TrackProposalRequest": {
+        "additionalProperties": false,
+        "description": "Which detector to run over which positions of a sequence, and how to link its boxes.",
+        "properties": {
+          "association": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssociationParametersBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "minimum_confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Minimum Confidence"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/TrackingMode",
+            "default": "detection_association"
+          },
+          "prompt": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Prompt"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "source_id",
+          "start",
+          "end"
+        ],
+        "title": "TrackProposalRequest",
+        "type": "object"
+      },
+      "TrackProposalSetOut": {
+        "description": "The tracks a run proposed over a range. Nothing is written; accept to store some.",
+        "properties": {
+          "detections_discarded": {
+            "title": "Detections Discarded",
+            "type": "integer"
+          },
+          "detections_out_of_bounds": {
+            "title": "Detections Out Of Bounds",
+            "type": "integer"
+          },
+          "detections_unlinked": {
+            "title": "Detections Unlinked",
+            "type": "integer"
+          },
+          "frames_run": {
+            "title": "Frames Run",
+            "type": "integer"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/TrackProposalOriginBody"
+          },
+          "stopped_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stopped At"
+          },
+          "stopped_progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackProposalBody"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "tracks",
+          "frames_run",
+          "stopped_at",
+          "stopped_progress",
+          "detections_discarded",
+          "detections_out_of_bounds",
+          "detections_unlinked"
+        ],
+        "title": "TrackProposalSetOut",
+        "type": "object"
+      },
       "TrackSplit": {
         "additionalProperties": false,
         "description": "Where to cut: this occurrence and every later one move to a new track.",
@@ -11190,6 +11595,15 @@
           "client_certificate"
         ],
         "title": "TrackingAuth",
+        "type": "string"
+      },
+      "TrackingMode": {
+        "description": "How a sequence is tracked: linking per-frame detections, or carrying a mask forward.",
+        "enum": [
+          "detection_association",
+          "mask_propagation"
+        ],
+        "title": "TrackingMode",
         "type": "string"
       },
       "TrackingServerOut": {
@@ -18150,6 +18564,333 @@
           }
         ],
         "summary": "Start Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/track-proposals": {
+      "post": {
+        "description": "Run a detector over positions `start` to `end` of a sequence and link its boxes into tracks.\n\nNothing is written to the dataset: the run's answer is a set of proposed\ntracks, read from `GET /jobs/{job_id}/track-proposals/{run_id}` once the run\nhas succeeded, and stored only through `.../track-proposals/accept`.\n\n`mode` `detection_association` asks the connection's `detect` offer that answers\nin boxes, once per distinct asset, and links boxes of one class frame to frame by\noverlap, deterministically. Repeated bytes at two positions are two occurrences\nand two proposed boxes. A position the detector found nothing at is a gap, never\nfilled in. The run stops before the first occurrence whose asset the job does not\ncarry at `unannotated` (`stopped_at`, `stopped_progress`), so it never proposes\nover work somebody did or a model's unjudged labels.\n\n**202.** Poll `GET /background-jobs/{id}` (the `Location` header) for\n`processed` / `total` in occurrences; `POST /background-jobs/{id}/cancel`\nstops it between occurrences, and a cancelled run proposes nothing.\n\nRefused before anything runs: 422 `TRACKING_MODE_UNSUPPORTED` (`mask_propagation`),\n`INVALID_SEQUENCE_RANGE`, `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA` (a point-cloud\nsequence), `UNSUPPORTED_TASK` (the model does not detect), `UNSUPPORTED_PROMPT`,\n`GEOMETRY_NOT_PRODUCED`; 404 `JOB_NOT_FOUND`, `SOURCE_NOT_FOUND`,\n`INFERENCE_CONNECTION_NOT_FOUND`; 409 `INFERENCE_CONNECTION_NOT_SET_UP`,\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `SCHEMA_HAS_NO_DETECTABLE_CLASS`.",
+        "operationId": "propose_tracks_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Tracks Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/track-proposals/accept": {
+      "post": {
+        "description": "Store selected proposed tracks as a person's acceptance: boxes, tracks and observations.\n\nAll or none. Each box is written as a reviewed model label naming the detector's\nexact revision, and the frame lands `annotated`; the track and one observation per\noccurrence are written in the same transaction. A track already stored counts in\n`already_accepted`. 422 `PROPOSAL_MISMATCH` for a track that is not, unchanged, one\nproposed against `origin`; 409 `PROPOSAL_STALE` when the pin, the connection's\nrevision, an occurrence or an asset moved since; 409 `ASSET_NOT_WRITABLE` when a\nframe was settled since, `ASSET_NOT_JUDGED` when it is `pre_labeled`,\n`ANNOTATION_ALREADY_OBSERVED`, `TRACK_CLASS_MISMATCH`, and the write gate's\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`; 422 `INVALID_ANNOTATION`,\n`LABEL_CLASS_NOT_IN_SCHEMA`, `SOURCE_NOT_SEQUENCE`.",
+        "operationId": "accept_track_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TrackProposalAcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackProposalAcceptanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Track Proposals",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/track-proposals/{run_id}": {
+      "get": {
+        "description": "The tracks a succeeded tracking run of this job proposed. Nothing here is stored.\n\n404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;\n409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed\nor was cancelled, which proposes nothing.",
+        "operationId": "get_track_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackProposalSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Track Proposals",
         "tags": [
           "jobs"
         ]

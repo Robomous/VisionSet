@@ -174,6 +174,9 @@ from visionset.kernel.domain import (
     StepDraw,
     ThumbnailBackfill,
     TrackDetail,
+    TrackProposal,
+    TrackProposalOrigin,
+    TrackProposalSet,
     TrackStatus,
     TransformedAnnotation,
     VertexVisibility,
@@ -193,7 +196,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
-from visionset.kernel.services import ProposalAcceptance
+from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.wire import shapes
 
 T = TypeVar("T")
@@ -982,6 +985,86 @@ def proposal_acceptance(value: ProposalAcceptance) -> shapes.ProposalAcceptance:
     """What an acceptance stored, and how many selected proposals were already stored."""
     return {
         "written": [annotation(one) for one in value.written],
+        "already_accepted": value.already_accepted,
+    }
+
+
+def track_proposal_set(value: TrackProposalSet) -> shapes.TrackProposalSet:
+    """The tracks a detector run proposed over a range, nothing of it stored."""
+    origin = value.origin
+    return {
+        "origin": {
+            "job_id": str(origin.job_id),
+            "source_id": str(origin.sequence.source_id),
+            "start": origin.sequence.start,
+            "end": origin.sequence.end,
+            "schema_version": origin.schema_version,
+            "connection_id": str(origin.connection_id),
+            "model_id": origin.model_id,
+            "model_revision": origin.model_revision,
+            "model_ref": origin.model_ref,
+            "prompt": origin.prompt.value,
+            "runtime": origin.runtime,
+            "mode": origin.mode.value,
+            "algorithm": origin.algorithm,
+            "parameters": {
+                "iou_threshold": origin.parameters.iou_threshold,
+                "max_gap": origin.parameters.max_gap,
+                "minimum_track_length": origin.parameters.minimum_track_length,
+            },
+            "minimum_confidence": origin.minimum_confidence,
+        },
+        "tracks": [
+            {
+                "id": str(one.id),
+                "label_class": one.label_class,
+                "frames": [
+                    {
+                        "occurrence_id": str(frame.occurrence_id),
+                        "position": frame.position,
+                        "asset_id": str(frame.asset_id),
+                        "content_hash": frame.content_hash,
+                        "annotation_id": str(frame.annotation_id),
+                        "geometry": geometry(frame.geometry),
+                        "confidence": frame.confidence,
+                        "label": frame.label,
+                    }
+                    for frame in one.frames
+                ],
+            }
+            for one in value.tracks
+        ],
+        "frames_run": value.frames_run,
+        "stopped_at": value.stopped_at,
+        "stopped_progress": (
+            None if value.stopped_progress is None else value.stopped_progress.value
+        ),
+        "detections_discarded": value.detections_discarded,
+        "detections_out_of_bounds": value.detections_out_of_bounds,
+        "detections_unlinked": value.detections_unlinked,
+    }
+
+
+def track_proposal_origin_from(raw: Mapping[str, Any]) -> TrackProposalOrigin:
+    """A proposal set's `origin`, read back. Raises `ValueError` if it does not parse."""
+    fields = dict(raw)
+    try:
+        sequence = {key: fields.pop(key) for key in ("source_id", "start", "end")}
+    except KeyError as exc:
+        raise ValueError(f"the origin has no {exc.args[0]}") from None
+    return TrackProposalOrigin.model_validate({**fields, "sequence": sequence})
+
+
+def track_proposals_from(raw: Sequence[Mapping[str, Any]]) -> list[TrackProposal]:
+    """A proposal set's `tracks`, read back. Raises `ValueError` if one does not parse."""
+    return [TrackProposal.model_validate(one) for one in raw]
+
+
+def track_proposal_acceptance(value: TrackProposalAcceptance) -> shapes.TrackProposalAcceptance:
+    """What accepting proposed tracks stored, and how many were already stored."""
+    return {
+        "tracks": [track(one) for one in value.tracks],
+        "annotations_written": value.annotations_written,
         "already_accepted": value.already_accepted,
     }
 

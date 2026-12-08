@@ -1924,6 +1924,31 @@ class ProposalMismatch(VisionSetError):
     """
 
 
+class TrackingModeUnsupported(VisionSetError):
+    """A tracking mode was asked for that this build names but does not run.
+
+    Prompted mask propagation is the one today: no admitted driver carries a mask
+    from frame to frame. Refused before any model loads; the remedy is
+    ``detection_association``.
+    """
+
+
+class InvalidSequenceRange(VisionSetError):
+    """A sequence range does not start and end at held positions, or covers too many.
+
+    Both ends of a range are positions the source holds, and one run covers a
+    bounded number of occurrences, so its answer stays a bounded result.
+    """
+
+
+class TrackProposalsNotReady(VisionSetError):
+    """A tracking run was read for its proposals before it succeeded.
+
+    It is still queued or running, or it failed or was cancelled, which proposes
+    nothing. Poll the run until it succeeds, or run it again.
+    """
+
+
 class AugmentationRequiresSplit(VisionSetError):
     """An augmenting recipe met a release that was published without a split recipe.
 

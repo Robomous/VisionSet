@@ -13,12 +13,31 @@ no asset, so any open job of its project may still delete it.
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Any
+from uuid import UUID
 
-from pydantic import Field
+import anyio.from_thread
+from mcp.server.mcpserver import Context
+from pydantic import BaseModel, ConfigDict, Field
 
 from visionset import wire
-from visionset.kernel.services import SourceService, TrackService
+from visionset.inference import named_prompt
+from visionset.inference import propose_tracks as run_tracking
+from visionset.kernel import InvalidSequenceRange, ProposalMismatch
+from visionset.kernel.domain import (
+    MAX_ASSOCIATION_GAP,
+    MAX_TRACKING_OCCURRENCES,
+    AssociationParameters,
+    BboxGeometry,
+    SequenceRange,
+    TrackingMode,
+)
+from visionset.kernel.services import (
+    InferenceConnectionService,
+    SourceService,
+    TrackService,
+)
+from visionset.mcp._progress import call_cancelled, reporting
 from visionset.mcp._resolve import identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
@@ -259,3 +278,177 @@ def delete_track(
             tracks.delete(job, track)
             removed = 0
     return wire.track_deletion(track, removed)
+
+
+class AssociationParametersInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0)
+    max_gap: int = Field(default=2, ge=0, le=MAX_ASSOCIATION_GAP)
+    minimum_track_length: int = Field(default=1, ge=1, le=MAX_TRACKING_OCCURRENCES)
+
+
+class TrackProposalOriginInput(BaseModel):
+    """`propose_tracks`' `origin`, sent back exactly as it came."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: UUID
+    source_id: UUID
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    schema_version: int = Field(ge=1)
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+    model_ref: str
+    prompt: str
+    runtime: str | None
+    mode: str
+    algorithm: str
+    parameters: AssociationParametersInput
+    minimum_confidence: float = Field(ge=0.0, le=1.0)
+
+
+class TrackProposalFrameInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_id: UUID
+    position: int = Field(ge=0)
+    asset_id: UUID
+    content_hash: str
+    annotation_id: UUID
+    geometry: BboxGeometry
+    confidence: float = Field(ge=0.0, le=1.0)
+    label: str | None = Field(
+        default=None, description="Echoed back as proposed; not part of what is checked."
+    )
+
+
+class TrackProposalInput(BaseModel):
+    """One proposed track, exactly as `propose_tracks` returned it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    label_class: str
+    frames: list[TrackProposalFrameInput] = Field(min_length=1)
+
+
+def propose_tracks(
+    job_id: JobRef,
+    connection: Annotated[
+        str,
+        Field(description="The detector connection, by name or id."),
+    ],
+    source_id: SourceRef,
+    start: Annotated[int, Field(ge=0, description="The first position of the range.")],
+    end: Annotated[int, Field(ge=0, description="The last position of the range, inclusive.")],
+    mode: Annotated[
+        TrackingMode,
+        Field(
+            description=(
+                "`detection_association` links a detector's boxes frame to frame. "
+                "`mask_propagation` is named and refused with TRACKING_MODE_UNSUPPORTED."
+            )
+        ),
+    ] = TrackingMode.DETECTION_ASSOCIATION,
+    prompt: Annotated[
+        str | None,
+        Field(
+            description="`text_detect` or `class_list`; omit to use the first the model answers."
+        ),
+    ] = None,
+    association: Annotated[
+        AssociationParametersInput | None,
+        Field(
+            description=(
+                "How boxes link: `iou_threshold` (default 0.5), `max_gap` positions a track "
+                "may be missing for (default 2, at most 30), `minimum_track_length` (default 1)."
+            )
+        ),
+    ] = None,
+    minimum_confidence: Annotated[
+        float | None, Field(ge=0.0, le=1.0, description="Detections below this are not linked.")
+    ] = None,
+    ctx: Context[Any, Any] | None = None,
+) -> shapes.TrackProposalSet:
+    """Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing.
+
+    Blocks until the run is done: one forward pass per distinct asset, so expect
+    minutes (send a `progressToken` to receive progress). Boxes of one class are
+    linked frame to frame by overlap, deterministically; a position the detector
+    found nothing at is a gap, never filled in, and a repeated frame is two
+    occurrences with two boxes. The run stops before the first occurrence whose
+    asset the job does not carry at `unannotated` (`stopped_at`,
+    `stopped_progress`), so it never proposes over work somebody did.
+
+    Refused before a model loads: `mask_propagation`, an end the source does not
+    hold or a range over 300 occurrences, a source that is no video or image
+    sequence, a model that does not detect, a batch that is not `in_annotation`;
+    a `start` after `end` is INVALID_SEQUENCE_RANGE.
+
+    To store some, pass `origin` and the chosen `tracks` unchanged to
+    `accept_track_proposals`.
+    """
+    if start > end:
+        raise InvalidSequenceRange(f"the range starts at {start}, after its end {end}")
+    with opened_workspace() as workspace, reporting(ctx) as report:
+        resolved = InferenceConnectionService(workspace).resolve(connection)
+        proposed = run_tracking(
+            workspace,
+            job_id=identifier(job_id, what="job_id"),
+            connection_id=resolved.id,
+            sequence=SequenceRange(
+                source_id=identifier(source_id, what="source_id"), start=start, end=end
+            ),
+            parameters=(
+                None if association is None else AssociationParameters(**association.model_dump())
+            ),
+            mode=mode,
+            prompt=named_prompt(prompt),
+            minimum_confidence=minimum_confidence,
+            on_progress=lambda done, total: report(done, total, "Tracking occurrences"),
+            should_stop=call_cancelled,
+        )
+    if proposed is None:
+        anyio.from_thread.check_cancelled()
+        raise RuntimeError("a tracking run stops only when its request is cancelled")
+    return wire.track_proposal_set(proposed)
+
+
+def accept_track_proposals(
+    job_id: JobRef,
+    origin: Annotated[
+        TrackProposalOriginInput,
+        Field(description="`propose_tracks`' `origin`, unchanged."),
+    ],
+    tracks: Annotated[
+        list[TrackProposalInput],
+        Field(
+            description="The proposed tracks to store, each exactly as proposed. All or none.",
+            min_length=1,
+        ),
+    ],
+) -> shapes.TrackProposalAcceptance:
+    """Store proposed tracks `propose_tracks` returned, as a person's acceptance. All or none.
+
+    Only a person may authorize this: call it when the person explicitly accepted
+    these tracks. Each box is written as a reviewed model label naming the
+    detector's exact revision, its frame lands `annotated`, and the track and one
+    observation per occurrence are written in the same transaction. An edited
+    track is refused with PROPOSAL_MISMATCH; one made against pixels, a schema
+    pin or a model revision that has since changed with PROPOSAL_STALE - propose
+    again. A track already stored counts in `already_accepted` and is not written
+    twice; a frame settled since is ASSET_NOT_WRITABLE.
+    """
+    with opened_workspace() as workspace:
+        try:
+            parsed_origin = wire.track_proposal_origin_from(origin.model_dump(mode="json"))
+            parsed = wire.track_proposals_from([one.model_dump(mode="json") for one in tracks])
+        except ValueError as exc:
+            raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
+        accepted = TrackService(workspace).accept_proposals(
+            identifier(job_id, what="job_id"), parsed_origin, parsed
+        )
+    return wire.track_proposal_acceptance(accepted)

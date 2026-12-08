@@ -76,6 +76,8 @@ SHIPPED = {
     "list_asset_occurrences",
     "list_tracks",
     "get_track_status",
+    "propose_tracks",
+    "accept_track_proposals",
     "create_track",
     "start_track",
     "observe_track",
