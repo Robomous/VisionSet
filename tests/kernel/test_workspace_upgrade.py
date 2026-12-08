@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import sqlite3
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
@@ -50,7 +52,11 @@ RELEASED_TAGS = (
     "v0.0.1-beta.3",
     "v0.0.1-beta.4",
     "v0.0.1-beta.5",
+    "v0.0.1-beta.6",
+    "v0.1.0",
 )
+
+RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+(-beta\.\d+)?")
 
 FIXTURES = {fixture.tag: fixture for fixture in released_workspaces()}
 EVERY = [pytest.param(FIXTURES[tag], id=tag) for tag in RELEASED_TAGS]
@@ -148,6 +154,30 @@ def materialize(tmp_path: Path) -> Materialize:
 
 def test_every_published_beta_has_a_fixture() -> None:
     assert sorted(FIXTURES) == sorted(RELEASED_TAGS)
+
+
+def _published_tags() -> list[str]:
+    try:
+        listed = subprocess.run(
+            ["git", "tag", "--list", "v*"],
+            cwd=Path(__file__).parent,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    return sorted(tag for tag in listed.split() if RELEASE_TAG.fullmatch(tag))
+
+
+def test_every_published_tag_has_a_fixture() -> None:
+    tags = _published_tags()
+    if not tags:
+        pytest.skip("no release tags in this checkout (a clone without tags)")
+    assert not [tag for tag in tags if tag not in FIXTURES], (
+        "a release was published without a workspace fixture. Build one from that tag as "
+        "tests/fixtures/workspaces/README.md describes and add it to RELEASED_TAGS"
+    )
 
 
 @pytest.mark.parametrize("fixture", EVERY)

@@ -241,6 +241,15 @@ def verify(wheel: Path, workdir: Path, python: str, report: Report) -> dict[str,
             server.kill()
             server.wait(timeout=20)
 
+    extra = run([str(vpip), "install", f"{wheel}[onnx]"], cwd=workdir, env=env)
+    report.add("pip install <wheel>[onnx]", extra.returncode == 0, extra.stderr[-2000:])
+    rechecked = run([str(vpip), "check"], cwd=workdir, env=env)
+    report.add(
+        "pip check with the onnx extra",
+        rechecked.returncode == 0,
+        (rechecked.stdout + rechecked.stderr).strip(),
+    )
+
     return {"frozen": frozen, "runtime": runtime, "install_seconds": elapsed}
 
 

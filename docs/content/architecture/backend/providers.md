@@ -99,7 +99,8 @@ What ships today, as offers:
 
 | Driver | Families | Offers |
 | --- | --- | --- |
-| `sam` | `sam`, `sam2`, `sam2_video`, `sam3_video` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `sam` | `sam`, `sam2`, `sam2_video` | `(segment, point_suggest, {polygon})`, `(segment, box_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `sam` | `sam3_video` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `(detect, text_detect, {bbox})` |
 | `rf-detr` | `rf_detr` | `(detect, class_list, {bbox})` |
 | `rf-detr` | `rf_detr.RfDetrForInstanceSegmentation` | `(segment, class_list, {mask})` |
@@ -108,7 +109,9 @@ What ships today, as offers:
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
 | `upernet` | `upernet.UperNetForSemanticSegmentation` | `(semantic, class_list, {mask})` |
 | `rtmpose` | `rtmpose` | `(pose, box_suggest, {keypoints})` |
-| `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(segment, box_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
+| `stub` | `visionset_stub_multi` | `(classify, unprompted, {classification_tag})`, `(detect, class_list, {bbox})`, `(segment, point_suggest, {polygon})` |
+| `stub` | `visionset_stub_text` | `(detect, text_detect, {bbox})` |
 | `http` | `point_suggest` | `(detect, point_suggest, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `http` | `text_detect` | `(detect, text_detect, {bbox})`, `(segment, text_detect, {polygon})` |
 | `http` | a negotiated offer set | whatever the endpoint declared under one prompt, within what that prompt can deliver |
@@ -326,7 +329,7 @@ for the exact pair, ahead of the confirmation.
 ## Conformance
 
 [`tests/inference/test_provider_conformance.py`](../../../../tests/inference/test_provider_conformance.py)
-is one parametrised suite over **whatever is installed**, never over a list of drivers. The three
+is one parametrised suite over **whatever is installed**, never over a list of drivers. The ten
 drivers this distribution ships are its first subjects and are not its subject: a promise made in
 a port docstring binds nobody until something checks it on every implementation present.
 

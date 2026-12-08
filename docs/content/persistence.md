@@ -214,11 +214,12 @@ MIGRATIONS: list[Migration] = [
     Migration(version=31, name="job_asset_bulk_confirmed", upgrade=_add_job_asset_bulk_confirmed),
     Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
     Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
+    Migration(version=34, name="inference_components", upgrade=_add_inference_components),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 33
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 34
 ```
 
-**Generation 1 is the baseline, and the thirty-one entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-three entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were

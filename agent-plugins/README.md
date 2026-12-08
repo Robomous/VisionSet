@@ -145,7 +145,7 @@ Windows and Linux arm64.
 
 Copilot CLI 1.0.117 reads the Claude Code marketplace file unchanged: the same two commands, run
 against a local clone of this repository rather than `Robomous/VisionSet` on GitHub, added it
-and installed the plugin with its six skills. There is no Copilot adapter. Not verified: that
+and installed the plugin with the skills of that release. There is no Copilot adapter. Not verified: that
 Copilot starts the server and makes a tool call (it needs an entitlement that was not available),
 that it expands `${CLAUDE_PLUGIN_ROOT}` (its documentation promises `${PLUGIN_ROOT}`), and VS Code.
 Use the MCP-only configuration in the [MCP guide](../docs/content/mcp.md) if the server does not

@@ -808,6 +808,9 @@ boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, 
 RTMPose (`rtmpose`) for `box_suggest` answered as `keypoints` for `pose`, which only the
 [detector-and-pose pipeline](#estimating-joints-for-what-a-detector-finds) asks.
 
+The task each admitted checkpoint answers, and what no model answers in 0.2.0, are listed in the
+[support matrix](support-matrix.md#not-supported-in-020).
+
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
 good labels, or that any checkpoint of these families has been run end to end in CI: the inference suites drive the
@@ -1942,12 +1945,12 @@ model with the versions, device, revision, commands, timings and metrics. Secret
 
 ```bash
 bash scripts/build_dist.sh
+wheel="dist/visionset-$(cat VERSION)-py3-none-any.whl"
 uv venv --python 3.12 /path/to/venv
 uv export --locked --no-emit-project --no-dev --no-hashes -o constraints.txt
-bash scripts/cooldown.sh uv pip install --python /path/to/venv -c constraints.txt \
-    "dist/visionset-0.0.1b6-py3-none-any.whl"
+bash scripts/cooldown.sh uv pip install --python /path/to/venv -c constraints.txt "$wheel"
 TMPDIR=/a/disk/with/4GB python scripts/verify_real_inference.py \
-    --out evidence --devices cpu,cuda,cuda:1 --wheel dist/visionset-0.0.1b6-py3-none-any.whl \
+    --out evidence --devices cpu,cuda,cuda:1 --wheel "$wheel" \
     --detection-image fixture
 ```
 

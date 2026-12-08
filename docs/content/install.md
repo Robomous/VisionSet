@@ -179,6 +179,12 @@ reach the hub, and a connection can be set up offline from a complete snapshot a
 connections' pinned model and revision, not the weights: on another machine, set each one up again. Models behind an access
 gate, such as SAM 3, also need an `HF_TOKEN` ([details](inference.md#fetching-weights)).
 
+RTMPose, the one pose model, runs on ONNX Runtime and needs the opt-in `onnx` extra, which pins
+`onnxruntime` 1.29.0 for the CPU: `python -m pip install 'visionset[onnx]'`. For an NVIDIA GPU
+replace it with `onnxruntime-gpu` at the same version; both wheels installed together are refused as
+`BROKEN_RUNTIME_DEPENDENCY`, and neither as `LOCAL_INFERENCE_UNAVAILABLE`. Every other model needs
+no extra ([limits](limitations.md#models)).
+
 ## Recording runs on MLflow
 
 Tracking is optional and off by default. To use it, install the `mlflow` extra in the same

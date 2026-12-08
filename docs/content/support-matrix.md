@@ -50,7 +50,7 @@ Pre-processing verdicts come from the
 | Bounding-box detection | `bbox` | Box tool; typed values and nudge in the panel | `coco`, `ultralytics`, `voc`, `labelme`, `createml`, `darknet`, `yolov5-yaml`, `open-images`, `tfrecord`, `cvat-images` | `coco`, `ultralytics`, `voc`, `labelme`, `createml`, `darknet`, `yolov5-yaml`, `open-images`, `tfrecord`, `cvat-images` | Supported; `rotate`, `coarse_dropout` and the moves, zoom, shear and crops conditional | Write-time geometry and frame-bounds validation | Text detection (Grounding DINO, OWLv2, OWL-ViT) and point suggestion answer in boxes; RF-DETR and D-FINE answer a COCO class list in boxes |
 | Oriented boxes | `obb` | Oriented-box tool; typed values, nudge and stepped rotation in the panel | `dota`, `yolo-obb`, `cvat-images`, `cvat-video` | `dota`, `yolo-obb`, `cvat-images`, `cvat-video` | Flips, 90-degree turns and every pixel-value op supported; `rotate`, `coarse_dropout`, `translate`, `zoom`, `random_crop` and `object_safe_crop` conditional (kept only whole); `shear`, `random_resized_crop`, a stretch resize and any cropping resize refuse it | Write-time validation | None |
 | Instance segmentation | `polygon`, `mask` | Polygon tool and mask brush; polygon vertex edits, simplify, split and merge in the panel | `coco`, `ultralytics`, `labelme`, `cvat-images`, `darknet`, `yolov5-yaml` | `coco`, `ultralytics`, `labelme`, `cvat-images` | Polygons supported; `rotate`, the moves, zoom, shear and crops conditional for both; a mask is resized nearest-neighbour, conditional under a cropping resize; `coarse_dropout` refuses both | Write-time validation; a mask must match its picture | Point suggestion answers in polygons; text detection, on a model served over an HTTP connection, may answer in polygons too; RF-DETR-Seg answers a COCO class list in masks |
-| Semantic segmentation | `mask` | Mask brush. Polygons drawn in the browser are rasterized into the class-index PNG on export, and the format declares that degraded | `segmentation-png` | `segmentation-png` | Flips, 90-degree turns and every pixel-value op supported; `rotate`, the moves, zoom, shear and crops conditional; resized nearest-neighbour, class ids kept; `coarse_dropout` refuses it | Write-time validation; a mask must match its picture | UperNet ConvNeXt answers a class list of ADE20K categories in one exclusive mask per class |
+| Semantic segmentation | `mask` | Mask brush; its per-browser *One mask per pixel* setting gives a pixel one owner, and nothing derives it from the project's task. Polygons drawn in the browser are rasterized into the class-index PNG on export, and the format declares that degraded | `segmentation-png` | `segmentation-png` | Flips, 90-degree turns and every pixel-value op supported; `rotate`, the moves, zoom, shear and crops conditional; resized nearest-neighbour, class ids kept; `coarse_dropout` refuses it | Write-time validation; a mask must match its picture | UperNet ConvNeXt answers a class list of ADE20K categories in one exclusive mask per class |
 | Panoptic segmentation | `mask`, with `polygon` rasterized | None: the mask brush paints instance or one-mask-per-pixel masks, not panoptic segments | `coco-panoptic` | `coco-panoptic` | See the note below | A pixel claimed by two segments is refused on export | None |
 | Keypoints and pose | `keypoints` | Keypoints tool: place a person joint by joint against a named skeleton, then correct, undo and review proposals | `coco`, `ultralytics` | `coco`, `ultralytics` | Supported without a pose target, `rotate` and `coarse_dropout` conditional; `translate`, `zoom`, `shear` and the crops conditional under any target, visibility kept; under a pose target `hflip`, `vflip`, `rot90` and `rotate` are refused (`task_unsupported`; no keypoint spec declares left/right pairs); a cropping resize refuses it | Point count checked against the class's keypoint spec | RTMPose-m behind a detector proposes COCO's 17 body joints for a class whose spec names them; proposal only, server only |
 | 2D lanes | `polyline` | Polyline tool | `openlane-2d` | `openlane-2d`, `culane`, `curvelanes`, `tusimple`, `bdd100k-lane` | `rot90`, `rotate` and `coarse_dropout` refuse it, as does a cropping resize; `translate`, `zoom`, `shear` and the crops conditional, point order kept, a lane they cut dropped whole | Per-vertex visibility validated | None |
@@ -227,6 +227,54 @@ On every row, manual labeling, the SDK, REST, CLI and MCP operations that need n
 connections and the in-browser model do not depend on the runtime. A requested `cuda` or `mps`
 that the machine lacks is refused, never replaced by the CPU.
 
+## Not supported in 0.2.0
+
+Each item below has no implementation behind it. A request for one is refused or not offered; none
+is a gap a flag closes.
+
+- **Automatic oriented-box inference.** No driver offers a task that produces `obb`, and no
+  oriented-box checkpoint is admitted ([candidates](architecture/backend/model-admission.md#oriented-box-detection-candidates)). Drawing and editing oriented boxes is supported.
+- **Automatic lane detection.** No driver produces `polyline`, and no lane checkpoint is admitted
+  ([candidates](architecture/backend/model-admission.md#lane-detection-candidates)). Lanes are drawn, imported or written through REST, MCP or the SDK.
+- **Panoptic inference.** No driver answers a panoptic task. The panoptic checkpoints reviewed carry
+  no thing or stuff map ([review](architecture/backend/model-admission.md#mask2former-candidates)), and the browser brush refuses panoptic painting.
+- **Automatic point-cloud tracking.** Detection association reads pixels, so a point-cloud sequence
+  is refused with `UNSUPPORTED_MEDIA`. Tracks on a scan sequence are made by hand.
+- **Temporal mask propagation.** `mask_propagation` is refused with `TRACKING_MODE_UNSUPPORTED`
+  on every surface and shown withheld in the browser ([blocker](architecture/backend/inference.md#video)).
+- **Any browser model other than EfficientSAM-Ti**, and EfficientSAM-Ti is not a curated model:
+  its execution is verified in Chromium on WebAssembly and WebGPU ([evidence](inference.md#browser-execution-evidence)), but its admission is pending, so
+  it is an explicit download that shows the verdict. The other registry entries are experimental
+  and not offered ([status](inference.md#browser-models-and-their-status)). No pose, detection, classification or
+  semantic model runs in the browser.
+- **SAM 3 as an offered model.** The checkpoint is denied admission (weights under the SAM License)
+  and is listed disabled with its reason; a connection somebody already made keeps working
+  ([verdicts](architecture/backend/model-admission.md#verdicts-recorded-today)).
+- **Depth, 3D lanes as a task, and full nuScenes fidelity**, as the [evidence table](#evidence-and-status) states.
+
+### What each admitted checkpoint answers
+
+Read from the drivers' declared offers. A tracking mode is a workflow over a `detect` offer, not an
+offer, so a model listed for `detect` is not thereby claimed to track.
+
+| Checkpoints | Task, prompt, answer |
+| --- | --- |
+| SlimSAM-uniform-77; SAM 2.1 Hiera tiny, small, base-plus, large | `segment` from `point_suggest` and from `box_suggest`, in polygons; `detect` from `point_suggest`, in boxes. Interactive only: refuses pre-labeling |
+| SAM 3 (denied) | `segment` and `detect` from `point_suggest` |
+| Grounding DINO tiny, base | `detect` from `text_detect`, in boxes |
+| OWLv2 base ensemble, OWL-ViT base patch32 | `detect` from `text_detect`, in boxes |
+| RF-DETR nano, small, medium, large | `detect` from `class_list` (COCO's 80 categories), in boxes |
+| RF-DETR-Seg nano to 2XLarge | `segment` from `class_list` (COCO's 80 categories), in masks |
+| D-FINE small, medium, large, xlarge (COCO) | `detect` from `class_list` (COCO's 80 categories), in boxes |
+| SigLIP 2 base patch16-224 | `classify` from `text_detect`, in whole-image tags |
+| UperNet ConvNeXt tiny, base | `semantic` from `class_list` (ADE20K's 150 categories), in masks |
+| RTMPose-m COCO 256x192 | `pose` from `box_suggest`, in COCO's 17 keypoints, behind a detector, as a proposal |
+| EfficientSAM-Ti, in the browser | `segment` from `point_suggest`, in masks; pending admission |
+
+The RTMPose-m entry is this project's ONNX conversion. Its backbone was pre-trained on AI Challenger
+as well as COCO, and AI Challenger's terms could not be read; that is a lineage caveat recorded
+beside the admitted verdict, not a block ([lineage](limitations.md#models), [admission](architecture/backend/model-admission.md#verdicts-recorded-today)).
+
 ## Scope freezes and deferrals
 
 Outside the mandatory 0.1.0 scope, as set by epic #1310:
@@ -256,7 +304,7 @@ a new tool changes the gap, and the status moves only by a later decision.
 | Item | Status | Evidence gap |
 | --- | --- | --- |
 | Oriented boxes as Conditional for 0.1.0 | Ratified | At ratification no independent reader of `dota` output existed; `ultralytics`' DOTA converter now reads it (#1322), but not the DOTA devkit. `yolo-obb` is trained for one epoch by `ultralytics`, which is a smoke and not evidence of quality |
-| Semantic segmentation as Conditional for 0.1.0 | Ratified | The only independent reader is a test-local PNG decoder over VisionSet's own layout; no mask tool in the browser |
+| Semantic segmentation as Conditional for 0.1.0 | Ratified | The only independent reader is a test-local PNG decoder over VisionSet's own layout. The browser's brush paints, erases and reviews masks; the gap is the reader, not the authoring path |
 | 2D lanes as Conditional for 0.1.0 | Ratified | Each lane format has a test-local reader and none a third-party tool; one importer for five exporters. The `openlane-2d` `uv` layout gap named at ratification is closed (#365) |
 | Point-cloud 3D cuboids as Conditional for 0.1.0 | Ratified | The independent reader of the `kitti` export is test-authored from the published conventions, not the official devkit's code or a third-party loader; real-data evidence is opt-in and does not run in CI |
 

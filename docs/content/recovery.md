@@ -93,7 +93,7 @@ automatically; delete one yourself once you no longer need to go back. Because i
 links, it shares the workspace's disk: for a copy elsewhere, run `visionset workspace backup` after
 installing the new version and before anything opens the workspace.
 
-Workspaces written by every published beta are tested to upgrade. The stamp in a backup's name and
+Workspaces written by 0.0.1b1 to 0.0.1b5 are tested to upgrade; 0.0.1b6 and 0.1.0 are not yet in the upgrade matrix, so their path rests on the same migrations and the rehearsal. The stamp in a backup's name and
 manifest says which build wrote it:
 
 | Written by | `format_version` |
@@ -102,6 +102,26 @@ manifest says which build wrote it:
 | 0.0.1b3 | 18 |
 | 0.0.1b4 | 20 |
 | 0.0.1b5 | 26 |
+| 0.0.1b6 | 30 |
+| 0.1.0 | 31 |
+| This build, the next release | 34 |
+
+### From 0.1.0
+
+Stop the server, install the new version, and open the workspace once. The three migrations after
+0.1.0's generation 31 run after the rehearsal and the pre-migration backup:
+
+- **32** deletes an annotation whose geometry holds a NaN or infinite number, with its track
+  observation, and drops a non-finite attribute value or default. Nothing is repaired. A workspace
+  written by 0.1.0 can hold such a value only if one was stored before the domain refused it, and
+  the backup keeps the originals.
+- **33** adds the table that records which model made a label, and leaves existing labels
+  without a record.
+- **34** adds the ordered stages of a composite label; existing rows read as no stages.
+
+Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. To go back,
+restore the pre-migration backup and install the build that wrote it, as below; `0.1.0` is
+`python -m pip install "visionset==0.1.0"`.
 
 ### Rolling an upgrade back
 
