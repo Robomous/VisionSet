@@ -60,7 +60,9 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: about 19 KB compressed.
 #: Raised from 2800 to 2816 KiB for the detector-to-pose proposal flow (#1482): the wheel measured
 #: 2867758 bytes, 558 bytes over the old ceiling, from the new panel code and its copy.
-MAX_WHEEL_BYTES = 2816 * 1024
+#: Raised from 2816 to 2832 KiB for the shared pre-label orchestration (#1623): the wheel measured
+#: 2887697 bytes, 4 KB over the old ceiling, from the new run-ownership module and its migration.
+MAX_WHEEL_BYTES = 2832 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
