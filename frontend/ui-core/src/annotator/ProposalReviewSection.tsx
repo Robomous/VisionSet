@@ -36,7 +36,7 @@ import {
 } from "@robomous/ui-core";
 
 import { unavailableProse } from "../screens/modelAvailability";
-import { excludedProse } from "../screens/PreLabelDialog";
+import { excludedProse } from "../screens/exclusionProse";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import type { ProposalReview, ProposalReviewConfig } from "./useProposalReview";
@@ -105,36 +105,63 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
 
   return (
     <div className="flex flex-col gap-2 px-1">
+      <AskFields ids={ids} config={config} asking={asking} badFloor={badFloor} />
+      <AskNotices review={review} noClass={noClass} />
+      {asking ? <Asking review={review} /> : <RunButton review={review} disabled={noClass || badFloor} />}
+    </div>
+  );
+}
+
+function AskFields({
+  ids,
+  config,
+  asking,
+  badFloor,
+}: {
+  readonly ids: string;
+  readonly config: ProposalReviewConfig;
+  readonly asking: boolean;
+  readonly badFloor: boolean;
+}): JSX.Element {
+  const plain = config.outliner === undefined && config.poser === undefined;
+  return (
+    <>
       <ModelField id={`${ids}-model`} config={config} disabled={asking} />
-      {config.tasks.length > 1 && config.outliner === undefined && config.poser === undefined && (
-        <TaskField id={`${ids}-task`} config={config} disabled={asking} />
-      )}
+      {config.tasks.length > 1 && plain && <TaskField id={`${ids}-task`} config={config} disabled={asking} />}
       {config.outliners.length > 0 && config.poser === undefined && <OutlinerField id={`${ids}-outline`} config={config} disabled={asking} />}
       {config.posers.length > 0 && config.outliner === undefined && <PoserField id={`${ids}-pose`} config={config} disabled={asking} />}
       <FloorField id={`${ids}-floor`} config={config} invalid={badFloor} disabled={asking} />
-      <AskNotices review={review} noClass={noClass} />
-      {asking ? (
-        <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
-          <span className="text-xs text-muted-foreground">
-            Asking {config.connection?.name}
-            {config.poser === undefined ? "" : ` and ${config.poser.name}`}…
-          </span>
-          <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-10"
-          data-testid="proposal-run"
-          disabled={config.connection === undefined || config.withdrawn || noClass || badFloor}
-          onClick={review.propose}
-        >
-          Propose on this asset
-        </Button>
-      )}
+    </>
+  );
+}
+
+function Asking({ review }: { readonly review: ProposalReview }): JSX.Element {
+  const { config } = review;
+  return (
+    <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
+      <span className="text-xs text-muted-foreground">
+        Asking {config.connection?.name}
+        {config.poser === undefined ? "" : ` and ${config.poser.name}`}…
+      </span>
+      <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
+        Cancel
+      </Button>
     </div>
+  );
+}
+
+function RunButton({ review, disabled }: { readonly review: ProposalReview; readonly disabled: boolean }): JSX.Element {
+  const { config } = review;
+  return (
+    <Button
+      size="sm"
+      className="h-8 text-xs pointer-coarse:h-10"
+      data-testid="proposal-run"
+      disabled={config.connection === undefined || config.withdrawn || disabled}
+      onClick={review.propose}
+    >
+      Propose on this asset
+    </Button>
   );
 }
 
