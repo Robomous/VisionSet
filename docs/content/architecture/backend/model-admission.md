@@ -527,6 +527,83 @@ Runtime. MMRotate's rotated RoI-align and rotated NMS are custom operators and d
 stock ONNX. An admitted checkpoint would need a measured parity run, as EfficientSAM-Ti had, before
 any such claim.
 
+### RF-DETR Keypoint Preview candidate
+
+The checkpoint reviewed for [#1507](https://github.com/Robomous/VisionSet/issues/1507), read on
+2026-12-07. **It is not admitted, not curated, and no provider ships.** Two things block it, and the
+comparison below says what a provider would have been worth.
+
+| Question | Finding |
+| --- | --- |
+| Artifact | `rf-detr-keypoint-preview-xlarge.pth`, 163,696,618 bytes, sha256 `2b70ddf51d2b9e026b340030c7d9bd2cdca2532d081ec16fce8d1695b0ce6d98`, md5 `6de511943ee85a547d4c5cb527daf0eb` (the md5 `rfdetr` 1.13.0, commit `db547ad8fcd31b8c08e0422ad289b7e008c33da6`, declares for it). Served from `https://repo.roboflow.com/rfdetr/`, a Google Cloud Storage object last modified 2026-05-20 (generation `1779314862769829`) |
+| Revision | None. There is no Hugging Face repository: the `Roboflow` organisation lists RF-DETR detection and segmentation repositories and no keypoint one, and the guessed names return 401. The URL serves whatever object is current, so it pins nothing, and the upstream page says "API surface and checkpoint weights may change before the stable release". The third-party Hub copies found (MLX, ExecuTorch) are other people's re-uploads in other runtimes, which the policy does not read as the publisher's |
+| Weights licence | Apache-2.0, stated by Roboflow in the keypoint page's checkpoint table; the code repository is Apache-2.0 at the same commit. Neither is the missing piece |
+| Lineage | The page says the preview is "pretrained on the Microsoft COCO dataset" on a DINOv2 backbone, 40.7 M parameters, 576 by 576 input, 71.8 keypoint AP on COCO val2017. No dataset or pre-training record beyond that sentence was found |
+| Format | A PyTorch pickle. Its opcodes were read without executing it: they reference only `collections.OrderedDict` and torch tensor and storage rebuilders, and `torch.load(weights_only=True)` loads it (740 tensors under one `model` key). It is not safetensors, and the policy loads safetensors only |
+| Runtime | `transformers` 5.27.0 (the newest on PyPI; 5.26.0 is locked here) has `RfDetrForObjectDetection` and `RfDetrForInstanceSegmentation` and no keypoint class. The checkpoint's keypoint head, the keypoint query initialisers, the encoder-output keypoint embeddings and the decoder's keypoint position embeddings (for example `transformer.keypoint_query_initializer.*`, `keypoint_head.keypoint_proj.*`, `keypoint_embed.layers.*`) have no counterpart there. The only code that runs it is the `rfdetr` package (1.13.0, released 2026-12-04, depending on `supervision`, `pydantic`, `pyDeprecate` and others beside `torch`), which is not a dependency of VisionSet |
+
+**Why it is not integrated.** Admission is per exact revision, and this artifact has none: a pickle on
+a mutable URL with an md5 cannot be pinned by a manifest's sha256 and Hub revision, and re-hosting a
+converted copy would make Robomous the publisher of a preview that Roboflow says may change. Running
+it would also need either a port of the keypoint decoder into the Transformers drivers or a new
+runtime dependency on `rfdetr`, and neither follows from the existing policy. A dependency added only to
+make one preview run is what the policy is meant to prevent. Nothing here weakens a gate. What would change the answer is a
+publisher-hosted, revisioned safetensors checkpoint with a `transformers` keypoint class, or the
+publisher's stable release.
+
+**What is advertised.** Nothing. The catalog offers no RF-DETR keypoint or person-box entry, no
+`pose` offer from RF-DETR, and the multi-task catalog is unchanged: RF-DETR detection answers a COCO
+class list in boxes, RF-DETR-Seg in masks. The existing detection and segmentation drivers are
+untouched.
+
+**What the checkpoint does, measured outside the repository.** Run with `rfdetr` 1.13.0 and
+`torch` 2.15.0+cu132 in a throwaway directory, never added to the lockfile, on an i7-12700K and an
+RTX 5070 Ti, on two 760 by 428 pictures of people on a bridge (the upstream project's own sample
+images, not committed here). Both give the same shape of answer:
+
+- **COCO-17, person only.** `num_keypoints_per_class` is `[0, 17]` and, at a 0.01 threshold, all 94
+  and 100 detections are class 1 (person): no other COCO class is ever emitted with joints. Output is
+  one `(17, 2)` array of native-pixel points per person, in the COCO joint order, with a per-person
+  box and score.
+- **Boxes.** Usable. Against `Roboflow/rf-detr-seg-large` (the cached repository's person boxes at
+  threshold 0.3), the best IoU of the 13 pose boxes at threshold 0.3 was 0.79 to 0.99 for 12 of them
+  and 0.58 for the one scored 0.42.
+- **Confidence is not visibility.** Each joint carries a model confidence (`keypoint_confidence`,
+  0 to 1) and a covariance; there is no visible, occluded or absent output, so a provider would have
+  to leave visibility unset and not derive it from a threshold.
+- **Orientation and coordinates.** Points come back in the picture's own pixels, resized internally to
+  576 by 576, so no inversion is left to the caller.
+
+**Comparison with RTMPose-m.** RTMPose is [#1602](https://github.com/Robomous/VisionSet/pull/1602), run from its last commit before
+the merge, `137fcfdd67a11ffce7ccc65d49019637114ae3e9`, in a separate worktree; its provider, export
+script and manifest are unchanged in the merged code. Its ONNX graph was rebuilt with `scripts/pose_models/rtmpose/export.py` from OpenMMLab's
+`rtmpose-m_simcc-coco_pt-aic-coco_420e-256x192` checkpoint, reproducing the manifest's sha256
+`1a921cb472a657801d8912931b36bf4e4329431e2c04e108d0c045bc323500ab` exactly (the published copy at
+`models.robomous.ai` returned 404 that day). It ran through
+`RtmPoseEstimator`, with ONNX Runtime 1.29.0 on CPU and 1.32.0 on CUDA, **given RF-DETR's person boxes
+as its ROIs**: the same people by construction, and RTMPose's latency excludes a detector.
+
+| | RF-DETR Keypoint Preview | RTMPose-m 256x192 |
+| --- | --- | --- |
+| Input | 576 by 576, whole picture | 192 by 256 crop per box |
+| Weights | 163.7 MB pickle, 40.7 M parameters, no revision | 54.4 MB ONNX, pinned sha256 |
+| Needs a detector | no, boxes and joints in one pass | yes |
+| CPU, median of 10, two pictures | 414 and 428 ms | 41 and 46 ms |
+| CUDA, median of 10 | 21.4 and 21.1 ms (260 MB peak allocated) | 14.0 and 15.7 ms |
+| Joint score | model confidence per joint | model score per joint |
+| Visibility | none | none |
+
+Pose agreement is the only quality measure here: no ground truth exists for these pictures, so
+nothing below is accuracy. The OKS of RTMPose's joints against RF-DETR's, using COCO's sigmas and
+the box area, was 0.96 to 0.98 for all six people in the first picture and 0.98, 0.98, 0.91 and 0.86
+for four of the seven in the second. The other three (boxes 87 to 156 px high, scored 0.33 to 0.58)
+scored 0.44, 0.51 and 0.24, with the largest joint disagreements, 0.29 to 0.30 of the box diagonal,
+at an elbow or a wrist. Which of the two is right on those three was not judged.
+
+**Decision.** RF-DETR Keypoint Preview is **unsupported** in this release. COCO-17 pose is served
+by RTMPose-m, which is admitted; this checkpoint can be reconsidered under the conditions above, with
+its capabilities marked experimental until the stable release.
+
 ### Sequence tracking
 
 Tracking for [#1585](https://github.com/Robomous/VisionSet/issues/1585) admits no new checkpoint

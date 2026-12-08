@@ -1006,6 +1006,8 @@ publish only `pytorch_model.bin` and are not offered. SegFormer and Mask2Former 
 offered either; [model admission](architecture/backend/model-admission.md#semantic-segmentation-candidates)
 says why, and its [Mask2Former review](architecture/backend/model-admission.md#mask2former-candidates)
 covers the instance and panoptic variants too: no panoptic task is offered.
+The [RF-DETR Keypoint Preview review](architecture/backend/model-admission.md#rf-detr-keypoint-preview-candidate)
+records why that checkpoint offers no pose or person-box task either.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - qualified by one of its declared `architectures` where an installed
