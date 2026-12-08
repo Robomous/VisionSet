@@ -121,7 +121,7 @@ gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 
 After the workflow succeeds, create the GitHub Release for the same tag. Its notes are the version's
 assembled section of [CHANGELOG.md](../../CHANGELOG.md), which `notes` prints with relative links made
-absolute to the tag. Include `--prerelease` for a beta.
+absolute to the tag. Include `--prerelease` for a beta, and leave it out of the command below for a stable version.
 
 Attach the Gemini archive from the publishing run. The two files are the same bytes under the
 `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
@@ -218,6 +218,27 @@ only confirm what was published. It cannot undo it.
 Publication needs a separate maintainer go/no-go. Green checks, a complete evidence index and a
 dry run do not authorize it. Tagging, dispatching with `dry-run=false` and creating the GitHub Release
 follow the decision; they do not make it.
+
+### Acceptance checklist
+
+Run this on the pinned candidate, in order, and attach each output to the candidate's evidence. Any
+change to the commit restarts it. Each step names what a pass means.
+
+| # | Step | Command | A pass is |
+| --- | --- | --- | --- |
+| 1 | Repository gates | `bash scripts/check.sh` | Every group exits 0 and CI is green on the commit |
+| 2 | Artifacts | `bash scripts/build_dist.sh`, then `VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` | The wheel matches `dist/SHA256SUMS` and the installed wheel serves the app |
+| 3 | Public install | `python scripts/verify_public_install.py --report public-install.md` | Plain `pip` resolves the wheel, `pip check` is clean, and init, ingest, `inference providers` and `/app/` answer |
+| 4 | Upgrade from the previous release | Open a workspace written by the previous release with the candidate, then `visionset workspace verify` on the pre-migration backup and `visionset release verify` on each release | The migration runs after its backup, the backup verifies, no release verification regresses ([upgrading](recovery.md#upgrading)) |
+| 5 | Real inference | `python scripts/verify_real_inference.py --out evidence --wheel dist/<wheel> --devices cpu` with the candidate wheel installed ([how](inference.md#real-inference-on-demand)) | Every model passes its IoU floor and its release verifies; add each GPU to `--devices` to claim it |
+| 6 | Real tracking | `python scripts/verify_real_tracking.py --photo <photo> --photo-licence <licence> --phrase <word> --out evidence --devices cpu` | The run proposes one track over every position, a second run proposes the same ids, and accepting twice writes once |
+| 7 | Browser model | `VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1 pnpm --filter @visionset/browser-inference test:browser` | Both execution providers pass; without them the matching claim is dropped ([evidence](inference.md#browser-execution-evidence)) |
+| 8 | Plugins | `bash scripts/check.sh agent-plugins` | The bundle contract tests pass; the install paths of each client are rechecked from [the plugin guide](../../agent-plugins/README.md#install) |
+| 9 | Documentation | `uv run pytest tests/docs tests/formats/test_support_matrix_doc.py`, `pnpm test` (the link and sidebar gates) and `bash scripts/check.sh docs` | The links, the sidebar and the built site resolve; the [support matrix](support-matrix.md) pinned commit and version are advanced to the candidate |
+
+Steps 5 to 7 need downloaded weights and, for GPU and WebGPU claims, that hardware. They are not in
+CI. A step that cannot run is recorded as not run, and the claim it supports is dropped from the
+release notes and the support matrix rather than inferred.
 
 ### Evidence index
 

@@ -41,7 +41,7 @@ release. See the [interface comparison](docs/content/surfaces.md) for the full l
 | --- | --- |
 | **Ingest** | Add folders of images or PCD and PLY scans. Import video frames in the browser, or ingest a clip with an installed FFmpeg. VisionSet stores identical media bytes once. |
 | **Import labels** | Bring in an existing dataset through the CLI or MCP. The import creates an approved batch with provenance so you can review it before promotion. See [supported formats](docs/content/import.md#formats). |
-| **Annotate** | Draw boxes, oriented boxes, polygons, polylines and class tags on images and video frames, and 3D cuboids and paths on point-cloud scans, with keyboard shortcuts and undo and redo. The browser cannot draw masks or place keypoints; those labels come from an import, REST, MCP or the SDK. See [supported geometries](docs/content/annotations.md). |
+| **Annotate** | Draw boxes, oriented boxes, polygons, polylines and class tags on images and video frames, and 3D cuboids and paths on point-cloud scans, with keyboard shortcuts and undo and redo. Paint and review masks with the brush, and place keypoints against a named skeleton. See [supported geometries](docs/content/annotations.md). |
 | **Version** | Each label records the schema version it was validated against. Publishing a release freezes the dataset in an immutable manifest. |
 | **Split** | A seeded recipe keeps identical assets in the same split. Assets with the same imported group label can also be kept together. See [releases](docs/content/releases.md). |
 | **Export** | Pick a [training target](docs/content/releases.md#export-targets) or format. The compatibility report shows which annotations or assets it would drop before writing files. |
@@ -82,8 +82,8 @@ See the [MCP setup guide](docs/content/mcp.md), [tool reference](docs/content/mc
 ### Use VisionSet from your coding agent
 
 The [agent plugin](agent-plugins/README.md) gives Claude Code, Codex CLI and Gemini CLI the
-VisionSet MCP server and six skills (`setup`, `ingest`, `annotate`, `explore`, `export`,
-`release`). It launches a compatible installed `visionset`, or builds its own runtime on first
+VisionSet MCP server and eight skills (`setup`, `explore`, `ingest`, `annotate`, `inference`,
+`release`, `export`, `report`). It launches a compatible installed `visionset`, or builds its own runtime on first
 start. Run `visionset init` first: the server does not start without a workspace.
 
 | Agent | Install |
@@ -332,7 +332,7 @@ inference on CPU (with stand-in models; see below). Real CUDA, `mps` and Windows
 - Oriented boxes, semantic and panoptic segmentation, 2D lanes, 3D cuboids on point-cloud scans,
   3D paths and calibrated-image 3D cuboids are Conditional: they work, but the path is
   incomplete or no independent reader has checked the output. Depth is not implemented.
-- The browser cannot draw masks or place keypoints, and the surfaces differ on purpose; see
+- The browser paints instance and semantic masks but not panoptic segments, places keypoints only against a class that names its points, and the surfaces differ on purpose; see
   [surfaces](docs/content/surfaces.md#intended-limits).
 - `nuscenes` is import-only, and fidelity to real KITTI and nuScenes data is not claimed.
 - A declared model family is not a verified model. Local inference runs in CI only on CPU, with

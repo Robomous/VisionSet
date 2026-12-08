@@ -190,8 +190,8 @@ evidence ids and no `target` report.
   where no class matches is refused. Every pixel
   goes to at most one class, pixels the model gives to an unasked category stay unlabeled, and
   there is no ignore label: the `segmentation-png` export writes unlabeled pixels as background
-  `0`. The editor does not keep corrected masks exclusive, so an overlap drawn by hand is resolved
-  on export by the lower class id. ONNX export was tried and works for a fixed input size; UperNet
+  `0`. The editor keeps corrected masks exclusive only while its "One mask per pixel" setting is on,
+  so an overlap drawn with it off is resolved on export by the lower class id. ONNX export was tried and works for a fixed input size; UperNet
   has no ONNX runtime path.
 - **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
   weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.

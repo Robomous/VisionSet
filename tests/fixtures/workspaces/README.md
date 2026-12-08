@@ -14,7 +14,7 @@ standard library, so the test draws them again and checks their digests first.
 
 ## How they were made
 
-For each of `v0.0.1-beta.1` … `v0.0.1-beta.5`, `git archive <tag> src` was extracted outside the
+For each of `v0.0.1-beta.1` … `v0.0.1-beta.6` and `v0.1.0`, `git archive <tag> src` was extracted outside the
 repository and a one-off script ran **that tag's own SDK** (`PYTHONPATH=<tag>/src`, on the
 current lockfile's dependencies, which every tag accepted):
 
@@ -31,13 +31,20 @@ Two things were not left to the tag's defaults:
 - Workspaces were initialized with an image processor whose `thumbnail` raises
   `UnsupportedMedia`, the soft failure ingest already tolerates, so every `thumbnail_hash` is
   NULL. A thumbnail is a JPEG from the installed libjpeg, which no test could redraw.
-- The images and workspace were bind-mounted at `/mnt/fixture/`, so the paths the database and
-  manifests record name no developer's machine.
+- The images and workspace were bind-mounted at `/mnt/fixture/` (beta.1 to beta.5) or created
+  under `/dev/shm/fixture/` where no mount was possible (beta.6, v0.1.0), so the paths the
+  database and manifests record name no developer's machine.
 
 The only API difference between the tags was `LabelClass(geometry=...)` in beta.1 and beta.2
 against `geometries=(...)` from beta.3. beta.1 and beta.2 stamp 12 of the numbering the generation-1
 baseline replaced before 0.0.1b3, which this build converts when it opens them; beta.3
-stamps 18, beta.4 20, beta.5 26.
+stamps 18, beta.4 20, beta.5 26, beta.6 30 and v0.1.0 31.
+
+beta.6 and v0.1.0 also hold one `http` inference connection (`fixture-endpoint`,
+an unresolvable `.invalid` URL, no credential), so its dump covers that table; the expectations
+file does not read it back. `test_every_published_tag_has_a_fixture` compares `git tag` with the
+fixtures, so a new release needs its pair here before the suite passes in a checkout that has
+tags.
 
 Never regenerate a fixture to make a failing test pass: the point of each one is that a
 released build wrote it.
