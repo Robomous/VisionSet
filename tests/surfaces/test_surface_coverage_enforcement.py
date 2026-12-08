@@ -11,6 +11,7 @@ from dataclasses import replace
 import pytest
 from tests.surfaces import _coverage_check as check
 from tests.surfaces._coverage import LIMITS, OPERATIONS, Limit, Offered, Pending, Verified
+from tests.surfaces._sdk_coverage import SDK_BINDINGS, Binding, Implements, Role, SdkOnly
 from tests.surfaces.test_surface_coverage import read_doc, scenario_runs
 
 
@@ -105,7 +106,9 @@ def test_calling_an_unscenarioed_operation_verified_fails(live: check.Live) -> N
 def test_an_offered_operation_with_no_parity_declaration_fails(live: check.Live) -> None:
     rows = {**OPERATIONS, "list_projects": replace(OPERATIONS["list_projects"], parity=None)}
     out = check.violations(live, scenario_runs(), operations=rows, read_doc=read_doc)
-    assert "list_projects: offered on ['cli', 'mcp', 'rest'] with no parity declaration" in out
+    assert (
+        "list_projects: offered on ['cli', 'mcp', 'rest', 'sdk'] with no parity declaration" in out
+    )
 
 
 def test_a_parity_declaration_on_a_single_surface_fails(live: check.Live) -> None:
@@ -134,3 +137,116 @@ def test_an_offered_name_is_checked_against_the_live_surface(live: check.Live) -
     }
     out = check.violations(live, scenario_runs(), operations=rows, read_doc=read_doc)
     assert "list_projects: cli offers no 'nope' any more" in out
+
+
+def _without(service: str, member: str) -> dict[str, dict[str, Binding]]:
+    return {
+        name: {m: b for m, b in members.items() if (name, m) != (service, member)}
+        for name, members in SDK_BINDINGS.items()
+    }
+
+
+def _with(service: str, member: str, binding: Binding) -> dict[str, dict[str, Binding]]:
+    return {
+        name: {**members, **({member: binding} if name == service else {})}
+        for name, members in SDK_BINDINGS.items()
+    }
+
+
+def test_a_new_public_sdk_method_with_no_classification_fails(live: check.Live) -> None:
+    out = _found(live, sdk=live.sdk | {"ReleaseService.reconcile"})
+    assert out == ["unclassified sdk member: ReleaseService.reconcile"]
+
+
+def test_a_removed_sdk_method_leaves_a_stale_binding(live: check.Live) -> None:
+    out = _found(live, sdk=live.sdk - {"BatchService.approve"})
+    assert out == ["stale sdk binding BatchService.approve: no such public method any more"]
+
+
+def test_a_renamed_sdk_method_fails_twice(live: check.Live) -> None:
+    out = _found(live, sdk=(live.sdk - {"BatchService.approve"}) | {"BatchService.accept"})
+    assert "stale sdk binding BatchService.approve: no such public method any more" in out
+    assert "unclassified sdk member: BatchService.accept" in out
+
+
+def test_a_new_sdk_service_fails_for_every_method(live: check.Live) -> None:
+    out = _found(live, sdk=live.sdk | {"ArchiveService.run", "ArchiveService.stop"})
+    assert out == [
+        "unclassified sdk member: ArchiveService.run",
+        "unclassified sdk member: ArchiveService.stop",
+    ]
+
+
+def test_a_binding_to_an_unknown_operation_is_stale(live: check.Live) -> None:
+    bindings = _with("BatchService", "approve", Implements(("approve_everything",)))
+    out = check.violations(live, scenario_runs(), read_doc=read_doc, bindings=bindings)
+    assert "sdk BatchService.approve implements unknown operation 'approve_everything'" in out
+    assert "approve_batch: no SDK member implements it and the row states no SDK stance" in out
+
+
+def test_an_sdk_only_operation_cannot_be_silently_dropped(live: check.Live) -> None:
+    bindings = _without("ReleaseService", "member_asset_ids")
+    out = check.violations(live, scenario_runs(), read_doc=read_doc, bindings=bindings)
+    assert out == ["unclassified sdk member: ReleaseService.member_asset_ids"]
+
+
+def test_an_sdk_only_operation_needs_a_reason(live: check.Live) -> None:
+    bindings = _with("ReleaseService", "member_asset_ids", SdkOnly(" "))
+    out = check.violations(live, scenario_runs(), read_doc=read_doc, bindings=bindings)
+    assert out == ["sdk ReleaseService.member_asset_ids is SDK-only with no reason"]
+
+
+def test_a_helper_is_not_an_operation_so_it_cannot_satisfy_a_row(live: check.Live) -> None:
+    bindings = _with("BatchService", "approve", Role("lookup"))
+    out = check.violations(live, scenario_runs(), read_doc=read_doc, bindings=bindings)
+    assert out == ["approve_batch: no SDK member implements it and the row states no SDK stance"]
+
+
+def test_an_sdk_stance_on_a_row_the_sdk_implements_fails(live: check.Live) -> None:
+    from tests.surfaces._coverage import NotApplicable
+
+    row = replace(OPERATIONS["approve_batch"], sdk=NotApplicable("claimed absent"))
+    out = check.violations(
+        live, scenario_runs(), operations={**OPERATIONS, "approve_batch": row}, read_doc=read_doc
+    )
+    assert out == [
+        "approve_batch: bound to ('BatchService.approve',) yet its row states an SDK stance"
+    ]
+
+
+def test_a_new_generated_model_or_value_class_must_be_declared(live: check.Live) -> None:
+    out = _found(live, sdk_data=live.sdk_data | {"NewResult"})
+    assert out == ["unclassified sdk data class: NewResult"]
+
+
+def test_a_vanished_data_class_is_stale(live: check.Live) -> None:
+    out = _found(live, sdk_data=live.sdk_data - {"FinishedBatch"})
+    assert out == ["stale sdk data class FinishedBatch: no such class"]
+
+
+def test_verified_without_an_sdk_scenario_fails(live: check.Live) -> None:
+    runs = dict(scenario_runs().surfaces)
+    runs["batch_create"] = frozenset({"rest", "mcp"})
+    out = check.violations(live, check.ScenarioRuns(runs), read_doc=read_doc)
+    assert out == ["create_batch: declared verified but no scenario runs it on sdk"]
+
+
+def test_a_destructive_tool_registered_by_default_fails(live: check.Live) -> None:
+    out = _found(live, mcp_destructive=live.mcp_destructive - {"delete_project"})
+    assert out == [
+        "mcp tool 'delete_project' is declared destructive-only but is not registered that way"
+    ]
+
+
+def test_a_tool_that_became_destructive_only_must_be_declared(live: check.Live) -> None:
+    out = _found(live, mcp_destructive=live.mcp_destructive | {"approve_batch"})
+    assert out == ["mcp tool 'approve_batch' is registered destructive-only but is not declared so"]
+
+
+def test_a_destructive_tool_missing_from_the_registry_fails(live: check.Live) -> None:
+    out = _found(
+        live,
+        mcp=live.mcp - {"delete_batch"},
+        mcp_destructive=live.mcp_destructive | {"ghost"},
+    )
+    assert "mcp destructive tool 'ghost' is not a registered tool" in out

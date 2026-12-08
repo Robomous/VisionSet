@@ -84,21 +84,41 @@ Use the following routes when an operation is available through a different surf
 
 The limits above are checked, not only written. `tests/surfaces/_coverage.py` holds one row per
 operation, and `tests/surfaces/test_surface_coverage.py` compares the rows with the generated
-OpenAPI document, the CLI command tree and the MCP tool registry. For REST, the CLI and MCP, a row
-says one of four things:
+OpenAPI document, the CLI command tree, the MCP tool registry and the public SDK service
+inventory (the one behind `tests/fixtures/public_surface/sdk.json`). For the SDK, REST, the CLI
+and MCP, a row says one of four things:
 
 | Stance | Meaning |
 | --- | --- |
-| `Offered` | The surface has it, under the command or tool named; the name must exist. |
+| `Offered` | The surface has it, under the command, tool or SDK member named; the name must exist. |
 | `Intended` | Deliberately absent. It names a limit whose sentence must still appear in `docs/content`. |
 | `Tracked` | Absent for now, owned by an open issue. Not a permanent exemption. |
 | `NotApplicable` | Transport-specific; it carries a reason. |
 
+The SDK is read member by member rather than per route, because one method can serve several
+operations and a service has methods no adapter should mirror. `tests/surfaces/_sdk_coverage.py`
+binds every public service method to exactly one of three things: the operation rows it
+implements (so a row is `Offered` on the SDK when a member implements it), a named kind of helper
+(`guard`, `transaction`, `lookup`, `orchestration` or `infrastructure`) that is not an operation,
+or an SDK-only operation with a reason (`ReleaseService.member_asset_ids`, `DatasetService.member_asset_ids`:
+bare id lists that every adapter pages instead). Properties, generated models and value classes
+are not operations. A row nothing in the SDK implements states why in its own `sdk` stance;
+operations such as pre-labeling, proposals, the format catalogue and background jobs are
+implemented in `visionset.inference`, `visionset.formats` and `visionset.jobs`, outside the
+governed service inventory, and say so.
+
+MCP tools are read in two profiles. `visionset.mcp.main` registers the destructive tier (deleting
+a batch, project, connection or recipe) only when the server is started to allow it; the set that
+is destructive-only is declared in `_sdk_coverage.MCP_DESTRUCTIVE` and compared with the
+registry, so a tool that is absent by default is accounted for and a tool that silently becomes
+default, or destructive-only, fails.
+
 An operation offered on two or more surfaces is `Verified` (named scenario verbs in
-`test_cross_surface_parity.py` run it on every offering surface) or `Pending`, owned by an issue.
-Offering is not parity: a `Pending` operation is not compared. A new REST route, command or tool
-with no row, a row whose target vanished, a limit whose sentence left the docs, and a `Verified`
-operation that no scenario runs on one of its surfaces each fail a test, and
+`test_cross_surface_parity.py` run it on every offering surface, the SDK included) or `Pending`,
+owned by an issue. Offering is not parity: a `Pending` operation is not compared, and most
+operations are `Pending`. A new public SDK method, REST route, command or tool with no row or
+binding, a row or binding whose target vanished, a limit whose sentence left the docs, and a
+`Verified` operation that no scenario runs on one of its surfaces each fail a test, and
 `tests/surfaces/test_surface_coverage_enforcement.py` proves each one does. A change that closes a
 gap edits its row in the same change.
 

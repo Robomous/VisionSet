@@ -45,8 +45,9 @@ MCP and compares the data read and the code a refusal carries.
 Which operations a surface offers is checked separately, and from the real surfaces rather than
 from the scenarios. [`tests/surfaces/test_surface_coverage.py`](../../../../tests/surfaces/test_surface_coverage.py)
 reads every REST operation from the generated OpenAPI document, every CLI command from the Typer
-tree and every MCP tool from the registry, and holds them against one row per operation in
-`tests/surfaces/_coverage.py`. See [surfaces](../../surfaces.md#how-the-gaps-are-enforced).
+tree, every MCP tool from the registry (default and destructive-only) and every public SDK service
+method, and holds them against one row per operation in `tests/surfaces/_coverage.py` and the SDK
+binding table in `tests/surfaces/_sdk_coverage.py`. See [surfaces](../../surfaces.md#how-the-gaps-are-enforced).
 
 ## A field reaches a caller because somebody wrote it here
 
