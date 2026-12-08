@@ -92,6 +92,7 @@ SHIPPED = {
     "set_calibration",
     "clear_calibration",
     "dataset_stats",
+    "list_dataset_changes",
     "publish_release",
     "list_releases",
     "verify_release",
@@ -147,6 +148,10 @@ four of four real runs sent it on the first call. A tool that is not advertised
 cannot be called with a flag."""
 
 
+NEVER_REGISTERED = {"remove_dataset_asset", "rename_project"}
+"""Absent from both listings: curation is a person's call, and a rename is ``update_project``."""
+
+
 def test_the_server_advertises_exactly_the_shipped_tools() -> None:
     assert set(tool_names()) == SHIPPED
 
@@ -166,6 +171,14 @@ def test_the_gated_listing_is_exactly_the_shipped_set_plus_the_destructive_one()
     # argued in `docs/content/mcp.md`; this is how the decision is written down.
     assert set(tool_names(allow_destructive=True)) == SHIPPED | DESTRUCTIVE
     assert {tool.__name__ for tool, _hints in DESTRUCTIVE_TOOLS} == DESTRUCTIVE
+
+
+def test_curation_and_a_separate_rename_are_never_registered() -> None:
+    assert "delete_project" not in tool_names()
+    assert "delete_project" in tool_names(allow_destructive=True)
+    for listing in (tool_names(), tool_names(allow_destructive=True)):
+        assert NEVER_REGISTERED.isdisjoint(listing)
+    assert NEVER_REGISTERED.isdisjoint(tool.__name__ for tool, _ in TOOLS + DESTRUCTIVE_TOOLS)
 
 
 def test_all_advertised_tools_document_themselves_and_their_parameters() -> None:

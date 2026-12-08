@@ -11,14 +11,14 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-98 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+99 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
 | `create_project` | `name`, `description`? | Create a project, together with the empty dataset that is its trunk. |
 | `list_projects` | — | List every project in this workspace, in creation order. |
 | `get_project` | `project` | Read a project, its dataset id, and how far its annotation work has got. |
-| `update_project` | `project`, `description` | Change a project's description. Returns the updated project. |
+| `update_project` | `project`, `name`?, `description`? | Rename a project, change its description, or both. Returns the updated project. |
 | `get_schema` | `project`, `version`? | Read a project's annotation schema — which classes exist and what each may carry. |
 | `compare_schema_versions` | `project`, `from_version`, `to_version` | Say what one schema version did to another. Writes nothing. |
 | `preview_schema_change` | `project`, `classes` | Say what applying these classes would change, without applying anything. |
@@ -82,6 +82,7 @@ error envelope, and the three gate words.
 | `promote_batch` | `batch_id` | Move a completed batch's finished assets into the project's dataset. |
 | `create_correction_batch` | `batch_id`, `name`, `asset_ids`? | Start a draft batch that corrects a completed one. |
 | `dataset_stats` | `project` | Count what is in a project's dataset, class by class. |
+| `list_dataset_changes` | `project`, `limit`?, `offset`? | Read a project's dataset change log, oldest entry first. Writes nothing. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `verify_release` | `project`, `tag` | Re-read and re-hash everything a release names, and report what is wrong. |

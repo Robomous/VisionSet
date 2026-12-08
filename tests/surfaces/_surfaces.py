@@ -51,6 +51,7 @@ from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
+    DatasetService,
     ImportService,
     IngestService,
     JobService,
@@ -333,6 +334,27 @@ def _annotation_fields(documents: list[dict[str, Any]], names: dict[str, str]) -
     )
 
 
+def _changes_fields(page: dict[str, Any], names: dict[str, str]) -> Outcome:
+    items = [{k: v for k, v in one.items() if k != "occurred_at"} for one in page["items"]]
+    return ok(items=scrub(items, names), total=page["total"])
+
+
+def _trunk(world: World, names: dict[str, str]) -> Outcome:
+    """The trunk as the SDK reads it back after a membership edit, on any surface."""
+    assert world.dataset_id is not None
+    workspace = WorkspaceService.open(world.root)
+    try:
+        datasets = DatasetService(workspace)
+        members = [str(asset.id) for asset in datasets.assets(world.dataset_id)]
+        log = [
+            {"operation": one.operation, "subject_ids": [str(i) for i in one.subject_ids]}
+            for one in datasets.changes(world.dataset_id)
+        ]
+    finally:
+        workspace.close()
+    return ok(members=scrub(members, names), changes=scrub(log, names))
+
+
 def _export_fields(document: dict[str, Any], files: dict[str, Any]) -> Outcome:
     return ok(
         format=document["format"],
@@ -428,6 +450,26 @@ class Sdk(Surface):
             return ok(report=self._scrub(plain(wire.quality_report(report))))
 
         return self._try(act)
+
+    def dataset_changes(self) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            found = DatasetService(ws).changes(self.world.dataset_id)
+            page = {
+                "items": [plain(wire.dataset_change(one)) for one in found],
+                "total": len(found),
+            }
+            return _changes_fields(page, self.names)
+
+        return self._try(act)
+
+    def dataset_remove_asset(self, asset: int | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            asset_id = uuid4() if asset is None else self._asset(asset)
+            DatasetService(ws).remove_asset(self.world.dataset_id, asset_id)
+            return ok()
+
+        answer = self._try(act)
+        return answer if "refused" in answer else _trunk(self.world, self.names)
 
     def quality_release(self, format_name: str | None) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
@@ -599,6 +641,17 @@ class Rest(Surface):
         response = self.client.get(f"/datasets/{self.world.dataset_id}/quality")
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
+    def dataset_changes(self) -> Outcome:
+        response = self.client.get(f"/datasets/{self.world.dataset_id}/changes")
+        return self._fold(
+            self._answer(response, 200), lambda body: _changes_fields(body, self.names)
+        )
+
+    def dataset_remove_asset(self, asset: int | None) -> Outcome:
+        asset_id = uuid4() if asset is None else self._asset(asset)
+        response = self.client.delete(f"/datasets/{self.world.dataset_id}/assets/{asset_id}")
+        return self._fold(self._answer(response, 204), lambda _: _trunk(self.world, self.names))
+
     def quality_release(self, format_name: str | None) -> Outcome:
         response = self.client.get(
             f"/releases/{self.world.release_id}/quality",
@@ -759,6 +812,17 @@ class Cli(Surface):
         code, body = self._run("dataset", "quality", "--project", PROJECT)
         return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
 
+    def dataset_changes(self) -> Outcome:
+        code, body = self._run("dataset", "changes", "--project", PROJECT)
+        return self._fold(code, body, lambda document: _changes_fields(document, self.names))
+
+    def dataset_remove_asset(self, asset: int | None) -> Outcome:
+        asset_id = uuid4() if asset is None else self._asset(asset)
+        code, body = self._run("dataset", "remove-asset", str(asset_id), "--project", PROJECT)
+        if code == 0:
+            assert body["removed"] is (asset is not None), body
+        return self._fold(code, body, lambda _: _trunk(self.world, self.names))
+
     def quality_release(self, format_name: str | None) -> Outcome:
         argv = ["release", "quality", TAG, "--project", PROJECT]
         code, body = self._run(*argv, *([] if format_name is None else ["--format", format_name]))
@@ -905,6 +969,13 @@ class Mcp(Surface):
         return self._fold(
             "get_quality_report",
             lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+        )
+
+    def dataset_changes(self) -> Outcome:
+        return self._fold(
+            "list_dataset_changes",
+            lambda body: _changes_fields(body, self.names),
             project=PROJECT,
         )
 

@@ -103,6 +103,7 @@ from visionset.kernel.domain import (
     ClassificationGeometry,
     Cuboid3DGeometry,
     Dataset,
+    DatasetChange,
     DatasetStats,
     DownloadSize,
     DraftAttribute,
@@ -1194,6 +1195,29 @@ def dataset_stats(value: DatasetStats) -> shapes.DatasetStats:
         "annotation_count": value.annotation_count,
         "classes": [class_count(c) for c in value.per_class],
     }
+
+
+def dataset_change(value: DatasetChange) -> shapes.DatasetChange:
+    """One entry in the trunk's append-only log.
+
+    ``operation`` stays an open string, as on the domain model: an entry written
+    by a later build must still be readable by this one.
+    """
+    return {
+        "id": str(value.id),
+        "dataset_id": str(value.dataset_id),
+        "operation": value.operation,
+        "subject_ids": [str(one) for one in value.subject_ids],
+        "actor": value.actor,
+        "occurred_at": _moment(value.occurred_at),
+    }
+
+
+def dataset_asset_removal(
+    dataset_id: UUID, asset_id: UUID, *, removed: bool
+) -> shapes.DatasetAssetRemoval:
+    """Whether removing an asset changed the trunk. **Surface-defined**: REST answers 204."""
+    return {"dataset_id": str(dataset_id), "asset_id": str(asset_id), "removed": removed}
 
 
 # --- releases, exports and formats -------------------------------------------

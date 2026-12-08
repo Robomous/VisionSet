@@ -103,6 +103,7 @@ from visionset.kernel.domain import (
     AugmentStep,
     BackgroundJobState,
     BackupSummary,
+    DatasetChange,
     DraftLabelClass,
     EnvironmentDifference,
     ExecutorStatus,
@@ -316,6 +317,14 @@ PROJECT_DIGEST = ProjectDigest(
     stage=ProjectStage.ANNOTATING,
 )
 
+DATASET_CHANGE = DatasetChange(
+    dataset_id=DATASET.id,
+    operation="promote",
+    subject_ids=[BATCH.id, ASSET.id],
+    actor="cli",
+    occurred_at=datetime(2026, 12, 3, 4, 5, 6, 789012, tzinfo=UTC),
+)
+
 PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("project", wire.project(PROJECT, PROJECT_PREVIEW), models.ProjectOut),
     (
@@ -480,6 +489,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("geometry_classification", wire.geometry(CLASSIFICATION), models.ClassificationBody),
     ("geometry_keypoints", wire.geometry(KEYPOINTS), models.KeypointsBody),
     ("dataset_stats", wire.dataset_stats(DATASET_STATS), models.DatasetStatsOut),
+    ("dataset_change", wire.dataset_change(DATASET_CHANGE), models.DatasetChangeOut),
     ("class_count", wire.class_count(DATASET_STATS.per_class[0]), models.ClassCountOut),
     ("release", wire.release(RELEASE), models.ReleaseOut),
     ("split_recipe", wire.split_recipe(SPLIT), models.SplitRecipeBody),
@@ -882,6 +892,7 @@ SURFACE_DEFINED: list[tuple[str, Mapping[str, Any]]] = [
     ("import_run", wire.import_run(IMPORT_RUN)),
     ("track_deletion", wire.track_deletion(TRACK.track.id, 2)),
     ("annotations_deleted", wire.annotations_deleted(3)),
+    ("dataset_asset_removal", wire.dataset_asset_removal(DATASET.id, ASSET.id, removed=True)),
     ("backup_summary", wire.backup_summary(BACKUP_SUMMARY)),
     ("workspace_verification", wire.workspace_verification(WORKSPACE_VERIFICATION)),
     ("restore_summary", wire.restore_summary(RESTORE_SUMMARY)),
@@ -956,6 +967,7 @@ SHAPES: dict[str, Any] = {
     "geometry_classification": shapes.Geometry,
     "geometry_keypoints": shapes.Geometry,
     "dataset_stats": shapes.DatasetStats,
+    "dataset_change": shapes.DatasetChange,
     "class_count": shapes.ClassCount,
     "release": shapes.Release,
     "split_recipe": shapes.SplitRecipe,
@@ -997,6 +1009,7 @@ SHAPES: dict[str, Any] = {
     "workspace_settings_off": shapes.WorkspaceSettings,
     "annotations_deleted": shapes.AnnotationsDeleted,
     "track_deletion": shapes.TrackDeletion,
+    "dataset_asset_removal": shapes.DatasetAssetRemoval,
     "export_result": shapes.ExportResult,
     "export_result_with_recipe": shapes.ExportResult,
     "thumbnail_backfill": shapes.ThumbnailBackfill,

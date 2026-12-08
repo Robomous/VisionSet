@@ -20,7 +20,6 @@ I_PARITY: Final = 1627
 I_GAPS: Final = 1628
 I_BATCH_CLI: Final = 1619
 I_CLI_READS: Final = 1620
-I_CURATION: Final = 1621
 I_MCP_GAPS: Final = 1622
 
 
@@ -108,8 +107,8 @@ LIMITS: Final[dict[str, Limit]] = {
     ),
     "curation": Limit(
         "surfaces.md",
-        "Dataset curation is not on the CLI or MCP.",
-        "removal is a judgement about what a dataset holds, and the log is an audit record",
+        "MCP does not remove an asset from a dataset.",
+        "what a dataset should contain is a person's judgement, not a step in producing one",
     ),
     "workspace-cli-only": Limit(
         "surfaces.md",
@@ -235,7 +234,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "create_project": Operation(_o("project create"), _o("create_project"), _P),
     "get_project": Operation(_todo(I_GAPS), _o("get_project"), _P),
     "update_project": Operation(_o("project update"), _o("update_project"), _P),
-    "delete_project": Operation(_todo(I_CURATION), _o("delete_project"), _P),
+    "delete_project": Operation(_o("project delete"), _o("delete_project"), _P),
     "get_project_stats": Operation(_todo(I_GAPS), _no("mcp-project-stats"), _P),
     "get_project_progress": Operation(_todo(I_GAPS), _o("get_project"), _P),
     "pre_label_project_batches": Operation(
@@ -353,8 +352,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_dataset_asset_annotations": Operation(
         _todo(I_GAPS), _no("mcp-dataset-asset-annotations"), _P
     ),
-    "remove_dataset_asset": Operation(_no("curation"), _no("curation"), _P),
-    "list_dataset_changes": Operation(_no("curation"), _no("curation"), _P),
+    "remove_dataset_asset": Operation(
+        _o("dataset remove-asset"), _no("curation"), _v("dataset_remove_asset")
+    ),
+    "list_dataset_changes": Operation(
+        _o("dataset changes"), _o("list_dataset_changes"), _v("dataset_changes")
+    ),
     "publish_release": Operation(
         _o("release publish"), _o("publish_release"), _v("release_publish")
     ),

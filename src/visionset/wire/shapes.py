@@ -781,6 +781,23 @@ class DatasetStats(TypedDict):
 
 
 @closed
+class DatasetChange(TypedDict):
+    id: str
+    dataset_id: str
+    operation: str
+    subject_ids: list[str]
+    actor: str | None
+    occurred_at: str
+
+
+@closed
+class DatasetAssetRemoval(TypedDict):
+    dataset_id: str
+    asset_id: str
+    removed: bool
+
+
+@closed
 class SplitRecipe(TypedDict):
     train: float
     val: float

@@ -161,3 +161,49 @@ def test_no_workspace_configured_is_refused_with_a_remedy_a_client_can_act_on(
     refusal = error(call("list_projects"))
     assert "VISIONSET_WORKSPACE" in (refusal["hint"] or "")
     assert "visionset mcp --workspace" in (refusal["hint"] or "")
+
+
+def test_update_project_renames_it_and_its_dataset_keeping_the_id(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    workspace(monkeypatch, tmp_path)
+    created = payload(call("create_project", name="road-signs", description="kept"))["project"]
+    renamed = payload(call("update_project", project=created["id"], name="motorway-signs"))
+    assert (renamed["id"], renamed["name"], renamed["description"]) == (
+        created["id"],
+        "motorway-signs",
+        "kept",
+    )
+    detail = payload(call("get_project", project="MOTORWAY-signs"))
+    assert detail["dataset"]["name"] == "motorway-signs"
+
+
+def test_update_project_refuses_a_taken_name_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    root = tmp_path / "ws"
+    workspace(monkeypatch, tmp_path)
+    payload(call("create_project", name="a"))
+    payload(call("create_project", name="b", description="before"))
+    refusal = error(call("update_project", project="b", name="A", description="after"))
+    assert refusal["code"] == "PROJECT_NAME_TAKEN"
+    with WorkspaceService.open(root) as service:
+        assert [(p.name, p.description) for p in ProjectService(service).list()] == [
+            ("a", None),
+            ("b", "before"),
+        ]
+
+
+def test_update_project_refuses_a_blank_name(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = project(monkeypatch, tmp_path)
+    assert error(call("update_project", project=named, name="  "))["code"] == "INVALID_NAME"
+
+
+def test_update_project_still_changes_the_description_alone(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = project(monkeypatch, tmp_path)
+    updated = payload(call("update_project", project=named, description="signage"))
+    assert (updated["name"], updated["description"]) == (named, "signage")
