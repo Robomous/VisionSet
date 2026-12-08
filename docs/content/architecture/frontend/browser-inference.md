@@ -24,7 +24,7 @@ through the seam it exists to serve. A host that holds both adapts one to the ot
 what [host composition](../decisions/browser-inference-is-host-injected.md) is for.
 
 The OSS app composes that adapter at its host boundary. **A package existing is still not the
-product offering a browser target:** the app supplies admitted, verified graph bytes and adapts
+product offering a browser target:** the app supplies verified graph bytes of a model its catalog lists (an admission verdict of pending is shown, not hidden) and adapts
 the resulting runtime to `ui-core`; this package neither discovers models nor decides which
 ones VisionSet trusts. Another host can omit browser inference or provide a different
 implementation of the same optional port.

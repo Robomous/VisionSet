@@ -1,5 +1,5 @@
 import {
-  ADMITTED_BROWSER_MODELS,
+  OFFERED_BROWSER_MODELS,
   type ArtifactAdmission,
   type BrowserModelAdmission,
 } from "./admissionCatalog.js";
@@ -222,7 +222,7 @@ export async function fetchAdmittedBrowserModels(
   for (const row of rows) resolveModelPath(baseUrl, row.manifest);
 
   const result: AdmittedRegistryModel[] = [];
-  for (const admission of ADMITTED_BROWSER_MODELS) {
+  for (const admission of OFFERED_BROWSER_MODELS) {
     const row = rows.find((candidate) => candidate.id === admission.id);
     if (row === undefined) continue;
     if (row.revision !== admission.revision) {

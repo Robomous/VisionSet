@@ -157,7 +157,7 @@ describe("acquireEfficientSam", () => {
           },
         ] as const,
       };
-      return { ...actual, EFFICIENT_SAM_TI_ADMISSION: admitted, ADMITTED_BROWSER_MODELS: [admitted] };
+      return { ...actual, EFFICIENT_SAM_TI_ADMISSION: admitted, OFFERED_BROWSER_MODELS: [admitted] };
     });
     const { acquireEfficientSam } = await import("./acquireEfficientSam.js");
 

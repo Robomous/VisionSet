@@ -179,6 +179,6 @@ export function offerable(
   return entries.filter(({ manifest }) => !recordsARestriction(manifest)).map(({ admission }) => admission);
 }
 
-export const ADMITTED_BROWSER_MODELS: readonly BrowserModelAdmission[] = Object.freeze(
+export const OFFERED_BROWSER_MODELS: readonly BrowserModelAdmission[] = Object.freeze(
   offerable([{ admission: EFFICIENT_SAM_TI_ADMISSION, manifest: EFFICIENT_SAM_TI_MANIFEST }]),
 );
