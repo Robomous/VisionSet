@@ -280,12 +280,13 @@ export function rejectedOne(session: TrackRunSession, id: string): TrackRunSessi
 }
 
 export function acceptedSome(session: TrackRunSession, ids: readonly string[], outcome: TrackRunOutcome): TrackRunSession {
-  const selected = new Set([...session.selected].filter((id) => !ids.includes(id)));
+  const taken = new Set(ids);
+  const selected = new Set([...session.selected].filter((id) => !taken.has(id)));
   return {
     ...session,
     accepted: new Set([...session.accepted, ...ids]),
     selected,
-    preview: session.preview !== null && ids.includes(session.preview) ? null : session.preview,
+    preview: session.preview !== null && taken.has(session.preview) ? null : session.preview,
     outcome,
   };
 }

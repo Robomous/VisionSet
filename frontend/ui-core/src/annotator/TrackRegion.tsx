@@ -120,29 +120,19 @@ function frameWord(position: number, source: string | null = null): string {
 }
 
 export function TrackRegion(props: TrackRegionProps): JSX.Element {
-  const { jobId, sequences, candidate, focus, onFocus } = props;
+  const { jobId, sequences, candidate, onFocus } = props;
   const observe = useObserveTrack(jobId, props.batchId);
   const unobserve = useUnobserveTrack(jobId, props.batchId);
   const start = useStartTrack(jobId, props.batchId);
   const { outcome, onOutcome: setOutcome } = props;
   const busy = observe.isPending || unobserve.isPending || start.isPending;
-
-  const tracks = sequences.flatMap((one) => one.tracks ?? []);
-  const here = sequences.flatMap((one) => one.here);
+  const view = regionView(props);
+  const { tracks, here, focused, focusedSequence, activeSequence, candidateServerId, candidateOn } = view;
   const label = (track: Track): string => sequenceTrackLabel(track, sequences);
-  const sourceName = (sourceId: string): string | null => sequences.find((one) => one.sourceId === sourceId)?.name ?? null;
-  const focused = focus === null ? undefined : tracks.find((one) => one.id === focus.trackId);
-  const focusedSequence = focused === undefined ? undefined : sequences.find((one) => one.sourceId === focused.source_id);
-  const activeSequence = focusedSequence ?? sequences.find((one) => one.tracks !== null) ?? sequences[0];
-  const currentPosition = activeSequence === undefined ? null : positionOn(activeSequence.here, focused ?? null, focus, props.run.at);
-  const candidateServerId = candidate === null ? null : props.serverIdOf(candidate.localId);
-  const candidateOn = candidateServerId === null ? null : observationOf(tracks, candidateServerId);
+  const sourceName = (sourceId: string): string | null => sourceNameIn(sequences, sourceId);
 
   function failed(cause: unknown): void {
-    setOutcome({
-      tone: "error",
-      text: asApiError(cause).code === "INVALID_ANNOTATION" ? TRACK_INVALID_ANNOTATION_PROSE : refusalProse(cause),
-    });
+    setOutcome({ tone: "error", text: trackWriteRefusal(cause) });
   }
 
   /** Save, then hand over the object's stored id; a save that stored nothing stops here, with its own notice. */
@@ -192,33 +182,9 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
         />
       </div>
 
-      {sequences.map((sequence) => {
-        const body = (
-          <>
-            {sequence.tracks !== null && <TrackList {...props} tracks={sequence.tracks} />}
-            {sequence.failure !== null && (
-              <p className="px-2 text-xs text-destructive" role="alert" data-testid={`track-source-failed-${sequence.sourceId}`}>
-                {refusalProse(sequence.failure.error)}{" "}
-                <button type="button" className="underline underline-offset-2" onClick={sequence.failure.retry}>
-                  Try again
-                </button>
-              </p>
-            )}
-          </>
-        );
-        if (sequence.heading === null) return <div key={sequence.sourceId} className="contents">{body}</div>;
-        return (
-          <section key={sequence.sourceId} className="flex flex-col gap-1" data-testid={`track-source-${sequence.sourceId}`}>
-            <div className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
-              <span className="min-w-0 truncate font-medium" data-testid="track-source-name">
-                {sequence.heading}
-              </span>
-              {sequence.tracks !== null && <span className="ml-auto shrink-0 tabular-nums">{sequence.tracks.length}</span>}
-            </div>
-            {body}
-          </section>
-        );
-      })}
+      {sequences.map((sequence) => (
+        <SequenceTracks key={sequence.sourceId} region={props} sequence={sequence} />
+      ))}
 
       {focused !== undefined && focusedSequence !== undefined && (
         <FocusedTrack
@@ -263,7 +229,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           sequence={activeSequence}
           track={focused ?? null}
           label={label}
-          currentPosition={currentPosition}
+          currentPosition={view.currentPosition}
           jobAssets={props.timelineAssets}
           openAsset={props.openAsset}
           onFocus={onFocus}
@@ -274,25 +240,76 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
         />
       )}
 
-      {props.readFailure !== null && (
-        <p className="px-2 text-xs text-destructive" role="alert" data-testid="track-read-stale">
-          {refusalProse(props.readFailure.error)}{" "}
-          <button type="button" className="underline underline-offset-2" onClick={props.readFailure.retry}>
-            Try again
-          </button>
-        </p>
-      )}
+      {props.readFailure !== null && <RetryAlert failure={props.readFailure} testId="track-read-stale" />}
 
-      {outcome !== null && (
-        <p
-          role={outcome.tone === "error" ? "alert" : "status"}
-          data-testid={outcome.tone === "error" ? "track-refusal" : "track-done"}
-          className={cn("px-2 text-xs", outcome.tone === "error" ? "text-destructive" : "text-muted-foreground")}
-        >
-          {outcome.text}
-        </p>
-      )}
+      {outcome !== null && <OutcomeLine outcome={outcome} />}
     </div>
+  );
+}
+
+function trackWriteRefusal(cause: unknown): string {
+  return asApiError(cause).code === "INVALID_ANNOTATION" ? TRACK_INVALID_ANNOTATION_PROSE : refusalProse(cause);
+}
+
+function sourceNameIn(sequences: readonly TrackSequence[], sourceId: string): string | null {
+  return sequences.find((one) => one.sourceId === sourceId)?.name ?? null;
+}
+
+/** What the region shows: the tracks, the followed one and its sequence, and where the selection already sits. */
+function regionView({ sequences, focus, candidate, serverIdOf, run }: TrackRegionProps) {
+  const tracks = sequences.flatMap((one) => one.tracks ?? []);
+  const here = sequences.flatMap((one) => one.here);
+  const focused = focus === null ? undefined : tracks.find((one) => one.id === focus.trackId);
+  const focusedSequence = focused === undefined ? undefined : sequences.find((one) => one.sourceId === focused.source_id);
+  const activeSequence = focusedSequence ?? sequences.find((one) => one.tracks !== null) ?? sequences[0];
+  const currentPosition = activeSequence === undefined ? null : positionOn(activeSequence.here, focused ?? null, focus, run.at);
+  const candidateServerId = candidate === null ? null : serverIdOf(candidate.localId);
+  const candidateOn = candidateServerId === null ? null : observationOf(tracks, candidateServerId);
+  return { tracks, here, focused, focusedSequence, activeSequence, currentPosition, candidateServerId, candidateOn };
+}
+
+function SequenceTracks({ region, sequence }: { readonly region: TrackRegionProps; readonly sequence: TrackSequence }): JSX.Element {
+  const body = (
+    <>
+      {sequence.tracks !== null && <TrackList {...region} tracks={sequence.tracks} />}
+      {sequence.failure !== null && <RetryAlert failure={sequence.failure} testId={`track-source-failed-${sequence.sourceId}`} />}
+    </>
+  );
+  if (sequence.heading === null) return <div className="contents">{body}</div>;
+  return (
+    <section className="flex flex-col gap-1" data-testid={`track-source-${sequence.sourceId}`}>
+      <div className="flex items-center gap-2 px-2 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate font-medium" data-testid="track-source-name">
+          {sequence.heading}
+        </span>
+        {sequence.tracks !== null && <span className="ml-auto shrink-0 tabular-nums">{sequence.tracks.length}</span>}
+      </div>
+      {body}
+    </section>
+  );
+}
+
+function RetryAlert({ failure, testId }: { readonly failure: ReadFailure; readonly testId: string }): JSX.Element {
+  return (
+    <p className="px-2 text-xs text-destructive" role="alert" data-testid={testId}>
+      {refusalProse(failure.error)}{" "}
+      <button type="button" className="underline underline-offset-2" onClick={failure.retry}>
+        Try again
+      </button>
+    </p>
+  );
+}
+
+function OutcomeLine({ outcome }: { readonly outcome: TrackOutcome }): JSX.Element {
+  const error = outcome.tone === "error";
+  return (
+    <p
+      role={error ? "alert" : "status"}
+      data-testid={error ? "track-refusal" : "track-done"}
+      className={cn("px-2 text-xs", error ? "text-destructive" : "text-muted-foreground")}
+    >
+      {outcome.text}
+    </p>
   );
 }
 
@@ -388,33 +405,13 @@ function FocusedTrack({
   readonly onObserve: (occurrence: FrameOccurrence) => void;
   readonly onUnobserve: (occurrence: FrameOccurrence) => void;
 }): JSX.Element {
-  const status = useTrackStatus(track.id, batchId);
-  const sourceOccurrences = useSourceOccurrences(track.source_id);
-  const prefetch = usePrefetchAssetOccurrences(projectId);
-  const runJob = useBackgroundJob(run.launch?.runId ?? null);
-  const running = runInFlight(run.launch, run.launch === null ? undefined : runJob.data, runJob.error);
-  const inJob = new Set(jobAssetIds);
-  const last = focus?.trackId === track.id ? focus.position : null;
-  const anchor = trackAnchor(track, here, last);
-  const previous = trackStep(track, anchor ?? Number.POSITIVE_INFINITY, -1, inJob);
-  const next = trackStep(track, anchor ?? Number.NEGATIVE_INFINITY, 1, inJob);
-  const previousAsset = previous.target?.asset_id;
-  const nextAsset = next.target?.asset_id;
-  useEffect(() => {
-    prefetch([previousAsset, nextAsset].filter((one) => one !== undefined));
-  }, [prefetch, previousAsset, nextAsset]);
+  const steps = useTrackSteps({ track, here, focus, jobAssetIds, projectId });
+  const rerun = useRerunFrom(track, here, run, onRun);
   const observedIds = new Set(track.observations.map((one) => one.occurrence_id));
   const observedHere = here.filter((one) => observedIds.has(one.id));
   const free = here.filter((one) => !observedIds.has(one.id));
 
-  function stepReason(step: ReturnType<typeof trackStep>, way: "earlier" | "later"): string | null {
-    if (step.target !== null) return null;
-    return step.skipped > 0
-      ? `Every ${way} frame of this track is outside this job (${step.skipped})`
-      : `No ${way} frame on this track`;
-  }
-
-  function go(step: ReturnType<typeof trackStep>): void {
+  function go(step: TrackStep): void {
     const target = step.target;
     if (target === null) return;
     const index = jobAssetIds.indexOf(target.asset_id);
@@ -422,58 +419,22 @@ function FocusedTrack({
   }
 
   const addReason = addWithheld({ withheld: observeWithheld, candidate, track, candidateOn: candidateServerId === null ? null : candidateOn, label, here, free, busy });
-  const previousReason = stepReason(previous, "earlier");
-  const nextReason = stepReason(next, "later");
 
   return (
     <div className="flex flex-col gap-1.5 rounded-md bg-muted/50 px-2 py-2" data-testid="track-focus">
-      <p className="text-xs text-muted-foreground" data-testid="track-status" role={status.isError ? "alert" : undefined}>
-        {status.data !== undefined
-          ? trackStatusLine(status.data)
-          : status.isError
-            ? refusalProse(status.error)
-            : `${track.observations.length} ${track.observations.length === 1 ? "frame" : "frames"}`}
-      </p>
+      <TrackStatus track={track} batchId={batchId} />
 
       <div className="flex items-center gap-1">
-        <Withheld reason={previousReason}>
-          <Button
-            variant="outline"
-            size="icon-xs"
-            aria-label={`Previous frame of ${name}`}
-            data-testid="track-previous"
-            onClick={() => {
-              if (previousReason === null) go(previous);
-            }}
-          >
-            <ChevronLeft className="size-3.5" aria-hidden="true" />
-          </Button>
-        </Withheld>
+        <StepButton step={steps.previous} way="earlier" name={name} onGo={go} />
         <span className="min-w-0 flex-1 truncate text-center text-xs tabular-nums" data-testid="track-where">
           {observedHere.length > 0
             ? `On this frame at ${observedHere.map((one) => one.position).join(", ")}`
             : "Not on this frame"}
         </span>
-        <Withheld reason={nextReason}>
-          <Button
-            variant="outline"
-            size="icon-xs"
-            aria-label={`Next frame of ${name}`}
-            data-testid="track-next"
-            onClick={() => {
-              if (nextReason === null) go(next);
-            }}
-          >
-            <ChevronRight className="size-3.5" aria-hidden="true" />
-          </Button>
-        </Withheld>
+        <StepButton step={steps.next} way="later" name={name} onGo={go} />
       </div>
 
-      {focus?.trackId === track.id && focus.passed > 0 && focus.position !== null && here.some((one) => one.position === focus.position) && (
-        <p className="text-xs text-muted-foreground" data-testid="track-passed">
-          Passed over {focus.passed} {focus.passed === 1 ? "frame" : "frames"} outside this job.
-        </p>
-      )}
+      <PassedNote track={track} focus={focus} here={here} />
 
       <div className="flex flex-wrap items-center gap-1">
         <PositionPicker
@@ -486,18 +447,13 @@ function FocusedTrack({
           trigger="Add selected object"
         />
         {observedHere.map((occurrence) => (
-          <Withheld key={occurrence.id} reason={withheld ?? (busy ? "Working…" : null)}>
-            <Button
-              variant="ghost"
-              size="xs"
-              data-testid={`track-unobserve-${occurrence.position}`}
-              onClick={() => {
-                if (withheld === null && !busy) onUnobserve(occurrence);
-              }}
-            >
-              {observedHere.length > 1 ? `Remove at ${frameWord(occurrence.position, sourceName)}` : "Remove from track"}
-            </Button>
-          </Withheld>
+          <UnobserveButton
+            key={occurrence.id}
+            occurrence={occurrence}
+            reason={withheld ?? (busy ? "Working…" : null)}
+            text={observedHere.length > 1 ? `Remove at ${frameWord(occurrence.position, sourceName)}` : "Remove from track"}
+            onUnobserve={onUnobserve}
+          />
         ))}
       </div>
 
@@ -507,19 +463,153 @@ function FocusedTrack({
         track={track}
         siblings={siblings}
         label={label}
-        here={here.find((one) => one.position === anchor) ?? here[0]}
+        here={here.find((one) => one.position === steps.anchor) ?? here[0]}
         jobAssets={timelineAssets}
         withheld={withheld}
         onFocus={onFocus}
         onOutcome={onOutcome}
-        rerunWithheld={running ? "A run is in progress — cancel it or wait for it first" : null}
-        onRerun={(position) => {
-          const end = Number.parseInt(run.form.end, 10);
-          const range = rangeFrom(sourceOccurrences.data ?? here, position, Number.isNaN(end) ? null : end);
-          onRun((now) => ({ ...now, open: true, form: { ...now.form, start: String(range.start), end: String(range.end) } }));
-        }}
+        rerunWithheld={rerun.withheld}
+        onRerun={rerun.onRerun}
       />
     </div>
+  );
+}
+
+type TrackStep = ReturnType<typeof trackStep>;
+
+/** The followed track's anchor on this frame and its steps either way, with both targets' occurrences read ahead. */
+function useTrackSteps({
+  track,
+  here,
+  focus,
+  jobAssetIds,
+  projectId,
+}: {
+  readonly track: Track;
+  readonly here: readonly FrameOccurrence[];
+  readonly focus: TrackFocus | null;
+  readonly jobAssetIds: readonly string[];
+  readonly projectId: string;
+}): { readonly anchor: number | null; readonly previous: TrackStep; readonly next: TrackStep } {
+  const prefetch = usePrefetchAssetOccurrences(projectId);
+  const inJob = new Set(jobAssetIds);
+  const anchor = trackAnchor(track, here, focus?.trackId === track.id ? focus.position : null);
+  const previous = trackStep(track, anchor ?? Number.POSITIVE_INFINITY, -1, inJob);
+  const next = trackStep(track, anchor ?? Number.NEGATIVE_INFINITY, 1, inJob);
+  const previousAsset = previous.target?.asset_id;
+  const nextAsset = next.target?.asset_id;
+  useEffect(() => {
+    prefetch([previousAsset, nextAsset].filter((one) => one !== undefined));
+  }, [prefetch, previousAsset, nextAsset]);
+  return { anchor, previous, next };
+}
+
+/** Tracking again from a frame: withheld while a run works, and otherwise opens the run form over the range from there. */
+function useRerunFrom(
+  track: Track,
+  here: readonly FrameOccurrence[],
+  run: TrackRunSession,
+  onRun: Dispatch<SetStateAction<TrackRunSession>>,
+): { readonly withheld: string | null; readonly onRerun: (position: number) => void } {
+  const sourceOccurrences = useSourceOccurrences(track.source_id);
+  const runJob = useBackgroundJob(run.launch?.runId ?? null);
+  const running = runInFlight(run.launch, run.launch === null ? undefined : runJob.data, runJob.error);
+  return {
+    withheld: running ? "A run is in progress — cancel it or wait for it first" : null,
+    onRerun: (position) => {
+      const end = Number.parseInt(run.form.end, 10);
+      const range = rangeFrom(sourceOccurrences.data ?? here, position, Number.isNaN(end) ? null : end);
+      onRun((now) => ({ ...now, open: true, form: { ...now.form, start: String(range.start), end: String(range.end) } }));
+    },
+  };
+}
+
+function TrackStatus({ track, batchId }: { readonly track: Track; readonly batchId: string }): JSX.Element {
+  const status = useTrackStatus(track.id, batchId);
+  const count = track.observations.length;
+  let text = `${count} ${count === 1 ? "frame" : "frames"}`;
+  if (status.data !== undefined) text = trackStatusLine(status.data);
+  else if (status.isError) text = refusalProse(status.error);
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="track-status" role={status.isError ? "alert" : undefined}>
+      {text}
+    </p>
+  );
+}
+
+function StepButton({
+  step,
+  way,
+  name,
+  onGo,
+}: {
+  readonly step: TrackStep;
+  readonly way: "earlier" | "later";
+  readonly name: string;
+  readonly onGo: (step: TrackStep) => void;
+}): JSX.Element {
+  const reason = stepReason(step, way);
+  const earlier = way === "earlier";
+  return (
+    <Withheld reason={reason}>
+      <Button
+        variant="outline"
+        size="icon-xs"
+        aria-label={`${earlier ? "Previous" : "Next"} frame of ${name}`}
+        data-testid={earlier ? "track-previous" : "track-next"}
+        onClick={() => {
+          if (reason === null) onGo(step);
+        }}
+      >
+        {earlier ? <ChevronLeft className="size-3.5" aria-hidden="true" /> : <ChevronRight className="size-3.5" aria-hidden="true" />}
+      </Button>
+    </Withheld>
+  );
+}
+
+function stepReason(step: TrackStep, way: "earlier" | "later"): string | null {
+  if (step.target !== null) return null;
+  return step.skipped > 0
+    ? `Every ${way} frame of this track is outside this job (${step.skipped})`
+    : `No ${way} frame on this track`;
+}
+
+/** Said only on the frame the last step landed on, when it passed over frames outside the job. */
+function PassedNote({ track, focus, here }: { readonly track: Track; readonly focus: TrackFocus | null; readonly here: readonly FrameOccurrence[] }): JSX.Element | null {
+  if (focus?.trackId !== track.id || focus.passed <= 0 || focus.position === null) return null;
+  const position = focus.position;
+  if (!here.some((one) => one.position === position)) return null;
+  return (
+    <p className="text-xs text-muted-foreground" data-testid="track-passed">
+      Passed over {focus.passed} {focus.passed === 1 ? "frame" : "frames"} outside this job.
+    </p>
+  );
+}
+
+function UnobserveButton({
+  occurrence,
+  reason,
+  text,
+  onUnobserve,
+}: {
+  readonly occurrence: FrameOccurrence;
+  readonly reason: string | null;
+  readonly text: string;
+  readonly onUnobserve: (occurrence: FrameOccurrence) => void;
+}): JSX.Element {
+  return (
+    <Withheld reason={reason}>
+      <Button
+        variant="ghost"
+        size="xs"
+        data-testid={`track-unobserve-${occurrence.position}`}
+        onClick={() => {
+          if (reason === null) onUnobserve(occurrence);
+        }}
+      >
+        {text}
+      </Button>
+    </Withheld>
   );
 }
 

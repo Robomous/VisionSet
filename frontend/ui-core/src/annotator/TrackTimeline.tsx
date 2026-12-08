@@ -27,12 +27,14 @@ const OUTSIDE = "Another job holds this frame — it cannot be opened here.";
 
 export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelineProps): JSX.Element {
   const currentIndex = Math.max(0, cells.findIndex((one) => one.current));
-  const [cursor, setCursor] = useState(currentIndex);
+  // The roving cursor holds only while the current frame is the one it was moved under.
+  const [moved, setMoved] = useState<{ readonly cursor: number; readonly under: number } | null>(null);
+  const cursor = moved !== null && moved.under === currentIndex ? moved.cursor : currentIndex;
+  const setCursor = (to: number): void => setMoved({ cursor: to, under: currentIndex });
   const strip = useRef<HTMLDivElement>(null);
   const at = Math.min(cursor, cells.length - 1);
 
   useEffect(() => {
-    setCursor(currentIndex);
     const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
     current?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [currentIndex]);
