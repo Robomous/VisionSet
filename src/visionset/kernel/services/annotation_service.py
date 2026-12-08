@@ -195,6 +195,11 @@ class AnnotationService:
         One :class:`AnnotationsWritten` follows the commit — one per call, not
         one per box, because the call is the thing that happened.
 
+        An empty ``annotations`` is a no-op: the job must still exist and be
+        writable, so every refusal above that does not name an annotation still
+        applies, but nothing is stored, no event is announced and no state
+        changes.
+
         ``suggested_by`` is a client's claim about the model behind each label,
         position for position (shorter is padded with ``None``). Each one named
         is resolved inside this transaction against the stored connection and
@@ -224,6 +229,8 @@ class AnnotationService:
         with self._workspace.unit_of_work() as uow:
             job, batch = self._jobs.require_writable_job(uow, job_id)
             self._jobs.hold_open_job(uow, job)
+            if not annotations:
+                return []
             job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
             if offers_of is not None:
                 annotations = _attributed(uow, annotations, suggested_by, offers_of)

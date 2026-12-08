@@ -95,9 +95,18 @@ def project_list(
         found = ProjectService(service)
         projects = found.list()
         previews = found.previews() if json_out else {}
+        digests = found.digests() if json_out else {}
         root = service.root
     if json_out:
-        document(wire.page([wire.project(p, previews.get(p.id)) for p in projects]))
+        document(
+            wire.page(
+                [
+                    wire.project_list_item(p, previews.get(p.id), digests[p.id])
+                    for p in projects
+                    if p.id in digests
+                ]
+            )
+        )
         return
     table(_COLUMNS, [(str(p.id), p.name, p.description or _NONE) for p in projects])
     if not projects:

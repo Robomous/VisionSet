@@ -395,18 +395,39 @@ def test_no_write_reaches_a_batch_that_is_not_open(
 @pytest.mark.parametrize(
     ("tool", "argument"),
     [
-        ("add_annotations", "annotations"),
         ("update_annotations", "annotations"),
         ("delete_annotations", "annotation_ids"),
     ],
 )
-def test_an_empty_list_is_refused_by_every_annotation_write(
+def test_an_empty_list_is_refused_by_the_edits_that_name_what_they_change(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, tool: str, argument: str
 ) -> None:
-    """Nothing to write is not a write: no `job_started: true` for a no-op."""
+    """Nothing to change is not a write: no `job_started: true` for a no-op."""
     _, _, job_id = open_batch(monkeypatch, tmp_path, count=1)
 
     result = call(tool, job_id=job_id, **{argument: []})
 
     assert result.is_error
     assert payload(call("get_job", job_id=job_id))["state"] == "pending"
+
+
+def test_adding_an_empty_list_is_a_no_op_that_starts_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    job_id, assets = _job_with_assets(monkeypatch, tmp_path, count=1)
+
+    written = payload(call("add_annotations", job_id=job_id, annotations=[]))
+
+    assert written == {"items": [], "total": 0, "job_started": False}
+    assert payload(call("get_job", job_id=job_id))["state"] == "pending"
+    assert payload(call("list_asset_annotations", job_id=job_id, asset_id=assets[0]))["total"] == 0
+
+
+def test_adding_an_empty_list_to_an_unknown_job_is_still_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _job_with_assets(monkeypatch, tmp_path, count=1)
+
+    assert error(call("add_annotations", job_id=str(uuid4()), annotations=[]))["code"] == (
+        "JOB_NOT_FOUND"
+    )

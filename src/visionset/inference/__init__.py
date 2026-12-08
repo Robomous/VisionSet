@@ -179,6 +179,7 @@ from visionset.inference.transformers_provider import (
 from visionset.inference.upernet_provider import UperNetProvider, UperNetSegmenter
 from visionset.inference.weights import (
     DEFAULT_SIZE_CAPACITY,
+    ConnectionReading,
     DownloadSizes,
     HuggingFaceWeights,
     download,
@@ -186,6 +187,8 @@ from visionset.inference.weights import (
     fetch_weights,
     known_sizes,
     measure,
+    read_connection,
+    read_connections,
     weights_cache_of,
     with_families,
 )
@@ -193,6 +196,7 @@ from visionset.inference.weights import (
 enable_mps_fallback()
 
 __all__ = [
+    "ConnectionReading",
     "GROUP",
     "DFineDetector",
     "DFineProvider",
@@ -329,6 +333,8 @@ __all__ = [
     "suggest",
     "suppressed",
     "unsupported_prompt_message",
+    "read_connection",
+    "read_connections",
     "weights_cache_of",
     "with_families",
 ]

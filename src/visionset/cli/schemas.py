@@ -180,6 +180,22 @@ def schema_draft_set(
             help="The revision this write was decided against. Omit to create a new draft.",
         ),
     ] = None,
+    based_on: Annotated[
+        int | None,
+        typer.Option(
+            "--based-on",
+            min=1,
+            help="The schema version this draft was seeded from. Omitted, the draft keeps "
+            "the version it already names.",
+        ),
+    ] = None,
+    clear_based_on: Annotated[
+        bool,
+        typer.Option(
+            "--clear-based-on",
+            help="Record that this draft was seeded from no version.",
+        ),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -193,17 +209,30 @@ def schema_draft_set(
     already exists: a writer who has not read a revision cannot be trusted to
     overwrite what it has not seen, and the draft is shared with no owner to ask.
     Read `show` first and pass its revision back to write over it.
+
+    `--based-on` names the version the draft was seeded from, which is what tells
+    a reader the draft is behind the active version. Omitted, the stored value is
+    kept; `--clear-based-on` records that it was seeded from none.
     """
+    if based_on is not None and clear_based_on:
+        raise typer.BadParameter("give at most one of --based-on and --clear-based-on")
     classes = _read_draft_classes(file)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        saved = SchemaDraftService(service).save(
-            resolved.id,
-            kind,
-            classes=classes,
-            note=note_text,
-            expected_revision=revision,
-        )
+        drafts = SchemaDraftService(service)
+        if based_on is None and not clear_based_on:
+            saved = drafts.save(
+                resolved.id, kind, classes=classes, note=note_text, expected_revision=revision
+            )
+        else:
+            saved = drafts.save(
+                resolved.id,
+                kind,
+                classes=classes,
+                note=note_text,
+                based_on=based_on,
+                expected_revision=revision,
+            )
     if json_out:
         document(wire.schema_draft(saved))
         return
@@ -231,14 +260,14 @@ def schema_draft_clear(
 @draft_app.command("publish")
 def schema_draft_publish(
     project: ProjectOption,
-    kind: KindOption = SchemaProvenance.CURATED,
     revision: Annotated[
-        int | None,
+        int,
         typer.Option(
             "--revision",
-            help="The revision to publish. Omitted, the draft as it stands now is published.",
+            help="The draft's current revision, from `show` or the last `set`. Required.",
         ),
-    ] = None,
+    ],
+    kind: KindOption = SchemaProvenance.CURATED,
     allow_destructive: Annotated[
         bool,
         typer.Option(
@@ -255,6 +284,10 @@ def schema_draft_publish(
     something other than what `show` prints. The draft's note becomes the
     version's commit message and its kind becomes the version's provenance.
 
+    `--revision` must be the draft's current one: publishing is named, not
+    assumed. If somebody wrote the draft after you read it, nothing is published;
+    read it again and decide whether you still want to publish what is there.
+
     A class that is not finished — a blank name, no geometry, a select with no
     options — is refused here, named by its position. Everything `schema apply`
     can refuse, this can refuse, with the same `--allow-destructive` and the same
@@ -262,24 +295,8 @@ def schema_draft_publish(
     """
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        drafts = SchemaDraftService(service)
-        # Read to learn the revision when the caller did not name one. Publishing
-        # "whatever is there now" is the ordinary script, and making every script
-        # carry a revision would be ceremony over a draft nobody else is touching.
-        #
-        # `schema_draft_set` deliberately does not do this: publishing *consumes*
-        # the draft into an immutable version and destroys nobody's text, while
-        # `set` *replaces* the draft's content — the one write that can lose
-        # somebody else's in-progress edit — so it stays conditional and refuses
-        # a bare call against a draft that already exists.
-        at = revision
-        if at is None:
-            current = drafts.get(resolved.id, kind)
-            if current is None:
-                raise typer.BadParameter(f"{resolved.name!r} has no {kind.value} draft to publish")
-            at = current.revision
-        published = drafts.publish(
-            resolved.id, kind, expected_revision=at, allow_destructive=allow_destructive
+        published = SchemaDraftService(service).publish(
+            resolved.id, kind, expected_revision=revision, allow_destructive=allow_destructive
         )
     if json_out:
         document(wire.schema_publication(published))
@@ -303,6 +320,21 @@ def schema_apply(
         ),
     ],
     project: ProjectOption,
+    description: Annotated[
+        str | None,
+        typer.Option(
+            "--description",
+            help="Why this version exists: its commit message, never editable afterwards.",
+        ),
+    ] = None,
+    provenance: Annotated[
+        SchemaProvenance,
+        typer.Option(
+            "--provenance",
+            help="Which kind of work publishes it: 'curated' for a designed contract, "
+            "'annotation' for a class needed part-way through labeling.",
+        ),
+    ] = SchemaProvenance.CURATED,
     allow_destructive: Annotated[
         bool,
         typer.Option(
@@ -328,6 +360,10 @@ def schema_apply(
     A change that removes a class or an attribute, or narrows one, is refused
     until `--allow-destructive`. A change that would orphan annotations already
     written under an affected class has **no** override, deliberately.
+
+    `--description` is the version's commit message, stored once and never
+    editable. `--provenance` defaults to `curated`, the kind of work applying a
+    whole authored document is; it gates nothing.
     """
     classes = _read_classes(file)
     with opened_workspace(workspace) as service:
@@ -335,12 +371,11 @@ def schema_apply(
         published = SchemaService(service).create_version(
             resolved.id,
             classes,
-            # Applying a whole authored document from a file is the curated act
-            # by construction — there is no way to reach this command mid-job
-            # with one class in hand. Stated here rather than left to the
-            # service's ``None`` default, because "nobody said" and "a person
-            # designed this" are different facts and only the surface knows which.
-            provenance=SchemaProvenance.CURATED,
+            description=description,
+            # Stated rather than left to the service's ``None`` default, because
+            # "nobody said" and "a person designed this" are different facts and
+            # only the surface knows which.
+            provenance=provenance,
             allow_destructive=allow_destructive,
         )
     if json_out:

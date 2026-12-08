@@ -112,4 +112,4 @@ def run(
         connection_id,
         on_file=lambda checked, total: reporter.report(processed=checked, total=total),
     )
-    return {CONNECTION_JOB_KEY: str(connection_id), **report.counts()}
+    return {**report.result(connection_id)}

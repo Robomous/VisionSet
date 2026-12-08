@@ -96,6 +96,45 @@ def test_apply_records_the_version_as_curated(root: Path, tmp_path: Path) -> Non
     """
     document = payload(root, "schema", "apply", str(schema_file(tmp_path)), "-p", "road-signs")
     assert document["published"]["provenance"] == "curated"
+    assert document["published"]["description"] is None
+
+
+def test_apply_records_the_description_and_provenance_it_is_given(
+    root: Path, tmp_path: Path
+) -> None:
+    document = payload(
+        root,
+        "schema",
+        "apply",
+        str(schema_file(tmp_path)),
+        "-p",
+        "road-signs",
+        "--description",
+        "Adds sign for the night set",
+        "--provenance",
+        "annotation",
+    )
+    assert document["published"]["provenance"] == "annotation"
+    assert document["published"]["description"] == "Adds sign for the night set"
+    listed = payload(root, "schema", "list", "-p", "road-signs")["items"][0]
+    assert listed["provenance"] == "annotation"
+    assert listed["description"] == "Adds sign for the night set"
+
+
+def test_apply_refuses_a_provenance_outside_the_domains_words(root: Path, tmp_path: Path) -> None:
+    result = run(
+        root,
+        "schema",
+        "apply",
+        str(schema_file(tmp_path)),
+        "-p",
+        "road-signs",
+        "--provenance",
+        "model",
+    )
+    assert result.exit_code == 2
+    assert "--provenance" in usage_error(result)
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
 
 
 def test_the_same_document_is_a_valid_request_body(tmp_path: Path) -> None:

@@ -39,6 +39,8 @@ from visionset.inference import (
     check_integrity,
     download_size,
     fetch_weights,
+    read_connection,
+    read_connections,
     registered,
     runtime,
     weights_cache_of,
@@ -48,6 +50,7 @@ from visionset.jobs.inline import Surface, tracked_run
 from visionset.kernel.domain import (
     ConnectionType,
     InferenceConnection,
+    ModelOrigin,
     Precision,
     WeightsAvailability,
     WeightsCache,
@@ -128,6 +131,17 @@ def inference_create(
             ),
         ),
     ] = None,
+    origin: Annotated[
+        ModelOrigin | None,
+        typer.Option(
+            "--origin",
+            help=(
+                "Who published the weights. Omitted, huggingface for local and custom for "
+                "http. A label you state, not verified provenance: it admits nothing. "
+                "Not editable afterwards."
+            ),
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -143,6 +157,7 @@ def inference_create(
             endpoint_url=endpoint_url,
             provider_id=provider_id,
             credential_env=credential_env,
+            origin=origin,
         )
     if json_out:
         document(wire.connection(created, cache=weights_cache_of(created)))
@@ -160,18 +175,14 @@ def inference_show(
     """One connection, by name or by id."""
     with opened_workspace(workspace) as service:
         connections = InferenceConnectionService(service)
-        found = connections.resolve(connection)
         # Either run happens in the server's worker against this same workspace,
         # so a terminal can watch one it did not start — the property the REST
         # listing has, published by the surface that shares its projection.
-        jobs = connections.connection_jobs()
-        cache = weights_cache_of(found)
+        reading = read_connection(service, connections.resolve(connection))
     if json_out:
-        document(
-            wire.connection(found, jobs.downloads.get(found.id), jobs.checks.get(found.id), cache)
-        )
+        document(wire.connection_reading(reading))
         return
-    table(_COLUMNS, [_row(found, cache)])
+    table(_COLUMNS, [_row(reading.connection, reading.weights_cache)])
 
 
 @inference_app.command("update")
@@ -237,8 +248,9 @@ def inference_update(
             provider_id=provider_id,
             credential_env=credential_env,
         )
+        reading = read_connection(service, edited)
     if json_out:
-        document(wire.connection(edited, cache=weights_cache_of(edited)))
+        document(wire.connection_reading(reading))
         return
     note(f"Updated connection {edited.name!r}.")
     typer.echo(str(edited.id))
@@ -437,7 +449,7 @@ def inference_check_integrity(
         # one into a sentence and exit 1 rather than a traceback.
         report = check_integrity(service, connection_id, on_progress=note)
     if json_out:
-        document(report.counts())
+        document(report.result(connection_id))
         return
     note(f"{report.files_checked} files read, {report.bytes_read} bytes, all intact.")
     typer.echo(str(report.files_checked))
@@ -466,11 +478,9 @@ def inference_test_endpoint(
         connections = InferenceConnectionService(service)
         connection_id = connections.resolve(connection).id
         answered = ask_endpoint(service, connection_id)
-        jobs = connections.connection_jobs()
+        reading = read_connection(service, answered)
     if json_out:
-        document(
-            wire.connection(answered, jobs.downloads.get(answered.id), jobs.checks.get(answered.id))
-        )
+        document(wire.connection_reading(reading))
         return
     note(f"{answered.name!r} answers {answered.model_family}.")
     typer.echo(answered.model_family)
@@ -528,25 +538,11 @@ def inference_list(
 ) -> None:
     """List this workspace's connections, oldest first."""
     with opened_workspace(workspace) as service:
-        configured = InferenceConnectionService(service)
-        connections = configured.list()
-        # One queue read for both kinds and the whole page, on the REST listing's
-        # terms: a terminal watches a run the server's worker is doing.
-        jobs = configured.connection_jobs()
+        readings = read_connections(service, InferenceConnectionService(service).list())
         root = service.root
-        caches = {one.id: weights_cache_of(one) for one in connections}
     if json_out:
-        document(
-            wire.page(
-                [
-                    wire.connection(
-                        one, jobs.downloads.get(one.id), jobs.checks.get(one.id), caches[one.id]
-                    )
-                    for one in connections
-                ]
-            )
-        )
+        document(wire.page([wire.connection_reading(one) for one in readings]))
         return
-    table(_COLUMNS, [_row(one, caches[one.id]) for one in connections])
-    if not connections:
+    table(_COLUMNS, [_row(one.connection, one.weights_cache) for one in readings])
+    if not readings:
         note(f"No inference connections in {root}.")

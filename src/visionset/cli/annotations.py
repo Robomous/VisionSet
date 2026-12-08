@@ -58,7 +58,7 @@ PayloadArgument = Annotated[
 _COLUMNS: Final = ("ID", "ASSET", "CLASS", "GEOMETRY", "SCHEMA", "PROVENANCE")
 _STDIN: Final = "-"
 
-_INPUTS: Final = TypeAdapter(Annotated[list[AnnotationInput], Field(min_length=1)])
+_INPUTS: Final = TypeAdapter(list[AnnotationInput])
 _EDITS: Final = TypeAdapter(Annotated[list[AnnotationEdit], Field(min_length=1)])
 
 

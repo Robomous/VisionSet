@@ -78,18 +78,28 @@ def create_project(
     return {"project": wire.project(created, None), "dataset": wire.dataset(dataset)}
 
 
-def list_projects() -> shapes.Page[shapes.Project]:
+def list_projects() -> shapes.Page[shapes.ProjectListItem]:
     """List every project in this workspace, in creation order.
 
     Use this to discover what exists before naming one. Returns
     `{"items": [...], "total": n}`; an empty workspace is `total: 0` and not an
-    error.
+    error. Each item carries a `digest`: size, how far labeling has got, the
+    newest release and the project's `stage`, a description and never a gate.
     """
     with opened_workspace() as workspace:
         found = ProjectService(workspace)
         projects = found.list()
         previews = found.previews()
-    return wire.page([wire.project(p, previews.get(p.id)) for p in projects])
+        digests = found.digests()
+    # A project deleted between the reads has no digest and is left out, as
+    # `GET /projects` leaves it out.
+    return wire.page(
+        [
+            wire.project_list_item(p, previews.get(p.id), digests[p.id])
+            for p in projects
+            if p.id in digests
+        ]
+    )
 
 
 def get_project(project: ProjectRef) -> ProjectDetail:

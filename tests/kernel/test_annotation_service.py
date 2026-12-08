@@ -2088,3 +2088,46 @@ def test_a_pipeline_claim_must_end_at_the_named_connection() -> None:
             prompt=ModelCapability.BOX_SUGGEST,
             components=(stages[1], stages[1]),
         )
+
+
+def test_an_empty_add_is_a_no_op_that_announces_and_changes_nothing(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.approved()
+    fixture.batches.start(fixture.batch.id)
+    captured: list[AnnotationsWritten] = []
+    fixture.workspace.event_bus.subscribe(AnnotationsWritten, captured.append)
+    before = fixture.jobs.get(job.id)
+
+    assert fixture.annotations.add(job.id, []) == []
+
+    assert captured == []
+    assert fixture.jobs.get(job.id) == before
+    assert before.state.value == "pending"
+    assert fixture.batches.get(fixture.batch.id).state is BatchState.IN_ANNOTATION
+    assert all(fixture.annotations.for_asset(job.id, a) == [] for a in fixture.assets)
+    fixture.close()
+
+
+def test_an_empty_add_is_still_refused_for_an_unknown_job_or_a_closed_batch(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    with pytest.raises(JobNotFound):
+        fixture.annotations.add(uuid4(), [])
+
+    job = fixture.working()
+    fixture.close_the_batch(job)
+    with pytest.raises(BatchNotInAnnotation):
+        fixture.annotations.add(job.id, [])
+    fixture.close()
+
+
+def test_an_empty_add_is_refused_for_a_finished_job(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    job = fixture.working()
+    for asset_id in fixture.assets:
+        fixture.jobs.mark(job.id, asset_id, ANNOTATED)
+    fixture.jobs.complete(job.id)
+    with pytest.raises(JobFinished):
+        fixture.annotations.add(job.id, [])
+    fixture.close()

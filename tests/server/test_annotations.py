@@ -87,6 +87,28 @@ def test_a_box_comes_back_with_the_pinned_version_stamped_on_it(
     assert written["id"]
 
 
+def test_an_empty_array_is_a_no_op_that_writes_nothing_and_changes_nothing(
+    client: TestClient, working: tuple[str, str], assets: list[str]
+) -> None:
+    batch_id, job_id = working
+    job_before = client.get(f"/jobs/{job_id}").json()
+    batch_before = client.get(f"/batches/{batch_id}").json()
+
+    response = client.post(f"/jobs/{job_id}/annotations", json=[])
+
+    assert response.status_code == 201, response.text
+    assert response.json() == {"items": [], "total": 0}
+    assert client.get(f"/jobs/{job_id}").json() == job_before
+    assert client.get(f"/batches/{batch_id}").json() == batch_before
+    assert all(stored(client, job_id, asset) == [] for asset in assets)
+
+
+def test_an_empty_array_for_an_unknown_job_is_still_404(client: TestClient) -> None:
+    response = client.post(f"/jobs/{uuid4()}/annotations", json=[])
+    assert response.status_code == 404
+    assert response.json()["code"] == "JOB_NOT_FOUND"
+
+
 def test_writing_a_label_moves_the_asset_to_annotated(
     client: TestClient, working: tuple[str, str], assets: list[str]
 ) -> None:

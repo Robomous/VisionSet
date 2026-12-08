@@ -76,10 +76,11 @@ question from where the model runs (the kind) and from which driver runs it (`pr
 Three values exist today: `huggingface` for a hub checkpoint, curated or typed by hand;
 `custom` for the user's own, an endpoint they stood up included; `robomous` for a model from
 the Robomous registry. Omitted on creation, it is what the kind implies - `huggingface` for
-`local`, `custom` for `http` - and a caller that knows better states it. The vocabulary is
+`local`, `custom` for `http` - and a caller that knows better states it, on any surface. The vocabulary is
 closed, like the kind's: a caller states it, so a client must be able to enumerate what it may
 send, and a new origin arrives with a release. Like the kind, it is not editable afterwards,
-because it is a fact about the weights and the weights are what a connection is. The Models page
+because it is a fact about the weights and the weights are what a connection is. It is a label
+the caller states, not verified provenance: nothing that admits, resolves or runs a model reads it. The Models page
 marks each row by it (see [The Models page](#the-models-page)).
 
 ## Running a model here
@@ -782,6 +783,10 @@ about to send? So a connection also declares what it can be asked for.
 against this connection can write — sorted, and empty exactly when `capabilities` is: a
 connection nobody has read promises no shape. It is the same declaration the batch-scoped
 pre-label plan reports, before any batch narrows it to what one schema can take.
+
+Every surface reads a connection through one projection, so an older `ready` connection shows the
+same capabilities on REST, the CLI and MCP
+([the backfill](architecture/backend/inference.md#the-family-is-recorded-not-only-resolved)).
 
 | Capability | Means | Consumed by |
 | --- | --- | --- |

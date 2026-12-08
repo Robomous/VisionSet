@@ -25,7 +25,7 @@ error envelope, and the three gate words.
 | `list_blocking_assets` | `project`, `classes`, `limit`?, `offset`? | List the frames that make `preview_schema_change` report `is_refused`. |
 | `create_schema_version` | `project`, `classes`, `description`?, `provenance`?, `allow_destructive`? | Create the next schema version from a complete list of classes. |
 | `get_schema_draft` | `project`, `kind`? | Read the schema version this project is still writing. |
-| `set_schema_draft` | `project`, `classes`, `kind`?, `note`?, `revision`? | Write the whole draft, creating it when there is none. |
+| `set_schema_draft` | `project`, `classes`, `kind`?, `note`?, `revision`?, `based_on`?, `clear_based_on`? | Write the whole draft, creating it when there is none. |
 | `publish_schema_draft` | `project`, `revision`, `kind`?, `allow_destructive`? | Turn the draft into the next schema version, and clear it. |
 | `clear_schema_draft` | `project`, `kind`? | Throw the draft away without publishing it. |
 | `ingest` | `project`, `path`, `batch_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest a directory of images or point-cloud scans, or one video file, into one batch. |
@@ -103,7 +103,7 @@ error envelope, and the three gate words.
 | `list_inference_connections` | — | List this workspace's model connections, oldest first. |
 | `list_providers` | — | List the inference drivers installed here, and the models each offers by name. |
 | `model_download_size` | `model_id`, `model_revision` | How big fetching that model's weights would be. Nothing is downloaded. |
-| `create_inference_connection` | `name`, `connection_type`, `model_id`, `model_revision`, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`? | Configure a connection. Nothing is downloaded and nothing is contacted. |
+| `create_inference_connection` | `name`, `connection_type`, `model_id`, `model_revision`, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`?, `origin`? | Configure a connection. Nothing is downloaded and nothing is contacted. |
 | `download_connection_weights` | `connection`, `repair`? | Fetch a local connection's weights. This is the only tool that downloads a model. |
 | `check_connection_integrity` | `connection` | Re-read a local connection's weights and prove they are undamaged. |
 | `test_inference_connection` | `connection` | Ask an http connection's endpoint what it answers, and record the answer. |

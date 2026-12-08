@@ -50,6 +50,7 @@ import os
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from types import ModuleType
@@ -86,6 +87,8 @@ from visionset.kernel.domain import (
     ConnectionType,
     DownloadSize,
     InferenceConnection,
+    IntegrityCheck,
+    WeightDownload,
     WeightsAvailability,
     WeightsCache,
 )
@@ -590,6 +593,50 @@ def with_families(
         # true, so what this commits is the family.
         resolved.append(service.record_weights_ready(connection.id, model_family=family))
     return resolved
+
+
+@dataclass(frozen=True)
+class ConnectionReading:
+    """A connection as every surface publishes it: the row plus what is read beside it.
+
+    The four inputs of ``ConnectionOut.of`` and ``wire.connection``, gathered once
+    so REST, the CLI and MCP cannot disagree about a connection's capabilities,
+    its latest runs, or its cache. Not a wire shape; each surface projects it.
+    """
+
+    connection: InferenceConnection
+    download: WeightDownload | None
+    integrity_check: IntegrityCheck | None
+    weights_cache: WeightsCache | None
+
+
+def read_connections(
+    workspace: WorkspaceService, connections: Sequence[InferenceConnection]
+) -> list[ConnectionReading]:
+    """Those connections with the family backfill, their latest runs and their cache.
+
+    One queue read for the whole sequence, because a listing polls.
+    """
+    service = InferenceConnectionService(workspace)
+    resolved = with_families(workspace, connections)
+    jobs = service.connection_jobs()
+    return [
+        ConnectionReading(
+            connection=one,
+            download=jobs.downloads.get(one.id),
+            integrity_check=jobs.checks.get(one.id),
+            weights_cache=weights_cache_of(one),
+        )
+        for one in resolved
+    ]
+
+
+def read_connection(
+    workspace: WorkspaceService, connection: InferenceConnection
+) -> ConnectionReading:
+    """:func:`read_connections` for one connection."""
+    (reading,) = read_connections(workspace, [connection])
+    return reading
 
 
 def _awaiting_a_family(connection: InferenceConnection) -> bool:

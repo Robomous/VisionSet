@@ -53,6 +53,8 @@ from visionset.inference import (
     check_integrity,
     download_size,
     fetch_weights,
+    read_connection,
+    read_connections,
     registered,
     runtime,
     weights_cache_of,
@@ -60,7 +62,7 @@ from visionset.inference import (
 from visionset.jobs import weights as weights_job
 from visionset.jobs.inline import Surface, tracked_run
 from visionset.kernel import ConfirmationRequired
-from visionset.kernel.domain import ConnectionType, Precision
+from visionset.kernel.domain import ConnectionType, ModelOrigin, Precision
 from visionset.kernel.services import (
     InferenceConnectionService,
 )
@@ -72,6 +74,7 @@ from visionset.wire import shapes
 
 @with_config(ConfigDict(extra="forbid"))
 class IntegrityCounts(TypedDict):
+    connection_id: str
     files_checked: int
     bytes_read: int
 
@@ -125,6 +128,16 @@ def create_inference_connection(
             )
         ),
     ] = None,
+    origin: Annotated[
+        ModelOrigin | None,
+        Field(
+            description=(
+                "Who published the weights: huggingface, custom or robomous. Omitted, "
+                "huggingface for local and custom for http. A label the caller states, "
+                "not verified provenance: it admits nothing. Not editable afterwards."
+            )
+        ),
+    ] = None,
 ) -> shapes.Connection:
     """Configure a connection. Nothing is downloaded and nothing is contacted.
 
@@ -145,6 +158,7 @@ def create_inference_connection(
             endpoint_url=endpoint_url,
             provider_id=provider_id,
             credential_env=credential_env,
+            origin=origin,
         )
     return wire.connection(created, cache=weights_cache_of(created))
 
@@ -212,7 +226,8 @@ def update_inference_connection(
             provider_id=provider_id,
             credential_env=credential_env,
         )
-    return wire.connection(edited, cache=weights_cache_of(edited))
+        reading = read_connection(workspace, edited)
+    return wire.connection_reading(reading)
 
 
 def list_providers() -> shapes.ProviderListing:
@@ -332,11 +347,14 @@ def check_connection_integrity(connection: ConnectionRef) -> IntegrityCounts:
 
     Refused when there is nothing to read: an `http` connection has no weights
     of its own, and a local one whose weights never arrived has none yet.
+
+    Answers the `connection_id`, `files_checked` and `bytes_read` the API's
+    background job records as its result.
     """
     with opened_workspace() as workspace:
         found = InferenceConnectionService(workspace).resolve(connection)
         report = check_integrity(workspace, found.id)
-    return cast(IntegrityCounts, report.counts())
+    return cast(IntegrityCounts, report.result(found.id))
 
 
 def test_inference_connection(connection: ConnectionRef) -> shapes.Connection:
@@ -354,7 +372,8 @@ def test_inference_connection(connection: ConnectionRef) -> shapes.Connection:
     with opened_workspace() as workspace:
         found = InferenceConnectionService(workspace).resolve(connection)
         answered = ask_endpoint(workspace, found.id)
-    return wire.connection(answered)
+        reading = read_connection(workspace, answered)
+    return wire.connection_reading(reading)
 
 
 def delete_inference_connection(
@@ -414,19 +433,13 @@ def list_inference_connections() -> shapes.Page[shapes.Connection]:
     whose cache is not `available` is set up again with
     `download_connection_weights` (with `repair` where it is `damaged`).
 
+    A `ready` local connection that never recorded what kind of model it holds
+    is asked once, from its config already on disk, so its `capabilities` match
+    what the API lists.
+
     Takes no project: connections are workspace infrastructure, shared by every
     project.
     """
     with opened_workspace() as workspace:
-        configured = InferenceConnectionService(workspace)
-        connections = configured.list()
-        jobs = configured.connection_jobs()
-        caches = {one.id: weights_cache_of(one) for one in connections}
-    return wire.page(
-        [
-            wire.connection(
-                one, jobs.downloads.get(one.id), jobs.checks.get(one.id), caches[one.id]
-            )
-            for one in connections
-        ]
-    )
+        readings = read_connections(workspace, InferenceConnectionService(workspace).list())
+    return wire.page([wire.connection_reading(one) for one in readings])

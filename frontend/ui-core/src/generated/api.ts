@@ -3337,6 +3337,11 @@ export interface paths {
          *     answer that had expired. Read it again and resubmit — nothing is merged, and
          *     nothing is overwritten.
          *
+         *     `based_on`, unlike `classes` and `note`, is **kept** when the field is
+         *     omitted, so a write that does not mention it cannot erase the signal that
+         *     the draft is behind the active version. Sending it as `null` records that
+         *     the draft was seeded from no version.
+         *
          *     The response carries the new `revision`, which is what the next write and the
          *     publish must name.
          */

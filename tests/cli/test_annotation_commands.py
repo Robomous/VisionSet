@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from tests.cli._flow import jobs_of, ok, plain, run, started_batch, usage_error, workspace
@@ -157,12 +158,23 @@ def test_a_malformed_payload_is_a_usage_error_naming_the_item(
     assert zero.exit_code == 2
     assert "1.geometry.bbox.width: Input should be greater than 0" in usage_error(zero)
 
-    empty = run(root, "annotation", "add", job, _file(tmp_path, []))
-    assert empty.exit_code == 2
-
     unreadable = run(root, "annotation", "add", job, str(tmp_path / "missing.json"))
     assert unreadable.exit_code == 2
     assert "not readable JSON" in plain(usage_error(unreadable))
+
+
+def test_an_empty_array_is_a_no_op(
+    root: Path, tmp_path: Path, opened: tuple[str, list[str]]
+) -> None:
+    job, (asset, *_) = opened
+    state = _json(root, "job", "progress", job)
+
+    assert _json(root, "annotation", "add", job, _file(tmp_path, [])) == {"items": [], "total": 0}
+
+    assert _json(root, "job", "progress", job) == state
+    assert _json(root, "annotation", "list", job, asset)["total"] == 0
+    unknown = _refusal(root, "annotation", "add", str(uuid4()), _file(tmp_path, []))
+    assert unknown["code"] == "JOB_NOT_FOUND"
 
 
 def test_the_cli_and_mcp_write_the_same_outcome_for_the_same_payload(

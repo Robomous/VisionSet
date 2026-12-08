@@ -103,3 +103,26 @@ def test_publishing_an_unfinished_class_answers_422(client, project) -> None:
 
 def test_an_unknown_kind_is_a_422_about_the_request(client, project) -> None:
     assert client.get(f"/projects/{project}/schema/drafts/nonsense").status_code == 422
+
+
+def test_based_on_is_kept_when_omitted_and_cleared_by_an_explicit_null(client, project) -> None:
+    url = f"/projects/{project}/schema/drafts/curated"
+    assert client.put(url, json={"classes": [], "based_on": 3}).json()["based_on"] == 3
+    kept = client.put(url, json={"classes": [], "revision": 1})
+    assert kept.status_code == 200
+    assert kept.json()["based_on"] == 3
+    assert client.get(url).json()["based_on"] == 3
+    cleared = client.put(url, json={"classes": [], "revision": 2, "based_on": None})
+    assert cleared.json()["based_on"] is None
+
+
+def test_publish_without_a_revision_is_a_422_and_a_stale_one_a_409(client, project) -> None:
+    url = f"/projects/{project}/schema/drafts/curated"
+    car = {"classes": [{"name": "car", "geometries": ["bbox"]}]}
+    client.put(url, json=car)
+    client.put(url, json={**car, "revision": 1})
+    assert client.post(f"{url}/publish", json={}).status_code == 422
+    stale = client.post(f"{url}/publish", json={"revision": 1})
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "STALE_WRITE"
+    assert client.get(url).json()["revision"] == 2

@@ -26,15 +26,15 @@ visionset --version
 visionset init [PATH] [--name NAME]                      # neither --json nor --workspace
 
 visionset project create NAME [--description TEXT]
-visionset project list
+visionset project list                                   # --json: each project carries its digest
 visionset project update PROJECT --description TEXT      # "" clears it
-visionset schema apply FILE --project P [--allow-destructive]
+visionset schema apply FILE --project P [--description TEXT] [--provenance curated|annotation] [--allow-destructive]
 visionset schema list --project P
 visionset schema blocking-assets FILE --project P [--limit N] [--offset N]
 visionset schema draft show --project P [--kind curated|annotation]
-visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision N]
+visionset schema draft set FILE --project P [--kind K] [--note TEXT] [--revision N] [--based-on V | --clear-based-on]
 visionset schema draft clear --project P [--kind K]
-visionset schema draft publish --project P [--kind K] [--revision N] [--allow-destructive]
+visionset schema draft publish --project P --revision N [--kind K] [--allow-destructive]
 
 visionset ingest DIRECTORY --project P [--batch-name NAME] [--group-label NAME] [--point-clouds FRAME] [--start]
 visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
@@ -57,7 +57,7 @@ visionset job pre-label JOB_ID CONNECTION [--minimum-confidence FLOAT] [--replac
 visionset job cancel-pre-label JOB_ID
 
 visionset annotation list JOB_ID ASSET_ID
-visionset annotation add|update JOB_ID FILE|-
+visionset annotation add|update JOB_ID FILE|-            # add accepts [] as a no-op
 visionset annotation delete JOB_ID ANNOTATION_ID...
 visionset track occurrences|list --source SOURCE_ID
 visionset track occurrences --asset ASSET_ID
@@ -96,6 +96,7 @@ visionset token revoke NAME [--yes]
 visionset inference create NAME --type local|http --model ID --revision REV
                                [--device cpu|mps|cuda|cuda:N] [--precision fp16|fp32]
                                [--endpoint URL] [--provider DRIVER_ID] [--credential-env NAME]
+                               [--origin huggingface|custom|robomous]
 visionset inference list                                 # SETUP names a cache that is not available
 visionset inference show|update|delete NAME_OR_ID          # update: the model only while not set up
 visionset inference size MODEL_ID --revision REV         # no --workspace; says what is already cached
@@ -405,7 +406,9 @@ prints the REST page, `{items, total}`, with `total` every blocking frame; the o
 
 Versions are 1..N and none of them changes, so `apply` always *adds* one. A change that removes or
 narrows something is refused until `--allow-destructive`; one that would orphan existing annotations
-has no override at all. See [schemas.md](schemas.md#at-a-terminal).
+has no override at all. See [schemas.md](schemas.md#at-a-terminal). `--description TEXT` is the
+version's commit message, stored once and never editable, and `--provenance` takes the same two words
+REST and MCP accept, defaulting to `curated`; it gates nothing.
 
 `draft show|set|clear|publish --project P [--kind curated|annotation]` reach the schema version a
 project is still writing - shared, and revision-stamped rather than owned, because the workspace has
@@ -415,15 +418,18 @@ add-a-class dialog accumulates into. `show` prints the draft, or says there is n
 class here may be incomplete - a blank name or no geometry survives, and publishing is where that is
 refused; `clear` throws it away, and clearing one that is not there is not an error.
 
-**`set` and `publish` treat a missing `--revision` differently, and the difference is deliberate, not
-an oversight to work around.** `set` **creates** when `--revision` is omitted, and is *refused*
-against a draft that already exists - a caller that never read a revision cannot be trusted to
-overwrite text it has not seen, and the draft has no owner to ask instead. `publish` **auto-resolves**
-a missing `--revision` to the draft's current one - reading it first, the way `show` would - because
-publishing *consumes* the draft into an immutable version rather than replacing its content, and
-destroys nobody's in-progress edit. Writing a script that assumes the two behave alike produces one
-that runs cleanly against `publish` and then fails the very first time `set` meets a draft somebody
-else already started.
+`set --based-on V` records the schema version the draft was seeded from, which is what lets a reader
+see the draft is behind the active version. Unlike the classes and the note, an omitted `--based-on`
+**keeps** the stored value, so a rewrite that does not mention it cannot erase that signal;
+`--clear-based-on` records that the draft was seeded from none. REST and MCP `set_schema_draft`
+treat an omitted `based_on` the same way.
+
+**`publish` requires `--revision`**, as REST and MCP do: publishing is named, not assumed. A
+revision the draft has moved past is refused and nothing is published - somebody wrote the draft
+after you read it, so read it again with `show` and decide whether you still want to publish what is
+there. `set` without `--revision` **creates**, and is *refused* against a draft that already exists -
+a caller that never read a revision cannot be trusted to overwrite text it has not seen, and the
+draft has no owner to ask instead.
 
 `SchemaDraftService.publish` calls `create_version` exactly as `apply` does, so every refusal `apply`
 can give, `draft publish` can give too, with the same `--allow-destructive` and the same orphan
@@ -856,6 +862,8 @@ against the published one recorded at download, which is the question `download`
 cache is returned unread, so a truncated or rotted copy passes the completeness check for ever.
 It removes nothing from the shared cache; damaged files are replaced only by
 `download --repair` ([Repairing damaged files](inference.md#repairing-damaged-files)).
+Its `--json` is `{connection_id, files_checked, bytes_read}`, the same document the MCP tool
+answers and the REST background job records as its `result`.
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the
 connection names — and records what the endpoint declared on the row. It prints the recorded

@@ -241,7 +241,10 @@ class InferenceConnectionService:
 
         ``origin`` absent means the one the kind implies (``default_origin``);
         a caller that knows better — a registry, a path that brings its own
-        weights — states it.
+        weights — states it. It is accepted as stated for any kind and never
+        verified: it is a display label, and nothing that admits, resolves or
+        runs a model reads it (see the decision *where a model runs is not where
+        it came from*).
 
         ``provider_id`` is taken as given and never checked against what is
         installed: which drivers this process found is

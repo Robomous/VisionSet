@@ -149,6 +149,7 @@ SCENARIOS: Final = (
         refusal="INVALID_NAME",
     ),
     Scenario("annotation-valid", "open", "annotation_add", {"items": [_label()]}, ALL),
+    Scenario("annotation-empty", "open", "annotation_add", {"items": []}, ALL),
     Scenario(
         "annotation-two-assets",
         "open",
