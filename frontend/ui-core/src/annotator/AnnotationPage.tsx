@@ -118,10 +118,6 @@ import {
   TOGGLE_HAND,
   TOGGLE_SUGGEST,
   TRACK_BINDINGS,
-  PREV_TRACK_OBSERVATION,
-  NEXT_TRACK_OBSERVATION,
-  PREV_TRACK_GAP,
-  NEXT_TRACK_GAP,
   PREV_TRACK,
   NEXT_TRACK,
   acceptedAnnotations,
@@ -238,7 +234,7 @@ import {
   type TrackSequence,
 } from "./trackQueries";
 import { IDLE_TRACK_RUN, type TrackRunSession } from "./trackRunModel";
-import { adjacentTrack, trackMove, type TimelineAsset, type TrackMoveKind } from "./trackTimelineModel";
+import { adjacentTrack, timelineAssetsOf, trackMove, trackMoveOfAction } from "./trackTimelineModel";
 import { useSourceOccurrences } from "./trackProposalQueries";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
@@ -2609,19 +2605,13 @@ function Workspace({
   /** The job's frames for the track timeline: where each sits, and why it cannot be written, from its own declaration. */
   const timelineAssets = useMemo(
     () =>
-      new Map<string, TimelineAsset>(
-        assets.map((one, index) => [
-          one.id,
-          {
-            index,
-            progress: one.progress,
-            locked: declares(one, ASSET_ACTION.annotate)
-              ? null
-              : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
-                `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`),
-          },
-        ]),
-      ),
+      timelineAssetsOf(assets, (index) => {
+        const one = assets[index]!;
+        return declares(one, ASSET_ACTION.annotate)
+          ? null
+          : (REFUSAL_PROSE[withheldCode(one, ASSET_ACTION.annotate) ?? ""] ??
+              `${PROGRESS_LABEL[one.progress ?? "unannotated"] ?? one.progress ?? "unannotated"}, not writable here`);
+      }),
     [assets],
   );
   const followed = trackFocus === null ? undefined : readTracks.find((one) => one.id === trackFocus.trackId);
@@ -2632,12 +2622,6 @@ function Workspace({
    * the frame's sequences. `false` where there is nowhere to go, so the key falls through.
    */
   function trackHostAction(name: string): boolean {
-    const moves: Readonly<Record<string, TrackMoveKind>> = {
-      [PREV_TRACK_OBSERVATION]: "prev-observation",
-      [NEXT_TRACK_OBSERVATION]: "next-observation",
-      [PREV_TRACK_GAP]: "prev-gap",
-      [NEXT_TRACK_GAP]: "next-gap",
-    };
     if (name === PREV_TRACK || name === NEXT_TRACK) {
       const listed = (trackSequences ?? []).flatMap((one) => one.tracks ?? []);
       const to = adjacentTrack(listed, trackFocus?.trackId ?? null, name === NEXT_TRACK ? 1 : -1);
@@ -2647,7 +2631,7 @@ function Workspace({
       if (popover?.kind !== "tracks") setPopover(railPopoverAt("tracks"));
       return true;
     }
-    const kind = moves[name];
+    const kind = trackMoveOfAction(name);
     if (kind === undefined || followed === undefined) return false;
     const here = sequences.find((one) => one.sourceId === followed.source_id)?.here ?? [];
     const last = trackFocus?.trackId === followed.id ? trackFocus.position : null;

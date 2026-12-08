@@ -7,6 +7,7 @@
  * from its progress here.
  */
 
+import { NEXT_TRACK_GAP, NEXT_TRACK_OBSERVATION, PREV_TRACK_GAP, PREV_TRACK_OBSERVATION } from "@visionset/annotator";
 import { PROGRESS_LABEL } from "../screens/batchState";
 import { trackStep, type FrameOccurrence, type Track, type TrackObservation } from "./trackQueries";
 
@@ -17,6 +18,13 @@ export interface TimelineAsset {
   /** Why the frame cannot be written here, or null when it declares `annotate`. */
   readonly locked: string | null;
   readonly progress: string | null;
+}
+
+export function timelineAssetsOf(
+  assets: readonly { readonly id: string; readonly progress?: string | null }[],
+  lockedOf: (index: number) => string | null,
+): Map<string, TimelineAsset> {
+  return new Map(assets.map((one, index) => [one.id, { index, progress: one.progress ?? null, locked: lockedOf(index) }]));
 }
 
 /** A proposed box drawn over the timeline, distinct from anything stored. */
@@ -141,6 +149,15 @@ export function gapStep(
 }
 
 export type TrackMoveKind = "prev-observation" | "next-observation" | "prev-gap" | "next-gap";
+
+const MOVE_OF_ACTION: Readonly<Record<string, TrackMoveKind>> = {
+  [PREV_TRACK_OBSERVATION]: "prev-observation",
+  [NEXT_TRACK_OBSERVATION]: "next-observation",
+  [PREV_TRACK_GAP]: "prev-gap",
+  [NEXT_TRACK_GAP]: "next-gap",
+};
+
+export const trackMoveOfAction = (name: string): TrackMoveKind | undefined => MOVE_OF_ACTION[name];
 
 /** Where a move along the followed track lands, and how many frames outside the job it passed. */
 export interface TrackMove {
