@@ -513,6 +513,37 @@ def test_unobserving_keeps_the_annotation(world: World) -> None:
         world.tracks.unobserve(job.id, detail.track.id, clip.at(0).id)
 
 
+def test_unobserving_many_removes_every_frame_and_keeps_the_annotations(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    detail = world.observed(job, clip, [0, 1, 2])
+    ids = [clip.at(1).id, clip.at(2).id, clip.at(1).id]
+
+    kept = world.tracks.unobserve_many(job.id, detail.track.id, ids)
+
+    assert _positions(kept) == [0]
+    assert all(world.annotations.get(f.annotation_id) for f in detail.observations)
+    assert world.tracks.unobserve_many(job.id, detail.track.id, []) == kept
+
+
+def test_unobserving_many_removes_nothing_when_one_frame_is_refused(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    detail = world.observed(job, clip, [0, 1, 2])
+    world.jobs.mark(job.id, clip.at(2).asset_id, AssetProgress.REVIEW_PENDING)
+    world.jobs.mark(job.id, clip.at(2).asset_id, AssetProgress.ACCEPTED)
+    before = world.tracks.get(detail.track.id)
+
+    with pytest.raises(AssetNotWritable):
+        world.tracks.unobserve_many(
+            job.id, detail.track.id, [clip.at(0).id, clip.at(1).id, clip.at(2).id]
+        )
+    with pytest.raises(ObservationNotFound):
+        world.tracks.unobserve_many(job.id, detail.track.id, [clip.at(0).id, uuid4()])
+
+    assert world.tracks.get(detail.track.id) == before
+
+
 # --- class -------------------------------------------------------------------
 
 

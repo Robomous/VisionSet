@@ -2551,6 +2551,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/tracks/{track_id}/unobserve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Unobserve Track Many
+         * @description Remove the track's observations at several occurrences, all or none. The annotations stay.
+         *
+         *     Every occurrence is checked before any observation is removed, in one
+         *     transaction: a refusal at any of them leaves the track as it was. A repeated
+         *     occurrence counts once, and an empty list removes nothing. Answers the track.
+         *     404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`, `OBSERVATION_NOT_FOUND`. 409:
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+         *     409 here: another job carries an observed asset), `ASSET_NOT_WRITABLE`.
+         */
+        post: operations["unobserve_track_many"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects": {
         parameters: {
             query?: never;
@@ -7286,6 +7313,14 @@ export interface components {
              * Format: uuid
              */
             occurrence_id: string;
+        };
+        /**
+         * ObservationsRemove
+         * @description The occurrences whose observations leave the track, all together or not at all.
+         */
+        ObservationsRemove: {
+            /** Occurrence Ids */
+            occurrence_ids: string[];
         };
         /**
          * ObservedLabelOut
@@ -15547,6 +15582,87 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrackSplitOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    unobserve_track_many: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                track_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ObservationsRemove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrackOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

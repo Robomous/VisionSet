@@ -699,7 +699,10 @@ operation touches an asset that job carries at a writable progress - the same `r
 check `add`, `update` and `delete` make, refusing with `ASSET_NOT_IN_JOB` or `ASSET_NOT_WRITABLE`.
 Merge, split, a class change and deletion touch every observation of every track they name, so a
 job holding some of a track's assets - a correction batch's, say - cannot restructure the rest; it
-can still observe or unobserve the frames it holds. A track with no observations touches no asset, so any
+can still observe or unobserve the frames it holds. Unobserving several frames at once
+(`TrackService.unobserve_many`, `POST /jobs/{id}/tracks/{id}/unobserve`) checks every frame before it
+removes any, in one transaction: a refusal at one leaves the track as it was, a repeated frame counts
+once, and an empty list removes nothing. A track with no observations touches no asset, so any
 open job of its project may change, merge or delete it. A completed batch is never reopened for it.
 
 **Status is derived, never stored.** `TrackService.status(track, batch)` counts the track's

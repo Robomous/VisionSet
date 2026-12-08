@@ -214,6 +214,36 @@ def test_observe_and_unobserve_round_trip(rig: Rig) -> None:
     )
 
 
+def test_unobserving_several_occurrences_is_all_or_nothing(rig: Rig) -> None:
+    observed = rig.client.post(
+        rig.job(1, f"/{rig.world.track}/observations"),
+        json={"occurrence_id": rig.world.occurrences[3], "annotation_id": rig.world.spare[3]},
+    )
+    assert observed.status_code == 201, observed.text
+    path = rig.job(1, f"/{rig.world.track}/unobserve")
+
+    _refused(
+        rig.client.post(
+            path, json={"occurrence_ids": [rig.world.occurrences[3], rig.world.occurrences[0]]}
+        ),
+        409,
+        "ASSET_NOT_IN_JOB",
+    )
+    _refused(
+        rig.client.post(
+            path, json={"occurrence_ids": [rig.world.occurrences[3], rig.world.occurrences[2]]}
+        ),
+        404,
+        "OBSERVATION_NOT_FOUND",
+    )
+    assert _positions(rig.track()) == [0, 1, 3]
+
+    removed = rig.client.post(path, json={"occurrence_ids": [rig.world.occurrences[3]] * 2})
+    assert removed.status_code == 200, removed.text
+    assert _positions(removed.json()) == [0, 1]
+    assert removed.json() == rig.track()
+
+
 def test_an_observation_is_refused_by_class_and_by_position(rig: Rig) -> None:
     path = rig.job(0, f"/{rig.world.track}/observations")
     _refused(

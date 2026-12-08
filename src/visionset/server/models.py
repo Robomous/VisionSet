@@ -3687,6 +3687,14 @@ class ObservationCreate(BaseModel):
     annotation_id: UUID
 
 
+class ObservationsRemove(BaseModel):
+    """The occurrences whose observations leave the track, all together or not at all."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    occurrence_ids: list[UUID]
+
+
 class TrackClassBody(BaseModel):
     """The class a track and every annotation it observes take."""
 

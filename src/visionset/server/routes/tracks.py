@@ -28,6 +28,7 @@ from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented, error_response
 from visionset.server.models import (
     ObservationCreate,
+    ObservationsRemove,
     TrackClassBody,
     TrackCreate,
     TrackMerge,
@@ -181,6 +182,26 @@ def unobserve_track(
     except AssetNotInJob as exc:
         return error_response(exc, status=409)
     return None
+
+
+@job_router.post("/{track_id}/unobserve", response_model=TrackOut, responses=documented(404, 409))
+def unobserve_track_many(
+    workspace: WorkspaceDep, job_id: UUID, track_id: UUID, body: ObservationsRemove
+) -> TrackOut | Response:
+    """Remove the track's observations at several occurrences, all or none. The annotations stay.
+
+    Every occurrence is checked before any observation is removed, in one
+    transaction: a refusal at any of them leaves the track as it was. A repeated
+    occurrence counts once, and an empty list removes nothing. Answers the track.
+    404: `JOB_NOT_FOUND`, `TRACK_NOT_FOUND`, `OBSERVATION_NOT_FOUND`. 409:
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `ASSET_NOT_IN_JOB` (rendered as a
+    409 here: another job carries an observed asset), `ASSET_NOT_WRITABLE`.
+    """
+    try:
+        detail = TrackService(workspace).unobserve_many(job_id, track_id, body.occurrence_ids)
+    except AssetNotInJob as exc:
+        return error_response(exc, status=409)
+    return TrackOut.of(detail)
 
 
 @job_router.put("/{track_id}/class", response_model=TrackOut, responses=documented(404, 409))

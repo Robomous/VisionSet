@@ -884,6 +884,7 @@ export const checkStartVideoIngest = checkBackgroundJobOut;
 export const checkSuggestRegion = checkSuggestionOut;
 export const checkTestConnectionEndpoint = checkConnectionOut;
 export const checkUnobserveTrack = checkNoContent;
+export const checkUnobserveTrackMany = checkTrackOut;
 export const checkUpdateAnnotations = checkAnnotationPage;
 export const checkUpdateInferenceConnection = checkConnectionOut;
 export const checkUpdatePreprocessingRecipe = checkPreprocessingRecipeOut;
