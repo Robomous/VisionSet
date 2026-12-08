@@ -264,6 +264,20 @@ export const inferenceKeys = {
  * wrong one here, because this list is also the annotator's read and a broken
  * endpoint would be polled forever behind a screen that never asked for one.
  */
+export function useConnectionLookup(): () => Promise<readonly Connection[]> {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return async () =>
+    (
+      await queries.fetchQuery({
+        queryKey: inferenceKeys.connections(),
+        queryFn: async () =>
+          unwrap(await client.GET("/inference/connections", {}), checkListInferenceConnections),
+        staleTime: 5_000,
+      })
+    ).items;
+}
+
 export function useConnections(enabled = true): UseQueryResult<ConnectionPage, Error> {
   const client = useApiClient();
   return useQuery({

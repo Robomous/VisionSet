@@ -31,6 +31,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   acceptedClaims,
+  claimFromRecord,
   assetParamFor,
   assetPositionOf,
   isEmptyPlan,
@@ -777,5 +778,41 @@ describe("acceptedClaims", () => {
     expect(acceptedClaims(setWith([]), [recorded])).toEqual([
       ["srv-1", { connection_id: "seg", prompt: "box_suggest", task: "segment" }],
     ]);
+  });
+});
+
+describe("claimFromRecord", () => {
+  const conn = (id: string, model_id: string, model_revision = "r1") => ({ id, model_id, model_revision });
+  const record = { model_id: "m", model_revision: "r1", task: "detect", prompt: "text_detect", runtime: null };
+
+  it("names the one connection that runs the recorded model", () => {
+    expect(claimFromRecord(record, [conn("a", "m"), conn("b", "other")])).toEqual({
+      connection_id: "a",
+      prompt: "text_detect",
+      task: "detect",
+    });
+  });
+
+  it("claims nothing when two connections run the model, none does, or the prompt was not recorded", () => {
+    expect(claimFromRecord(record, [conn("a", "m"), conn("b", "m")])).toBeNull();
+    expect(claimFromRecord(record, [conn("a", "m", "r2")])).toBeNull();
+    expect(claimFromRecord({ ...record, prompt: null }, [conn("a", "m")])).toBeNull();
+  });
+
+  it("rebuilds a pipeline from its recorded stages, ending at the last stage's connection", () => {
+    const first = { role: "detector", model_id: "d", model_revision: "r1" };
+    const last = { role: "segmenter", model_id: "m", model_revision: "r1" };
+    expect(
+      claimFromRecord({ ...record, components: [first, last] }, [conn("a", "d"), conn("b", "m")]),
+    ).toEqual({
+      connection_id: "b",
+      prompt: "text_detect",
+      task: "detect",
+      components: [
+        { connection_id: "a", component: first },
+        { connection_id: "b", component: last },
+      ],
+    });
+    expect(claimFromRecord({ ...record, components: [first, last] }, [conn("b", "m")])).toBeNull();
   });
 });

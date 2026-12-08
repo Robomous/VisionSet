@@ -145,7 +145,8 @@ what `list_providers` offers for this machine. Only when the person names the mo
   text-prompt models. `visibility` is a different thing: a per-point `0` unlabeled, `1`
   occluded or `2` visible on a polyline or keypoints. Omit it when unknown, never send `null`,
   and never read a high confidence as visible or a low one as occluded.
-- Tracks and occurrences exist only for sequence sources, and no model proposes a track.
+- Tracks and occurrences exist only for sequence sources. `propose_tracks` runs a detector over a range and links its
+  boxes into tracks without writing anything; `accept_track_proposals` stores what it returned.
   `list_asset_occurrences(asset_id)` says which sources an asset sits in and at which position,
   and `list_frame_occurrences(source_id)` lists a source's positions in order. A track
   observes an annotation already written at one occurrence, so the same object is identified

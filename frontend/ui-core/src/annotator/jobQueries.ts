@@ -53,6 +53,7 @@ import {
   type PoseDocument,
   type ScanAnnotation,
   type ScanDocument,
+  type InferenceProvenance,
   type SuggestedBy,
 } from "@visionset/annotator";
 import {
@@ -690,6 +691,39 @@ export function acceptedClaims(
           ] as const,
         ],
   );
+}
+
+/**
+ * The claim a stored record supports when the page never saw its connection: the
+ * one configured connection running each named model and revision, or `null`.
+ *
+ * Never a guess. Two connections on one model, or none, name no connection, and
+ * the label is restored unclaimed as before. The server still checks the claim
+ * against the stored connection, so a resolution that is wrong is refused there.
+ */
+export function claimFromRecord(
+  inference: InferenceProvenance,
+  connections: readonly { readonly id: string; readonly model_id: string; readonly model_revision: string }[],
+): SuggestedBy | null {
+  const only = (model_id: string, model_revision: string): string | null => {
+    const same = connections.filter((one) => one.model_id === model_id && one.model_revision === model_revision);
+    return same.length === 1 ? same[0].id : null;
+  };
+  if (inference.prompt == null) return null;
+  const stages = inference.components ?? [];
+  if (stages.length === 0) {
+    const connection_id = only(inference.model_id, inference.model_revision);
+    return connection_id === null ? null : { connection_id, prompt: inference.prompt, task: inference.task };
+  }
+  const named = stages.map((component) => ({ connection_id: only(component.model_id, component.model_revision), component }));
+  const last = named[named.length - 1];
+  if (last.connection_id === null || named.some((one) => one.connection_id === null)) return null;
+  return {
+    connection_id: last.connection_id,
+    prompt: inference.prompt,
+    task: inference.task,
+    components: named.map((one) => ({ connection_id: one.connection_id as string, component: one.component })),
+  };
 }
 
 /** Warns of model labels a save re-created with no claim to record them by. */

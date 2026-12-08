@@ -29,11 +29,13 @@
  *
  * Four more variants, `polyline_3d`, `cuboid_3d`, `mask` and `keypoints`, never
  * enter that scene: `StoredGeometry` admits them, `parseAnnotation` parses them,
- * and `documentFromWire` leaves them out, so a job holding one loads and the image
- * editor never sends them back changed or deleted. On an image a host draws the
- * 3D ones read-only through `projectLabels3D`, against the asset's calibration,
- * and keypoints read-only through `keypointLabels`; a mask is not drawn. On a
- * scan a `cuboid_3d` is a `ScanAnnotation`, edited by the sibling engine under
+ * and `documentFromWire` leaves them out, so a job holding one loads and the scene
+ * never sends it back changed or deleted. `mask` and `keypoints` are editable
+ * all the same, with residence `layer` in `GEOMETRY_CAPABILITIES`: each lives in a
+ * native-workspace document of its own, edited by the adapter's `MaskLayer` and
+ * `PoseLayer`. The 3D two are `carried`; on an image a host draws them read-only
+ * through `projectLabels3D`, against the asset's calibration. On a scan a
+ * `cuboid_3d` is a `ScanAnnotation`, edited by the sibling engine under
  * `pointcloud/edit/` in a document of its own.
  *
  * A locally drawn annotation carries identity even though `AnnotationCreate` has
