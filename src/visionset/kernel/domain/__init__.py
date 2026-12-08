@@ -274,6 +274,7 @@ from visionset.kernel.domain.inference import (
     PRE_LABEL_LABEL_POLICY_KEY,
     PRE_LABEL_PROMPT_KEY,
     PRE_LABEL_REPLACE_KEY,
+    PRE_LABEL_SETTINGS,
     PRE_LABEL_TASK_KEY,
     RETARGETABLE_STATES,
     WEIGHT_DOWNLOAD_JOB_TYPE,
@@ -304,6 +305,7 @@ from visionset.kernel.domain.inference import (
     parse_allowed_hosts,
     parse_credential_envs,
     pre_label_job_payload,
+    pre_label_run_differences,
     precisions_for,
 )
 from visionset.kernel.domain.ingest import (
@@ -847,6 +849,7 @@ __all__ = [
     "PRE_LABEL_CONFIDENCE_KEY",
     "PRE_LABEL_GEOMETRIES_KEY",
     "PRE_LABEL_LABEL_POLICY_KEY",
+    "PRE_LABEL_SETTINGS",
     "PRE_LABEL_PROMPT_KEY",
     "PRE_LABEL_TASK_KEY",
     "PRE_LABEL_REPLACE_KEY",
@@ -876,6 +879,7 @@ __all__ = [
     "connection_job_payload",
     "default_origin",
     "pre_label_job_payload",
+    "pre_label_run_differences",
     "ASSET_MOVES",
     "ASSET_PROGRESS_TRANSITIONS",
     "BACKGROUND_JOB_TRANSITIONS",

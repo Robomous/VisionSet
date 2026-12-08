@@ -486,7 +486,9 @@ export interface paths {
          *     `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
          *     (an advisory, or no safetensors) — and
          *     a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
-         *     rather than running on the CPU. Each carries the platform and runtime in `detail`.
+         *     rather than running on the CPU. Each carries the platform and runtime in `detail`. A
+         *     connection of a kind nothing in this build runs answers 500
+         *     `INFERENCE_CONNECTION_NOT_RUNNABLE`.
          */
         get: operations["pre_label_plan"];
         put?: never;
@@ -522,9 +524,9 @@ export interface paths {
          *     a frame anyone edited, confirmed or skipped in this job is never touched,
          *     nor is one in the dataset or confirmed in another batch, open or completed
          *     (`assets_protected` counts them), and a frame the model now finds nothing on
-         *     returns to `unannotated`. A
-         *     replacing request arriving while a run is in flight joins that run,
-         *     whichever flag it carries.
+         *     returns to `unannotated`. An
+         *     equivalent request arriving while a run is in flight joins that run; one
+         *     asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
          *     **The batch's pinned schema is the prompt, narrowed to what this run
          *     writes.** The model is asked for each class the schema declares that admits
@@ -552,8 +554,9 @@ export interface paths {
          *     re-read the batch's assets. Progress on a row is counted in assets. There is
          *     no `Location` header, because there is no single row for it to name.
          *
-         *     **Everything a caller can be told now is told now**, and no refusal creates a
-         *     row — so a caller holding a row's id holds one that will run. These refusals
+         *     **Everything a caller can be told now is told now**, and no refusal checked up
+         *     front creates a row — so a caller holding a row's id holds one that will run.
+         *     These refusals
          *     are about the request, and the caller can act on each. They are checked in
          *     this order, and it is the order `pre_label` itself checks in, so a request
          *     wrong about the connection and the batch both always names the connection:
@@ -565,7 +568,8 @@ export interface paths {
          *     a `geometries` naming a shape the model does not
          *     produce is 422 `GEOMETRY_NOT_PRODUCED`; a batch that is not `in_annotation`
          *     is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the
-         *     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+         *     selected shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; an open job
+         *     with a live run asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
          *     These failures are about this installation rather than about the request, and answer 500
          *     carrying the message that says which: a machine without the optional local runtime is
@@ -581,10 +585,18 @@ export interface paths {
          *     there is no state here a caller can change, so the remedy is the one the message names.
          *
          *     **Asking twice joins the runs already in flight rather than starting second
-         *     ones.** A request arriving while a job here has a pre-labeling run queued or
-         *     running is answered with that run's row and `joined` true, so a double-click
-         *     and a second tab watch one run per job instead of paying for the same
-         *     inference twice.
+         *     ones.** An equivalent request arriving while a job here has a pre-labeling run
+         *     queued or running is answered with that run's row and `joined` true, so a
+         *     double-click and a second tab watch one run per job instead of paying for the
+         *     same inference twice. A request asked differently from any live run here is
+         *     409 `PRE_LABEL_RUN_CONFLICT`, refused whole before any row is written.
+         *
+         *     **The one refusal that can come after rows were written** is a run asked
+         *     differently that another caller starts on a later job while this launch is
+         *     queueing, or a job whose live run kept changing: 409 `PRE_LABEL_RUN_CONFLICT`
+         *     or 503 `WORKSPACE_BUSY`. The rows already queued or joined stay live and are
+         *     listed in `detail.launched` — `batch_id`, `annotation_job_id`, the row's
+         *     `job_id` and `joined` — so none is left unreported.
          */
         post: operations["pre_label_batch"];
         delete?: never;
@@ -2130,9 +2142,9 @@ export interface paths {
          *     a frame anyone edited, confirmed or skipped in this job is never touched,
          *     nor is one in the dataset or confirmed in another batch, open or completed
          *     (`assets_protected` counts them), and a frame the model now finds nothing on
-         *     returns to `unannotated`. A
-         *     replacing request arriving while a run is in flight joins that run,
-         *     whichever flag it carries.
+         *     returns to `unannotated`. An
+         *     equivalent request arriving while a run is in flight joins that run; one
+         *     asked differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
          *     **The batch's pinned schema is the prompt, narrowed to what this run
          *     writes.** The model is asked for each class the schema declares that admits
@@ -2177,7 +2189,8 @@ export interface paths {
          *     `BATCH_NOT_IN_ANNOTATION`; a job already `completed` is 409 `JOB_FINISHED`,
          *     and there is no remedy on this route — settled work is corrected through a
          *     new batch rather than reopened. A pinned schema with no class the selected
-         *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`.
+         *     shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`; a live run asked
+         *     differently is 409 `PRE_LABEL_RUN_CONFLICT`.
          *
          *     These failures are about this installation rather than about the request, and answer 500
          *     carrying the message that says which: a machine without the optional local runtime is
@@ -2193,10 +2206,14 @@ export interface paths {
          *     there is no state here a caller can change, so the remedy is the one the message names.
          *
          *     **Asking twice joins the run already in flight rather than starting a second
-         *     one.** A request arriving while this job has a pre-labeling run queued or
-         *     running is answered with that run's id, so a double-click and a second tab
-         *     watch one run instead of paying for the same inference twice — and so does
-         *     `POST /batches/{batch_id}/pre-label`, whose fan-out reaches this same job.
+         *     one.** An equivalent request — the same connection, floor, shapes, task,
+         *     prompt, label policy and `replace_model_labels` — arriving while this job has
+         *     a pre-labeling run queued or running is answered with that run's id, so a
+         *     double-click and a second tab watch one run instead of paying for the same
+         *     inference twice — and so does `POST /batches/{batch_id}/pre-label`, whose
+         *     fan-out reaches this same job. A request asked differently is 409
+         *     `PRE_LABEL_RUN_CONFLICT`, checked before any row is written and leaving the
+         *     live run untouched.
          */
         post: operations["pre_label_job"];
         delete?: never;
@@ -3005,9 +3022,15 @@ export interface paths {
          *     `batch_ids`, is 409 `BATCH_NOT_IN_ANNOTATION`; any selected batch whose
          *     pinned schema has no class the selected shapes can be written as is 409
          *     `SCHEMA_HAS_NO_DETECTABLE_CLASS`, and the message names the batch so the
-         *     caller can leave it out by name and ask again. A partly launched project
-         *     would leave rows the caller was never told about, which is why the whole
-         *     request is refused instead.
+         *     caller can leave it out by name and ask again; a selected job with a live run asked
+         *     differently is 409 `PRE_LABEL_RUN_CONFLICT`, while an equivalent live run is joined.
+         *
+         *     **One refusal can come after rows were written**: a differently asked run
+         *     another caller starts on a later job while this launch is queueing (409
+         *     `PRE_LABEL_RUN_CONFLICT`), or a job whose live run kept changing (503
+         *     `WORKSPACE_BUSY`). The rows already queued or joined stay live, and
+         *     `detail.launched` lists each — `batch_id`, `annotation_job_id`, the row's
+         *     `job_id` and `joined` — so the caller is told of every one.
          *
          *     What each run writes, passes over and counts is the single-batch launch's
          *     contract, `geometries` included; read `POST /batches/{batch_id}/pre-label`.

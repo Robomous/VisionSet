@@ -514,10 +514,26 @@ all run - see [background-jobs.md](background-jobs.md) for the `annotation.pre_l
 this is queued as over HTTP, and [mcp.md](mcp.md) for the synchronous `pre_label_batch` tool.
 
 Over HTTP, the server queues `annotation.pre_label` because it has a dispatcher. At a terminal,
-the same operation runs inline because there is no worker to claim a queued job. Interruption
-leaves only whole assets entered: an asset's labels and progress state commit together, and a
-later run considers only assets still untouched - plus, where it is asked to replace, those
-still `pre_labeled`.
+and from an MCP tool, the same operation runs inline because there is no worker to claim a queued
+job. Interruption leaves only whole assets entered: an asset's labels and progress state commit
+together, and a later run considers only assets still untouched - plus, where it is asked to
+replace, those still `pre_labeled`.
+
+**One live run per job, and the whole selection checked first.** All three surfaces go through
+`visionset.inference.prelabel_run`. A launch over a job, a batch or a project resolves the
+connection, the offers, every batch, job and pinned schema, and any live run asked differently
+*before* a provider is built or a row written, so a refusal on one job refuses the launch and
+changes nothing. A job holds at most one `queued` or `running` run, enforced by a unique index
+(migration 35) rather than by a read, so it holds across the server, the CLI and MCP on one
+workspace. A request asking the same thing (same connection, floor, task, prompt, shapes, label
+policy and `replace_model_labels`) **joins** the live run; one asking anything else is refused
+`PRE_LABEL_RUN_CONFLICT` (409) and the run is left alone: wait for it, or
+[cancel it](#pre-labeling), then ask again. REST still answers `202` with one row per job
+and `joined` per item. An inline surface reports every job in a fan-out report: `completed`,
+`joined`, `failed`, `cancelled` or `skipped`. A job failing is a line in the report, not an
+exception that hides the others; the jobs before it keep what they entered, so a launch over
+several jobs is never atomic. See
+[background-jobs.md](architecture/backend/jobs.md#one-live-pre-label-run-per-job).
 
 **The job remembers its own run.** `JobService.latest_pre_label_run` reads the queue for the most
 recent `annotation.pre_label` row naming this job - live or settled - and projects it as

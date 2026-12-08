@@ -33,14 +33,16 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, with_config
 
 from visionset import wire
 from visionset.inference import (
+    PreLabelParameters,
     geometry_selection,
     named_prompt,
     named_task,
-    pre_label_recorded,
+    prepare_job_launch,
     propose,
     propose_pipeline,
     propose_pose_pipeline,
     require_one_second_stage,
+    run_launch,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -70,7 +72,7 @@ from visionset.mcp.batches import (
     MinimumConfidenceChoice,
     PromptChoice,
     TaskChoice,
-    _pre_label_outcome,
+    _pre_label_item,
 )
 from visionset.wire import shapes
 from visionset.wire.inputs import OriginComponentInput
@@ -181,11 +183,15 @@ def pre_label_job(
     One forward pass per untouched asset, so expect minutes (send a `progressToken`
     to receive progress, or set a request timeout for the whole run). Only assets
     nothing has touched are labeled, at `pre_labeled`. Cancelling the request, or
-    `cancel_pre_label` from another call, stops it between whole frames and the
-    result reads `stopped_early` true; calling again resumes. `replace_model_labels`
-    also rewrites model labels on frames still `pre_labeled`, and cannot be undone.
-    Read `plan` in the result whenever `assets_labeled` is lower than expected;
-    `get_pre_label_plan` answers the same without running.
+    `cancel_pre_label`, stops it between frames: `cancelled` with `stopped_early`
+    true, or with no outcome fields if it was waiting on another call's run, which
+    goes on. Calling again resumes. `replace_model_labels` also rewrites unjudged
+    model labels and cannot be undone. Read `plan` when `assets_labeled` is low.
+
+    Another call running this job the same way is waited for: `joined` true with its
+    `run_id`, and a progress message names who holds it (a server's run is waited on
+    until that server finishes it or restarts). One running it differently is
+    refused (`PRE_LABEL_RUN_CONFLICT`). A run that fails is an error, not a result.
 
     Also refused: a batch that is not `in_annotation`, a `task` or `prompt` the
     model does not offer, and a deployment without the local runtime.
@@ -194,25 +200,32 @@ def pre_label_job(
     """
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved_connection = InferenceConnectionService(workspace).resolve(connection)
-        resolved_job = identifier(job_id, what="job_id")
-        counted = PreLabelProgress(report, 1)
-        outcome = pre_label_recorded(
+        launch = prepare_job_launch(
             workspace,
-            job_id=resolved_job,
-            connection_id=resolved_connection.id,
-            minimum_confidence=minimum_confidence,
-            replace_model_labels=replace_model_labels,
-            geometries=geometry_selection(geometries),
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            label_policy=label_policy,
-            on_plan=counted.planned,
-            on_progress=counted.asset_done,
+            identifier(job_id, what="job_id"),
+            PreLabelParameters(
+                connection_id=resolved_connection.id,
+                minimum_confidence=minimum_confidence,
+                replace_model_labels=replace_model_labels,
+                geometries=geometry_selection(geometries),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                label_policy=label_policy,
+            ),
+        )
+        counted = PreLabelProgress(report, 1)
+        fan_out = run_launch(
+            workspace,
+            launch,
+            on_plan=lambda _batch, _index, plan: counted.planned(plan),
+            on_progress=lambda _batch, done, total: counted.asset_done(done, total),
+            on_join=lambda _batch, _job, run_id, owner: counted.joined(run_id, owner),
             should_stop=call_cancelled,
             observer=pre_label_observer(Surface.MCP),
         )
         counted.finish()
-    return {"job_id": str(resolved_job), **_pre_label_outcome(outcome, counted.plans[0])}
+    fan_out.raise_for_failure()
+    return _pre_label_item(fan_out.items[0])
 
 
 def cancel_pre_label(job_id: JobRef) -> JobDetail:
@@ -225,8 +238,11 @@ def cancel_pre_label(job_id: JobRef) -> JobDetail:
     keeps its `pre_labeled` labels. Nothing is undone: remove or correct those labels as usual.
 
     Answers `get_job`'s shape. `pre_label_run.state` reads `cancelled` once the run has
-    stopped (a running one may still read `running` for a moment). A job with no live
-    run is answered unchanged, so cancelling twice is not an error.
+    stopped (a running one may still read `running` for a moment). A run whose process
+    is gone is only asked, and stays `running` until it is recovered: one a stopped
+    server held, at that server's next start; one held on another machine or under
+    Windows, never automatically. A job with no live run is answered unchanged, so
+    cancelling twice is not an error.
 
     Proposals are not runs: `propose_annotations` writes nothing and
     `accept_proposals` lands whole or not at all, so neither is cancelled here.

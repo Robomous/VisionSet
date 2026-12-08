@@ -28,6 +28,8 @@ from collections.abc import Collection
 from datetime import UTC, datetime
 from uuid import UUID
 
+from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE
+from visionset.kernel.adapters.process_owner import is_gone, is_owned
 from visionset.kernel.domain import (
     BACKGROUND_JOB_TRANSITIONS,
     BackgroundJob,
@@ -36,7 +38,7 @@ from visionset.kernel.domain import (
     BackgroundJobState,
     require_move,
 )
-from visionset.kernel.errors import BackgroundJobNotFound
+from visionset.kernel.errors import BackgroundJobNotFound, ConstraintViolated
 from visionset.kernel.ports.metadata_store import MetadataStore
 
 
@@ -79,10 +81,28 @@ class SqliteJobQueue:
         with self._store.unit_of_work() as uow:
             return uow.jobs.get(job_id)
 
-    def claim(self, worker: str) -> BackgroundJob | None:
+    def add_live(self, job: BackgroundJob) -> BackgroundJob | None:
+        """Insert under the store's live-run index; ``None`` when that index refuses it.
+
+        The index's name in SQLite's complaint is what separates its refusal from
+        any other constraint, which travels on unchanged.
+        """
+        try:
+            with self._store.unit_of_work() as uow:
+                return uow.jobs.add(job)
+        except ConstraintViolated as exc:
+            if str(PRE_LABEL_LIVE_UNIQUE.name) in str(exc):
+                return None
+            raise
+
+    def abandon(self, job_id: UUID, *, worker: str, reason: str) -> bool:
+        with self._store.unit_of_work() as uow:
+            return uow.abandon_job(job_id, worker=worker, reason=reason, now=datetime.now(UTC))
+
+    def claim(self, worker: str, *, job_id: UUID | None = None) -> BackgroundJob | None:
         """Delegate to the store's guarded ``UPDATE``. See ``claim_job``."""
         with self._store.unit_of_work() as uow:
-            return uow.claim_job(worker=worker, now=datetime.now(UTC))
+            return uow.claim_job(worker=worker, now=datetime.now(UTC), job_id=job_id)
 
     def finish(self, job_id: UUID, outcome: BackgroundJobOutcome) -> BackgroundJob:
         """Settle a running job, refusing anything the table does not allow.
@@ -122,10 +142,13 @@ class SqliteJobQueue:
             return self._require(uow.request_job_cancel(job_id, now=datetime.now(UTC)), job_id)
 
     def sweep_orphans(self, *, reason: str) -> list[BackgroundJob]:
-        """Fail every ``running`` row, and re-queue the idempotent ones as new jobs.
+        """Fail every orphaned ``running`` row, and re-queue the idempotent ones as new jobs.
 
         Exact rather than heuristic — see the port for the deployment fact that
-        licenses it. The re-enqueue is a fresh row on purpose: a retry is never
+        licenses it. A row naming an owner process that is still alive here (an
+        inline run beside this server) is not an orphan and is left running.
+
+        The re-enqueue is a fresh row on purpose: a retry is never
         the same row, so a list of jobs shows the crash *and* the recovery instead
         of one line that quietly changed its mind.
 
@@ -137,6 +160,8 @@ class SqliteJobQueue:
         with self._store.unit_of_work() as uow:
             for job in uow.jobs.list():
                 if job.state is not BackgroundJobState.RUNNING:
+                    continue
+                if is_owned(job.worker) and not is_gone(job.worker):
                     continue
                 settled.append(
                     uow.jobs.update(

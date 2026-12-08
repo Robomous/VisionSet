@@ -40,7 +40,7 @@ refusals, and handing a model the chance to meet all four buys nothing.
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import Annotated, Any, NotRequired
 from uuid import UUID
 
 from mcp.server.mcpserver import Context
@@ -49,18 +49,16 @@ from typing_extensions import TypedDict
 
 from visionset import wire
 from visionset.inference import (
-    OutputSelection,
-    PreLabelOutcome,
-    PreLabelPlan,
+    PreLabelFanOutReport,
+    PreLabelJobReport,
+    PreLabelParameters,
     geometry_selection,
     named_prompt,
     named_task,
-    open_jobs_of,
     planned,
-    pre_label_recorded,
-    pre_label_selection,
-    resolved_for,
-    select_pre_labelable,
+    prepare_batch_launch,
+    prepare_project_launch,
+    run_launch,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -124,29 +122,49 @@ class BatchDeleted(TypedDict):
 
 
 @closed
+class PreLabelErrorReport(TypedDict):
+    code: str | None
+    message: str
+
+
+@closed
 class PreLabelOutcomeReport(TypedDict):
-    assets_considered: int
-    assets_labeled: int
-    annotations_written: int
-    annotations_replaced: int
-    assets_protected: int
-    model_ref: str | None
-    stopped_early: bool
-    assets_skipped: int
-    regions_discarded: int
-    regions_out_of_bounds: int
-    plan: shapes.PreLabelPlan
+    job_id: str
+    status: str
+    joined: bool
+    run_id: str | None
+    error: NotRequired[PreLabelErrorReport]
+    assets_considered: NotRequired[int]
+    assets_labeled: NotRequired[int]
+    annotations_written: NotRequired[int]
+    annotations_replaced: NotRequired[int]
+    assets_protected: NotRequired[int]
+    model_ref: NotRequired[str | None]
+    stopped_early: NotRequired[bool]
+    assets_skipped: NotRequired[int]
+    regions_discarded: NotRequired[int]
+    regions_out_of_bounds: NotRequired[int]
+    plan: NotRequired[shapes.PreLabelPlan]
 
 
 @closed
 class JobPreLabelOutcome(PreLabelOutcomeReport):
+    pass
+
+
+@closed
+class PreLabelFailure(PreLabelErrorReport):
     job_id: str
+    batch_id: str
 
 
 @closed
 class BatchPreLabeled(TypedDict):
     items: list[JobPreLabelOutcome]
     annotations_written: int
+    counts: dict[str, int]
+    stopped: bool
+    failed: PreLabelFailure | None
 
 
 @closed
@@ -159,6 +177,9 @@ class ProjectBatchPreLabelOutcome(JobPreLabelOutcome):
 class ProjectPreLabeled(TypedDict):
     items: list[ProjectBatchPreLabelOutcome]
     annotations_written: int
+    counts: dict[str, int]
+    stopped: bool
+    failed: PreLabelFailure | None
 
 
 def _batch_payload(workspace: WorkspaceService, batch_id: UUID) -> BatchWithJobs:
@@ -481,21 +502,68 @@ which it would leave out, and what shapes it would write.
         )
 
 
-def _pre_label_outcome(outcome: PreLabelOutcome, plan: PreLabelPlan) -> PreLabelOutcomeReport:
-    """The one outcome shape ``pre_label_batch`` and ``pre_label_project`` both report."""
-    return {
-        "assets_considered": outcome.assets_considered,
-        "assets_labeled": outcome.assets_labeled,
-        "annotations_written": outcome.annotations_written,
-        "annotations_replaced": outcome.annotations_replaced,
-        "assets_protected": outcome.assets_protected,
-        "model_ref": outcome.model_ref,
-        "stopped_early": outcome.stopped_early,
-        "assets_skipped": outcome.assets_skipped,
-        "regions_discarded": outcome.regions_discarded,
-        "regions_out_of_bounds": outcome.regions_out_of_bounds,
-        "plan": wire.pre_label_plan(plan),
+def _pre_label_item(report: PreLabelJobReport) -> JobPreLabelOutcome:
+    """One job of a pre-label launch, in the item shape the three pre-label tools share."""
+    item: JobPreLabelOutcome = {
+        "job_id": str(report.job_id),
+        "status": report.status.value,
+        "joined": report.joined,
+        "run_id": None if report.run_id is None else str(report.run_id),
     }
+    if report.error is not None:
+        item["error"] = {"code": report.error.code, "message": report.error.message}
+    outcome = report.outcome
+    if outcome is not None:
+        item["assets_considered"] = outcome.assets_considered
+        item["assets_labeled"] = outcome.assets_labeled
+        item["annotations_written"] = outcome.annotations_written
+        item["annotations_replaced"] = outcome.annotations_replaced
+        item["assets_protected"] = outcome.assets_protected
+        item["model_ref"] = outcome.model_ref
+        item["stopped_early"] = outcome.stopped_early
+        item["assets_skipped"] = outcome.assets_skipped
+        item["regions_discarded"] = outcome.regions_discarded
+        item["regions_out_of_bounds"] = outcome.regions_out_of_bounds
+    if report.plan is not None:
+        item["plan"] = wire.pre_label_plan(report.plan)
+    return item
+
+
+def _pre_label_failure(fan_out: PreLabelFanOutReport) -> PreLabelFailure | None:
+    failed = fan_out.failure
+    if failed is None:
+        return None
+    error = failed.error
+    return {
+        "job_id": str(failed.job_id),
+        "batch_id": str(failed.batch_id),
+        "code": None if error is None else error.code,
+        "message": "the pre-label run failed" if error is None else error.message,
+    }
+
+
+def _pre_label_counts(fan_out: PreLabelFanOutReport) -> dict[str, int]:
+    return {status.value: count for status, count in fan_out.counts.items()}
+
+
+def _pre_label_parameters(
+    connection_id: UUID,
+    minimum_confidence: float | None,
+    replace_model_labels: bool,
+    geometries: list[GeometryType] | None,
+    task: str | None,
+    prompt: str | None,
+    label_policy: LabelPolicy,
+) -> PreLabelParameters:
+    return PreLabelParameters(
+        connection_id=connection_id,
+        minimum_confidence=minimum_confidence,
+        replace_model_labels=replace_model_labels,
+        geometries=geometry_selection(geometries),
+        task=named_task(task),
+        prompt=named_prompt(prompt),
+        label_policy=label_policy,
+    )
 
 
 def pre_label_batch(
@@ -523,56 +591,63 @@ def pre_label_batch(
 ) -> BatchPreLabeled:
     """Ask a model to label every untouched asset in a batch, one run per open job.
 
-    Blocks until every job is done (expect minutes for a batch of any size; send a
-    `progressToken` to receive progress, or set a request timeout for the whole run).
-    Each open job gets its own item in `items`; a `completed` job is passed over.
-    `pre_label_job` is the same run for one job. Call `get_pre_label_plan` first to
-    see which classes will be asked.
+    Blocks until every job is done (expect minutes; send a `progressToken` for
+    progress, or set a request timeout for the whole run). One item per open job in
+    `items`; a `completed` job is passed over. `pre_label_job` is the same run for
+    one job; `get_pre_label_plan` shows which classes will be asked.
 
-    The batch's pinned schema is the prompt. Only assets nothing has touched are
-    labeled, and results land at `pre_labeled`, never `annotated`. Cancelling the
-    request, or `cancel_pre_label` on a job, stops it between whole frames, and that
-    item reads `stopped_early` true; calling again resumes. `replace_model_labels`
-    also rewrites model labels on frames still `pre_labeled`, and cannot be undone.
-    Regions that cannot be written are discarded and counted (`regions_discarded`,
-    `regions_out_of_bounds`); read an item's `plan` whenever `assets_labeled` is
-    lower than expected.
+    Always a report: every item has a `status` (`completed`, `joined`, `failed`,
+    `cancelled`, `skipped`), `joined` and `run_id`; `counts` tallies them. A failed
+    job stops the run, later jobs read `skipped`, earlier ones keep what they wrote,
+    and `failed` names the first failure, so check it. `failed`, `skipped` and a
+    `cancelled` wait on another call's run carry no outcome fields. A job another call
+    runs the same way is waited for (`joined`); one run differently refuses the call
+    (`PRE_LABEL_RUN_CONFLICT`), or is a `failed` item if it started after the check.
 
-    Refused before anything runs: a batch that is not `in_annotation`, a connection
-    whose model answers places rather than words, a schema with nothing askable, and
-    a deployment without the local runtime (the message has the install command).
+    Only assets nothing has touched are labeled, at `pre_labeled`. Cancelling the
+    request, or `cancel_pre_label`, stops a job between frames (`stopped_early`);
+    calling again resumes. `replace_model_labels` also rewrites unjudged model labels
+    and cannot be undone. Read an item's `plan` when `assets_labeled` is low.
+
+    Refused before anything runs: a batch not `in_annotation`, a model that answers
+    places rather than words, a schema with nothing askable, and a deployment without
+    the local runtime.
 
     Details: visionset://pre-labeling
     """
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved_connection = InferenceConnectionService(workspace).resolve(connection)
-        batch_uuid = identifier(batch_id, what="batch_id")
-        BatchService(workspace).require_pre_labelable(batch_uuid)
-        items: list[JobPreLabelOutcome] = []
-        jobs = open_jobs_of(workspace, batch_uuid)
-        counted = PreLabelProgress(report, len(jobs))
-        observer = pre_label_observer(Surface.MCP)
-        for job in jobs:
-            if call_cancelled():
-                break
-            outcome = pre_label_recorded(
-                workspace,
-                job_id=job.id,
-                connection_id=resolved_connection.id,
-                minimum_confidence=minimum_confidence,
-                replace_model_labels=replace_model_labels,
-                geometries=geometry_selection(geometries),
-                task=named_task(task),
-                prompt=named_prompt(prompt),
-                label_policy=label_policy,
-                on_plan=counted.planned,
-                on_progress=counted.asset_done,
-                should_stop=call_cancelled,
-                observer=observer,
-            )
-            items.append({"job_id": str(job.id), **_pre_label_outcome(outcome, counted.plans[-1])})
+        launch = prepare_batch_launch(
+            workspace,
+            identifier(batch_id, what="batch_id"),
+            _pre_label_parameters(
+                resolved_connection.id,
+                minimum_confidence,
+                replace_model_labels,
+                geometries,
+                task,
+                prompt,
+                label_policy,
+            ),
+        )
+        counted = PreLabelProgress(report, len(launch.targets))
+        fan_out = run_launch(
+            workspace,
+            launch,
+            on_plan=lambda _batch, _index, plan: counted.planned(plan),
+            on_progress=lambda _batch, done, total: counted.asset_done(done, total),
+            on_join=lambda _batch, _job, run_id, owner: counted.joined(run_id, owner),
+            should_stop=call_cancelled,
+            observer=pre_label_observer(Surface.MCP),
+        )
         counted.finish()
-    return {"items": items, "annotations_written": sum(i["annotations_written"] for i in items)}
+    return {
+        "items": [_pre_label_item(item) for item in fan_out.items],
+        "annotations_written": fan_out.annotations_written,
+        "counts": _pre_label_counts(fan_out),
+        "stopped": fan_out.stopped,
+        "failed": _pre_label_failure(fan_out),
+    }
 
 
 def pre_label_project(
@@ -613,58 +688,57 @@ def pre_label_project(
     Assets in no batch are not reached; cut a batch first (`create_batch`,
     `approve_batch`, `start_batch`).
 
-    Cancelling and progress work as for `pre_label_batch`.
+    Cancelling, progress and the report (`items`, `counts`, `stopped`, `failed`) work
+    as for `pre_label_batch`; each item also has its `batch_id` and `batch_name`.
 
     Details: visionset://pre-labeling
     """
     with opened_workspace() as workspace, reporting(ctx) as report:
         resolved = ProjectService(workspace).resolve(project)
         resolved_connection = InferenceConnectionService(workspace).resolve(connection)
-        offers = resolved_for(
-            workspace,
-            resolved_connection.id,
-            OutputSelection(
-                task=named_task(task),
-                prompt=named_prompt(prompt),
-                geometries=geometry_selection(geometries),
-                label_policy=label_policy,
-            ),
-        )
-        selected = select_pre_labelable(
+        launch = prepare_project_launch(
             workspace,
             resolved.id,
-            offers.produces,
-            None if batch_ids is None else [identifier(one, what="batch_id") for one in batch_ids],
-            offers.tasks,
+            _pre_label_parameters(
+                resolved_connection.id,
+                minimum_confidence,
+                False,
+                geometries,
+                task,
+                prompt,
+                label_policy,
+            ),
+            batch_ids=(
+                None
+                if batch_ids is None
+                else [identifier(one, what="batch_id") for one in batch_ids]
+            ),
         )
-        counted = PreLabelProgress(report, None)
-        ran = pre_label_selection(
+        counted = PreLabelProgress(report, len(launch.targets))
+        fan_out = run_launch(
             workspace,
-            selected,
-            connection_id=resolved_connection.id,
-            minimum_confidence=minimum_confidence,
-            geometries=geometry_selection(geometries),
-            task=named_task(task),
-            prompt=named_prompt(prompt),
-            label_policy=label_policy,
+            launch,
             on_plan=lambda _batch, _index, plan: counted.planned(plan),
             on_progress=lambda _batch, done, total: counted.asset_done(done, total),
+            on_join=lambda _batch, _job, run_id, owner: counted.joined(run_id, owner),
             should_stop=call_cancelled,
             observer=pre_label_observer(Surface.MCP),
         )
         counted.finish()
-        items: list[ProjectBatchPreLabelOutcome] = [
-            {
-                "batch_id": str(job.batch.id),
-                "batch_name": job.batch.name,
-                "job_id": str(job.job_id),
-                **_pre_label_outcome(job.outcome, job.plan),
-            }
-            for job in ran
-        ]
+    items: list[ProjectBatchPreLabelOutcome] = [
+        {
+            **_pre_label_item(item),
+            "batch_id": str(item.batch_id),
+            "batch_name": item.batch.name,
+        }
+        for item in fan_out.items
+    ]
     return {
         "items": items,
-        "annotations_written": sum(item["annotations_written"] for item in items),
+        "annotations_written": fan_out.annotations_written,
+        "counts": _pre_label_counts(fan_out),
+        "stopped": fan_out.stopped,
+        "failed": _pre_label_failure(fan_out),
     }
 
 

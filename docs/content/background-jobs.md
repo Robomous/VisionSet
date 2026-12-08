@@ -44,7 +44,10 @@ pre-labeling, where the other two count bytes and files. None of the CLI
 equivalents queues: `visionset inference download`, `visionset inference
 check-integrity`, `visionset job pre-label`, `visionset batch pre-label`, and
 `visionset project pre-label` run their shared bodies inline because a terminal has
-no worker.
+no worker. The MCP pre-label tools run inline too. An inline pre-label run is still
+a row: it is written `running` and its `worker` names its process as
+`inline:<machine>:<pid>:<start ticks>`, so it takes part in the one-live-run rule below
+and a crash leaves a row that says whose it was.
 
 **A pre-labeling row is keyed by the annotation job it is over**, `annotation_job_id`
 in its payload beside the `batch_id` that leads to the pinned schema. A batch is
@@ -53,15 +56,44 @@ a fan-out: `POST /batches/{id}/pre-label` queues one row per open job of the bat
 `POST /projects/{id}/batches/pre-label` one per open job of every selected batch,
 and each row is polled and cancelled on its own.
 
-The three pre-labeling launches, the weight download, the integrity check and the
-thumbnail backfill (one live pass per project) are the only launchers that **join a run instead of starting a second one** — and both
-fan-outs join per job: asked for a kind this connection or this job already has
-queued or running, the route answers with that job. It is the
-route's own read of the queue rather than anything `enqueue` does, so every other
-launcher above queues a fresh job each time it is asked — and because nothing
-brackets the read and the enqueue, even these coalesce the ordinary repetition
-rather than guaranteeing uniqueness. `docs/content/inference.md` and
-`docs/content/batches.md` say what that buys and what it deliberately does not refuse.
+**One live pre-label run per annotation job, whoever launched it.** Migration 35 adds a partial
+unique index, `uq_job_live_pre_label`, over the job in the payload of every `queued` or `running`
+`annotation.pre_label` row, so the insert itself is the test and the REST launch, the CLI and MCP
+cannot both win it, even from separate processes sharing one workspace file. The loser reads the
+live run: asked the same way (same connection, resolved floor, task, prompt, geometries, label
+policy and `replace_model_labels`), it **joins** it; asked any other way it is refused
+`PRE_LABEL_RUN_CONFLICT` (409) naming what differs, and nothing is written. The refusal comes
+before any row of a fan-out, so a conflict on one job refuses the whole launch. The scope is one
+workspace on one machine; nothing here claims more.
+
+Joining differs by caller:
+
+- **REST** answers the live row, `joined: true` on the item, still `202`, and the browser polls it.
+- **CLI and MCP** (inline) wait for the live row to settle, honouring their own interrupt without
+  cancelling the other caller's run, and report the job `joined`. A live row still `queued` is
+  claimed and run by the inline caller, which may have no dispatcher to wait for.
+
+```mermaid
+flowchart TD
+    Ask["a pre-label launch: REST, CLI or MCP"] --> Pre["shared preflight over the whole selection<br/>connection, offers, batches, jobs, pinned schemas,<br/>live runs asked differently"]
+    Pre -->|"any refusal"| Refused["nothing written, no provider built"]
+    Pre --> Per["per job: insert under uq_job_live_pre_label"]
+    Per -->|"inserted"| Mine["a new row"]
+    Per -->|"index refused it"| Live["read the live run"]
+    Live -->|"asked the same way"| Join["join it"]
+    Live -->|"asked differently"| Conflict["PRE_LABEL_RUN_CONFLICT 409"]
+    Mine --> Who{"caller?"}
+    Join --> Who
+    Who -->|"REST"| Queue["202 + the row; the dispatcher runs it"]
+    Who -->|"CLI, MCP"| Inline["run inline as worker inline:host:pid:ticks,<br/>or wait for the live row to settle"]
+```
+
+The weight download, the integrity check and the thumbnail backfill (one live pass per project)
+also **join a run instead of starting a second one**, but by the route's own read of the queue
+rather than by an index: nothing brackets the read and the enqueue, so these coalesce the
+ordinary repetition rather than guaranteeing uniqueness. Every other launcher above queues a
+fresh job each time it is asked. `docs/content/inference.md` and `docs/content/batches.md` say
+what that buys and what it deliberately does not refuse.
 
 Release verification, publication, and batch promotion complete within the request.
 
@@ -168,14 +200,15 @@ is tested against a fake provider pool; a killed real process is simulated by a 
 abandoned loop, not by killing a worker. See the
 [sequence](architecture/backend/jobs.md#pre-label-cancellation-and-restart).
 
-**Two runs over the same frames label each frame once.** Nothing locks a batch against a second
-launch. Each frame is still written by one guarded transaction, so when two runs reach the same
-frame the first writes it and the second finds it no longer `unannotated`, counts it skipped, and
-moves on: every frame ends `pre_labeled` with exactly one set of labels, and the two runs' labeled
-counts add up to the batch. A run that dies on a model error, such as `INFERENCE_OUT_OF_MEMORY`,
-leaves the frames before it written and the rest untouched, and a later run finishes them
-(`tests/inference/test_prelabel_resource_and_concurrency.py`). Tested with a fake provider; a
-failure in the middle of a frame's own write is not exercised, because the fake fails before it.
+**Two runs over the same frames label each frame once.** Two *live* runs of one job can no longer
+exist (see above), but runs of different jobs, or a run and a later one over frames the first left,
+still meet the same frames. Each frame is written by one guarded transaction, so the first writes
+it and the second finds it no longer `unannotated`, counts it skipped, and moves on: every frame
+ends `pre_labeled` with exactly one set of labels. A run that dies on a model error, such as
+`INFERENCE_OUT_OF_MEMORY`, leaves the frames before it written and the rest untouched, and a later
+run finishes them (`tests/inference/test_prelabel_resource_and_concurrency.py`). Tested with a fake
+provider; a failure in the middle of a frame's own write is not exercised, because the fake fails
+before it.
 
 **Progress is throttled.** At most one write per `VISIONSET_JOB_PROGRESS_MIN_INTERVAL_S`
 (half a second by default). `IngestService._record_progress` writes after every
@@ -207,6 +240,14 @@ flowchart TD
     Broken --> Pool["the pool is now broken: every later claim fails at once<br/>until the server is restarted"]
 ```
 
+- **A stale inline row.** A CLI or MCP run killed mid-flight leaves its row `running` with its
+  `worker` naming the dead process. Whoever meets it next, an inline launch of the same job or the
+  server's start-up sweep, settles it `failed` ("the process running this pre-label run ended
+  without settling it") when that process is provably gone, and the sweep leaves a live owner's row
+  alone. Honest limits: this is one machine; a row naming another host is never judged dead; a
+  row the dispatcher held records no pid and waits for that server's next start; Windows has no
+  side-effect-free pid liveness, so an inline row there is never judged dead; and where the platform
+  gives no start time a reused pid reads alive, erring toward never running twice.
 - **A server restart** is the upper path. The orphan sweep logs what it settled and publishes no
   `BackgroundJobFailed`; the failed row is the record.
 - **A killed worker under a live server** fails its job through the pool's own error and

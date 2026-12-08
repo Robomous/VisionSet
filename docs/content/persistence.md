@@ -216,7 +216,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 34
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 35
 ```
 
 **Generation 1 is the baseline, and the thirty-three entries after it are ordinary migrations.** An
@@ -334,6 +334,14 @@ stages of a composite label as JSON ([annotations.md](annotations.md#provenance-
 It is additive: an existing row keeps its id and reads as no stages, a single-model row written
 afterwards keeps the id it always had, and only a composite record gets an id that includes its
 stages.
+Migration 35 creates the partial unique index `uq_job_live_pre_label` over the annotation job named
+in the payload of every `queued` or `running` `annotation.pre_label` row, so a job holds at most
+one live pre-label run
+([background-jobs.md](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
+A file may already hold two live rows for one job, since an inline run never joined one; per job
+the oldest `running` row stands (else the oldest `queued` one) and each other live row is settled
+with a reason, a `queued` one `cancelled` and a `running` one `failed`. Nothing else is rewritten,
+and a second pass is a no-op.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

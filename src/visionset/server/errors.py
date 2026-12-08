@@ -138,6 +138,8 @@ from visionset.kernel import (
     OccurrenceAlreadyObserved,
     PipelineConnectionReused,
     PoseAnswerMisaligned,
+    PreLabelRunConflict,
+    PreLabelRunFailed,
     PreprocessingDriverNotFound,
     PreprocessingRecipeNameTaken,
     PreprocessingRecipeNotFound,
@@ -398,6 +400,12 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # a client that reads this code offers a correction batch rather than a
     # resubmit. Which is why it is its own code and not folded into either.
     JobFinished: _Http(409),
+    # One live run per job: a request asking differently is refused while it is
+    # live, and the remedy — wait, or cancel it — is about state, not the body.
+    PreLabelRunConflict: _Http(409),
+    # Only a fan-out a surface turns into an error raises it; the joined run's
+    # row names its own reason, and asking again starts a new run.
+    PreLabelRunFailed: _Http(409),
     BatchNotComplete: _Http(409),
     JobNotComplete: _Http(409),
     EmptyBatch: _Http(409),

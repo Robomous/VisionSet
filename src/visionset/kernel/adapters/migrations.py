@@ -68,14 +68,21 @@ import json
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any, Final
 from uuid import uuid4
 
 from sqlalchemy import Connection, inspect, literal_column, select, text
 from sqlalchemy.schema import CreateColumn, CreateIndex
 
-from visionset.kernel.adapters._tables import SOURCE_ORIGIN_UNIQUE, Base
-from visionset.kernel.domain import ConnectionType, default_origin
+from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE, SOURCE_ORIGIN_UNIQUE, Base
+from visionset.kernel.domain import (
+    ANNOTATION_JOB_KEY,
+    PRE_LABEL_JOB_TYPE,
+    BackgroundJobState,
+    ConnectionType,
+    default_origin,
+)
 from visionset.kernel.errors import WorkspaceCorrupt, WorkspaceSchemaMismatch
 
 
@@ -765,6 +772,62 @@ def _add_inference_components(connection: Connection) -> None:
     _add_column(connection, "inference_provenance", "components")
 
 
+_SUPERSEDED_RUN: Final = (
+    "another pre-label run of this job was live when the store began allowing one; "
+    "this one was settled so the other could stand"
+)
+
+
+def _add_live_pre_label_index(connection: Connection) -> None:
+    """``uq_job_live_pre_label``: at most one live pre-labeling run per annotation job.
+
+    A file may already hold two — an inline run never joined a live row before
+    this — and the index cannot be created over them. Per job, the oldest
+    ``running`` row stands, else the oldest ``queued`` one; every other live row
+    is settled with the reason, a ``queued`` one ``cancelled`` (it never started)
+    and a ``running`` one ``failed``. Its process, if still alive, then finds the
+    row settled and its receipt refused, which the inline runner tolerates.
+    Idempotent: a second pass finds one live row per job and the index present.
+    """
+    rows = connection.execute(
+        text(
+            "SELECT id, json_extract(payload, :key) AS job, state FROM job"
+            " WHERE type = :type AND state IN (:queued, :running)"
+            " ORDER BY state = :running DESC, created_at, rowid"
+        ),
+        {
+            "key": f"$.{ANNOTATION_JOB_KEY}",
+            "type": PRE_LABEL_JOB_TYPE,
+            "queued": BackgroundJobState.QUEUED.value,
+            "running": BackgroundJobState.RUNNING.value,
+        },
+    ).all()
+    standing: set[object] = set()
+    finished_at = datetime.now(UTC).isoformat()
+    for row_id, job, state in rows:
+        if job is None or job not in standing:
+            standing.add(job)
+            continue
+        settled = (
+            BackgroundJobState.CANCELLED
+            if state == BackgroundJobState.QUEUED.value
+            else BackgroundJobState.FAILED
+        )
+        connection.execute(
+            text(
+                "UPDATE job SET state = :state, error = :error, finished_at = :finished_at"
+                " WHERE id = :id"
+            ),
+            {
+                "state": settled.value,
+                "error": _SUPERSEDED_RUN,
+                "finished_at": finished_at,
+                "id": row_id,
+            },
+        )
+    connection.execute(CreateIndex(PRE_LABEL_LIVE_UNIQUE, if_not_exists=True))
+
+
 def _restore(connection: Connection, name: str) -> None:
     listed = ", ".join(Base.metadata.tables[name].columns.keys())
     connection.execute(
@@ -814,6 +877,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
     Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
+    Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

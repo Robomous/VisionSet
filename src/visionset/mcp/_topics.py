@@ -138,9 +138,11 @@ commits or rolls back whole and the run's row reads `cancelled` in `get_job`'s
 `pre_label_run`. Cancelling a `pre_label_batch` or `pre_label_project` request also
 starts no further job; `cancel_pre_label` stops only the job it names, so a batch or
 project call still running goes on to its next job. Cancelling a job with no live run
-changes nothing. `propose_annotations` and `accept_proposals` are
-not runs: a proposal writes nothing, and an acceptance is one transaction that lands
-whole or not at all, so neither has anything to cancel.
+changes nothing. A run whose process is gone only stops once it is recovered: one a
+stopped server held is settled at that server's next start, and one held on another
+machine or under Windows is never settled automatically. `propose_annotations` and
+`accept_proposals` are not runs: a proposal writes nothing, and an acceptance is one
+transaction that lands whole or not at all, so neither has anything to cancel.
 
 ## Batch versus job
 
@@ -151,6 +153,29 @@ the top is the total. `pre_label_job` is the same run for one job and refuses a
 `completed` one: naming a job is a decision to run it, and a finished one has
 nothing left to write. The schema is pinned to the batch, so both ask the same
 classes.
+
+The whole selection is checked before anything runs, so a refusal leaves the
+workspace as it was. A job that already has a live run asked the same way is not run
+twice: the call waits for that run and reports the item `joined` (with its `run_id`),
+and a progress message names the run and who holds it. A run a server's dispatcher
+holds is waited on until that server finishes it or restarts. A run another caller
+queued that nothing has started is run by this call instead: `completed`, with
+`joined` true. Settings are compared as resolved, so leaving `task`, `prompt` or
+`geometries` unset matches a run that named what they resolve to. A live run asked
+differently (another connection floor, task, prompt, geometries,
+`replace_model_labels` or label policy) is refused with `PRE_LABEL_RUN_CONFLICT`,
+naming what differs; wait for it or `cancel_pre_label` it, then call again. One that
+starts after the up-front check reaches its job as a `failed` item with that code.
+
+`pre_label_batch` and `pre_label_project` always answer with a report, even when a job
+fails part way. Each item has a `status` (`completed`, `joined`, `failed`, `cancelled`,
+`skipped`), `joined`, `run_id` and, for a failure, `error` with `code` and `message`;
+`failed` and `skipped` items lack the outcome counters, and so does a `cancelled` item
+whose call stopped while waiting on another call's run. `counts` tallies the
+statuses, `stopped` is true when the call itself was cancelled, and `failed` names the
+first failure. A failure stops the run and the later jobs read `skipped`; earlier jobs
+keep their labels, so the report is not atomic. Fix the cause and call again, which
+resumes. `pre_label_job` has one job, so a failure there is an ordinary error.
 
 ## Task and prompt
 

@@ -30,10 +30,8 @@ judged in this batch.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from contextlib import suppress
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import Final, Protocol
+from typing import Final
 from uuid import UUID
 
 from pydantic import JsonValue
@@ -41,10 +39,8 @@ from pydantic import JsonValue
 from visionset.inference.families import WORDS
 from visionset.inference.names import colliding_names
 from visionset.inference.providers import ProviderPool, resident
-from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
-    PRE_LABEL_JOB_TYPE,
     PRE_LABELABLE_STATES,
     TASK_GEOMETRIES,
     Annotation,
@@ -52,15 +48,13 @@ from visionset.kernel.domain import (
     AnnotationSchema,
     AssetPrediction,
     AssetProgress,
-    BackgroundJob,
-    BackgroundJobOutcome,
-    BackgroundJobState,
     Batch,
     ClassificationGeometry,
     ClassListPrompt,
     CompatibilityQuestion,
     Geometry,
     GeometryType,
+    InferenceConnection,
     InferenceProvenance,
     KeypointsGeometry,
     LabelClass,
@@ -77,12 +71,10 @@ from visionset.kernel.domain import (
     TextPrompt,
     compatible_offers,
     media_type_of,
-    pre_label_job_payload,
     shapes_of,
 )
 from visionset.kernel.domain.geometry import geometry_intersects_asset
 from visionset.kernel.domain.vocabulary import OpenVocabulary
-from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
     AssetNotWritable,
     BatchNotFound,
@@ -92,7 +84,6 @@ from visionset.kernel.errors import (
     SchemaHasNoDetectableClass,
     UnsupportedPrompt,
     UnsupportedTask,
-    VisionSetError,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import ModelProvider
@@ -916,6 +907,121 @@ def planned(
     return plan_for(schema, offers)
 
 
+@dataclass(frozen=True, slots=True)
+class PreLabelParameters:
+    """What a caller asks a run for, as asked: the execution parameters of one launch.
+
+    ``minimum_confidence`` ``None`` is resolved against the offers by
+    :func:`prepare_connection`; everything else is carried as given.
+    """
+
+    connection_id: UUID
+    minimum_confidence: float | None = None
+    replace_model_labels: bool = False
+    geometries: frozenset[GeometryType] | None = None
+    task: Task | None = None
+    prompt: ModelCapability | None = None
+    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL
+
+    @property
+    def selection(self) -> OutputSelection:
+        return OutputSelection(
+            task=self.task,
+            prompt=self.prompt,
+            geometries=self.geometries,
+            label_policy=self.label_policy,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedConnection:
+    """A connection whose model can be asked what a launch asks, and the floor it applies.
+
+    ``declared`` is what its family declares, kept so another selection can be
+    resolved against the same model without asking the pool again.
+    """
+
+    connection: InferenceConnection
+    offers: ResolvedOffers
+    minimum_confidence: float
+    declared: ServedFamily | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class PreLabelTarget:
+    """One job a launch will run over, with the schema and plan its batch pins.
+
+    ``index`` is the job's place among its batch's open jobs.
+    """
+
+    batch: Batch
+    job: AnnotationJob
+    index: int
+    schema: AnnotationSchema
+    plan: PreLabelPlan
+
+
+def pool_of(pool: ProviderPool | None) -> ProviderPool:
+    """``pool``, or the process's resident one, looked up when asked rather than at import."""
+    return pool or resident()
+
+
+def prepare_connection(
+    workspace: WorkspaceService,
+    parameters: PreLabelParameters,
+    *,
+    pool: ProviderPool | None = None,
+) -> PreparedConnection:
+    """The connection and the offers it answers ``parameters`` with. Resolved, never built.
+
+    The pool's ``served`` is the gate every run passes: it refuses a connection
+    that is not set up, a runtime that is missing, unsupported or under
+    advisory, a device that is not here and damaged weights, and loads nothing.
+
+    Raises:
+        InferenceConnectionNotFound: no such connection.
+        InferenceConnectionNotSetUp: its weights are not here, or its endpoint
+            has not been asked what it answers.
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        LocalInferenceUnavailable: a local connection on a machine without the
+            optional runtime.
+        InferenceDeviceUnavailable: a local connection whose device is not here.
+        UnsupportedTask: the model has no offer for the task, or ``single_label``
+            is asked of offers that do not only classify.
+        UnsupportedPrompt: no offer answers with a prompt a schema can be turned into.
+        GeometryNotProduced: the selection names a shape the model does not produce.
+    """
+    connection = InferenceConnectionService(workspace).get(parameters.connection_id)
+    declared = pool_of(pool).served(connection, workspace_root=workspace.root)
+    offers = resolve_offers(declared, parameters.selection, connection_name=connection.name)
+    return PreparedConnection(
+        connection,
+        offers,
+        minimum_confidence_for(parameters.minimum_confidence, offers.tasks),
+        declared,
+    )
+
+
+def target_for(
+    workspace: WorkspaceService, prepared: PreparedConnection, job_id: UUID, *, index: int = 0
+) -> PreLabelTarget:
+    """The job, if a run of ``prepared`` may enter it now, with its schema and plan.
+
+    Raises:
+        JobNotFound: no such job in this workspace.
+        BatchNotInAnnotation: the job's batch is not open for annotation.
+        JobFinished: the job is completed.
+        WorkspaceCorrupt: the batch is open but pinned no schema version.
+        SchemaHasNoDetectableClass: the pinned schema holds no class a shape
+            this model produces could be written as.
+    """
+    job, batch = JobService(workspace).require_pre_labelable(job_id)
+    schema = require_detectable_schema(
+        workspace, batch, prepared.offers.produces, prepared.offers.tasks
+    )
+    return PreLabelTarget(batch, job, index, schema, plan_for(schema, prepared.offers))
+
+
 def pre_label(
     workspace: WorkspaceService,
     *,
@@ -1006,32 +1112,66 @@ def pre_label(
         SchemaHasNoDetectableClass: the pinned schema holds no class a shape
             this model produces could be written as.
     """
-    connection = InferenceConnectionService(workspace).get(connection_id)
-    resolved = pool or resident()
-    selection = OutputSelection(
-        task=task, prompt=prompt, geometries=geometries, label_policy=label_policy
+    parameters = PreLabelParameters(
+        connection_id=connection_id,
+        minimum_confidence=minimum_confidence,
+        replace_model_labels=replace_model_labels,
+        geometries=geometries,
+        task=task,
+        prompt=prompt,
+        label_policy=label_policy,
     )
-    offers = resolve_offers(
-        resolved.served(connection, workspace_root=workspace.root),
-        selection,
-        connection_name=connection.name,
+    prepared = prepare_connection(workspace, parameters, pool=pool)
+    target = target_for(workspace, prepared, job_id)
+    if on_plan is not None:
+        on_plan(target.plan)
+    return execute_pre_label(
+        workspace,
+        parameters,
+        prepared,
+        target,
+        on_progress=on_progress,
+        should_stop=should_stop,
+        pool=pool,
     )
-    floor = minimum_confidence_for(minimum_confidence, offers.tasks)
-    runner = resolved.get(connection, workspace_root=workspace.root)
+
+
+def execute_pre_label(
+    workspace: WorkspaceService,
+    parameters: PreLabelParameters,
+    prepared: PreparedConnection,
+    target: PreLabelTarget,
+    *,
+    on_progress: Callable[[int, int], None] | None = None,
+    should_stop: Callable[[], bool] | None = None,
+    pool: ProviderPool | None = None,
+) -> PreLabelOutcome:
+    """Run an already prepared target: build the runner, then enter what it finds.
+
+    The job and its batch are read again here, so a job finished or a batch
+    closed between the preparation and this run is refused before a forward pass.
+
+    Raises:
+        InferenceConnectionNotRunnable: nothing here runs that kind.
+        UnsupportedPrompt: the built runner answers places, not words.
+        JobNotFound, BatchNotInAnnotation, JobFinished: as :func:`target_for`.
+    """
+    connection = prepared.connection
+    offers = prepared.offers
+    floor = prepared.minimum_confidence
+    plan = target.plan
+    schema = target.schema
+    task = parameters.task
+    geometries = parameters.geometries
+    label_policy = parameters.label_policy
+    replace_model_labels = parameters.replace_model_labels
+    runner = pool_of(pool).get(connection, workspace_root=workspace.root)
     if not isinstance(runner, ModelProvider):
         # Refused here rather than inside the adapter, because the adapter it
         # would reach has no `predict` to refuse from. The split between the two
         # ports is what makes this checkable before anything loads.
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
-
-    job, batch = JobService(workspace).require_pre_labelable(job_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
-    # Announced from inside the run rather than derived by the caller, so the
-    # plan a surface reports is the one this run is about to prompt with and the
-    # order the refusals above arrive in is left alone.
-    plan = plan_for(schema, offers)
-    if on_plan is not None:
-        on_plan(plan)
+    job, batch = JobService(workspace).require_pre_labelable(target.job.id)
     asked = prompt_for(plan.prompt, plan.asked)
     classes = class_by_answer({phrase: phrase for phrase in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
@@ -1214,160 +1354,32 @@ def outcome_result(
     }
 
 
-INLINE_WORKER: Final = "inline"
-"""The ``worker`` an inline run's row names: no dispatcher claimed it."""
+def outcome_of(result: Mapping[str, JsonValue]) -> PreLabelOutcome | None:
+    """The outcome a settled row's ``result`` records; ``None`` when it records none.
 
-
-class RecordedRunObserver(Protocol):
-    """Told when an inline run's row is written and when it is settled. Never raises."""
-
-    def recorded(self, row: BackgroundJob) -> None: ...
-
-    def settled(
-        self, row: BackgroundJob, outcome: BackgroundJobOutcome, error: BaseException | None
-    ) -> None: ...
-
-
-def pre_label_recorded(
-    workspace: WorkspaceService,
-    *,
-    job_id: UUID,
-    connection_id: UUID,
-    minimum_confidence: float | None = None,
-    replace_model_labels: bool = False,
-    geometries: frozenset[GeometryType] | None = None,
-    task: Task | None = None,
-    prompt: ModelCapability | None = None,
-    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
-    on_plan: Callable[[PreLabelPlan], None] | None = None,
-    on_progress: Callable[[int, int], None] | None = None,
-    should_stop: Callable[[], bool] | None = None,
-    pool: ProviderPool | None = None,
-    observer: RecordedRunObserver | None = None,
-) -> PreLabelOutcome:
-    """:func:`pre_label`, run in this process and written down as a job row.
-
-    **For the callers with no dispatcher** — the CLI and MCP block on the run
-    because nothing there would claim an enqueued row. Without a row, a run
-    started there is invisible to ``JobService.latest_pre_label_run`` and so to
-    every surface that reports ``pre_label_run``: the field was null after the
-    one run the tool description promised it for.
-
-    **The row is written once every refusal has passed**, at ``on_plan``'s
-    moment, so a refused call leaves nothing behind and the row's total is the
-    plan's. It is born ``running`` and never ``queued``, so a dispatcher in a
-    server sharing this workspace cannot claim it and run the work twice, and it
-    is not ``idempotent``, so a crash does not make the next server start re-run
-    work nobody asked it to. The orphan sweep settles it ``failed`` instead.
-
-    A cancel request on the row — ``POST /jobs/{id}/cancel`` from a server on the
-    same workspace, or ``JobService.cancel_pre_label`` from any surface — stops
-    the run at its next asset, as it would a queued one. ``should_stop``, the
-    caller's own cancellation, stops it at the same boundary; either way the row
-    settles ``cancelled``, never ``succeeded``.
-
-    ``observer`` hears of the row once it is written and again once it is
-    settled, with the receipt the row was given — which is how a surface tracks
-    an inline run without a second reading of what it came to.
+    :func:`outcome_result` read back, for a caller reporting a run it joined
+    rather than ran. A count a row written before it existed omits reads as 0.
     """
-    store = workspace.metadata_store
-    row: list[BackgroundJob] = []
-    batch: list[UUID] = []
-    reporter: list[SqliteProgressReporter] = []
+    if "assets_considered" not in result:
+        return None
 
-    def begin(plan: PreLabelPlan) -> None:
-        batch.append(JobService(workspace).batch(job_id).id)
-        with store.unit_of_work() as uow:
-            created = uow.jobs.add(
-                BackgroundJob(
-                    type=PRE_LABEL_JOB_TYPE,
-                    payload=pre_label_job_payload(
-                        job_id,
-                        batch[0],
-                        connection_id,
-                        minimum_confidence_for(minimum_confidence, plan.tasks),
-                        replace_model_labels,
-                        geometries,
-                        task=task,
-                        prompt=prompt,
-                        label_policy=label_policy,
-                    ),
-                    state=BackgroundJobState.RUNNING,
-                    idempotent=False,
-                    attempt=1,
-                    worker=INLINE_WORKER,
-                    started_at=datetime.now(UTC),
-                )
-            )
-        row.append(created)
-        reporter.append(SqliteProgressReporter(store, created.id))
-        if observer is not None:
-            observer.recorded(created)
-        if on_plan is not None:
-            on_plan(plan)
+    def count(key: str) -> int:
+        value = result.get(key)
+        return value if isinstance(value, int) and not isinstance(value, bool) else 0
 
-    def progress(done: int, total: int) -> None:
-        if reporter:
-            reporter[0].report(processed=done, total=total)
-        if on_progress is not None:
-            on_progress(done, total)
-
-    def stop() -> bool:
-        return bool(reporter and reporter[0].is_cancelled()) or (
-            should_stop is not None and should_stop()
-        )
-
-    def settle(outcome: BackgroundJobOutcome, error: BaseException | None = None) -> None:
-        try:
-            # A row that will not take its receipt must not cost the run its result.
-            with suppress(VisionSetError):
-                workspace.job_queue.finish(row[0].id, outcome)
-        finally:
-            if observer is not None:
-                observer.settled(row[0], outcome, error)
-
-    try:
-        outcome = pre_label(
-            workspace,
-            job_id=job_id,
-            connection_id=connection_id,
-            minimum_confidence=minimum_confidence,
-            replace_model_labels=replace_model_labels,
-            geometries=geometries,
-            task=task,
-            prompt=prompt,
-            label_policy=label_policy,
-            on_plan=begin,
-            on_progress=progress,
-            should_stop=stop,
-            pool=pool,
-        )
-    except BaseException as exc:
-        if row:
-            settle(
-                BackgroundJobOutcome(
-                    state=BackgroundJobState.FAILED,
-                    error=str(exc) or type(exc).__name__,
-                    error_code=error_code(exc),
-                    processed=reporter[0].reported_processed,
-                    total=reporter[0].reported_total,
-                ),
-                exc,
-            )
-        raise
-    if row:
-        # ``stopped_early`` is only ever set by ``stop``, and both of its sources
-        # are a cancellation: a request on the row, or the caller's own.
-        cancelled = outcome.stopped_early
-        settle(
-            BackgroundJobOutcome(
-                state=BackgroundJobState.CANCELLED if cancelled else BackgroundJobState.SUCCEEDED,
-                result=outcome_result(outcome, job_id=job_id, batch_id=batch[0]),
-                processed=reporter[0].reported_processed,
-                total=reporter[0].reported_total,
-            )
-        )
-    return outcome
+    model_ref = result.get("model_ref")
+    return PreLabelOutcome(
+        count("assets_considered"),
+        count("assets_labeled"),
+        count("annotations_written"),
+        model_ref if isinstance(model_ref, str) else None,
+        stopped_early=result.get("stopped_early") is True,
+        assets_skipped=count("assets_skipped"),
+        regions_discarded=count("regions_discarded"),
+        regions_out_of_bounds=count("regions_out_of_bounds"),
+        annotations_replaced=count("annotations_replaced"),
+        assets_protected=count("assets_protected"),
+    )
 
 
 def geometry_selection(
@@ -1375,118 +1387,6 @@ def geometry_selection(
 ) -> frozenset[GeometryType] | None:
     """A caller's repeated shape choice as the selection a run takes; unset, every shape."""
     return None if geometries is None else frozenset(geometries)
-
-
-@dataclass(frozen=True, slots=True)
-class PreLabeledJob:
-    """One job a selection run finished, with its batch and the plan it asked under."""
-
-    batch: Batch
-    job_id: UUID
-    outcome: PreLabelOutcome
-    plan: PreLabelPlan
-
-
-def _pre_label_one(
-    workspace: WorkspaceService,
-    batch: Batch,
-    index: int,
-    job_id: UUID,
-    *,
-    connection_id: UUID,
-    minimum_confidence: float | None,
-    geometries: frozenset[GeometryType] | None,
-    task: Task | None,
-    prompt: ModelCapability | None,
-    label_policy: LabelPolicy,
-    on_plan: Callable[[Batch, int, PreLabelPlan], None] | None,
-    on_progress: Callable[[Batch, int, int], None] | None,
-    should_stop: Callable[[], bool] | None,
-    pool: ProviderPool | None,
-    observer: RecordedRunObserver | None,
-) -> PreLabeledJob:
-    plans: list[PreLabelPlan] = []
-
-    def record(plan: PreLabelPlan) -> None:
-        plans.append(plan)
-        if on_plan is not None:
-            on_plan(batch, index, plan)
-
-    def progress(done: int, total: int) -> None:
-        if on_progress is not None:
-            on_progress(batch, done, total)
-
-    outcome = pre_label_recorded(
-        workspace,
-        job_id=job_id,
-        connection_id=connection_id,
-        minimum_confidence=minimum_confidence,
-        geometries=geometries,
-        task=task,
-        prompt=prompt,
-        label_policy=label_policy,
-        on_plan=record,
-        on_progress=progress,
-        should_stop=should_stop,
-        pool=pool,
-        observer=observer,
-    )
-    return PreLabeledJob(batch, job_id, outcome, plans[0])
-
-
-def pre_label_selection(
-    workspace: WorkspaceService,
-    selected: Sequence[Batch],
-    *,
-    connection_id: UUID,
-    minimum_confidence: float | None = None,
-    geometries: frozenset[GeometryType] | None = None,
-    task: Task | None = None,
-    prompt: ModelCapability | None = None,
-    label_policy: LabelPolicy = LabelPolicy.MULTI_LABEL,
-    on_batch: Callable[[Batch], None] | None = None,
-    on_plan: Callable[[Batch, int, PreLabelPlan], None] | None = None,
-    on_progress: Callable[[Batch, int, int], None] | None = None,
-    should_stop: Callable[[], bool] | None = None,
-    pool: ProviderPool | None = None,
-    observer: RecordedRunObserver | None = None,
-) -> list[PreLabeledJob]:
-    """Run every open job of every selected batch, in order, one after another.
-
-    ``selected`` is what ``select_pre_labelable`` returned: the refusals that
-    must precede the first forward pass belong to the caller that builds it.
-    ``on_plan`` receives the job's index within its batch. A failure part-way
-    propagates, and what earlier jobs entered stays entered, so calling again
-    resumes over what is still untouched. ``should_stop`` stops the job in
-    flight at its next asset and starts no further job.
-    """
-    ran: list[PreLabeledJob] = []
-    for batch in selected:
-        if on_batch is not None:
-            on_batch(batch)
-        for index, job in enumerate(open_jobs_of(workspace, batch.id)):
-            if should_stop is not None and should_stop():
-                return ran
-            ran.append(
-                _pre_label_one(
-                    workspace,
-                    batch,
-                    index,
-                    job.id,
-                    connection_id=connection_id,
-                    minimum_confidence=minimum_confidence,
-                    geometries=geometries,
-                    task=task,
-                    prompt=prompt,
-                    label_policy=label_policy,
-                    on_plan=on_plan,
-                    on_progress=on_progress,
-                    should_stop=should_stop,
-                    pool=pool,
-                    observer=observer,
-                )
-            )
-    return ran
 
 
 def _targets(

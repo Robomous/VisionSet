@@ -20,7 +20,13 @@ from tests.cli._flow import (
     usage_error,
     workspace,
 )
-from tests.cli.test_batch_commands import _connection, _FakePool, _FakePredictor
+from tests.cli.test_batch_commands import (
+    _connection,
+    _FailsAfter,
+    _FakePool,
+    _FakePredictor,
+    _queue_pre_label_run,
+)
 from tests.mcp._flow import call as mcp_call
 from tests.mcp._flow import error as mcp_error
 from tests.mcp._flow import payload as mcp_payload
@@ -260,7 +266,7 @@ def test_job_pre_label_writes_the_named_jobs_untouched_assets(
     assert payload(root, "job", "progress", other)["pre_labeled"] == 0
 
 
-def test_job_pre_label_json_emits_the_job_id(
+def test_job_pre_label_json_emits_the_report(
     root: Path, tmp_path: Path, predicting: _FakePredictor
 ) -> None:
     _, batch = started_batch(root, tmp_path)
@@ -268,8 +274,42 @@ def test_job_pre_label_json_emits_the_job_id(
 
     outcome = payload(root, "job", "pre-label", job, _connection(root))
 
-    assert outcome["job_id"] == job
+    assert [item["job_id"] for item in outcome["items"]] == [job]
+    assert outcome["items"][0]["outcome"]["annotations_written"] == 6
     assert outcome["annotations_written"] == 6
+
+
+def test_job_pre_label_failure_prints_the_report_and_exits_1(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        prelabel_module,
+        "resident",
+        lambda: _FakePool(_FailsAfter(0), produces=frozenset({GeometryType.BBOX})),
+    )
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+
+    result = run(root, "job", "pre-label", job, _connection(root), "--json")
+
+    assert result.exit_code == 1, result.output
+    (item,) = json.loads(result.stdout)["items"]
+    assert item["status"] == "failed"
+    assert item["error"]["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
+
+
+def test_job_pre_label_refuses_a_live_run_asked_differently(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    job = jobs_of(root, batch)[0]
+    connection = _connection(root)
+    _queue_pre_label_run(root, batch, connection, minimum_confidence=0.9)
+
+    result = run(root, "job", "pre-label", job, connection, "--json")
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "PRE_LABEL_RUN_CONFLICT"
 
 
 def test_job_pre_label_refuses_a_completed_job(

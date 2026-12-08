@@ -40,6 +40,42 @@ payload: an export is launched from `POST /releases/{id}/export`, an ingest from
 surface with a token in front of it, and the payloads are internal contracts that
 would become public the day one shipped.
 
+## One live pre-label run per job
+
+```mermaid
+sequenceDiagram
+    participant S as a surface (REST, CLI, MCP)
+    participant R as prelabel_run
+    participant Q as JobQueue (SQLite)
+    participant X as uq_job_live_pre_label
+
+    S->>R: prepare_*_launch: preflight the whole selection
+    R-->>S: any refusal, before a provider or a row
+    S->>R: enqueue_or_join (REST) or run_launch (inline)
+    R->>Q: add_live(row for job J)
+    Q->>X: insert
+    alt J has no live run
+        X-->>Q: accepted
+        Q-->>R: the new row
+    else J already has a live run
+        X-->>Q: refused
+        Q-->>R: None
+        R->>Q: read the live row
+        alt asked the same way
+            R-->>S: joined: the live row (REST), or wait then report joined (inline)
+        else asked differently
+            R-->>S: PRE_LABEL_RUN_CONFLICT
+        end
+    end
+```
+
+The index is the arbiter, not a read followed by an insert, so it holds across the server, the
+CLI and MCP on one workspace file. An inline run's row is written `running` with `worker`
+`inline:<machine>:<pid>:<start ticks>`; a row whose process is provably gone on this machine is
+settled `failed` by the next inline launch of that job or the start-up sweep, and a live owner's
+row is left alone. Dispatcher rows record no pid, other hosts are never judged dead, and Windows
+has no pid liveness check, so those wait for a restart.
+
 ## Pre-label cancellation and restart
 
 ```mermaid

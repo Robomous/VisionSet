@@ -374,7 +374,11 @@ def predicting(root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> t
 
 def _inline_rows(root: Path) -> dict[UUID, Any]:
     with WorkspaceService.open(root) as service:
-        return {row.id: row for row in service.job_queue.list() if row.worker == "inline"}
+        return {
+            row.id: row
+            for row in service.job_queue.list()
+            if row.worker is not None and row.worker.startswith("inline:")
+        }
 
 
 def test_a_pre_label_from_a_command_or_a_tool_sends_what_a_background_pre_label_sends(

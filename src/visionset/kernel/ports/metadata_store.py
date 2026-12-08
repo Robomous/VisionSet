@@ -252,8 +252,13 @@ class UnitOfWork(Protocol):
         """
         ...
 
-    def claim_job(self, *, worker: str, now: datetime) -> BackgroundJob | None:
+    def claim_job(
+        self, *, worker: str, now: datetime, job_id: UUID | None = None
+    ) -> BackgroundJob | None:
         """Take the oldest queued job, atomically, or answer ``None``.
+
+        ``job_id`` narrows the candidate to that one row: an inline caller taking
+        over a queued run nobody else has claimed. The guard is the same.
 
         **The second write here that is not a repository**, and it is here for
         exactly :meth:`set_asset_progress`' reason: ``Repository.update``
@@ -276,6 +281,15 @@ class UnitOfWork(Protocol):
         Answers ``None`` when the queue is empty **and** when a race was lost.
         The two are indistinguishable to a dispatcher and both mean "poll again",
         so distinguishing them would be a return value nobody could act on.
+        """
+        ...
+
+    def abandon_job(self, job_id: UUID, *, worker: str, reason: str, now: datetime) -> bool:
+        """Settle a ``running`` row ``failed`` if ``worker`` still holds it; say whether it did.
+
+        A guarded ``UPDATE`` for :meth:`claim_job`'s reason: the row is settled
+        only while it is still ``running`` under that worker, so a run that
+        settled, or was claimed again, in between is left as it is.
         """
         ...
 

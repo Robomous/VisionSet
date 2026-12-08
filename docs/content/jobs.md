@@ -206,7 +206,10 @@ offers it — and it is declared from those two states alone, on `BatchAction.PR
 precedent: whether
 the local runtime is installed and whether the pinned schema has a class a detection can land on
 are not facts about the job, and hiding the control on either ground would leave those refusals
-nowhere to be shown.
+nowhere to be shown. A job also holds **at most one live run** (`queued` or `running`): an
+equivalent request joins it and a different one is refused `PRE_LABEL_RUN_CONFLICT`, so the
+declaration says the job *may* be asked, not that nothing is already running
+([the rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
 
 **Per asset, inside an open job in an `in_annotation` batch:**
 

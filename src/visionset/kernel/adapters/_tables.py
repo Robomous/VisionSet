@@ -45,6 +45,8 @@ from sqlalchemy import Uuid as SaUuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 from sqlalchemy.types import JSON, Float
 
+from visionset.kernel.domain import ANNOTATION_JOB_KEY, LIVE_JOB_STATES, PRE_LABEL_JOB_TYPE
+
 META_TABLE = "_visionset_meta"
 
 
@@ -836,6 +838,29 @@ class JobRow(Base):
 #: this one, so an idle queue costs an index seek rather than a scan that grows
 #: with every job the workspace has ever run.
 JOB_QUEUE_ORDER = Index("ix_job_state_created_at", JobRow.state, JobRow.created_at)
+
+_LIVE_STATES = ", ".join(f"'{state.value}'" for state in sorted(LIVE_JOB_STATES))
+
+#: One live pre-labeling run per annotation job, enforced by the store.
+#:
+#: The check-and-insert a launch makes is a read followed by a write, and pysqlite
+#: defers ``BEGIN`` to the first write, so two processes sharing this file — a
+#: CLI run beside a server — can both read "nothing live" and both insert. This
+#: partial index is what turns the loser into a refused insert instead of a
+#: second run over the same frames; the launch code reads the refusal by this
+#: index's name and joins or refuses the run that won. It is what
+#: ``SqliteJobQueue.add_live`` answers ``None`` for.
+#:
+#: Partial and expression-based, so a later migration touching it goes through
+#: ``CreateIndex(..., if_not_exists=True)`` like ``ANNOTATION_TAG_UNIQUE``. SQL
+#: reading the JSON ``payload`` under the same exemption: an index is not a query.
+PRE_LABEL_LIVE_UNIQUE = Index(
+    "uq_job_live_pre_label",
+    JobRow.type,
+    text(f"json_extract(payload, '$.{ANNOTATION_JOB_KEY}')"),
+    unique=True,
+    sqlite_where=text(f"type = '{PRE_LABEL_JOB_TYPE}' AND state IN ({_LIVE_STATES})"),
+)
 
 
 class InferenceConnectionRow(Base):

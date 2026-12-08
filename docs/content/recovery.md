@@ -104,11 +104,11 @@ manifest says which build wrote it:
 | 0.0.1b5 | 26 |
 | 0.0.1b6 | 30 |
 | 0.1.0 | 31 |
-| This build, the next release | 34 |
+| This build, the next release | 35 |
 
 ### From 0.1.0
 
-Stop the server, install the new version, and open the workspace once. The three migrations after
+Stop the server, install the new version, and open the workspace once. The four migrations after
 0.1.0's generation 31 run after the rehearsal and the pre-migration backup:
 
 - **32** deletes an annotation whose geometry holds a NaN or infinite number, with its track
@@ -118,6 +118,9 @@ Stop the server, install the new version, and open the workspace once. The three
 - **33** adds the table that records which model made a label, and leaves existing labels
   without a record.
 - **34** adds the ordered stages of a composite label; existing rows read as no stages.
+- **35** allows one live pre-labeling run per annotation job. A file that holds two for one job
+  keeps the oldest `running` one (else the oldest `queued`) and settles the others with a reason,
+  `cancelled` for a queued row and `failed` for a running one; the backup keeps the originals.
 
 Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. To go back,
 restore the pre-migration backup and install the build that wrote it, as below; `0.1.0` is
@@ -205,6 +208,7 @@ written file at a path inside the workspace that VisionSet reads or serves. What
 | Interrupted | What is left | What to do |
 | --- | --- | --- |
 | A background job, by a server restart | The job row `failed` with "the server stopped while this job was running". An idempotent job - export, weight download, integrity check, thumbnail backfill, pre-labeling - is queued again as a new row automatically. | Nothing for those. For an ingest, see below. |
+| An inline pre-label run (CLI or MCP), by its process being killed | The row `running`, its `worker` naming the dead process as `inline:<machine>:<pid>:<start>`; the frames already entered stay `pre_labeled`. | Nothing: the next launch over the job, or the next server start, settles it `failed` when the process is provably gone on this machine, and a live owner's row is left alone. Limits: a row from another machine (or another process namespace) is never judged dead, a row a dead server's dispatcher held names no pid and waits for that server's next start, and on Windows an inline row is never judged dead. Until it is settled, an equivalent launch waits for it and a different one is refused `PRE_LABEL_RUN_CONFLICT`. |
 | A background job, by its worker being killed while the server runs | The job row `failed`; no automatic retry. The worker pool is broken, so every job claimed after it fails with "the worker pool would not accept the job". | Restart the server, then launch the failed jobs again. |
 | A tracking run, when MLflow tracking is on | A run on the tracking server can stay `RUNNING`: its close is queued behind the job and is lost if the process is killed before it is sent. VisionSet tries once to close a run of a lost worker or a restarted server as `FAILED`. | Nothing in VisionSet. The job row is authoritative; treat a `RUNNING` run with no live job as abandoned. See [tracking](tracking.md#runs-left-open). |
 | An ingest, by a crash | The `ingest_job` row stuck at `running`, which nothing resumes; blobs already stored, possibly assets in no batch. | Ingest the source again - the same `visionset ingest` line, `POST /sources/{id}/ingest-jobs`, or the browser. Nothing is created twice. See [ingest.md](ingest.md#what-a-run-that-fails-partway-leaves). |

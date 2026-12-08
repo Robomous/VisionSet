@@ -526,6 +526,19 @@ job, reports `stopped_early: true` on the item it stopped, and its run reads `ca
 `get_job`; `cancel_pre_label` stops a run another call or
 another surface started the same way ([batches.md](batches.md#pre-labeling)).
 
+**Pre-labeling is one live run per job, and the fan-outs return a report.** The whole selection is
+checked before any job runs. A job that already has a live run asked the same way is not run twice:
+the call waits for that run and reports the item `joined`, with its `run_id`; one asked differently
+is refused `PRE_LABEL_RUN_CONFLICT` and the run is left alone
+([the rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
+`pre_label_batch` and `pre_label_project` answer with a report even when a job fails part way:
+`items` each carry `status` (`completed`, `joined`, `failed`, `cancelled`, `skipped`), `joined`,
+`run_id` and, for a failure, `error` with `code` and `message`; `counts` tallies the statuses,
+`stopped` is true when the call itself was cancelled, and `failed` names the first failure. A
+failure stops the launch and the later jobs read `skipped`; earlier jobs keep their labels, so the
+report is not atomic, and calling again resumes. `pre_label_job` has one job, so its failure is an
+ordinary error. REST answers the same launch `202` with one row per job.
+
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
 run superseded as `annotations_replaced`, the `pre_labeled` frames it passed over because

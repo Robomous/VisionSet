@@ -41,12 +41,13 @@ from collections import Counter
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import asdict
-from typing import Annotated, Final
+from typing import Annotated, Any, Final
 from uuid import UUID
 
 import typer
 
 from visionset import wire
+from visionset.cli._errors import EXIT_DOMAIN_ERROR
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -54,13 +55,17 @@ from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
     PreLabelExcludedClass,
     PreLabelExclusionReason,
+    PreLabelFanOutReport,
+    PreLabelJobReport,
+    PreLabelJobStatus,
     PreLabelOutcome,
+    PreLabelParameters,
     PreLabelPlan,
     geometry_selection,
     named_prompt,
     named_task,
-    open_jobs_of,
-    pre_label_recorded,
+    prepare_batch_launch,
+    run_launch,
     shapes_prose,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
@@ -451,6 +456,109 @@ def announce_plan(plan: PreLabelPlan) -> None:
     note(f"Not asking for {len(plan.excluded)} class(es): {left_out}.")
 
 
+def announce_join(_batch: Batch, job_id: UUID, run_id: UUID, owner: str) -> None:
+    """Say which run this command is waiting on, and who holds it, before the wait."""
+    note(
+        f"Job {job_id}: waiting for pre-label run {run_id}, already under way ({owner}). "
+        "A run a server's dispatcher holds is waited on until that server finishes it or "
+        "restarts; interrupting stops this wait, not the run."
+    )
+
+
+def _item_wire(item: PreLabelJobReport) -> dict[str, Any]:
+    return {
+        "batch_id": str(item.batch.id),
+        "batch_name": item.batch.name,
+        "job_id": str(item.job_id),
+        "status": item.status.value,
+        "joined": item.joined,
+        "run_id": str(item.run_id) if item.run_id else None,
+        "error": asdict(item.error) if item.error else None,
+        "outcome": asdict(item.outcome) if item.outcome else None,
+    }
+
+
+def report_wire(report: PreLabelFanOutReport) -> dict[str, Any]:
+    """The one ``--json`` document of every pre-label command: each job, the counts, the total."""
+    return {
+        "items": [_item_wire(item) for item in report.items],
+        "counts": {status.value: count for status, count in report.counts.items()},
+        "annotations_written": report.annotations_written,
+        "stopped": report.stopped,
+    }
+
+
+def _outcome_prose(outcome: PreLabelOutcome, lead: str = "Pre-labeled") -> str:
+    replaced = (
+        f", replaced {outcome.annotations_replaced} earlier model label(s)"
+        if outcome.annotations_replaced
+        else ""
+    )
+    protected = (
+        f", passed over {outcome.assets_protected} frame(s) confirmed in another batch"
+        if outcome.assets_protected
+        else ""
+    )
+    return (
+        f"{lead} {outcome.assets_labeled} asset(s), "
+        f"wrote {outcome.annotations_written} annotation(s){replaced}{protected}."
+    )
+
+
+def finish_pre_label(
+    report: PreLabelFanOutReport, *, json_out: bool, per_batch: bool = False
+) -> None:
+    """Render a launch's report whole, then answer a failed job as the error it was.
+
+    The report is printed before the failure is raised so a partial launch still
+    says what ran, what failed and what was never attempted. Under ``--json`` the
+    report stays the only document on stdout, so the failure is its job's
+    ``error`` and the exit status rather than a second ``{"error": ...}`` document.
+    """
+    if json_out:
+        document(report_wire(report))
+        failed = report.failure
+        if failed is not None:
+            note(failed.error.message if failed.error else "the pre-label run failed")
+            raise typer.Exit(EXIT_DOMAIN_ERROR)
+    else:
+        for item in report.items:
+            where = f"Batch {item.batch.name!r} job {item.job_id}" if per_batch else None
+            if item.status is PreLabelJobStatus.SKIPPED:
+                note(f"{where or f'Job {item.job_id}'}: skipped.")
+            elif item.status is PreLabelJobStatus.FAILED:
+                code = f" ({item.error.code})" if item.error and item.error.code else ""
+                # The failure raised below prints its own reason; say it once.
+                reason = (
+                    f": {item.error.message}" if item.error and item is not report.failure else "."
+                )
+                note(f"{where or f'Job {item.job_id}'}: failed{code}{reason}")
+            elif item.status is PreLabelJobStatus.CANCELLED:
+                note(f"{where or f'Job {item.job_id}'}: cancelled.")
+            elif item.outcome is not None:
+                joined = (
+                    " (joined a run already under way)"
+                    if item.status is PreLabelJobStatus.JOINED
+                    else " (ran a queued run another caller launched)"
+                    if item.joined
+                    else ""
+                )
+                if where:
+                    note(f"{where}: {_outcome_prose(item.outcome, 'pre-labeled')}{joined}")
+                else:
+                    note(f"{_outcome_prose(item.outcome)}{joined}")
+        if not report.items:
+            note("No open job to pre-label.")
+        elif per_batch:
+            note(
+                f"Pre-labeled {len({i.batch.id for i in report.items})} batch(es), "
+                f"wrote {report.annotations_written} annotation(s)."
+            )
+        if report.failure is None:
+            typer.echo(str(report.annotations_written))
+    report.raise_for_failure()
+
+
 @batch_app.command("pre-label")
 def batch_pre_label(
     batch: BatchArgument,
@@ -477,58 +585,28 @@ def batch_pre_label(
     This blocks because a terminal has no dispatcher to claim an enqueued run.
     """
     with opened_workspace(workspace) as service:
-        connection_id = InferenceConnectionService(service).resolve(connection).id
-        BatchService(service).require_pre_labelable(batch)
-        geometries = geometry_selection(geometry)
-        chosen_task, chosen_prompt = named_task(task), named_prompt(prompt)
-        items: list[tuple[UUID, PreLabelOutcome]] = []
-        observer = pre_label_observer(Surface.CLI)
-        for job in open_jobs_of(service, batch):
-            note(f"Job {job.id}:")
-            outcome = pre_label_recorded(
-                service,
-                job_id=job.id,
-                connection_id=connection_id,
+        launch = prepare_batch_launch(
+            service,
+            batch,
+            PreLabelParameters(
+                connection_id=InferenceConnectionService(service).resolve(connection).id,
                 minimum_confidence=minimum_confidence,
                 replace_model_labels=replace_model_labels,
-                geometries=geometries,
-                task=chosen_task,
-                prompt=chosen_prompt,
+                geometries=geometry_selection(geometry),
+                task=named_task(task),
+                prompt=named_prompt(prompt),
                 label_policy=label_policy,
-                on_plan=announce_plan if not items else None,
-                on_progress=lambda done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
-                observer=observer,
-            )
-            items.append((job.id, outcome))
-    if not items:
-        note("No open job to pre-label.")
-        typer.echo("0")
-        return
-    written = sum(outcome.annotations_written for _, outcome in items)
-    if json_out:
-        document(
-            {
-                "items": [{"job_id": str(job_id), **asdict(outcome)} for job_id, outcome in items],
-                "annotations_written": written,
-            }
+            ),
         )
-        return
-    for _, outcome in items:
-        replaced = (
-            f", replaced {outcome.annotations_replaced} earlier model label(s)"
-            if outcome.annotations_replaced
-            else ""
+        report = run_launch(
+            service,
+            launch,
+            on_plan=lambda _batch, index, plan: announce_plan(plan) if index == 0 else None,
+            on_progress=lambda _batch, done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
+            on_join=announce_join,
+            observer=pre_label_observer(Surface.CLI),
         )
-        protected = (
-            f", passed over {outcome.assets_protected} frame(s) confirmed in another batch"
-            if outcome.assets_protected
-            else ""
-        )
-        note(
-            f"Pre-labeled {outcome.assets_labeled} asset(s), "
-            f"wrote {outcome.annotations_written} annotation(s){replaced}{protected}."
-        )
-    typer.echo(str(written))
+    finish_pre_label(report, json_out=json_out)
 
 
 PromoteOption = Annotated[

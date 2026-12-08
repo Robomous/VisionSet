@@ -963,6 +963,39 @@ def pre_label_job_payload(
     }
 
 
+PRE_LABEL_SETTINGS: Final[tuple[tuple[str, JsonValue], ...]] = (
+    (CONNECTION_JOB_KEY, None),
+    (PRE_LABEL_CONFIDENCE_KEY, None),
+    (PRE_LABEL_REPLACE_KEY, False),
+    (PRE_LABEL_GEOMETRIES_KEY, None),
+    (PRE_LABEL_TASK_KEY, None),
+    (PRE_LABEL_PROMPT_KEY, None),
+    (PRE_LABEL_LABEL_POLICY_KEY, LabelPolicy.MULTI_LABEL.value),
+)
+"""The payload keys that decide what a pre-labeling run does, each with what its absence means.
+
+The job and the batch are not among them: two runs compared are runs of one job.
+The floor is the one the run applies, already resolved, so a request leaving it
+unset matches a run asked for the default it resolves to. The task, prompt and
+shapes are stored as asked; a caller holding the connection's offers resolves
+both payloads before comparing (``PreLabelLaunch.resolved``), so an unset one
+matches one naming what it resolves to.
+"""
+
+
+def pre_label_run_differences(
+    live: Mapping[str, JsonValue], asked: Mapping[str, JsonValue]
+) -> tuple[str, ...]:
+    """The settings two pre-labeling payloads of one job disagree on; empty when equivalent.
+
+    A key a payload omits reads as its documented default, so a row written
+    before the key existed compares as the run it always was.
+    """
+    return tuple(
+        key for key, absent in PRE_LABEL_SETTINGS if live.get(key, absent) != asked.get(key, absent)
+    )
+
+
 class ConnectionJob(BaseModel):
     """Background work against one connection, read off its job row.
 

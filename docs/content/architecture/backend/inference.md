@@ -822,6 +822,44 @@ redirect to anything else, and keeps the file beside the Hub cache rather than i
 [weights belong to the user](../decisions/weights-belong-to-the-user-not-the-workspace.md) as
 stated there.
 
+## One launch, whichever surface asks
+
+```mermaid
+sequenceDiagram
+    participant S as REST route, CLI or MCP tool
+    participant R as visionset.inference.prelabel_run
+    participant P as provider pool (served, never built)
+    participant Q as JobQueue + uq_job_live_pre_label
+    participant L as pre_label
+
+    S->>R: prepare_job / batch / project _launch
+    R->>P: served: set-up, runtime, device, weights
+    R->>R: offers, batches, jobs, pinned schemas, live runs asked differently
+    R-->>S: PreLabelLaunch, or one refusal before any row
+    alt REST
+        S->>R: enqueue_or_join_launch
+        R->>Q: add_live per job (join if equivalent, else conflict)
+        R-->>S: rows, joined flags (202)
+    else CLI or MCP
+        S->>R: run_launch
+        R->>Q: add_live per job, row running as inline:host:pid:ticks
+        R->>L: execute_pre_label, one job after another
+        R-->>S: PreLabelFanOutReport
+    end
+```
+
+The three surfaces differ only in delivery. Every check runs over the **whole selection before
+anything happens**, so a refused launch leaves the workspace as it found it. The inline report
+lists every job as `completed`, `joined` (another caller's equivalent run covered it), `failed`,
+`cancelled` or `skipped` (after a failure or cancel); a failure is reported in the report and does
+not raise inside it, and jobs before it keep what they entered, so the report never claims
+atomicity. See [one live pre-label run per job](jobs.md#one-live-pre-label-run-per-job).
+
+Tests: `tests/inference/test_prelabel_run.py` (preflight, join, conflict, report),
+`tests/kernel/test_pre_label_runs.py` and `tests/kernel/test_migrations.py` (the index and
+migration 35), `tests/jobs/test_inline_tracking.py` (owner and recovery), and
+`tests/surfaces/test_pre_label_run_parity.py` (one run observed, and one conflict, at every door).
+
 ## A model's label reaches a release only after a person judged it
 
 ```mermaid
