@@ -159,6 +159,12 @@ import {
   REJECT_PROPOSAL,
   ACCEPT_SELECTED_PROPOSALS,
   ACCEPT_SHOWN_PROPOSALS,
+  PREV_TRACK_OBSERVATION,
+  NEXT_TRACK_OBSERVATION,
+  PREV_TRACK_GAP,
+  NEXT_TRACK_GAP,
+  PREV_TRACK,
+  NEXT_TRACK,
   MASK_REDO,
   DELETE_MASK,
   POSE_UNDO,
@@ -306,6 +312,19 @@ export const PROPOSAL_REVIEW_BINDINGS: readonly Binding[] = [
   { chord: "x", action: { kind: "host", name: REJECT_PROPOSAL } },
   { chord: "a", action: { kind: "host", name: ACCEPT_SELECTED_PROPOSALS } },
   { chord: "shift+a", action: { kind: "host", name: ACCEPT_SHOWN_PROPOSALS } },
+];
+
+/**
+ * The overrides a host passes while the frame sits in a sequence with tracks.
+ * Bare letters no default row claims, on `c`'s terms.
+ */
+export const TRACK_BINDINGS: readonly Binding[] = [
+  { chord: "b", action: { kind: "host", name: PREV_TRACK_OBSERVATION } },
+  { chord: "f", action: { kind: "host", name: NEXT_TRACK_OBSERVATION } },
+  { chord: "shift+b", action: { kind: "host", name: PREV_TRACK_GAP } },
+  { chord: "shift+f", action: { kind: "host", name: NEXT_TRACK_GAP } },
+  { chord: "shift+m", action: { kind: "host", name: PREV_TRACK } },
+  { chord: "m", action: { kind: "host", name: NEXT_TRACK } },
 ];
 
 /**

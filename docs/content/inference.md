@@ -1622,7 +1622,11 @@ The answer is `202` and a background run: poll `GET /background-jobs/{id}` (its 
 proposed tracks from `GET /jobs/{job_id}/track-proposals/{run_id}` once it has succeeded. Accept
 the ones a person keeps with `POST /jobs/{job_id}/track-proposals/accept`, sending each track and
 the `origin` back unchanged. On the command line the same run is `track propose` (inline) and
-`track accept-proposals`; over MCP, `propose_tracks` and `accept_track_proposals`.
+`track accept-proposals`; over MCP, `propose_tracks` and `accept_track_proposals`. In the browser
+the same run is *Track with a detector* in the annotator's Tracks popover: a progress line, a
+cancel, and a review that draws each proposal as a dashed ghost on the sequence timeline and sends
+nothing until *Accept selected*; mask propagation is shown there and withheld. See [the Tracks
+region](ui/annotator.md).
 
 **The range.** `start` and `end` are positions the source holds, at most 300 occurrences apart.
 Frames are taken in ascending position, the source's own order. A position the source does not

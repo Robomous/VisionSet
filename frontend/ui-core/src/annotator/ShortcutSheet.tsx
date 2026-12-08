@@ -112,6 +112,12 @@ import {
   REJECT_PROPOSAL,
   ACCEPT_SELECTED_PROPOSALS,
   ACCEPT_SHOWN_PROPOSALS,
+  PREV_TRACK_OBSERVATION,
+  NEXT_TRACK_OBSERVATION,
+  PREV_TRACK_GAP,
+  NEXT_TRACK_GAP,
+  PREV_TRACK,
+  NEXT_TRACK,
   type Action,
   type ActionKind,
   type Registry,
@@ -216,6 +222,12 @@ function hostPhrase(name: string): string {
   if (name === REJECT_PROPOSAL) return "Proposals: reject the focused one — it is never written";
   if (name === ACCEPT_SELECTED_PROPOSALS) return "Proposals: accept the selected ones";
   if (name === ACCEPT_SHOWN_PROPOSALS) return "Proposals: accept every one shown";
+  if (name === PREV_TRACK_OBSERVATION) return "Tracks: save and go to the followed track's previous frame";
+  if (name === NEXT_TRACK_OBSERVATION) return "Tracks: save and go to the followed track's next frame";
+  if (name === PREV_TRACK_GAP) return "Tracks: save and go to the previous frame the followed track misses";
+  if (name === NEXT_TRACK_GAP) return "Tracks: save and go to the next frame the followed track misses";
+  if (name === PREV_TRACK) return "Tracks: follow the previous track of this sequence";
+  if (name === NEXT_TRACK) return "Tracks: follow the next track of this sequence";
   if (name === COARSER_SUGGESTION) return "A smaller brush, or a coarser suggested outline";
   if (name === FINER_SUGGESTION) return "A larger brush, or a finer suggested outline";
   return name;

@@ -1,0 +1,130 @@
+/**
+ * One sequence's timeline: a cell per occurrence, never per asset, so a frame
+ * whose bytes repeat at two positions is two cells. The followed track's
+ * observations fill the main row, a previewed proposal draws a dashed row of its
+ * own beneath it, and the frame's progress tints a thin strip above.
+ *
+ * A press opens the cell's frame through the page's save-first path; a frame
+ * another job holds cannot be opened from here and says so.
+ */
+
+import { cn } from "@robomous/ui-core";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
+
+import { progressCellClass } from "../screens/batchState";
+import type { AssetProgress } from "../screens/queries";
+import { cellWords, type TimelineCell } from "./trackTimelineModel";
+
+export interface TrackTimelineProps {
+  readonly cells: readonly TimelineCell[];
+  /** Whether a proposal is previewed, so its row is drawn even where it has no box. */
+  readonly ghosted: boolean;
+  readonly label: string;
+  readonly onOpen: (cell: TimelineCell) => void;
+}
+
+const OUTSIDE = "Another job holds this frame — it cannot be opened here.";
+
+export function TrackTimeline({ cells, ghosted, label, onOpen }: TrackTimelineProps): JSX.Element {
+  const currentIndex = Math.max(0, cells.findIndex((one) => one.current));
+  const [cursor, setCursor] = useState(currentIndex);
+  const strip = useRef<HTMLDivElement>(null);
+  const at = Math.min(cursor, cells.length - 1);
+
+  useEffect(() => {
+    setCursor(currentIndex);
+    const current = strip.current?.querySelector<HTMLElement>('[data-current="true"]');
+    current?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [currentIndex]);
+
+  function move(to: number): void {
+    const next = Math.max(0, Math.min(cells.length - 1, to));
+    setCursor(next);
+    strip.current?.querySelectorAll<HTMLElement>("[data-cell]")[next]?.focus();
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>): void {
+    const moves: Readonly<Record<string, number>> = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: cells.length - 1 };
+    const to = moves[event.key];
+    if (to === undefined) return;
+    event.preventDefault();
+    event.stopPropagation();
+    move(to);
+  }
+
+  if (cells.length === 0) {
+    return (
+      <p className="px-1 text-xs text-muted-foreground" data-testid="track-timeline-empty">
+        This sequence has no frames to show.
+      </p>
+    );
+  }
+
+  return (
+    <div
+      ref={strip}
+      role="toolbar"
+      aria-label={label}
+      aria-orientation="horizontal"
+      data-testid="track-timeline"
+      className="vs-scroll-fade-x flex max-w-full items-end gap-px overflow-x-auto pb-1"
+      onKeyDown={onKeyDown}
+    >
+      {cells.map((cell, index) => {
+        const words = cellWords(cell);
+        const outside = cell.jobIndex === null;
+        return (
+          <button
+            key={cell.key}
+            type="button"
+            data-cell
+            data-testid={`track-cell-${cell.occurrenceId}`}
+            data-state={cell.state}
+            data-current={cell.current || undefined}
+            data-ghost={cell.ghost === null ? undefined : true}
+            data-stop={cell.stop || undefined}
+            tabIndex={index === at ? 0 : -1}
+            aria-label={words}
+            aria-current={cell.current ? "location" : undefined}
+            aria-disabled={outside || undefined}
+            title={outside ? `${words}. ${OUTSIDE}` : words}
+            onFocus={() => setCursor(index)}
+            onClick={() => {
+              if (!outside) onOpen(cell);
+            }}
+            className={cn(
+              "flex w-3 shrink-0 flex-col gap-px rounded-sm p-px outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:w-6",
+              cell.missingBefore > 0 && "ml-1.5",
+              cell.current && "ring-2 ring-ring",
+              cell.stop && "border-l-2 border-warning",
+              outside && "cursor-not-allowed",
+            )}
+          >
+            <span
+              aria-hidden="true"
+              className={cn("h-1 w-full rounded-[1px]", outside ? "bg-transparent" : progressCellClass(cell.progress as AssetProgress | null))}
+            />
+            <span
+              aria-hidden="true"
+              className={cn(
+                "h-4 w-full rounded-[2px] pointer-coarse:h-6",
+                cell.state === "observed" && "bg-primary",
+                cell.state === "gap" && "bg-muted",
+                cell.state === "outside" && (cell.observed ? "border border-primary/60 bg-primary/20" : "border border-dashed border-border"),
+                cell.locked !== null && cell.state !== "outside" && "opacity-60",
+              )}
+            />
+            {ghosted && (
+              <span
+                aria-hidden="true"
+                data-testid={cell.ghost === null ? undefined : `track-ghost-${cell.occurrenceId}`}
+                className={cn("h-2 w-full rounded-[2px]", cell.ghost === null ? "bg-transparent" : "border border-dashed border-info bg-info/30")}
+              />
+            )}
+            <span aria-hidden="true" className={cn("h-0.5 w-full", cell.inRange ? "bg-foreground/40" : "bg-transparent")} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}

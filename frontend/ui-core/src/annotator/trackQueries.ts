@@ -24,7 +24,9 @@ import {
   checkGetTrackStatus,
   checkListAssetOccurrences,
   checkListTracks,
+  checkMergeTracks,
   checkObserveTrack,
+  checkSplitTrack,
   checkStartTrack,
   checkUnobserveTrack,
 } from "../generated/checks";
@@ -36,6 +38,7 @@ export type Track = components["schemas"]["TrackOut"];
 export type TrackObservation = components["schemas"]["TrackObservationOut"];
 export type FrameOccurrence = components["schemas"]["FrameOccurrenceOut"];
 export type TrackStatus = components["schemas"]["TrackStatusOut"];
+export type TrackSplit = components["schemas"]["TrackSplitOut"];
 
 export const trackKeys = {
   all: ["tracks"] as const,
@@ -242,6 +245,49 @@ export function useStartTrack(jobId: string, batchId: string) {
           body: { occurrence_id: input.occurrenceId, annotation_id: input.annotationId },
         }),
         checkStartTrack,
+      ),
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: trackKeys.all });
+      void queries.invalidateQueries({ queryKey: batchKeys.jobAssets(batchId, jobId) });
+    },
+  });
+}
+
+/**
+ * Cut a track at an occurrence: it and every later observation move to a new
+ * track of the same source and class. No annotation moves, only observations.
+ */
+export function useSplitTrack(jobId: string, batchId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { readonly trackId: string; readonly occurrenceId: string }): Promise<TrackSplit> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/tracks/{track_id}/split", {
+          params: { path: { job_id: jobId, track_id: input.trackId } },
+          body: { occurrence_id: input.occurrenceId },
+        }),
+        checkSplitTrack,
+      ),
+    onSettled: () => {
+      void queries.invalidateQueries({ queryKey: trackKeys.all });
+      void queries.invalidateQueries({ queryKey: batchKeys.jobAssets(batchId, jobId) });
+    },
+  });
+}
+
+/** Move every observation of `absorbedId` onto `trackId`; the kernel deletes the absorbed track. */
+export function useMergeTracks(jobId: string, batchId: string) {
+  const client = useApiClient();
+  const queries = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { readonly trackId: string; readonly absorbedId: string }): Promise<Track> =>
+      unwrap(
+        await client.POST("/jobs/{job_id}/tracks/{track_id}/merge", {
+          params: { path: { job_id: jobId, track_id: input.trackId } },
+          body: { track_id: input.absorbedId },
+        }),
+        checkMergeTracks,
       ),
     onSettled: () => {
       void queries.invalidateQueries({ queryKey: trackKeys.all });

@@ -9,16 +9,25 @@
  * Every write is the kernel's to judge (`docs/content/annotations.md`): the
  * region asks for `annotate` on the frame, the one declaration the wire makes
  * about writing here, and renders any refusal in the kernel's terms.
- * Merging, splitting, a class change and deleting a track are not offered here.
+ * Under it, the sequence's timeline, a tracking run and its review
+ * (`TrackSequenceTools`), and the followed track's corrections (`TrackRepair`):
+ * splitting, merging, taking it off from a frame on. A class change and deleting
+ * a track are not offered here.
  */
 
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, cn } from "@robomous/ui-core";
 import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
-import { useEffect, type JSX } from "react";
+import { useEffect, type Dispatch, type JSX, type SetStateAction } from "react";
 
 import { asApiError } from "../data/errors";
 import { REFUSAL_PROSE, refusalProse } from "../data/refusals";
+import { TrackRepair } from "./TrackRepair";
+import { TrackSequenceTools } from "./TrackSequenceTools";
 import { Withheld } from "./Withheld";
+import { useBackgroundJob } from "../screens/queries";
+import { rangeFrom, runInFlight, type TrackRunSession } from "./trackRunModel";
+import type { TimelineAsset } from "./trackTimelineModel";
+import { useSourceOccurrences } from "./trackProposalQueries";
 import {
   observationOf,
   sequenceTrackLabel,
@@ -75,6 +84,12 @@ export interface TrackRegionProps {
   readonly sequences: readonly TrackSequence[];
   /** The job's assets, in the job's order: a step lands only on one of these. */
   readonly jobAssetIds: readonly string[];
+  /** The job's assets by id, with where each sits in the job and why it cannot be written, for the timeline. */
+  readonly timelineAssets: ReadonlyMap<string, TimelineAsset>;
+  readonly schemaVersion: number | null;
+  /** A tracking run and its review, held above the frame. */
+  readonly run: TrackRunSession;
+  readonly onRun: Dispatch<SetStateAction<TrackRunSession>>;
   /** Why writing is withheld on this frame, or null when the wire declares `annotate`. */
   readonly withheld: string | null;
   /** Why adding an object to a track is withheld on this frame, or null when the wire declares `observe`. */
@@ -118,6 +133,8 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
   const sourceName = (sourceId: string): string | null => sequences.find((one) => one.sourceId === sourceId)?.name ?? null;
   const focused = focus === null ? undefined : tracks.find((one) => one.id === focus.trackId);
   const focusedSequence = focused === undefined ? undefined : sequences.find((one) => one.sourceId === focused.source_id);
+  const activeSequence = focusedSequence ?? sequences.find((one) => one.tracks !== null) ?? sequences[0];
+  const currentPosition = activeSequence === undefined ? null : positionOn(activeSequence.here, focused ?? null, focus, props.run.at);
   const candidateServerId = candidate === null ? null : props.serverIdOf(candidate.localId);
   const candidateOn = candidateServerId === null ? null : observationOf(tracks, candidateServerId);
 
@@ -209,6 +226,7 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
           track={focused}
           name={label(focused)}
           label={label}
+          siblings={(focusedSequence.tracks ?? []).filter((one) => one.id !== focused.id)}
           here={focusedSequence.here}
           sourceName={focusedSequence.name}
           busy={busy}
@@ -234,6 +252,25 @@ export function TrackRegion(props: TrackRegionProps): JSX.Element {
                 failed,
               );
           }}
+        />
+      )}
+
+      {activeSequence !== undefined && (
+        <TrackSequenceTools
+          jobId={jobId}
+          batchId={props.batchId}
+          schemaVersion={props.schemaVersion}
+          sequence={activeSequence}
+          track={focused ?? null}
+          label={label}
+          currentPosition={currentPosition}
+          jobAssets={props.timelineAssets}
+          openAsset={props.openAsset}
+          onFocus={onFocus}
+          session={props.run}
+          onSession={props.onRun}
+          withheld={props.withheld}
+          saveThen={props.saveThen}
         />
       )}
 
@@ -313,9 +350,15 @@ function TrackList({
 }
 
 function FocusedTrack({
+  jobId,
   track,
   name,
   label,
+  siblings,
+  timelineAssets,
+  run,
+  onRun,
+  onOutcome,
   sourceName,
   batchId,
   here,
@@ -336,6 +379,7 @@ function FocusedTrack({
   readonly track: Track;
   readonly name: string;
   readonly label: (track: Track) => string;
+  readonly siblings: readonly Track[];
   readonly sourceName: string | null;
   readonly here: readonly FrameOccurrence[];
   readonly busy: boolean;
@@ -345,7 +389,10 @@ function FocusedTrack({
   readonly onUnobserve: (occurrence: FrameOccurrence) => void;
 }): JSX.Element {
   const status = useTrackStatus(track.id, batchId);
+  const sourceOccurrences = useSourceOccurrences(track.source_id);
   const prefetch = usePrefetchAssetOccurrences(projectId);
+  const runJob = useBackgroundJob(run.launch?.runId ?? null);
+  const running = runInFlight(run.launch, run.launch === null ? undefined : runJob.data, runJob.error);
   const inJob = new Set(jobAssetIds);
   const last = focus?.trackId === track.id ? focus.position : null;
   const anchor = trackAnchor(track, here, last);
@@ -453,8 +500,43 @@ function FocusedTrack({
           </Withheld>
         ))}
       </div>
+
+      <TrackRepair
+        jobId={jobId}
+        batchId={batchId}
+        track={track}
+        siblings={siblings}
+        label={label}
+        here={here.find((one) => one.position === anchor) ?? here[0]}
+        jobAssets={timelineAssets}
+        withheld={withheld}
+        onFocus={onFocus}
+        onOutcome={onOutcome}
+        rerunWithheld={running ? "A run is in progress — cancel it or wait for it first" : null}
+        onRerun={(position) => {
+          const end = Number.parseInt(run.form.end, 10);
+          const range = rangeFrom(sourceOccurrences.data ?? here, position, Number.isNaN(end) ? null : end);
+          onRun((now) => ({ ...now, open: true, form: { ...now.form, start: String(range.start), end: String(range.end) } }));
+        }}
+      />
     </div>
   );
+}
+
+/**
+ * Which occurrence of this frame the region stands on: the followed track's
+ * anchor, else the position the timeline last opened while it is still one of
+ * this frame's, else the frame's first.
+ */
+function positionOn(
+  here: readonly FrameOccurrence[],
+  track: Track | null,
+  focus: TrackFocus | null,
+  at: number | null,
+): number | null {
+  if (track !== null) return trackAnchor(track, here, focus?.trackId === track.id ? focus.position : null);
+  if (at !== null && here.some((one) => one.position === at)) return at;
+  return here[0]?.position ?? null;
 }
 
 interface WithheldInputs {

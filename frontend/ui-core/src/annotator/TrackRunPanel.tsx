@@ -1,0 +1,325 @@
+/**
+ * Ask a detector to track through a range of the sequence: the range, the
+ * detector, how it is prompted and how its boxes are linked. The launch writes
+ * nothing; the run's answer is reviewed in `TrackProposalReview`.
+ */
+
+import {
+  Alert,
+  AlertDescription,
+  Button,
+  Input,
+  Label,
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+  cn,
+} from "@robomous/ui-core";
+import { useId, type Dispatch, type JSX, type SetStateAction } from "react";
+
+import type { Connection } from "../data/inferenceQueries";
+import { unavailableProse } from "../screens/modelAvailability";
+import type { BackgroundJob } from "../screens/queries";
+import { Withheld } from "./Withheld";
+import {
+  MASK_PROPAGATION_UNAVAILABLE,
+  PROMPT_WORDS,
+  checkParameters,
+  checkRange,
+  runInFlight,
+  runStanding,
+  trackingPrompts,
+  type ParameterField,
+  type TrackRunForm,
+  type TrackRunSession,
+  type TrackingModels,
+} from "./trackRunModel";
+import type { FrameOccurrence } from "./trackQueries";
+
+export interface TrackRunPanelProps {
+  readonly occurrences: readonly FrameOccurrence[];
+  readonly currentPosition: number | null;
+  readonly session: TrackRunSession;
+  readonly onSession: Dispatch<SetStateAction<TrackRunSession>>;
+  readonly models: TrackingModels;
+  readonly modelsLoading: boolean;
+  /** Why no run may be launched from here, or null. */
+  readonly withheld: string | null;
+  readonly job: BackgroundJob | undefined;
+  readonly jobError: Error | null;
+  readonly launching: boolean;
+  readonly cancelling: boolean;
+  /** Launch with the detector and the prompt the panel shows. */
+  readonly onLaunch: (connection: Connection, prompt: string | null) => void;
+  readonly onCancel: () => void;
+}
+
+const FIELDS: readonly { readonly key: ParameterField; readonly label: string; readonly placeholder?: string; readonly mode: "decimal" | "numeric" }[] = [
+  { key: "iou", label: "Least overlap to link", mode: "decimal" },
+  { key: "maxGap", label: "Largest gap, in frames", mode: "numeric" },
+  { key: "minLength", label: "Shortest track, in frames", mode: "numeric" },
+  { key: "minConfidence", label: "Minimum confidence", placeholder: "Model default", mode: "decimal" },
+];
+
+export function TrackRunPanel(props: TrackRunPanelProps): JSX.Element {
+  const { session, onSession, models, occurrences, job } = props;
+  const ids = useId();
+  const form = session.form;
+  const setForm = (patch: Partial<TrackRunForm>): void => onSession((now) => ({ ...now, form: { ...now.form, ...patch } }));
+  const range = checkRange(occurrences, form.start, form.end);
+  const parameters = checkParameters(form);
+  const connection =
+    form.connectionId === null ? models.candidates[0] : models.candidates.find((one) => one.id === form.connectionId);
+  const prompts = connection === undefined ? [] : trackingPrompts(connection);
+  const prompt = form.prompt !== null && prompts.includes(form.prompt) ? form.prompt : (prompts[0] ?? null);
+  const busy = props.launching || runInFlight(session.launch, job, props.jobError);
+
+  const launchReason =
+    props.withheld ??
+    (busy
+      ? "A run is in progress"
+      : connection === undefined
+        ? "Choose a detector"
+        : !range.ok
+          ? range.reason
+          : !parameters.ok
+            ? "Fix the link settings first"
+            : null);
+
+  return (
+    <div className="flex flex-col gap-2" data-testid="track-run-panel">
+      <div className="flex flex-col gap-1">
+        <span className="text-xs font-medium text-muted-foreground">How</span>
+        <div className="flex flex-wrap gap-1" role="group" aria-label="Tracking mode">
+          <Button variant="secondary" size="xs" aria-pressed="true" data-testid="track-mode-detection" className="pointer-coarse:h-10">
+            Detect and link boxes
+          </Button>
+          <Withheld reason={MASK_PROPAGATION_UNAVAILABLE}>
+            <Button variant="outline" size="xs" aria-pressed="false" data-testid="track-mode-mask" className="pointer-coarse:h-10">
+              Propagate a mask
+            </Button>
+          </Withheld>
+        </div>
+        <p className="text-xs text-muted-foreground" data-testid="track-mode-mask-reason">
+          {MASK_PROPAGATION_UNAVAILABLE}.
+        </p>
+      </div>
+
+      <fieldset className="flex flex-col gap-1" disabled={busy}>
+        <legend className="mb-1 text-xs font-medium text-muted-foreground">Frames</legend>
+        <div className="grid grid-cols-2 gap-2">
+          <RangeField id={`${ids}-start`} label="First" value={form.start} testId="track-run-start" onChange={(start) => setForm({ start })} />
+          <RangeField id={`${ids}-end`} label="Last" value={form.end} testId="track-run-end" onChange={(end) => setForm({ end })} />
+        </div>
+        <div className="flex flex-wrap gap-1">
+          <Button
+            variant="ghost"
+            size="xs"
+            className="pointer-coarse:h-10"
+            data-testid="track-run-from-here"
+            disabled={props.currentPosition === null || busy}
+            onClick={() => props.currentPosition !== null && setForm({ start: String(props.currentPosition) })}
+          >
+            From this frame
+          </Button>
+          <Button
+            variant="ghost"
+            size="xs"
+            className="pointer-coarse:h-10"
+            data-testid="track-run-to-here"
+            disabled={props.currentPosition === null || busy}
+            onClick={() => props.currentPosition !== null && setForm({ end: String(props.currentPosition) })}
+          >
+            To this frame
+          </Button>
+        </div>
+        <p
+          className={cn("text-xs", range.ok ? "text-muted-foreground" : "text-destructive")}
+          data-testid="track-run-range"
+          role={range.ok ? undefined : "alert"}
+        >
+          {range.ok ? `${range.count} ${range.count === 1 ? "frame" : "frames"}, at most 300 a run` : range.reason}
+        </p>
+      </fieldset>
+
+      {props.modelsLoading ? (
+        <p className="text-xs text-muted-foreground">Reading the models set up here…</p>
+      ) : models.candidates.length === 0 ? (
+        <div className="flex flex-col gap-1 text-xs" data-testid="track-run-no-model">
+          <p>No detector here answers in boxes yet — add or finish one from Models first.</p>
+          {models.unavailable.map(({ connection: one, reason }) => (
+            <p key={one.id} className="text-muted-foreground">
+              {one.name}: {unavailableProse(reason)}
+            </p>
+          ))}
+        </div>
+      ) : (
+        <>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor={`${ids}-model`} className="text-xs">
+              Detector
+            </Label>
+            <Select
+              value={connection?.id ?? ""}
+              onValueChange={(connectionId) => setForm({ connectionId, prompt: null })}
+              disabled={busy}
+            >
+              <SelectTrigger id={`${ids}-model`} data-testid="track-run-model" className="h-8 w-full text-xs pointer-coarse:h-10">
+                <SelectValue placeholder="Choose a detector" />
+              </SelectTrigger>
+              <SelectContent>
+                {models.candidates.map((one) => (
+                  <SelectItem key={one.id} value={one.id}>
+                    {one.name}
+                  </SelectItem>
+                ))}
+                {models.unavailable.map(({ connection: one, reason }) => (
+                  <SelectItem key={one.id} value={one.id} disabled data-testid={`track-run-unavailable-${one.id}`}>
+                    <span className="flex flex-col items-start">
+                      <span>{one.name}</span>
+                      <span className="text-xs text-muted-foreground">{unavailableProse(reason)}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            {form.connectionId !== null && connection === undefined && (
+              <p className="text-xs text-destructive" data-testid="track-run-withdrawn">
+                The detector chosen is no longer offered here — choose again.
+              </p>
+            )}
+          </div>
+          {prompts.length > 1 && (
+            <div className="flex flex-col gap-1">
+              <Label htmlFor={`${ids}-prompt`} className="text-xs">
+                Ask it with
+              </Label>
+              <Select value={prompt ?? ""} onValueChange={(chosen) => setForm({ prompt: chosen })} disabled={busy}>
+                <SelectTrigger id={`${ids}-prompt`} data-testid="track-run-prompt" className="h-8 w-full text-xs pointer-coarse:h-10">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {prompts.map((one) => (
+                    <SelectItem key={one} value={one}>
+                      {PROMPT_WORDS[one] ?? one}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
+        </>
+      )}
+
+      <fieldset className="grid grid-cols-2 gap-2" disabled={busy}>
+        <legend className="mb-1 text-xs font-medium text-muted-foreground">Linking boxes into tracks</legend>
+        {FIELDS.map((field) => {
+          const error = parameters.ok ? undefined : parameters.errors[field.key];
+          return (
+            <div key={field.key} className="flex min-w-0 flex-col gap-1">
+              <Label htmlFor={`${ids}-${field.key}`} className="text-xs">
+                {field.label}
+              </Label>
+              <Input
+                id={`${ids}-${field.key}`}
+                data-testid={`track-run-${field.key}`}
+                inputMode={field.mode}
+                placeholder={field.placeholder}
+                className="h-8 text-xs pointer-coarse:h-10"
+                value={form[field.key]}
+                aria-invalid={error !== undefined}
+                onChange={(event) => setForm({ [field.key]: event.target.value })}
+              />
+              {error !== undefined && <p className="text-xs text-destructive">{error}</p>}
+            </div>
+          );
+        })}
+      </fieldset>
+
+      {session.launchRefusal !== null && (
+        <Alert variant="destructive" data-testid="track-run-refusal">
+          <AlertDescription>{session.launchRefusal}</AlertDescription>
+        </Alert>
+      )}
+
+      {session.launch !== null && (
+        <RunStanding job={job} jobError={props.jobError} />
+      )}
+
+      {busy ? (
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-8 text-xs pointer-coarse:h-10"
+          data-testid="track-run-cancel"
+          disabled={job === undefined || job.cancel_requested || props.cancelling}
+          onClick={props.onCancel}
+        >
+          {job?.cancel_requested === true ? "Stopping…" : "Cancel the run"}
+        </Button>
+      ) : (
+        <Withheld reason={launchReason}>
+          <Button
+            size="sm"
+            className="h-8 text-xs pointer-coarse:h-10"
+            data-testid="track-run-launch"
+            onClick={() => {
+              if (launchReason === null && connection !== undefined) props.onLaunch(connection, prompt);
+            }}
+          >
+            Track these frames
+          </Button>
+        </Withheld>
+      )}
+      <p className="text-xs text-muted-foreground">
+        Nothing is written until you accept a proposed track. A run stops at the first frame that already carries labels.
+      </p>
+    </div>
+  );
+}
+
+function RangeField({
+  id,
+  label,
+  value,
+  testId,
+  onChange,
+}: {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly testId: string;
+  readonly onChange: (value: string) => void;
+}): JSX.Element {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      <Input
+        id={id}
+        data-testid={testId}
+        inputMode="numeric"
+        className="h-8 text-xs tabular-nums pointer-coarse:h-10"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </div>
+  );
+}
+
+function RunStanding({ job, jobError }: { readonly job: BackgroundJob | undefined; readonly jobError: Error | null }): JSX.Element {
+  const standing = job === undefined ? null : runStanding(job);
+  return (
+    <p
+        data-testid="track-run-status"
+        data-tone={standing?.tone}
+        role={standing?.tone === "error" ? "alert" : "status"}
+        className={cn("text-xs", standing?.tone === "error" ? "text-destructive" : "text-muted-foreground")}
+      >
+        {standing?.text ?? (jobError === null ? "Starting…" : "The run's progress cannot be read right now.")}
+    </p>
+  );
+}
