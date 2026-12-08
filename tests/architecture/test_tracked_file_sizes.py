@@ -60,8 +60,9 @@ ALLOWLIST: dict[str, int] = {
     # many operations the API has. Listed at 194 KB — *inside* the default limit by 6 KB, which is
     # about one endpoint. Waiting for it to trip would mean the next surface task discovering a
     # media guard it has nothing to do with, so the exemption is taken deliberately now rather
-    # than under duress later. Same ceiling as the spec it is derived from.
-    "frontend/ui-core/src/generated/api.ts": 768 * 1024,
+    # than under duress later. Same ceiling as the spec it is derived from: the 768 KiB first
+    # taken was crossed by the pose and tracking operations, so it now matches openapi.json.
+    "frontend/ui-core/src/generated/api.ts": 896 * 1024,
     # The frontend workspace's resolved dependency graph — the pnpm counterpart of uv.lock, and
     # exempted on the same terms: text, machine-generated, and being large is the file's job. It
     # lived under the default limit until the shadcn preset foundation brought its dependencies

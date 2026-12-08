@@ -47,7 +47,11 @@ belong together cannot be constructed.
    never adding one. Nothing narrows today, because no server-side source exists: the only
    manifest that lists verified tuples is the browser's, and the browser derives its offers from
    it directly. Narrowing is added when a server-side manifest exists to be its source; until
-   then every connection is offered its family's tuples.
+   then every connection is offered its family's tuples. Open, not resolved here: 27 per-revision
+   backend manifests (`src/visionset/inference/checkpoint_manifests/*.json`) now carry `offers`,
+   `runtimes` and `constraints` that the compatibility path does not read, and the `sam` and
+   `sam2.1` manifests verify only `(segment, point_suggest)` while their families declare more.
+   Whether narrowing should now read them is a maintainer decision.
 2. **Everything else is a separate verdict composed beside the relation, not inside it:**
 
 | Question | Owner | Stays where |
@@ -86,7 +90,7 @@ Audit of `main` at the time of writing. Every row is one declaration; none is a 
 | `grounding-dino` | `grounding-dino`, `mm-grounding-dino` | `text_detect` | `bbox` | `mm-grounding-dino` resolves, nothing curated |
 | `http` | `point_suggest`, `text_detect` | negotiated per endpoint | negotiated | single capability per endpoint today |
 | `stub` | `visionset_stub` | `point_suggest` | `polygon`, `bbox` | the one declaration that mixes two tasks, and the case the adapter partitions |
-| browser | EfficientSAM-Ti | `point_suggest` | mask | one admitted entry; declared in the same vocabulary |
+| browser | EfficientSAM-Ti | `point_suggest` | mask | one entry, pending admission (weights licence, training data and redistribution unknown); declared in the same vocabulary |
 
 Every existing row adapts to exactly one prompt and a task partition of its `produces`; none gains
 or loses a question. One consequence is worth reading twice: `sam`, the stub and both `http`

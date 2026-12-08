@@ -224,8 +224,10 @@ def detect(
         raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     declared = resolved.served(connection, workspace_root=workspace.root)
     words = compatible_offers(declared, WORDS)
+    if not words:
+        raise UnsupportedPrompt(unsupported_prompt_message(connection.name))
     finding = tuple(offer for offer in words if offer.task is not Task.CLASSIFY)
-    if words and not finding:
+    if not finding:
         raise UnsupportedTask(
             f"connection {connection.name!r} runs a model that answers classify only: it tags "
             "whole images and finds no instances; pre-label or propose for a tag class instead"

@@ -36,7 +36,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
 | Cancel a pre-labeling run, wherever it was started | no | `POST /background-jobs/{id}/cancel`, with the id from `pre_label_run.job_id` | `job cancel-pre-label` | `cancel_pre_label`, or cancel the request |
 | Choose the task and prompt kind a run asks with, and read its plan first | no | `task`, `prompt` on the pre-label routes and `GET /batches/{id}/pre-label` | `--task`, `--prompt`; `inference plan` | `task`, `prompt`; `get_pre_label_plan` |
-| Propose labels for one asset without writing, then accept some | no | `POST /jobs/{id}/assets/{asset_id}/proposals`, `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
+| Propose labels for one asset without writing, then accept some | yes, from one model, a detector with a segmenter (detect and outline) or a detector with a pose model | `POST /jobs/{id}/assets/{asset_id}/proposals` (`segmenter_connection_id` or `pose_connection_id` for a pipeline), `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
 | Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
 | Download a model's weights | yes | `POST /inference/connections/{id}/download` | `inference download` | `download_connection_weights` |

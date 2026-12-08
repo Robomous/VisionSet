@@ -9,6 +9,7 @@ from uuid import UUID
 
 import pytest
 from tests.cli._flow import jobs_of, ok, payload, project, run, started_batch, stills, workspace
+from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 
 from visionset.cli import proposals
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
@@ -154,12 +155,15 @@ def test_label_policy_reaches_propose_and_single_label_is_refused_for_boxes(
     assert (asked["label_policy"], asked["minimum_confidence"]) == (LabelPolicy.SINGLE_LABEL, None)
 
 
-def _pipeline(root: Path, tmp_path: Path) -> tuple[str, str]:
+def _pipeline(
+    root: Path, tmp_path: Path, classes: list[dict[str, Any]] | None = None
+) -> tuple[str, str]:
     """A started batch over a polygon-only schema, and two stand-ins that pipe into each other."""
     project(root, "lanes")
     document = tmp_path / "lanes.json"
     document.write_text(
-        json.dumps({"classes": [{"name": "lane", "geometries": ["polygon"]}]}), encoding="utf-8"
+        json.dumps({"classes": classes or [{"name": "lane", "geometries": ["polygon"]}]}),
+        encoding="utf-8",
     )
     ok(root, "schema", "apply", str(document), "--project", "lanes")
     batch = ok(root, "ingest", str(stills(tmp_path, count=1)), "--project", "lanes")
@@ -229,3 +233,36 @@ def test_a_segmenter_and_a_pose_model_together_are_refused(root: Path, tmp_path:
 
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
+
+
+def _detector_id(root: Path) -> str:
+    return str(payload(root, "inference", "show", "words")["id"])
+
+
+def test_propose_with_a_pose_model_gives_each_person_joints_and_records_both_stages(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, asset = _pipeline(root, tmp_path, [person_class()])
+    install_pose_pool(monkeypatch, _detector_id(root))
+
+    proposed = payload(root, "inference", "propose", job, asset, "words", "--pose", "outlines")
+
+    (proposal,) = proposed["proposals"]
+    assert (proposal["label_class"], proposal["geometry"]["type"]) == ("person", "keypoints")
+    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
+        "detector",
+        "pose_estimator",
+    ]
+
+
+def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job, asset = _pipeline(root, tmp_path, [reordered_person()])
+    pool = install_pose_pool(monkeypatch, _detector_id(root))
+
+    result = run(root, "inference", "propose", job, asset, "words", "--pose", "outlines", "--json")
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "KEYPOINT_SKELETON_MISMATCH"
+    assert (pool.detector_asked, pool.estimator_asked) == ([], [])

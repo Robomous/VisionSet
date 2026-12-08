@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 from tests.mcp._flow import call, error, open_batch, payload
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, STUB_TEXT_REVISION
@@ -277,3 +278,49 @@ def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
     )
 
     assert error(refused)["code"] == code
+
+
+def test_a_detector_and_a_pose_model_propose_one_person_with_both_stages_recorded(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=[person_class()])
+    detector = _stand_in("words", STUB_TEXT_REVISION)
+    _stand_in("poses", "stub")
+    install_pose_pool(monkeypatch, detector)
+
+    proposed = payload(
+        call(
+            "propose_annotations",
+            job_id=job_id,
+            asset_id=_first_asset(batch_id),
+            connection="words",
+            pose="poses",
+        )
+    )
+
+    (proposal,) = proposed["proposals"]
+    assert (proposal["label_class"], proposal["geometry"]["type"]) == ("person", "keypoints")
+    assert [one["component"]["role"] for one in proposed["origin"]["components"]] == [
+        "detector",
+        "pose_estimator",
+    ]
+
+
+def test_a_skeleton_the_model_does_not_share_is_refused_before_either_model_runs(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, classes=[reordered_person()])
+    detector = _stand_in("words", STUB_TEXT_REVISION)
+    _stand_in("poses", "stub")
+    pool = install_pose_pool(monkeypatch, detector)
+
+    refused = call(
+        "propose_annotations",
+        job_id=job_id,
+        asset_id=_first_asset(batch_id),
+        connection="words",
+        pose="poses",
+    )
+
+    assert error(refused)["code"] == "KEYPOINT_SKELETON_MISMATCH"
+    assert (pool.detector_asked, pool.estimator_asked) == ([], [])

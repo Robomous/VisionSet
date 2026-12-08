@@ -19,19 +19,31 @@ and `jobs` is the only place left.
 flowchart LR
     Conn["InferenceConnection\na row somebody wrote"]
     Kind{"connection kind"}
-    Cfg["the model's own config\nmodel_type"]
-    Fam{"family"}
-    Text["text-prompt adapter"]
-    Point["point-prompt adapter"]
-    Refuse["refused — no adapter"]
+    Cfg["the downloaded config\nmodel_type"]
+    Rec["the endpoint's recorded family"]
+    Prov{"provider_id recorded?"}
+    Fam["driver that serves the family"]
+    Named["the recorded driver\nrefused if it does not serve the family"]
+    Refuse["refused: no adapter"]
+    Drivers["sam, grounding-dino, owl, rf-detr, dfine\nupernet, siglip, rtmpose, stub, http"]
 
     Conn --> Kind
     Kind -->|local| Cfg
-    Cfg --> Fam
-    Fam -->|detector| Text
-    Fam -->|segmenter| Point
-    Fam -->|unknown| Refuse
+    Kind -->|http| Rec
+    Cfg --> Prov
+    Rec --> Prov
+    Prov -->|yes| Named
+    Prov -->|no| Fam
+    Fam -->|none serves it| Refuse
+    Fam --> Drivers
+    Named --> Drivers
 ```
+
+The family comes from the config on disk for a local connection and from what the endpoint was
+last asked for an `http` one. A driver recorded on the connection beats a derived one; the family
+is derived only when none was recorded. What the driver then answers is its declared offers:
+a text or class-list detector, a point or box segmenter, a classifier, a semantic segmenter or a
+box-prompted pose estimator.
 
 **Drivers are discovered through the `visionset.providers` entry-point group**,
 as importers and exporters are through `visionset.formats`. What the group yields
