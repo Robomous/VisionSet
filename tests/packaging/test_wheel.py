@@ -58,7 +58,9 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2768 to 2800 KiB for RTMPose pose proposals (#1506): the wheel measured 2852000
 #: bytes, 17 KB over the old ceiling, of which the new provider, pipeline, port and manifest are
 #: about 19 KB compressed.
-MAX_WHEEL_BYTES = 2800 * 1024
+#: Raised from 2800 to 2816 KiB for the detector-to-pose proposal flow (#1482): the wheel measured
+#: 2867758 bytes, 558 bytes over the old ceiling, from the new panel code and its copy.
+MAX_WHEEL_BYTES = 2816 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
