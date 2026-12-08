@@ -24,6 +24,7 @@ const ASSET = "44444444-4444-4444-8444-444444444444";
 const ASSET_TWO = "55555555-5555-4555-8555-555555555555";
 const DETECTOR = "77777777-7777-4777-8777-777777777777";
 const OTHER = "88888888-8888-4888-8888-888888888888";
+const POSER = "99999999-9999-4999-8999-999999999999";
 
 const SCHEMA = {
   project_id: PROJECT,
@@ -49,7 +50,7 @@ const OFFERS = [
   { task: "classify", prompt: "text_detect", produces: ["classification_tag"], modality: "image" },
 ];
 
-function connection(id: string, name: string, revision = "main"): Record<string, unknown> {
+function connection(id: string, name: string, revision = "main", offers: readonly Record<string, unknown>[] = OFFERS): Record<string, unknown> {
   return {
     id,
     name,
@@ -66,7 +67,7 @@ function connection(id: string, name: string, revision = "main"): Record<string,
     allowed_actions: [],
     capabilities: ["text_detect"],
     produces: ["bbox", "obb", "polygon", "mask", "classification_tag"],
-    offers: OFFERS,
+    offers,
     download: null,
     integrity_check: null,
     weights_cache: null,
@@ -549,5 +550,109 @@ describe("staleness", () => {
     latch.release();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(rows()).toHaveLength(0);
+  });
+});
+
+describe("detector to pose", () => {
+  const POSE_OFFERS = [{ task: "pose", prompt: "box_suggest", produces: ["keypoints"], modality: "image" }];
+
+  function poseSet(assetId: string): Record<string, unknown> {
+    const base = proposalSet(assetId, [
+      { connection_id: DETECTOR, component: { role: "detector", model_id: "org/detector", model_revision: "main", runtime: "transformers", task: "detect", prompt: "text_detect", parameters: {} } },
+      { connection_id: POSER, component: { role: "pose_estimator", model_id: "org/rtmpose", model_revision: "r1", runtime: "onnxruntime", task: "pose", prompt: "box_suggest", parameters: {} } },
+    ]);
+    return {
+      ...base,
+      plan: {
+        ...(base["plan"] as Record<string, unknown>),
+        asked_classes: ["person"],
+        produces: ["keypoints"],
+        excluded_classes: [{ name: "hand", reasons: ["incompatible_skeleton"], conflicts_with: [] }],
+        tasks: ["pose"],
+      },
+      proposals: [
+        { id: id(1), task: "pose", label_class: "person", label: "person", confidence: 0.9, geometry: { type: "keypoints", points: [[100, 100], [100, 200]] } },
+        { id: id(2), task: "pose", label_class: "person", label: "person", confidence: 0.6, geometry: { type: "keypoints", points: [[300, 100], [300, 200]] } },
+      ],
+    };
+  }
+
+  async function choosePoser(): Promise<void> {
+    await userEvent.click(await screen.findByTestId("proposal-open"));
+    await userEvent.click(await screen.findByTestId("proposal-poser"));
+    await userEvent.click(screen.getByRole("option", { name: "rtmpose" }));
+  }
+
+  beforeEach(() => {
+    connections = [connection(DETECTOR, "detector"), connection(POSER, "rtmpose", "r1", POSE_OFFERS)];
+    answerOf = poseSet;
+  });
+
+  it("offers no pose step when no pose model is set up", async () => {
+    connections = [connection(DETECTOR, "detector")];
+    await openPage();
+    await userEvent.click(await screen.findByTestId("proposal-open"));
+    await screen.findByTestId("proposal-run");
+    expect(screen.queryByTestId("proposal-poser")).toBeNull();
+  });
+
+  it("asks the detector with the pose model as its second stage, for the keypoints classes", async () => {
+    await openPage();
+    await choosePoser();
+    expect(screen.queryByTestId("proposal-task")).toBeNull();
+    expect(screen.queryByTestId("proposal-outliner")).toBeNull();
+    expect(screen.getByTestId("proposal-pose-note").textContent).toContain("Runs on the server");
+    await userEvent.click(screen.getByTestId("proposal-run"));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    expect(JSON.parse(asks()[0]!.body)).toEqual({
+      connection_id: DETECTOR,
+      pose_connection_id: POSER,
+      task: "pose",
+      class_geometries: { person: ["keypoints"] },
+    });
+    expect(screen.getByTestId("proposal-kind").textContent).toBe("Composite pipeline");
+    expect(screen.getByTestId("proposal-skeleton-excluded").textContent).toBe("Left out: hand (names other joints than the pose model).");
+  });
+
+  it("accepts one person of two into the pose layer", async () => {
+    await openPage();
+    await choosePoser();
+    await userEvent.click(screen.getByTestId("proposal-run"));
+    await waitFor(() => expect(rows()).toHaveLength(2));
+    await userEvent.click(screen.getByTestId("proposal-check-" + id(2)));
+    await userEvent.click(screen.getByTestId("proposal-accept-selected"));
+    await waitFor(() => expect(accepts()).toHaveLength(1));
+    const body = JSON.parse(accepts()[0]!.body) as { proposals: { id: string }[] };
+    expect(body.proposals.map((one) => one.id)).toEqual([id(2)]);
+    expect(await screen.findByTestId("pose-row-1")).toBeTruthy();
+    expect(screen.queryByTestId("pose-row-2")).toBeNull();
+    expect(rows()).toHaveLength(1);
+  });
+
+  it.each([
+    ["KEYPOINT_SKELETON_MISMATCH", 409, "no keypoints class names these 17 joints in order: nose, left_eye", "nose, left_eye"],
+    ["UNSUPPORTED_MEDIA", 422, "this picture carries an EXIF orientation that turns it; save it with the turn applied", "EXIF orientation"],
+    ["LOCAL_INFERENCE_UNAVAILABLE", 500, 'install it with pip install "visionset[onnx]"', "visionset[onnx]"],
+    ["POSE_ANSWER_MISALIGNED", 500, "An internal error occurred.", "cannot be matched to the people the detector found"],
+  ])("renders %s as a sentence a person can act on", async (code, status, message, expected) => {
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (request.method === "GET") return json(read(path));
+      sent.push({ method: request.method, path, body: await request.clone().text() });
+      return json({ code, message }, status);
+    });
+    await openPage();
+    await choosePoser();
+    await userEvent.click(screen.getByTestId("proposal-run"));
+    const refusal = await screen.findByTestId("proposal-refusal");
+    expect(refusal.textContent).toContain(expected);
+    expect(refusal.textContent).not.toContain(code);
+  });
+
+  it("names the missing detector when only a pose model is set up", async () => {
+    connections = [connection(POSER, "rtmpose", "r1", POSE_OFFERS)];
+    await openPage();
+    await userEvent.click(await screen.findByTestId("proposal-open"));
+    expect((await screen.findByTestId("proposal-pose-needs-detector")).textContent).toContain("needs a detector");
   });
 });

@@ -35,7 +35,8 @@ evidence ids and no `target` report.
   keypoints cannot be placed on in the browser, and a stored pose whose point count is not its
   class's is shown locked and kept as stored. There is no whole-person move or mirror, and no left/right
   mapping. A YOLO pose export writes only x, y and visibility per joint, so joint names, skeleton,
-  provenance and confidence are lost; no pose model is available for pre-labeling or suggestion. See
+  provenance and confidence are lost. Pose labels can be proposed only one asset at a time, by a
+  detector and pose model pair; pre-labeling and point suggestion offer no pose model. See
   [annotator](ui/annotator.md).
 - **Precision editing is deliberately narrow.** Merge joins two polygons only along shared edges:
   overlapping polygons are refused rather than unioned, and a result that would be disjoint or
@@ -206,12 +207,16 @@ evidence ids and no `target` report.
   curated: RTMPose-m, COCO, 256 x 192, as this project's ONNX conversion. It answers COCO's 17
   joints and nothing else, so a `keypoints` class with another skeleton or another joint order is
   left out (`incompatible_skeleton`), and a schema with none that matches is refused. Pre-labeling
-  does not offer the pose pipeline, and the browser has no pose suggestion: the editor's connection
-  form groups RTMPose with the box-prompted segmenters. Per-joint scores are not stored, and every
-  point's visibility is left unset, which every exporter reads as labelled and visible. RTMPose
-  places all 17 joints even when it cannot see them, and a joint it places outside the picture is
-  moved onto the nearest edge without being marked. So an occluded or cut-off joint is proposed,
-  and exported, as a visible point; the reviewer has to move it or mark it occluded or unlabelled.
+  does not offer the pose pipeline: a pre-label run or plan naming a pose model alone is refused
+  with `UNSUPPORTED_PROMPT`, pointing at the detector and pose model pair. In the browser the pair
+  is asked only from the editor's model proposals, on the server; there is no click-to-pose
+  suggestion and no pose model runs in the browser.
+  Per-joint scores are not stored and do not decide visibility. A joint RTMPose places outside the
+  picture is moved onto the nearest edge and marked unlabelled, so COCO and YOLO pose export it as
+  `0 0 0` and leave it out of the derived box. Every joint inside the picture is a labelled,
+  visible point: RTMPose places all 17 joints even when it cannot see them, so an occluded joint
+  inside the frame is proposed, and exported, as visible until the reviewer marks it occluded or
+  unlabelled.
   Flip-test averaging is not applied, so accuracy can sit slightly
   below mmpose's published figures, which use it. Pose quality is not measured against an answer
   key. RTMPose needs the opt-in `onnx` extra (or `onnxruntime-gpu` for CUDA, never both), and it

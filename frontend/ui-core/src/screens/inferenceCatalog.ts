@@ -116,6 +116,21 @@ const CAPABILITY_GROUP: Record<KnownMembers["ModelCapability"], string> = {
   box_suggest: "Segment — outline a box",
 };
 
+/**
+ * The heading over a model whose first offer is a pose. A prompt kind says how a
+ * model is asked, not what it answers: a box prompt answered with joints is not an
+ * outline, so pose is grouped by its task.
+ */
+const POSE_GROUP = { key: "pose", label: "Pose — joints of each person" } as const;
+
+const GROUP_ORDER: readonly (readonly [string, string])[] = [...Object.entries(CAPABILITY_GROUP), [POSE_GROUP.key, POSE_GROUP.label]];
+
+function groupKey(entry: OfferedEntry): string {
+  const first = entry.offers?.[0];
+  if (first?.task === POSE_GROUP.key) return POSE_GROUP.key;
+  return first?.prompt ?? entry.capability;
+}
+
 /** One heading in the select, and the offers under it. */
 export interface CatalogGroup<T extends OfferedEntry = OfferedEntry> {
   /** The capability value the group holds. */
@@ -157,22 +172,24 @@ export function entriesOf(providers: readonly InstalledProvider[]): readonly Off
 export function groupsOf<T extends OfferedEntry>(entries: readonly T[]): readonly CatalogGroup<T>[] {
   const held = new Map<string, T[]>();
   for (const entry of entries) {
-    const prompt = entry.offers?.[0]?.prompt ?? entry.capability;
-    const bucket = held.get(prompt);
-    if (bucket === undefined) held.set(prompt, [entry]);
+    const key = groupKey(entry);
+    const bucket = held.get(key);
+    if (bucket === undefined) held.set(key, [entry]);
     else bucket.push(entry);
   }
 
   const groups: CatalogGroup<T>[] = [];
-  for (const [capability, label] of Object.entries(CAPABILITY_GROUP)) {
-    const under = held.get(capability);
-    if (under !== undefined) groups.push({ key: capability, label, entries: under });
+  const named = new Set<string>();
+  for (const [key, label] of GROUP_ORDER) {
+    named.add(key);
+    const under = held.get(key);
+    if (under !== undefined) groups.push({ key, label, entries: under });
   }
   // Then whatever was offered that this build cannot name, in the order the
   // catalog first mentions it — a `Map` keeps insertion order, so the ordering is
   // the installation's rather than an alphabetisation nobody asked for.
   for (const [capability, under] of held) {
-    if (capability in CAPABILITY_GROUP) continue;
+    if (named.has(capability)) continue;
     groups.push({ key: capability, label: capability, entries: under });
   }
   return groups;

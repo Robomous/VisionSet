@@ -20,11 +20,16 @@ with ``KeypointSkeletonMismatch``.
 **A confidence is not a visibility.** A proposal's ``confidence`` is the
 detector's score, because it is the claim that a person of that class is there.
 The estimator's per-joint scores are neither probabilities nor COCO's visibility
-states, so they are not written: ``visibility`` is left unset, which every
-exporter reads as each point labelled and visible, and a reviewer marks the
-occluded ones. A point the model places past the frame is moved onto its edge
-and is not marked in any way, so it too reads as visible until a reviewer moves
-or marks it.
+states, so they are not written and no joint is dropped or marked for scoring
+low: ``visibility`` is left unset, which every exporter reads as each point
+labelled and visible, and a reviewer marks the occluded ones.
+
+**A joint past the frame is not a labelled joint.** A point the model places
+outside the picture is moved onto its edge, so the label stays in frame, and
+marked ``UNLABELED``: COCO and YOLO pose write it ``0 0 0``, and it is left out
+of the box both derive. The pose's other joints are then written ``VISIBLE``,
+which is what an unset visibility reads as. A point on the edge itself is in
+the frame.
 
 **A turned photograph is refused.** Ingest measures a picture after applying
 its EXIF orientation and RTMPose applies it too, but not every detector this
@@ -82,6 +87,7 @@ from visionset.kernel.domain import (
     ServedCapability,
     ServedFamily,
     Task,
+    VertexVisibility,
     compatible_offers,
     media_type_of,
     proposal_id,
@@ -500,11 +506,22 @@ def _require_upright(content: bytes, asset_id: UUID) -> None:
 def _keypoints(
     pose: EstimatedPose, *, width: int | None, height: int | None
 ) -> KeypointsGeometry | None:
-    """The pose as a label's points, moved onto the frame; ``None`` when one is not a number."""
+    """The pose as a label's points; ``None`` when one is not a number.
+
+    A point past the frame is moved onto its edge and marked ``UNLABELED``; the
+    rest are ``VISIBLE`` only when some point is past it, and unset otherwise.
+    """
     if not all(math.isfinite(x) and math.isfinite(y) for x, y in pose.points):
         return None
     right = math.inf if width is None else float(width)
     bottom = math.inf if height is None else float(height)
+    points = [(min(max(x, 0.0), right), min(max(y, 0.0), bottom)) for x, y in pose.points]
+    inside = [0.0 <= x <= right and 0.0 <= y <= bottom for x, y in pose.points]
+    if all(inside):
+        return KeypointsGeometry(points=points)
     return KeypointsGeometry(
-        points=[(min(max(x, 0.0), right), min(max(y, 0.0), bottom)) for x, y in pose.points]
+        points=points,
+        visibility=tuple(
+            VertexVisibility.VISIBLE if within else VertexVisibility.UNLABELED for within in inside
+        ),
     )

@@ -36,6 +36,7 @@ import {
 } from "@robomous/ui-core";
 
 import { unavailableProse } from "../screens/modelAvailability";
+import { excludedProse } from "../screens/exclusionProse";
 import { GeometryIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import type { ProposalReview, ProposalReviewConfig } from "./useProposalReview";
@@ -47,6 +48,7 @@ const KIND_WORDS: Readonly<Record<ProposalKind, string>> = {
 };
 
 const NO_OUTLINE = "none";
+const NO_POSE = "none";
 
 export function ProposalReviewSection({ review }: { readonly review: ProposalReview }): JSX.Element {
   const { state, open } = review;
@@ -103,30 +105,63 @@ function Ask({ review }: { readonly review: ProposalReview }): JSX.Element {
 
   return (
     <div className="flex flex-col gap-2 px-1">
-      <ModelField id={`${ids}-model`} config={config} disabled={asking} />
-      {config.tasks.length > 1 && config.outliner === undefined && <TaskField id={`${ids}-task`} config={config} disabled={asking} />}
-      {config.outliners.length > 0 && <OutlinerField id={`${ids}-outline`} config={config} disabled={asking} />}
-      <FloorField id={`${ids}-floor`} config={config} invalid={badFloor} disabled={asking} />
+      <AskFields ids={ids} config={config} asking={asking} badFloor={badFloor} />
       <AskNotices review={review} noClass={noClass} />
-      {asking ? (
-        <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
-          <span className="text-xs text-muted-foreground">Asking {config.connection?.name}…</span>
-          <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
-            Cancel
-          </Button>
-        </div>
-      ) : (
-        <Button
-          size="sm"
-          className="h-8 text-xs pointer-coarse:h-10"
-          data-testid="proposal-run"
-          disabled={config.connection === undefined || config.withdrawn || noClass || badFloor}
-          onClick={review.propose}
-        >
-          Propose on this asset
-        </Button>
-      )}
+      {asking ? <Asking review={review} /> : <RunButton review={review} disabled={noClass || badFloor} />}
     </div>
+  );
+}
+
+function AskFields({
+  ids,
+  config,
+  asking,
+  badFloor,
+}: {
+  readonly ids: string;
+  readonly config: ProposalReviewConfig;
+  readonly asking: boolean;
+  readonly badFloor: boolean;
+}): JSX.Element {
+  const plain = config.outliner === undefined && config.poser === undefined;
+  return (
+    <>
+      <ModelField id={`${ids}-model`} config={config} disabled={asking} />
+      {config.tasks.length > 1 && plain && <TaskField id={`${ids}-task`} config={config} disabled={asking} />}
+      {config.outliners.length > 0 && config.poser === undefined && <OutlinerField id={`${ids}-outline`} config={config} disabled={asking} />}
+      {config.posers.length > 0 && config.outliner === undefined && <PoserField id={`${ids}-pose`} config={config} disabled={asking} />}
+      <FloorField id={`${ids}-floor`} config={config} invalid={badFloor} disabled={asking} />
+    </>
+  );
+}
+
+function Asking({ review }: { readonly review: ProposalReview }): JSX.Element {
+  const { config } = review;
+  return (
+    <div className="flex items-center justify-between gap-2" data-testid="proposal-asking" aria-live="polite">
+      <span className="text-xs text-muted-foreground">
+        Asking {config.connection?.name}
+        {config.poser === undefined ? "" : ` and ${config.poser.name}`}…
+      </span>
+      <Button variant="ghost" size="sm" className="h-7 text-xs pointer-coarse:h-10" data-testid="proposal-cancel" onClick={review.cancel}>
+        Cancel
+      </Button>
+    </div>
+  );
+}
+
+function RunButton({ review, disabled }: { readonly review: ProposalReview; readonly disabled: boolean }): JSX.Element {
+  const { config } = review;
+  return (
+    <Button
+      size="sm"
+      className="h-8 text-xs pointer-coarse:h-10"
+      data-testid="proposal-run"
+      disabled={config.connection === undefined || config.withdrawn || disabled}
+      onClick={review.propose}
+    >
+      Propose on this asset
+    </Button>
   );
 }
 
@@ -134,6 +169,11 @@ function NoModel({ models }: { readonly models: ProposalReviewConfig["models"] }
   return (
     <div className="flex flex-col gap-1 px-1 text-xs" data-testid="proposal-no-model">
       <p className="text-foreground">No model here can propose labels for this schema yet — add or finish one from Models first.</p>
+      {models.poseNeedsDetector && (
+        <p className="text-muted-foreground" data-testid="proposal-pose-needs-detector">
+          A pose model needs a detector to find each person first — add one that finds boxes from words or its own classes.
+        </p>
+      )}
       {models.unavailable.map(({ connection, reason }) => (
         <p key={connection.id} className="text-muted-foreground">
           {connection.name}: {unavailableProse(reason)}
@@ -222,6 +262,36 @@ function OutlinerField({ id, config, disabled }: FieldProps): JSX.Element {
   );
 }
 
+function PoserField({ id, config, disabled }: FieldProps): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <Label htmlFor={id} className="text-xs">Find each person's joints with</Label>
+      <Select
+        value={config.poser?.id ?? NO_POSE}
+        onValueChange={(chosen) => config.onPoser(chosen === NO_POSE ? null : chosen)}
+        disabled={disabled}
+      >
+        <SelectTrigger id={id} data-testid="proposal-poser" className="h-8 w-full text-xs pointer-coarse:h-10">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_POSE}>No pose — keep the detector's answer</SelectItem>
+          {config.posers.map((one) => (
+            <SelectItem key={one.id} value={one.id}>
+              {one.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {config.poser !== undefined && (
+        <p className="text-xs text-muted-foreground" data-testid="proposal-pose-note">
+          {config.connection?.name} finds each person; {config.poser.name} places their joints. Runs on the server.
+        </p>
+      )}
+    </div>
+  );
+}
+
 function FloorField({ id, config, invalid, disabled }: FieldProps & { readonly invalid: boolean }): JSX.Element {
   return (
     <div className="flex flex-col gap-1">
@@ -248,13 +318,14 @@ function AskNotices({ review, noClass }: { readonly review: ProposalReview; read
     <>
       {config.withdrawn && (
         <p className="text-xs text-destructive" data-testid="proposal-withdrawn">
-          The model, task or outline step chosen is no longer offered here — choose again.
+          The model, task, outline or pose step chosen is no longer offered here — choose again.
         </p>
       )}
 
       {noClass && (
         <p className="text-xs text-muted-foreground" data-testid="proposal-no-class">
-          No class in the pinned schema holds what this model draws.
+          No class in the pinned schema holds what this model draws
+          {config.posers.length > 0 && config.poser === undefined ? " — choose a pose model to find each person's joints." : "."}
         </p>
       )}
 
@@ -365,6 +436,11 @@ function Results({ review }: { readonly review: ProposalReview }): JSX.Element {
   return (
     <div className="flex min-h-0 flex-col gap-2 px-1">
       {state.provenance !== null && <Provenance provenance={state.provenance} />}
+      {review.skeletonExcluded.length > 0 && (
+        <p className="text-xs text-muted-foreground" data-testid="proposal-skeleton-excluded">
+          Left out: {review.skeletonExcluded.map(excludedProse).join("; ")}.
+        </p>
+      )}
 
       {classes.length > 1 && (
         <div className="flex flex-wrap gap-1" role="group" aria-label="Classes shown">

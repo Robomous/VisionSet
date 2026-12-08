@@ -60,6 +60,7 @@ import {
 
 import { useConnections, useProposeAnnotations, useProviders, type Connection, type ProposalSet } from "../data/inferenceQueries";
 import { refusalProse } from "../data/refusals";
+import type { PreLabelExclusion } from "../screens/queries";
 import { entriesOf } from "../screens/inferenceCatalog";
 import type { GeometryType } from "../screens/queries";
 import type { FrameSession } from "./frameSession";
@@ -67,6 +68,7 @@ import { acceptedClaims, useAcceptProposals, type WireAnnotation } from "./jobQu
 import {
   classGeometriesFor,
   outlinersFor,
+  posersFor,
   proposalModels,
   proposalShapes,
   proposalTasks,
@@ -91,7 +93,7 @@ export interface ProposalReviewOptions {
 
 export interface ProposalReviewConfig {
   readonly loading: boolean;
-  /** The model, task or outline step chosen is no longer offered; nothing is asked until another is chosen. */
+  /** The model, task, outline or pose step chosen is no longer offered; nothing is asked until another is chosen. */
   readonly withdrawn: boolean;
   readonly models: ProposalModels;
   readonly connection: Connection | undefined;
@@ -102,6 +104,9 @@ export interface ProposalReviewConfig {
   readonly outliners: readonly Connection[];
   readonly outliner: Connection | undefined;
   readonly onOutliner: (id: string | null) => void;
+  readonly posers: readonly Connection[];
+  readonly poser: Connection | undefined;
+  readonly onPoser: (id: string | null) => void;
   readonly minimum: string;
   readonly onMinimum: (text: string) => void;
   /** `undefined` when the text is not a number from 0 to 1. */
@@ -114,6 +119,8 @@ export interface ProposalReview {
   readonly open: boolean;
   readonly onOpen: (open: boolean) => void;
   readonly config: ProposalReviewConfig;
+  /** Classes the shown answer left out, with why, when the pose model names other joints than they do. */
+  readonly skeletonExcluded: readonly PreLabelExclusion[];
   readonly accepting: boolean;
   readonly propose: () => void;
   readonly cancel: () => void;
@@ -133,6 +140,7 @@ export interface ProposalReview {
 }
 
 const NO_CONNECTIONS: readonly Connection[] = [];
+const NO_EXCLUSIONS: readonly PreLabelExclusion[] = [];
 
 type Records = readonly (readonly [string, InferenceProvenance])[];
 
@@ -142,11 +150,12 @@ function minimumOf(text: string): number | null | undefined {
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined;
 }
 
-/** The model, task, outline step and floor chosen, and what they can propose. */
+/** The model, task, outline or pose step and floor chosen, and what they can propose. */
 function useProposalChoice(schema: PinnedClasses, enabled: boolean): ProposalReviewConfig {
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [chosenTask, setChosenTask] = useState<string | null>(null);
   const [outlinerId, setOutlinerId] = useState<string | null>(null);
+  const [poserId, setPoserId] = useState<string | null>(null);
   const [minimum, setMinimum] = useState("");
 
   const connections = useConnections(enabled);
@@ -161,14 +170,18 @@ function useProposalChoice(schema: PinnedClasses, enabled: boolean): ProposalRev
   const task = chosenTask === null ? (tasks[0] ?? null) : tasks.includes(chosenTask) ? chosenTask : null;
   const outliners = useMemo(() => outlinersFor(items, connection), [items, connection]);
   const outliner = outliners.find((one) => one.id === outlinerId);
+  const posers = useMemo(() => posersFor(items, schema, connection), [items, schema, connection]);
+  const poser = posers.find((one) => one.id === poserId);
   const withdrawn =
     (connectionId !== null && connection === undefined) ||
     (chosenTask !== null && task === null) ||
-    (outlinerId !== null && outliner === undefined);
+    (outlinerId !== null && outliner === undefined) ||
+    (poserId !== null && poser === undefined);
   const shapes = useMemo((): readonly GeometryType[] => {
     if (connection === undefined) return [];
+    if (poser !== undefined) return ["keypoints"];
     return outliner === undefined ? proposalShapes(connection, task) : ["polygon"];
-  }, [connection, task, outliner]);
+  }, [connection, task, outliner, poser]);
   const classGeometries = useMemo(() => classGeometriesFor(schema, shapes), [schema, shapes]);
 
   return {
@@ -180,13 +193,23 @@ function useProposalChoice(schema: PinnedClasses, enabled: boolean): ProposalRev
       setConnectionId(id);
       setChosenTask(null);
       setOutlinerId(null);
+      setPoserId(null);
     },
     tasks,
     task,
     onTask: setChosenTask,
     outliners,
     outliner,
-    onOutliner: setOutlinerId,
+    onOutliner: (id) => {
+      setOutlinerId(id);
+      setPoserId(null);
+    },
+    posers,
+    poser,
+    onPoser: (id) => {
+      setPoserId(id);
+      setOutlinerId(null);
+    },
     minimum,
     onMinimum: setMinimum,
     minimumValue: minimumOf(minimum),
@@ -196,20 +219,31 @@ function useProposalChoice(schema: PinnedClasses, enabled: boolean): ProposalRev
 
 function contextKeyOf(
   { jobId, assetId, schemaVersion }: Pick<ProposalReviewOptions, "jobId" | "assetId" | "schemaVersion">,
-  { connection, outliner, task }: ProposalReviewConfig,
+  config: ProposalReviewConfig,
 ): string | null {
+  const { connection } = config;
   if (connection === undefined) return null;
+  // The key names the second stage in the segmenter's slot; the task tells a pose stage from an outline one.
+  const second = config.outliner ?? config.poser;
   return proposalContextKey({
     jobId,
     assetId,
     schemaVersion,
     connectionId: connection.id,
     modelRevision: connection.model_revision,
-    task: outliner === undefined ? task : null,
-    segmenterConnectionId: outliner?.id ?? null,
-    segmenterRevision: outliner?.model_revision ?? null,
+    task: askedTask(config),
+    segmenterConnectionId: second?.id ?? null,
+    segmenterRevision: second?.model_revision ?? null,
   });
 }
+
+/** The task a run is asked under: pose behind a pose model, the server's own behind an outliner. */
+function askedTask({ outliner, poser, task }: ProposalReviewConfig): string | null {
+  if (poser !== undefined) return POSE_TASK;
+  return outliner === undefined ? task : null;
+}
+
+const POSE_TASK = "pose";
 
 /**
  * The review state under `key`. A moved key clears what is shown in the same
@@ -286,6 +320,10 @@ export function useProposalReview({
   const [accepting, setAccepting] = useState(false);
   const acceptingNow = useRef(false);
   const answer = useRef<{ readonly serial: number; readonly set: ProposalSet } | null>(null);
+  const [excluded, setExcluded] = useState<{ readonly serial: number; readonly classes: readonly PreLabelExclusion[] }>({
+    serial: -1,
+    classes: NO_EXCLUSIONS,
+  });
   const config = useProposalChoice(schema, open && !readOnly);
   const key = contextKeyOf({ jobId, assetId, schemaVersion }, config);
   const { state, setState, live, inFlight } = useReviewSession(key);
@@ -294,7 +332,7 @@ export function useProposalReview({
   const acceptProposals = useAcceptProposals(jobId, assetId);
 
   function propose(): void {
-    const { connection, outliner, task, classGeometries } = config;
+    const { connection, outliner, poser, classGeometries } = config;
     if (readOnly || config.withdrawn || acceptingNow.current || connection === undefined || key === null) return;
     const floor = minimumOf(config.minimum);
     if (floor === undefined || Object.keys(classGeometries).length === 0) return;
@@ -311,7 +349,8 @@ export function useProposalReview({
         assetId,
         connectionId: connection.id,
         segmenterConnectionId: outliner?.id ?? null,
-        task: outliner === undefined ? task : null,
+        poseConnectionId: poser?.id ?? null,
+        task: askedTask(config),
         classGeometries,
         minimumConfidence: floor,
         signal: controller.signal,
@@ -320,6 +359,7 @@ export function useProposalReview({
         (set) => {
           if (controller.signal.aborted) return;
           answer.current = { serial: asked, set };
+          setExcluded({ serial: asked, classes: set.plan.excluded_classes.filter((one) => one.reasons.includes("incompatible_skeleton")) });
           setState((now) => answeredReview(now, asked, key, reviewAnswerOf(set)));
         },
         (error: unknown) => {
@@ -396,11 +436,14 @@ export function useProposalReview({
     return true;
   }
 
+  const skeletonExcluded = state.status === "shown" && excluded.serial === state.serial ? excluded.classes : NO_EXCLUSIONS;
+
   return {
     state,
     open,
     onOpen: setOpen,
     config,
+    skeletonExcluded,
     accepting,
     propose,
     cancel,

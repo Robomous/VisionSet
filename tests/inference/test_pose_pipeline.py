@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable, Iterator
 from io import BytesIO
@@ -14,6 +15,8 @@ from PIL import Image
 from tests.fixtures.pose import COCO_NAMES, LOOSE, PERSON
 from tests.inference.test_prelabel import POST, Fixture
 
+from visionset.formats.coco import ANNOTATIONS_DIRNAME, CocoExporter
+from visionset.formats.ultralytics import UltralyticsExporter
 from visionset.inference import ProposalSet, propose_pose_pipeline
 from visionset.inference.pose_pipeline import (
     MAX_POSE_DETECTIONS,
@@ -58,8 +61,15 @@ from visionset.kernel.domain import (
     ServedFamily,
     Task,
     TextPrompt,
+    VertexVisibility,
 )
-from visionset.kernel.services import InferenceConnectionService, ProposalService
+from visionset.kernel.services import (
+    DatasetService,
+    InferenceConnectionService,
+    ProjectService,
+    ProposalService,
+    ReleaseService,
+)
 
 WIDTH, HEIGHT = 640, 480
 JOINTS = len(COCO_NAMES)
@@ -402,17 +412,102 @@ def test_a_box_partly_past_the_frame_is_clipped_and_one_wholly_past_it_is_counte
     made.fixture.close()
 
 
-def test_a_joint_placed_past_the_frame_is_moved_onto_its_edge(tmp_path: Path) -> None:
-    def outside(prompt: BoxPrompt) -> tuple[EstimatedPose, ...]:
-        points = ((-5.0, 10.0), (WIDTH + 3.0, HEIGHT + 9.0)) + ((1.0, 1.0),) * (JOINTS - 2)
-        return tuple(EstimatedPose(points=points, scores=(0.5,) * JOINTS) for _ in prompt.boxes)
+def past_the_frame(prompt: BoxPrompt) -> tuple[EstimatedPose, ...]:
+    """The nose left of the picture, the left eye on its corner, the right ankle past it."""
+    points = (
+        ((-5.0, 10.0), (float(WIDTH), 0.0))
+        + tuple((100.0 + index, 100.0 + 10 * index) for index in range(2, JOINTS - 1))
+        + ((WIDTH + 3.0, HEIGHT + 9.0),)
+    )
+    return tuple(EstimatedPose(points=points, scores=(0.5,) * JOINTS) for _ in prompt.boxes)
 
-    made = World(tmp_path, answer=outside, regions=REGIONS[:1])
+
+def test_a_joint_placed_past_the_frame_is_moved_onto_its_edge_and_left_unlabeled(
+    tmp_path: Path,
+) -> None:
+    made = World(tmp_path, answer=past_the_frame, regions=REGIONS[:1])
     (proposal,) = made.propose().proposals
 
     assert proposal.geometry.type is GeometryType.KEYPOINTS
-    assert proposal.geometry.points[:2] == [(0.0, 10.0), (float(WIDTH), float(HEIGHT))]
+    points = proposal.geometry.points
+    assert (points[0], points[1], points[-1]) == (
+        (0.0, 10.0),
+        (float(WIDTH), 0.0),
+        (float(WIDTH), float(HEIGHT)),
+    )
+    assert proposal.geometry.visibility == (
+        VertexVisibility.UNLABELED,
+        *(VertexVisibility.VISIBLE,) * (JOINTS - 2),
+        VertexVisibility.UNLABELED,
+    )
+    assert proposal.confidence == 0.9
     made.fixture.close()
+
+
+def test_a_low_scored_joint_inside_the_frame_stays_a_labeled_point(tmp_path: Path) -> None:
+    def doubtful(prompt: BoxPrompt) -> tuple[EstimatedPose, ...]:
+        return tuple(
+            EstimatedPose(points=pose.points, scores=(0.0,) * JOINTS) for pose in estimated(prompt)
+        )
+
+    made = World(tmp_path, answer=doubtful, regions=REGIONS[:1])
+    (proposal,) = made.propose().proposals
+
+    assert proposal.geometry.visibility is None
+    assert [tuple(point) for point in proposal.geometry.points] == list(
+        standing_in((LEFT.x, LEFT.y, LEFT.width, LEFT.height)).points
+    )
+    made.fixture.close()
+
+
+def test_a_joint_past_the_frame_is_exported_as_unlabeled_by_coco_and_yolo_pose(
+    tmp_path: Path,
+) -> None:
+    """Accepted, published and exported, read back with plain ``json`` and ``str``."""
+    made = photographs(1)(tmp_path, answer=past_the_frame, regions=REGIONS[:1])
+    fixture = made.fixture
+    proposed = made.propose()
+    ProposalService(fixture.workspace).accept(
+        fixture.job_id, proposed.origin, proposed.proposals, intent=AcceptIntent.REVIEWED
+    )
+    for asset in fixture.assets[1:]:
+        fixture.mark(asset, AssetProgress.ANNOTATED)
+    fixture.jobs.complete(fixture.job_id)
+    fixture.batches.complete(fixture.batch.id)
+    DatasetService(fixture.workspace).promote(fixture.batch.id)
+    dataset_id = ProjectService(fixture.workspace).get_dataset(fixture.project.id).id
+    releases = ReleaseService(fixture.workspace)
+    release_id = releases.publish(dataset_id, "v1").id
+    releases.export(release_id, CocoExporter(), tmp_path / "coco", allow_lossy=True)
+    releases.export(release_id, UltralyticsExporter(), tmp_path / "yolo", allow_lossy=True)
+    fixture.close()
+
+    document = json.loads(
+        (tmp_path / "coco" / ANNOTATIONS_DIRNAME / "instances_train.json").read_text()
+    )
+    (row,) = document["annotations"]
+    flat = row["keypoints"]
+    triplets = [flat[index : index + 3] for index in range(0, len(flat), 3)]
+    assert len(triplets) == JOINTS
+    assert triplets[0] == [0, 0, 0]
+    assert triplets[1] == [float(WIDTH), 0.0, 2]
+    assert triplets[2] == [102.0, 120.0, 2]
+    assert triplets[-1] == [0, 0, 0]
+    assert row["num_keypoints"] == JOINTS - 2
+    assert row["bbox"] == [102.0, 0.0, WIDTH - 102.0, 250.0]
+
+    (line,) = [
+        text
+        for path in sorted((tmp_path / "yolo" / "labels").rglob("*.txt"))
+        for text in path.read_text(encoding="utf-8").splitlines()
+    ]
+    values = line.split()
+    joints = [values[5 + 3 * index : 8 + 3 * index] for index in range(JOINTS)]
+    assert len(values) == 5 + 3 * JOINTS
+    assert joints[0] == ["0.000000", "0.000000", "0"]
+    assert joints[1] == ["1.000000", "0.000000", "2"]
+    assert joints[-1] == ["0.000000", "0.000000", "0"]
+    assert [joint[2] for joint in joints[1:-1]] == ["2"] * (JOINTS - 2)
 
 
 def test_a_pose_that_is_not_a_number_is_counted_not_proposed(tmp_path: Path) -> None:

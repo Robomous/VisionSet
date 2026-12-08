@@ -16,6 +16,7 @@ from uuid import uuid4
 
 import pytest
 from PIL import Image
+from tests.fixtures.pose import COCO_NAMES
 
 from visionset.inference import _extra, pinned_artifacts, rtmpose_provider
 from visionset.inference.pinned_artifacts import artifact_dir, fetch_artifact, pinned_manifest
@@ -81,6 +82,19 @@ def boxes(seed: int, count: int, *, frame: tuple[int, int]) -> Iterator[tuple[fl
 
 
 # --- the crop -------------------------------------------------------------------
+
+
+def test_the_joints_are_cocos_seventeen_in_cocos_order() -> None:
+    assert COCO_KEYPOINTS == COCO_NAMES
+    assert estimator().joints == COCO_NAMES
+
+
+def test_a_crop_point_maps_back_to_the_native_pixel_its_window_names() -> None:
+    window = crop_window((100.0, 50.0, 96.0, 128.0))
+    assert window == pytest.approx((148.0, 114.0, 120.0, 160.0))
+    assert to_native((0.0, 0.0), window) == pytest.approx((88.0, 34.0))
+    assert to_native((96.0, 128.0), window) == pytest.approx((148.0, 114.0))
+    assert to_native((192.0, 256.0), window) == pytest.approx((208.0, 194.0))
 
 
 @pytest.mark.parametrize("seed", range(5))

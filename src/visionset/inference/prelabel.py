@@ -235,6 +235,18 @@ def unsupported_prompt_message(connection_name: str) -> str:
     )
 
 
+def pose_needs_a_detector_message(connection_name: str) -> str:
+    """The sentence a pose model asked to label from a schema gets."""
+    return (
+        f"connection {connection_name!r} runs a pose model, which estimates the joints of a "
+        "person inside a box it is given and finds nobody by itself, so it cannot pre-label "
+        "or propose from a schema alone. Pose labels come from a detector and "
+        "pose model pair, one asset at a time: ask for proposals with a detector as the "
+        "connection and this one as the pose model (pose_connection_id over REST, pose in "
+        "MCP, --pose in the CLI), then accept the people to keep"
+    )
+
+
 def shapes_prose(produces: frozenset[GeometryType]) -> str:
     """``a box``, ``a polygon``, ``a box or a polygon`` — the shapes, for a sentence."""
     names = {
@@ -692,6 +704,12 @@ def resolve_offers(
         if (offers := compatible_offers(declared, CompatibilityQuestion(task=task, prompt=kind)))
     ]
     if not answering:
+        if task is Task.POSE or (
+            task is None
+            and declared.offers
+            and all(offer.task is Task.POSE for offer in declared.offers)
+        ):
+            raise UnsupportedPrompt(pose_needs_a_detector_message(connection_name))
         if task is None and selection.prompt is None:
             raise UnsupportedPrompt(unsupported_prompt_message(connection_name))
         asked = selection.prompt.value if selection.prompt is not None else "a schema"

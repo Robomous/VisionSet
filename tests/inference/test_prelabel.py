@@ -13,6 +13,7 @@ import pytest
 
 from visionset.inference.prelabel import (
     DEFAULT_MINIMUM_CONFIDENCE,
+    OutputSelection,
     PreLabelExcludedClass,
     PreLabelExclusionReason,
     PreLabelOutcome,
@@ -27,6 +28,7 @@ from visionset.inference.prelabel import (
     pre_label_selection,
     prompt_plan,
     require_detectable_schema,
+    resolve_offers,
     select_pre_labelable,
     served_for,
 )
@@ -68,6 +70,7 @@ from visionset.kernel.domain import (
     PredictedRegion,
     PredictionRequest,
     Prompt,
+    ServedCapability,
     ServedFamily,
     Task,
     TextPrompt,
@@ -1315,6 +1318,30 @@ def test_effective_produces_is_the_declaration_or_the_selection_inside_it() -> N
         effective_produces(BOXES, EITHER)
     with pytest.raises(GeometryNotProduced):
         effective_produces(EITHER, frozenset())
+
+
+POSE_ONLY = ServedFamily(
+    offers=(
+        ServedCapability(
+            task=Task.POSE,
+            prompt=ModelCapability.BOX_SUGGEST,
+            produces=frozenset({GeometryType.KEYPOINTS}),
+        ),
+    )
+)
+
+
+@pytest.mark.parametrize("task", [None, Task.POSE], ids=["any-task", "pose"])
+def test_a_pose_model_is_refused_pointing_at_the_detector_and_pose_pair(task: Task | None) -> None:
+    """A pose model finds nobody, so a schema alone cannot prompt it."""
+    with pytest.raises(UnsupportedPrompt) as refused:
+        resolve_offers(POSE_ONLY, OutputSelection(task=task), connection_name="pose")
+
+    message = str(refused.value)
+    assert "runs a pose model" in message
+    assert "detector and pose model pair" in message
+    assert "pose_connection_id" in message
+    assert "text_detect" not in message
 
 
 def test_served_for_returns_the_connections_declared_family(prelabel_fixture: Fixture) -> None:

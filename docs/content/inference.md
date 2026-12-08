@@ -1694,9 +1694,10 @@ POST /jobs/{job_id}/assets/{asset_id}/proposals
 { "connection_id": "<detector>", "pose_connection_id": "<rtmpose>" }
 ```
 
-On the command line it is `inference propose JOB ASSET DETECTOR --pose POSE`, and over MCP
-`propose_annotations` with `pose`. A proposal names a segmenter or a pose model, never both:
-naming both is `UNSUPPORTED_TASK`.
+On the command line it is `inference propose JOB ASSET DETECTOR --pose POSE`, over MCP
+`propose_annotations` with `pose`, and in the editor **Find each person's joints with** under
+Model proposals ([the editor](ui/annotator.md#reviewing-model-proposals)). A proposal names a
+segmenter or a pose model, never both: naming both is `UNSUPPORTED_TASK`.
 
 **The schema must name RTMPose's joints.** The curated model answers COCO's 17 body joints in
 COCO's order: `nose`, `left_eye`, `right_eye`, `left_ear`, `right_ear`, `left_shoulder`,
@@ -1723,12 +1724,19 @@ different frames. Save the picture with the turn applied to its pixels and the t
 ingest that file.
 
 **What a proposal carries.** `confidence` is the detector's score. RTMPose's per-joint scores
-are not stored, and each point's `visibility` is left unset: the model does not say whether a
-joint is hidden, so nothing claims it is. RTMPose always places all 17 joints, including ones it
-cannot see, and a joint it places outside the picture is moved onto the nearest edge. Neither is
-marked: every exporter reads an unset visibility as labelled and visible, so an occluded joint, or
-one cut off by the frame and now sitting on the edge, is exported as a visible point unless a
-reviewer moves it or marks it occluded or unlabelled. Review every joint before accepting. The
+are not stored and never become a visibility: a low score drops no joint and marks none. A joint
+RTMPose places outside the picture is moved onto the nearest edge and marked `0` (unlabelled), so
+`coco` and `ultralytics` pose write it as `0 0 0` and leave it out of the box they derive; the
+pose's other joints are then marked `2` (visible). A point on the edge itself is in the picture.
+When every joint is inside the picture, `visibility` is left unset, which every exporter reads as
+labelled and visible. RTMPose always places all 17 joints, including ones it cannot see, and the
+model does not say whether a joint is hidden, so an occluded joint inside the picture is exported
+as a visible point unless a reviewer marks it occluded or unlabelled. Review every joint before
+accepting.
+
+**Pre-labeling does not run a pose model.** A pose model finds nobody by itself, so a pre-label
+run, its plan or a single-model proposal naming one is refused with `UNSUPPORTED_PROMPT`, and the
+message points at the detector and pose model pair above. The
 origin names RTMPose and its components list the
 detector then RTMPose. Accepting writes the composite record, and the proposal goes stale like a
 segmentation pipeline's. An accepted or corrected pose is exported through `coco` keypoints and
@@ -1769,7 +1777,8 @@ with Python 3.11, torch 2.15.0+cpu, onnx 1.23.2 and onnxruntime 1.32.0. Other ve
 platforms may produce different bytes; they were not checked.
 
 **Limits.** RTMPose finds no one by itself and cannot recover a person the detector missed.
-Pre-labeling does not offer the pose pipeline, and the browser offers no pose suggestion.
+Pre-labeling does not offer the pose pipeline. The browser asks the pair from the editor's model
+proposals, on the server; no pose model runs in the browser and the suggest tool offers none.
 [Limitations](limitations.md) lists the rest.
 
 ## The built-in stand-in, and what it is for
