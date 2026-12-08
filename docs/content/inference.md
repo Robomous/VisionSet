@@ -999,7 +999,8 @@ with `UNSUPPORTED_TASK`, `GEOMETRY_NOT_PRODUCED` or `UNSUPPORTED_PROMPT` before 
 Only the tiny and base sizes publish `model.safetensors`; `upernet-convnext-small` and `-large`
 publish only `pytorch_model.bin` and are not offered. SegFormer and Mask2Former checkpoints are not
 offered either; [model admission](architecture/backend/model-admission.md#semantic-segmentation-candidates)
-says why.
+says why, and its [Mask2Former review](architecture/backend/model-admission.md#mask2former-candidates)
+covers the instance and panoptic variants too: no panoptic task is offered.
 
 **Read from the model, never from its name.** The value comes from the `model_type` the
 downloaded config declares - qualified by one of its declared `architectures` where an installed

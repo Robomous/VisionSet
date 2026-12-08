@@ -329,6 +329,93 @@ unreviewed connection at most.
 | `openmmlab/upernet-convnext-large` | `b029b4fb01ac63f0f9507b9eb60ac716cfb1f568` | as small; its backbone is ImageNet-22k pre-trained | not curated, as small |
 | `tue-mps/ade20k_semantic_eomt_large_512` | `aeb262f5a0bc609236d27f1277c3173ce57aeb27` | `license: mit`, `model.safetensors` 1,264,130,192 bytes; architecture `EomtForUniversalSegmentation` | not curated: a second architecture with its own post-processing, at five times the larger UperNet's size, for a task two checkpoints already answer. Its evidence was not recorded axis by axis |
 
+### Mask2Former candidates
+
+The Mask2Former checkpoints reviewed for [#1504](https://github.com/Robomous/VisionSet/issues/1504),
+read on 2026-12-07 at the revisions named. **None is admitted, none is curated and no Mask2Former
+provider ships.** This is the recorded outcome the issue allows: two separate things block it, and
+they are kept apart.
+
+**Licensing blocks every checkpoint.** All 29 `facebook/mask2former-swin-*` repositories (listed by
+the Hub API under the `facebook` organisation) declare `license: other`, carry no licence file and
+write no licence into their cards, so `weights_license` reads `unknown` at every revision. The one
+authoritative statement about these weights is upstream: the
+[Mask2Former Model Zoo](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/MODEL_ZOO.md#license)
+says "All models available for download through this document are licensed under the Creative
+Commons Attribution-NonCommercial 4.0 International License", while the repository's
+[README](https://github.com/facebookresearch/Mask2Former/blob/9b0651c6c1d5b3af2e6da0589b719c514ec0d69a/README.md#license)
+licenses the *code* MIT. The Hub repositories are conversions of those zoo checkpoints. The policy's
+rule that [a related artifact's licence is not this artifact's](#a-licence-of-a-related-artifact-is-not-this-artifacts-licence)
+holds both ways, so the zoo's CC BY-NC is not recorded as the Hub files' licence; but nothing the
+publisher states for the Hub files permits commercial use either, and the only licence stated for
+the same weights is non-commercial. The code licence (MIT, with Swin and Deformable-DETR parts MIT
+and Apache-2.0) is the `implementation_license` axis and settles nothing about weights. Pending at
+best, and a revision of upstream that stated Apache-2.0 or MIT for the Hub files would be needed to
+change it.
+
+**Representability blocks panoptic on its own, whatever the licence.** Measured on 2026-12-07 with
+`transformers` 5.14.1 on CUDA, one 1142 by 806 picture per task:
+
+| Task | Checkpoint read | Revision | Classes | Files | Output measured |
+| --- | --- | --- | --- | --- | --- |
+| instance | `facebook/mask2former-swin-tiny-coco-instance` | `22c4a2f15dc88149b8b8d9f4d42c54431fbd66f6` | 80 COCO things | `model.safetensors` 189,998,168 bytes | `post_process_instance_segmentation(return_binary_maps=True)`: one binary map per instance, at the picture's size, each `segments_info` entry with `id`, `label_id`, `score`, `was_fused`. Representable as `mask` labels with no new geometry |
+| semantic | `facebook/mask2former-swin-small-cityscapes-semantic` | `91281d0492f2175fc409c66a231bc2ff9c4ebaf0` | 19 Cityscapes | `model.safetensors` | `post_process_semantic_segmentation`: one class-index map at the picture's size, no instance ids. Representable exactly as UperNet's output is |
+| panoptic | `facebook/mask2former-swin-tiny-coco-panoptic` | `df6b1142ff50c3276559d9d78f35f6a579c75a77` | 133 COCO things and stuff | `model.safetensors` 190,052,872 bytes | `post_process_panoptic_segmentation`: one id map, disjoint, and `segments_info` with `id`, `label_id`, `score`, `was_fused`. **No `is_thing` and no `iscrowd`** |
+
+Findings that hold for every variant read:
+
+- **The task is not in the checkpoint.** All use the one architecture,
+  `Mask2FormerForUniversalSegmentation`, and `config.json` carries no task field. Instance, semantic
+  and panoptic are told apart only by the repository name and the label set (`id2label` of 80, 133,
+  150, 19, 8 or 65 entries), so a task could be offered only from a per-revision entry that states
+  it, never from the family.
+- **`config.json` and the processor config declare no thing/stuff map** (`id2label` and
+  `ignore_value`, no `is_thing` or `stuff` key), and the post-processing's `segments_info` has none
+  either. A panoptic provider would have to take thing/stuff from outside the checkpoint, for COCO's
+  133 categories from the dataset's own category file.
+- **Mask2Former constructs a loss module that requires `scipy`**, even for inference. `scipy` is in
+  VisionSet's `mot` extra, not the base install, so a Mask2Former driver adds a runtime dependency
+  that this policy would have to admit on `runtime_dependencies`.
+- **Six of the 29 omit `model.safetensors`** at their current revision (`large-coco-panoptic`,
+  `small-cityscapes-panoptic`, `small-cityscapes-instance`, `base-IN21k-ade-semantic`,
+  `tiny-ade-semantic` and `base-IN21k-coco-instance`), and safetensors-only loading refuses `pytorch_model.bin`.
+- **The cards' Hub metadata lists `datasets: coco` for every variant**, including the Cityscapes,
+  ADE20K and Mapillary Vistas ones, so a card cannot be read as lineage; the checkpoint's name and
+  label set are the only record of what it was trained on.
+- **The default input is a 384 by 384 resize** in every `preprocessor_config.json`, far from the
+  resolutions the published benchmark numbers use, so the Hub conversions are not drop-in
+  reproductions of the zoo's accuracy.
+
+**Why panoptic stays unavailable.** The domain can hold the segments, but not the semantics a
+panoptic checkpoint answers with. `mask` labels keep disjoint pixels and holes, and `coco-panoptic`
+writes them; but [the format](../../import.md#formats) has no thing/stuff distinction (every
+category is a thing), no `iscrowd`, keeps no segment ids, reads void as unlabelled, and no external
+reader such as `panopticapi` has been run against its output. The checkpoint supplies no
+thing/stuff map either. Offering panoptic would therefore mean inventing the one distinction the
+task is defined by. The affected contracts are the schema class (a thing/stuff flag), the
+`coco-panoptic` importer and exporter, the support matrix row, and `Task`, which has no panoptic member, so `TASK_GEOMETRIES` cannot name one. That is a design of its own, not part of this review, and no panoptic capability is
+advertised.
+
+| Candidate | Revision read | What the source says | Outcome |
+| --- | --- | --- | --- |
+| `facebook/mask2former-swin-tiny-coco-instance` | `22c4a2f15dc88149b8b8d9f4d42c54431fbd66f6` | `license: other`, no licence file; weights of the CC BY-NC 4.0 zoo; COCO lineage | pending at best: weights licence unknown, the only stated terms non-commercial. Instance output would be representable |
+| `facebook/mask2former-swin-tiny-cityscapes-instance` | `3b56d06423be6d02bd19cff886eb8ac68b92f5ec` | as above; 8 Cityscapes thing classes | as above |
+| `facebook/mask2former-swin-tiny-ade-semantic` | `c8cf1b5e823aee214d937d0d001c1850ba44ef6a` | as above; no `model.safetensors` | not admitted: licence, and no safetensors |
+| `facebook/mask2former-swin-large-cityscapes-semantic` | `062c2c0cf95dd6080a50b56ffc1fe2ad2d63513e` | as above; `model.safetensors` 865,916,864 bytes | pending at best: licence. Semantic output would be representable |
+| `facebook/mask2former-swin-large-mapillary-vistas-semantic` | `4772b6bf101d91f2534c106dc524d906aeb3c68a` | as above; 65 classes, `ignore_index` 65; `model.safetensors` 865,964,336 bytes | pending at best: licence |
+| `facebook/mask2former-swin-tiny-coco-panoptic` | `df6b1142ff50c3276559d9d78f35f6a579c75a77` | as above; 133 classes | not admitted: licence, and panoptic is not representable |
+| `facebook/mask2former-swin-tiny-cityscapes-panoptic` | `9118379c4bbadaf4ac7aa3607c897dcb9952c890` | as above; 19 classes | not admitted, as the COCO panoptic one |
+
+The dataset terms of the lineage (COCO, Cityscapes, ADE20K, Mapillary Vistas) were not re-read for
+this review: the weights licence already blocks, and no data-lineage caveat is recorded for a
+checkpoint that is not admitted.
+
+What would change the decision is the publisher stating a permissive licence for the Hub files at an
+immutable revision. The instance and semantic variants would then need only a driver on the existing
+`transformers` runtime, `scipy` admitted, and per-revision entries that state the task: instance
+through the RF-DETR-Seg path and semantic through UperNet's, whose ownership and ignore-label
+behaviour they reuse unchanged. Panoptic additionally needs the thing/stuff design above.
+
 ### Lane detection candidates
 
 The 2D lane detectors reviewed for [#1586](https://github.com/Robomous/VisionSet/issues/1586),
