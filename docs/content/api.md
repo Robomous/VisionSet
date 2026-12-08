@@ -309,8 +309,8 @@ actually do. `BatchAction.DELETE` was withdrawn for exactly that reason in #331 
 the service method were real, the route was not - and came back in #376 together with
 `DELETE /batches/{id}`, its MCP tool and its controls, which is the condition the withdrawal
 set. `tests/architecture/test_capability_reachability.py` is what now measures it: every member
-of `BatchAction` is resolved against the published paths and the MCP tool listing, computed from
-the enum rather than from a list somebody maintains.
+of `BatchAction`, `JobAction` and `AssetAction` is resolved against the published operations and
+the CLI and MCP surfaces, computed from the enums rather than from a list somebody maintains.
 
 **What a resource *is* is a second declaration, and not the same question.** `ConnectionOut`
 carries `capabilities` beside its `allowed_actions`: an action is something you may do **to** the
