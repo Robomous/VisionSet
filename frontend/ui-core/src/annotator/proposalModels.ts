@@ -29,15 +29,47 @@ export interface ProposalModels {
   readonly candidates: readonly Connection[];
   /** Models that would answer but cannot run now, with why. Models that never answer are not listed. */
   readonly unavailable: readonly { readonly connection: Connection; readonly reason: Unavailable }[];
+  /** A pose model could answer this schema, but no detector here can find the people it needs. */
+  readonly poseNeedsDetector: boolean;
 }
 
+/** A top-down pose model: asked with a box, it answers keypoints. */
+const POSE_QUESTION = { task: "pose", prompt: "box_suggest", geometries: ["keypoints"] } as const;
+
+function holdsKeypoints(schema: PinnedClasses | undefined): boolean {
+  return schema?.classes.some((one) => one.geometries.includes("keypoints")) ?? false;
+}
+
+/** Whether a model finds boxes when asked with a schema — what a pose model is prompted with. */
+function findsBoxes(connection: Connection): boolean {
+  return SCHEMA_PROMPTS.some((prompt) => answeringOffers(connection, { task: "detect", prompt, geometries: ["bbox"] }).length > 0);
+}
+
+function usablePosers(connections: readonly Connection[], schema: PinnedClasses | undefined): readonly Connection[] {
+  return holdsKeypoints(schema) ? modelsFor(connections, POSE_QUESTION).filter(isUsable) : [];
+}
+
+/**
+ * The schema-prompted models, and beside them every detector a usable pose model
+ * could be paired with when the schema holds keypoints — such a detector answers
+ * the schema through the pair even when no class holds its boxes.
+ */
 export function proposalModels(
   connections: readonly Connection[],
   schema: PinnedClasses | undefined,
   catalog: readonly OfferedEntry[],
 ): ProposalModels {
   const { candidates, unavailable } = preLabelModels(connections, schemaGeometries(schema), catalog);
-  return { candidates, unavailable: unavailable.filter((one) => one.reason.why !== "wrong-offer") };
+  const posers = usablePosers(connections, schema);
+  const pairable = new Set(
+    connections.filter((one) => isUsable(one) && findsBoxes(one) && posers.some((poser) => poser.id !== one.id)),
+  );
+  const offered = new Set([...candidates, ...pairable]);
+  return {
+    candidates: connections.filter((one) => offered.has(one)),
+    unavailable: unavailable.filter((one) => one.reason.why !== "wrong-offer" && !pairable.has(one.connection)),
+    poseNeedsDetector: posers.length > 0 && pairable.size === 0,
+  };
 }
 
 /** The schema-prompted offers of a model, for one task or any. */
@@ -90,6 +122,19 @@ const DETECT_QUESTION = { prompt: "text_detect", geometries: ["bbox"] } as const
 export function outlinersFor(connections: readonly Connection[], detector: Connection | undefined): readonly Connection[] {
   if (detector === undefined || modelsFor([detector], DETECT_QUESTION).length === 0) return [];
   return modelsFor(connections, OUTLINE_QUESTION).filter((one) => one.id !== detector.id && isUsable(one));
+}
+
+/**
+ * Pose models that can name the joints of each person `detector` finds, when the
+ * schema holds keypoints. Never the detector itself: each stage needs its own connection.
+ */
+export function posersFor(
+  connections: readonly Connection[],
+  schema: PinnedClasses | undefined,
+  detector: Connection | undefined,
+): readonly Connection[] {
+  if (detector === undefined || !findsBoxes(detector)) return [];
+  return usablePosers(connections, schema).filter((one) => one.id !== detector.id);
 }
 
 type WireProposal = ProposalSet["proposals"][number];

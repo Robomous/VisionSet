@@ -17,6 +17,7 @@
 import { expect, it } from "vitest";
 
 import type { CuratedEntry } from "../data/inferenceQueries";
+import fixture from "../testing/serverOffers.fixture.json";
 import {
   DEVICES,
   PREFERRED_MODEL_ID,
@@ -101,6 +102,27 @@ it("keeps the catalog's size ladder within a group and the group order across th
     ["det-tiny", "det-base"],
   ]);
   expect(groups[1]!.label).toBe("Detect — describe in text");
+});
+
+it("groups a pose model under Pose, though it is asked with a box like an outliner", () => {
+  const box = { modality: "image", prompt: "box_suggest" };
+  const groups = groupsOf([
+    { ...entry({ model_id: "acme/outline", capability: "box_suggest" }), offers: [{ ...box, task: "segment", produces: ["polygon"] }] },
+    { ...entry({ model_id: "acme/pose", capability: "box_suggest" }), offers: [{ ...box, task: "pose", produces: ["keypoints"] }] },
+  ]);
+
+  expect(groups.map((one) => [one.key, one.label, one.entries.map((e) => e.model_id)])).toEqual([
+    ["box_suggest", "Segment — outline a box", ["acme/outline"]],
+    ["pose", "Pose — joints of each person", ["acme/pose"]],
+  ]);
+});
+
+it("places the served RTMPose checkpoint under Pose and nowhere else", () => {
+  const groups = groupsOf(entriesOf(fixture.providers as never));
+  const holding = groups.filter((one) => one.entries.some((e) => e.model_id === "robomous/rtmpose-m-coco-256x192"));
+
+  expect(holding.map((one) => one.label)).toEqual(["Pose — joints of each person"]);
+  expect(groups.find((one) => one.key === "pose")!.entries.map((e) => e.provider_id)).toEqual(["rtmpose"]);
 });
 
 it("opens on the preferred model when the installation offers it", () => {

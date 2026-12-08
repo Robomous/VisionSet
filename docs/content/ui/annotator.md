@@ -675,13 +675,21 @@ disabled with its reason; a model that never answers without a click, such as th
 suggester, is not listed. **No silent fallback**: a refused ask is shown as prose and nothing
 else is tried. A **Task** select appears when the model answers more than one task the schema
 holds; **Outline each find with** names an optional box-prompted polygon segmenter when the model
-detects boxes from words (a composite pipeline); **Minimum confidence** (0 to 1) is empty for the
+detects boxes from words (a composite pipeline); **Find each person's joints with** names an
+optional pose model (`pose` from `box_suggest`, such as RTMPose) when the schema holds keypoints and
+the model finds boxes from a schema, and the ask then sends the detector beside the pose model and
+asks each keypoints class for keypoints. The two second steps exclude each other, a model is never
+paired with itself, and only set-up models are listed; a detector appears for a keypoints-only
+schema only while such a pose model is set up, and with a pose model but no detector the panel
+says one is needed. The pair runs on the server. **Minimum confidence** (0 to 1) is empty for the
 model's default. Each class is asked only for the shapes it holds and the model writes.
 
 **Propose on this asset** writes nothing. The answer opens with its provenance: a badge
 (*Automatic*, *Composite pipeline* or *Interactive prompt*), the model, its exact revision, the
 runtime and the task, and for a pipeline each stage in run order with the last marked as the
-author. Below it, chips filter by class and by task, a slider sets a minimum confidence, and
+author. A pose answer also names each keypoints class it left out because the class names other
+joints than the pose model's; a schema with none that matches is refused, and the refusal lists
+the model's joints. Below it, chips filter by class and by task, a slider sets a minimum confidence, and
 **All / None / Invert** select; rows are sorted by confidence and each carries a checkbox, the
 shape's icon (whole-image tags show as chips), class, task, confidence and a reject (✕). A line
 counts *shown · selected · rejected*.
@@ -708,7 +716,7 @@ the acceptance back. A refused acceptance (the proposal went stale or no longer 
 batch is not in annotation, the job is finished, the frame is not writable, a stale write) keeps
 the candidates, says why in the product's own words and offers **Propose again**. A label a person
 already reviewed is still protected by the server. Changing the job, frame, pinned version,
-model, task or segmenter clears what is shown and cancels the request in flight; an answer that
+model, task, segmenter or pose model clears what is shown and cancels the request in flight; an answer that
 arrives late is dropped, and leaving the frame with candidates pending writes nothing.
 
 | Where | Key | Does |

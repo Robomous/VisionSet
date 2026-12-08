@@ -228,6 +228,7 @@ describe("turning a refusal into a sentence", () => {
       "UNSUPPORTED_PROMPT",
       "INFERENCE_CONNECTION_NOT_CHECKABLE",
       "INFERENCE_ENDPOINT_UNAVAILABLE",
+      "KEYPOINT_SKELETON_MISMATCH",
       "DUPLICATE_CLASSIFICATION_TAG",
     ]) {
       expect(Object.keys(REFUSAL_PROSE)).not.toContain(code);

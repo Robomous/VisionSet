@@ -1935,10 +1935,12 @@ export interface paths {
          *     With `pose_connection_id`, `connection_id` is a detector asked for the schema's
          *     keypoints classes whose spec names the pose model's joints, and each box it
          *     finds prompts that pose model: one `keypoints` proposal per person, its
-         *     `confidence` the detector's, `visibility` unset, `origin.components` naming
-         *     both stages. Boxes past the frame are clipped; the least confident past the
-         *     cap, and any pose with no usable answer, count in `instances_unsegmented`. A
-         *     schema with no such class is refused before either model runs.
+         *     `confidence` the detector's, `origin.components` naming both stages. A joint
+         *     placed past the frame is moved onto its edge with `visibility` `0` and the rest
+         *     `2`; with none past it, `visibility` is unset. Boxes past the frame are
+         *     clipped; the least confident past the cap, and any pose with no usable answer,
+         *     count in `instances_unsegmented`. A schema with no such class is refused before
+         *     either model runs.
          */
         post: operations["propose_annotations"];
         delete?: never;

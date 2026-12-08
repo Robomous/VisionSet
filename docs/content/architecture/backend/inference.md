@@ -771,20 +771,22 @@ sequenceDiagram
     else boxes kept
         P->>E: BoxPrompt(boxes, native pixels)
         E-->>P: one EstimatedPose per box, one point per joint, in box order
-        P->>P: clamp points to the frame; a non-finite pose is counted unestimated
+        P->>P: clamp points to the frame, marking a moved one unlabeled; a non-finite pose is counted unestimated
         P-->>C: ProposalSet, origin.components = [detector, pose estimator]
     end
 ```
 
 An answer of another length, or a pose with another number of points, is
 `PoseAnswerMisaligned` (500). `confidence` is the detector's; the per-joint scores the estimator
-returns are not written, and every point's `visibility` is left unset rather than guessed, so an
-exporter reads every point, including one clamped onto the frame's edge, as visible. An asset
+returns are not written and never decide visibility. A point past the frame is clamped onto its
+edge and marked `UNLABELED`, the rest then `VISIBLE`; with every point inside, `visibility` is
+left unset, which exporters read as visible. An asset
 whose EXIF orientation turns or mirrors it is `UnsupportedMedia` before any runner is built: the
 RF-DETR, D-FINE and Grounding DINO drivers read the stored pixels while RTMPose applies the
 orientation, so their frames would differ. The origin names the estimator, so acceptance writes the composite record and goes stale when either
 stage moves. A request naming both a segmenter and a pose connection is `UnsupportedTask`
-(`require_one_second_stage`). Pre-label runs do not offer the pose pipeline.
+(`require_one_second_stage`). Pre-label runs do not offer the pose pipeline: `resolve_offers`
+refuses a pose-only model with `UnsupportedPrompt` naming the detector and pose model pair.
 
 RTMPose's weights are not a Hugging Face snapshot. OpenMMLab publishes the checkpoint as a
 PyTorch `.pth`, which this repository does not load, so the curated entry is an ONNX file this

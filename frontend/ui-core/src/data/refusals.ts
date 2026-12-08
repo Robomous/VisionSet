@@ -26,9 +26,9 @@
  * context*: the kernel says what rule was broken, and the product says what the
  * person can do about it.
  *
- * ## Nine codes are withheld on purpose
+ * ## Ten codes are withheld on purpose
  *
- * Six carry their remedy in the message itself, and each message says
+ * Seven carry their remedy in the message itself, and each message says
  * something a static sentence here would have to drop:
  *
  * - `LOCAL_INFERENCE_UNAVAILABLE` ends in the install command for the
@@ -46,6 +46,8 @@
  * - `INFERENCE_ENDPOINT_UNAVAILABLE` names the endpoint and what it did —
  *   unreachable, a status, a body outside the contract — and no shorter
  *   sentence keeps the URL;
+ * - `KEYPOINT_SKELETON_MISMATCH` lists the pose model's joints in their
+ *   order, which is exactly what a keypoints class must name to be asked;
  *
  * A sentence written here would be shorter and would say less, so these
  * fall through by decision rather than by omission.
@@ -124,6 +126,9 @@ export const REFUSAL_PROSE: Record<string, string> = {
   PROPOSAL_STALE: "The picture, the schema or a model changed since these were proposed — detect again.",
   PROPOSAL_MISMATCH: "These candidates no longer match what was proposed — detect again.",
   PIPELINE_CONNECTION_REUSED: "Detect and outline needs two different models — pick another one to outline.",
+  // A 500, so the kernel's sentence never reaches the client.
+  POSE_ANSWER_MISALIGNED:
+    "The pose model answered in a shape that cannot be matched to the people the detector found, so nothing was proposed — try another pose model.",
   JOB_NOT_COMPLETE: "Some assets still need annotating or skipping.",
   ASSET_NOT_IN_JOB: "This asset is not part of this job.",
 

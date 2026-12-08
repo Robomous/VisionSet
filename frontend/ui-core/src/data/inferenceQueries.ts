@@ -656,6 +656,8 @@ export interface ProposeAnnotationsInput {
   readonly assetId: string;
   readonly connectionId: string;
   readonly segmenterConnectionId: string | null;
+  /** A pose model prompted with each box `connectionId` finds; never sent with a segmenter. */
+  readonly poseConnectionId?: string | null;
   readonly task: string | null;
   readonly classGeometries: Readonly<Record<string, readonly GeometryType[]>>;
   readonly minimumConfidence: number | null;
@@ -677,6 +679,7 @@ export function useProposeAnnotations() {
               Object.entries(input.classGeometries).map(([name, shapes]) => [name, [...shapes]]),
             ),
             ...(input.segmenterConnectionId === null ? {} : { segmenter_connection_id: input.segmenterConnectionId }),
+            ...(input.poseConnectionId == null ? {} : { pose_connection_id: input.poseConnectionId }),
             ...(input.task === null ? {} : { task: input.task }),
             ...(input.minimumConfidence === null ? {} : { minimum_confidence: input.minimumConfidence }),
           },

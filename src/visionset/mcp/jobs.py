@@ -500,8 +500,8 @@ def propose_annotations(
 
     With `pose`, each detection becomes one `keypoints` proposal in the class's joint
     order, which must match the pose model's (else KEYPOINT_SKELETON_MISMATCH):
-    `confidence` is the detector's, no visibility is set, `instances_unsegmented`
-    counts people given no pose.
+    `confidence` is the detector's, off-frame joints get visibility 0,
+    `instances_unsegmented` counts people given no pose.
 
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.

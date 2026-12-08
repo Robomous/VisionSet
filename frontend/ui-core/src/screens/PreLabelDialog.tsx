@@ -356,7 +356,7 @@ const EXCLUSION_PROSE: Record<KnownMembers["PreLabelExclusionReason"], string> =
  * class whose every reason is unknown is still named: *which* class is missing
  * from the prompt is the part that cannot be silently lost.
  */
-function excludedProse(excluded: PreLabelExclusion): string {
+export function excludedProse(excluded: PreLabelExclusion): string {
   const said = excluded.reasons
     .map((one) =>
       one === "name_collision" && excluded.conflicts_with.length > 0

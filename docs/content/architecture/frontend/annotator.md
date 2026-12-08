@@ -404,7 +404,8 @@ stateDiagram-v2
 ```
 
 Each ask carries a serial and a context key (job, asset, pinned schema version, connection and
-model revision, task, segmenter and revision). A key change clears the session and aborts the
+model revision, task, second-stage model and revision: a segmenter, or a pose model under task
+`pose`). A key change clears the session and aborts the
 request through an `AbortController`; an answer for an older serial or another key is dropped, so
 a late answer cannot land on another frame. Selection, rejection and the class, task and
 confidence filters are session state, and the two accept scopes are derived from it: the

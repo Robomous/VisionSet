@@ -264,6 +264,13 @@ def segmenter_connection(
     )
 
 
+@pytest.fixture
+def pose_connection(
+    client: TestClient, runner: InlineDispatcher, monkeypatch: pytest.MonkeyPatch
+) -> str:
+    return _connection(client, runner, monkeypatch, family="rtmpose", capability="box_suggest")
+
+
 # --- the happy path -------------------------------------------------------------
 
 
@@ -794,6 +801,28 @@ def test_a_not_set_up_connection_is_refused_before_a_job_exists(
     body_out = response.json()
     assert body_out["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
     assert body_out["message"]
+    assert _pre_label_job_count(client) == 0
+
+
+def test_a_pose_model_is_refused_pointing_at_the_detector_and_pose_pair(
+    client: TestClient, in_annotation_batch: OpenBatch, pose_connection: str
+) -> None:
+    """The plan and the launch both refuse a pose model alone, and neither enqueues."""
+    planned = client.get(
+        f"/batches/{in_annotation_batch.id}/pre-label",
+        params={"connection_id": pose_connection},
+    )
+    launched = client.post(
+        f"/batches/{in_annotation_batch.id}/pre-label",
+        json={"connection_id": pose_connection},
+    )
+
+    for response in (planned, launched):
+        assert response.status_code == 422, response.text
+        body = response.json()
+        assert body["code"] == "UNSUPPORTED_PROMPT"
+        assert "detector and pose model pair" in body["message"]
+        assert "pose_connection_id" in body["message"]
     assert _pre_label_job_count(client) == 0
 
 
