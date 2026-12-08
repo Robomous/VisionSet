@@ -205,8 +205,9 @@ workspace and has a filesystem, and a zip travelling base64 through a JSON-RPC m
 bill nobody should pay.
 
 There is no `get_release_manifest`, for that last reason, and no `get_release_assignment` -
-`export_release` puts the folds on disk in the form anything downstream actually consumes, and
-`get_split_report` answers how they came out without listing an id.
+`export_release` puts the folds on disk in the form anything downstream actually consumes,
+`get_split_report` answers how they came out, and `list_release_assets` pages which assets landed
+in which fold.
 
 ### 7b - And once more, for a model, through a recipe
 

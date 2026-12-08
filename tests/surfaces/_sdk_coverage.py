@@ -44,7 +44,13 @@ class SdkOnly:
 Binding = Implements | Role | SdkOnly
 
 DATA_CLASSES: Final = frozenset(
-    {"FinishedBatch", "ProposalAcceptance", "TrackProposalAcceptance", "VideoIngestResult"}
+    {
+        "FinishedBatch",
+        "ProposalAcceptance",
+        "TrackProposalAcceptance",
+        "TrackProposalRun",
+        "VideoIngestResult",
+    }
 )
 
 
@@ -174,6 +180,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "JobService": _service(
         {
             "assign": "assign_job",
+            "batches_holding": "list_asset_batches",
             "cancel_pre_label": "cancel_background_job",
             "complete": "complete_job",
             "confirm_pre_labeled": "confirm_pre_labeled",
@@ -234,11 +241,12 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "manifest": "get_release_manifest",
             "publish": "publish_release",
             "split_report": "get_release_split_report",
+            "tags_naming": "list_asset_releases",
             "verify": "verify_release",
         },
         {"member_asset_ids": _IDS},
         guard="require_export_consent",
-        lookup="get_by_tag open_manifest recipe_compatibility resolve tags_naming",
+        lookup="get_by_tag open_manifest recipe_compatibility resolve",
     ),
     "SchemaDraftService": _service(
         {
@@ -295,6 +303,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "list": "list_tracks",
             "merge": "merge_tracks",
             "observe": "observe_track",
+            "proposals": "get_track_proposals",
             "split": "split_track",
             "start": "start_track",
             "status": "get_track_status",

@@ -35,17 +35,12 @@ from visionset.inference import (
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
 from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
 from visionset.kernel.domain import (
-    TRACK_PROPOSALS_RESULT_KEY,
     AssociationParameters,
     BackgroundJobSpec,
-    BackgroundJobState,
     LabelPolicy,
-    TrackProposalSet,
 )
 from visionset.kernel.errors import (
-    BackgroundJobNotFound,
     ProposalMismatch,
-    TrackProposalsNotReady,
 )
 from visionset.kernel.services import JobService, ProposalService, TrackService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
@@ -555,22 +550,11 @@ def get_track_proposals(workspace: WorkspaceDep, job_id: UUID, run_id: UUID) -> 
     """The tracks a succeeded tracking run of this job proposed. Nothing here is stored.
 
     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;
-    409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed
-    or was cancelled, which proposes nothing.
+    409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, once it failed or
+    was cancelled, which proposes nothing, or when the MCP server that ran it inline
+    ended without settling it.
     """
-    row = workspace.job_queue.get(run_id)
-    if (
-        row is None
-        or row.type != track_proposal_job_type
-        or row.payload.get("job_id") != str(job_id)
-    ):
-        raise BackgroundJobNotFound(f"no tracking run {run_id} of job {job_id}")
-    found = row.result.get(TRACK_PROPOSALS_RESULT_KEY)
-    if row.state is not BackgroundJobState.SUCCEEDED or found is None:
-        raise TrackProposalsNotReady(
-            f"tracking run {run_id} is {row.state.value} and has proposed nothing to read"
-        )
-    return TrackProposalSetOut.of(TrackProposalSet.model_validate(found))
+    return TrackProposalSetOut.of(TrackService(workspace).proposals(job_id, run_id).proposals)
 
 
 @router.post("/{job_id}/track-proposals/accept", responses=documented(404, 409))

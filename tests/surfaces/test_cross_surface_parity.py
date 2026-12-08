@@ -359,6 +359,22 @@ SCENARIOS: Final = (
         expected={"processed": 3, "batch": None, "project_assets": 3, "project_batches": 1},
     ),
     Scenario(
+        "ingest-into-an-approved-batch",
+        "open",
+        "ingest",
+        {"folder": "fresh", "project": "known", "batch_name": None, "batch": "approved"},
+        ALL,
+        refusal="BATCH_NOT_EDITABLE",
+    ),
+    Scenario(
+        "ingest-into-an-unknown-batch",
+        "open",
+        "ingest",
+        {"folder": "fresh", "project": "known", "batch_name": None, "batch": "unknown"},
+        ALL,
+        refusal="BATCH_NOT_FOUND",
+    ),
+    Scenario(
         "ingest-blank-batch-name",
         "project",
         "ingest",

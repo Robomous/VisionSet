@@ -51,7 +51,6 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.ports import THUMBNAIL_FORMAT
 from visionset.kernel.services import (
-    BatchService,
     CalibrationService,
     DatasetService,
     IngestService,
@@ -284,25 +283,19 @@ def list_asset_batches(workspace: WorkspaceDep, project_id: UUID, asset_id: UUID
     `ASSET_NOT_FOUND`. A batch deleted between that read and its progress is 404
     `BATCH_NOT_FOUND`, and asking again answers without it.
     """
-    # Resolved before the membership read so an unknown asset is a 404 rather
-    # than an empty page, which would be a different and wronger answer.
     asset = IngestService(workspace).asset(project_id, asset_id)
-    batches = BatchService(workspace)
-    jobs = JobService(workspace)
     promoted = DatasetService(workspace).promoted_asset_ids(project_id)
-    found = batches.holding(asset.id)
-    pre_label_runs = batches.pre_label_runs()
-    modalities = batches.modalities(project_id)
+    found = JobService(workspace).batches_holding(project_id, asset.id)
     return BatchPage(
         items=[
             BatchOut.of(
-                batch,
-                jobs.batch_progress(batch.id),
+                one.batch,
+                one.progress,
                 promoted=promoted,
-                pre_label_run=pre_label_runs.get(batch.id),
-                modalities=modalities.get(batch.id, ()),
+                pre_label_run=one.pre_label_run,
+                modalities=one.modalities,
             )
-            for batch in found
+            for one in found
         ],
         total=len(found),
     )

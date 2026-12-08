@@ -269,13 +269,23 @@ def track_start(
 def track_unobserve(
     track: TrackArgument,
     job: JobOption,
-    occurrence: OccurrenceOption,
+    occurrences: Annotated[
+        list[UUID],
+        typer.Option(
+            "--occurrence",
+            help="The frame occurrence, by id. Repeat it to remove several observations at once.",
+        ),
+    ],
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Remove the track's observation at an occurrence. The annotation stays."""
+    """Remove the track's observations at one or more occurrences. The annotations stay.
+
+    Several `--occurrence` options are removed together, all or none: a refusal at
+    any of them leaves the track as it was. A repeated occurrence counts once.
+    """
     with opened_workspace(workspace) as service:
-        found = TrackService(service).unobserve(job, track, occurrence)
+        found = TrackService(service).unobserve_many(job, track, occurrences)
     _print_track(found, json_out=json_out)
 
 

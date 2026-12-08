@@ -138,7 +138,8 @@ LIMITS: Final[dict[str, Limit]] = {
     "cli-synchronous-ingest": Limit(
         "cli.md",
         "The run is **synchronous**, and there is no `--resume`",
-        "an ingest finishes inside the command, so there is no job to poll or resume",
+        "an ingest finishes inside the command, so there is no job to poll or resume;"
+        " recovery by id after an interruption is #1625",
     ),
     "mcp-folded-into-parent": Limit(
         "mcp.md",
@@ -148,7 +149,8 @@ LIMITS: Final[dict[str, Limit]] = {
     "mcp-no-poll": Limit(
         "mcp.md",
         "**Dropped, no poll to make**",
-        "ingest is synchronous on MCP",
+        "ingest is synchronous on MCP, so there is no job to poll; recovery by id after an"
+        " interruption is #1625",
     ),
     "mcp-no-agent-caller": Limit(
         "mcp.md",
@@ -159,8 +161,15 @@ LIMITS: Final[dict[str, Limit]] = {
     "mcp-project-stats": Limit(
         "mcp.md", "`GET /projects/{id}/stats`", "`dataset_stats` counts the trunk, a different set"
     ),
-    "mcp-asset-batches": Limit(
-        "mcp.md", "`GET /projects/{id}/assets/{asset_id}/batches`", "a browser panel's read"
+    "mcp-points-bounded": Limit(
+        "mcp.md",
+        "**Points are thinned to 20000**",
+        "a scan is JSON in a model's context, so it is sampled deterministically, never whole",
+    ),
+    "mcp-release-membership": Limit(
+        "mcp.md",
+        "**Release membership is paged**",
+        "the whole frozen manifest is a token bill, so `list_release_assets` pages it",
     ),
     "mcp-dataset-asset-annotations": Limit(
         "mcp.md",
@@ -276,16 +285,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "commit_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
     "start_video_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest_video")),
     "list_project_assets": Operation(_todo(I_CLI_READS), _o("list_project_assets"), _P),
-    "get_asset": Operation(_todo(I_CLI_READS), _FOLDED, _P),
-    "list_asset_batches": Operation(
-        _todo(I_CLI_READS),
-        _no("mcp-asset-batches"),
-        sdk=_na("no SDK method; the REST route assembles it for the browser panel"),
-    ),
+    "get_asset": Operation(_todo(I_CLI_READS), _o("get_asset"), _P),
+    "list_asset_batches": Operation(_todo(I_CLI_READS), _o("list_asset_batches"), _P),
     "list_asset_occurrences": Operation(_o("track occurrences"), _o("list_asset_occurrences"), _P),
     "get_asset_content": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
     "get_asset_thumbnail": Operation(_todo(I_CLI_READS), _o("get_asset_image"), _P),
-    "get_asset_points": Operation(_todo(I_CLI_READS), _todo(I_MCP_GAPS), _P),
+    "get_asset_points": Operation(
+        _todo(I_CLI_READS), _o("get_asset_points", "mcp-points-bounded"), _P
+    ),
     "launch_thumbnail_backfill": Operation(
         _o("backfill-thumbnails"), _o("backfill_thumbnails"), _P
     ),
@@ -322,7 +329,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "accept_proposals": Operation(_o("inference accept"), _o("accept_proposals"), _P),
     "propose_tracks_job": Operation(_o("track propose"), _o("propose_tracks"), _P, sdk=_OUTSIDE),
-    "get_track_proposals": Operation(_todo(I_GAPS), _todo(I_MCP_GAPS), sdk=_OUTSIDE),
+    "get_track_proposals": Operation(_todo(I_GAPS), _o("get_track_proposals"), _P),
     "accept_track_proposals": Operation(
         _o("track accept-proposals"), _o("accept_track_proposals"), _P
     ),
@@ -337,7 +344,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "start_track": Operation(_o("track start"), _o("start_track"), _P),
     "observe_track": Operation(_o("track observe"), _o("observe_track"), _P),
     "unobserve_track": Operation(_o("track unobserve"), _o("unobserve_track"), _P),
-    "unobserve_track_many": Operation(_todo(I_MCP_GAPS), _todo(I_MCP_GAPS), _P),
+    "unobserve_track_many": Operation(_o("track unobserve"), _o("unobserve_tracks"), _P),
     "set_track_class": Operation(_o("track set-class"), _o("set_track_class"), _P),
     "merge_tracks": Operation(_o("track merge"), _o("merge_tracks"), _P),
     "split_track": Operation(_o("track split"), _o("split_track"), _P),
@@ -363,8 +370,16 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "list_releases": Operation(_o("release list"), _o("list_releases"), _P),
     "get_release": Operation(_todo(I_CLI_READS), _FOLDED, _P),
-    "get_release_manifest": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller"), _P),
-    "get_release_assignment": Operation(_todo(I_CLI_READS), _no("mcp-no-agent-caller"), _P),
+    "get_release_manifest": Operation(_todo(I_CLI_READS), _no("mcp-release-membership"), _P),
+    "get_release_assignment": Operation(
+        _todo(I_CLI_READS), _o("list_release_assets", "mcp-release-membership"), _P
+    ),
+    "list_asset_releases": Operation(
+        _todo(I_CLI_READS),
+        _o("list_asset_releases"),
+        _P,
+        rest=_na("no route; the browser reads release tags beside each dataset asset"),
+    ),
     "verify_release": Operation(_o("release verify"), _o("verify_release"), _P),
     "get_release_split_report": Operation(_o("release split-report"), _o("get_split_report"), _P),
     "get_release_quality": Operation(

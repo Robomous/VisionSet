@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import ok, payload, project, run, usage_error, workspace
@@ -13,7 +13,8 @@ from tests.fixtures.tracks import FRAMES, TrackWorld, repeat_clip, track_world
 from tests.formats.test_cvat import TRACKS, _video_source
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
-from visionset.kernel.domain import ImportLossKind
+from visionset.kernel.domain import AssetProgress, ImportLossKind
+from visionset.kernel.services import JobService, WorkspaceService
 
 _EVERY_CONSENT = [arg for kind in ImportLossKind for arg in ("--consent-lossy", kind.value)]
 
@@ -153,6 +154,69 @@ def test_observe_and_unobserve(root: Path, world: TrackWorld) -> None:
         root, "track", "unobserve", world.track, "--job", job, "--occurrence", world.occurrences[3]
     )
     assert refused["code"] == "OBSERVATION_NOT_FOUND"
+
+
+def test_unobserve_takes_several_occurrences_together(root: Path, world: TrackWorld) -> None:
+    job = world.jobs[0]
+
+    removed = payload(
+        root,
+        "track",
+        "unobserve",
+        world.track,
+        "--job",
+        job,
+        "--occurrence",
+        world.occurrences[0],
+        "--occurrence",
+        world.occurrences[1],
+    )
+
+    assert removed["observations"] == []
+    kept = payload(root, "annotation", "list", job, world.assets[0])
+    assert [a["id"] for a in kept["items"]] == [world.observed[0]]
+
+
+def test_unobserve_several_is_all_or_none(root: Path, world: TrackWorld) -> None:
+    job = world.jobs[0]
+
+    refused = _refusal(
+        root,
+        "track",
+        "unobserve",
+        world.track,
+        "--job",
+        job,
+        "--occurrence",
+        world.occurrences[0],
+        "--occurrence",
+        world.occurrences[2],
+    )
+
+    assert refused["code"] == "OBSERVATION_NOT_FOUND"
+    assert _positions(payload(root, "track", "show", world.track)) == [0, 1]
+
+
+def test_unobserve_several_refuses_an_asset_under_review(root: Path, world: TrackWorld) -> None:
+    job = world.jobs[0]
+    with WorkspaceService.open(root) as service:
+        JobService(service).mark(UUID(job), UUID(world.assets[1]), AssetProgress.REVIEW_PENDING)
+
+    refused = _refusal(
+        root,
+        "track",
+        "unobserve",
+        world.track,
+        "--job",
+        job,
+        "--occurrence",
+        world.occurrences[0],
+        "--occurrence",
+        world.occurrences[1],
+    )
+
+    assert refused["code"] == "ASSET_NOT_WRITABLE"
+    assert _positions(payload(root, "track", "show", world.track)) == [0, 1]
 
 
 def test_set_class_merge_and_split(root: Path, world: TrackWorld) -> None:

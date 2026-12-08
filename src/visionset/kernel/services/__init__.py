@@ -38,7 +38,11 @@ from visionset.kernel.services.schema_service import SchemaService
 from visionset.kernel.services.source_service import SourceService
 from visionset.kernel.services.summary_service import SummaryService
 from visionset.kernel.services.token_service import TokenService
-from visionset.kernel.services.track_service import TrackProposalAcceptance, TrackService
+from visionset.kernel.services.track_service import (
+    TrackProposalAcceptance,
+    TrackProposalRun,
+    TrackService,
+)
 from visionset.kernel.services.video_import_service import VideoImportService
 from visionset.kernel.services.video_ingest_service import VideoIngestService
 from visionset.kernel.services.workspace_service import (
@@ -76,6 +80,7 @@ __all__ = [
     "SummaryService",
     "TokenService",
     "TrackProposalAcceptance",
+    "TrackProposalRun",
     "TrackService",
     "VideoImportService",
     "VideoIngestResult",

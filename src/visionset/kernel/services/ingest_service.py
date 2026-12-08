@@ -112,6 +112,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import (
     AssetNotFound,
+    BatchNotFound,
     CorruptMedia,
     IngestJobNotFound,
     MediaError,
@@ -382,7 +383,7 @@ class IngestService:
             SourceNotFound: no such source in this workspace.
             UnsupportedMedia: the source is not a directory, so this process
                 cannot read it at all.
-            BatchNotFound: ``batch_id`` names no batch in this workspace.
+            BatchNotFound: ``batch_id`` names no batch in the source's project.
             BatchNotEditable: the target batch is past ``draft``.
             InvalidName: ``batch_name`` or ``group_label`` is blank once
                 stripped, longer than 255 characters, or holds a control
@@ -454,7 +455,7 @@ class IngestService:
 
         Raises:
             SourceNotFound: no such source in this workspace.
-            BatchNotFound: ``batch_id`` names no batch in this workspace.
+            BatchNotFound: ``batch_id`` names no batch in the source's project.
             BatchNotEditable: the target batch is past ``draft``.
             InvalidName: ``batch_name`` or ``group_label`` is blank once
                 stripped, longer than 255 characters, or holds a control
@@ -1050,9 +1051,11 @@ class IngestService:
         opaque ``video-import:<uuid>`` no caller was ever meant to see.
         """
         if batch_id is not None:
-            batch = self._batches.require_draft(uow, batch_id)
+            batch = self._batches.require_batch(uow, batch_id)
             self._require_project(uow, batch.project_id)
-            return batch.name
+            if batch.project_id != source.project_id:
+                raise BatchNotFound(f"no batch {batch_id} in project {source.project_id}")
+            return self._batches.require_draft(uow, batch_id).name
         if batch_name:
             return normalize_name(batch_name, what="batch")
         return derived_name(source.name, what="batch")

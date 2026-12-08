@@ -17,7 +17,7 @@ from uuid import UUID
 
 from pydantic import JsonValue
 
-from visionset.inference import propose_tracks
+from visionset.inference import propose_tracks, track_proposals_result
 from visionset.jobs.context import workspace_for
 from visionset.jobs.registry import HandlerRef, register
 from visionset.kernel.domain import (
@@ -26,7 +26,6 @@ from visionset.kernel.domain import (
     RANGE_START_KEY,
     SOURCE_JOB_KEY,
     TRACK_PROPOSAL_JOB_TYPE,
-    TRACK_PROPOSALS_RESULT_KEY,
     TRACKING_CONFIDENCE_KEY,
     TRACKING_MODE_KEY,
     TRACKING_PROMPT_KEY,
@@ -75,6 +74,4 @@ def run(
         on_progress=lambda done, total: reporter.report(processed=done, total=total),
         should_stop=reporter.is_cancelled,
     )
-    if proposed is None:
-        return {}
-    return {TRACK_PROPOSALS_RESULT_KEY: proposed.model_dump(mode="json")}
+    return track_proposals_result(proposed)

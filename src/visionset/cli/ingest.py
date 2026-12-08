@@ -54,6 +54,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Final
+from uuid import UUID
 
 import typer
 from pydantic import ValidationError
@@ -154,6 +155,21 @@ def ingest(
             help="Name the batch this run fills. Defaults to the source's own name.",
         ),
     ] = None,
+    batch_id: Annotated[
+        UUID | None,
+        typer.Option(
+            "--batch-id",
+            help="Add what this run gathers to this existing draft batch of the project instead"
+            " of creating one. Excludes --batch-name.",
+        ),
+    ] = None,
+    source_name: Annotated[
+        str | None,
+        typer.Option(
+            "--source-name",
+            help="What to call the source, in place of the folder's or file's own name.",
+        ),
+    ] = None,
     group_label: Annotated[
         str | None,
         typer.Option(
@@ -247,10 +263,16 @@ def ingest(
     with, none included, and the report counts those. A label cannot be changed
     after ingest.
 
+    `--batch-id ID` adds the run to that existing draft batch of the project instead
+    of creating one; it excludes `--batch-name`. `--source-name NAME` calls the
+    source that instead of its folder or file name.
+
     `--start` follows with `batch approve` (one job) and `batch start`. The
     ingest is committed before approval is attempted, so a refused approval — a
     project with no schema — leaves a draft batch, and the output names it.
     """
+    if batch_id is not None and batch_name is not None:
+        raise typer.BadParameter("--batch-id and --batch-name are alternatives; give one.")
     if names_a_protocol(str(source)):
         raise typer.BadParameter(
             f"{source} is a URL or protocol, not a file. {NOT_A_DIRECTORY_OR_CLIP}"
@@ -273,7 +295,9 @@ def ingest(
             project,
             sampling=sampling,
             scale=scale,
+            batch_id=batch_id,
             batch_name=batch_name,
+            source_name=source_name,
             group_label=group_label,
             start=start,
             json_out=json_out,
@@ -289,14 +313,16 @@ def ingest(
         resolved = ProjectService(service).resolve(project)
         sources = SourceService(service)
         registered = (
-            sources.register_images(resolved.id, source)
+            sources.register_images(resolved.id, source, display_name=source_name)
             if point_clouds is None
-            else sources.register_point_clouds(resolved.id, source, frame=point_clouds)
+            else sources.register_point_clouds(
+                resolved.id, source, frame=point_clouds, display_name=source_name
+            )
         )
         note(f"Reading {registered.kind.value.replace('_', ' ')} {source}…")
         with tracked_run(Surface.CLI, ingest_job.JOB_TYPE) as run:
             result = IngestService(service).ingest(
-                registered.id, batch_name=batch_name, group_label=group_label
+                registered.id, batch_id=batch_id, batch_name=batch_name, group_label=group_label
             )
             run.ingested(result, service)
         batch_id = result.batch_id
@@ -403,7 +429,9 @@ def _ingest_clip(
     *,
     sampling: VideoSampling,
     scale: int,
+    batch_id: UUID | None,
     batch_name: str | None,
+    source_name: str | None,
     group_label: str | None,
     start: bool,
     json_out: bool,
@@ -424,6 +452,8 @@ def _ingest_clip(
                     clip,
                     sampling=sampling,
                     scale_percent=scale,
+                    display_name=source_name,
+                    batch_id=batch_id,
                     batch_name=batch_name,
                     group_label=group_label,
                     should_stop=should_stop,

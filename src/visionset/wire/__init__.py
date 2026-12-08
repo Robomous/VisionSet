@@ -1081,6 +1081,11 @@ def track_proposal_set(value: TrackProposalSet) -> shapes.TrackProposalSet:
     }
 
 
+def track_proposal_run(run_id: UUID, value: TrackProposalSet) -> shapes.TrackProposalRun:
+    """A tracking run's proposed tracks, with the run's id to read them again by."""
+    return {"run_id": str(run_id), **track_proposal_set(value)}
+
+
 def track_proposal_origin_from(raw: Mapping[str, Any]) -> TrackProposalOrigin:
     """A proposal set's `origin`, read back. Raises `ValueError` if it does not parse."""
     fields = dict(raw)

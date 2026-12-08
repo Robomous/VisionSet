@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-99 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+106 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ error envelope, and the three gate words.
 | `set_schema_draft` | `project`, `classes`, `kind`?, `note`?, `revision`?, `based_on`?, `clear_based_on`? | Write the whole draft, creating it when there is none. |
 | `publish_schema_draft` | `project`, `revision`, `kind`?, `allow_destructive`? | Turn the draft into the next schema version, and clear it. |
 | `clear_schema_draft` | `project`, `kind`? | Throw the draft away without publishing it. |
-| `ingest` | `project`, `path`, `batch_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest a directory of images or point-cloud scans, or one video file, into one batch. |
+| `ingest` | `project`, `path`, `batch_name`?, `batch_id`?, `source_name`?, `frame`?, `group_label`?, `fps`?, `ranges`?, `sample_count`?, `start_seconds`?, `end_seconds`?, `scale`? | Ingest a directory of images or point-cloud scans, or one video file, into one batch. |
 | `list_sources` | `project` | List the origins registered in a project — the folders and clips it was built from. |
 | `backfill_thumbnails` | `project` | Render the previews that are missing for a project's assets. |
 | `inspect_import` | `project`, `format`, `path` | Read an external dataset and report what importing it would do. Writes nothing. |
@@ -51,8 +51,11 @@ error envelope, and the three gate words.
 | `remove_batch_assets` | `batch_id`, `asset_ids` | Take assets out of a draft batch. This does not delete anything. |
 | `get_job` | `job_id` | Read a job: its state, its counts, and the batch and schema it answers to. |
 | `next_pending_assets` | `job_id`, `count`? | Get the next assets in a job that nobody has annotated yet. |
-| `list_project_assets` | `project`, `limit`?, `offset`? | List every asset ingested into a project, whether or not any batch holds it. |
+| `list_project_assets` | `project`, `source_id`?, `limit`?, `offset`? | List every asset ingested into a project, whether or not any batch holds it. |
+| `get_asset` | `project`, `asset_id` | Read one asset's metadata, without any image bytes. |
 | `get_asset_image` | `project`, `asset_id`, `full`? | Look at an asset's pixels, so you can annotate what is actually there. |
+| `get_asset_points` | `project`, `asset_id`, `max_points`? | Read a point-cloud scan's points, thinned to `max_points`, to measure a cuboid. |
+| `list_asset_batches` | `project`, `asset_id` | List every batch that carries this asset, oldest membership first. |
 | `get_calibration` | `project`, `source_id`?, `asset_id`? | Read the camera calibration of a source, or of one asset. |
 | `set_calibration` | `project`, `calibration`, `source_id`?, `asset_id`? | State the camera calibration of a source, or override it for one asset. |
 | `clear_calibration` | `project`, `source_id`?, `asset_id`? | Remove the calibration of a source, or one asset's override. None is not an error. |
@@ -64,12 +67,14 @@ error envelope, and the three gate words.
 | `list_asset_occurrences` | `asset_id` | List an asset's frame occurrences across every sequence source it sits in. |
 | `list_tracks` | `source_id` | List a sequence source's tracks, in creation order, each with its observations. |
 | `get_track_status` | `track_id`, `batch_id` | Count a track's observations by the progress their assets hold in one batch. |
-| `propose_tracks` | `job_id`, `connection`, `source_id`, `start`, `end`, `mode`?, `prompt`?, `association`?, `minimum_confidence`? | Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing. |
+| `propose_tracks` | `job_id`, `connection`, `source_id`, `start`, `end`, `mode`?, `prompt`?, `association`?, `minimum_confidence`? | Run a detector over a range of a sequence and link its boxes into tracks. |
+| `get_track_proposals` | `job_id`, `run_id`? | Read the tracks a finished tracking run of this job proposed. Writes nothing. |
 | `accept_track_proposals` | `job_id`, `origin`, `tracks` | Store proposed tracks `propose_tracks` returned, as a person's acceptance. All or none. |
 | `create_track` | `source_id`, `label_class`, `external_id`? | Start an empty track of one class on a video, image-sequence or point-cloud-sequence source. |
 | `start_track` | `job_id`, `occurrence_id`, `annotation_id` | Start a track of the annotation's class on the occurrence's source, observing it there. |
 | `observe_track` | `job_id`, `track_id`, `occurrence_id`, `annotation_id` | Record that the track is seen at an occurrence, as an annotation drawn there. |
 | `unobserve_track` | `job_id`, `track_id`, `occurrence_id` | Remove the track's observation at an occurrence. The annotation stays. |
+| `unobserve_tracks` | `job_id`, `track_id`, `occurrence_ids` | Remove the track's observations at several occurrences, all or none. The annotations stay. |
 | `set_track_class` | `job_id`, `track_id`, `label_class` | Give a track and every annotation it observes a new class, in one transaction. |
 | `merge_tracks` | `job_id`, `track_id`, `absorbed_track_id` | Move every observation of `absorbed_track_id` onto `track_id`, and delete the absorbed one. |
 | `split_track` | `job_id`, `track_id`, `occurrence_id` | Cut a track at an occurrence: it and every later observation move to a new track. |
@@ -85,6 +90,8 @@ error envelope, and the three gate words.
 | `list_dataset_changes` | `project`, `limit`?, `offset`? | Read a project's dataset change log, oldest entry first. Writes nothing. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
+| `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | List the assets a release froze, a page at a time, without its annotations. |
+| `list_asset_releases` | `project`, `asset_id` | List the releases that froze this asset, oldest first. |
 | `verify_release` | `project`, `tag` | Re-read and re-hash everything a release names, and report what is wrong. |
 | `get_split_report` | `project`, `tag` | Say what a release's split recipe cut: assets, units and class counts per fold. |
 | `get_quality_report` | `project`, `tag`?, `target`?, `format`? | Report what is wrong with a dataset, or with a release for one export target. |

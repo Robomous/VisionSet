@@ -25,6 +25,7 @@ from tests.cli._flow import (
     usage_error,
     workspace,
 )
+from tests.fixtures.media import write_images
 from tests.fixtures.point_clouds import write_scans
 from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
 
@@ -230,6 +231,120 @@ def test_start_without_a_schema_names_the_step_that_refused_and_the_draft_it_lef
     listed = payload(root, "batch", "list", "-p", "bare")["items"]
     assert [b["state"] for b in listed] == ["draft"]
     assert f"The approve step refused; batch {listed[0]['id']} is draft." in result.stderr
+
+
+# --- an existing batch and a named source -----------------------------------
+
+
+def _second_folder(tmp_path: Path) -> Path:
+    other = tmp_path / "second"
+    write_images(other, count=2, first_seed=100)
+    return other
+
+
+def test_batch_id_adds_a_second_source_to_the_first_ones_batch(root: Path, tmp_path: Path) -> None:
+    first = payload(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")["batch_id"]
+
+    second = payload(
+        root,
+        "ingest",
+        str(_second_folder(tmp_path)),
+        "-p",
+        "road-signs",
+        "--batch-id",
+        first,
+    )
+
+    assert second["batch_id"] == first
+    assert second["created"] == 2
+    assert _batch_size(root, first) == 8
+
+
+def test_batch_id_and_batch_name_are_alternatives(root: Path, tmp_path: Path) -> None:
+    batch = ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
+
+    result = run(
+        root,
+        "ingest",
+        str(_second_folder(tmp_path)),
+        "-p",
+        "road-signs",
+        "--batch-id",
+        batch,
+        "--batch-name",
+        "other",
+    )
+
+    assert result.exit_code == 2, result.output
+    assert "alternatives" in usage_error(result)
+    assert _batch_size(root, batch) == 6
+
+
+def test_a_batch_of_another_project_is_refused_before_any_asset(root: Path, tmp_path: Path) -> None:
+    schemad_project(root, tmp_path, "other-project")
+    foreign = ok(root, "ingest", str(stills(tmp_path)), "-p", "other-project")
+
+    result = run(
+        root,
+        "ingest",
+        str(_second_folder(tmp_path)),
+        "-p",
+        "road-signs",
+        "--batch-id",
+        foreign,
+        "--json",
+    )
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_FOUND"
+    assert _batch_size(root, foreign) == 6
+
+
+def test_an_approved_batch_is_refused(root: Path, tmp_path: Path) -> None:
+    batch = ok(root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--start")
+
+    result = run(
+        root,
+        "ingest",
+        str(_second_folder(tmp_path)),
+        "-p",
+        "road-signs",
+        "--batch-id",
+        batch,
+        "--json",
+    )
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_EDITABLE"
+    assert _batch_size(root, batch) == 6
+
+
+def test_an_unknown_batch_is_refused(root: Path, tmp_path: Path) -> None:
+    result = run(
+        root,
+        "ingest",
+        str(stills(tmp_path)),
+        "-p",
+        "road-signs",
+        "--batch-id",
+        str(UUID(int=7)),
+        "--json",
+    )
+
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "BATCH_NOT_FOUND"
+
+
+def test_source_name_calls_the_source_and_names_the_default_batch(
+    root: Path, tmp_path: Path
+) -> None:
+    document = payload(
+        root, "ingest", str(stills(tmp_path)), "-p", "road-signs", "--source-name", "Morning drive"
+    )
+
+    assert document["source"]["name"] == "Morning drive"
+    rows = ok(root, "batch", "list", "-p", "road-signs").splitlines()
+    assert rows[1].split()[1] == "Morning"
 
 
 # --- refusals Click has to make ----------------------------------------------

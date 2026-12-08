@@ -87,6 +87,62 @@ def test_an_agent_builds_and_restructures_a_track(world: TrackWorld) -> None:
     assert removed["observations"] == []
 
 
+def test_unobserve_tracks_removes_several_observations_and_keeps_the_annotations(
+    world: TrackWorld,
+) -> None:
+    job = world.jobs[0]
+
+    removed = payload(
+        call(
+            "unobserve_tracks",
+            job_id=job,
+            track_id=world.track,
+            occurrence_ids=[world.occurrences[0], world.occurrences[1], world.occurrences[0]],
+        )
+    )
+
+    assert removed["observations"] == []
+    kept = payload(call("list_asset_annotations", job_id=job, asset_id=world.assets[0]))
+    assert [a["id"] for a in kept["items"]] == [world.observed[0]]
+
+
+def test_unobserve_tracks_is_all_or_none(world: TrackWorld) -> None:
+    job = world.jobs[0]
+
+    refused = error(
+        call(
+            "unobserve_tracks",
+            job_id=job,
+            track_id=world.track,
+            occurrence_ids=[world.occurrences[0], world.occurrences[2]],
+        )
+    )
+
+    assert refused["code"] == "OBSERVATION_NOT_FOUND"
+    (track,) = payload(call("list_tracks", source_id=world.source))["items"]
+    assert _positions(track) == [0, 1]
+
+
+def test_unobserve_tracks_leaves_a_track_whose_asset_is_under_review(world: TrackWorld) -> None:
+    job = world.jobs[0]
+    payload(
+        call("set_asset_progress", job_id=job, asset_id=world.assets[1], progress="review_pending")
+    )
+
+    refused = error(
+        call(
+            "unobserve_tracks",
+            job_id=job,
+            track_id=world.track,
+            occurrence_ids=[world.occurrences[0], world.occurrences[1]],
+        )
+    )
+
+    assert refused["code"] == "ASSET_NOT_WRITABLE"
+    (track,) = payload(call("list_tracks", source_id=world.source))["items"]
+    assert _positions(track) == [0, 1]
+
+
 def test_delete_keeps_or_removes_the_annotations(world: TrackWorld) -> None:
     other = payload(call("create_track", source_id=world.source, label_class="car"))["id"]
     assert payload(call("delete_track", job_id=world.jobs[0], track_id=other)) == {

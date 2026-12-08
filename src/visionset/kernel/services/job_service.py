@@ -36,6 +36,7 @@ open :class:`WorkspaceService` and nothing else, and never names an adapter.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -58,6 +59,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     Batch,
     BatchState,
+    Modality,
     PreLabelConfirmation,
     PreLabelRun,
     normalize_name,
@@ -77,6 +79,16 @@ from visionset.kernel.errors import (
 from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services.batch_service import BatchService, jobs_of, tally
 from visionset.kernel.services.workspace_service import WorkspaceService
+
+
+@dataclass(frozen=True, slots=True)
+class HoldingBatch:
+    """One batch that carries an asset, with the facts a batch listing publishes."""
+
+    batch: Batch
+    progress: dict[AssetProgress, int]
+    pre_label_run: PreLabelRun | None
+    modalities: tuple[Modality, ...]
 
 
 class JobService:
@@ -248,6 +260,28 @@ class JobService:
         """
         with self._workspace.unit_of_work() as uow:
             return tally(jobs_of(uow, self._batches.require_batch(uow, batch_id)))
+
+    def batches_holding(self, project_id: UUID, asset_id: UUID) -> list[HoldingBatch]:
+        """Every batch that carries this asset, oldest membership first, each with its progress.
+
+        The caller resolves the asset in its project first, so an unknown or
+        foreign asset is refused before this reads membership.
+
+        Raises:
+            BatchNotFound: a batch was deleted between the membership read and its progress.
+        """
+        found = self._batches.holding(asset_id)
+        runs = self._batches.pre_label_runs()
+        modalities = self._batches.modalities(project_id)
+        return [
+            HoldingBatch(
+                batch=batch,
+                progress=self.batch_progress(batch.id),
+                pre_label_run=runs.get(batch.id),
+                modalities=tuple(modalities.get(batch.id, ())),
+            )
+            for batch in found
+        ]
 
     def project_progress(self, project_id: UUID) -> dict[AssetProgress, int]:
         """The same tally across every batch of one project.

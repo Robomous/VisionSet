@@ -18828,7 +18828,7 @@
     },
     "/jobs/{job_id}/track-proposals/{run_id}": {
       "get": {
-        "description": "The tracks a succeeded tracking run of this job proposed. Nothing here is stored.\n\n404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;\n409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, or once it failed\nor was cancelled, which proposes nothing.",
+        "description": "The tracks a succeeded tracking run of this job proposed. Nothing here is stored.\n\n404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's tracking run;\n409 `TRACK_PROPOSALS_NOT_READY` while it is queued or running, once it failed or\nwas cancelled, which proposes nothing, or when the MCP server that ran it inline\nended without settling it.",
         "operationId": "get_track_proposals",
         "parameters": [
           {

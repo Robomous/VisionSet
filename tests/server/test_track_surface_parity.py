@@ -108,7 +108,12 @@ def test_every_surface_proposes_and_accepts_the_same_tracks(
         )
     )
     assert cli == rest
+    assert mcp.pop("run_id") != run
     assert mcp == rest
+    assert mcp_payload(call("get_track_proposals", job_id=job, run_id=run)) == {
+        "run_id": run,
+        **rest,
+    }
 
     accepted = mcp_payload(
         call("accept_track_proposals", job_id=job, origin=rest["origin"], tracks=rest["tracks"])

@@ -26,9 +26,10 @@ a wrong ``scale`` is the one error this tool exists to prevent — so they come 
 the encoded bytes, through ``ImageProcessor.probe``. Using the port rather than
 importing Pillow here is what keeps a decoder out of a delivery module.
 
-**It folds ``get_asset``.** The structured half already carries every field the
-row publishes, so a separate metadata tool would be a second round trip for
-something this one has to send anyway.
+**It does not fold ``get_asset``.** ``AssetImage`` carries identity, hash and the
+frame measurements, not the row's source, frame index, group label or point-cloud
+metadata, and an agent that only wants those should not pay for pixels. ``get_asset``
+is the metadata read, and sends no image bytes.
 
 **``Annotated[CallToolResult, AssetImage]``.** The tool builds its own result,
 because it sends an image block; the annotation is what declares the structured
@@ -46,6 +47,7 @@ from __future__ import annotations
 
 import io
 import json
+import struct
 from typing import Annotated, Final, Literal
 
 from mcp.server.mcpserver.utilities.types import Image
@@ -54,14 +56,18 @@ from pydantic import ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
-from visionset.kernel.domain import Asset, ImageFormat, require_image
+from visionset.kernel.domain import Asset, ImageFormat, PointSample, require_image
 from visionset.kernel.ports import THUMBNAIL_FORMAT
 from visionset.kernel.services import (
+    DatasetService,
     IngestService,
+    JobService,
     ProjectService,
+    SourceService,
     WorkspaceService,
 )
 from visionset.mcp._resolve import ProjectRef, identifier
+from visionset.mcp._surface import mcp_batch
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
 
@@ -235,6 +241,8 @@ def get_asset_image(
     valid for y. Coordinates are never normalized, so an unconverted preview
     coordinate is silently wrong.
 
+    This reads pixels only; `get_asset` reads the asset's metadata without them.
+
     Refuses if no preview has been rendered yet, and names `backfill_thumbnails`
     as the remedy. An asset with no recorded image format has no honest media
     type, so its measurements come back with an explanation instead of pixels.
@@ -251,6 +259,15 @@ def get_asset_image(
 
 def list_project_assets(
     project: ProjectRef,
+    source_id: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Only the assets this source produced, by id (see `list_sources`). "
+                "A source of another project is refused."
+            )
+        ),
+    ] = None,
     limit: Annotated[
         int | None,
         Field(ge=1, description="How many assets to return. Omit for all of them."),
@@ -265,11 +282,175 @@ def list_project_assets(
     index, then id. The order is stable between calls. `total` is every asset in
     the project and does not change as you page; an offset past the end is an
     empty page, not an error.
+
+    `source_id` narrows the listing to one source, in the same order, and `total`
+    then counts that source, so paging and counting work exactly as they do for
+    the whole project. A source that is not this project's is refused
+    (`SOURCE_NOT_FOUND`), never an empty page.
     Pass an `id` to `add_batch_assets` to put it back in a draft, or to
     `get_asset_image` to see its pixels.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
-        found = IngestService(workspace).assets(resolved.id)
+        found = IngestService(workspace).assets(
+            resolved.id,
+            source_id=None if source_id is None else identifier(source_id, what="source_id"),
+        )
         end = None if limit is None else offset + limit
         return {"items": [wire.asset(asset) for asset in found[offset:end]], "total": len(found)}
+
+
+def get_asset(
+    project: ProjectRef,
+    asset_id: Annotated[str, Field(description="The asset to read, by id.")],
+) -> shapes.Asset:
+    """Read one asset's metadata, without any image bytes.
+
+    Its source, frame index and timestamp, group label, ingest time, content hash
+    and, for a point-cloud scan, its format, full point count, bounds and fields.
+    `width` and `height` are the asset's own pixels, the frame every annotation is
+    written in. Use `get_asset_image` to see the pixels and `get_asset_points` to
+    read a scan's points.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        asset = IngestService(workspace).asset(resolved.id, identifier(asset_id, what="asset_id"))
+    return wire.asset(asset)
+
+
+def list_asset_batches(
+    project: ProjectRef,
+    asset_id: Annotated[str, Field(description="The asset whose batches to list, by id.")],
+) -> shapes.Page[shapes.Batch]:
+    """List every batch that carries this asset, oldest membership first.
+
+    The inverse of `list_batch_assets`: it answers which rounds of work an asset
+    has been through, so you can find where it is being annotated. A correction
+    batch appears after the batch it corrects. An asset in no batch is an empty
+    page, not an error; an asset that is not this project's is refused
+    (`ASSET_NOT_FOUND`).
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        asset = IngestService(workspace).asset(resolved.id, identifier(asset_id, what="asset_id"))
+        promoted = DatasetService(workspace).promoted_asset_ids(resolved.id)
+        found = JobService(workspace).batches_holding(resolved.id, asset.id)
+        return wire.page(
+            [
+                mcp_batch(
+                    wire.batch(
+                        one.batch,
+                        one.progress,
+                        promoted=promoted,
+                        pre_labeled=one.pre_label_run,
+                        modalities=one.modalities,
+                    )
+                )
+                for one in found
+            ]
+        )
+
+
+DEFAULT_POINTS: Final = 5_000
+MAX_POINTS: Final = 20_000
+"""The most points one call returns.
+
+Far below the REST route's 2,000,000: that one is a compact binary buffer for a
+viewer, and this is JSON in a model's context. A scan with more points is thinned,
+never refused; ask for fewer to spend less.
+"""
+
+
+@with_config(ConfigDict(extra="forbid"))
+class AssetPoints(TypedDict):
+    asset_id: str
+    frame: str | None
+    point_cloud: shapes.PointCloudMetadata | None
+    total_points: int
+    returned_points: int
+    max_points: int
+    stride: int
+    origin: list[float]
+    columns: list[str]
+    points: list[list[float]]
+
+
+def _columns(sample: PointSample) -> list[str]:
+    return [
+        "x",
+        "y",
+        "z",
+        *(["intensity"] if sample.intensity is not None else []),
+        *(["r", "g", "b"] if sample.rgb is not None else []),
+    ]
+
+
+def _rows(sample: PointSample) -> list[list[float]]:
+    count = sample.count
+    positions = struct.unpack(f"<{3 * count}f", sample.positions)
+    intensity = None if sample.intensity is None else struct.unpack(f"<{count}f", sample.intensity)
+    ox, oy, oz = sample.origin
+    rows: list[list[float]] = []
+    for i in range(count):
+        row = [ox + positions[3 * i], oy + positions[3 * i + 1], oz + positions[3 * i + 2]]
+        if intensity is not None:
+            row.append(intensity[i])
+        if sample.rgb is not None:
+            row.extend(float(c) for c in sample.rgb[3 * i : 3 * i + 3])
+        rows.append(row)
+    return rows
+
+
+def get_asset_points(
+    project: ProjectRef,
+    asset_id: Annotated[str, Field(description="The point-cloud asset to read, by id.")],
+    max_points: Annotated[
+        int,
+        Field(
+            ge=1_000,
+            le=MAX_POINTS,
+            description="The most points to return; the scan is thinned to fit.",
+        ),
+    ] = DEFAULT_POINTS,
+) -> AssetPoints:
+    """Read a point-cloud scan's points, thinned to `max_points`, to measure a cuboid.
+
+    The points are in the scan's own frame, exactly as ingested: nothing is
+    re-expressed, no calibration is applied and a scan has none. `frame` names the
+    axis convention its source declared (null when none did), and a `cuboid_3d`
+    label is written in these same axes. Each row of `points` follows `columns`:
+    `x`, `y`, `z`, then `intensity` and `r`, `g`, `b` (0 to 255) when the scan has
+    them. Positions are absolute: the viewer's offset origin is already added back.
+
+    **Sampling is deterministic.** Every `stride`-th finite point of the scan, in
+    file order, so one asset and one `max_points` always answer the same points.
+    `total_points` is how many finite points the scan holds, `returned_points` how
+    many came back, and `point_cloud` is the scan's own metadata (format, full
+    count, bounds). `max_points` is 1000 to 20000, default 5000; outside that it is
+    refused, never clamped. This tool only reads: it runs no inference and edits nothing.
+
+    An image asset is refused (`ASSET_NOT_FOUND`), as is an asset of another
+    project. A stored scan this installation can no longer read is refused
+    (`UNSUPPORTED_MEDIA` or `CORRUPT_MEDIA`).
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        ingest = IngestService(workspace)
+        found = identifier(asset_id, what="asset_id")
+        asset = ingest.asset(resolved.id, found)
+        sample = ingest.points(resolved.id, found, max_points=max_points)
+        source = None if asset.source_id is None else SourceService(workspace).get(asset.source_id)
+    return {
+        "asset_id": str(asset.id),
+        "frame": None if source is None or source.frame is None else source.frame.value,
+        "point_cloud": None
+        if asset.point_cloud is None
+        else wire.point_cloud_metadata(asset.point_cloud),
+        "total_points": sample.total,
+        "returned_points": sample.count,
+        "max_points": max_points,
+        "stride": sample.stride,
+        "origin": list(sample.origin),
+        "columns": _columns(sample),
+        "points": _rows(sample),
+    }

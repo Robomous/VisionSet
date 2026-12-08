@@ -810,6 +810,43 @@ def test_ingesting_into_a_batch_of_another_workspace_reads_as_missing(tmp_path: 
     fixture.close()
 
 
+def test_ingesting_into_a_batch_of_another_project_reads_as_missing(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=2)
+    other = fixture.projects.create("elsewhere")
+    stranger = fixture.batches.create(other.id, "theirs")
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+    blobs_before = fixture.blob_count()
+
+    with pytest.raises(BatchNotFound):
+        fixture.ingest.ingest(source.id, batch_id=stranger.id)
+
+    assert fixture.blob_count() == blobs_before
+    assert fixture.ingest.list(source.id) == []
+    fixture.close()
+
+
+def test_a_frozen_batch_of_another_project_reads_as_missing_not_as_frozen(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=2)
+    other = fixture.projects.create("elsewhere")
+    theirs = fixture.root / "theirs"
+    write_images(theirs, count=1, first_seed=50)
+    stranger = fixture.ingest.ingest(fixture.sources.register_images(other.id, theirs).id)
+    SchemaService(fixture.workspace).create_version(
+        other.id, [LabelClass(name="thing", geometries=(GeometryType.BBOX,))]
+    )
+    fixture.batches.approve(stranger.batch_id)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    with pytest.raises(BatchNotFound):
+        fixture.ingest.ingest(source.id, batch_id=stranger.batch_id)
+
+    fixture.close()
+
+
 def test_a_blank_batch_name_is_refused_before_anything_is_decoded(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path)
     write_images(fixture.stills, count=2)
