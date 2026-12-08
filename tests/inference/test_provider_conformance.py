@@ -46,6 +46,7 @@ from visionset.inference.registry import (
 from visionset.inference.registry import declared as declared_family
 from visionset.inference.stub_provider import STUB_MODEL_ID
 from visionset.kernel.domain import (
+    CONTENT_REVISION_PATTERN,
     AssetPrediction,
     AssetSegmentation,
     BboxGeometry,
@@ -77,7 +78,13 @@ from visionset.kernel.errors import (
     InferenceConnectionNotSetUp,
     UnsupportedPrompt,
 )
-from visionset.kernel.ports import ModelProvider, PointSegmenter, Provider, WeightsSource
+from visionset.kernel.ports import (
+    KeypointEstimator,
+    ModelProvider,
+    PointSegmenter,
+    Provider,
+    WeightsSource,
+)
 
 REGISTRATIONS: tuple[EntryPoint, ...] = tuple(entry_points(group=GROUP))
 """Every registration in the group, before discovery filters any of them.
@@ -133,11 +140,19 @@ PORT_FOR: Mapping[ModelCapability, type] = {
     ModelCapability.UNPROMPTED: ModelProvider,
     ModelCapability.BOX_SUGGEST: PointSegmenter,
 }
-"""Which runner port a declared capability implies.
+"""Which runner port a declared capability implies, for every task but ``pose``.
 
 The pair a driver is held to: declaring one and building the other refuses every
 request in the wrong vocabulary — a confident sentence about some other model.
 """
+
+
+def port_of(offer: ServedCapability) -> type:
+    """The runner port one offer implies: a box asked for ``pose`` is a keypoint estimator."""
+    if offer.task is Task.POSE:
+        return KeypointEstimator
+    return PORT_FOR[offer.prompt]
+
 
 SAYS_IT_TAKES: Mapping[ModelCapability, str] = {
     ModelCapability.POINT_SUGGEST: "point prompts",
@@ -164,6 +179,15 @@ def is_a_commit(revision: str) -> bool:
     """
     return len(revision) == COMMIT_LENGTH and all(
         character in "0123456789abcdef" for character in revision
+    )
+
+
+def is_pinned(entry: CuratedModel) -> bool:
+    """A commit, or a conversion's content revision beside the source commit it converts."""
+    if entry.source_revision is None:
+        return is_a_commit(entry.model_revision)
+    return bool(CONTENT_REVISION_PATTERN.fullmatch(entry.model_revision)) and is_a_commit(
+        entry.source_revision
     )
 
 
@@ -222,9 +246,11 @@ def asking(runner: object, prompt: Prompt) -> Callable[[PredictionRequest], Iter
     ports asks of it, and this suite is the caller for every driver at once. A
     runner satisfying both ports is asked through the one the prompt implies.
     """
+    if isinstance(runner, KeypointEstimator):
+        return runner.estimate
     segments = isinstance(runner, PointSegmenter)
     predicts = isinstance(runner, ModelProvider)
-    assert segments or predicts, f"{type(runner).__name__} is neither port"
+    assert segments or predicts, f"{type(runner).__name__} is no runner port"
     if segments and (not predicts or isinstance(prompt, PointPrompt | BoxPrompt)):
         assert isinstance(runner, PointSegmenter)
         return runner.segment
@@ -271,6 +297,7 @@ def test_the_group_records_the_drivers_this_distribution_ships() -> None:
         "siglip",
         "owl",
         "upernet",
+        "rtmpose",
         "stub",
         "http",
     }
@@ -376,7 +403,7 @@ def test_every_curated_entry_is_pinned_to_a_commit(provider_id: str) -> None:
     week.
     """
     for entry in INSTALLED[provider_id].curated:
-        assert is_a_commit(entry.model_revision), (
+        assert is_pinned(entry), (
             f"{provider_id} offers {entry.model_id} at "
             f"{entry.model_revision!r}, which is not a commit"
         )
@@ -397,6 +424,25 @@ def test_a_moving_pointer_is_not_a_commit(revision: str) -> None:
     what shows the predicate would notice one.
     """
     assert not is_a_commit(revision)
+
+
+@pytest.mark.parametrize(
+    ("revision", "source_revision", "pinned"),
+    [
+        ("1a921cb472a6", "a" * COMMIT_LENGTH, True),
+        ("1a921cb472a6-0123456789ab", "a" * COMMIT_LENGTH, True),
+        ("1a921cb472a6", "main", False),
+        ("1a921cb472a", "a" * COMMIT_LENGTH, False),
+        ("main", "a" * COMMIT_LENGTH, False),
+    ],
+    ids=["one file", "two files", "a moving source", "too short", "a branch"],
+)
+def test_a_conversion_is_pinned_by_its_content_and_its_source_commit(
+    revision: str, source_revision: str, pinned: bool
+) -> None:
+    """The same negative cases for a conversion, which ``CuratedModel`` also refuses."""
+    entry = SimpleNamespace(model_revision=revision, source_revision=source_revision)
+    assert is_pinned(entry) is pinned  # type: ignore[arg-type]
 
 
 # --- what discovery cannot report --------------------------------------------
@@ -793,13 +839,13 @@ def test_what_a_driver_builds_satisfies_the_port_its_capability_implies(
     Built rather than resolved, and ``build`` loads nothing: this runs on a base
     install with no weights on the machine.
     """
-    built = INSTALLED[provider_id].build(
-        a_local_connection(ready=True), family=family, workspace_root=tmp_path
-    )
+    driver = INSTALLED[provider_id]
+    built = driver.build(a_local_connection(ready=True), family=family, workspace_root=tmp_path)
 
-    for prompt in prompts:
-        assert isinstance(built, PORT_FOR[prompt]), (
-            f"{provider_id} declares {family!r} as {prompt.value} and built {type(built).__name__}"
+    for offer in driver.families[family].offers:
+        assert isinstance(built, port_of(offer)), (
+            f"{provider_id} declares {family!r} as {offer.task.value} with "
+            f"{offer.prompt.value} and built {type(built).__name__}"
         )
 
 
@@ -829,7 +875,9 @@ def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
 
 # --- what a runner answers -----------------------------------------------------
 
-NEEDS_WEIGHTS = frozenset({"sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet"})
+NEEDS_WEIGHTS = frozenset(
+    {"sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet", "rtmpose"}
+)
 """The installed drivers whose runner cannot answer without a checkpoint.
 
 Each needs a downloaded checkpoint to produce an answer at all, so the two

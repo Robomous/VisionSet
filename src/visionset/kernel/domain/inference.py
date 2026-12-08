@@ -765,6 +765,13 @@ any of them makes :class:`CuratedModel`'s promise untrue without changing a
 character of the entry that made it.
 """
 
+CONTENT_REVISION_PATTERN: Final = re.compile(r"^[0-9a-f]{12}(?:-[0-9a-f]{12})*$")
+"""An ONNX conversion's revision: twelve hex digits of each file's SHA-256, joined by ``-``.
+
+The shape :func:`~visionset.kernel.domain.content_revision` derives. It names
+bytes rather than a branch, so it cannot move either.
+"""
+
 
 class CuratedModel(BaseModel):
     """One checkpoint a provider offers by name, for a form to put on screen.
@@ -809,6 +816,10 @@ class CuratedModel(BaseModel):
     #: entry nobody reviewed — a driver installed from elsewhere may declare one —
     #: and it is listed as unreviewed, never as admitted.
     evidence: AdmissionEvidence | None = None
+    #: For an ONNX conversion only: the commit of the checkpoint it was converted
+    #: from. ``model_revision`` is then the conversion's content revision, and the
+    #: weights evidence is read at this commit, where the weights were published.
+    source_revision: str | None = None
 
     @property
     def admission(self) -> AdmissionVerdict:
@@ -816,7 +827,9 @@ class CuratedModel(BaseModel):
             return AdmissionVerdict(
                 state=AdmissionState.UNREVIEWED, reason="no admission evidence is recorded"
             )
-        return admission_verdict(self.evidence, revision=self.model_revision)
+        return admission_verdict(
+            self.evidence, revision=self.source_revision or self.model_revision
+        )
 
     @field_validator("model_id", "family", "hint")
     @classmethod
@@ -826,18 +839,28 @@ class CuratedModel(BaseModel):
             raise ValueError(f"{field} must contain at least one non-blank character")
         return value
 
-    @field_validator("model_revision")
-    @classmethod
-    def _is_a_commit(cls, value: str) -> str:
+    @model_validator(mode="after")
+    def _is_pinned(self) -> Self:
         """Blankness is covered here rather than above: an empty revision and a
         branch name are the same mistake, so they get one sentence."""
-        if not COMMIT_PATTERN.fullmatch(value):
+        if self.source_revision is None:
+            pinned = COMMIT_PATTERN.fullmatch(self.model_revision)
+            shape = "a whole 40-character commit hash"
+        else:
+            pinned = CONTENT_REVISION_PATTERN.fullmatch(self.model_revision)
+            shape = "the conversion's content revision"
+            if not COMMIT_PATTERN.fullmatch(self.source_revision):
+                raise ValueError(
+                    f"source_revision must be a whole 40-character commit hash, not "
+                    f"{self.source_revision!r}"
+                )
+        if not pinned:
             raise ValueError(
-                f"model_revision must be a whole 40-character commit hash, not {value!r}; "
+                f"model_revision must be {shape}, not {self.model_revision!r}; "
                 "a branch or a tag moves, so an entry pinned to one would describe "
                 "whatever it pointed at last"
             )
-        return value
+        return self
 
     @model_validator(mode="after")
     def _access_is_stated_whole(self) -> Self:

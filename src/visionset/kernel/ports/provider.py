@@ -1,7 +1,8 @@
 # usage: from visionset.kernel.ports import Provider, WeightsSource
 """What a driver declares about itself, and what it builds when a connection asks.
 
-``ModelProvider`` and ``PointSegmenter`` describe asking a model something. This
+``ModelProvider``, ``PointSegmenter`` and ``KeypointEstimator`` describe asking a
+model something. This
 describes the object a distribution registers, discovered through the
 ``visionset.providers`` entry-point group as ``Exporter`` is through
 ``visionset.formats``.
@@ -33,15 +34,17 @@ from visionset.kernel.domain import (
     InferenceConnection,
     ServedFamily,
 )
+from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.model_provider import ModelProvider
 from visionset.kernel.ports.point_segmenter import PointSegmenter
 
-Runner: TypeAlias = ModelProvider | PointSegmenter
-"""Either kind of thing a connection can resolve to.
+Runner: TypeAlias = ModelProvider | PointSegmenter | KeypointEstimator
+"""Any kind of thing a connection can resolve to.
 
 A union rather than one widened port: a detector is asked what it sees and answers
-in boxes, a segmenter is asked what is under a point and answers in pixels. Only
-the return type has to admit both; the caller narrows with ``isinstance``.
+in boxes, a segmenter is asked what is under a point and answers in pixels, and a
+pose estimator is told where a person is and answers in joints. Only the return
+type has to admit all three; the caller narrows with ``isinstance``.
 """
 
 
@@ -93,7 +96,9 @@ class Provider(Protocol):
 
         What comes back satisfies the port each prompt of the family's offers
         implies — ``families[family].prompts`` — so ``point_suggest`` builds a
-        ``PointSegmenter`` and ``text_detect`` a ``ModelProvider``, and a family
+        ``PointSegmenter``, ``text_detect`` a ``ModelProvider``, and
+        ``box_suggest`` a ``PointSegmenter`` for ``segment`` or a
+        ``KeypointEstimator`` for ``pose``, and a family
         offering both builds one runner satisfying both. The conformance suite
         holds a driver to that, and to answering each prompt only in the shapes
         the offers asked with it name (``families[family].offers``).

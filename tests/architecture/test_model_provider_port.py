@@ -35,12 +35,18 @@ from typing import get_type_hints
 
 import pytest
 
-from visionset.kernel.domain import AssetPrediction, AssetSegmentation, PredictionRequest
-from visionset.kernel.ports import model_provider, point_segmenter
+from visionset.kernel.domain import (
+    AssetPoses,
+    AssetPrediction,
+    AssetSegmentation,
+    PredictionRequest,
+)
+from visionset.kernel.ports import keypoint_estimator, model_provider, point_segmenter
 
 PORTS = {
     "model_provider": Path(model_provider.__file__),
     "point_segmenter": Path(point_segmenter.__file__),
+    "keypoint_estimator": Path(keypoint_estimator.__file__),
 }
 """Every port a model is asked through. A new one is added here, not exempted."""
 
@@ -135,9 +141,20 @@ def test_the_segmenter_takes_the_same_request_and_yields_masks() -> None:
     assert signature["return"] == Iterator[AssetSegmentation]
 
 
+def test_the_estimator_takes_the_same_request_and_yields_poses() -> None:
+    """Joints and the model's own scores come back, never a schema's keypoints."""
+    signature = get_type_hints(keypoint_estimator.KeypointEstimator.estimate)
+    assert signature["request"] is PredictionRequest
+    assert signature["return"] == Iterator[AssetPoses]
+
+
 @pytest.mark.parametrize(
     "protocol",
-    [model_provider.ModelProvider, point_segmenter.PointSegmenter],
+    [
+        model_provider.ModelProvider,
+        point_segmenter.PointSegmenter,
+        keypoint_estimator.KeypointEstimator,
+    ],
     ids=list(PORTS),
 )
 def test_the_protocol_is_runtime_checkable(protocol: type) -> None:

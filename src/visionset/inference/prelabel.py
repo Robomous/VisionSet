@@ -319,6 +319,10 @@ class PreLabelExclusionReason(OpenVocabulary):
     #: reads as the same word, so an answer could not say which one it meant.
     #: Every class of the group is left out, each naming the others.
     NAME_COLLISION = "name_collision"
+    #: A pose model answers a fixed set of joints in a fixed order, and the class's
+    #: keypoint spec names other joints, another number of them, another order, or
+    #: none at all. Joints are never reordered onto a spec.
+    INCOMPATIBLE_SKELETON = "incompatible_skeleton"
 
 
 @dataclass(frozen=True, slots=True)

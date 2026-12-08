@@ -128,7 +128,9 @@ covers the libraries a checkpoint is executed with, at the versions `uv.lock` pi
 `torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO, `torchvision`
 for RF-DETR, D-FINE and UperNet), Pillow
 (MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
-CUDA wheels `torch` installs on Linux. Those wheels (the `cuda-toolkit` meta-package and the
+CUDA wheels `torch` installs on Linux. RTMPose runs on ONNX Runtime instead: `onnxruntime` and
+`onnxruntime-gpu` 1.29.0, both MIT on PyPI, plus Pillow, numpy and the CUDA libraries the GPU build
+loads. Those wheels (the `cuda-toolkit` meta-package and the
 `nvidia-*` packages, cuBLAS, cuDNN, NCCL, NVSHMEM, cuSPARSELt and the rest) declare
 `LicenseRef-NVIDIA-Proprietary` in their wheel metadata and are permitted under the approved
 category exception. The browser model's axis covers `onnxruntime-web`. Where PyPI states a licence
@@ -188,7 +190,8 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 ### Verdicts recorded today
 
 Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04; the SigLIP 2, OWLv2 and
-OWL-ViT entries on 2026-12-05; the D-FINE and UperNet entries on 2026-12-06. The evidence itself is in
+OWL-ViT entries on 2026-12-05; the D-FINE and UperNet entries on 2026-12-06; the RTMPose entry on
+2026-12-07. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -222,6 +225,7 @@ sources behind each verdict are in the next table.
 | `ustc-community/dfine-xlarge-coco` | `ea4f6be7350bbe3c199ec6febc74168346cb5a68` | server | admitted | as small |
 | `openmmlab/upernet-convnext-tiny` | `876ffc56b819a829448f7e81e9f8606deef6fb65` | server | admitted | MIT in the `openmmlab` Hub organisation, converted from the Apache-2.0 mmsegmentation model zoo; ConvNeXt backbone MIT; ADE20K and ImageNet-1k lineage a caveat; every file pinned by a manifest |
 | `openmmlab/upernet-convnext-base` | `13a9c410ff779f25236a8d24802d2742e4694e9c` | server | admitted | as tiny |
+| `robomous/rtmpose-m-coco-256x192` | `1a921cb472a6` | server | admitted | this project's ONNX conversion of an `open-mmlab/mmpose@759b39c1` checkpoint; Apache-2.0 for the checkpoint, stated by OpenMMLab in the Apache-2.0 mmpose repository at that commit; the head trained on COCO only; CSPNeXt-m backbone pre-trained on AI Challenger and COCO, a caveat; the ONNX file is this project's conversion, pinned by a manifest with the upstream checkpoint's SHA-256 |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
 | `yunyangx/EfficientSAM` `efficient_sam_vitt.pt` | `1cf49585c39567bfc49e991ab8eb31f491ad4877` | server | not curated | weights permitted by the rule above (the first author's own Hub repository, `apache-2.0` since its initial commit); refused on use instead: a pickled `.pt` only, which safetensors-only loading refuses, no better than `sam2.1-hiera-tiny` on either device, and negative points unsupported ([measured](../../inference.md#lightweight-promptable-alternatives-evaluated)) |
@@ -230,7 +234,7 @@ sources behind each verdict are in the next table.
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE and UperNet rows on 2026-12-06.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE and UperNet rows on 2026-12-06; the RTMPose rows on 2026-12-07.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -279,6 +283,12 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | UperNet ConvNeXt | base model | the same configs; [`facebookresearch/ConvNeXt@048efcea` README](https://github.com/facebookresearch/ConvNeXt/blob/048efcea897d999aed302f2639b6270aedf8d4c8/README.md) | the backbones start from mmclassification's conversions of the official ImageNet-1k ConvNeXt-T and ConvNeXt-B weights (`convnext-{tiny,base}_3rdparty_32xb128-noema_in1k`); "This project is released under the MIT license" |
 | UperNet ConvNeXt | training data | [`CSAILVision/ADE20K@df5ee67b` README](https://github.com/CSAILVision/ADE20K/blob/df5ee67bfe143f3e0cbd5d3929aeeb817a256cbc/README.md#terms) and the [terms of use](https://ade20k.csail.mit.edu/terms) it links | 160k iterations on ADE20K's 150-class split. The images may be used "only for non-commercial research and educational purposes"; the annotations are BSD-3-Clause. Neither speaks of trained models |
 | UperNet ConvNeXt | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `SegformerImageProcessor` resizes and normalises with |
+| RTMPose-m COCO | implementation | [`open-mmlab/mmpose@759b39c1` LICENSE](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/LICENSE) | Apache-2.0 at the tree root; the network the graph encodes and the pre- and post-processing the driver reimplements come from [the rtmpose-m config](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_coco-256x192.py) |
+| RTMPose-m COCO | weights | [`rtmpose_coco.md` at the same commit](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.md) and the [README](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/README.md) | the model zoo links `rtmpose-m_simcc-coco_pt-aic-coco_420e-256x192-d8dd5ca4_20230127.pth` (AP 0.746). No licence text for the checkpoint exists in what was read (the model zoo page, the metafile, the config, `projects/rtmpose/README.md`); the Apache-2.0 recorded is the repository's declared licence (the README's "This project is released under the Apache 2.0 license" and the root LICENSE), taken to cover the checkpoints OpenMMLab publishes from it |
+| RTMPose-m COCO | base model | [`projects/rtmpose/README.md`](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/projects/rtmpose/README.md) | the CSPNeXt-m backbone starts from OpenMMLab's own `cspnext-m_udp-aic-coco_210e-256x192-f2f7d6f6_20230130.pth`, in the same Apache-2.0 repository |
+| RTMPose-m COCO | training data | the config and the same README | the head is trained on COCO `person_keypoints_train2017.json` alone; the backbone's pretraining used AI Challenger and COCO. COCO annotations CC BY 4.0, images under Flickr's terms of use. AI Challenger's terms were not read at all, because the site that published them no longer serves them; its non-commercial reputation is unchecked. The permitted verdict, with that caveat, rests on the repository's declared Apache-2.0 alone |
+| RTMPose-m COCO | provenance, integrity | the [metafile](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.yml) and the checkpoint manifest | the metafile's Weights URL is the file converted; the ONNX file is this project's conversion of it (upstream SHA-256 `929f00f2…7dfd97`), made by [`scripts/pose_models/rtmpose/export.py`](https://github.com/Robomous/VisionSet/blob/main/scripts/pose_models/rtmpose/export.py), which reproduced it byte for byte on 2026-12-07 (Linux x86_64, Python 3.11, torch 2.15.0+cpu, onnx 1.23.2; other environments not checked), and published on `models.robomous.ai` under its content revision |
+| RTMPose-m COCO | runtime | PyPI metadata of `onnxruntime` and `onnxruntime-gpu` 1.29.0 | "MIT License" for both; Pillow and numpy as above |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | EfficientSAM-Ti, -S (server) | weights | [`yunyangx/EfficientSAM@1cf49585` card](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) and its commit history | `license: apache-2.0`, declared since the initial commit `57b22ac7` of the first author's own repository; `efficient_sam_vitt.pt` (40,982,470 bytes, SHA-256 `dff858b1...`) and `efficient_sam_vits.pt` (105,742,022 bytes, SHA-256 `33937694...`). Both are pickles: the repository holds no safetensors. The same rule that admits SlimSAM applies; no weights-specific licence text exists, and the SA-1B and SAM-teacher lineage is a caveat |
@@ -326,6 +336,7 @@ in the item's note in `inference/evidence.py`.
 | OWL-ViT base | base model, training data | OpenAI CLIP ViT-B/32 (unreleased image-caption data); Objects365 and Visual Genome | CLIP's model card: the data will not be released and is not meant as the basis of a commercial model; Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
 | OWLv2 base | base model, training data | OpenAI CLIP ViT-B/16; WebLI pseudo-annotations; LVIS base on COCO images | as OWL-ViT for CLIP; WebLI never published, so there are no terms to read; COCO images under Flickr's terms of use |
 | UperNet ConvNeXt tiny and base | training data | ADE20K's 150-class scene parsing split; ImageNet-1k, through the ConvNeXt backbone's pre-training | ADE20K images "only for non-commercial research and educational purposes", annotations BSD-3-Clause; ImageNet non-commercial research and education |
+| RTMPose-m COCO | base model, training data | CSPNeXt-m backbone pre-trained on AI Challenger and COCO; the pose head on COCO train2017 | AI Challenger is understood to be non-commercial research only, its terms not read; COCO images under Flickr's terms of use. A user whose policy excludes AI Challenger lineage should not use this model |
 
 ### Semantic segmentation candidates
 

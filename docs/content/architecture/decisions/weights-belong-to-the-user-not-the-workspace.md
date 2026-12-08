@@ -98,3 +98,22 @@ gain in reproducibility: reproducibility comes from the pinned revision and the 
 provenance, which do travel with the workspace. What a shared cache costs instead is that other
 writers exist, which is why checks are read-only, repair is targeted, and availability is read
 rather than remembered.
+
+## Amendment (#1506): a pinned conversion that is not a Hub snapshot
+
+RTMPose's checkpoint is published as a PyTorch `.pth`, which VisionSet does not load, so its curated
+entry is an ONNX file this project converted and publishes on `models.robomous.ai`. It is not a Hub
+snapshot and cannot live in the Hub cache. Such a file is stored in `visionset-meta/<cache key>/artifacts/<model>/<revision>/`,
+beside the records that already sit there. The rule above otherwise stands:
+
+- it is the same per-user location with the same lifetime as the Hub cache, never a workspace, and
+  there is no fallback or second mode;
+- its checkpoint manifest pins its size and SHA-256 and names the upstream checkpoint's digest and
+  the script that reproduces it, so the identity a connection records is as fixed as a Hub commit;
+- downloads need the same consent, honour `HF_HUB_OFFLINE`, and accept only an `https` host
+  (`VISIONSET_MODEL_HOST` may name another one) and only `https` redirects;
+- a download keeps a file already in place only when its size and SHA-256 are the pinned ones;
+- checks are read-only and deleting a connection deletes nothing here.
+
+"A second cache" in the list above therefore means a second home for Hub snapshots. Pinned
+conversions that are not Hub snapshots are covered by this amendment.

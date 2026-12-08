@@ -6614,7 +6614,8 @@
         "enum": [
           "no_producible_geometry",
           "required_attribute",
-          "name_collision"
+          "name_collision",
+          "incompatible_skeleton"
         ],
         "title": "PreLabelExclusionReason",
         "type": "string",
@@ -8451,6 +8452,18 @@
               }
             ],
             "title": "Minimum Confidence"
+          },
+          "pose_connection_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pose Connection Id"
           },
           "prompt": {
             "anyOf": [
@@ -17620,7 +17633,7 @@
     },
     "/jobs/{job_id}/assets/{asset_id}/proposals": {
       "post": {
-        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.\n\nWith `segmenter_connection_id`, `connection_id` is a detector whose boxes\nprompt that segmenter: one outline per detection, its `confidence` the\ndetector's and `mask_confidence` the segmenter's, and `origin.components`\nnaming both stages. A detection with no usable outline counts in\n`instances_unsegmented`.",
+        "description": "Ask a model what it would label on one asset of this job. Nothing is written.\n\nThe prompt is the job's pinned schema, asked under the plan `GET\n/batches/{batch_id}/pre-label` returns for the same connection and selection;\ngeometry is in the asset's native pixels. Proposals are ephemeral: keep the\nresponse and send selected ones, unchanged, with `origin` to `.../accept`.\n\nA whole-image tag the asset already carries, from anyone, is not proposed again;\nunder `label_policy` `single_label` an asset already carrying any tag gets none.\nBoth are counted in `regions_already_tagged`.\n\nWith `segmenter_connection_id`, `connection_id` is a detector whose boxes\nprompt that segmenter: one outline per detection, its `confidence` the\ndetector's and `mask_confidence` the segmenter's, and `origin.components`\nnaming both stages. A detection with no usable outline counts in\n`instances_unsegmented`.\n\nWith `pose_connection_id`, `connection_id` is a detector asked for the schema's\nkeypoints classes whose spec names the pose model's joints, and each box it\nfinds prompts that pose model: one `keypoints` proposal per person, its\n`confidence` the detector's, `visibility` unset, `origin.components` naming\nboth stages. Boxes past the frame are clipped; the least confident past the\ncap, and any pose with no usable answer, count in `instances_unsegmented`. A\nschema with no such class is refused before either model runs.",
         "operationId": "propose_annotations",
         "parameters": [
           {

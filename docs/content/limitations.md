@@ -183,8 +183,8 @@ evidence ids and no `target` report.
   goes to at most one class, pixels the model gives to an unasked category stay unlabeled, and
   there is no ignore label: the `segmentation-png` export writes unlabeled pixels as background
   `0`. The editor does not keep corrected masks exclusive, so an overlap drawn by hand is resolved
-  on export by the lower class id. ONNX export was tried and works for a fixed input size; no ONNX
-  runtime path ships.
+  on export by the lower class id. ONNX export was tried and works for a fixed input size; UperNet
+  has no ONNX runtime path.
 - **OWLv2 and OWL-ViT are measured on a handful of photographs, not for quality.** Both ran on real
   weights on 2026-12-05, on three COCO and scikit-image photographs, on CPU and two CUDA GPUs.
   Their sigmoid scores run lower than Grounding DINO's - OWL-ViT's right answers scored 0.16 to
@@ -194,6 +194,30 @@ evidence ids and no `target` report.
   `google/owlv2-base-patch16-ensemble` and `google/owlvit-base-patch32` are admitted;
   `google/owlvit-large-patch14` publishes only `pytorch_model.bin` and is refused by
   safetensors-only loading.
+- **RTMPose body keypoints run only behind a detector, and only as a proposal.** One checkpoint is
+  curated: RTMPose-m, COCO, 256 x 192, as this project's ONNX conversion. It answers COCO's 17
+  joints and nothing else, so a `keypoints` class with another skeleton or another joint order is
+  left out (`incompatible_skeleton`), and a schema with none that matches is refused. Pre-labeling
+  does not offer the pose pipeline, and the browser has no pose suggestion: the editor's connection
+  form groups RTMPose with the box-prompted segmenters. Per-joint scores are not stored, and every
+  point's visibility is left unset, which every exporter reads as labelled and visible. RTMPose
+  places all 17 joints even when it cannot see them, and a joint it places outside the picture is
+  moved onto the nearest edge without being marked. So an occluded or cut-off joint is proposed,
+  and exported, as a visible point; the reviewer has to move it or mark it occluded or unlabelled.
+  Flip-test averaging is not applied, so accuracy can sit slightly
+  below mmpose's published figures, which use it. Pose quality is not measured against an answer
+  key. RTMPose needs the opt-in `onnx` extra (or `onnxruntime-gpu` for CUDA, never both), and it
+  also needs the torch runtime, because every `local` connection checks it first. The CUDA path ran
+  on one GPU against the CPU (largest coordinate difference about 5e-4 of the SimCC output). The
+  conversion is pinned by digest and fetched from `models.robomous.ai`, not from Hugging Face. Its
+  backbone was pre-trained on AI Challenger as well as COCO. AI Challenger is understood to be
+  released for non-commercial research only, but its terms could not be read because the site that
+  published them no longer serves them. That is recorded as a lineage caveat beside the verdict,
+  not as a block. A photograph whose EXIF orientation turns or mirrors it is refused by the pose
+  pipeline with `UNSUPPORTED_MEDIA`, whatever the detector: the RF-DETR, D-FINE and Grounding DINO
+  detectors read the stored pixels without applying that orientation while RTMPose applies it, so
+  their boxes and the joints would not line up. Such a picture has to be saved with the turn
+  applied to its pixels and re-ingested before it can be posed.
 
 ## Platforms
 

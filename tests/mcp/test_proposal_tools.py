@@ -249,3 +249,31 @@ def test_one_connection_cannot_be_both_stages(
     )
 
     assert error(refused)["code"] == "PIPELINE_CONNECTION_REUSED"
+
+
+@pytest.mark.parametrize(
+    ("second", "code"),
+    [
+        ({"pose": "outlines"}, "UNSUPPORTED_PROMPT"),
+        ({"pose": "outlines", "segmenter": "outlines"}, "UNSUPPORTED_TASK"),
+    ],
+    ids=["not-a-pose-model", "both-second-stages"],
+)
+def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, second: dict[str, str], code: str
+) -> None:
+    _, batch_id, job_id = open_batch(
+        monkeypatch, tmp_path, classes=[{"name": "lane", "geometries": ["polygon"]}]
+    )
+    _stand_in("words", STUB_TEXT_REVISION)
+    _stand_in("outlines", "stub")
+
+    refused = call(
+        "propose_annotations",
+        job_id=job_id,
+        asset_id=_first_asset(batch_id),
+        connection="words",
+        **second,
+    )
+
+    assert error(refused)["code"] == code

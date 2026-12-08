@@ -3080,6 +3080,13 @@ class ProposalRequest(BaseModel):
     #: 422 `PIPELINE_CONNECTION_REUSED`; either one without that offer is 422
     #: `UNSUPPORTED_PROMPT` or `UNSUPPORTED_TASK`.
     segmenter_connection_id: UUID | None = None
+    #: A second connection whose model estimates the joints of each person the
+    #: first one finds: `connection_id` is then the detector, asked for `detect`
+    #: with the schema's keypoints classes, and this the pose model, asked for
+    #: `pose` with `box_suggest`. Not with `segmenter_connection_id` (422
+    #: `UNSUPPORTED_TASK`). A schema with no keypoints class whose keypoint spec
+    #: names the model's joints in its order is 409 `KEYPOINT_SKELETON_MISMATCH`.
+    pose_connection_id: UUID | None = None
     #: The task to ask among the model's offers, a `Task` member. Absent: what
     #: a run has always asked. One the model has no offer for is 422 `UNSUPPORTED_TASK`.
     task: str | None = None

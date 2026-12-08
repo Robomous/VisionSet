@@ -409,3 +409,35 @@ def test_a_pairing_that_cannot_run_is_refused_with_its_code(
 
     assert response.status_code == 422, response.text
     assert response.json()["code"] == code
+
+
+# --- a detector's boxes prompting a pose model ------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("second", "code"),
+    [
+        ({"pose_connection_id": "segmenter"}, "UNSUPPORTED_PROMPT"),
+        ({"pose_connection_id": "detector"}, "PIPELINE_CONNECTION_REUSED"),
+        (
+            {"pose_connection_id": "multi", "segmenter_connection_id": "segmenter"},
+            "UNSUPPORTED_TASK",
+        ),
+    ],
+    ids=["not-a-pose-model", "same-connection", "both-second-stages"],
+)
+def test_a_pose_pairing_that_cannot_run_is_refused_with_its_code(
+    pipeline: Pipeline, second: dict[str, str], code: str
+) -> None:
+    named = {
+        "detector": pipeline.detector,
+        "segmenter": pipeline.segmenter,
+        "multi": pipeline.multi,
+    }
+    response = pipeline.client.post(
+        pipeline.proposals_url,
+        json={"connection_id": pipeline.detector, **{k: named[v] for k, v in second.items()}},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == code

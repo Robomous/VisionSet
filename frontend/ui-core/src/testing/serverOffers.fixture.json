@@ -654,6 +654,52 @@
             "reason": null,
             "state": "admitted"
           },
+          "capability": "box_suggest",
+          "family": "rtmpose",
+          "hint": "medium \u2014 17 COCO body keypoints per person box, 256x192 input, ONNX Runtime",
+          "model_id": "robomous/rtmpose-m-coco-256x192",
+          "model_revision": "1a921cb472a6",
+          "provider_id": "rtmpose",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "rtmpose": "box_suggest"
+      },
+      "offers": {
+        "rtmpose": [
+          {
+            "modality": "image",
+            "produces": [
+              "keypoints"
+            ],
+            "prompt": "box_suggest",
+            "task": "pose"
+          }
+        ]
+      },
+      "provider_id": "rtmpose",
+      "runtime": {
+        "rtmpose": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
           "capability": "point_suggest",
           "family": "sam",
           "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",

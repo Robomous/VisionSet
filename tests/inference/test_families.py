@@ -25,6 +25,7 @@ from visionset.inference.http_provider import HTTP_FAMILIES
 from visionset.inference.owl_provider import OWL_FAMILIES
 from visionset.inference.registry import capabilities, families_served, registered
 from visionset.inference.rfdetr_provider import RF_DETR_FAMILIES, RF_DETR_SEG_FAMILY
+from visionset.inference.rtmpose_provider import RTMPOSE_FAMILIES
 from visionset.inference.sam_provider import SAM_FAMILIES
 from visionset.inference.siglip_provider import SIGLIP_FAMILIES
 from visionset.inference.stub_provider import (
@@ -67,8 +68,9 @@ CLOSED_SET_FAMILIES = (
     frozenset(RF_DETR_FAMILIES) | frozenset(D_FINE_FAMILIES) | frozenset(UPERNET_FAMILIES)
 )
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
+POSE_FAMILIES = frozenset(RTMPOSE_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
-"""The eight drivers' declarations, read back from what is installed.
+"""The installed drivers' declarations, read back from what is installed.
 
 Named so the assertions below read as they always did, while what they are *about*
 has moved: no longer constants this module owns, but the union of what the
@@ -177,12 +179,23 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
         not (SEGMENTER_FAMILIES | DETECTOR_FAMILIES | MULTI_TASK_FAMILIES | CLOSED_SET_FAMILIES)
         & CLASSIFIER_FAMILIES
     )
+    assert (
+        not (
+            SEGMENTER_FAMILIES
+            | DETECTOR_FAMILIES
+            | MULTI_TASK_FAMILIES
+            | CLOSED_SET_FAMILIES
+            | CLASSIFIER_FAMILIES
+        )
+        & POSE_FAMILIES
+    )
     assert SUPPORTED_FAMILIES == (
         SEGMENTER_FAMILIES
         | DETECTOR_FAMILIES
         | MULTI_TASK_FAMILIES
         | CLOSED_SET_FAMILIES
         | CLASSIFIER_FAMILIES
+        | POSE_FAMILIES
     )
 
 

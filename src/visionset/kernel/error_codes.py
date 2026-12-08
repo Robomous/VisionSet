@@ -145,6 +145,8 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProposalMismatch: "PROPOSAL_MISMATCH",
     errors.PipelineConnectionReused: "PIPELINE_CONNECTION_REUSED",
     errors.SegmenterAnswerMisaligned: "SEGMENTER_ANSWER_MISALIGNED",
+    errors.KeypointSkeletonMismatch: "KEYPOINT_SKELETON_MISMATCH",
+    errors.PoseAnswerMisaligned: "POSE_ANSWER_MISALIGNED",
     errors.ProposalStale: "PROPOSAL_STALE",
     errors.TrackingModeUnsupported: "TRACKING_MODE_UNSUPPORTED",
     errors.InvalidSequenceRange: "INVALID_SEQUENCE_RANGE",

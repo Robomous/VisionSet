@@ -28,7 +28,14 @@ from visionset.kernel.domain import (
     ModelCapability,
     ServedFamily,
 )
-from visionset.kernel.ports import Provider, Runner, WeightsSource, model_provider, point_segmenter
+from visionset.kernel.ports import (
+    Provider,
+    Runner,
+    WeightsSource,
+    keypoint_estimator,
+    model_provider,
+    point_segmenter,
+)
 from visionset.kernel.ports import provider as provider_port
 
 PORT = Path(provider_port.__file__)
@@ -74,7 +81,7 @@ def test_this_port_is_not_swept_as_a_model_port() -> None:
     protecting `ModelProvider`."""
     from tests.architecture import test_model_provider_port as model_ports
 
-    assert set(model_ports.PORTS) == {"model_provider", "point_segmenter"}
+    assert set(model_ports.PORTS) == {"keypoint_estimator", "model_provider", "point_segmenter"}
     assert PORT not in set(model_ports.PORTS.values())
 
 
@@ -88,7 +95,7 @@ def test_a_provider_offers_curated_entries_as_an_immutable_sequence() -> None:
     assert get_type_hints(Provider)["curated"] == tuple[CuratedModel, ...]
 
 
-def test_building_answers_with_either_runner_port() -> None:
+def test_building_answers_with_one_of_the_runner_ports() -> None:
     returned = get_type_hints(Provider.build)["return"]
     assert returned is Runner
     # `Runner` is a plain ``X | Y`` union (a ``TypeAlias``, not a PEP 695 ``type``
@@ -98,6 +105,7 @@ def test_building_answers_with_either_runner_port() -> None:
     assert set(Runner.__args__) == {
         model_provider.ModelProvider,
         point_segmenter.PointSegmenter,
+        keypoint_estimator.KeypointEstimator,
     }
 
 

@@ -254,6 +254,7 @@ from visionset.kernel.domain.inference import (
     CHECKABLE_STATES,
     COMMIT_PATTERN,
     CONNECTION_JOB_KEY,
+    CONTENT_REVISION_PATTERN,
     CPU,
     CREDENTIAL_ENVS_ENV_VAR,
     CUDA,
@@ -365,6 +366,7 @@ from visionset.kernel.domain.point_sample import (
     sample_origin,
     thinned,
 )
+from visionset.kernel.domain.pose_estimate import AssetPoses, EstimatedPose
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
     BoxPrompt,
@@ -856,6 +858,7 @@ __all__ = [
     "DEVICE_PATTERN",
     "MOVING_REVISIONS",
     "COMMIT_PATTERN",
+    "CONTENT_REVISION_PATTERN",
     "OFFERED_DEVICES",
     "endpoint_url_problem",
     "endpoint_host_problem",
@@ -1402,6 +1405,8 @@ __all__ = [
     "AssetSegmentation",
     "Mask",
     "SegmentedMask",
+    "AssetPoses",
+    "EstimatedPose",
     "SuggestParameter",
     "PARAMETER_APPLIES_TO",
     "DEFAULT_TOLERANCE",

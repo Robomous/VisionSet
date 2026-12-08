@@ -301,7 +301,7 @@ misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
 lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py`,
-`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py`, `owl_provider.py` and `upernet_provider.py`. Licence and
+`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py`, `owl_provider.py`, `upernet_provider.py` and `rtmpose_provider.py`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -338,6 +338,7 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | OWL-ViT base | `google/owlvit-base-patch32` | `cbc355fb` | Google | apache-2.0 | Open | Admitted |
 | UperNet ConvNeXt tiny | `openmmlab/upernet-convnext-tiny` | `876ffc56` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
 | UperNet ConvNeXt base | `openmmlab/upernet-convnext-base` | `13a9c410` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
+| RTMPose-m (COCO, 256 x 192) | `robomous/rtmpose-m-coco-256x192`, not on the Hub: an ONNX file fetched from `models.robomous.ai` | `1a921cb4` | OpenMMLab (`mmpose`); ONNX conversion by this project | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A
@@ -359,11 +360,13 @@ ones are not cleared), Google for SigLIP 2 (its Hub organisation, linked from th
 `big_vision` repository), Google for OWLv2 and OWL-ViT (its Hub organisation, and the OWL-ViT
 README of its Apache-2.0 `scenic` repository, which licenses the checkpoints Apache 2.0), the
 `openmmlab` Hub organisation for UperNet ConvNeXt (MIT, converted from the model zoo of the
-Apache-2.0 `mmsegmentation` repository), and SlimSAM's first author for SlimSAM. The
+Apache-2.0 `mmsegmentation` repository), OpenMMLab for RTMPose (the Apache-2.0 `mmpose`
+repository, whose model zoo publishes the checkpoint this project converted), and SlimSAM's first author for SlimSAM. The
 CC BY-NC 4.0 of Hiera's model-zoo weights is the licence of those other checkpoints, not of these.
 Their lineage includes data published for research or academic use only - ImageNet, Objects365,
-Flickr30k, SA-1B, the ADE20K images - whose terms say nothing about trained models; that is recorded as a caveat
-beside each verdict, not as a block. The rule, the caveats and the sources are in
+Flickr30k, SA-1B and the ADE20K images, whose terms say nothing about trained models, and AI
+Challenger, whose terms could not be read at all; that is recorded as a caveat beside each
+verdict, not as a block. The rule, the caveats and the sources are in
 [model admission](architecture/backend/model-admission.md).
 
 **A failure changes nothing.** The connection is marked ready as the last step, after every file is
@@ -801,7 +804,9 @@ boxes, `rf_detr.RfDetrForInstanceSegmentation` for masks) and D-FINE (`d_fine`, 
 `class_list`, SigLIP 2
 (`siglip`) for `text_detect` answered as whole-image tags, and OWLv2 and OWL-ViT (`owlv2`,
 `owlvit`) for `text_detect` answered in boxes, and UperNet
-(`upernet.UperNetForSemanticSegmentation`) for `class_list` answered as `semantic` masks.
+(`upernet.UperNetForSemanticSegmentation`) for `class_list` answered as `semantic` masks, and
+RTMPose (`rtmpose`) for `box_suggest` answered as `keypoints` for `pose`, which only the
+[detector-and-pose pipeline](#estimating-joints-for-what-a-detector-finds) asks.
 
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
@@ -1667,6 +1672,97 @@ is derived from all of them. The stored label carries the detector's single-mode
 association parameters stay in the origin and in the run's row, because a track stores no
 provenance of its own.
 
+## Estimating joints for what a detector finds
+
+A pose model places a skeleton's joints inside a box it is given; it does not find people.
+Asked after a detector, it turns each detection into one `keypoints` proposal. Set up two
+connections - a detector that answers a schema in boxes (Grounding DINO, OWLv2, RF-DETR or
+D-FINE, asking for `person`) and RTMPose (`pose` from `box_suggest`, in `keypoints`) - and name
+the second beside the first:
+
+```http
+POST /jobs/{job_id}/assets/{asset_id}/proposals
+{ "connection_id": "<detector>", "pose_connection_id": "<rtmpose>" }
+```
+
+On the command line it is `inference propose JOB ASSET DETECTOR --pose POSE`, and over MCP
+`propose_annotations` with `pose`. A proposal names a segmenter or a pose model, never both:
+naming both is `UNSUPPORTED_TASK`.
+
+**The schema must name RTMPose's joints.** The curated model answers COCO's 17 body joints in
+COCO's order: `nose`, `left_eye`, `right_eye`, `left_ear`, `right_ear`, `left_shoulder`,
+`right_shoulder`, `left_elbow`, `right_elbow`, `left_wrist`, `right_wrist`, `left_hip`,
+`right_hip`, `left_knee`, `right_knee`, `left_ankle`, `right_ankle`. A `keypoints` class is asked
+only when its keypoint spec names exactly these joints in this order. Case is ignored, and spaces,
+`_` and `-` are read alike, so `Left Eye` matches `left_eye`. Joints are never reordered or
+renamed onto a spec. A class with another skeleton is left out with the reason
+`incompatible_skeleton`. When no class matches, the request is refused with
+`KEYPOINT_SKELETON_MISMATCH` before the detector runs.
+
+**One proposal per detection, in the detector's order.** Boxes are mapped onto classes as a
+single detector's are, and cut to the picture. A box with no asked class is counted in
+`regions_discarded`, and one off the picture in `regions_out_of_bounds`. At most 100 boxes are
+sent to the pose model: the most confident, with ties keeping the detector's order. The rest are
+counted in `instances_unsegmented`, as is a pose whose points are not finite numbers. When the
+detector finds nothing, the pose model is not asked.
+
+**A photograph whose EXIF orientation turns or mirrors it is refused** with `UNSUPPORTED_MEDIA`
+before any model runs. VisionSet measures a picture after applying that orientation, and so does
+RTMPose, but the RF-DETR, D-FINE and Grounding DINO detectors read the stored pixels as they are,
+so their boxes and RTMPose's joints would be in
+different frames. Save the picture with the turn applied to its pixels and the tag removed, and
+ingest that file.
+
+**What a proposal carries.** `confidence` is the detector's score. RTMPose's per-joint scores
+are not stored, and each point's `visibility` is left unset: the model does not say whether a
+joint is hidden, so nothing claims it is. RTMPose always places all 17 joints, including ones it
+cannot see, and a joint it places outside the picture is moved onto the nearest edge. Neither is
+marked: every exporter reads an unset visibility as labelled and visible, so an occluded joint, or
+one cut off by the frame and now sitting on the edge, is exported as a visible point unless a
+reviewer moves it or marks it occluded or unlabelled. Review every joint before accepting. The
+origin names RTMPose and its components list the
+detector then RTMPose. Accepting writes the composite record, and the proposal goes stale like a
+segmentation pipeline's. An accepted or corrected pose is exported through `coco` keypoints and
+`ultralytics` pose like any drawn one.
+
+**How RTMPose runs.** Each box is padded by 25%, widened to 3:4 and resampled to 192 x 256, as
+mmpose's top-down pipeline does. The joints are decoded from the model's SimCC output and mapped
+back to the picture's own pixels. Flip-test averaging is not applied. Boxes are run 16 at a time.
+
+**It needs ONNX Runtime.** RTMPose is an ONNX model. Its runtime is the opt-in `onnx` extra, not
+part of a default install:
+
+```bash
+pip install "visionset[onnx]"            # CPU
+pip uninstall -y onnxruntime && pip install "onnxruntime-gpu[cuda,cudnn]==1.29.0"   # CUDA
+```
+
+The two builds install the same module and break each other, so having both installed is
+refused with `BROKEN_RUNTIME_DEPENDENCY`; uninstall one. A connection whose device is `cuda`
+is refused with `INFERENCE_DEVICE_UNAVAILABLE` when the installed build cannot run on CUDA. It
+never falls back to the CPU quietly. `local` connections also check the torch runtime before they run,
+so RTMPose needs it too, even though it does not use it.
+
+**Where the file comes from.** OpenMMLab publishes RTMPose as a PyTorch checkpoint, which
+VisionSet does not load. The curated entry is this project's ONNX conversion of the RTMPose-m
+COCO 256 x 192 checkpoint at mmpose commit `759b39c1`. It is pinned by size and SHA-256, and the
+download fetches it from `https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/`
+into the per-user directory beside the Hugging Face cache
+([the amendment](architecture/decisions/weights-belong-to-the-user-not-the-workspace.md#amendment-1506-a-pinned-conversion-that-is-not-a-hub-snapshot)).
+`VISIONSET_MODEL_HOST` names another https host that serves the same layout, and
+`HF_HUB_OFFLINE=1` refuses the download. A redirect to anything but https is refused. A file
+already in that directory is kept only when its size and SHA-256 are the pinned ones; otherwise
+it is fetched again. A fetched file is kept only when its size and SHA-256 match, and a transfer
+that ends early is reported as a failed transfer (`LOCAL_INFERENCE_UNAVAILABLE`), not as damaged
+weights. `scripts/pose_models/rtmpose/export.py` rebuilds the file from the upstream checkpoint.
+On 2026-12-07 it reproduced the pinned file byte for byte (same size and SHA-256) on Linux x86_64
+with Python 3.11, torch 2.15.0+cpu, onnx 1.23.2 and onnxruntime 1.32.0. Other versions or
+platforms may produce different bytes; they were not checked.
+
+**Limits.** RTMPose finds no one by itself and cannot recover a person the detector missed.
+Pre-labeling does not offer the pose pipeline, and the browser offers no pose suggestion.
+[Limitations](limitations.md) lists the rest.
+
 ## The built-in stand-in, and what it is for
 
 One model id is served without downloading anything: `visionset/stub-segmenter`, at any revision.
@@ -1793,6 +1889,7 @@ what that run did not cover; see [Real inference, on demand](#real-inference-on-
 | RF-DETR-Seg (`rf-detr`) | class list segment | cpu | Admission, manifests, family resolution and every refusal; unasked categories masked before the top-K, exact holes, separate pieces and overlaps through the RLE, per-axis inversion on a non-square picture, EXIF orientation, the floor; the real `RfDetrImageProcessor` over hand-written outputs; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, release and COCO export decoded independently (`test_rfdetr_segmentation.py`) | In CI, any forward pass. On demand: all six checkpoints on five photographs and on `coffee.png` and its transpose, recorded below; mask quality against an answer key is not measured |
 | D-FINE (class list) | batch pre-label | cpu | The same pre-label engine as RF-DETR | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | UperNet ConvNeXt (`upernet`) | class list semantic | cpu | Admission, manifests, family resolution and every refusal; the class mapping on literals; logits upsampled to non-square native sizes before the argmax, compared with `interpolate` and argmax, and unchanged by banding; exclusive masks equal to the domain's own class-map split; unclaimed pixels unlabeled; the floor; the real `SegformerImageProcessor` over hand-written logits, EXIF orientation; a randomly initialised checkpoint read back by the real loader and compared with the library's own post-processing; propose, accept, correct, pre-label, cancel, a protected reviewed frame, release, and a `segmentation-png` export decoded independently and read back (`test_upernet_semantic.py`) | In CI, any forward pass. On demand: both checkpoints on cpu and two CUDA GPUs, recorded below; mask quality against an answer key is not measured |
+| RTMPose (`rtmpose`) behind a detector | pose pipeline | cpu | Admission, the pinned manifest, download size and SHA-256 checks on a fetched file and on one already on disk, offline and https-only refusals, a redirect away from https, a transfer cut short with and without a declared length against a local HTTP server; the crop window and its inverse over many box shapes, the Pillow sampling grid on a bilinear ramp, SimCC decoding with ties; batching, box order and execution providers against a fake ONNX Runtime; both-builds, absent and broken runtime refusals (`test_rtmpose_provider.py`); skeleton matching, exclusion and refusal, clamping, the refusal of a real JPEG whose EXIF orientation turns it, the 100-box cap, confidence source, provenance and every pipeline refusal against fake runners (`test_pose_pipeline.py`); an accepted and a corrected pipeline pose through `coco` keypoints and `ultralytics` pose export (`test_coco_keypoints.py`, `test_yolo_pose.py`) | In CI, ONNX Runtime and any forward pass. On demand: `verify_real_inference.py --models rtmpose-m`, which runs D-FINE small then RTMPose; pose quality against an answer key is not measured |
 | RF-DETR (class list) | batch pre-label | cpu | The same pre-label engine; the closed-set refusal on literals (`test_rfdetr_provider.py`) | In CI, a real model. On demand: a two-image batch on cpu and two GPUs, recorded below. Still unverified: long batches |
 | SlimSAM, SAM 2.1, SAM 3 | batch pre-label | any | Refused with `UnsupportedPrompt`: they answer points, not words (`test_prelabel.py`) | - |
 | Any family | batch pre-label | browser | Not offered: pre-label is server-side only | - |
@@ -2198,6 +2295,22 @@ track with eight observations, and accepting again wrote nothing. A proposal too
 on the same cup in six frames, which became a second track: association does not suppress
 duplicates. No answer key was used, so this proves the workflow, the occurrence identity and
 the determinism. It does not prove tracking quality.
+
+**RTMPose behind D-FINE on photographs, 2026-12-07.** `verify_real_inference.py --models rtmpose-m
+--devices cpu,cuda` ran from a wheel built from this change, in a fresh environment with an empty
+Hugging Face cache and no pose weights on disk, on two photographs of people (Ultralytics sample
+assets: `zidane.jpg`, 1280 x 720, and `bus.jpg`) and their transposes. D-FINE small asked for
+`person`, and RTMPose-m @ `1a921cb472a6` estimated each box. The ONNX file was downloaded from
+`https://models.robomous.ai/models/rtmpose-m-coco-256x192/1a921cb472a6/` and its SHA-256, read
+with `sha256sum`, matched the manifest. ONNX Runtime 1.29.0 ran it from `onnxruntime-gpu[cuda,cudnn]`,
+on the CPU provider for `cpu` and on an RTX 5070 Ti and an RTX 4070 for `cuda`. On `zidane.jpg`
+every device proposed three people on the photograph and one on the transpose, and on `bus.jpg`
+five and two. All four poses of the first and all seven of the second were accepted, released and
+verified. The script does not export; the exports are tested in `test_coco_keypoints.py` and
+`test_yolo_pose.py`. The CUDA runs were not compared against an answer key, and a CPU build
+installed alone was refused on `cuda` with `INFERENCE_DEVICE_UNAVAILABLE` in an earlier run of the
+same script. The detector found fewer people on a transpose, so the two orientations' joints were
+not compared one to one.
 
 **What this does not verify.** Detection quality: Grounding DINO ran on one photograph and one
 phrase, RF-DETR on five photographs, D-FINE on three, OWLv2 and OWL-ViT on three; RF-DETR-Seg's and UperNet's masks were checked against the library's

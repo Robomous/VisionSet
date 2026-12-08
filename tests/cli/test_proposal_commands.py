@@ -205,3 +205,27 @@ def test_one_connection_cannot_be_both_stages(root: Path, tmp_path: Path) -> Non
 
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "PIPELINE_CONNECTION_REUSED"
+
+
+def test_propose_with_a_pose_model_needs_one_that_estimates_joints(
+    root: Path, tmp_path: Path
+) -> None:
+    job, asset = _pipeline(root, tmp_path)
+
+    result = run(root, "inference", "propose", job, asset, "words", "--pose", "outlines", "--json")
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "UNSUPPORTED_PROMPT"
+
+
+def test_a_segmenter_and_a_pose_model_together_are_refused(root: Path, tmp_path: Path) -> None:
+    job, asset = _pipeline(root, tmp_path)
+
+    result = run(
+        root,
+        *("inference", "propose", job, asset, "words"),
+        *("--segmenter", "outlines", "--pose", "outlines", "--json"),
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "UNSUPPORTED_TASK"

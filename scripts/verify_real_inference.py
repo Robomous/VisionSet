@@ -63,6 +63,18 @@ answers at most the argmax; case and separator variants of a label are tagged on
 under the schema's spelling; a second runner reproduces the scores within
 ``CLASSIFY_REPEAT_TOLERANCE``; an fp16 connection is measured against fp32 on CUDA;
 ``propose`` and ``batch pre-label`` write exactly the runner's tags.
+
+RTMPose-m (``rtmpose-m``) is a top-down pose model, so it runs behind D-FINE small as a
+detector-and-pose pipeline: it needs a photograph of people and ``--detection-phrase
+person``. The schema is one ``person`` keypoints class with COCO's 17 names. Its
+environment needs ONNX Runtime besides the ``local-inference`` runtime: ``pip install
+"visionset[onnx]"`` for the CPU, or for CUDA ``pip uninstall -y onnxruntime && pip
+install "onnxruntime-gpu[cuda,cudnn]==1.29.0"``. On each device ``inference propose
+--pose`` must answer at least one person on the photograph and on its transpose, each
+proposal 17 points inside the picture, a confidence in (0, 1], no visibility, and both
+stages in ``origin.components``. Every proposal is accepted and released. The
+transpose's best pose, transposed back, is compared to the photograph's and recorded,
+not held to a floor: a person on their side is a different picture to a pose model.
 """
 
 from __future__ import annotations
@@ -153,6 +165,34 @@ MODELS: tuple[ModelSpec, ...] = (
         )
         for size in ("tiny", "base")
     ),
+    ModelSpec(
+        "rtmpose-m",
+        "robomous/rtmpose-m-coco-256x192",
+        "box_suggest",
+        "open",
+        "keypoints",
+        "pose",
+    ),
+)
+POSE_DETECTOR = next(spec for spec in MODELS if spec.key == "dfine-small")
+COCO_KEYPOINTS = (
+    "nose",
+    "left_eye",
+    "right_eye",
+    "left_ear",
+    "right_ear",
+    "left_shoulder",
+    "right_shoulder",
+    "left_elbow",
+    "right_elbow",
+    "left_wrist",
+    "right_wrist",
+    "left_hip",
+    "right_hip",
+    "left_knee",
+    "right_knee",
+    "left_ankle",
+    "right_ankle",
 )
 
 
@@ -452,8 +492,9 @@ def make_project(
     images: Sequence[FixtureImage],
     geometry: Any,
     labels: Sequence[str] | None = None,
+    keypoints: Sequence[str] | None = None,
 ) -> Project:
-    from visionset.kernel.domain import BySize, LabelClass
+    from visionset.kernel.domain import BySize, KeypointSpec, LabelClass
     from visionset.kernel.services import (
         BatchService,
         IngestService,
@@ -474,7 +515,15 @@ def make_project(
         projects = ProjectService(workspace)
         project = projects.create(name)
         SchemaService(workspace).create_version(
-            project.id, tuple(LabelClass(name=label, geometries=(geometry,)) for label in labels)
+            project.id,
+            tuple(
+                LabelClass(
+                    name=label,
+                    geometries=(geometry,),
+                    keypoints=None if keypoints is None else KeypointSpec(names=tuple(keypoints)),
+                )
+                for label in labels
+            ),
         )
         source = SourceService(workspace).register_images(project.id, incoming)
         ingested = IngestService(workspace).ingest(source.id, batch_name="evidence")
@@ -1272,6 +1321,143 @@ def gpu_memory(device: str) -> dict[str, Any] | None:
     }
 
 
+def _pose_of(proposal: dict[str, Any]) -> np.ndarray:
+    return np.asarray(proposal["geometry"]["points"], dtype=float)
+
+
+def pose_propose_and_accept(
+    cli: Cli,
+    detector: str,
+    estimator: str,
+    project: Project,
+    images: Sequence[FixtureImage],
+    expected_ref: str,
+) -> dict[str, Any]:
+    """Every person D-FINE finds on each picture, posed by RTMPose, checked and accepted."""
+    found: dict[str, list[dict[str, Any]]] = {}
+    timings: list[dict[str, Any]] = []
+    for image in images:
+        asset = str(project.assets[image.name])
+        start = time.perf_counter()
+        document = cli.run(
+            "inference", "propose", str(project.job_id), asset, detector, "--pose", estimator
+        )
+        seconds = round(time.perf_counter() - start, 3)
+        proposals = document.get("proposals", [])
+        require(bool(proposals), f"{image.name}: nobody posed")
+        origin = document["origin"]
+        require(origin["model_ref"] == expected_ref, f"{image.name}: {origin['model_ref']!r}")
+        require(
+            [one["component"]["role"] for one in origin["components"]]
+            == ["detector", "pose_estimator"],
+            f"{image.name}: components {origin['components']}",
+        )
+        for proposal in proposals:
+            geometry = proposal["geometry"]
+            require(geometry["type"] == "keypoints", f"{image.name}: a {geometry['type']}")
+            require(geometry.get("visibility") is None, f"{image.name}: a visibility was set")
+            points = _pose_of(proposal)
+            require(points.shape == (17, 2), f"{image.name}: {points.shape[0]} points")
+            require(
+                bool((points[:, 0] >= 0).all() and (points[:, 0] <= image.width).all())
+                and bool((points[:, 1] >= 0).all() and (points[:, 1] <= image.height).all()),
+                f"{image.name}: a point outside the picture",
+            )
+            require(0.0 < proposal["confidence"] <= 1.0, f"{image.name}: confidence")
+        source = cli.workspace.parent / f"proposal-{estimator}-{image.name}.json"
+        source.write_text(json.dumps(document), encoding="utf-8")
+        accepted = cli.run("inference", "accept", str(source))
+        require(
+            sorted(one["id"] for one in accepted.get("written", []))
+            == sorted(one["id"] for one in proposals),
+            f"{image.name}: accept wrote {accepted}",
+        )
+        found[image.name] = proposals
+        timings.append({"image": image.name, "seconds": seconds})
+    original, transposed = (found[image.name] for image in images[:2])
+    best = max(original, key=lambda one: one["confidence"])
+    turned = max(transposed, key=lambda one: one["confidence"])
+    back = _pose_of(turned)[:, ::-1]
+    extent = np.ptp(_pose_of(best), axis=0).max()
+    return {
+        "people": {image.name: len(found[image.name]) for image in images},
+        "seconds": timings,
+        "best": {
+            "confidence": round(best["confidence"], 4),
+            "points": [[round(x, 1), round(y, 1)] for x, y in _pose_of(best).tolist()],
+        },
+        "transpose_mean_joint_error_over_extent": round(
+            float(np.linalg.norm(_pose_of(best) - back, axis=1).mean() / max(extent, 1.0)), 4
+        ),
+        "accepted": sum(len(found[image.name]) for image in images),
+    }
+
+
+def run_pose(
+    spec: ModelSpec,
+    devices: Sequence[str],
+    root: Path,
+    images: tuple[FixtureImage, ...],
+    secrets: tuple[str, ...],
+) -> Record:
+    from visionset.kernel.domain import GeometryType
+    from visionset.kernel.services import WorkspaceService
+
+    record = Record(spec)
+    workspace_root = root / spec.key / "workspace"
+    workspace_root.parent.mkdir(parents=True)
+    with WorkspaceService.init(workspace_root, name=f"evidence-{spec.key}"):
+        pass
+    cli = Cli(workspace_root, record, secrets)
+    try:
+        record.revision = curated_revision(cli, spec.model_id)
+        detector_revision = curated_revision(cli, POSE_DETECTOR.model_id)
+    except Check as exc:
+        record.failures.append(str(exc))
+        return record
+    expected_ref = f"{spec.model_id}@{record.revision}"
+    label = images[0].regions[0].label
+    for device in devices:
+        run: dict[str, Any] = {"device": device, "precision": "fp32", "timings": {}}
+        record.runs.append(run)
+        started = time.perf_counter()
+        try:
+            _, files = connection_for(cli, spec, record.revision, device, run["timings"])
+            run["files_checked"] = files
+            connection_for(cli, POSE_DETECTOR, detector_revision, device, run["timings"])
+            project = make_project(
+                workspace_root,
+                f"{spec.key}-{device}",
+                images,
+                GeometryType.KEYPOINTS,
+                (label,),
+                COCO_KEYPOINTS,
+            )
+            run["poses"] = pose_propose_and_accept(
+                cli,
+                f"{POSE_DETECTOR.key}-{device}",
+                f"{spec.key}-{device}",
+                project,
+                images,
+                expected_ref,
+            )
+            run["release"] = review_and_release(
+                workspace_root, project, expected_ref, f"evidence-{device.replace(':', '-')}"
+            )
+            run["result"] = "pass"
+        except Check as exc:
+            run["result"] = "fail"
+            run["error"] = str(exc)
+            record.failures.append(f"{device}: {exc}")
+        except Exception as exc:  # noqa: BLE001 - recorded, then the next device runs
+            message = cli.scrub(f"{type(exc).__name__}: {exc}")
+            run["result"] = "fail"
+            run["error"] = message
+            record.failures.append(f"{device}: {message}")
+        run["wall_s"] = round(time.perf_counter() - started, 3)
+    return record
+
+
 def images_for(
     spec: ModelSpec,
     detection: tuple[FixtureImage, ...] | None,
@@ -1301,6 +1487,14 @@ def run_model(
 
     record = Record(spec)
     images = images_for(spec, detection, classification)
+    if spec.task == "pose":
+        if images is None or detection_known:
+            record.skipped = (
+                "a pose model needs a photograph of people: pass --detection-image PATH "
+                "--detection-licence TEXT --detection-phrase person"
+            )
+            return record
+        return run_pose(spec, devices, root, images, secrets)
     if spec.capability == "text_classify" and classification is None:
         record.skipped = "no answer key: pass --classification-key KEY.json"
         return record

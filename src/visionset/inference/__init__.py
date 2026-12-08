@@ -102,6 +102,7 @@ from visionset.inference.masks import (
 from visionset.inference.nms import DEFAULT_IOU_THRESHOLD, suppressed
 from visionset.inference.owl_provider import OwlDetector, OwlProvider
 from visionset.inference.pipeline import propose_pipeline
+from visionset.inference.pose_pipeline import propose_pose_pipeline, require_one_second_stage
 from visionset.inference.prelabel import (
     DEFAULT_CLASSIFY_MINIMUM_CONFIDENCE,
     DEFAULT_MINIMUM_CONFIDENCE,
@@ -156,6 +157,7 @@ from visionset.inference.registry import (
     serving,
 )
 from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider, RfDetrSegmenter
+from visionset.inference.rtmpose_provider import RtmPoseEstimator, RtmPoseProvider
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.siglip_provider import SiglipClassifier, SiglipProvider
 from visionset.inference.stub_provider import (
@@ -204,6 +206,8 @@ __all__ = [
     "OwlDetector",
     "OwlProvider",
     "RfDetrProvider",
+    "RtmPoseEstimator",
+    "RtmPoseProvider",
     "RfDetrSegmenter",
     "SamProvider",
     "SiglipClassifier",
@@ -308,6 +312,8 @@ __all__ = [
     "plan_tracks",
     "TrackingPlan",
     "propose_pipeline",
+    "propose_pose_pipeline",
+    "require_one_second_stage",
     "resolve_offers",
     "resolved_for",
     "outcome_result",

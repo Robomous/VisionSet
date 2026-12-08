@@ -262,7 +262,7 @@ def propose_pipeline(
         if isinstance(label_class, RegionDrop) or not isinstance(region.geometry, BboxGeometry):
             discarded += 1
             continue
-        box = _on_asset(region.geometry, width=asset.width, height=asset.height)
+        box = clipped_to_asset(region.geometry, width=asset.width, height=asset.height)
         if box is None:
             out_of_bounds += 1
             continue
@@ -314,14 +314,14 @@ def propose_pipeline(
         task=Task.SEGMENT,
         runtime=segmenter.recorded_runtime,
         components=(
-            _stage(
+            pipeline_stage(
                 detector,
                 role=ComponentRole.DETECTOR,
                 task=Task.DETECT,
                 prompt=ModelCapability.TEXT_DETECT,
                 minimum_confidence=floor,
             ),
-            _stage(
+            pipeline_stage(
                 segmenter,
                 role=ComponentRole.SEGMENTER,
                 task=Task.SEGMENT,
@@ -402,7 +402,9 @@ def _produced(
     return effective_produces(declared, selection)
 
 
-def _on_asset(box: BboxGeometry, *, width: int | None, height: int | None) -> BboxGeometry | None:
+def clipped_to_asset(
+    box: BboxGeometry, *, width: int | None, height: int | None
+) -> BboxGeometry | None:
     """The part of the box on the asset, or ``None`` when no area of it is."""
     if not geometry_intersects_asset(box, width=width, height=height):
         return None
@@ -425,7 +427,7 @@ def _fits(segment: SegmentedMask, *, width: int | None, height: int | None) -> b
     return len(mask) == height and all(len(row) == width for row in mask)
 
 
-def _stage(
+def pipeline_stage(
     connection: InferenceConnection,
     *,
     role: ComponentRole,
@@ -433,6 +435,7 @@ def _stage(
     prompt: ModelCapability,
     minimum_confidence: float,
 ) -> OriginComponent:
+    """One stage of a two-model pipeline, as the origin's ``components`` records it."""
     return OriginComponent(
         connection_id=connection.id,
         component=InferenceComponent(

@@ -39,6 +39,8 @@ from visionset.inference import (
     pre_label_recorded,
     propose,
     propose_pipeline,
+    propose_pose_pipeline,
+    require_one_second_stage,
 )
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel.domain import (
@@ -464,14 +466,25 @@ def propose_annotations(
             )
         ),
     ] = None,
+    pose: Annotated[
+        str | None,
+        Field(
+            description=(
+                "A second connection, by name or id, that estimates the joints of each person "
+                "`connection` finds: `connection` is then a detector asked for the schema's "
+                "keypoints classes and this a pose model taking box prompts. Not with "
+                "`segmenter`."
+            )
+        ),
+    ] = None,
 ) -> shapes.ProposalSet:
     """Ask a model what it would label on one asset of a job. Writes nothing.
 
     Proposals are ephemeral: nothing is stored and the asset's progress does not
     move. Each carries the class it maps to, the model's own `label`, a
-    `confidence` and a geometry in the asset's native pixel frame (not the preview
-    `get_asset_image` sends). `plan` is the plan `pre_label_job` with the same
-    `task`, `prompt` and `geometries` would run under; `regions_discarded` counts
+    `confidence` and a geometry in the asset's native pixel frame. `plan` is the plan
+    `pre_label_job` with the same `task`, `prompt` and `geometries` would run under;
+    `regions_discarded` counts
     answers naming no asked class or a shape the class does not take, and
     `regions_already_tagged` whole-image tags the asset already carries (under
     `single_label`, every tag on an asset that carries any).
@@ -484,6 +497,11 @@ def propose_annotations(
     With `segmenter`, each detection becomes one outline: `confidence` is the
     detector's, `mask_confidence` the segmenter's, `origin.components` names both
     stages, and `instances_unsegmented` counts detections left without an outline.
+
+    With `pose`, each detection becomes one `keypoints` proposal in the class's joint
+    order, which must match the pose model's (else KEYPOINT_SKELETON_MISMATCH):
+    `confidence` is the detector's, no visibility is set, `instances_unsegmented`
+    counts people given no pose.
 
     To store some, pass `origin` and the chosen proposals unchanged to
     `accept_proposals`.
@@ -498,7 +516,22 @@ def propose_annotations(
     with opened_workspace() as workspace:
         connections = InferenceConnectionService(workspace)
         resolved = connections.resolve(connection)
-        if segmenter is not None:
+        require_one_second_stage(segmenter, pose)
+        if pose is not None:
+            proposed = propose_pose_pipeline(
+                workspace,
+                job_id=identifier(job_id, what="job_id"),
+                asset_id=identifier(asset_id, what="asset_id"),
+                detector_connection_id=resolved.id,
+                pose_connection_id=connections.resolve(pose).id,
+                task=named_task(task),
+                prompt=named_prompt(prompt),
+                geometries=geometry_selection(geometries),
+                class_geometries=narrowed,
+                minimum_confidence=minimum_confidence,
+                label_policy=label_policy,
+            )
+        elif segmenter is not None:
             proposed = propose_pipeline(
                 workspace,
                 job_id=identifier(job_id, what="job_id"),

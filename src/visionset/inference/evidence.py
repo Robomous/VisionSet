@@ -71,6 +71,10 @@ CUDA: Final = Evidence(
     ),
 )
 
+PILLOW: Final = _pypi("pillow", "13.0.0", "MIT-CMU")
+
+NUMPY: Final = _pypi("numpy", "2.5.3", "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0")
+
 RUNTIME: Final[tuple[Evidence, ...]] = (
     TRANSFORMERS,
     _pypi(
@@ -86,8 +90,8 @@ RUNTIME: Final[tuple[Evidence, ...]] = (
         "License :: OSI Approved :: Apache Software License",
     ),
     _pypi("huggingface-hub", "2.5.0", "Apache-2.0"),
-    _pypi("pillow", "13.0.0", "MIT-CMU"),
-    _pypi("numpy", "2.5.3", "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0"),
+    PILLOW,
+    NUMPY,
     CUDA,
 )
 """The libraries a checkpoint is executed with: the model code, the tensor runtime and
@@ -1035,4 +1039,182 @@ def upernet_convnext(model_id: str, revision: str, size: str) -> AdmissionEviden
             ),
         ),
         integrity=(manifest_integrity(model_id, revision, on=UPERNET_READ_ON),),
+    )
+
+
+RTMPOSE_READ_ON: Final = date(2026, 12, 7)
+"""When the RTMPose entry's own sources, and ONNX Runtime's metadata, were read."""
+
+_MMPOSE_REPO: Final = "https://github.com/open-mmlab/mmpose"
+_RTMPOSE_CHECKPOINT: Final = "rtmpose-m_simcc-coco_pt-aic-coco_420e-256x192-d8dd5ca4_20230127.pth"
+_RTMPOSE_CHECKPOINT_SHA256: Final = (
+    "929f00f2d84764aa0297decf13a84556642e43cbf5fca8cfb16e7326d92dfd97"
+)
+_CSPNEXT_PRETRAIN: Final = "cspnext-m_udp-aic-coco_210e-256x192-f2f7d6f6_20230130.pth"
+_RTMPOSE_CONFIG: Final = (
+    "configs/body_2d_keypoint/rtmpose/coco/rtmpose-m_8xb256-420e_coco-256x192.py"
+)
+
+ONNXRUNTIME: Final = _pypi(
+    "onnxruntime",
+    "1.29.0",
+    "MIT",
+    "MIT License",
+    note=(
+        "the license metadata of the version the onnx extra pins exactly; a direct dependency "
+        "only - its transitive set (flatbuffers, protobuf, numpy, packaging) is not evaluated"
+    ),
+    on=RTMPOSE_READ_ON,
+)
+
+ONNXRUNTIME_GPU: Final = _pypi(
+    "onnxruntime-gpu",
+    "1.29.0",
+    "MIT",
+    "MIT License",
+    note=(
+        "the license metadata of the CUDA build a user installs in place of onnxruntime to run "
+        "on an NVIDIA GPU, at the same version; its cuda and cudnn extras bring the nvidia-* "
+        "wheels the CUDA item covers"
+    ),
+    on=RTMPOSE_READ_ON,
+)
+
+
+def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvidence:
+    """OpenMMLab's RTMPose-m COCO 256x192, as this project's ONNX conversion of it.
+
+    The weights evidence is read at ``source_revision``, the mmpose commit whose
+    model zoo links the converted checkpoint; the rest names ``revision``, the
+    conversion's content revision, where it describes the converted file.
+    """
+    tree = f"{_MMPOSE_REPO}/blob/{source_revision}"
+    return AdmissionEvidence(
+        implementation_license=(
+            _read(
+                f"{tree}/LICENSE",
+                source_revision,
+                _PERMITTED,
+                "the architecture the graph encodes (CSPNeXt-m and RTMCCHead) and the top-down "
+                "pre- and post-processing the driver reimplements from the config "
+                f"({_RTMPOSE_CONFIG}) are mmpose's; its LICENSE at the tree root is Apache-2.0. "
+                "The graph is run by ONNX Runtime (runtime dependencies)",
+                license="Apache-2.0",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        weights_license=(
+            _read(
+                f"{tree}/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.md",
+                source_revision,
+                _PERMITTED,
+                f"the model zoo page at the pinned commit links {_RTMPOSE_CHECKPOINT} as the "
+                "rtmpose-m COCO 256x192 checkpoint (AP 0.746), published by OpenMMLab on "
+                "download.openmmlab.com. No licence text specific to the checkpoint exists in "
+                "what was read: the model zoo page, the metafile, the config and "
+                "projects/rtmpose/README.md carry none. The licence recorded is the "
+                "repository's declared one - its README says 'This project is released under "
+                "the Apache 2.0 license' and its LICENSE is Apache-2.0 - taken to cover the "
+                "checkpoints OpenMMLab publishes from it; no statement that it does, or does "
+                "not, was found",
+                license="Apache-2.0",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        base_model=(
+            _read(
+                f"{tree}/projects/rtmpose/README.md",
+                source_revision,
+                _PERMITTED,
+                f"the CSPNeXt-m backbone is initialised from {_CSPNEXT_PRETRAIN} (the config's "
+                "init_cfg), OpenMMLab's own UDP pretraining, listed in the README's CSPNeXt "
+                "AIC+COCO table in the same Apache-2.0 repository",
+                license="Apache-2.0",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        training_data=(
+            _read(
+                f"{tree}/{_RTMPOSE_CONFIG}",
+                source_revision,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the pose head is trained on COCO alone - the config's "
+                "CocoDataset reads person_keypoints_train2017.json, and the model zoo page lists "
+                "the checkpoint under COCO. COCO's annotations are CC BY 4.0 and its images are "
+                "under Flickr's terms of use; neither speaks of trained models. The verdict "
+                "rests on the "
+                "repository's declared Apache-2.0 (weights licence), not on a licence text for "
+                "the checkpoint, which does not exist",
+                on=RTMPOSE_READ_ON,
+            ),
+            _read(
+                f"{tree}/projects/rtmpose/README.md",
+                source_revision,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the backbone's pretraining, {_CSPNEXT_PRETRAIN}, used AI "
+                "Challenger together with COCO (the README's 'AIC+COCO' pretrained-model "
+                "table). AI Challenger is understood to be released for non-commercial research "
+                "only, a belief not checked against any terms: AI Challenger's terms were not "
+                "read at all, because the challenge site that published them no longer serves "
+                "them. The head was not trained on it. The verdict is permitted with this caveat "
+                "on the strength of the repository's declared Apache-2.0 alone; a user whose "
+                "policy excludes AI Challenger lineage should not use this model",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(ONNXRUNTIME, ONNXRUNTIME_GPU, CUDA, PILLOW, NUMPY),
+        redistribution=(
+            _read(
+                f"{tree}/LICENSE",
+                source_revision,
+                _PERMITTED,
+                "the ONNX graph is a derivative of the Apache-2.0 checkpoint, redistributed by "
+                "this project from its model host (src/visionset/inference/pinned_artifacts.py). "
+                "Section 4 permits distributing 'Derivative Works thereof in any medium' with a "
+                "copy of the licence and prominent notices of the changes; the change is the "
+                "conversion to ONNX, stated in the manifest's conversion record",
+                license="Apache-2.0",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        provenance=(
+            _read(
+                f"src/visionset/inference/checkpoint_manifests/{model_id.replace('/', '--')}.json",
+                revision,
+                _PERMITTED,
+                f"published by Robomous as a conversion of OpenMMLab's {_RTMPOSE_CHECKPOINT} "
+                f"(SHA-256 {_RTMPOSE_CHECKPOINT_SHA256}), at mmpose commit {source_revision}: a "
+                "hand-written port of the CSPNeXt-m backbone and RTMCCHead loads the checkpoint's "
+                "state dict strictly and is exported with torch.onnx to one opset-17 graph "
+                "taking a normalised RGB 256x192 crop and answering the two SimCC vectors, with "
+                "no decoding in the graph. The conversion record names the checkpoint, the tool "
+                "and the exporter, scripts/pose_models/rtmpose/export.py, which reproduced the "
+                "pinned file byte for byte from the checkpoint on 2026-12-07 on Linux x86_64 "
+                "with Python 3.11, torch 2.15.0+cpu and onnx 1.23.2; other environments were "
+                "not checked",
+                on=RTMPOSE_READ_ON,
+            ),
+            _read(
+                f"{tree}/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.yml",
+                source_revision,
+                _PERMITTED,
+                f"the metafile's Weights for {_RTMPOSE_CONFIG} is "
+                "https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/"
+                f"{_RTMPOSE_CHECKPOINT}, "
+                "the file the conversion read",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
+        integrity=(
+            _read(
+                f"src/visionset/inference/checkpoint_manifests/{model_id.replace('/', '--')}.json",
+                revision,
+                _PERMITTED,
+                "the conversion's one file is pinned by size and SHA-256. A file already on disk "
+                "is kept by a download only when both match, and fetched again otherwise; a "
+                "fetched file streams to a partial file and is kept only when both match; an "
+                "integrity check re-reads it against the same digest",
+                on=RTMPOSE_READ_ON,
+            ),
+        ),
     )
