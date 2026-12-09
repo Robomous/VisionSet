@@ -89,7 +89,7 @@ browser runs. They were written together, and they are easiest to read in this o
 
 | Page | The rule |
 | --- | --- |
-| [An augmentation is a registered version](an-augmentation-is-a-registered-version.md) | A recipe step names one registered `(op, version)`, which never changes once registered; fields added later are invisible at their legacy values, so stored hashes hold; a variant's draws are one plan both the geometry and the pixels read. Amended (#1242): an operation declared `reads_labels` samples that plan from an immutable label snapshot too, whose digest joins the variant's seed and key. |
+| [An augmentation is a registered version](an-augmentation-is-a-registered-version.md) | A recipe step names one registered `(op, version)`, which never changes once registered; fields added later are invisible at their legacy values, so stored hashes hold; a variant's draws are one plan both the geometry and the pixels read. Amended (#1242): an operation declared `reads_labels` samples that plan from an immutable label snapshot too, whose digest joins the variant's seed and key. Amended (#1250): an operation declared `reads_donors` composes other train images, a snapshot chosen upstream from the train fold that is carried on the plan and keyed, never part of the seed. |
 
 ## Agent integration
 

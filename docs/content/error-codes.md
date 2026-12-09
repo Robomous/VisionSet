@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-167 codes, alphabetical.
+170 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -31,8 +31,11 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `ASSET_NOT_IN_JOB` | 404 | An asset id was addressed in a job that does not carry it. |  |  |
 | `ASSET_NOT_JUDGED` | 409 | A track was asked to observe a label on an asset nobody has judged yet. |  |  |
 | `ASSET_NOT_WRITABLE` | 409 | Labels were written onto an asset whose progress says labeling is over. |  |  |
+| `AUGMENTATION_DONORS_INSUFFICIENT` | 409 | A recipe composing train images met a train fold with too few to compose. |  |  |
 | `AUGMENTATION_INCOMPATIBLE` | 409 | A recipe step cannot serve a label the export carries, for a reason beyond its geometry. |  |  |
+| `AUGMENTATION_PREVIEW_UNSUPPORTED` | 422 | A preview asked for an augmented variant of a step one asset cannot show. |  |  |
 | `AUGMENTATION_REQUIRES_SPLIT` | 409 | An augmenting recipe met a release that was published without a split recipe. |  |  |
+| `AUGMENTATION_TRACKS_UNSUPPORTED` | 409 | A recipe composing train images met a train fold holding frames of a sequence. |  |  |
 | `BACKGROUND_JOB_NOT_FOUND` | 404 | No background job with that id lives in this workspace. |  |  |
 | `BACKUP_DESTINATION_REFUSED` | 422 | A backup cannot be written where it was asked to go. |  |  |
 | `BACKUP_VERIFICATION_FAILED` | 409 | A backup does not match its own manifest, so it is not restored. |  |  |
