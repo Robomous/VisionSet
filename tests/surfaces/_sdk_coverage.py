@@ -264,7 +264,6 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     ),
     "SchemaService": _service(
         {
-            "allowed_geometries": "list_geometries",
             "blocking_assets": "list_blocking_assets",
             "compare": "compare_schema_versions",
             "create_version": "create_schema_version",
@@ -275,7 +274,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         guard="require_active require_coherent",
         transaction="publish_in",
-        lookup="active",
+        lookup="active allowed_geometries",
     ),
     "SourceService": _service(
         {

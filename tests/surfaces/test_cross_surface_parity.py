@@ -12,7 +12,6 @@ scenarios verify is declared in ``_coverage.py`` and enforced by ``test_surface_
 from __future__ import annotations
 
 from contextlib import ExitStack
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 from uuid import uuid4
@@ -23,32 +22,16 @@ from tests.formats.test_obb_export import ROTATED, SHIP
 from tests.formats.test_ultralytics import Fixture
 from tests.server._jobs import InlineDispatcher
 from tests.surfaces import _world as world_
-from tests.surfaces._surfaces import Cli, Mcp, Outcome, Rest, Sdk, Surface, rest_client
+from tests.surfaces._drivers import DRIVERS, FAMILY_SCENARIOS
+from tests.surfaces._scenario import ALL, KERNEL_AND_HTTP, NO_MCP, NO_REST, Scenario
+from tests.surfaces._surfaces import Cli, Outcome, Surface, rest_client
 
 from visionset.kernel.domain import Annotation, BboxGeometry, GeometryType, LabelClass
-
-ALL: Final = ("sdk", "rest", "cli", "mcp")
-NO_CLI: Final = ("sdk", "rest", "mcp")
-KERNEL_AND_HTTP: Final = ("sdk", "rest")
-NO_MCP: Final = ("sdk", "rest", "cli")
-NO_REST: Final = ("sdk", "cli", "mcp")
-NO_MCP: Final = ("sdk", "rest", "cli")
 
 SIGN = world_.SIGN
 LANE = world_.LANE
 BOX = {"type": "bbox", "x": 1.0, "y": 2.0, "width": 10.0, "height": 8.0}
 OCCLUDED = {"occluded": False}
-
-
-@dataclass(frozen=True)
-class Scenario:
-    name: str
-    stage: str
-    verb: str
-    arguments: dict[str, Any]
-    surfaces: tuple[str, ...]
-    refusal: str | None = None
-    expected: dict[str, Any] = field(default_factory=dict)
 
 
 def _label(asset: int = 0, label_class: str = "sign", **overrides: Any) -> dict[str, Any]:
@@ -65,7 +48,7 @@ def _schema(*classes: dict[str, Any], allow_destructive: bool = False) -> dict[s
     return {"classes": list(classes), "allow_destructive": allow_destructive}
 
 
-SCENARIOS: Final = (
+_CORE: Final = (
     Scenario(
         "schema-first-version",
         "project",
@@ -645,6 +628,8 @@ SCENARIOS: Final = (
     ),
 )
 
+SCENARIOS: Final = _CORE + FAMILY_SCENARIOS
+
 
 QUALITY_BLOCKING: Final = {
     "quality-clean-draft": 0,
@@ -658,13 +643,13 @@ def _surface(
     name: str, world: world_.World, scratch: Path, stack: ExitStack, monkeypatch: pytest.MonkeyPatch
 ) -> Surface:
     if name == "sdk":
-        return Sdk(world, scratch)
+        return DRIVERS["sdk"](world, scratch)
     if name == "rest":
         client = stack.enter_context(rest_client(world, InlineDispatcher()))
-        return Rest(world, scratch, client)
+        return DRIVERS["rest"](world, scratch, client)
     if name == "cli":
-        return Cli(world, scratch)
-    return Mcp(world, scratch, monkeypatch)
+        return DRIVERS["cli"](world, scratch)
+    return DRIVERS["mcp"](world, scratch, monkeypatch)
 
 
 def run_scenario(
@@ -675,6 +660,8 @@ def run_scenario(
         base = tmp_path / name
         base.mkdir()
         world = world_.build(base / "ws", scenario.stage)
+        if scenario.prepare is not None:
+            scenario.prepare(world)
         if scenario.verb == "cancel_job":
             world_.queue_job(world)
         if scenario.verb == "cancel_pre_label":
@@ -687,15 +674,38 @@ def run_scenario(
     return outcomes
 
 
+def _at(document: Any, path: str) -> Any:
+    for part in path.split("."):
+        document = document[int(part)] if isinstance(document, list) else document[part]
+    return document
+
+
+def _without_start(value: Any) -> Any:
+    """MCP withholds `start` from a job's `allowed_actions` (docs/content/mcp.md)."""
+    if isinstance(value, dict):
+        return {
+            k: [a for a in v if a != "start"]
+            if k == "allowed_actions" and "batch_id" in value
+            else _without_start(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_start(v) for v in value]
+    return value
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_every_offering_surface_answers_the_same(
     scenario: Scenario, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     outcomes = run_scenario(scenario, tmp_path, monkeypatch)
-    reference = outcomes["sdk"]
+    reference = next(iter(outcomes.values()))
 
     for name, outcome in outcomes.items():
-        assert outcome == reference, f"{name} differs from sdk"
+        if name == "mcp":
+            assert outcome == _without_start(reference), f"mcp differs from {next(iter(outcomes))}"
+        else:
+            assert outcome == reference, f"{name} differs from {next(iter(outcomes))}"
     if scenario.refusal is None:
         assert "ok" in reference, reference
         if scenario.verb.startswith("quality_"):
@@ -703,7 +713,7 @@ def test_every_offering_surface_answers_the_same(
             assert report["version"] == 1
             assert report["counts"]["blocking"] == QUALITY_BLOCKING[scenario.name]
         for key, value in scenario.expected.items():
-            assert reference["ok"][key] == value, (key, reference)
+            assert _at(reference["ok"], key) == value, (key, reference)
     else:
         assert reference["refused"]["code"] == scenario.refusal, reference
 
@@ -718,9 +728,6 @@ def test_the_cli_declines_an_unconfirmed_delete_by_aborting_its_prompt(tmp_path:
     assert Cli(world, tmp_path).batch_add_assets("open", [0])["refused"]["code"] == (
         "BATCH_NOT_EDITABLE"
     )
-
-
-DRIVERS: Final = {"sdk": Sdk, "rest": Rest, "cli": Cli, "mcp": Mcp}
 
 
 def _checked_everywhere(

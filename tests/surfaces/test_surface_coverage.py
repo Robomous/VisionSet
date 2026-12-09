@@ -12,8 +12,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from tests.surfaces import _coverage_check as check
-from tests.surfaces._coverage import OPERATIONS
-from tests.surfaces.test_cross_surface_parity import ALL, DRIVERS, SCENARIOS
+from tests.surfaces._coverage import I_PARITY, OPERATIONS, Pending
+from tests.surfaces._drivers import DRIVERS
+from tests.surfaces._scenario import ALL
+from tests.surfaces.test_cross_surface_parity import SCENARIOS
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "content"
 
@@ -44,3 +46,12 @@ def test_every_row_is_reachable_from_a_surface_that_exists() -> None:
     found = check.live()
     rest_rows = {key for key, op in OPERATIONS.items() if op.rest is None}
     assert rest_rows == found.rest
+
+
+def test_no_row_is_left_pending_on_the_behavioral_parity_issue() -> None:
+    owed = sorted(
+        key
+        for key, op in OPERATIONS.items()
+        if isinstance(op.parity, Pending) and op.parity.issue == I_PARITY
+    )
+    assert owed == []
