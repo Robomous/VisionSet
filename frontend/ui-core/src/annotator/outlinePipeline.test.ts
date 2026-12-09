@@ -19,7 +19,7 @@ describe("outlinePipeline", () => {
   it("pairs a ready detector with a ready outline model", () => {
     const found = outlinePipeline([row("dino", DETECTS), row("sam", OUTLINES)], POLYGON);
     expect(found?.detector.id).toBe("dino");
-    expect(found?.outliner.id).toBe("sam");
+    expect(found?.outliner?.id).toBe("sam");
   });
 
   it("offers nothing for a class that holds no polygon", () => {
@@ -50,11 +50,15 @@ describe("outlinePipeline", () => {
     expect(outlinePipeline([row("dino", DETECTS), pending], POLYGON)).toBeNull();
   });
 
-  it("honours a remembered pick that still fits and falls back when it does not", () => {
+  it("honours a remembered pick that still fits and never substitutes one that does not", () => {
     const rows = [row("dino", DETECTS), row("a", OUTLINES), row("b", OUTLINES)];
-    expect(outlinePipeline(rows, POLYGON, null, "b")?.outliner.id).toBe("b");
-    expect(outlinePipeline(rows, POLYGON, null, "gone")?.outliner.id).toBe("a");
-    expect(outlinePipeline(rows, POLYGON, "dino", "dino")?.outliner.id).toBe("a");
+    expect(outlinePipeline(rows, POLYGON, null, "b")?.outliner?.id).toBe("b");
+    expect(outlinePipeline(rows, POLYGON)?.outliner?.id).toBe("a");
+    const gone = outlinePipeline(rows, POLYGON, null, "gone");
+    expect(gone?.outliner).toBeNull();
+    expect(gone?.outliners.map((one) => one.id)).toEqual(["a", "b"]);
+    expect(outlinePipeline(rows, POLYGON, "dino", "dino")?.outliner).toBeNull();
+    expect(outlinePipeline(rows, POLYGON, "gone", "a")).toBeNull();
   });
 
   it("is unknown while the list is loading", () => {

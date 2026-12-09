@@ -1,29 +1,25 @@
 /**
- * The drawing class's lifetime is the **job**, not the frame.
+ * The drawing class is held at job scope so it survives a remount, and is reset
+ * on a real change of frame (#1657).
  *
- * As `Workspace`'s state it would die on every frame, because `Workspace` is keyed
- * on the asset — and on every re-pin too, because
+ * As `Workspace`'s state it would die on every re-pin, because
  * `usePinnedSchema`'s query key names the version and `JobScreen` falls through
- * to `LoadingState` while a moved pin refetches. The second of those is what would
- * make "you are drawing with the class you just made" a promise the page could
- * not keep, silently: the field would simply read `Select` again a moment later.
- *
- * So it sits beside the clipboard in `JobScreen`. Both stop at the job's edge,
- * where the asset frame and the pinned schema are somebody else's.
- *
- * The re-pin half is asserted in `addClassProvenance.test.tsx`, where the whole
- * add-a-class chain already runs. This is the navigation half, which needs a job
- * with two frames in it and nothing else.
+ * to `LoadingState` while a moved pin refetches — which would break "you are
+ * drawing with the class you just made". That half is asserted in
+ * `addClassProvenance.test.tsx`. This is the navigation half: moving to another
+ * frame lands in Select, unless the viewer opted into keeping a tool the
+ * destination can still draw with.
  */
 
-import { screen } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
 
 import { TooltipProvider } from "@robomous/ui-core";
+import { KEEP_DRAWING_TOOL_PREF, clearPrefs, writeFlagPref } from "../data/prefs";
 import { AnnotationPage } from "./AnnotationPage";
-import { renderWithData } from "../testing/dataHarness";
+import { harnessQueryClient, renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
 import { assetActions, batchActions, jobActions } from "../testing/wire.fixtures.js";
 
@@ -32,20 +28,34 @@ const BATCH = "22222222-2222-4222-8222-222222222222";
 const JOB = "33333333-3333-4333-8333-333333333333";
 const FIRST = "44444444-4444-4444-8444-444444444444";
 const SECOND = "55555555-5555-4555-8555-555555555555";
+const THIRD = "66666666-6666-4666-8666-666666666666";
 
 const SCHEMA = {
   project_id: PROJECT,
   version: 1,
   classes: [
     { name: "sign", geometries: ["bbox"], color: null, attributes: [] },
-    { name: "vehicle", geometries: ["bbox"], color: null, attributes: [] },
+    { name: "vehicle", geometries: ["bbox", "polygon"], color: null, attributes: [] },
+    { name: "crate", geometries: ["obb"], color: null, attributes: [] },
+    { name: "lane", geometries: ["polyline"], color: null, attributes: [] },
+    { name: "road", geometries: ["mask"], color: null, attributes: [] },
+    {
+      name: "person",
+      geometries: ["keypoints"],
+      color: null,
+      attributes: [],
+      keypoints: { names: ["head", "hip"], skeleton: [[0, 1]] },
+    },
   ],
   description: null,
   created_at: null,
   provenance: "curated",
 };
 
-function asset(id: string, hash: string): unknown {
+/** The middle frame of `frames`, when set, is read-only: it declares no `annotate`. */
+let middleReadOnly = false;
+
+function asset(id: string, hash: string, progress: "unannotated" | "review_pending" = "unannotated"): unknown {
   return {
     id,
     project_id: PROJECT,
@@ -62,8 +72,8 @@ function asset(id: string, hash: string): unknown {
     source_id: null,
     ingested_at: null,
     job_id: JOB,
-    progress: "unannotated",
-    allowed_actions: assetActions("unannotated", { batchState: "in_annotation" }),
+    progress,
+    allowed_actions: assetActions(progress, { batchState: "in_annotation" }),
     annotation_count: 0,
     min_confidence: null,
     model_count: 0,
@@ -82,7 +92,7 @@ function answer(path: string): unknown {
       id: JOB,
       batch_id: BATCH,
       state: "in_progress",
-      asset_count: 2,
+      asset_count: 3,
       allowed_actions: jobActions("in_progress", { settled: false }),
       assignee: null,
       pre_label_run: null,
@@ -95,18 +105,25 @@ function answer(path: string): unknown {
       name: "drive-01",
       state: "in_annotation",
       schema_version: 1,
-      asset_count: 2,
+      asset_count: 3,
       allowed_actions: batchActions("in_annotation", { settled: false }),
       modalities: ["image"],
       promoted_asset_count: 0,
       parent_batch_id: null,
       pre_label_run: null,
-      progress: { unannotated: 2, pre_labeled: 0, annotated: 0, skipped: 0, review_pending: 0, accepted: 0, total: 2 },
+      progress: { unannotated: 3, pre_labeled: 0, annotated: 0, skipped: 0, review_pending: 0, accepted: 0, total: 3 },
     };
   }
   if (path.endsWith("/schema/versions/1") || path.endsWith("/schema")) return SCHEMA;
   if (path.endsWith("/assets")) {
-    return { items: [asset(FIRST, "aaaaaaaa"), asset(SECOND, "bbbbbbbb")], total: 2 };
+    return {
+      items: [
+        asset(FIRST, "aaaaaaaa"),
+        asset(SECOND, "bbbbbbbb", middleReadOnly ? "review_pending" : "unannotated"),
+        asset(THIRD, "cccccccc"),
+      ],
+      total: 3,
+    };
   }
   return { items: [], total: 0 };
 }
@@ -135,28 +152,145 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   globalThis.sessionStorage.clear();
+  clearPrefs();
+  middleReadOnly = false;
 });
 
 function mount(node: ReactNode): JSX.Element {
   return <TooltipProvider>{node}</TooltipProvider>;
 }
 
-it("keeps the drawing class when the next frame opens", async () => {
-  // Somebody labelling vehicles across a clip picks the class once. It used to
-  // reset on every frame, because the state that held it belonged to a component
-  // keyed on the asset.
-  renderWithData(mount(<AnnotationPage jobId={JOB} />));
+async function showing(id: string): Promise<void> {
+  await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(id));
+}
 
-  await userEvent.click(await screen.findByTestId("class-row-vehicle-name"));
-  expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
+function activeTool(): string | undefined {
+  const lit = within(screen.getByTestId("tool-palette"))
+    .getAllByRole("button")
+    .filter((one) => one.getAttribute("data-active") === "true")
+    .map((one) => one.dataset["testid"]);
+  expect(lit).toHaveLength(1);
+  return lit[0];
+}
 
-  await userEvent.click(screen.getByTestId("next-asset"));
+function selectedClasses(): string[] {
+  return screen
+    .getAllByTestId(/^class-row-[a-z]+$/)
+    .filter((row) => row.getAttribute("data-selected") === "true")
+    .map((row) => row.dataset["testid"] ?? "");
+}
 
-  expect(await screen.findByTestId("annotation-page")).toHaveProperty(
-    "dataset.asset",
-    SECOND,
+function expectSelect(): void {
+  expect(activeTool()).toBe("tool-select");
+  expect(selectedClasses()).toEqual([]);
+}
+
+async function armTool(tool: string): Promise<void> {
+  await userEvent.click(await screen.findByTestId(`tool-${tool}`));
+  expect(activeTool()).toBe(`tool-${tool}`);
+}
+
+async function press(key: string): Promise<void> {
+  screen.getByTestId("annotator-root").focus();
+  await userEvent.keyboard(key);
+}
+
+describe("leaving a frame, by default", () => {
+  it.each(["bbox", "obb", "polygon", "polyline", "mask", "keypoints"])(
+    "lands the next frame in Select from %s, with no class armed",
+    async (tool) => {
+      renderWithData(mount(<AnnotationPage jobId={JOB} />));
+      await armTool(tool);
+
+      await userEvent.click(screen.getByTestId("next-asset"));
+
+      await showing(SECOND);
+      expectSelect();
+    },
   );
-  expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
+
+  const routes: [string, () => Promise<void>, string][] = [
+    ["the previous button", () => userEvent.click(screen.getByTestId("prev-asset")), FIRST],
+    ["the arrow key", () => press("{ArrowLeft}"), FIRST],
+    [
+      "a gallery tile",
+      async () => {
+        await userEvent.click(screen.getByTestId("open-gallery"));
+        await userEvent.click(within(await screen.findByTestId("frame-gallery")).getByTestId(`frame-${THIRD}`));
+      },
+      THIRD,
+    ],
+    ["the review queue's next unsettled frame", () => press("u"), THIRD],
+  ];
+
+  it.each(routes)("lands in Select through %s", async (_route, go, destination) => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} initialAssetId={SECOND} />));
+    await showing(SECOND);
+    await armTool("polygon");
+
+    await go();
+
+    await showing(destination);
+    expectSelect();
+  });
+
+  // The loading remount a re-pin causes is asserted in `addClassProvenance.test.tsx`.
+  it("keeps the tool through a refetch of the same frame", async () => {
+    const client = harnessQueryClient();
+    renderWithData(mount(<AnnotationPage jobId={JOB} />), { queryClient: client });
+    await armTool("polygon");
+
+    await act(() => client.refetchQueries());
+
+    await showing(FIRST);
+    expect(activeTool()).toBe("tool-polygon");
+    expect(selectedClasses()).toEqual(["class-row-vehicle"]);
+  });
+});
+
+describe("with the keep-drawing-tool preference on", () => {
+  it("keeps a compatible class and shape on the next frame, read when the frame changes", async () => {
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await userEvent.click(await screen.findByTestId("class-row-vehicle-name"));
+    await armTool("polygon");
+    // Set after mounting: the preference is read at the moment of navigation.
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await showing(SECOND);
+    expect(activeTool()).toBe("tool-polygon");
+    expect(selectedClasses()).toEqual(["class-row-vehicle"]);
+  });
+
+  it("falls back to Select through a read-only frame, and does not restore the tool after it", async () => {
+    middleReadOnly = true;
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await armTool("bbox");
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await showing(SECOND);
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await showing(THIRD);
+    expectSelect();
+  });
+
+  it("does not restore a tool somebody put away before leaving", async () => {
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+    renderWithData(mount(<AnnotationPage jobId={JOB} />));
+    await armTool("bbox");
+    await userEvent.click(screen.getByTestId("tool-select"));
+    expectSelect();
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await showing(SECOND);
+    expectSelect();
+    await userEvent.click(screen.getByTestId("prev-asset"));
+    await showing(FIRST);
+    expectSelect();
+  });
 });
 
 it("does not carry it into a different job", async () => {

@@ -70,6 +70,32 @@ nothing; a host reads the annotations, hands them over, and writes back what the
 store reports. That is the same split the suggest tool has: the engine owns the
 *shape* of a suggestion session and the host owns the request.
 
+### The lifetime of the tool, the AI session and the remembered model
+
+The host (`ui-core`) keeps `activeClass` and `activeTool` in job-scoped state, above the
+per-frame remount, and resets them when the frame's identity changes (the asset and, where
+occurrences are separate, the occurrence), never on a same-frame autosave, refetch, loading
+remount or schema repin. The default on a real navigation is Select.
+
+The viewer preference `annotator.keep-drawing-tool` (`data/prefs.ts`, local only, off unless
+`"true"`) is read at navigation time, not captured at mount, so a change in Settings applies to
+the next move. When on, the drawing class and shape are carried only if the destination can take
+them under the authoritative derived tool resolver; a read-only, locked or incompatible
+destination resolves to Select. It never reaches the SDK, the database or the undo history.
+
+The interactive AI session is frame-local and dies with the frame, whatever the preference says:
+Suggest is never armed on arrival, pending proposals are discarded, an in-flight request is
+cancelled and a late response for the previous frame is ignored. Accepted and saved annotations
+stay. The last explicitly chosen model connections (the click's model, the *Detect all*
+detector and the *Outline with* model) are remembered per project through the same preference
+store; remembering is not arming. On an explicit re-arm each is reused only while it is still a
+candidate for the held class — ready, offering the ask, drawing a shape the class holds
+(`defaultModel`, `usableDetectConnection`, `outlinePipeline`). One that is not is never replaced
+by another: no model is in use, the bar says `Choose a model` (the `pick-model` blocker) or
+disables the control with the reason, and nothing is sent until somebody picks from the list.
+Only a project with nothing remembered opens on the first ready candidate. Re-arming Suggest is
+always an explicit act.
+
 Keys follow the same split. `core/input/bindings.ts` resolves a chord to an action;
 `runAction` carries out what the document owns and hands everything else to the host
 through `InputHost`: `run(name)` for host actions — frame steps, the gallery (`g`), the

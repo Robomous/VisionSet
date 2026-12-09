@@ -104,6 +104,18 @@ export const MASK_BRUSH_PREF = "annotator.mask.brush";
 export const MASK_OPACITY_PREF = "annotator.mask.opacity";
 export const MASK_EXCLUSIVE_PREF = "annotator.mask.exclusive";
 
+/** Whether the drawing class and shape stay armed when the editor moves to another frame. Off unless someone turned it on. */
+export const KEEP_DRAWING_TOOL_PREF = "annotator.keep-drawing-tool";
+
+/** A stored boolean: only the exact string `"true"` is on, so absent or corrupt data reads as off. */
+export function readFlagPref(key: string): boolean {
+  return readPref(key) === "true";
+}
+
+export function writeFlagPref(key: string, value: boolean): void {
+  writePref(key, value ? "true" : "false");
+}
+
 function clearPrefsWhere(matches: (key: string) => boolean): number {
   const cleared = new Set<string>();
   for (const key of [...inMemory.keys()]) {

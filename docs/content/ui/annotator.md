@@ -37,6 +37,21 @@ is settled by the kernel as the labels are written (`progress_after_annotating`)
 to be pressed to finish it. What is left at the end is decided in **the job's review**, where
 every frame that still needs a decision is in view at once — below.
 
+**Moving to another frame lands in Select.** Whatever was armed — a drawing shape and its class,
+or Suggest — is put down on arrival, so nothing is drawn on a frame by a tool chosen for the
+previous one. The rail and the cursor show Select, and no class is armed. A newly added class
+still arms itself on the frame it was added on.
+
+**Continuous annotation is opt-in.** *Settings > Layout and tips > Keep drawing tool between
+frames* (off by default, kept in this browser only) carries the drawing class and shape to the
+next frame when that frame can take them; a read-only or incompatible frame lands in Select. The
+armed tool is the one the rail and the tool's bar show. Suggest is never carried, with the
+preference on or off: AI assistance is switched off between frames, pending proposals are dropped
+and nothing is requested on the new frame by itself. The model and options last chosen in the
+project are remembered, so arming Suggest again offers them, checked against the new frame and
+class; a remembered model that no longer fits is said (`Choose a model`), never swapped for
+another model, and nothing is asked until one is picked from the list.
+
 **The bar says where you are and where the work stands, and nothing on it moves between
 frames.** The breadcrumb truncates before anything on the right gives way. Below a 56rem bar
 (the 768 px viewport floor) the progress drops its word and keeps `settled / total`, and the
@@ -856,7 +871,13 @@ because both would be offers the canvas cannot keep.
   option saying in a line what it means), shown only once a browser runtime is wired. It and
   the shape's list (`BarSelect`) open on the page's own surface, light or dark, like the model
   list — a listbox opened on the chosen option, ↑/↓ and Enter to choose, Escape to close.
-- **The model answering.** One usable model is its name as plain text. Two or more — counting
+- **The model answering.** The model last picked in the project while it is still usable here,
+  else — with nothing picked — the first ready one. A remembered model that is gone, not
+  downloaded or draws nothing the held class holds is never replaced: the bar reads
+  `Choose a model`, the model list opens with nothing checked (even over one usable model), and
+  clicks ask nothing until one is chosen. A remembered detector or outline model reads the same
+  way on its own control (`Choose a detector`, *Outline with* `Choose`). One usable model is its
+  name as plain text. Two or more — counting
   the detectors *Detect all* can be pointed at — is the **model list** (`SuggestModelPicker`):
   a searchable list on the page's own surface, light or dark, grouped by what each model is
   asked (*Click to outline*, *Detect all*), each option its origin's mark, its name, the device

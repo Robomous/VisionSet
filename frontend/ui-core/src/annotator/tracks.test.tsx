@@ -865,6 +865,18 @@ describe("stepping along a track", () => {
     expect(screen.getByTestId("track-where").textContent).toBe("On this frame at 5");
   });
 
+  it("lands the step in Select and keeps following the track", async () => {
+    await open();
+    await userEvent.click(await screen.findByTestId("tool-bbox"));
+    await focusTrack("track-1");
+    await userEvent.click(screen.getByTestId("track-next"));
+
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("false");
+    expect(screen.getByTestId("track-focus")).toBeTruthy();
+  });
+
   it("withholds a step past the end of the track, with the reason", async () => {
     await open();
     await focusTrack("track-1");
@@ -897,6 +909,19 @@ describe("the sequence's timeline", () => {
     expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBeNull();
     expect(screen.getByTestId("track-cell-occ-3").getAttribute("aria-disabled")).toBe("true");
     expect(screen.getByTestId("track-cell-occ-3").dataset["state"]).toBe("outside");
+  });
+
+  it("keeps the drawing tool on the repeated frame's other occurrence, which is the same frame", async () => {
+    await open();
+    await userEvent.click(await screen.findByTestId("tool-bbox"));
+    await focusTrack("track-1");
+    await userEvent.click(await screen.findByTestId("track-cell-occ-4"));
+    await waitFor(() => expect(screen.getByTestId("track-cell-occ-4").getAttribute("aria-current")).toBe("location"));
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
+
+    await userEvent.click(screen.getByTestId("track-cell-occ-2"));
+    await waitFor(() => expect(screen.getByTestId("asset-position").textContent).toBe("Frame 2 of 2"));
+    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
   });
 
   it("opens a cell's frame on the save-first path, and the repeated frame's second cell becomes current in place", async () => {

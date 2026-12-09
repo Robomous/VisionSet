@@ -3429,3 +3429,52 @@ test("a menu reopens on a press straight after a second Escape", async ({ page }
   await page.getByTestId("object-menu-0").click();
   await expect(page.getByRole("menu")).toBeVisible();
 });
+
+async function armVehicle(page: Page): Promise<void> {
+  await page.getByTestId("class-row-vehicle-name").click();
+  await expect(page.getByTestId("tool-bbox")).toHaveAttribute("data-active", "true");
+}
+
+async function expectSelectOnly(page: Page): Promise<void> {
+  await expect(page.getByTestId("tool-select")).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("tool-bbox")).toHaveAttribute("data-active", "false");
+  await expect(page.getByTestId("class-row-vehicle")).not.toHaveAttribute("data-selected", "true");
+}
+
+test("moving to the next frame lands in Select with no class armed", async ({ page }) => {
+  await openJob(page, [], undefined, undefined, undefined, undefined, true);
+  await armVehicle(page);
+
+  await page.getByTestId("next-asset").click();
+
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  await expectSelectOnly(page);
+});
+
+test("the keep-drawing-tool preference carries the class and shape and leaves AI off", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("visionset.prefs.annotator.keep-drawing-tool", "true"));
+  await openJob(page, [], undefined, undefined, undefined, undefined, true);
+  await armVehicle(page);
+
+  await page.getByTestId("next-asset").click();
+
+  await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+  await expect(page.getByTestId("tool-bbox")).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("class-row-vehicle")).toHaveAttribute("data-selected", "true");
+  await expect(page.getByTestId("tool-suggest")).toHaveAttribute("data-active", "false");
+});
+
+test.describe("on a tablet", () => {
+  test.use({ viewport: { width: 820, height: 1180 }, hasTouch: true });
+
+  test("the tool strip stays reachable and reads Select after tapping next", async ({ page }) => {
+    await openJob(page, [], undefined, undefined, undefined, undefined, true);
+    await armVehicle(page);
+
+    await page.getByTestId("next-asset").tap();
+
+    await expect(page.getByTestId("asset-position")).toContainText("Frame 2 of 2");
+    await expect(page.getByTestId("tool-select")).toBeInViewport();
+    await expectSelectOnly(page);
+  });
+});

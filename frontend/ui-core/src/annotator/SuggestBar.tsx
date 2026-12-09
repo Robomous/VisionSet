@@ -250,7 +250,8 @@ export interface SuggestBarProps {
    */
   readonly outline?: {
     readonly detector: Connection;
-    readonly outliner: Connection;
+    /** `null` while a remembered outliner that no longer fits awaits a new pick. */
+    readonly outliner: Connection | null;
     /** Every model that could outline for this detector; more than one renders a choice. */
     readonly outliners: readonly Connection[];
     /** Whether the ask on screen came from this pipeline, so the bar names both stages. */
@@ -335,6 +336,13 @@ const BLOCKER_COPY: Readonly<
     action: "Set up",
     tone: "warn",
   },
+  // Nothing to set up: the list beside the phrase is the way out.
+  "pick-model": {
+    phrase: "Choose a model",
+    body: "The model this project last used cannot suggest for this class now, and another is never used in its place. Pick one from the model list.",
+    action: null,
+    tone: "warn",
+  },
 };
 
 /** Why Detect all is disabled, one sentence per blocker. */
@@ -344,6 +352,7 @@ const DETECT_BLOCKER_COPY: Readonly<Record<DetectBlocker, string>> = {
   "not-ready": "Detect all needs a text-detection model whose weights are on this machine, and none is ready yet.",
   "not-capable": "Detect all needs a model asked in words that answers every instance. No ready connection here does.",
   "no-shape": "No ready detection model draws a shape this class can hold.",
+  "pick-model": "The detector this project last used cannot detect this class now. Pick one in the model list.",
 };
 
 /** The same reasons in a few words, said beside the disabled button. */
@@ -353,6 +362,7 @@ const DETECT_BLOCKER_SHORT: Readonly<Record<DetectBlocker, string>> = {
   "not-ready": "Detector not downloaded",
   "not-capable": "No detector here",
   "no-shape": "No detector for this shape",
+  "pick-model": "Choose a detector",
 };
 
 const DETECT_REASON_ID = "suggest-detect-reason";
@@ -469,7 +479,7 @@ function readFacts(props: SuggestBarProps): Facts {
     target,
     // Parked has nothing to choose for, and a blocker with no runtime wired
     // leaves nothing to choose between.
-    choosing: !parked && !pending && !(!runtimeWired && blocker !== null),
+    choosing: !parked && !pending && !(!runtimeWired && blocker !== null && blocker !== "pick-model"),
     // The click this bar would otherwise invite is a silent no-op — the host holds
     // no executor for an unready browser target — so the invitation is replaced by
     // the Download beside it.
@@ -792,7 +802,7 @@ function Choices({ facts, local }: { readonly facts: Facts; readonly local: Loca
   return (
     <>
       {runtimeWired && <EnvironmentSelect target={target} onChange={chooseTarget} onReturnFocus={props.onReturnFocus} />}
-      {target === "server" && facts.blocker === null && <Through props={props} />}
+      {target === "server" && (facts.blocker === null || facts.blocker === "pick-model") && <Through props={props} />}
       {/*
         Never gated on `blocker` — a server-side "not-ready"/"no-connections" is a
         fact about `Backend` and says nothing about whether this browser can run
@@ -1036,6 +1046,7 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
   const outline = facts.props.outline;
   if (outline === undefined || facts.parked || (facts.pending && !retryable(facts.session))) return null;
   const prompt = facts.props.heldClass;
+  const { outliner } = outline;
   return (
     <>
       <Button
@@ -1043,16 +1054,27 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
         size="sm"
         className="h-8 shrink-0"
         data-testid="suggest-detect-outline"
-        title={`${prompt === null ? "Finds the class" : `Finds “${prompt}”`} with ${outline.detector.name}, then outlines each with ${outline.outliner.name}`}
+        title={
+          outliner === null
+            ? undefined
+            : `${prompt === null ? "Finds the class" : `Finds “${prompt}”`} with ${outline.detector.name}, then outlines each with ${outliner.name}`
+        }
+        disabled={outliner === null}
+        aria-describedby={outliner === null ? OUTLINER_REASON_ID : undefined}
         onMouseDown={keepCanvasFocus}
         onClick={outline.onRun}
       >
         <Shapes aria-hidden="true" />
         <span className="@max-[48rem]:sr-only">Detect and outline</span>
       </Button>
-      {outline.outliners.length > 1 && (
+      {outliner === null && (
+        <span id={OUTLINER_REASON_ID} className="sr-only" data-testid="suggest-outliner-reason">
+          The outliner this project last used cannot outline here now. Pick one in Outline with.
+        </span>
+      )}
+      {(outline.outliners.length > 1 || outliner === null) && (
         <BarSelect
-          value={outline.outliner.id}
+          value={outliner?.id ?? null}
           options={outline.outliners.map((one) => ({
             value: one.id,
             label: one.name,
@@ -1061,11 +1083,11 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
             testId: `suggest-outliner-${one.id}`,
           }))}
           onChange={outline.onChooseOutliner}
-          label={`Outline with: ${outline.outliner.name}`}
+          label={`Outline with: ${outliner?.name ?? "choose one"}`}
           display={
             <>
               <span className="text-muted-foreground @max-[48rem]:sr-only">Outline with</span>
-              <span className="max-w-32 truncate">{outline.outliner.name}</span>
+              <span className="max-w-32 truncate">{outliner?.name ?? "Choose"}</span>
             </>
           }
           testId="suggest-outliner"
@@ -1078,6 +1100,7 @@ function DetectOutline({ facts }: { readonly facts: Facts }): JSX.Element | null
 }
 
 const ACCEPT_REASON_ID = "suggest-accept-reason";
+const OUTLINER_REASON_ID = "suggest-outliner-reason";
 
 /**
  * The count's list, for a detection on screen. Gated on the session being a
@@ -1263,24 +1286,30 @@ function activeDetector(props: SuggestBarProps): Connection | undefined {
  */
 function Through({ props }: { readonly props: SuggestBarProps }): JSX.Element | null {
   const candidates = props.candidates ?? [];
-  const active = candidates.find((one) => one.id === props.connectionId) ?? candidates[0];
-  if (active === undefined) return null;
+  const active = activeConnection(props);
   const detectors = props.onChooseDetector === undefined ? [] : (props.detectors ?? []);
   const unavailable = props.unavailableModels ?? [];
-  const hasChoice = candidates.length + detectors.length >= 2 || unavailable.length > 0;
-  if (!hasChoice || props.onChooseConnection === undefined) return <ThroughName active={active} />;
+  const hasChoice = active === undefined || candidates.length + detectors.length >= 2 || unavailable.length > 0;
+  if (!hasChoice || props.onChooseConnection === undefined) return active === undefined ? null : <ThroughName active={active} />;
   return (
     <SuggestModelPicker
       outline={candidates}
-      outlineId={active.id}
+      outlineId={active?.id ?? null}
       onChooseOutline={props.onChooseConnection}
       detect={detectors}
-      detectId={activeDetector(props)?.id ?? null}
+      detectId={props.detect?.blocker === "pick-model" ? null : (activeDetector(props)?.id ?? null)}
       unavailable={unavailable}
       className={props.heldClass}
       {...pickerHooks(props)}
     />
   );
+}
+
+/** The model a click goes through; none while a remembered one awaits a new pick. */
+function activeConnection(props: SuggestBarProps): Connection | undefined {
+  if (props.blocker === "pick-model") return undefined;
+  const candidates = props.candidates ?? [];
+  return candidates.find((one) => one.id === props.connectionId) ?? candidates[0];
 }
 
 function ThroughName({ active }: { readonly active: Connection }): JSX.Element {
@@ -1313,7 +1342,7 @@ function answeringServer(facts: Facts, pipeline: Pipeline | undefined) {
   if (pipeline !== undefined) return pipeline.detector;
   if (isDetection(facts.session)) return activeDetector(props);
   if (facts.target !== "server") return undefined;
-  return (props.candidates ?? []).find((one) => one.id === props.connectionId) ?? props.candidates?.[0];
+  return activeConnection(props);
 }
 
 function answeringName(
@@ -1321,7 +1350,7 @@ function answeringName(
   pipeline: Pipeline | undefined,
   server: { readonly name: string } | undefined,
 ): string | undefined {
-  if (pipeline !== undefined) return `${pipeline.detector.name} → ${pipeline.outliner.name}`;
+  if (pipeline !== undefined) return `${pipeline.detector.name} → ${pipeline.outliner?.name ?? ""}`;
   if (server !== undefined) return server.name;
   if (facts.target !== "browser") return undefined;
   return facts.catalogModel?.label ?? facts.readyTarget?.label;

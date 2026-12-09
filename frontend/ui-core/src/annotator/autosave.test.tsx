@@ -533,6 +533,52 @@ describe("autosave", () => {
     );
   });
 
+  it("keeps the drawing tool through its own save and the refetch that follows", async () => {
+    await open();
+    await user.click(screen.getByTestId("tool-bbox"));
+    await deleteRow(user, 0);
+
+    await wait(AUTOSAVE_MS + 100);
+    await waitFor(() => expect(saveState()).toBe("saved"));
+
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
+  });
+
+  it("keeps the drawing tool and the unsaved edit when a refused save blocks the frame change", async () => {
+    refuse = "ASSET_NOT_WRITABLE";
+    await open();
+    await user.click(screen.getByTestId("tool-bbox"));
+    await deleteRow(user, 0);
+
+    await user.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(saveState()).toBe("failed"));
+    expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(ASSET);
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
+    expect(screen.getByTestId("object-count").textContent).toBe("1");
+  });
+
+  it("still pastes on the next frame what was copied on this one, though the tool went back to Select", async () => {
+    await open();
+    await user.click(screen.getByTestId("tool-bbox"));
+    await user.click(await screen.findByTestId("object-select-0"));
+    screen.getByTestId("annotator-root").focus();
+    await user.keyboard("{Control>}c{/Control}");
+
+    await user.click(screen.getByTestId("next-asset"));
+    await waitFor(() =>
+      expect(screen.getByTestId("annotation-page").getAttribute("data-asset")).toBe(SECOND),
+    );
+    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+
+    screen.getByTestId("annotator-root").focus();
+    await user.keyboard("{Control>}v{/Control}");
+    await waitFor(() => expect(screen.getByTestId("object-count").textContent).toBe("1"));
+  });
+
   it("saves a precision nudge first and at once when the frame changes, as a patch of its geometry", async () => {
     await open();
     await user.click(await screen.findByTestId("object-select-0"));
