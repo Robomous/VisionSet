@@ -12,6 +12,7 @@ from visionset.kernel.domain import (
     CarriedExport,
     CarriedLabels,
     CarriedModality,
+    LabelKind,
     RecipePreset,
     RecipeSpec,
     SemanticEffect,
@@ -19,6 +20,7 @@ from visionset.kernel.domain import (
     Verdict,
     recipe_preset,
     resolve_augmentation,
+    sample_plan,
 )
 
 PRESETS = {preset.name: preset for preset in RECIPE_PRESETS}
@@ -98,3 +100,45 @@ def test_an_unknown_preset_names_the_catalog() -> None:
     with pytest.raises(ValueError, match="classification, detection"):
         recipe_preset("nope")
     assert recipe_preset("detection") is PRESETS["detection"]
+
+
+def _d4_element(preset: RecipePreset, variant: int) -> tuple[int, int, int, int]:
+    plan = sample_plan(preset.spec, content_hash=f"{variant:064x}", variant=1)
+    matrix = (1, 0, 0, 1)
+    for draw in plan.draws:
+        if draw.op is AugmentOp.HFLIP:
+            step = (-1, 0, 0, 1)
+        else:
+            assert draw.op is AugmentOp.ROT90
+            step = {1: (0, -1, 1, 0), 2: (-1, 0, 0, -1), 3: (0, 1, -1, 0)}[draw.quarter_turns]
+        a, b, c, d = matrix
+        e, f, g, h = step
+        matrix = (e * a + f * c, e * b + f * d, g * a + h * c, g * b + h * d)
+    return matrix
+
+
+def test_the_two_d4_presets_never_draw_the_identity_and_together_cover_six_elements() -> None:
+    identity = (1, 0, 0, 1)
+    seen = {name: set() for name in ("d4-rotations", "d4-reflections")}
+    for name, elements in seen.items():
+        for variant in range(200):
+            elements.add(_d4_element(PRESETS[name], variant))
+    assert identity not in seen["d4-rotations"] | seen["d4-reflections"]
+    assert len(seen["d4-rotations"]) == 3
+    assert len(seen["d4-reflections"]) == 3
+    assert len(seen["d4-rotations"] | seen["d4-reflections"]) == 6
+    assert (-1, 0, 0, 1) not in seen["d4-reflections"]
+
+
+@pytest.mark.parametrize("name", ["d4-rotations", "d4-reflections"])
+def test_the_d4_presets_are_refused_for_pose_and_lanes(name: str) -> None:
+    preset = PRESETS[name]
+    assert Task.POSE not in preset.tasks
+    assert LabelKind.KEYPOINTS not in preset.kinds
+    assert LabelKind.LANE not in preset.kinds
+    for kind, tasks in ((LabelKind.KEYPOINTS, {Task.POSE}), (LabelKind.LANE, None)):
+        claim = preset.model_copy(update={"kinds": (kind,)})
+        resolution = resolve_augmentation(
+            preset.spec, _carried(claim), target_tasks=None if tasks is None else frozenset(tasks)
+        )
+        assert resolution.refusals() != ()
