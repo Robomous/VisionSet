@@ -20,7 +20,7 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import validation_summary
+from visionset.cli._errors import domain_errors, validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import (
@@ -234,7 +234,8 @@ def inference_accept(
     written again; one a person deleted is. Without `--reviewed` the asset must be
     untouched, so adding more proposals to an asset already accepted into is refused.
     """
-    origin, proposals = _read(source)
+    with domain_errors():
+        origin, proposals = _read(source)
     if only is not None:
         wanted = set(only)
         proposals = [one for one in proposals if one.id in wanted]
@@ -266,11 +267,13 @@ def _read(source: str) -> tuple[ProposalOrigin, list[Proposal]]:
     if not isinstance(loaded, dict) or not isinstance(loaded.get("proposals"), list):
         raise typer.BadParameter(f"{source} is not an `inference propose --json` document")
     try:
-        origin = ProposalOrigin.model_validate(loaded.get("origin"))
         proposals = [Proposal.model_validate(one) for one in loaded["proposals"]]
     except ValidationError as exc:
         raise typer.BadParameter(validation_summary(exc)) from exc
-    return origin, proposals
+    origin_raw = loaded.get("origin")
+    if not isinstance(origin_raw, dict):
+        raise typer.BadParameter(f"{source} has no `origin` object")
+    return ProposalOrigin.read(origin_raw), proposals
 
 
 def _class_geometries(values: list[str] | None) -> dict[str, frozenset[GeometryType]] | None:

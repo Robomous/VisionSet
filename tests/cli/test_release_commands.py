@@ -19,6 +19,7 @@ from tests.cli._flow import (
     workspace,
 )
 
+from visionset.kernel import WorkspaceCorrupt
 from visionset.kernel.domain import (
     Annotation,
     Asset,
@@ -329,9 +330,11 @@ def test_an_unknown_group_by_exits_two(root: Path, tmp_path: Path) -> None:
 def test_a_sequence_split_needs_a_block_size(root: Path, tmp_path: Path) -> None:
     name = promoted_project(root, tmp_path)
     publish = ("release", "publish", "--tag", "v1.0", "-p", name, "--split", "0.7,0.15,0.15")
-    result = run(root, *publish, "--group-by", "sequence")
-    assert result.exit_code == 2, result.output
-    assert "needsablocksize" in re.sub(r"\x1b\[[0-9;]*m|[^a-z]", "", result.output)
+    result = run(root, *publish, "--group-by", "sequence", "--json")
+    assert result.exit_code == 1, result.output
+    refused = json.loads(result.stdout)["error"]
+    assert refused["code"] == "VALIDATION_ERROR"
+    assert "block_size" in refused["message"]
 
 
 def test_a_block_size_without_a_split_exits_two(root: Path, tmp_path: Path) -> None:
@@ -401,15 +404,23 @@ def test_no_split_leaves_it_null(root: Path, tmp_path: Path) -> None:
         ("0.5,0.5", "too few"),
         ("0.5,0.25,0.15,0.1", "too many"),
         ("a,b,c", "not numbers"),
-        ("0.5,0.5,0.5", "does not add up"),
     ],
 )
 def test_a_malformed_split_exits_two(root: Path, tmp_path: Path, value: str, why: str) -> None:
-    # ``SplitRecipe`` refuses the last one with a pydantic error, which is not a
-    # ``VisionSetError`` and would print a traceback.
     name = promoted_project(root, tmp_path)
     result = run(root, "release", "publish", "--tag", "v1.0", "-p", name, "--split", value)
     assert result.exit_code == 2, f"{why}: {result.output}"
+
+
+def test_a_split_that_does_not_add_up_is_the_validation_error_rest_answers(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root, "release", "publish", "--tag", "v1.0", "-p", name, "--split", "0.5,0.5,0.5", "--json"
+    )
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "VALIDATION_ERROR"
 
 
 # --- list --------------------------------------------------------------------
@@ -561,7 +572,55 @@ def test_publishing_a_clean_cut_prints_no_split_warning(root: Path, tmp_path: Pa
     assert "split" not in result.stderr.lower() and "[" not in result.stderr
 
 
-def test_a_failing_split_report_never_fails_a_committed_publish(
+def test_a_split_report_refusal_is_surfaced_and_the_publish_stays_committed(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = promoted_project(root, tmp_path)
+
+    def broken(self: ReleaseService, release_id: object) -> None:
+        raise WorkspaceCorrupt("manifest blob is gone")
+
+    monkeypatch.setattr(ReleaseService, "split_report", broken)
+    result = run(
+        root, "release", "publish", "--tag", "late", "-p", name, "--split", "0.5,0.25,0.25"
+    )
+
+    assert result.exit_code == 1, result.output
+    assert "[WORKSPACE_CORRUPT]" in result.stderr
+    assert "published and immutable" in result.stderr
+    assert re.fullmatch(r"[0-9a-f-]{36}", result.stdout.strip())
+    monkeypatch.undo()
+    assert payload(root, "release", "list", "-p", name)["items"][0]["tag"] == "late"
+
+
+def test_a_split_report_refusal_under_json_keeps_the_release_on_stdout(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    name = promoted_project(root, tmp_path)
+
+    def broken(self: ReleaseService, release_id: object) -> None:
+        raise WorkspaceCorrupt("manifest blob is gone")
+
+    monkeypatch.setattr(ReleaseService, "split_report", broken)
+    result = run(
+        root,
+        "release",
+        "publish",
+        "--tag",
+        "late",
+        "-p",
+        name,
+        "--split",
+        "0.5,0.25,0.25",
+        "--json",
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["tag"] == "late"
+    assert "[WORKSPACE_CORRUPT]" in result.stderr
+
+
+def test_a_failure_that_is_not_a_refusal_is_not_swallowed(
     root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     name = promoted_project(root, tmp_path)
@@ -574,11 +633,15 @@ def test_a_failing_split_report_never_fails_a_committed_publish(
         root, "release", "publish", "--tag", "late", "-p", name, "--split", "0.5,0.25,0.25"
     )
 
+    assert result.exit_code == 1
+    assert "published and immutable" not in result.stderr
+
+
+def test_a_release_without_a_split_recipe_publishes_silently(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "publish", "--tag", "plain", "-p", name)
     assert result.exit_code == 0, result.output
-    assert "report exploded" in result.stderr
-    assert re.fullmatch(r"[0-9a-f-]{36}", result.stdout.strip())
-    monkeypatch.undo()
-    assert payload(root, "release", "list", "-p", name)["items"][0]["tag"] == "late"
+    assert "split" not in result.stderr.lower()
 
 
 def test_publishing_with_json_prints_no_split_warning(root: Path, tmp_path: Path) -> None:

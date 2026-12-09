@@ -115,7 +115,7 @@ def _mcp(world: world_.World, monkeypatch: pytest.MonkeyPatch) -> list[Step]:
         ),
         _draft(call("set_schema_draft", classes=[CAR], based_on=1)),
         _draft(call("set_schema_draft", classes=[CAR], revision=1)),
-        _draft(call("get_schema_draft")["draft"]),
+        _draft(call("get_schema_draft")),
         _draft(call("set_schema_draft", classes=[CAR], revision=2, clear_based_on=True)),
         _version(call("publish_schema_draft", revision=2)),
         _version(call("publish_schema_draft", revision=3)),

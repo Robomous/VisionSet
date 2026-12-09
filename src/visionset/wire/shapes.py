@@ -315,6 +315,47 @@ class IngestJob(TypedDict):
 
 
 @closed
+class IngestOutcome(TypedDict):
+    source: Source
+    ingest_job_id: str
+    state: str
+    batch_id: str | None
+    batch_name: str | None
+    processed: int
+    total: int | None
+    created: int
+    deduplicated: int
+    group_label: str | None
+    kept_other_label: int
+    failed: int
+    failures: list[IngestFailure]
+
+
+@closed
+class ItemFailure(TypedDict):
+    name: str
+    reason: str
+
+
+@closed
+class BackgroundJob(TypedDict):
+    id: str
+    type: str
+    state: str
+    processed: int
+    total: int | None
+    failures: list[ItemFailure]
+    error: str | None
+    error_code: str | None
+    result: dict[str, Any]
+    cancel_requested: bool
+    attempt: int
+    created_at: str
+    started_at: str | None
+    finished_at: str | None
+
+
+@closed
 class VideoIngest(TypedDict):
     import_id: str
     source_id: str

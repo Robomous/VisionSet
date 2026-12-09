@@ -253,9 +253,7 @@ def test_a_document_with_one_forged_proposal_stores_none_of_the_genuine_ones(
     assert _snapshot(root, job, asset) == ([], AssetProgress.UNANNOTATED)
 
 
-@pytest.mark.parametrize(
-    "text", ["not json", "[]", json.dumps({"origin": {}, "proposals": []}), "{}"]
-)
+@pytest.mark.parametrize("text", ["not json", "[]", "{}"])
 def test_a_document_that_is_not_a_proposal_set_is_a_usage_error_and_writes_nothing(
     root: Path, tmp_path: Path, text: str
 ) -> None:

@@ -55,6 +55,7 @@ from visionset.kernel.domain import (
     counted_selection,
     derived_name,
     normalize_name,
+    require_one_batch_target,
 )
 from visionset.kernel.errors import (
     BatchNotFound,
@@ -420,10 +421,9 @@ class VideoImportService:
 
         ``batch_id`` names a draft that already exists — the way a second clip
         joins the first one's batch — and ``batch_name`` names one commit will
-        create. At most one of them is meaningful; ``batch_id`` wins if both
-        arrive, which is ``IngestService.enqueue``'s rule and this is the second
-        caller of it rather than a second policy. Neither means the batch takes
-        the source's own name.
+        create. Giving both is refused, by the same
+        :func:`~visionset.kernel.domain.require_one_batch_target` ``IngestService.enqueue``
+        calls. Neither means the batch takes the source's own name.
 
         **Every one of those is checked here, not at commit**, and that
         placement is the point. ``batch_name`` is normalized so a blank one is
@@ -460,11 +460,13 @@ class VideoImportService:
                 one session may hold, or frames larger than one may decode.
             InvalidName: ``display_name``, or a provided ``batch_name`` or
                 ``group_label``, is blank once stripped.
-            ValueError: the declared metadata or cut parameters are not usable —
+            ValueError: both ``batch_id`` and ``batch_name`` were given, or the
+                declared metadata or cut parameters are not usable —
                 a non-positive rate, a scale outside 1-100, a selection that
                 holds no grid point at all, or counts that are combined with a
                 rate or ranges, overlap, or reach outside the clip.
         """
+        require_one_batch_target(batch_id, batch_name)
         # Built before the bounds are asked anything, because it is what they
         # have to be asked *about*. A ``VideoProvenance`` is a frozen value in
         # memory: constructing one opens no transaction, writes no row and

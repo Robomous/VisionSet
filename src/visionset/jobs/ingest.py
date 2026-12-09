@@ -25,8 +25,10 @@ assets deduplicate by content, so ingesting the same source again creates nothin
 But the orphan sweep must not re-queue this job: a run left at ``running`` is not
 resumable (``INGEST_TRANSITIONS`` has no ``running -> running``, so the crash
 evidence is never overwritten), and a re-queued job would only fail on that
-refusal. After a crash there is one failed job row and the run stays at
-``running``; the remedy is to ingest the source again.
+refusal. After a killed process there is one failed job row and the run stays at
+``running``; the remedy is to ingest the source again. An interrupt the process
+survives long enough to unwind (Ctrl-C, ``SystemExit``) settles the run as
+``failed`` instead, and that one resumes.
 """
 
 from __future__ import annotations

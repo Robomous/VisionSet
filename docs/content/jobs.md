@@ -170,16 +170,27 @@ put back each other's progress. That service is all-or-nothing, so a guard that 
 the labels back with it - which is the honest outcome, since the move they implied was derived
 from a state nobody is in.
 
-The job's own `state` takes the same guard: `start`, `complete` and `start_if_pending` write
-through `UnitOfWork.set_job_state`, which updates only the `state` column and only if it is still
-what the call read. A job that was completed while one of them was deciding is not reopened; the
-call raises `StaleWrite` (`start_if_pending` answers `False`).
+The job's own `state` takes the same guard: `start` and `complete` write through
+`UnitOfWork.set_job_state`, which updates only the `state` column and only if it is still what
+the call read. A job that was completed while one of them was deciding is not reopened; the call
+raises `StaleWrite`.
 
 A guard on the row a call writes cannot see a row it only read, so the two decisions that span
 rows are held explicitly. Once its own checks pass, a write into a job - `mark` and every label
 write - rewrites the job's state onto itself, guarded, which takes the write lock on a job
 confirmed open; a `complete` that committed in between makes it raise `JobFinished`. A `mark` that
-changes nothing returns before that and takes no lock. `complete` re-reads the progress after
+changes nothing returns before that and takes no lock, and so does an `add` of no labels.
+
+**Starting a job inside the write.** `JobService.starting_on_write(job_id)` is a context manager
+for a surface that starts a job on its caller's behalf (MCP does; REST and the CLI keep an explicit
+`start`). Inside it, the guarded write above moves the named job from `pending` to `in_progress`
+instead of onto itself, through the same `JOB_TRANSITIONS` edge, and `complete` makes both hops in
+its one transaction. The start therefore commits or rolls back with the write: a refused write -
+an unknown annotation id, an asset whose labeling is over, a closed batch, an unsettled
+`complete` - leaves the job `pending`. The handle's `started` turns `True` only once a transaction
+that made the move has committed; a job another caller started first reads `False`, and a
+`completed` one is refused by `JobFinished` as above. The seam is scoped to the calling thread or
+task and ends with its block. `complete` re-reads the progress after
 its own guarded write, under that lock, and raises `JobNotComplete` if an asset was moved back
 in the meantime. Either way a completed job never holds an unsettled asset.
 
@@ -435,7 +446,7 @@ GET  /jobs/{id}                                   → 200 JobOut
 GET  /jobs/{id}/progress                          → 200 ProgressCounts
 POST /jobs/{id}/start                             → 200 JobOut
 POST /jobs/{id}/complete                          → 200 JobOut
-GET  /jobs/{id}/next?n=                           → 200 AssetPage
+GET  /jobs/{id}/next?n=                           → 200 AssetPage (`n` defaults to 10, as `count` and `-n` do)
 PUT  /jobs/{id}/assets/{asset_id}/progress        → 200 AssetProgressOut
 POST /jobs/{id}/confirm-pre-labeled               → 200 PreLabelConfirmationOut
 POST /jobs/{id}/pre-label                         → 202 BackgroundJobOut, Location: the row

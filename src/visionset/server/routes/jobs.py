@@ -40,9 +40,11 @@ from visionset.kernel.domain import (
     LabelPolicy,
 )
 from visionset.kernel.errors import (
+    InvalidSequenceRange,
     ProposalMismatch,
 )
 from visionset.kernel.services import JobService, ProposalService, TrackService
+from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -292,7 +294,8 @@ def complete_job(workspace: WorkspaceDep, job_id: UUID) -> JobOut:
     A job that is not `in_progress` is 409 `INVALID_TRANSITION`, and a batch that
     is not open for annotation is 409 `BATCH_NOT_IN_ANNOTATION`. Neither has a
     remedy on this route: `completed` is where the table ends, so settled work is
-    corrected through a new batch rather than reopened.
+    corrected through a new batch rather than reopened. A job another call moved
+    while this one was deciding is 409 `STALE_WRITE`: read it again.
 
     Completing a job does not complete its batch — `POST /batches/{id}/complete`
     derives that from all of them.
@@ -321,7 +324,7 @@ def assign_job(workspace: WorkspaceDep, job_id: UUID, body: JobAssign) -> JobOut
 
 @router.get("/{job_id}/next", responses=documented(404))
 def next_pending_assets(
-    workspace: WorkspaceDep, job_id: UUID, n: PendingCountQuery = 1
+    workspace: WorkspaceDep, job_id: UUID, n: PendingCountQuery = NEXT_PENDING_DEFAULT
 ) -> AssetPage:
     """The next assets waiting to be labeled, in the batch's own order.
 
@@ -610,7 +613,7 @@ def accept_track_proposals(
     try:
         origin = body.origin.to_domain()
         tracks = [one.to_domain() for one in body.tracks]
-    except ValueError as exc:
+    except (ValueError, InvalidSequenceRange) as exc:
         raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
     return TrackProposalAcceptanceOut.of(
         TrackService(workspace).accept_proposals(job_id, origin, tracks)

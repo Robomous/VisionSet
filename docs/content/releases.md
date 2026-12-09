@@ -1865,9 +1865,10 @@ visionset target list
 how it is written everywhere, and one flag means one refusal to word. `--seed` stays separate; it is
 not a fraction, and without `--split` it is refused as exit 2 because it would change nothing.
 `--group-by group_label` [keeps a group in one fold](#keeping-a-group-in-one-fold) and is refused
-the same way without `--split`. Fractions that do not add up are exit 2 - `SplitRecipe` refuses
-them with a pydantic error, which is not a `VisionSetError` - so the CLI parses the recipe before
-the call.
+the same way without `--split`. A string that is not three numbers is exit 2, a usage error. Fractions that do not
+add up, or `--group-by sequence` with no `--block-size`, are the `VALIDATION_ERROR` REST and MCP
+answer for the same recipe, at exit 1: `SplitRecipe` decides, and the CLI reports its refusal the
+way it reports any other.
 
 **A tag is case-sensitive where a project name is not.** Both comparisons live in the kernel beside
 the index that enforces them (`ReleaseService.get_by_tag`, `ProjectService.get_by_name`), because

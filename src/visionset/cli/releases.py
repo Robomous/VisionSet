@@ -33,13 +33,15 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import EXIT_ANSWER_IS_NO, validation_summary
+from visionset.cli._errors import EXIT_ANSWER_IS_NO, refused_input, validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._quality import print_quality
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
+from visionset.kernel import NoSplitRecipe, VisionSetError
 from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitWarning
+from visionset.kernel.error_codes import error_code
 from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
     ProjectService,
@@ -63,12 +65,11 @@ def _split_of(
     group_by: SplitGrouping | None = None,
     block_size: int | None = None,
 ) -> SplitRecipe | None:
-    """``"0.7,0.15,0.15"`` as a recipe, or a usage error saying what is wrong.
+    """``"0.7,0.15,0.15"`` as a recipe.
 
-    ``SplitRecipe`` refuses fractions that do not add up, with a pydantic
-    ``ValidationError`` — not a ``VisionSetError``, so it would surface only as a
-    generic failure rather than the reason. Caught here and re-raised as Click's own refusal,
-    which is what exit 2 is for.
+    A string that is not three numbers, or a flag with nothing to apply to, is a
+    usage error (exit 2). A recipe the domain refuses, such as fractions that do
+    not add up, is the same ``VALIDATION_ERROR`` REST and MCP answer, at exit 1.
     """
     if value is None:
         if seed is not None:
@@ -95,18 +96,26 @@ def _split_of(
             block_size=block_size,
         )
     except ValidationError as exc:
-        raise typer.BadParameter(f"--split {value!r}: {validation_summary(exc)}") from exc
+        raise refused_input(f"--split {value!r}: {validation_summary(exc)}") from exc
     except ValueError as exc:
-        raise typer.BadParameter(f"--split {value!r}: {exc}") from exc
+        raise refused_input(f"--split {value!r}: {exc}") from exc
 
 
-def _split_warnings(releases: ReleaseService, release_id: UUID) -> tuple[SplitWarning, ...]:
-    """The cut's warnings, or none: they are advice, and the release is already committed."""
+def _split_warnings(
+    releases: ReleaseService, release_id: UUID
+) -> tuple[tuple[SplitWarning, ...], VisionSetError | None]:
+    """The cut's warnings, and the refusal that kept them from being computed, if any.
+
+    The release is already committed, so a refusal is returned for the caller to
+    report after the publish result, never raised here. A release without a split
+    recipe has nothing to warn about, which is not a failure.
+    """
     try:
-        return releases.split_report(release_id).warnings
-    except Exception as exc:  # noqa: BLE001
-        note(f"Warning: the split report could not be computed ({exc}); run release split-report.")
-        return ()
+        return releases.split_report(release_id).warnings, None
+    except NoSplitRecipe:
+        return (), None
+    except VisionSetError as exc:
+        return (), exc
 
 
 @release_app.command("publish")
@@ -172,7 +181,9 @@ def release_publish(
 
     With ``--split``, what the cut turned out to be is warned about here (not
     under ``--json``) and shown in full by ``release split-report``; a warning
-    never stops a publish.
+    never stops a publish. If the report itself cannot be computed, the release
+    is still published and reported, the refusal and its code go to stderr, and
+    the exit status is 1: a check that did not run is not a clean cut.
 
     With ``--group-by sequence``, refused (``SEQUENCE_SPLIT_REFUSED``) when no
     asset sits in a sequence, or when the blocks leave a requested fold empty.
@@ -189,9 +200,12 @@ def release_publish(
         published = releases.publish(
             dataset.id, tag, split=recipe, allow_unreviewed=allow_unreviewed
         )
-        warnings = _split_warnings(releases, published.id) if recipe is not None else ()
+        warnings, unchecked = (
+            _split_warnings(releases, published.id) if recipe is not None else ((), None)
+        )
     if json_out:
         document(wire.release(published))
+        _report_unchecked_split(unchecked)
         return
     note(
         f"Published {published.tag!r}: {published.asset_count} asset(s), "
@@ -211,6 +225,17 @@ def release_publish(
     for warning in warnings:
         note(f"Warning: {warning.message} [{warning.code}]")
     typer.echo(str(published.id))
+    _report_unchecked_split(unchecked)
+
+
+def _report_unchecked_split(unchecked: VisionSetError | None) -> None:
+    if unchecked is None:
+        return
+    note(
+        f"The release is published and immutable, but its split report could not be computed "
+        f"[{error_code(unchecked)}]: {unchecked}. Run `release split-report`."
+    )
+    raise typer.Exit(1)
 
 
 @release_app.command("list")

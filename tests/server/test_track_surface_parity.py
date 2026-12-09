@@ -107,6 +107,7 @@ def test_every_surface_proposes_and_accepts_the_same_tracks(
             end=5,
         )
     )
+    assert cli.pop("run_id") != run
     assert cli == rest
     assert mcp.pop("run_id") != run
     assert mcp == rest

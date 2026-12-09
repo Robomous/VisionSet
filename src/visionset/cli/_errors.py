@@ -55,7 +55,12 @@ from visionset.kernel import (
     SchemaChangeWouldOrphan,
     VisionSetError,
 )
-from visionset.kernel.error_codes import error_code, error_detail, unexpected_error
+from visionset.kernel.error_codes import (
+    VALIDATION_ERROR,
+    error_code,
+    error_detail,
+    unexpected_error,
+)
 from visionset.kernel.services import WORKSPACE_ENV_VAR
 
 DEBUG_ENV_VAR: Final = "VISIONSET_DEBUG"
@@ -244,6 +249,16 @@ def domain_errors() -> Iterator[None]:
         if hint is not None:
             typer.echo(hint, err=True)
         raise typer.Exit(code=EXIT_DOMAIN_ERROR) from exc
+
+
+def refused_input(message: str) -> typer.Exit:
+    """A value the domain refused, reported as REST and MCP report it.
+
+    Exit 1 and ``VALIDATION_ERROR`` under ``--json``, where option syntax Click
+    cannot parse is exit 2. The caller raises the result.
+    """
+    _report(VALIDATION_ERROR, message, None)
+    return typer.Exit(code=EXIT_DOMAIN_ERROR)
 
 
 def unexpected_failure(exc: Exception) -> typer.Exit:

@@ -92,7 +92,7 @@ def test_a_draft_holds_an_unfinished_spec(monkeypatch: pytest.MonkeyPatch, tmp_p
 
     payload(call("set_schema_draft", project=named, classes=[{**FACE, "keypoints": unfinished}]))
 
-    draft = payload(call("get_schema_draft", project=named))["draft"]
+    draft = payload(call("get_schema_draft", project=named))
     assert draft["classes"][0]["keypoints"] == unfinished
 
 

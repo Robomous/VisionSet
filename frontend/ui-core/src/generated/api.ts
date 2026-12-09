@@ -2043,7 +2043,8 @@ export interface paths {
          *     A job that is not `in_progress` is 409 `INVALID_TRANSITION`, and a batch that
          *     is not open for annotation is 409 `BATCH_NOT_IN_ANNOTATION`. Neither has a
          *     remedy on this route: `completed` is where the table ends, so settled work is
-         *     corrected through a new batch rather than reopened.
+         *     corrected through a new batch rather than reopened. A job another call moved
+         *     while this one was deciding is 409 `STALE_WRITE`: read it again.
          *
          *     Completing a job does not complete its batch — `POST /batches/{id}/complete`
          *     derives that from all of them.

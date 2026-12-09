@@ -265,7 +265,7 @@ def test_an_ingest_from_a_command_or_a_tool_sends_what_a_background_ingest_sends
     queued, command, tool = _assert_parity(enabled)
     assert command.metrics == {**command.metrics, "created_asset_count": 3.0, "asset_count": 3.0}
     assert command.metrics["processed_count"] == 3.0
-    assert command.tags["visionset.ingest_job_id"] == printed["job_id"]
+    assert command.tags["visionset.ingest_job_id"] == printed["ingest_job_id"]
     assert tool.tags["visionset.ingest_job_id"] == answered["ingest_job_id"]
     assert tool.tags["visionset.batch_id"] == answered["batch_id"]
     for run in (command, tool):

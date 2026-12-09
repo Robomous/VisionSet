@@ -23,11 +23,12 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import validation_summary
+from visionset.cli._errors import domain_errors, validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import MinimumConfidenceOption, PromptOption
-from visionset.inference import named_prompt, propose_tracks
+from visionset.inference import named_prompt, record_tracking_run
+from visionset.kernel import InvalidSequenceRange, ProposalMismatch, TrackProposalsNotReady
 from visionset.kernel.domain import (
     MAX_ASSOCIATION_GAP,
     MAX_TRACKING_OCCURRENCES,
@@ -419,23 +420,24 @@ def track_propose(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Ask a detector to follow objects through a range of a sequence. Writes nothing.
+    """Ask a detector to follow objects through a range of a sequence. Writes no track.
+
+    The run is recorded under a run id, so `track proposals` reads it again.
 
     Boxes of one class are linked frame to frame by overlap, deterministically; a
     position the detector found nothing at is a gap, never filled in. Save `--json`
     output to a file and pass it to `track accept-proposals` to store some or all.
     """
-    if start > end:
-        raise typer.BadParameter("--start must not be after --end")
     if iou_threshold <= 0.0:
         raise typer.BadParameter("--iou-threshold must be above 0")
     with opened_workspace(workspace) as service:
+        sequence = SequenceRange(source_id=source, start=start, end=end)
         connection_id = InferenceConnectionService(service).resolve(connection).id
-        proposed = propose_tracks(
+        run_id, proposed = record_tracking_run(
             service,
             job_id=job,
             connection_id=connection_id,
-            sequence=SequenceRange(source_id=source, start=start, end=end),
+            sequence=sequence,
             parameters=AssociationParameters(
                 iou_threshold=iou_threshold, max_gap=max_gap, minimum_track_length=min_track_length
             ),
@@ -444,10 +446,15 @@ def track_propose(
             minimum_confidence=min_confidence,
             on_progress=lambda done, total: note(f"Tracking {done}/{total} occurrence(s)."),
         )
-    assert proposed is not None
+    if proposed is None:
+        with domain_errors():
+            raise TrackProposalsNotReady(
+                f"tracking run {run_id} was cancelled and proposed nothing; propose again"
+            )
     if json_out:
-        document(wire.track_proposal_set(proposed))
+        document(wire.track_proposal_run(run_id, proposed))
         return
+    note(f"Tracking run {run_id}; read it again with `track proposals`.")
     _print_proposals(proposed)
 
 
@@ -519,7 +526,8 @@ def track_accept_proposals(
     An edited track is refused, and so is one made against pixels, a schema pin or
     a model revision that has since changed. A track already stored is not written twice.
     """
-    origin, tracks = _read_proposals(source)
+    with domain_errors():
+        origin, tracks = _read_proposals(source)
     if only is not None:
         wanted = set(only)
         tracks = [one for one in tracks if one.id in wanted]
@@ -558,5 +566,7 @@ def _read_proposals(source: str) -> tuple[TrackProposalOrigin, list[TrackProposa
         )
     except ValidationError as exc:
         raise typer.BadParameter(validation_summary(exc)) from exc
+    except InvalidSequenceRange as exc:
+        raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
     except ValueError as exc:
         raise typer.BadParameter(str(exc)) from exc

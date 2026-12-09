@@ -447,8 +447,8 @@ workspace](recovery.md#interrupted-work) lists what a crash leaves on the Vision
 
 ## Command line and MCP
 
-The CLI and the MCP server never queue a job: they run the work in their own process and wait for
-it. The commands and tools below open runs too, with the names, allowlists and rules described under
+The CLI and the MCP server never queue a job for the dispatcher: they run the work in their own process and wait for
+it (an export still leaves its settled `export.release` row, so a recipe's usage counts it). The commands and tools below open runs too, with the names, allowlists and rules described under
 [background jobs](#background-jobs). The same operation sends the same tags, parameters, metrics and
 [release lineage](#release-lineage) wherever it ran, except as listed here.
 

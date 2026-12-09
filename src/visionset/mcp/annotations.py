@@ -11,9 +11,10 @@ would be reasoning about nothing. So ``AnnotationInput`` omits it, exactly as
 union.
 
 All three writes **start the job they are addressed to**, if nobody has, and say
-so in ``job_started`` — the reasoning is in ``_autostart``. The gate is still the
-batch being ``in_annotation``, which is what refuses when the write is not allowed
-at all.
+so in ``job_started`` — the reasoning is in ``_autostart``. The start is part of
+the write's transaction, so a refused write leaves the job as it was. The gate is
+still the batch being ``in_annotation``, which is what refuses when the write is
+not allowed at all.
 
 All three writes are **one transaction and all-or-nothing**: a batch of ten
 annotations with one bad geometry writes none of them. When that happens the
@@ -37,7 +38,7 @@ from typing_extensions import TypedDict
 from visionset import wire
 from visionset.inference import offers_of
 from visionset.kernel.services import AnnotationService
-from visionset.mcp._autostart import autostarted
+from visionset.mcp._autostart import autostarting
 from visionset.mcp._errors import from_arguments
 from visionset.mcp._resolve import identifier
 from visionset.mcp._workspace import opened_workspace
@@ -101,7 +102,8 @@ def add_annotations(
 
     Writing an annotation moves its asset to `annotated` on its own, and starts
     the job if nobody had — `job_started` in the answer says whether that
-    happened, so you never have to mark a job as being worked on yourself.
+    happened, so you never have to mark a job as being worked on yourself. A
+    refused write starts nothing.
     An empty list writes nothing, starts nothing and answers `total: 0`; the job
     must still exist and its batch be `in_annotation`.
     Refuses if the job's batch is not `in_annotation`, and if any single item is
@@ -118,11 +120,11 @@ def add_annotations(
         sources = [a.source() for a in annotations]
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved) if domain else False
-        written = AnnotationService(workspace).add(
-            resolved, domain, suggested_by=sources, offers_of=offers_of
-        )
-    return {**wire.page([wire.annotation(a) for a in written]), "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            written = AnnotationService(workspace).add(
+                resolved, domain, suggested_by=sources, offers_of=offers_of
+            )
+    return {**wire.page([wire.annotation(a) for a in written]), "job_started": start.started}
 
 
 def update_annotations(
@@ -160,9 +162,9 @@ def update_annotations(
         domain = [a.to_domain() for a in annotations]
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved)
-        written = AnnotationService(workspace).update(resolved, domain)
-    return {**wire.page([wire.annotation(a) for a in written]), "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            written = AnnotationService(workspace).update(resolved, domain)
+    return {**wire.page([wire.annotation(a) for a in written]), "job_started": start.started}
 
 
 def delete_annotations(
@@ -186,9 +188,9 @@ def delete_annotations(
     """
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved)
-        removed = AnnotationService(workspace).delete(
-            resolved,
-            [identifier(a, what="annotation_ids") for a in annotation_ids],
-        )
-    return {"deleted": removed, "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            removed = AnnotationService(workspace).delete(
+                resolved,
+                [identifier(a, what="annotation_ids") for a in annotation_ids],
+            )
+    return {"deleted": removed, "job_started": start.started}

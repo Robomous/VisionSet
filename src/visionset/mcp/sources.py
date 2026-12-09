@@ -28,7 +28,9 @@ first place. The finished job comes back in the answer. If a call is cut off par
 way, the remedy is to call ``ingest`` again — registration is idempotent on the
 directory, content addressing means the re-run creates no asset it created
 before, and a run that finds nothing new creates no batch. That is the same
-argument that gave the CLI no ``--resume``.
+argument that gave the CLI no ``--resume``. A run interrupted in a live process
+settles its own row as ``failed`` on the way out; only a killed process leaves one
+at ``running``.
 """
 
 from __future__ import annotations
@@ -39,8 +41,7 @@ from typing import Annotated, Any, Final
 from uuid import UUID
 
 from mcp.server.mcpserver import Context
-from pydantic import ConfigDict, Field, ValidationError, with_config
-from typing_extensions import TypedDict
+from pydantic import Field, ValidationError
 
 from visionset import wire
 from visionset.jobs import ingest as ingest_job
@@ -51,6 +52,7 @@ from visionset.kernel.domain import (
     ScanFrame,
     VideoImport,
     VideoSampling,
+    require_one_batch_target,
     video_sampling,
 )
 from visionset.kernel.ports import names_a_protocol
@@ -73,22 +75,6 @@ NOT_A_DIRECTORY_OR_CLIP: Final = (
     "given), or the path of one video file on this machine, which is decoded by the "
     "system video decoder. Re-encoding or extracting the clip yourself is not a substitute."
 )
-
-
-closed = with_config(ConfigDict(extra="forbid"))
-
-
-@closed
-class Ingested(TypedDict):
-    source: shapes.Source
-    ingest_job_id: str
-    batch_id: str | None
-    created: int
-    deduplicated: int
-    group_label: str | None
-    kept_other_label: int
-    failed: int
-    failures: list[shapes.IngestFailure]
 
 
 def ingest(
@@ -201,7 +187,7 @@ def ingest(
         ),
     ] = 100,
     ctx: Context[Any, Any] | None = None,
-) -> Ingested | shapes.VideoIngest | Refusal:
+) -> shapes.IngestOutcome | shapes.VideoIngest | Refusal:
     """Ingest a directory of images or point-cloud scans, or one video file, into one batch.
 
     Blocks until done. Refused before any work if the path is a URL, is missing,
@@ -228,10 +214,10 @@ def ingest(
     `batch_id` is what `approve_batch` takes next. `ingest_job_id` names this run
     only: no tool reads it back, and it is not an annotation job.
     """
-    if batch_id is not None and batch_name is not None:
-        return refused(
-            "`batch_id` fills an existing batch and `batch_name` names a new one; give one"
-        )
+    try:
+        require_one_batch_target(batch_id, batch_name)
+    except ValueError as exc:
+        return refused(str(exc))
     if names_a_protocol(path):
         return refused(f"{path!r} is a URL or protocol, not a path. {NOT_A_DIRECTORY_OR_CLIP}")
     # Absolute before anything is said about it: a relative path means the server
@@ -293,20 +279,8 @@ def ingest(
                 registered.id, batch_id=target, batch_name=batch_name, group_label=group_label
             )
             run.ingested(result, workspace)
-    return {
-        "source": wire.source(registered),
-        # Not `job_id`: an agent reading that key tries it on `get_job` and is
-        # refused, because the two words name different things and only one of
-        # them is reachable. Observed on a real agent run.
-        "ingest_job_id": str(result.job_id),
-        "batch_id": None if result.batch_id is None else str(result.batch_id),
-        "created": result.created,
-        "deduplicated": result.deduplicated,
-        "group_label": result.group_label,
-        "kept_other_label": result.kept_other_label,
-        "failed": result.failed,
-        "failures": [wire.ingest_failure(f) for f in result.failures],
-    }
+        job = IngestService(workspace).get(result.job_id)
+    return wire.ingest_outcome(result, job, registered)
 
 
 def _ingest_clip(

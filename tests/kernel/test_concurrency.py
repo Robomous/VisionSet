@@ -471,14 +471,9 @@ class _GatedOnFirstReadJobService(JobService):
     """A `JobService` that stops right after reading the job, before deciding
     anything about it.
 
-    `start_if_pending` calls `require_job` exactly once, at the top, before it
-    has looked at the state it got back — the seam that puts the gate on the
-    same side of the read the old two-call auto-start's race actually lived
-    on. Gating `require_open_batch` instead (later in the same call) would put
-    the gate after `start_if_pending` has already committed, in memory, to
-    what it read — too late to tell the fixed one-read version apart from the
-    old read-then-start version, which also does its deciding read before
-    that point.
+    `mark` calls `require_job` exactly once, at the top, before it has looked at
+    the state it got back, so a start committed while it waits lands between the
+    read a seamed write decides from and the guarded write that moves the job.
     """
 
     def __init__(
@@ -499,28 +494,24 @@ class _GatedOnFirstReadJobService(JobService):
         return job
 
 
-def test_the_autostart_check_racing_an_explicit_start_reports_rather_than_raises(
+def test_a_seamed_write_racing_an_explicit_start_reports_rather_than_raises(
     tmp_path: Path,
 ) -> None:
-    """The gap MCP's auto-start used to leave open, closed by deciding once.
+    """A start landing between a seamed write's read and its write is somebody else's.
 
-    Before `JobService.start_if_pending` existed, the adapter read the job's
-    state (`get`) and moved it (`start`) as two separate calls. A `start()`
-    landing in the gap between them left the second call re-reading the job as
-    `in_progress` and raising `InvalidTransition` for a job an agent had every
-    right to write into — the crash `mcp/_autostart.py`'s own tests guard
-    against not happening on the *agent's* side of the race, and this is the
-    other side. (Verified: swapping `start_if_pending`'s body back to
-    `get`-then-`start` under this same gate reproduces the raise; this test
-    fails on that version and passes on the fixed one.)
-
-    `start_if_pending` reads once and decides from that read, so it never
-    re-reads and never disagrees with itself — an explicit `start()` landing
-    in the same gap makes the guarded write refuse, and the gated caller
-    reports a plain `False` rather than raising: someone else started it.
+    The write read the job as `pending`; by the time it writes, an explicit
+    `start()` has committed. The guarded move refuses, the hold carries on from
+    the stored `in_progress`, the write lands, and `started` is a plain `False`
+    rather than an `InvalidTransition` for a job the caller had every right to
+    write into.
     """
     root = tmp_path / "ws"
     job_id = _pending_job(root)
+    workspace = WorkspaceService.open(root)
+    try:
+        (asset_id,) = JobService(workspace).get(job_id).progress
+    finally:
+        workspace.close()
 
     arrived = threading.Event()
     go = threading.Event()
@@ -530,7 +521,9 @@ def test_the_autostart_check_racing_an_explicit_start_reports_rather_than_raises
         workspace = WorkspaceService.open(root)
         try:
             service = _GatedOnFirstReadJobService(workspace, arrived=arrived, go=go)
-            outcome[0] = service.start_if_pending(job_id)
+            with service.starting_on_write(job_id) as start:
+                service.mark(job_id, asset_id, AssetProgress.SKIPPED)
+            outcome[0] = start.started
         except BaseException as exc:  # noqa: BLE001 - reported on the main thread
             outcome[0] = exc
         finally:
@@ -555,7 +548,9 @@ def test_the_autostart_check_racing_an_explicit_start_reports_rather_than_raises
     assert outcome[0] is False, outcome[0]
     workspace = WorkspaceService.open(root)
     try:
-        assert JobService(workspace).get(job_id).state is AnnotationJobState.IN_PROGRESS
+        job = JobService(workspace).get(job_id)
+        assert job.state is AnnotationJobState.IN_PROGRESS
+        assert job.progress[asset_id] is AssetProgress.SKIPPED
     finally:
         workspace.close()
 
@@ -599,7 +594,7 @@ def _complete_elsewhere(root: Path, job_id: UUID) -> None:
         workspace.close()
 
 
-@pytest.mark.parametrize("operation", ["start", "start_if_pending"])
+@pytest.mark.parametrize("operation", ["start", "starting_on_write"])
 def test_a_completed_job_is_not_reopened_by_a_start_decided_before_it_completed(
     tmp_path: Path, operation: str
 ) -> None:
@@ -608,12 +603,15 @@ def test_a_completed_job_is_not_reopened_by_a_start_decided_before_it_completed(
 
     workspace = WorkspaceService.open(root)
     try:
+        (asset_id,) = JobService(workspace).get(job_id).progress
         service = _AfterFirstReadJobService(workspace, lambda: _complete_elsewhere(root, job_id))
         if operation == "start":
             with pytest.raises(StaleWrite):
                 service.start(job_id)
         else:
-            assert service.start_if_pending(job_id) is False
+            with service.starting_on_write(job_id) as start, pytest.raises(JobFinished):
+                service.mark(job_id, asset_id, AssetProgress.ANNOTATED)
+            assert start.started is False
         assert JobService(workspace).get(job_id).state is AnnotationJobState.COMPLETED
     finally:
         workspace.close()

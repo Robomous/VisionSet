@@ -18,6 +18,7 @@ import typer
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.jobs.artifacts import ArtifactUnavailable, job_artifact
 from visionset.kernel.domain import BackgroundJob, BackgroundJobState
 from visionset.kernel.errors import BackgroundJobNotFound
 from visionset.kernel.services import WorkspaceService
@@ -35,25 +36,6 @@ _NONE: Final = "-"
 
 def _moment(when: Any) -> str | None:
     return None if when is None else wire._moment(when)  # noqa: SLF001
-
-
-def _document(job: BackgroundJob) -> dict[str, Any]:
-    return {
-        "id": str(job.id),
-        "type": job.type,
-        "state": job.state.value,
-        "processed": job.processed,
-        "total": job.total,
-        "failures": [{"name": f.name, "reason": f.reason} for f in job.failures],
-        "error": job.error,
-        "error_code": job.error_code,
-        "result": job.result,
-        "cancel_requested": job.cancel_requested,
-        "attempt": job.attempt,
-        "created_at": _moment(job.created_at),
-        "started_at": _moment(job.started_at),
-        "finished_at": _moment(job.finished_at),
-    }
 
 
 def _row(job: BackgroundJob) -> tuple[str, ...]:
@@ -87,7 +69,7 @@ def background_job_list(
     with opened_workspace(workspace) as service:
         found = service.job_queue.list(states=state)
     if json_out:
-        document(wire.page([_document(job) for job in found]))
+        document(wire.page([wire.background_job(job) for job in found]))
         return
     table(_COLUMNS, [_row(job) for job in found])
 
@@ -100,7 +82,7 @@ def background_job_show(
     with opened_workspace(workspace) as service:
         found = _require(service, job)
     if json_out:
-        document(_document(found))
+        document(wire.background_job(found))
         return
     table(_COLUMNS, [_row(found)])
     if found.error:
@@ -124,17 +106,10 @@ def background_job_artifact(
     """
     with opened_workspace(workspace) as service:
         found = _require(service, job)
-        if found.state is not BackgroundJobState.SUCCEEDED:
-            raise typer.BadParameter(
-                f"job {job} is {found.state.value} and has produced no artifact"
-            )
-        relative = found.result.get("archive")
-        if not isinstance(relative, str):
-            raise typer.BadParameter(f"job {job} produced no downloadable artifact")
-        root = service.root
-        source = (root / relative).resolve()
-        if not source.is_relative_to(root) or not source.is_file():
-            raise typer.BadParameter(f"the artifact for job {job} is no longer on disk")
+        try:
+            source = job_artifact(service.root, found)
+        except ArtifactUnavailable as refusal:
+            raise typer.BadParameter(str(refusal)) from refusal
         destination = out if out is not None else Path(source.name)
         if destination.exists() or destination.is_symlink():
             raise typer.BadParameter(f"{destination} already exists; choose another --out")

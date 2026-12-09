@@ -27,6 +27,7 @@ from uuid import UUID
 from fastapi import HTTPException, Query, status
 from fastapi.responses import FileResponse
 
+from visionset.jobs.artifacts import ArtifactRefusal, ArtifactUnavailable, job_artifact
 from visionset.kernel.domain import BackgroundJob, BackgroundJobState
 from visionset.kernel.errors import BackgroundJobNotFound
 from visionset.server.dependencies import WorkspaceDep, protected_router
@@ -168,29 +169,15 @@ def get_background_job_artifact(workspace: WorkspaceDep, job_id: UUID) -> FileRe
     branch on.
     """
     job = _require(workspace, job_id)
-    if job.state is not BackgroundJobState.SUCCEEDED:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=(
-                f"job {job_id} is {job.state} and has produced no artifact; "
-                f"poll GET /background-jobs/{job_id} until it has succeeded"
-            ),
-        )
-    relative = job.result.get("archive")
-    if not isinstance(relative, str):
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"job {job_id} produced no downloadable artifact",
-        )
-    root = workspace.root
-    path = (root / relative).resolve()
-    # `is_relative_to`, before `is_file`: the containment check must not be a
-    # thing a missing file lets us skip.
-    if not path.is_relative_to(root) or not path.is_file():
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"the artifact for job {job_id} is no longer on disk",
-        )
+    try:
+        path = job_artifact(workspace.root, job)
+    except ArtifactUnavailable as refusal:
+        if refusal.reason is ArtifactRefusal.NOT_SUCCEEDED:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"{refusal}; poll GET /background-jobs/{job_id} until it has succeeded",
+            ) from refusal
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(refusal)) from refusal
     return FileResponse(path, media_type=_media_type(path), filename=path.name)
 
 

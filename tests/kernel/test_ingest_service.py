@@ -2697,3 +2697,66 @@ def test_a_fatal_error_mid_run_leaves_blobs_but_no_rows_and_a_resume_converges(
     assert fixture.blob_hashes() == _referenced_blobs(fixture)
     assert orphaned <= fixture.blob_hashes()
     fixture.close()
+
+
+# --- an interrupt the process survives ------------------------------------
+
+
+@pytest.mark.parametrize("interrupt", [KeyboardInterrupt, SystemExit], ids=["ctrl-c", "exit"])
+def test_an_interrupted_run_settles_failed_and_resumes_without_duplicates(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, interrupt: type[BaseException]
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=3)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    def interrupted(*_: object) -> None:
+        raise interrupt
+
+    with monkeypatch.context() as patched:
+        patched.setattr(fixture.ingest, "_materialize", interrupted)
+        with pytest.raises(interrupt):
+            fixture.ingest.ingest(source.id)
+
+    [row] = fixture.ingest.list(source.id)
+    assert row.state is IngestState.FAILED
+    assert row.error == interrupt.__name__
+    assert row.total == 3
+    assert len(fixture.assets()) == 3
+    assert fixture.ingest.resumable(row.id).id == row.id
+
+    resumed = fixture.ingest.resume(row.id)
+
+    assert resumed.created == 0
+    assert fixture.ingest.get(row.id).state is IngestState.COMPLETED
+    assert len(fixture.assets()) == 3
+    assert [job.id for job in fixture.ingest.list(source.id)] == [row.id]
+    fixture.close()
+
+
+def test_an_interrupt_arriving_after_completion_does_not_unsettle_the_row(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=1)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+    done = fixture.ingest.ingest(source.id)
+
+    fixture.ingest._fail(done.job_id, "late")
+
+    assert fixture.ingest.get(done.job_id).state is IngestState.COMPLETED
+    fixture.close()
+
+
+def test_naming_a_batch_and_an_existing_batch_is_refused_before_a_row_exists(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    write_images(fixture.stills, count=1)
+    source = fixture.sources.register_images(fixture.project.id, fixture.stills)
+
+    with pytest.raises(ValueError, match="give one, not both"):
+        fixture.ingest.enqueue(source.id, batch_id=uuid4(), batch_name="x")
+
+    assert fixture.ingest.list(source.id) == []
+    fixture.close()

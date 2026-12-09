@@ -135,20 +135,14 @@ def schema_draft_show(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Print the draft, or say there is none.
+    """Print the draft. A project with none is refused with SCHEMA_DRAFT_NOT_FOUND.
 
     The draft is shared: one per project per kind, visible to everyone with
     access to the workspace. `revision` is what `set` and `publish` must name.
     """
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        draft = SchemaDraftService(service).get(resolved.id, kind)
-    if draft is None:
-        if json_out:
-            document({"draft": None})
-            return
-        note(f"{resolved.name!r} has no {kind.value} draft.")
-        return
+        draft = SchemaDraftService(service).require(resolved.id, kind)
     if json_out:
         document(wire.schema_draft(draft))
         return

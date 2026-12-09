@@ -464,7 +464,7 @@ REST and MCP accept, defaulting to `curated`; it gates nothing.
 `draft show|set|clear|publish --project P [--kind curated|annotation]` reach the schema version a
 project is still writing - shared, and revision-stamped rather than owned, because the workspace has
 no identities to own one. `--kind` defaults to `curated`; `annotation` is the draft the annotator's
-add-a-class dialog accumulates into. `show` prints the draft, or says there is none; `set FILE
+add-a-class dialog accumulates into. `show` prints the draft and, when there is none, is refused with `SCHEMA_DRAFT_NOT_FOUND` (exit 1) - the code REST answers with a 404 and `get_schema_draft` returns, because "nothing started" is a typed answer on every surface, not a success with an empty body; `set FILE
 [--note TEXT] [--revision N]` writes it whole from the same JSON shape `apply` reads, except that a
 class here may be incomplete - a blank name or no geometry survives, and publishing is where that is
 refused; `clear` throws it away, and clearing one that is not there is not an error.
@@ -499,7 +499,8 @@ read nothing never creates one: stdout is then empty, stderr says so, `--json` c
 `"batch_id": null`, and `--start` has nothing to start and says that too.
 
 `--batch-id ID` adds the run to an existing draft batch of the project, which is how a second
-source joins the first one's batch; it excludes `--batch-name`, and a batch of another project, an
+source joins the first one's batch; it excludes `--batch-name` (giving both is a usage error, exit
+2; the kernel refuses it too, and REST answers 422 `VALIDATION_ERROR`), and a batch of another project, an
 unknown one or one past `draft` is refused before anything is read. `--source-name NAME` calls the
 source that instead of its folder or file name.
 
@@ -545,7 +546,17 @@ it. A video inside a directory is still not decoded. See
 [Server-side video ingest](ingest.md#server-side-video-ingest).
 
 The run is **synchronous**, and there is no `--resume`: polling needs a second process, which is
-what `visionset server` and `GET /ingest-jobs/{id}` are for.
+what `visionset server` and `GET /ingest-jobs/{id}` are for. Ctrl-C on a folder ingest records the
+job `failed` and exits 1, and a further Ctrl-C is held off until that is written, so an interrupted
+run is never left at `running`; run the line again, or resume the row over REST.
+
+`--json` for a folder prints one document, the same one the MCP `ingest` tool answers
+(`visionset.wire.ingest_outcome`): `source`, `ingest_job_id`, `state`, `batch_id`, `batch_name`,
+`processed`, `total`, `created`, `deduplicated`, `group_label`, `kept_other_label`, `failed` and
+`failures`. It replaces the earlier `job_id` key with `ingest_job_id` and adds the run row's
+`state`, `batch_name`, `processed` and `total`. `--fps` must be positive, `--start-seconds` zero
+or more, `--end-seconds` positive and `--scale` 1-100, the bounds REST and MCP apply; a value
+outside them is a usage error (exit 2).
 
 ### `visionset import`
 
@@ -832,12 +843,15 @@ an offset past the end is an empty page. `annotations ASSET_ID --project P` →
 
 ### `visionset release` and `visionset export`
 
-`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Exit 1 with `RELEASE_HAS_DELETED_LABELS`, whatever the flag, when a member that had labels when an open batch began has none now (see [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` and `--block-size` need `--split`; alone any is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` needs `--block-size N` (exit 2 without it) and keeps each block of N consecutive positions of a browser-imported clip or an imported sequence in one fold, so neighbouring frames meet across folds only at block boundaries; exit 1 with `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or the blocks leave a requested fold empty (see [releases.md](releases.md#keeping-a-sequences-neighbours-apart)). A dataset whose assets carry no annotations still publishes, and
+`release publish --tag T --project P [--split TRAIN,VAL,TEST] [--seed N] [--group-by group_label|sequence] [--block-size N] [--allow-unreviewed]` → `ReleaseService.publish`. Exit 1 with `RELEASE_HAS_UNREVIEWED_WORK` when an open batch has saved work on a dataset asset; finish and promote the batch, or add `--allow-unreviewed` to snapshot it as it stands (see [datasets.md](datasets.md#what-a-release-sees-of-the-trunk)). Exit 1 with `RELEASE_HAS_DELETED_LABELS`, whatever the flag, when a member that had labels when an open batch began has none now (see [datasets.md](datasets.md#a-member-emptied-under-open-work)). `--seed`, `--group-by` and `--block-size` need `--split`; alone any is exit 2. `--group-by group_label` keeps every asset sharing an import's group label - a nuScenes scene - in one fold, and the fractions then count groups (see [releases.md](releases.md#keeping-a-group-in-one-fold)). `--group-by sequence` needs `--block-size N` (`VALIDATION_ERROR`, exit 1, without it) and keeps each block of N consecutive positions of a browser-imported clip or an imported sequence in one fold, so neighbouring frames meet across folds only at block boundaries; exit 1 with `SEQUENCE_SPLIT_REFUSED` when no asset sits in a sequence or the blocks leave a requested fold empty (see [releases.md](releases.md#keeping-a-sequences-neighbours-apart)). A dataset whose assets carry no annotations still publishes, and
 the command says so on stderr (`Warning: this release has no annotations`) — a warning, not a refusal.
 When `--allow-unreviewed` lifted the guard, stderr also says how many assets the consent covered,
 and `--json` carries the same count as `unreviewed_asset_count`.
 `release show TAG --project P` prints one release. `release manifest TAG --project P [--output PATH]` streams the frozen manifest unparsed, so the bytes hash to `manifest_hash`: to stdout, or with `--output` to a file it refuses to overwrite, written whole or not at all. `release assignment TAG --project P` → `ReleaseService.assignment`, the asset ids of each fold; a release with no recipe is `NO_SPLIT_RECIPE`.
-`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units, groups (a `GROUPS` column, for a grouped recipe only) and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes, even if computing them fails; a release with no recipe makes `split-report` exit 1 with `NO_SPLIT_RECIPE`.
+`release list --project P`, and `release verify TAG --project P`, whose **exit code is the answer**; `release quality TAG --project P [--format F | --target T]` and `dataset quality --project P` → `QualityService` (see [quality.md](quality.md)): text, or `--json` for the deterministic wire document; both exit 0 whenever the report was produced, whatever it found, and exit 1 only when the command itself fails (an unknown release, format or target; giving `--format` and `--target` together is a usage error, exit 2); `release split-report TAG --project P` → `ReleaseService.split_report`, the assets, units, groups (a `GROUPS` column, for a grouped recipe only) and annotations per class of each fold, the requested and actual share, and the warnings (see [releases.md](releases.md#what-the-cut-came-to)). `release publish --split` prints those warnings on stderr as `Warning: … [code]` in non-JSON mode only (with `--json`, call `split-report`) and still publishes. If computing them is refused (for instance `WORKSPACE_CORRUPT`), the release is
+still committed and reported, stderr names the code, and the exit status is 1, because a check that
+did not run is not a clean cut; any other failure is not swallowed. A release with no recipe makes
+`split-report` exit 1 with `NO_SPLIT_RECIPE`.
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -
@@ -898,8 +912,10 @@ say; `--json` shapes are the wire's, and `recipe show --json` prints under `spec
 a script, or the flag form at a prompt - `--resize letterbox:640x640` (or `stretch`, `fill`,
 `center_crop`; `--pad` for the grey),
 `--augment hflip,brightness_contrast` (`--amount` for how far), `--variants 2`, `--target yolo11`.
-Mixing the file with a flag, or giving neither, is a usage error at exit 2, and so is a spec
-that breaks the recipe grammar - the rule is named. `recipe update` replaces the spec whole and
+Mixing the file with a flag, or giving neither, a file that is not JSON and a `--resize` that is
+not `STRATEGY:WxH` are usage errors at exit 2. A spec the recipe grammar refuses, an unknown resize
+strategy or augmentation, is the `VALIDATION_ERROR` REST and MCP answer for it, at exit 1 with the
+rule named, because the domain decided it rather than the command line. `recipe update` replaces the spec whole and
 takes `--rename`; `recipe delete` asks nothing, because every export that used the recipe kept
 its own copy.
 
@@ -909,8 +925,8 @@ publish): its steps stand, `--resize` goes in front of them and `--variants` rep
 `--augment` beside it is a usage error. `--balance uniform` or
 `--balance class_target:car=500,person=300` [balances classes](preprocessing.md#balancing-classes),
 with `--variants` the most one image gets and `--max-variants N` the most the export draws;
-`--max-variants` without `--balance`, an unknown policy or a target that is not `CLASS=N` is a
-usage error at exit 2. `create`, `update` and `assess` all take the three.
+`--max-variants` without `--balance` or a target that is not `CLASS=N` is a usage error at exit 2;
+an unknown policy, an unknown preset or a balance the recipe refuses is `VALIDATION_ERROR` at exit 1. `create`, `update` and `assess` all take the three.
 
 `recipe operations` lists every augmentation a step can name, once per registered version, with
 its parameters, semantics, loss and tasks; `--json` prints the document that
@@ -1083,7 +1099,7 @@ Use the comparison below to find which surface offers an operation.
 | Model-suggested bounds | REST |
 | Ingest jobs, video imports, background-job cancellation, and the home summary | REST |
 
-`background-job` only reads: it lists, shows and downloads the archive of a succeeded job, and cancels nothing (`job cancel-pre-label` stops a pre-labeling run). `track proposals` reads a run recorded by REST or MCP; `track propose` on the CLI still runs inline and records no run, so it answers once. The CLI does not expose the rest. `job mark` moves progress and writes no labels; labels are
+`background-job` only reads: it lists, shows (`--json` is `visionset.wire.background_job`, the fields `GET /background-jobs/{id}` answers) and downloads the archive of a succeeded job through the same path check as `GET /background-jobs/{id}/artifact` (`visionset.jobs.artifacts`), and cancels nothing (`job cancel-pre-label` stops a pre-labeling run). `track proposals` reads a run recorded by REST, MCP or the CLI; `track propose` records its run inline like MCP's `propose_tracks` and prints the run id (the `run_id` key under `--json`). The CLI does not expose the rest. `job mark` moves progress and writes no labels; labels are
 written by `annotation` and `pre-label`.
 
 ### Not on REST or MCP
@@ -1113,7 +1129,7 @@ On MCP a pending job also lists `start`, for which there is no tool - see
 ### Names and shapes
 
 `project create --json` prints the project alone, as REST does; the MCP tool `create_project`
-returns `{project, dataset}`. `job next --count` (`-n`) is MCP's `count` and REST's `n`. Parameter names are
+returns `{project, dataset}`. `job next --count` (`-n`) is MCP's `count` and REST's `n`, all defaulting to 10. Parameter names are
 per surface; see [mcp.md](mcp.md#per-surface-names-and-shapes).
 
 ## For contributors

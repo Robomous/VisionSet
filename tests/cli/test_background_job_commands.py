@@ -8,11 +8,15 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from tests.cli._flow import ok, payload, run, usage_error, workspace
 from tests.cli._rest import rest_get
+from tests.server._api import served_app
 
+from visionset import wire
 from visionset.kernel.domain import BackgroundJobOutcome, BackgroundJobSpec, BackgroundJobState
-from visionset.kernel.services import WorkspaceService
+from visionset.kernel.services import TokenService, WorkspaceService
+from visionset.wire import shapes
 
 TYPE = "cli.test"
 
@@ -126,3 +130,40 @@ def test_artifact_of_an_unknown_job_is_typed(root: Path) -> None:
     result = run(root, "background-job", "artifact", str(UUID(int=7)), "--json")
     assert result.exit_code == 1
     assert json.loads(result.stdout)["error"]["code"] == "BACKGROUND_JOB_NOT_FOUND"
+
+
+def _rest_artifact(root: Path, job: str) -> tuple[int, str]:
+    with WorkspaceService.open(root) as service:
+        secret = TokenService(service).create(f"cli-{uuid4().hex}").secret
+    with TestClient(served_app(root), headers={"Authorization": f"Bearer {secret}"}) as client:
+        response = client.get(f"/background-jobs/{job}/artifact")
+    return response.status_code, response.json()["message"]
+
+
+def test_every_artifact_refusal_is_the_one_rest_gives(root: Path, tmp_path: Path) -> None:
+    (root.parent / "secret.zip").write_bytes(b"secret")
+    jobs = {
+        409: _enqueue(root),
+        404: _succeeded(root, None),
+    }
+    escaped = _succeeded(root, "../secret.zip")
+    gone = _succeeded(root, "exports/gone.zip")
+    out = tmp_path / "never.zip"
+
+    for job in (*jobs.values(), escaped, gone):
+        status, detail = _rest_artifact(root, job)
+        message = _refusal(root, "background-job", "artifact", job, "--out", str(out), code=2)
+        assert status in (404, 409)
+        assert detail.split(";")[0] in message
+    assert _rest_artifact(root, escaped)[1] == _rest_artifact(root, gone)[1].replace(gone, escaped)
+    assert not out.exists()
+
+
+def test_the_background_job_document_is_the_shared_projection(root: Path) -> None:
+    job = _succeeded(root, "exports/a.zip")
+    with WorkspaceService.open(root) as service:
+        held = service.job_queue.get(UUID(job))
+    assert held is not None
+
+    assert payload(root, "background-job", "show", job) == wire.background_job(held)
+    assert set(wire.background_job(held)) == set(shapes.BackgroundJob.__annotations__)

@@ -241,6 +241,7 @@ from visionset.kernel.domain import (
     draw_values,
     job_actions,
     optional_visibility_field,
+    require_one_batch_target,
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, supported_modalities_of
@@ -1427,8 +1428,7 @@ class VideoImportStart(BaseModel):
 
     @model_validator(mode="after")
     def _one_destination_at_most(self) -> Self:
-        if self.batch_id is not None and self.batch_name is not None:
-            raise ValueError("pass batch_id or batch_name, not both")
+        require_one_batch_target(self.batch_id, self.batch_name)
         return self
 
     def to_ranges(self) -> tuple[TimeRange, ...]:
@@ -1544,13 +1544,12 @@ class IngestJobPage(Page[IngestJobOut]):
 # ``draft`` is a 409 — both *before* the row, both answered on the request that
 # asked for them.
 #
-# And there is deliberately **no** ``_the_domain_accepts_it`` validator, which is
-# the interesting half. ``LabelClassBody`` needs one because ``LabelClass``
-# refuses with a *pydantic* ``ValidationError``, which is neither a
-# ``VisionSetError`` nor a ``RequestValidationError`` and so answers 500. A blank
-# batch name refuses with ``InvalidName`` — a domain error, already in
-# ``ERROR_RULES`` at 422 ``INVALID_NAME`` — so the kernel's own refusal arrives
-# correctly on its own and a validator here would only restate it, less precisely.
+# The one validator here is the both-given refusal: the kernel's
+# ``require_one_batch_target`` raises a bare ``ValueError`` that no route maps, so
+# it is asked at the model, where it answers 422 ``VALIDATION_ERROR`` before any
+# row exists. A blank batch name needs no validator: it refuses with
+# ``InvalidName`` — a domain error already in ``ERROR_RULES`` at 422 — so the
+# kernel's own refusal arrives correctly on its own.
 class IngestStart(BaseModel):
     """What launching a run needs, which is almost nothing."""
 
@@ -1559,6 +1558,11 @@ class IngestStart(BaseModel):
     batch_id: UUID | None = None
     batch_name: WireText | None = None
     group_label: WireText | None = None
+
+    @model_validator(mode="after")
+    def _one_batch_target(self) -> Self:
+        require_one_batch_target(self.batch_id, self.batch_name)
+        return self
 
 
 # --- background jobs ----------------------------------------------------------
@@ -3385,8 +3389,7 @@ class TrackProposalRequest(BaseModel):
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
-        if self.start > self.end:
-            raise ValueError("start must not be after end")
+        self.sequence()
         return self
 
     def sequence(self) -> SequenceRange:

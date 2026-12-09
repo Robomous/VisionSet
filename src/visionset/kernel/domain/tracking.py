@@ -93,7 +93,12 @@ def require_supported_mode(mode: TrackingMode) -> None:
 
 
 class SequenceRange(BaseModel):
-    """Positions ``start`` to ``end`` of one sequence source, both inclusive, in position order."""
+    """Positions ``start`` to ``end`` of one sequence source, both inclusive, in position order.
+
+    Raises:
+        InvalidSequenceRange: ``start`` is after ``end``. Coded rather than a
+            ``ValueError``, so no pydantic wrapper turns it into a validation error.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -104,7 +109,9 @@ class SequenceRange(BaseModel):
     @model_validator(mode="after")
     def _ordered(self) -> SequenceRange:
         if self.start > self.end:
-            raise ValueError(f"a range starts at or before its end, not {self.start}..{self.end}")
+            raise InvalidSequenceRange(
+                f"a range starts at or before its end, not {self.start}..{self.end}"
+            )
         return self
 
 

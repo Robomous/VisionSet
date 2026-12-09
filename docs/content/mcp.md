@@ -122,7 +122,7 @@ the exact tool names, parameters, and descriptions served to clients.
 | `list_geometries` | The geometry kinds this build can store, by name. |
 | `list_blocking_assets` | The frames whose annotations a proposed change would orphan, paged. Writes nothing. |
 | `create_schema_version` | Apply one. `allow_destructive` for a narrowing change. |
-| `get_schema_draft` | The version a project is still writing, shared and revision-stamped. |
+| `get_schema_draft` | The version a project is still writing, shared and revision-stamped; `SCHEMA_DRAFT_NOT_FOUND` when nobody has started one. |
 | `set_schema_draft` | Write the whole draft, creating it when none exists. `revision` refuses a stale write. |
 | `publish_schema_draft` | Turn the draft into the next version, and clear it. `allow_destructive` for a narrowing change. |
 | `clear_schema_draft` | Throw the draft away without publishing it. Destroys shared work; nothing recovers it. |
@@ -131,7 +131,7 @@ the exact tool names, parameters, and descriptions served to clients.
 
 | | |
 | --- | --- |
-| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. `batch_id` adds to an existing draft batch of the project instead (and excludes `batch_name`), `source_name` names the source. Synchronous. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
+| `ingest` | A local directory of stills in, or of point-cloud scans with a `frame`, one batch out - none when nothing new was read and no `batch_name` was given. `batch_id` adds to an existing draft batch of the project instead (and excludes `batch_name`: giving both is `VALIDATION_ERROR`, as it is over REST), `source_name` names the source. Synchronous; the answer is `visionset.wire.ingest_outcome`, the document `visionset ingest --json` prints too. `~` is expanded. A video file path is decoded by the system video decoder, with optional `ranges` and `sample_count`; see [ingest.md](ingest.md#server-side-video-ingest). |
 | `list_sources` | The folders a project was built from, and the clips a browser import declared for it - read-only, both kinds. |
 | `backfill_thumbnails` | Render previews that are missing. |
 | `inspect_import` | What importing a labeled dataset from a local directory would do and drop. Writes nothing. |
@@ -211,14 +211,16 @@ the first move**. Every tool that writes - the three annotation tools, `set_asse
 **`job_started`** in its answer, so the move is a fact you are told rather than one that happens
 behind you. `job_started` is `false` on every later call.
 
-A write that is **refused** can still have started the job, because the start comes first - the
-annotator page works the same way. `complete_job` is the exception: it checks that every asset is
-settled *before* it starts anything, so a `JOB_NOT_COMPLETE` refusal leaves a `pending` job
-`pending`. `update_annotations` and `delete_annotations` refuse an empty list, and `add_annotations` treats
-one as a no-op that starts nothing (`job_started: false`, `total: 0`), rather than report a start for
-a write that wrote nothing.
+The start is **part of the write**: it happens inside the write's own transaction
+(`JobService.starting_on_write`), so a write that is **refused** - an unknown annotation id, an
+asset whose labeling is over, a closed batch, an unsettled `complete_job` - leaves a `pending` job
+`pending`, and its error envelope has no start to report. `update_annotations` and
+`delete_annotations` refuse an empty list, and `add_annotations` treats one as a no-op that starts
+nothing (`job_started: false`, `total: 0`), as does a `set_asset_progress` to the state the asset
+already holds: a write that wrote nothing reports no start.
 
-Only `pending` moves. A job that is already `in_progress` reports no start; a `completed` one is
+Only `pending` moves. A job that is already `in_progress` - including one another caller started
+while this write was deciding - reports no start; a `completed` one is
 left alone here and then **refused by the write's own gate** - `JobFinished` (409
 `JOB_FINISHED`), since #439 - so the auto-start neither re-opens finished work nor hides the
 refusal behind an `InvalidTransition` of its own. A job whose batch is not `in_annotation`
@@ -266,7 +268,7 @@ annotation already drawn at each (see
 | `merge_tracks` | Absorb one track into another of the same source, class and geometry type. |
 | `split_track` | Cut a track at an occurrence; answers `{kept, created}`. |
 | `delete_track` | Delete a track, and its annotations with `with_annotations`. No confirmation. |
-| `propose_tracks` | Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing to the dataset; the run is recorded as a job. |
+| `propose_tracks` | Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing to the dataset; the run is recorded as a job, as CLI `track propose` records its run. |
 | `get_track_proposals` | Read the proposals of a finished tracking run of a job, for a `propose_tracks` call whose answer was lost. Writes nothing. |
 | `accept_track_proposals` | Store proposed tracks as a person's acceptance, all or none. Only on a person's explicit say-so. |
 
@@ -587,7 +589,7 @@ and `proposals`, each with the class, the model's own `label`, `confidence` and 
 asset's native pixel frame. `accept_proposals` takes `origin` and the chosen proposals back
 unchanged and writes them in one unit of work - `intent: unreviewed` (the default) enters an
 untouched asset at `pre_labeled`, `reviewed` is a person's acceptance and lands `annotated`. A
-stored label is never replaced, an edited proposal is `PROPOSAL_MISMATCH`, one made against
+stored label is never replaced, an edited proposal, or an `origin` that does not parse (an unknown prompt or task), is `PROPOSAL_MISMATCH` - on REST and the CLI too; `VALIDATION_ERROR` is only for an argument whose shape the tool's schema refuses, such as a missing field or a malformed id, before the domain sees it. One made against
 pixels, a pin or a model revision that has since changed is `PROPOSAL_STALE`, and accepting twice
 stores once (`already_accepted`) while the label is stored. Like the other writes it starts a
 pending job and reports `job_started`. An agent sets `reviewed` only when the person explicitly
@@ -710,6 +712,7 @@ surface and are not renamed to match.
 | --- | --- | --- | --- |
 | `create_project` result | the project | `{project, dataset}` | the project |
 | Pending-asset count | `n` | `count` | `--count` / `-n` |
+| Pending-asset count when omitted | 10 | 10 | 10 |
 | Batch assets filtered by job | `job` | `job_id` | not available |
 | Pre-label plan connection | `connection_id` | `connection` | not available |
 

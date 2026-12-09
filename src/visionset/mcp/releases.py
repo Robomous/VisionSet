@@ -46,7 +46,7 @@ from typing_extensions import TypedDict
 from visionset import wire
 from visionset.formats import registry
 from visionset.jobs import export as export_job
-from visionset.jobs.inline import Surface, tracked_run
+from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitFold, SplitRecipe
 from visionset.kernel.ports import Exporter, resolve_target
@@ -589,7 +589,7 @@ def export_release(
             allow_lossy=allow_lossy,
             recipe=None if spec is None else (recipe, spec),
         )
-        with tracked_run(Surface.MCP, export_job.JOB_TYPE, payload) as run:
+        with recorded_export(Surface.MCP, workspace, payload) as run:
             result = ReleaseService(workspace, export_budget()).export(
                 release.id,
                 plugin,
@@ -600,6 +600,7 @@ def export_release(
                 recipe=spec,
                 recipe_name=recipe,
                 drivers=None if spec is None else preprocessing_registry.drivers(),
+                checkpoint=run.checkpoint,
             )
-            run.exported(result, workspace)
+            run.finished(result)
     return wire.export_result(result)

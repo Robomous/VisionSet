@@ -60,11 +60,6 @@ class SchemaRead(TypedDict):
 
 
 @with_config(ConfigDict(extra="forbid"))
-class SchemaDraftRead(TypedDict):
-    draft: shapes.SchemaDraft | None
-
-
-@with_config(ConfigDict(extra="forbid"))
 class SchemaDraftCleared(TypedDict):
     cleared: bool
 
@@ -391,7 +386,7 @@ def create_schema_version(
 
 def get_schema_draft(
     project: ProjectRef, kind: KindParam = SchemaProvenance.CURATED
-) -> SchemaDraftRead:
+) -> shapes.SchemaDraft:
     """Read the schema version this project is still writing.
 
     A project holds at most one draft per kind, and it is **shared**: everybody
@@ -399,7 +394,9 @@ def get_schema_draft(
     drafts, because there are no users — so before writing a draft, read it, and
     treat what you find as somebody else's work in progress rather than yours.
 
-    `draft` is null when nobody has started one, which is the ordinary state.
+    Nobody having started one is SCHEMA_DRAFT_NOT_FOUND, the same refusal REST
+    answers with a 404; it is the ordinary state, so treat it as "start one with
+    `set_schema_draft`", not as a failure.
 
     Use this to compose a schema over several calls instead of holding classes in
     your own context: `set_schema_draft` writes what you have so far,
@@ -413,8 +410,8 @@ def get_schema_draft(
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
-        draft = SchemaDraftService(workspace).get(resolved.id, kind)
-    return {"draft": None if draft is None else wire.schema_draft(draft)}
+        draft = SchemaDraftService(workspace).require(resolved.id, kind)
+    return wire.schema_draft(draft)
 
 
 def set_schema_draft(

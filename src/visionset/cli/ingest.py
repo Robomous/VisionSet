@@ -17,10 +17,14 @@ Registering twice is free: registration is idempotent on the directory, so
 running this again on the same folder finds the same source. Ingesting again is
 nearly free too —
 content addressing means a re-run creates no assets it created before, and a
-run with nothing new creates no batch either — which is also the remedy for the one
-gap this command has: interrupting it leaves the job row at ``running``, and
-there is no ``--resume``, because re-running does the right thing and needs no
-new vocabulary.
+run with nothing new creates no batch either — which is why there is no
+``--resume``: re-running does the right thing and needs no new vocabulary.
+
+**Ctrl-C on a folder settles the run.** The first interrupt unwinds the read, the
+kernel records the job ``failed`` on its way out, and further interrupts are held
+off until that write is done, so an interrupted ingest is never left at
+``running`` where nothing could resume it (``POST /ingest-jobs/{id}/resume`` takes
+the ``failed`` row; this command just runs again).
 
 **The run is synchronous, and nothing polls it.** The kernel writes progress to
 the job row for a *second process* to read (that is what ``visionset server`` and
@@ -80,6 +84,7 @@ from visionset.kernel.domain import (
     ScanFrame,
     VideoIngestResult,
     VideoSampling,
+    require_one_batch_target,
     video_sampling,
 )
 from visionset.kernel.ports import names_a_protocol
@@ -216,7 +221,9 @@ def ingest(
     start_seconds: Annotated[
         float | None,
         typer.Option(
-            "--start-seconds", help="Video only: ingest from this many seconds into the clip."
+            "--start-seconds",
+            min=0,
+            help="Video only: ingest from this many seconds into the clip.",
         ),
     ] = None,
     end_seconds: Annotated[
@@ -226,7 +233,10 @@ def ingest(
     scale: Annotated[
         int,
         typer.Option(
-            "--scale", help="Video only: store frames at this percent of the clip's size (1-100)."
+            "--scale",
+            min=1,
+            max=100,
+            help="Video only: store frames at this percent of the clip's size (1-100).",
         ),
     ] = 100,
     json_out: JsonOption = False,
@@ -271,8 +281,10 @@ def ingest(
     ingest is committed before approval is attempted, so a refused approval — a
     project with no schema — leaves a draft batch, and the output names it.
     """
-    if batch_id is not None and batch_name is not None:
-        raise typer.BadParameter("--batch-id and --batch-name are alternatives; give one.")
+    try:
+        require_one_batch_target(batch_id, batch_name)
+    except ValueError as exc:
+        raise typer.BadParameter(f"--batch-id and --batch-name are alternatives: {exc}") from exc
     if names_a_protocol(str(source)):
         raise typer.BadParameter(
             f"{source} is a URL or protocol, not a file. {NOT_A_DIRECTORY_OR_CLIP}"
@@ -320,11 +332,12 @@ def ingest(
             )
         )
         note(f"Reading {registered.kind.value.replace('_', ' ')} {source}…")
-        with tracked_run(Surface.CLI, ingest_job.JOB_TYPE) as run:
+        with _interrupt_settles(), tracked_run(Surface.CLI, ingest_job.JOB_TYPE) as run:
             result = IngestService(service).ingest(
                 registered.id, batch_id=batch_id, batch_name=batch_name, group_label=group_label
             )
             run.ingested(result, service)
+        job = IngestService(service).get(result.job_id)
         batch_id = result.batch_id
         if start and batch_id is None:
             note("No batch to start.")
@@ -347,23 +360,42 @@ def ingest(
         typer.echo(str(started.id))
         return
     if json_out:
-        document(
-            {
-                "source": wire.source(registered),
-                "job_id": str(result.job_id),
-                "batch_id": None if result.batch_id is None else str(result.batch_id),
-                "created": result.created,
-                "deduplicated": result.deduplicated,
-                "group_label": result.group_label,
-                "kept_other_label": result.kept_other_label,
-                "failed": result.failed,
-                "failures": [wire.ingest_failure(f) for f in result.failures],
-            }
-        )
+        document(wire.ingest_outcome(result, job, registered))
         return
     _report(result)
     if result.batch_id is not None:
         typer.echo(str(result.batch_id))
+
+
+@contextmanager
+def _interrupt_settles() -> Iterator[None]:
+    """Let the first Ctrl-C unwind a folder ingest and hold off the rest until it has.
+
+    The kernel records the run ``failed`` as the interrupt passes through it. A
+    second Ctrl-C landing in that write would leave the row at ``running``, which
+    nothing resumes, so once the first has been raised the handler only says it is
+    waiting. The previous handler is back when the block is left.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
+    previous = signal.getsignal(signal.SIGINT)
+
+    def waiting(signum: int, frame: object) -> None:
+        note("Recording the interrupted ingest; one moment.")
+
+    def interrupt(signum: int, frame: object) -> None:
+        signal.signal(signal.SIGINT, waiting)
+        raise KeyboardInterrupt
+
+    signal.signal(signal.SIGINT, interrupt)
+    try:
+        yield
+    except KeyboardInterrupt:
+        note("Interrupted: the ingest job was recorded as failed; run the command again to finish.")
+        raise typer.Exit(code=EXIT_CANCELLED) from None
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 @contextmanager

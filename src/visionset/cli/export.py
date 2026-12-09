@@ -58,7 +58,7 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
 from visionset.jobs import export as export_job
-from visionset.jobs.inline import Surface, tracked_run
+from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportCompatibility, ExportTarget
 from visionset.kernel.ports import Exporter, resolve_target
@@ -204,7 +204,7 @@ def export(
             allow_lossy=allow_lossy,
             recipe=None if spec is None else (recipe, spec),
         )
-        with tracked_run(Surface.CLI, export_job.JOB_TYPE, payload) as run:
+        with recorded_export(Surface.CLI, service, payload) as run:
             result = ReleaseService(service, export_budget()).export(
                 found.id,
                 plugin,
@@ -215,8 +215,9 @@ def export(
                 recipe=spec,
                 recipe_name=recipe,
                 drivers=None if spec is None else preprocessing_registry.drivers(),
+                checkpoint=run.checkpoint,
             )
-            run.exported(result, service)
+            run.finished(result)
     if json_out:
         document(wire.export_result(result))
         return

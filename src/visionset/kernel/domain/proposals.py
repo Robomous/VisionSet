@@ -22,8 +22,9 @@ proposal twice finds it already there.
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 from uuid import UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -32,6 +33,7 @@ from visionset.kernel.domain.annotation import InferenceProvenance, OriginCompon
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.offers import ModelCapability
+from visionset.kernel.errors import ProposalMismatch
 
 PROPOSAL_NAMESPACE: Final = UUID("6f1c9a52-37d4-5b8e-9a41-0c2d7e5b3f18")
 """The UUIDv5 namespace a proposal id is derived in. Changing it orphans every proposal."""
@@ -73,6 +75,19 @@ class ProposalOrigin(BaseModel):
     #: The stages of a composite pipeline in run order; empty for one model. The
     #: last is the one named by ``connection_id`` and ``model_id`` above.
     components: tuple[OriginComponent, ...] = ()
+
+    @classmethod
+    def read(cls, raw: Mapping[str, Any]) -> ProposalOrigin:
+        """An origin sent back for acceptance, parsed.
+
+        Raises:
+            ProposalMismatch: it does not parse, for instance a prompt or task
+                this build does not know: it is not an origin that was proposed.
+        """
+        try:
+            return cls.model_validate(raw)
+        except ValueError as exc:
+            raise ProposalMismatch(f"the origin is not one that was proposed: {exc}") from None
 
     @model_validator(mode="after")
     def _components_end_at_the_answering_model(self) -> ProposalOrigin:

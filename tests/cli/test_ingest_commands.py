@@ -30,15 +30,17 @@ from tests.fixtures.point_clouds import write_scans
 from tests.fixtures.video_decoder import IDENTITY, MISSING_PROGRAM, FakeDecoder, real_clip
 
 from visionset.cli import ingest as cli_ingest
-from visionset.kernel.domain import SourceKind, VideoImportState
+from visionset.kernel.domain import IngestState, SourceKind, VideoImportState
 from visionset.kernel.services import (
     WORKSPACE_ENV_VAR,
     BatchService,
+    IngestService,
     ProjectService,
     SourceService,
     WorkspaceService,
 )
 from visionset.video.ffmpeg_decoder import PROGRAMS
+from visionset.wire import shapes
 
 
 @pytest.fixture(autouse=True)
@@ -665,3 +667,75 @@ def test_an_unknown_frame_is_a_usage_error(root: Path, tmp_path: Path) -> None:
     result = run(root, "ingest", str(scans), "-p", "road-signs", "--point-clouds", "lidar_up")
     assert result.exit_code == 2
     assert "lidar_up" in usage_error(result)
+
+
+# --- interruption and the shared result document ------------------------------
+
+
+def test_repeated_ctrl_c_on_a_folder_settles_the_row_and_it_resumes(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = signal.getsignal(signal.SIGINT)
+    real_fail = IngestService._fail
+
+    def interrupted(self: IngestService, *_: object) -> None:
+        os.kill(os.getpid(), signal.SIGINT)
+
+    def second_ctrl_c_while_settling(self: IngestService, *args: object) -> None:
+        os.kill(os.getpid(), signal.SIGINT)
+        real_fail(self, *args)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(IngestService, "_store", interrupted)
+    monkeypatch.setattr(IngestService, "_fail", second_ctrl_c_while_settling)
+
+    result = run(root, "ingest", str(stills(tmp_path)), "-p", "road-signs")
+
+    assert result.exit_code == 1, result.output
+    assert "recorded as failed" in result.stderr
+    assert result.stdout.strip() == ""
+    assert signal.getsignal(signal.SIGINT) is before
+    monkeypatch.undo()
+    with WorkspaceService.open(root) as service:
+        project = ProjectService(service).get_by_name("road-signs")
+        [source] = SourceService(service).list(project.id)
+        ingest = IngestService(service)
+        [row] = ingest.list(source.id)
+        assert row.state is IngestState.FAILED
+        resumed = ingest.resume(row.id)
+        assert resumed.created == 6
+        assert ingest.get(row.id).state is IngestState.COMPLETED
+        with service.unit_of_work() as uow:
+            assert len(uow.assets.list(project.id)) == 6
+
+
+def test_the_directory_json_is_the_shared_ingest_outcome(root: Path, tmp_path: Path) -> None:
+    document = payload(root, "ingest", str(stills(tmp_path, stray=True)), "-p", "road-signs")
+
+    assert set(document) == set(shapes.IngestOutcome.__annotations__)
+    assert document["state"] == "completed"
+    assert document["processed"] == document["total"] == 7
+    assert document["batch_name"] is None
+    assert UUID(document["ingest_job_id"])
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (["--fps", "0"], "extraction rate must be a positive number"),
+        (["--fps", "-1"], "extraction rate must be a positive number"),
+        (["--end-seconds", "0"], "end time must be a positive number"),
+        (["--scale", "0"], "--scale"),
+        (["--scale", "101"], "--scale"),
+        (["--start-seconds", "-1"], "--start-seconds"),
+    ],
+)
+def test_a_clip_option_outside_the_rest_bounds_is_a_usage_error(
+    root: Path, tmp_path: Path, argv: list[str], message: str
+) -> None:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"never decoded")
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", *argv)
+
+    assert result.exit_code == 2, result.output
+    assert message in usage_error(result)

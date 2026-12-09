@@ -20,7 +20,6 @@ from uuid import UUID
 from fastapi import Path, Query, status
 
 from visionset.kernel.domain import SchemaProvenance
-from visionset.kernel.errors import SchemaDraftNotFound
 from visionset.kernel.services import SchemaDraftService, SchemaService
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -296,10 +295,7 @@ def get_schema_draft(workspace: WorkspaceDep, project_id: UUID, kind: KindPath) 
     an unknown project, which is 404 `PROJECT_NOT_FOUND`: the codes are what tell
     "there is nothing written yet" from "there is no such project".
     """
-    draft = SchemaDraftService(workspace).get(project_id, kind)
-    if draft is None:
-        raise SchemaDraftNotFound(f"project {project_id} has no {kind.value} schema draft")
-    return SchemaDraftOut.of(draft)
+    return SchemaDraftOut.of(SchemaDraftService(workspace).require(project_id, kind))
 
 
 @router.put("/drafts/{kind}", responses=documented(404, 409))
