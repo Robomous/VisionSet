@@ -3121,7 +3121,8 @@ export interface paths {
          *     `ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries
          *     is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source
          *     size the asset never recorded, or an asset whose bytes are gone, is 409
-         *     `EXPORT_SOURCE_UNREADABLE`. `target` narrows the labels as an export to it
+         *     `EXPORT_SOURCE_UNREADABLE`; a `mosaic` variant is 422
+         *     `AUGMENTATION_PREVIEW_UNSUPPORTED`. `target` narrows the labels as an export to it
          *     does; an unknown one is 404 `EXPORT_TARGET_NOT_FOUND`, and one two installed
          *     formats declare 500 `EXPORT_TARGET_CONFLICT`. A rendered image in
          *     an encoding this server cannot name is 422 `UNSUPPORTED_MEDIA`, and a step
@@ -4006,6 +4007,8 @@ export interface paths {
          *     the target's task or the registry cannot vouch for over a label the export
          *     would carry, 409 `EXPORT_SOURCE_UNREADABLE` for a step needing a source size
          *     the manifest never recorded or any recipe on an export that writes scans,
+         *     409 `AUGMENTATION_DONORS_INSUFFICIENT` or `AUGMENTATION_TRACKS_UNSUPPORTED`
+         *     for a `mosaic` short of train images or over sequence frames,
          *     409 `EXPORT_BUDGET_EXCEEDED` over the export budget (files or estimated
          *     size), 404 `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project lacks,
          *     and 500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
@@ -4044,6 +4047,7 @@ export interface paths {
          *
          *     `recipe` is refused as the export refuses it: 404
          *     `PREPROCESSING_RECIPE_NOT_FOUND`, 409 `AUGMENTATION_REQUIRES_SPLIT`,
+         *     `AUGMENTATION_DONORS_INSUFFICIENT`, `AUGMENTATION_TRACKS_UNSUPPORTED`,
          *     `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, `EXPORT_SOURCE_UNREADABLE` or
          *     `EXPORT_BUDGET_EXCEEDED`. A `fill` or `center_crop` resize is the one
          *     step that loses labels: one it cuts away is dropped, one it cuts down
@@ -5060,7 +5064,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop" | "object_safe_crop";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop" | "object_safe_crop" | "mosaic";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -5069,7 +5073,8 @@ export interface components {
          *     and `modalities` are what it can serve; anything not listed is refused.
          *     `drivers` names the built-in drivers that apply it, and `preview` whether a
          *     preview's `showcase` can show it at its declared strength. `reads_labels`
-         *     says it chooses its draw from the image's labels too.
+         *     says it chooses its draw from the image's labels too, `reads_donors` from
+         *     other train images.
          */
         AugmentOperationOut: {
             /** Drivers */
@@ -5085,6 +5090,8 @@ export interface components {
             parameters: components["schemas"]["AugmentParameterOut"][];
             /** Preview */
             preview: boolean;
+            /** Reads Donors */
+            reads_donors: boolean;
             /** Reads Labels */
             reads_labels: boolean;
             semantics: components["schemas"]["SemanticEffect"];
@@ -8726,7 +8733,7 @@ export interface components {
          *     against must not cost it the whole assessment.
          * @enum {string}
          */
-        ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | (string & {});
+        ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | "format_unsupported" | (string & {});
         /**
          * RecipeAssessmentOut
          * @description What a recipe would do to one release, for one target or format.
@@ -20987,7 +20994,7 @@ export interface KnownMembers {
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
   ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest";
   PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton";
-  ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination";
+  ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | "format_unsupported";
   SuggestParameter: "tolerance";
   Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth";
 }

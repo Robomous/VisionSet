@@ -70,13 +70,16 @@ export function operationOf(operations: readonly AugmentOperation[], op: string,
 /**
  * The steps in the order a recipe may hold them: what reads the labels reads them
  * before any step moves them, so it comes first, and what hides part of the
- * picture is judged once, so it follows every step that can cut.
+ * picture is judged once, so it follows every step that can cut. What composes
+ * other images comes before all of them: it tiles the images as the resize left them.
  */
 export function inRecipeOrder<T extends { readonly op: string; readonly version: number }>(steps: readonly T[], operations: readonly AugmentOperation[]): T[] {
   const of = (step: T): AugmentOperation | undefined => operationOf(operations, step.op, step.version);
+  const composes = (step: T): boolean => of(step)?.reads_donors === true;
   const reads = (step: T): boolean => of(step)?.reads_labels === true;
   const hides = (step: T): boolean => of(step)?.semantics === "occludes";
-  return [...steps.filter(reads), ...steps.filter((step) => !reads(step) && !hides(step)), ...steps.filter((step) => !reads(step) && hides(step))];
+  const first = (step: T): boolean => composes(step) || reads(step);
+  return [...steps.filter(composes), ...steps.filter(reads), ...steps.filter((step) => !first(step) && !hides(step)), ...steps.filter((step) => !first(step) && hides(step))];
 }
 
 /** A step switched on: the operation's version, its declared amount, and no params beyond their defaults. */
@@ -254,6 +257,19 @@ export function draftToSpec(draft: RecipeDraft, operations: readonly AugmentOper
   } else if (variants === null) {
     problems.push({ step: "augment", text: `Variants per image is a whole number from 0 to ${VARIANTS_MAX}.` });
   }
+  const composing = draft.augments.find((step) => operationOf(operations, step.op, step.version)?.reads_donors === true);
+  if (composing !== undefined) {
+    const moving = draft.augments.find((step) => step !== composing && operationOf(operations, step.op, step.version)?.family === "spatial");
+    if (moving !== undefined) {
+      problems.push({
+        step: "augment",
+        text: `${OP_WORDS[composing.op] ?? composing.op} cannot share a recipe with ${OP_WORDS[moving.op] ?? moving.op}: after it only colour, tone, camera and dropout steps may run.`,
+      });
+    }
+    if (draft.balance !== "off") {
+      problems.push({ step: "balance", text: `Balancing cannot count ${OP_WORDS[composing.op] ?? composing.op} variants, which hold four images' labels; turn one off.` });
+    }
+  }
   const balance = balanceOf(draft, problems);
   for (const step of draft.augments) {
     steps.push({
@@ -365,6 +381,7 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   random_crop: "crop",
   random_resized_crop: "resized crop",
   object_safe_crop: "object-safe crop",
+  mosaic: "mosaic",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */

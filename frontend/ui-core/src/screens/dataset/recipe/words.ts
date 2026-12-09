@@ -92,6 +92,11 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
     title: "Keeps a window that holds at least one labelled object whole",
     body: "The window is placed from each image's own labels, so it runs before any step that moves them. Other labels it cuts are trimmed or dropped, so the export asks first. An image with no labels gets a centred window. Image-level tags are refused.",
   },
+  mosaic: {
+    label: "Mosaic",
+    title: "Tiles the image with three others from the training split",
+    body: "Each variant is four training images in a 2×2 grid, so it needs at least four, and runs before any step that moves a label. Boxes under the share kept, or cut by their tile, are dropped or trimmed, so the export asks first. Only boxes, written as YOLO, COCO or VOC. The preview shows the original only.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {

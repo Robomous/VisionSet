@@ -20,7 +20,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DatasetScreen } from "./DatasetScreen";
 import { DiscardRecipeDialog, RecipeDialog, type OpenRecipe, type RecipeEditorHandle } from "./dataset/recipe/RecipeDialog";
-import { probeSpec, verdictsByStep } from "./dataset/recipe/assessment";
+import { composingProbeSpec, probeSpec, verdictsByStep } from "./dataset/recipe/assessment";
 import { AugmentFields } from "./dataset/recipe/fields";
 import { suggestName, useRecipeFlow } from "./dataset/recipe/flow";
 import { opWords, reasonLines } from "./dataset/recipe/words";
@@ -125,6 +125,7 @@ function operation(op: AugmentOp, rest: Partial<AugmentOperation> = {}): Augment
     drivers: ["pillow"],
     preview: true,
     reads_labels: false,
+    reads_donors: false,
     ...rest,
   };
 }
@@ -426,6 +427,22 @@ describe("the resolver's verdicts, per operation", () => {
     expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["object_safe_crop", "hflip", "coarse_dropout"]);
     const steps = catalog.map((one) => newAugment(one));
     expect(inRecipeOrder(steps, catalog).map((one) => one.op)).toEqual(["object_safe_crop", "hflip", "coarse_dropout"]);
+  });
+
+  it("probes an operation that composes images apart from the rest, and refuses it beside a step that moves a label or a balance", () => {
+    const catalog = [operation("hflip"), operation("mosaic", { loss: "lossy", parameters: [INERT_AMOUNT], reads_donors: true, preview: false })];
+    expect(probeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["hflip"]);
+    expect(composingProbeSpec(catalog).steps.map((one) => (one.kind === "augment" ? one.op : null))).toEqual(["mosaic"]);
+    const steps = catalog.map((one) => newAugment(one));
+    expect(inRecipeOrder(steps, catalog).map((one) => one.op)).toEqual(["mosaic", "hflip"]);
+    const draft = { ...applyTargetHints(EMPTY_DRAFT, YOLO11), augments: steps, variants: "1" };
+    const outcome = draftToSpec(draft, catalog);
+    expect(outcome.kind).toBe("problems");
+    if (outcome.kind === "problems") expect(outcome.problems.map((one) => one.text)).toEqual(["mosaic cannot share a recipe with flip: after it only colour, tone, camera and dropout steps may run."]);
+    const alone = draftToSpec({ ...draft, augments: [steps[1]!] }, catalog);
+    expect(alone.kind).toBe("spec");
+    const balanced = draftToSpec({ ...draft, augments: [steps[1]!], balance: "uniform" }, catalog);
+    expect(balanced.kind).toBe("problems");
   });
 });
 
