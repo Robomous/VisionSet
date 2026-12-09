@@ -696,6 +696,11 @@ everything above - schema validation, provenance, progress - is untouched by tra
   through `add`, one per occurrence even where two occurrences are one asset, then the track and
   its observations, so every rule above applies. A frame that is `pre_labeled` refuses it with
   `ASSET_NOT_JUDGED`, as `observe` does, and a settled frame refuses it with `ASSET_NOT_WRITABLE`.
+- **Boxes drawn without a track stay untracked until a person links them.** A tracking run stops
+  before the first frame that carries any label, so it never links a box already drawn, and no
+  export invents an identity. `track start` on an object's first box and `track observe` on each
+  later one link them. [Releases](releases.md#from-boxes-drawn-without-a-track) walks through
+  this up to a MOT export, including the case where the batch is already complete.
 - **A paste is never observed.** Copy and paste mints a fresh annotation id
   ([below](#copy-and-paste-and-where-a-clipboard-lives)), so the pasted label belongs to no track.
 

@@ -878,7 +878,10 @@ is asked too; `check_export` raises it, except a step the target's task cannot s
 (`AUGMENTATION_INCOMPATIBLE`), which it answers as `refusal` on the report. The
 message counts the labels and names the geometries (or the modality) a target or format must carry
 instead, and the export-target catalog lists which do: `yolo-obb`, `dota` and the `*-obb` targets
-for rotated boxes, `segmentation-png` for masks. `check_export` still answers with the report, every row
+for rotated boxes, `segmentation-png` for masks. Where a tracked-only format drops labels because no
+track observes them, the message also counts those labels and says to observe them in tracks and
+publish again ([from boxes drawn without a track](#from-boxes-drawn-without-a-track)).
+`check_export` still answers with the report, every row
 `dropped`, its `refusal` carrying the export's sentence and `consent_required` false, since no consent
 settles it. A target drops a shape it does not carry even where its format would write it reduced -
 `yolov4` or the `voc` target over a polygon, which the `darknet` or `voc` format writes as its box -
@@ -1916,6 +1919,121 @@ labels are all untracked is still written when its source is listed, without the
 have nowhere to go (`0` reads back as an ignored entry, `1` as ground truth). The release's split
 recipe is not applied, because a sequence is not cut across folds, and augmented variants observe no
 track and are not written. MOTS, whose rows are instance masks, is not written.
+
+#### From boxes drawn without a track
+
+A box drawn by hand, or written by a pre-label run, is an ordinary annotation. Until a track
+observes it, `track list` shows nothing for its source, a YOLO or COCO export writes it with no
+identity, and `mot` drops it. Nothing links boxes into tracks on its own: a person does it, frame
+by frame, in a job that can still write the frames
+([how a track observes annotations](annotations.md#a-track-observes-annotations-an-annotation-knows-nothing-of-tracks)).
+`track propose` does not link boxes already drawn. A tracking run stops before the first frame
+that carries any label ([tracking through a sequence](inference.md#tracking-through-a-sequence)),
+so over a clip labeled from its first frame it proposes nothing:
+
+```text
+$ visionset track propose "$JOB" --connection multi --source "$SOURCE" --start 0 --end 5
+…
+Proposed 0 track(s) over 0 occurrence(s); 0 detection(s) in no proposed track. Stopped before position 0 (annotated). Nothing written.
+```
+
+This walk-through takes a clip whose open job holds two cars and a van drawn on the first frames,
+and one more car nobody will track. `tests/formats/test_mot_from_existing_boxes.py` runs the same
+commands. First find each frame's occurrence and each object's box. `annotation list` prints ids
+only; `--json` gives each box's geometry, which tells two boxes of one class apart:
+
+```text
+$ visionset track occurrences --source "$SOURCE"
+ID                                    POSITION  TIMESTAMP  ASSET
+43ce8eab-2029-4216-9fb0-8381aa768150  0         0          278e78a8-9b08-48e6-82ac-5055c1a7fc5e
+130299b9-e890-488d-b933-55ec71e0b07b  1         0.1        4d03206c-c5f9-497e-8fba-ea1e09a9b433
+aba44e77-eac2-4fc3-9b5a-7784aec45b30  2         0.2        6c93d740-eaf8-447a-89a1-8dac04397d97
+…
+$ visionset annotation list "$JOB" 278e78a8-9b08-48e6-82ac-5055c1a7fc5e --json
+```
+
+Then start one track per object on its first box, and observe that object's box at each later
+frame. `track start` creates the track with the box's class and observes the box, in one write:
+
+```text
+$ visionset track start --job "$JOB" --occurrence 43ce8eab-… --annotation 87d28c92-…
+ID                                    CLASS  EXTERNAL_ID  OBSERVATIONS  FIRST  LAST
+2f1270ee-4f77-4fde-94c4-86cc00c211c3  car    -            1             0      0
+…
+$ visionset track observe 2f1270ee-… --job "$JOB" --occurrence 130299b9-… --annotation 3ecf4faa-…
+$ visionset track observe 2f1270ee-… --job "$JOB" --occurrence aba44e77-… --annotation 46ff2179-…
+$ visionset track list --source "$SOURCE"
+ID                                    CLASS  EXTERNAL_ID  OBSERVATIONS  FIRST  LAST
+2f1270ee-4f77-4fde-94c4-86cc00c211c3  car    -            3             0      2
+fe027f99-6102-4ab2-bbfa-11eeb4141c60  car    -            3             0      2
+47dbab45-edc3-4567-89c4-6068fdce256c  van    -            2             0      1
+```
+
+`track start --json` prints the track as JSON, with its `id`, for a script. `track show TRACK`
+lists the observations. A box of another class is refused (`TRACK_CLASS_MISMATCH`), and so is one
+on another frame's asset (`ANNOTATION_NOT_AT_OCCURRENCE`). A box is observed once: where two
+positions are one asset, because the frames' bytes are identical, the object needs a box for each
+position (`ANNOTATION_ALREADY_OBSERVED`). A box on a `pre_labeled` frame is refused with
+`ASSET_NOT_JUDGED`, because nobody has judged it. Edit the frame, mark it `annotated`, or confirm
+every pre-labeled frame of the job with `job confirm-pre-labeled "$JOB"`, then observe it. The box
+keeps its `model` provenance.
+
+Finish the batch, publish, and check the export before writing it:
+
+```text
+$ visionset batch finish "$BATCH" --promote
+$ visionset release publish --project street --tag v1
+$ visionset export --project street --release v1 --format mot --check
+CLASS  GEOMETRY  STATUS     ANNOTATIONS  ASSETS  REASON
+car    bbox      supported  6            3
+car    bbox      dropped    1            1       mot writes a label only where a track observes it, and drops it here: no track observes these 1
+van    bbox      supported  2            2
+mot would drop 1 annotation(s) across 1 asset(s), and write 0 annotation(s) across 0 asset(s) in a reduced form.
+Re-run without --check and with --allow-lossy to export anyway.
+$ visionset export --project street --release v1 --format mot --out street-mot --allow-lossy
+$ cat street-mot/*/gt/gt.txt
+1,1,2,4,12,10,1,1,-1
+1,2,10,30,16,12,1,2,-1
+1,3,40,20,14,12,1,1,-1
+2,1,4,4,12,10,1,1,-1
+2,2,13,30,16,12,1,2,-1
+2,3,38,20,14,12,1,1,-1
+3,1,6,4,12,10,1,1,-1
+3,3,36,20,14,12,1,1,-1
+```
+
+Each object keeps one id in every frame, and the two cars have two ids. Ids are integers numbered
+per sequence and per export, in manifest order, not stored values, so a class selection that leaves
+a track out can renumber the rest. The untracked car is not written, and the report counts it in
+`excluded_annotations`. `mot` asks for `--allow-lossy` on every export anyway, because attributes,
+provenance and a source's name have nowhere to go. A video source writes only its observed frames to
+`img1/`, so a position no track observes is a gap in the frame numbers.
+
+The same release still exports to YOLO as class and box only, with no id column. Its report names
+`tracks` in `uncarried`, so that export also needs `--allow-lossy`. `cvat-video` carries the tracks
+too. A [class selection](#class-selection) keeps only the selected classes' tracks and boxes, and
+does not consent to any other loss.
+
+**When the batch is already complete,** its jobs take no more writes, so `track start` there is
+refused with `BATCH_NOT_IN_ANNOTATION`. Link the boxes in a
+[correction batch](batches.md#corrections-open-on-the-labels-that-are-already-there) over the
+same frames, then publish again:
+
+```text
+$ visionset batch correct "$BATCH" --name link-tracks --asset "$ASSET0" --asset "$ASSET1" --asset "$ASSET2"
+$ visionset batch approve "$CORRECTION"
+$ visionset batch start "$CORRECTION"
+$ visionset job start "$CORRECTION_JOB"
+$ visionset track start --job "$CORRECTION_JOB" --occurrence … --annotation …   # and track observe, as above
+$ visionset batch finish "$CORRECTION" --promote
+Batch … is now completed, closing 1 job(s) with it.
+Promoted 0 asset(s) into the dataset.
+$ visionset release publish --project street --tag v2
+```
+
+`Promoted 0 asset(s)` is expected. The frames and boxes are already in the dataset, and a release
+reads the tracks that observe the boxes it copies, so `v2` carries the tracks. `v1` is immutable. It
+still refuses a `mot` export, because no track observes any of its boxes, and the refusal says so.
 
 ### The CVAT XML formats
 
