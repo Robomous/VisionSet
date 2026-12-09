@@ -308,7 +308,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 | --- | --- |
 | `get_inference_connection` | One connection by name or id: origin, revision, runtime compatibility, admission, capabilities and actions. |
 | `list_inference_connections` | Every configured connection, with setup state and actions. |
-| `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from, plus this machine's runtime profile and whether each model can run here, with the reason when it cannot. |
+| `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from, plus this machine's runtime profile and whether each model can run here, with the reason when it cannot. Devices are not probed here: `runtime.device_probe.status` is `not_probed`; `visionset inference providers --probe-devices` lists them. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |
 | `create_inference_connection` | Configure one. Downloads nothing, contacts nothing. `origin` is optional and defaults by kind, as on REST. |
 | `download_connection_weights` | Fetch a local connection's weights; `repair: true` re-fetches damaged files only. Synchronous, sending progress notifications in bytes. |

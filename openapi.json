@@ -4055,6 +4055,107 @@
         "title": "DetectionOut",
         "type": "object"
       },
+      "DeviceOut": {
+        "description": "A device the runtime reported.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Index"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "memory_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Memory Bytes"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "uuid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uuid"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "index",
+          "name",
+          "memory_bytes",
+          "uuid"
+        ],
+        "title": "DeviceOut",
+        "type": "object"
+      },
+      "DeviceProbeOut": {
+        "description": "`status`: `not_probed`, `probed`, `no_accelerator`, `runtime_not_installed`,\n`unsupported_platform` or `probe_failed`. A listing never probes.",
+        "properties": {
+          "cuda_visible_devices": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cuda Visible Devices"
+          },
+          "devices": {
+            "items": {
+              "$ref": "#/components/schemas/DeviceOut"
+            },
+            "title": "Devices",
+            "type": "array"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "cuda_visible_devices",
+          "devices"
+        ],
+        "title": "DeviceProbeOut",
+        "type": "object"
+      },
       "DistortionBody": {
         "additionalProperties": false,
         "description": "OpenCV radial-tangential distortion coefficients.",
@@ -9686,6 +9787,9 @@
             "title": "Architecture",
             "type": "string"
           },
+          "device_probe": {
+            "$ref": "#/components/schemas/DeviceProbeOut"
+          },
           "devices": {
             "anyOf": [
               {
@@ -9751,6 +9855,7 @@
           "implementation",
           "versions",
           "devices",
+          "device_probe",
           "reasons"
         ],
         "title": "RuntimeProfileOut",

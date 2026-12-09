@@ -1512,7 +1512,22 @@ def runtime_profile(value: RuntimeProfile) -> shapes.RuntimeProfile:
         "python": value.python_version,
         "implementation": value.implementation,
         "versions": dict(value.versions),
-        "devices": None if value.devices is None else list(value.devices),
+        "devices": None if value.enumerated is None else list(value.enumerated),
+        "device_probe": {
+            "status": value.probe,
+            "cuda_visible_devices": value.cuda_visible_devices,
+            "devices": [
+                {
+                    "id": one.id,
+                    "kind": one.kind,
+                    "index": one.index,
+                    "name": one.name,
+                    "memory_bytes": one.memory_bytes,
+                    "uuid": one.uuid,
+                }
+                for one in value.device_details
+            ],
+        },
         "reasons": [{"code": one.code, "message": one.message} for one in value.reasons],
     }
 

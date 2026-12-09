@@ -29,6 +29,7 @@ Apple Silicon Mac is profiled as an Intel Mac, and the message says so.
 
 from __future__ import annotations
 
+import os
 import platform
 import subprocess
 import sys
@@ -58,6 +59,14 @@ MODERN: Final = "modern"
 LEGACY: Final = "legacy"
 UNSUPPORTED: Final = "unsupported"
 ABSENT: Final = "absent"
+
+NOT_PROBED: Final = "not_probed"
+PROBED: Final = "probed"
+NO_ACCELERATOR: Final = "no_accelerator"
+RUNTIME_NOT_INSTALLED: Final = "runtime_not_installed"
+UNSUPPORTED_PLATFORM: Final = "unsupported_platform"
+PROBE_FAILED: Final = "probe_failed"
+CUDA_VISIBLE_DEVICES: Final = "CUDA_VISIBLE_DEVICES"
 TIERS: Final = (MODERN, LEGACY, UNSUPPORTED, ABSENT)
 
 DISTRIBUTIONS: Final[tuple[str, ...]] = (
@@ -123,6 +132,21 @@ class RuntimeReason:
 
 
 @dataclass(frozen=True)
+class DeviceInfo:
+    """One device the installed runtime reported it can put a tensor on."""
+
+    id: str
+    """What a connection's ``device`` takes."""
+    kind: str
+    index: int | None = None
+    """For CUDA, the index torch exposes, which ``CUDA_VISIBLE_DEVICES`` renumbers."""
+    name: str | None = None
+    memory_bytes: int | None = None
+    uuid: str | None = None
+    """The GPU's UUID, which ``nvidia-smi -L`` prints as ``GPU-<uuid>``: the physical identity."""
+
+
+@dataclass(frozen=True)
 class RuntimeProfile:
     """This interpreter, its platform, the inference runtime installed, and its tier."""
 
@@ -135,6 +159,14 @@ class RuntimeProfile:
     reasons: tuple[RuntimeReason, ...] = ()
     devices: tuple[str, ...] | None = None
     translated: bool = False
+    probe: str = NOT_PROBED
+    device_details: tuple[DeviceInfo, ...] = ()
+    cuda_visible_devices: str | None = None
+
+    @property
+    def enumerated(self) -> tuple[str, ...] | None:
+        """The devices to publish: ``None`` unless a probe actually completed."""
+        return None if self.probe == PROBE_FAILED else self.devices
 
     def version_of(self, name: str) -> str | None:
         return dict(self.versions).get(name)
@@ -472,12 +504,13 @@ def _probed(profile: RuntimeProfile) -> RuntimeProfile:
         loaded = _as_loaded(profile, torch)
         if not loaded.runnable:
             return loaded
-        found = offered(torch)
+        details = enumerate_devices(torch)
     except Exception as exc:  # noqa: BLE001 — any import failure is the broken-runtime answer
         return replace(
             profile,
             tier=UNSUPPORTED,
             devices=(CPU,),
+            probe=PROBE_FAILED,
             reasons=(
                 _reason(
                     BrokenRuntimeDependency,
@@ -487,7 +520,43 @@ def _probed(profile: RuntimeProfile) -> RuntimeProfile:
                 ),
             ),
         )
-    return replace(profile, devices=found)
+    found = tuple(one.id for one in details)
+    return replace(
+        profile,
+        devices=found,
+        probe=PROBED if len(found) > 1 else NO_ACCELERATOR,
+        device_details=details,
+        cuda_visible_devices=os.environ.get(CUDA_VISIBLE_DEVICES),
+    )
+
+
+def probe_devices() -> RuntimeProfile:
+    """The profile with devices enumerated on request; the only caller that must opt in.
+
+    Never raises: a runtime that is absent, unsupported or fails to import is the
+    answer, carried in ``probe``. Loads no model and needs no workspace.
+    """
+    profile = current(devices=True)
+    if profile.probe != NOT_PROBED:
+        return profile
+    if profile.runnable:
+        found = profile.devices
+        if found is None:
+            return profile
+        return replace(
+            profile,
+            probe=PROBED if len(found) > 1 else NO_ACCELERATOR,
+            device_details=tuple(_described(one) for one in found),
+        )
+    status = RUNTIME_NOT_INSTALLED if profile.tier == ABSENT else UNSUPPORTED_PLATFORM
+    return replace(profile, probe=status)
+
+
+def _described(device: str) -> DeviceInfo:
+    kind, _, ordinal = device.partition(":")
+    if kind == CUDA:
+        return DeviceInfo(device, kind, int(ordinal) if ordinal else 0)
+    return DeviceInfo(device, kind)
 
 
 def _as_loaded(profile: RuntimeProfile, torch: Any) -> RuntimeProfile:
@@ -526,6 +595,29 @@ def offered(torch: Any) -> tuple[str, ...]:
         found.extend(f"{CUDA}:{ordinal}" for ordinal in range(1, count))
     if _device._present(torch, MPS):
         found.append(MPS)
+    return tuple(found)
+
+
+def _uuid_of(properties: Any) -> str | None:
+    found = getattr(properties, "uuid", None)
+    return None if found is None else str(found)
+
+
+def enumerate_devices(torch: Any) -> tuple[DeviceInfo, ...]:
+    """What :func:`offered` names, with the name and memory torch reports for each GPU."""
+    found: list[DeviceInfo] = []
+    for device in offered(torch):
+        info = _described(device)
+        if info.kind == CUDA:
+            index = info.index or 0
+            properties = torch.cuda.get_device_properties(index)
+            info = replace(
+                info,
+                name=str(torch.cuda.get_device_name(index)),
+                memory_bytes=int(properties.total_memory),
+                uuid=_uuid_of(properties),
+            )
+        found.append(info)
     return tuple(found)
 
 

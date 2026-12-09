@@ -199,6 +199,14 @@ nothing downloaded, loaded or enqueued"]
 - **Four tiers, one runnable.** `modern` (torch 2.10 or newer, not 2.14.x, with transformers 5.17 or newer) runs
   models. `legacy` is the torch 2.2 / transformers 4.57 stack: recognized so the refusal can name it,
   and refused. `absent` is no torch; `unsupported` is anything else, with the reason.
+- **Device discovery is opt-in.** The default profile does not import torch and reports devices
+  as `not_probed`. `probe_devices()` imports it and enumerates devices without loading a model,
+  downloading anything or opening a workspace; only `visionset inference providers
+  --probe-devices` calls it. REST and MCP never probe themselves and carry `not_probed` unless the
+  process already probed. The result is the additive `runtime.device_probe` (`status`: `not_probed`,
+  `probed`, `no_accelerator`, `runtime_not_installed`, `unsupported_platform`, `probe_failed`;
+  `runtime.devices` is null on `probe_failed`). Discovery is not readiness: `admit()` and the
+  no-fallback rule below are unchanged.
 - **Each refusal is a kernel error with a code.** `LOCAL_INFERENCE_UNAVAILABLE` (a supported
   platform whose runtime is missing) was already there; five are new: `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY`,
   `INFERENCE_SECURITY_RESTRICTED` (by tier, and for a revision with no safetensors weights) and
@@ -209,7 +217,8 @@ nothing downloaded, loaded or enqueued"]
   [error codes](../../error-codes.md).
 - **The same answer, listed.** REST `GET /inference/providers`, `visionset inference providers`
   and MCP `list_providers` return the profile and, per family and per curated model, the decision
-  a local run would get, so a client sees a refusal before it asks.
+  a local run would get, so a client sees a refusal before it asks. Devices are included only
+  after a probe.
 - **No fallback.** A requested `cuda` or `mps` that is absent is refused; the CPU is chosen only
   when the connection says `cpu`.
 - **Why not the kernel.** The kernel keeps only the error types. Compatibility needs package

@@ -130,7 +130,7 @@ visionset inference create NAME --type local|http --model ID --revision REV
 visionset inference list                                 # SETUP names a cache that is not available
 visionset inference show|update|delete NAME_OR_ID          # update: the model only while not set up
 visionset inference size MODEL_ID --revision REV         # no --workspace; says what is already cached
-visionset inference providers                            # no --workspace: it opens none
+visionset inference providers [--probe-devices]          # no --workspace: it opens none; the flag lists devices
 visionset inference download NAME_OR_ID [--repair]          # --repair: re-fetch damaged files only
 visionset inference check-integrity NAME_OR_ID
 visionset inference test-endpoint NAME_OR_ID             # http only: what it answers
@@ -307,7 +307,8 @@ option". Nobody types the first one.
 commands do without `--workspace`, each because it needs none: `visionset format list`,
 `visionset format matrix` and `visionset target list` read installed distributions, which is a
 fact about the process, and
-`visionset inference providers` reads the installed drivers too; `visionset inference size` asks
+`visionset inference providers` reads the installed drivers too (and with `--probe-devices` the
+devices this machine has, without loading a model, downloading anything or opening a workspace); `visionset inference size` asks
 the publishing hub about a model that no row has to name yet; `visionset init` takes a positional
 `PATH`,
 because it names where to *make* a workspace rather than which one to use — and for that reason it
@@ -1036,6 +1037,30 @@ for the edges. `--reviewed` is for the person who looked, never for a script act
 
 Covered in full, including the two kinds, where the weights land and why deleting a connection
 never touches an annotation's provenance, in [inference.md](inference.md#at-a-terminal).
+
+### Device discovery
+
+`visionset inference providers` never imports torch, so devices read `not probed`. With
+`--probe-devices` (with or without `--json`) it imports torch and enumerates devices, loading no
+model, downloading nothing and opening no workspace. It prints a `Detected devices` list such as
+`cuda  (index 0; also cuda:0; NVIDIA GeForce RTX 4070; GPU-<uuid>; 11.6 GiB)`; the ids are
+`cpu`, `cuda` (the same as `cuda:0`), `cuda:N` and `mps`. When `CUDA_VISIBLE_DEVICES` is set the
+indexes are logical; match physical GPUs by UUID with `nvidia-smi -L`.
+
+```bash
+visionset inference providers --probe-devices
+visionset inference create gpu-sam --type local --model ID --revision REV --device cuda:1 --precision fp16
+```
+
+In JSON the probe is the additive `runtime.device_probe`: `status`, `cuda_visible_devices` and
+`devices` (`id`, `kind`, `index`, `name`, `memory_bytes`, `uuid`). `status` is
+`not_probed` (the default, and always for REST and MCP, which never probe on their own),
+`probed`, `no_accelerator` (only `cpu`), `runtime_not_installed`, `unsupported_platform` or
+`probe_failed` (torch failed to import or the driver failed; `runtime.devices` is then null).
+
+A detected device is not model readiness: admission, per-model device and precision limits and
+the no-silent-CPU-fallback rule are unchanged, and a visible CPU never permits a model whose
+policy needs an accelerator.
 
 ## `visionset settings`
 

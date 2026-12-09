@@ -182,7 +182,7 @@ device the machine lacks is never answered with the CPU: it is refused as
 **What the list tells you first.** `GET /inference/providers`, `visionset inference providers`
 and the MCP tool `list_providers` report this machine's runtime profile - platform, Python,
 package versions, tier and devices - and, per family and per curated model, whether a local run
-is supported here and the reason when it is not, so a client can show a refusal before it asks.
+is supported here and the reason when it is not, so a client can show a refusal before it asks. `--probe-devices` lists devices: [how](cli.md#device-discovery).
 
 Everything else works whatever the runtime says: importing, labeling by hand, review, promotion,
 release, export, http connections and the in-browser model. The server, CLI and MCP start and

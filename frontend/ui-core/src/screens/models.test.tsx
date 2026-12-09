@@ -274,7 +274,7 @@ const SERVED: unknown = {
     },
   ],
   total: 2,
-  runtime: { tier: "modern", platform: "linux", architecture: "x86_64", platform_label: "Linux (x86_64)", python: "3.12.4", implementation: "cpython", versions: {}, devices: ["cpu"], reasons: [] },
+  runtime: { tier: "modern", platform: "linux", architecture: "x86_64", platform_label: "Linux (x86_64)", python: "3.12.4", implementation: "cpython", versions: {}, devices: ["cpu"], device_probe: { status: "not_probed", cuda_visible_devices: null, devices: [] }, reasons: [] },
 };
 
 function catalog(body: unknown = SERVED, status = 200): void {
