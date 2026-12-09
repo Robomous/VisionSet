@@ -1,5 +1,5 @@
 # usage: from visionset.cli.schemas import schema_app
-"""``visionset schema`` — applying a schema version from a file.
+"""``visionset schema`` — applying a schema version from a file or inline ``--class`` options.
 
 The document is **JSON**, read with the standard library, and it is
 the same document ``POST /projects/{id}/schema/versions`` takes::
@@ -60,7 +60,7 @@ from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.domain import DraftLabelClass, LabelClass, SchemaProvenance
+from visionset.kernel.domain import DraftLabelClass, GeometryType, LabelClass, SchemaProvenance
 from visionset.kernel.services import (
     ProjectService,
     SchemaDraftService,
@@ -89,6 +89,46 @@ def _read_classes(file: Path) -> tuple[LabelClass, ...]:
         return _CLASSES.validate_python(loaded["classes"])
     except ValidationError as exc:
         raise typer.BadParameter(f"{file}: {validation_summary(exc, prefix='classes.')}") from exc
+
+
+_DEFAULT_INLINE_GEOMETRY: Final = GeometryType.BBOX
+
+
+def _parse_inline_class(spec: str) -> LabelClass:
+    """One ``--class NAME[:GEOMETRY[,GEOMETRY]]`` as the domain's own ``LabelClass``.
+
+    The geometry list starts after the **last** colon, so a name is anything up
+    to it and a name containing ``:`` needs the file form. With no colon the
+    class is a ``bbox``. Whitespace around the name and each geometry is
+    ignored; whitespace inside a name is kept. Colors, attributes and keypoint
+    specs are not expressible here and are left unset rather than invented.
+    """
+    name, separator, listed = spec.rpartition(":")
+    if not separator:
+        name, listed = listed, ""
+    if not name.strip():
+        raise typer.BadParameter(
+            f"--class {spec!r} has no class name; expected NAME[:GEOMETRY,...]"
+        )
+    if not separator:
+        geometries: tuple[GeometryType, ...] = (_DEFAULT_INLINE_GEOMETRY,)
+    else:
+        words = [word.strip() for word in listed.split(",")]
+        if not all(words):
+            raise typer.BadParameter(
+                f"--class {spec!r} has an empty geometry; expected NAME[:GEOMETRY,...]"
+            )
+        known = {geometry.value: geometry for geometry in GeometryType}
+        unknown = [word for word in words if word not in known]
+        if unknown:
+            raise typer.BadParameter(
+                f"--class {spec!r}: unknown geometry {unknown[0]!r}; one of {', '.join(known)}"
+            )
+        geometries = tuple(known[word] for word in words)
+    try:
+        return LabelClass(name=name, geometries=geometries)
+    except ValidationError as exc:
+        raise typer.BadParameter(f"--class {spec!r}: {validation_summary(exc)}") from exc
 
 
 draft_app = typer.Typer(
@@ -304,16 +344,24 @@ def schema_draft_publish(
 
 @schema_app.command("apply")
 def schema_apply(
+    project: ProjectOption,
     file: Annotated[
-        Path,
+        Path | None,
         typer.Argument(
             exists=True,
             dir_okay=False,
             readable=True,
-            help='A JSON document: {"classes": [...]}.',
+            help='A JSON document: {"classes": [...]}. Give this or --class, not both.',
         ),
-    ],
-    project: ProjectOption,
+    ] = None,
+    inline: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--class",
+            metavar="NAME[:GEOMETRY[,GEOMETRY]]",
+            help="Define a class inline; repeat for more. GEOMETRY defaults to bbox.",
+        ),
+    ] = None,
     description: Annotated[
         str | None,
         typer.Option(
@@ -339,7 +387,12 @@ def schema_apply(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Add the next schema version from a JSON file.
+    """Add the next schema version from a JSON file or inline --class options.
+
+    Inline: `--class car --class "traffic light:bbox,polygon"`. A class with no
+    geometry is a bbox; names are matched case-insensitively and must be unique.
+    Colors are left to the schema's own defaults, and attributes or keypoint
+    specs need the file. A file and --class cannot be combined.
 
     The smallest file is {"classes": [{"name": "sign", "geometries": ["bbox"]}]}.
     It is the same document REST takes as the body of a new schema version, so a
@@ -359,7 +412,13 @@ def schema_apply(
     editable. `--provenance` defaults to `curated`, the kind of work applying a
     whole authored document is; it gates nothing.
     """
-    classes = _read_classes(file)
+    if file is not None and inline:
+        raise typer.BadParameter("give a schema file or --class options, not both")
+    if file is None and not inline:
+        raise typer.BadParameter("give a schema file or at least one --class")
+    classes = (
+        _read_classes(file) if file is not None else tuple(map(_parse_inline_class, inline or ()))
+    )
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         published = SchemaService(service).create_version(
