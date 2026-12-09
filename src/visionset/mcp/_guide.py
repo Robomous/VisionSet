@@ -39,8 +39,9 @@ only with the parameter `retry_with` names, and only when it is set. A call with
 argument the tool does not declare, or the wrong type, fails with `isError` true.
 
 Geometry is in the asset's own pixels. `get_asset_image` sends a smaller preview: \
-convert coordinates measured on it with `scale_x` (x) and `scale_y` (y). Video \
-cannot be ingested here. Read `visionset://workflow` for the full walk-through; \
+convert coordinates measured on it with `scale_x` (x) and `scale_y` (y). `ingest` \
+also takes a video file path when the server's machine has the optional FFmpeg \
+decoder; without it the call is refused with `VIDEO_DECODER_UNAVAILABLE`. Read `visionset://workflow` for the full walk-through; \
 `visionset://pre-labeling`, \
 `visionset://export` and `visionset://schema-changes` hold the detail behind those tools.
 
@@ -58,8 +59,9 @@ WORKFLOW: Final = """\
    (bbox, obb, polygon, polyline, keypoints, mask, classification_tag). A keypoints class may
    carry a `keypoints` spec: point `names` in order and `skeleton` edges as index pairs. A
    version never changes; the next one is a new version. `get_schema` shows the one in force.
-3. **Ingest.** `ingest` reads one directory of images, top level only, into a draft
-   batch. Anything unreadable is reported in `failures`.
+3. **Ingest.** `ingest` reads one directory of images, top level only, or one video file
+   (decoded by the optional system FFmpeg), into a draft batch. Anything unreadable is
+   reported in `failures`.
 4. **Open the work.** `approve_batch` freezes membership and pins the schema;
    `start_batch` (or `approve_batch` with `start=true`) opens its jobs.
 5. **Annotate.** Loop: `next_pending_assets` for a job, `get_asset_image` to look,

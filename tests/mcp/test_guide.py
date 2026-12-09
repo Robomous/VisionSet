@@ -123,3 +123,9 @@ def test_mcp_only_clients_get_the_reporting_policy_and_no_way_to_publish() -> No
 
     for tool in anyio.run(go):
         assert "github" not in tool and "issue create" not in tool, tool
+
+
+def test_the_guide_does_not_say_video_cannot_be_ingested() -> None:
+    text = INSTRUCTIONS + WORKFLOW
+    assert "cannot be ingested" not in text
+    assert "VIDEO_DECODER_UNAVAILABLE" in INSTRUCTIONS
