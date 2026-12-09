@@ -67,7 +67,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2848 to 2864 KiB for abandoned pre-label run recovery (#1634): the wheel measured
 #: 2919232 bytes, 2880 bytes over the old ceiling, from the Windows liveness probe, the run fence
 #: and the recovery operation with its REST route and CLI command.
-MAX_WHEEL_BYTES = 2864 * 1024
+#: Raised from 2864 to 2880 KiB for pre-label statistics and terminal progress (#1650): the wheel
+#: measured 2935611 bytes, 2875 bytes over the old ceiling, from the statistics module, its wire
+#: shapes and the progress renderer.
+MAX_WHEEL_BYTES = 2880 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
