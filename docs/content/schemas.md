@@ -519,6 +519,27 @@ visionset schema apply schema.json --project road-signs
 visionset schema list --project road-signs
 ```
 
+For plain classes there is an inline form, with no file. Repeat `--class NAME[:GEOMETRY[,GEOMETRY]]`:
+
+```bash
+visionset schema apply --project traffic --class car --class truck:bbox --class pedestrian:bbox
+visionset schema apply --project traffic --class "vehicle:bbox,obb" --class "traffic light:polygon"
+```
+
+- A class with no `:GEOMETRY` is a `bbox`; `car` and `car:bbox` are the same class.
+- Geometries come after the **last** colon, comma-separated, and are the lowercase names the file
+  uses (`bbox`, `obb`, `polygon`, ...). A name containing `:` needs the file form.
+- Whitespace around the name and each geometry is ignored; whitespace inside a name is kept, so
+  quote it for the shell.
+- A malformed spec (no name, an empty geometry, an unknown geometry) exits 2 and publishes
+  nothing; a duplicate name (case-insensitive) is the same domain refusal the file gets, exit 1.
+- Give a file **or** `--class`, never both; giving neither exits 2.
+- Colors, attributes and keypoint specs cannot be written inline and are never invented: a
+  `keypoints` class applied this way has no keypoint spec. Use the file for those.
+
+Everything else is shared with the file form: the same validation, idempotent re-application,
+`--description`, `--provenance`, `--allow-destructive`, and the refusal to orphan annotations.
+
 The file is **JSON**, and it is byte-for-byte the same document
 `POST /projects/{id}/schema/versions` takes:
 

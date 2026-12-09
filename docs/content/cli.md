@@ -33,7 +33,7 @@ visionset project stats PROJECT                         # everything ingested, n
 visionset project progress PROJECT                      # assets per annotation state, all batches
 visionset project update PROJECT [--name NAME] [--description TEXT]   # at least one; "" clears the description
 visionset project delete PROJECT [--yes]                 # states the cascade, then asks
-visionset schema apply FILE --project P [--description TEXT] [--provenance curated|annotation] [--allow-destructive]
+visionset schema apply (FILE | --class NAME[:GEOMETRY[,GEOMETRY]]...) --project P [--description TEXT] [--provenance curated|annotation] [--allow-destructive]
 visionset schema list --project P
 visionset schema show --project P [--version N]          # the active version when omitted
 visionset schema compare FROM TO --project P
@@ -149,7 +149,7 @@ WS=$(visionset init ./datasets/robots)
 export VISIONSET_WORKSPACE="$WS"          # say it once; no command needs -w after this
 
 visionset project create road-signs
-visionset schema apply schema.json --project road-signs
+visionset schema apply schema.json --project road-signs   # or: --class car --class truck:bbox
 BATCH=$(visionset ingest ./incoming --project road-signs)
 
 visionset batch approve "$BATCH" --jobs-of 100 --start

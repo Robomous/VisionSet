@@ -372,3 +372,150 @@ def test_an_additive_proposal_blocks_nothing(tmp_path: Path) -> None:
     listed = payload(root, "schema", "blocking-assets", str(schema_file(tmp_path)), "-p", name)
 
     assert listed == {"items": [], "total": 0}
+
+
+# --- applying inline classes -------------------------------------------------
+
+
+def _inline(*specs: str) -> list[str]:
+    return [arg for spec in specs for arg in ("--class", spec)]
+
+
+def _classes(root: Path) -> list[dict]:
+    (version,) = payload(root, "schema", "list", "-p", "road-signs")["items"]
+    return version["classes"]
+
+
+def test_one_inline_class_defaults_to_a_bbox(root: Path) -> None:
+    assert ok(root, "schema", "apply", "-p", "road-signs", *_inline("car")) == "1"
+    (only,) = _classes(root)
+    assert (only["name"], only["geometries"]) == ("car", ["bbox"])
+
+
+def test_several_inline_classes_and_geometries(root: Path) -> None:
+    ok(
+        root,
+        "schema",
+        "apply",
+        "-p",
+        "road-signs",
+        *_inline("car:bbox", "vehicle: obb , bbox", "lane:polyline"),
+    )
+    assert {c["name"]: c["geometries"] for c in _classes(root)} == {
+        "car": ["bbox"],
+        "vehicle": ["bbox", "obb"],
+        "lane": ["polyline"],
+    }
+
+
+def test_a_quoted_name_keeps_its_spaces(root: Path) -> None:
+    ok(root, "schema", "apply", "-p", "road-signs", *_inline("  traffic light :polygon"))
+    assert [c["name"] for c in _classes(root)] == ["traffic light"]
+
+
+def test_the_geometry_follows_the_last_colon(root: Path) -> None:
+    result = run(root, "schema", "apply", "-p", "road-signs", *_inline("a:b"))
+    assert result.exit_code == 2, result.output
+    assert "unknown geometry 'b'" in usage_error(result)
+
+
+@pytest.mark.parametrize(
+    ("spec", "fragment"),
+    [
+        ("", "no class name"),
+        (":bbox", "no class name"),
+        ("  :bbox", "no class name"),
+        ("car:", "empty geometry"),
+        ("car:bbox,", "empty geometry"),
+        ("car:,bbox", "empty geometry"),
+        ("car:circle", "unknown geometry 'circle'"),
+        ("car:BBOX", "unknown geometry 'BBOX'"),
+    ],
+)
+def test_a_malformed_inline_class_exits_two_and_publishes_nothing(
+    root: Path, spec: str, fragment: str
+) -> None:
+    result = run(root, "schema", "apply", "-p", "road-signs", *_inline("ok:bbox", spec))
+    assert result.exit_code == 2, result.output
+    assert fragment in usage_error(result)
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
+
+
+def test_a_duplicate_inline_name_is_the_domains_refusal(root: Path) -> None:
+    result = run(root, "schema", "apply", "-p", "road-signs", *_inline("car", "CAR:obb"))
+    assert result.exit_code == 1, result.output
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
+
+
+def test_inline_keypoints_carry_no_invented_spec(root: Path) -> None:
+    ok(root, "schema", "apply", "-p", "road-signs", *_inline("face:keypoints"))
+    (face,) = _classes(root)
+    assert face["keypoints"] is None
+
+
+def test_missing_input_exits_two(root: Path) -> None:
+    result = run(root, "schema", "apply", "-p", "road-signs")
+    assert result.exit_code == 2, result.output
+    assert "--class" in usage_error(result)
+
+
+def test_a_file_and_inline_classes_together_exit_two(root: Path, tmp_path: Path) -> None:
+    result = run(
+        root, "schema", "apply", str(schema_file(tmp_path)), "-p", "road-signs", *_inline("car")
+    )
+    assert result.exit_code == 2, result.output
+    assert "not both" in usage_error(result)
+    assert payload(root, "schema", "list", "-p", "road-signs")["items"] == []
+
+
+def test_inline_and_file_publish_the_same_version(root: Path, tmp_path: Path) -> None:
+    ok(root, "project", "create", "other")
+    path = _document(
+        tmp_path,
+        [{"name": "car", "geometries": ["bbox"]}, {"name": "van", "geometries": ["bbox", "obb"]}],
+    )
+    from_file = payload(root, "schema", "apply", str(path), "-p", "road-signs")
+    from_flags = payload(root, "schema", "apply", "-p", "other", *_inline("car", "van:obb,bbox"))
+    assert from_flags["published"]["classes"] == from_file["published"]["classes"]
+
+
+def test_inline_application_is_idempotent_and_colors_are_stable(root: Path) -> None:
+    first = payload(root, "schema", "apply", "-p", "road-signs", *_inline("car", "van:obb"))
+    again = payload(root, "schema", "apply", "-p", "road-signs", *_inline("car", "van:obb"))
+    assert again["published"]["version"] == first["published"]["version"] == 1
+    assert again["published"]["classes"] == first["published"]["classes"]
+    assert len(payload(root, "schema", "list", "-p", "road-signs")["items"]) == 1
+
+
+def test_inline_records_description_and_provenance(root: Path) -> None:
+    document = payload(
+        root,
+        "schema",
+        "apply",
+        "-p",
+        "road-signs",
+        *_inline("car"),
+        "--description",
+        "cars first",
+        "--provenance",
+        "annotation",
+    )
+    assert document["published"]["description"] == "cars first"
+    assert document["published"]["provenance"] == "annotation"
+
+
+def test_inline_narrowing_needs_the_flag(root: Path) -> None:
+    ok(root, "schema", "apply", "-p", "road-signs", *_inline("car", "van"))
+    refused = run(root, "schema", "apply", "-p", "road-signs", *_inline("car"))
+    assert refused.exit_code == 1, refused.output
+    assert ok(root, "schema", "apply", "-p", "road-signs", *_inline("car"), "--allow-destructive")
+
+
+def test_inline_narrowing_cannot_orphan_annotations_even_with_the_flag(tmp_path: Path) -> None:
+    root = workspace(tmp_path)
+    name, _batch, _labeled = _orphaning_project(root, tmp_path)
+    result = run(
+        root, "schema", "apply", "-p", name, *_inline("lane:polyline"), "--allow-destructive"
+    )
+    assert result.exit_code == 1, result.output
+    assert "annotation" in result.stderr
