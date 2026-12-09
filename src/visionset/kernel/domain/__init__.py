@@ -125,6 +125,12 @@ from visionset.kernel.domain.capabilities import (
     connection_actions,
     job_actions,
 )
+from visionset.kernel.domain.class_selection import (
+    ClassSelection,
+    ClassSelectionAccounting,
+    ExcludedClass,
+    ResolvedClassSelection,
+)
 from visionset.kernel.domain.compatibility import (
     TASK_GEOMETRIES,
     CompatibilityQuestion,
@@ -161,6 +167,7 @@ from visionset.kernel.domain.export_budget import (
 )
 from visionset.kernel.domain.export_job import (
     EXPORT_ALLOW_LOSSY_KEY,
+    EXPORT_CLASS_SELECTION_KEY,
     EXPORT_FORMAT_KEY,
     EXPORT_JOB_TYPE,
     EXPORT_RECIPE_KEY,
@@ -169,10 +176,12 @@ from visionset.kernel.domain.export_job import (
     EXPORT_RELEASE_KEY,
     EXPORT_TARGET_KEY,
     RecipeUsage,
+    export_class_selection,
     export_job_payload,
     recipe_usage,
 )
 from visionset.kernel.domain.export_report import (
+    CLASS_SELECTION_VERSION,
     OBJECTS_VERSION,
     REPORT_VERSION,
     EnvironmentDifference,
@@ -622,6 +631,7 @@ from visionset.kernel.domain.release import (
     SplitWarning,
     UnreviewedBatch,
     UnreviewedConsent,
+    apply_class_selection,
     assign_split,
     canonical_bytes,
     held_facets,
@@ -812,6 +822,9 @@ from visionset.kernel.domain.video_import import (
 from visionset.kernel.domain.workspace import Workspace
 
 __all__ = [
+    "EXPORT_CLASS_SELECTION_KEY",
+    "export_class_selection",
+    "CLASS_SELECTION_VERSION",
     "BACKUP_MANIFEST_FILENAME",
     "BACKUP_MANIFEST_VERSION",
     "DATABASE_OK",
@@ -1033,6 +1046,11 @@ __all__ = [
     "PreLabelRun",
     "Precision",
     "ClassCompatibility",
+    "ClassSelection",
+    "ClassSelectionAccounting",
+    "ExcludedClass",
+    "ResolvedClassSelection",
+    "apply_class_selection",
     "ClassExportStatus",
     "ExportBudget",
     "ExportCompatibility",

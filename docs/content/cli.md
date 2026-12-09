@@ -105,8 +105,9 @@ visionset release show TAG --project P
 visionset release manifest TAG --project P [--output PATH]   # the frozen bytes, unparsed
 visionset release assignment TAG --project P             # asset ids per fold
 visionset release verify TAG --project P
-visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME]
+visionset export --project P --release TAG --target T|--format F --out DIR [--allow-lossy] [--allow-non-empty] [--recipe NAME] [--include-class NAME ... | --exclude-class NAME ...]
 visionset export --project P --release TAG --target T|--format F --check   # writes nothing; exit 1 = it loses something
+visionset export --project P --release TAG --target T --exclude-class NAME --check --json   # a class selection: only some classes
 visionset recipe create NAME --project P --spec FILE | --resize letterbox:640x640 --augment hflip --variants 2 --target T
 visionset recipe create NAME --project P --preset detection [--variants 4] [--balance uniform|class_target:CLASS=N,...] [--max-variants N]
 visionset recipe list|show NAME|update NAME|delete NAME --project P
@@ -890,6 +891,18 @@ A release tag is **case-sensitive** where a project name is not: a tag is an ide
 somebody reads. `--allow-lossy` is a third gate word beside `--yes` and `--allow-destructive`, never
 merged with either. See [releases.md](releases.md#at-a-terminal).
 
+`--include-class NAME` and `--exclude-class NAME`, each repeatable and never both, write only some of
+the release's classes, resolved against its frozen classes. The format is handed the retained classes
+in their frozen order and numbers them by its own rules (the YOLO dialects contiguously from 0, COCO
+from 1); the written vocabulary is authoritative. Every asset is handed to the format, and one left with
+no label is written as a negative where the format writes negatives. A class left out by request is not
+a loss and needs no `--allow-lossy`; a name the release does not declare, both flags together, a
+selection that leaves no class, one that removes every label and a recipe balance target on a removed
+class are refused with `INVALID_CLASS_SELECTION`, exit 1, before an output directory exists. `--check`
+prints the `class_selection` it would apply; `--check --json` carries it as the top-level
+`class_selection`, and an export's `--json` as `compatibility.class_selection`. See
+[releases.md](releases.md#class-selection).
+
 `--allow-lossy` is for losing annotations, geometry or task-relevant fields (attributes, tracks,
 calibration, keypoint names, vertex visibility). A format that omits only `confidence`,
 `provenance` or `groups` exports without it, and `--check` exits 0 while still naming them.
@@ -958,7 +971,8 @@ the image, at most 512 pixels on its longer side. Nothing is saved. `--json` pri
 `bytes`.
 
 `recipe assess --project P --release TAG` (with `--target` or `--format`, exactly one, as for
-`export`) judges a draft before it is saved: the spec comes from `--spec FILE` or the same flag
+`export`, and the same `--include-class` or `--exclude-class`, so the draft is judged over the retained
+annotations only) judges a draft before it is saved: the spec comes from `--spec FILE` or the same flag
 form, except that `--target` here addresses the export rather than recording the spec's own.
 It prints every step's verdict per class and geometry, then the images the export would write -
 source images, augmented variants, each fold's images, and the labels a cropping resize cuts away

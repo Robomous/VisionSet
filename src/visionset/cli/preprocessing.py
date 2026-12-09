@@ -37,7 +37,13 @@ from visionset.cli._errors import (
     refused_input,
     validation_summary,
 )
-from visionset.cli._exporters import pick_addressed, pick_target
+from visionset.cli._exporters import (
+    ExcludeClassOption,
+    IncludeClassOption,
+    class_selection_of,
+    pick_addressed,
+    pick_target,
+)
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -672,6 +678,8 @@ def recipe_assess(
     preset: PresetOption = None,
     balance: BalanceOption = None,
     max_variants: MaxVariantsOption = None,
+    include_class: IncludeClassOption = None,
+    exclude_class: ExcludeClassOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -682,7 +690,9 @@ def recipe_assess(
     with `--spec FILE`. Prints every step's verdict per class and geometry,
     then each class's train labels before and after for a balancing recipe,
     then the files the export would write, or the refusal it would answer
-    with — and exits 1 then, as `export --check` does.
+    with — and exits 1 then, as `export --check` does. `--include-class` and
+    `--exclude-class` assess the export of only those classes, as for
+    `visionset export`.
     """
     if (target is None) == (format_name is None):
         raise typer.BadParameter(
@@ -701,6 +711,7 @@ def recipe_assess(
         max_variants=max_variants,
     )
     with opened_workspace(workspace) as service:
+        selection = class_selection_of(include_class, exclude_class)
         plugin, addressed = _addressed(target, format_name)
         found = ReleaseService(service).resolve(project, release)
         assessment = ReleaseService(service, export_budget()).assess_recipe(
@@ -709,6 +720,7 @@ def recipe_assess(
             built,
             target=addressed,
             drivers=preprocessing_registry.drivers(),
+            class_selection=selection,
         )
     _print_assessment(assessment, json_out=json_out)
     if assessment.refused:

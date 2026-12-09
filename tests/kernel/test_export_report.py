@@ -9,6 +9,8 @@ import pytest
 from tests.fixtures.samples import EXPORT_COMPATIBILITY
 
 from visionset.kernel.domain import (
+    CLASS_SELECTION_VERSION,
+    OBJECTS_VERSION,
     REPORT_VERSION,
     AugmentOp,
     AugmentStep,
@@ -17,7 +19,9 @@ from visionset.kernel.domain import (
     BalanceReport,
     BrightnessContrastDraw,
     ClassBalance,
+    ClassSelectionAccounting,
     EnvironmentDifference,
+    ExcludedClass,
     ExportDriver,
     ExportEnvironment,
     ExportFileMapping,
@@ -167,7 +171,7 @@ def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
 
     raw = _raw(report)
 
-    assert json.loads(raw)["report_version"] == REPORT_VERSION == 4
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == 5
     assert "balance" not in json.loads(raw)["preprocessing"]
     assert read_export_report(raw) == report
 
@@ -532,3 +536,36 @@ def test_the_written_version_follows_the_recipe_not_the_variants_it_wrote() -> N
     assert ExportReport.written(EXPORT_COMPATIBILITY, unread.preprocessing).report_version == 4
     assert ExportReport.written(EXPORT_COMPATIBILITY, legacy.preprocessing).report_version == 3
     assert ExportReport.written(EXPORT_COMPATIBILITY, None).report_version == 3
+
+
+# --- a class selection ----------------------------------------------------------
+
+SELECTED = ClassSelectionAccounting(
+    exclude=("car",),
+    exported_classes=("sign",),
+    excluded_classes=(ExcludedClass(name="car", annotations=2, assets=1),),
+    removed_annotations=2,
+    affected_assets=1,
+)
+
+
+def test_only_a_report_recording_a_selection_is_written_at_its_version() -> None:
+    plain = ExportReport.written(EXPORT_COMPATIBILITY, None)
+    selected = ExportReport.written(
+        EXPORT_COMPATIBILITY.model_copy(update={"class_selection": SELECTED}), None
+    )
+
+    assert plain.report_version == OBJECTS_VERSION - 1
+    assert "class_selection" not in plain.document()
+    assert selected.report_version == CLASS_SELECTION_VERSION == REPORT_VERSION
+    assert selected.document()["class_selection"]["exclude"] == ["car"]
+    assert read_export_report(json.dumps(selected.document())) == selected
+
+
+def test_a_version_4_report_without_a_selection_still_reads() -> None:
+    document = ExportReport.written(EXPORT_COMPATIBILITY, None).document()
+    document["report_version"] = OBJECTS_VERSION
+
+    report = read_export_report(json.dumps(document))
+
+    assert (report.report_version, report.compatibility.class_selection) == (OBJECTS_VERSION, None)

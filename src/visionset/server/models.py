@@ -109,6 +109,7 @@ from visionset.kernel.domain import (
     ClassCount,
     ClassExportStatus,
     ClassificationGeometry,
+    ClassSelectionAccounting,
     ComponentRole,
     Cuboid3DGeometry,
     Dataset,
@@ -4244,6 +4245,37 @@ class ModalityCompatibilityOut(BaseModel):
         )
 
 
+class ExcludedClassOut(BaseModel):
+    name: str
+    annotations: int
+    assets: int
+
+
+class ClassSelectionOut(BaseModel):
+    include: list[str]
+    exclude: list[str]
+    exported_classes: list[str]
+    excluded_classes: list[ExcludedClassOut]
+    removed_annotations: int
+    affected_assets: int
+    removed_tracks: int
+
+    @classmethod
+    def of(cls, value: ClassSelectionAccounting) -> Self:
+        return cls(
+            include=list(value.include),
+            exclude=list(value.exclude),
+            exported_classes=list(value.exported_classes),
+            excluded_classes=[
+                ExcludedClassOut(name=one.name, annotations=one.annotations, assets=one.assets)
+                for one in value.excluded_classes
+            ],
+            removed_annotations=value.removed_annotations,
+            affected_assets=value.affected_assets,
+            removed_tracks=value.removed_tracks,
+        )
+
+
 # Key-for-key the document the kernel writes into an export directory and the one
 # ``visionset.wire`` gives the CLI and MCP: the report is user-facing on three
 # surfaces, so there is one spelling of it and not three. ``format`` rather than
@@ -4282,6 +4314,10 @@ class ExportCompatibilityOut(BaseModel):
     # What every export of the format writes in place of something no release
     # holds, such as kitti's placeholder calibration. Asks for no consent.
     format_notes: list[str] = Field(default_factory=list)
+    # Absent, never null, from an export of every class; requested, so never a loss.
+    class_selection: ClassSelectionOut | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @classmethod
     def of(cls, compatibility: ExportCompatibility) -> Self:
@@ -4304,6 +4340,9 @@ class ExportCompatibilityOut(BaseModel):
             untagged_assets=compatibility.untagged_assets,
             uncarried=[one.value for one in compatibility.uncarried],
             format_notes=list(compatibility.format_notes),
+            class_selection=None
+            if compatibility.class_selection is None
+            else ClassSelectionOut.of(compatibility.class_selection),
         )
 
 

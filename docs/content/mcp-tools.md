@@ -101,10 +101,10 @@ error envelope, and the three gate words.
 | `list_formats` | — | List the export formats installed in this VisionSet, and whether each is lossy. |
 | `list_export_targets` | — | List the models a release can be exported for, each with the format that writes for it. |
 | `format_matrix` | — | List every installed format once per direction, with the tests that back it. |
-| `check_export` | `project`, `tag`, `target`?, `format`?, `recipe`? | Say what a target or a format would drop from a release, without writing anything. |
-| `assess_recipe` | `project`, `tag`, `spec`, `target`?, `format`? | Say what a draft pre-processing recipe would do to a release, without saving or writing it. |
+| `check_export` | `project`, `tag`, `target`?, `format`?, `recipe`?, `include_classes`?, `exclude_classes`? | Say what a target or a format would drop from a release, without writing anything. |
+| `assess_recipe` | `project`, `tag`, `spec`, `target`?, `format`?, `include_classes`?, `exclude_classes`? | Say what a draft pre-processing recipe would do to a release, without saving or writing it. |
 | `replay_export_report` | `report` | Check that an export's augmented variants are reproducible here, from its report alone. |
-| `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`? | Write a release to a local directory, for a target or in one of the installed formats. |
+| `export_release` | `project`, `tag`, `dest`, `target`?, `format`?, `allow_lossy`?, `allow_non_empty`?, `recipe`?, `include_classes`?, `exclude_classes`? | Write a release to a local directory, for a target or in one of the installed formats. |
 | `list_augmentation_operations` | — | List every augmentation a recipe step can name, once per registered version. |
 | `list_recipe_presets` | — | List ready-made recipes to start a draft from, and the tasks and label kinds each serves. |
 | `list_preprocessing_recipes` | `project` | List a project's pre-processing recipes, oldest first, each with its whole spec. |

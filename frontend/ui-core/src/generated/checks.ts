@@ -321,11 +321,17 @@ export const checkResizeStrategy: Check<Schemas["ResizeStrategy"]> =
 export const checkClassCompatibilityOut: Check<Schemas["ClassCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "augmented_by": [false, either([checkAugmentOp, isNull] as const)], "cropped_by": [false, either([checkResizeStrategy, isNull] as const)], "geometry": [true, checkGeometryType], "label_class": [true, isString], "reason": [false, either([isString, isNull] as const)], "status": [true, checkClassExportStatus] } as const);
 
+export const checkExcludedClassOut: Check<Schemas["ExcludedClassOut"]> =
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "name": [true, isString] } as const);
+
+export const checkClassSelectionOut: Check<Schemas["ClassSelectionOut"]> =
+  /*#__PURE__*/ object({ "affected_assets": [true, isInteger], "exclude": [true, arrayOf(isString)], "excluded_classes": [true, arrayOf(checkExcludedClassOut)], "exported_classes": [true, arrayOf(isString)], "include": [true, arrayOf(isString)], "removed_annotations": [true, isInteger], "removed_tracks": [true, isInteger] } as const);
+
 export const checkModalityCompatibilityOut: Check<Schemas["ModalityCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "assets": [true, isInteger], "modality": [true, oneOf(["image", "point_cloud"] as const)], "reason": [true, isString] } as const);
 
 export const checkExportCompatibilityOut: Check<Schemas["ExportCompatibilityOut"]> =
-  /*#__PURE__*/ object({ "classes": [true, arrayOf(checkClassCompatibilityOut)], "compatible": [true, isBoolean], "consent_required": [true, isBoolean], "degraded_annotations": [true, isInteger], "degraded_assets": [true, isInteger], "dropped_modalities": [true, arrayOf(checkModalityCompatibilityOut)], "excluded_annotations": [true, isInteger], "excluded_assets": [true, isInteger], "format": [true, isString], "format_is_lossy": [true, isBoolean], "format_notes": [false, arrayOf(isString)], "refusal": [false, either([isString, isNull] as const)], "release_id": [true, isString], "target": [false, either([isString, isNull] as const)], "uncarried": [false, arrayOf(isString)], "untagged_assets": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "class_selection": [false, either([checkClassSelectionOut, isNull] as const)], "classes": [true, arrayOf(checkClassCompatibilityOut)], "compatible": [true, isBoolean], "consent_required": [true, isBoolean], "degraded_annotations": [true, isInteger], "degraded_assets": [true, isInteger], "dropped_modalities": [true, arrayOf(checkModalityCompatibilityOut)], "excluded_annotations": [true, isInteger], "excluded_assets": [true, isInteger], "format": [true, isString], "format_is_lossy": [true, isBoolean], "format_notes": [false, arrayOf(isString)], "refusal": [false, either([isString, isNull] as const)], "release_id": [true, isString], "target": [false, either([isString, isNull] as const)], "uncarried": [false, arrayOf(isString)], "untagged_assets": [true, isInteger] } as const);
 
 export const checkPreprocessingHintsOut: Check<Schemas["PreprocessingHintsOut"]> =
   /*#__PURE__*/ object({ "augmentation_common": [true, isBoolean], "recommended_size": [false, either([tuple([isInteger, isInteger] as const), isNull] as const)], "recommended_strategy": [false, either([isString, isNull] as const)], "trainer_resizes": [true, isBoolean] } as const);

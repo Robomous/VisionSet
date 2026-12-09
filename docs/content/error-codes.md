@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-166 codes, alphabetical.
+167 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -91,6 +91,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INGEST_JOB_NOT_FOUND` | 404 | No ingest job with that id lives in this workspace. |  |  |
 | `INVALID_ANNOTATION` | 422 | An annotation does not satisfy the schema version its batch pinned. |  |  |
 | `INVALID_ATTRIBUTE_VALUE` | 422 | An attribute value is the wrong type, or outside a ``select``'s options. |  |  |
+| `INVALID_CLASS_SELECTION` | 422 | An export's class selection cannot be applied to the release. |  |  |
 | `INVALID_EXPORT_TARGET` | 500 | An exporter's target declaration is defective. |  |  |
 | `INVALID_NAME` | 422 | A name was blank once surrounding whitespace was removed, too long, held a control character, or — for a release tag — was not a slug. |  |  |
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |

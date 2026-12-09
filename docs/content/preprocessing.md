@@ -697,7 +697,7 @@ the same list.
 Without a `balance`, every training image gets `variants_per_asset` variants. With one, the
 export plans a count per training image instead, so a class the train fold holds few labels of
 gains more copies than one it holds many of. Balancing runs only when a recipe asks for it, and
-only over the train fold: validation and test images, the release and its source images are
+only over the train fold, and over the annotations an export's [class selection](releases.md#class-selection) retains, and a `class_target` balance naming a class the selection removes is refused with `INVALID_CLASS_SELECTION`: validation and test images, the release and its source images are
 never touched, and every variant is drawn from the same [plan](#determinism-and-its-scope) it
 would be drawn from without a balance.
 

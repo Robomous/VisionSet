@@ -1177,6 +1177,16 @@ class ExportTargetConflict(VisionSetError):
     """
 
 
+class InvalidClassSelection(VisionSetError):
+    """An export's class selection cannot be applied to the release.
+
+    It names a class the release's frozen classes do not declare, both includes
+    and excludes, names a blank class, leaves no class, removes every label a
+    labelled release holds, or removes a class the export's recipe balances
+    toward. The release is never changed; the message names what was wrong.
+    """
+
+
 class InvalidExportTarget(VisionSetError):
     """An exporter's target declaration is defective.
 

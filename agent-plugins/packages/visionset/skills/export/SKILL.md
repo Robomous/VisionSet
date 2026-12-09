@@ -40,10 +40,13 @@ shown and agreed before anything is written.
    false, show each class that is dropped or degraded, and the counts. `consent_required` is
    what `export_release` needs `allow_lossy` for; when it is true and `compatible` is true,
    say that the format declares itself lossy, so it asks even though this release loses
-   nothing in it.
+   nothing in it. To write only some classes, add `include_classes` or `exclude_classes` (a list of
+   class names, never both) to this call and to step 4; a class left out that way is not a loss and
+   needs no `allow_lossy`.
 4. `export_release(project, tag, format, dest, allow_lossy=true)` with the same tag and
    `format` (or `target`), and the destination's absolute path in `dest`. Leave `allow_lossy`
-   out unless the person accepted what step 3 showed.
+   out unless the person accepted what step 3 showed, and send the same `include_classes` or
+   `exclude_classes` as step 3, if any.
 5. Report what the answer says landed, and where. A report file is written into the
    destination beside the export.
 

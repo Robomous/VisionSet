@@ -40,6 +40,7 @@ from visionset.kernel.domain import (
     ClassCount,
     ClassExportStatus,
     ClassificationGeometry,
+    ClassSelectionAccounting,
     ConnectionSetupState,
     ConnectionType,
     Cuboid3DGeometry,
@@ -48,6 +49,7 @@ from visionset.kernel.domain import (
     DraftAttribute,
     DraftKeypointSpec,
     DraftLabelClass,
+    ExcludedClass,
     ExportCompatibility,
     ExportDriver,
     ExportFileMapping,
@@ -491,6 +493,21 @@ EXPORT_COMPATIBILITY = ExportCompatibility(
         ),
     ),
     untagged_assets=2,
+)
+
+#: The same report narrowed by a class selection, so every parity gate sees the
+#: optional ``class_selection`` key the unselected report leaves out.
+EXPORT_COMPATIBILITY_SELECTED = EXPORT_COMPATIBILITY.model_copy(
+    update={
+        "class_selection": ClassSelectionAccounting(
+            exclude=("person",),
+            exported_classes=("lane", "sign", "weather"),
+            excluded_classes=(ExcludedClass(name="person", annotations=5, assets=3),),
+            removed_annotations=5,
+            affected_assets=3,
+            removed_tracks=1,
+        )
+    }
 )
 
 EXPORT_RESULT = ExportResult(

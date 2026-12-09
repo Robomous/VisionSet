@@ -37,7 +37,7 @@ from visionset.formats.registry import pick
 from visionset.jobs.export import JOB_TYPE as export_job_type
 from visionset.jobs.export import payload_for as export_payload_for
 from visionset.jobs.settings import export_budget
-from visionset.kernel.domain import BackgroundJobSpec, ExportTarget, RecipeSpec
+from visionset.kernel.domain import BackgroundJobSpec, ClassSelection, ExportTarget, RecipeSpec
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     PreprocessingRecipeService,
@@ -83,12 +83,12 @@ _MANIFEST_RESPONSE: Final[dict[int | str, dict[str, Any]]] = {
 
 TargetQuery = Annotated[
     str | None,
-    Query(description="An export target's name. `GET /export-targets` lists them."),
+    Query(description="A name from `GET /export-targets`."),
 ]
 
 FormatQuery = Annotated[
     str | None,
-    Query(description="An installed format's name. `GET /formats` lists them."),
+    Query(description="A name from `GET /formats`."),
 ]
 
 
@@ -145,12 +145,26 @@ RecipeQuery = Annotated[
     str | None,
     Query(
         description=(
-            "A pre-processing recipe of the release's project, by name. "
-            "`GET /projects/{project_id}/preprocessing-recipes` lists them. "
-            "Omit to apply no transform."
+            "A recipe of the release's project, as "
+            "`GET /projects/{project_id}/preprocessing-recipes` names it. Omit for no transform."
         )
     ),
 ]
+
+
+def _class_selection(
+    include_class: Annotated[list[str], Query(default_factory=list)],
+    exclude_class: Annotated[list[str], Query(default_factory=list)],
+) -> ClassSelection:
+    """The repeatable pair as one value; both given, or a blank name, is 422.
+
+    No ``description``: FastAPI writes one twice per parameter into the contract,
+    and each route's docstring already says what the pair does.
+    """
+    return ClassSelection.of(include=include_class, exclude=exclude_class)
+
+
+ClassSelectionQuery = Annotated[ClassSelection, Depends(_class_selection)]
 
 #: A gate, so it is a query parameter and the route never pre-checks it — the
 #: flag goes to the service and the kernel's own refusal carries the code. A
@@ -171,57 +185,52 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     it was, and the schema version those labels were judged against. Deleting an
     annotation afterwards cannot reach backwards into a published release.
 
-    Publishing twice from an unchanged dataset produces byte-identical manifests
-    and therefore the same `manifest_hash`, because nothing time-, machine- or
-    identity-specific goes inside the document. The tag, the timestamp and the
-    build live on the release row instead.
+    Publishing twice from an unchanged dataset produces byte-identical manifests,
+    so the same `manifest_hash`: nothing time-, machine- or identity-specific goes
+    inside the document. The tag, the timestamp and the build live on the row.
 
-    `split` is stored as a recipe, not materialized. `GET
+    `split` is stored as a recipe, not materialized; `GET
     /releases/{release_id}/assignment` cuts the folds on demand, deterministically
     and from the frozen asset set. Fractions must sum to 1.0.
 
-    Tags are unique per dataset and **case-sensitive**, like a git tag: `v1.0` and
-    `V1.0` are two releases, and reusing one is 409 `RELEASE_TAG_TAKEN`; a blank
-    tag is 422 `INVALID_NAME`. A dataset
-    with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine, since
-    unlabeled images are legitimate training data. A sequence split that cannot
-    fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A project with no schema is 404
-    `SCHEMA_NOT_FOUND`, because there is no version to pin, and an unknown dataset
-    is 404 `DATASET_NOT_FOUND`.
+    Tags are unique per dataset and **case-sensitive**, like a git tag: reusing
+    one is 409 `RELEASE_TAG_TAKEN`, and a blank tag is 422 `INVALID_NAME`. A
+    dataset with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine. A
+    sequence split that cannot fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A
+    project with no schema is 404 `SCHEMA_NOT_FOUND`, and an unknown dataset 404
+    `DATASET_NOT_FOUND`.
 
-    One refusal is about the labels rather than about the request: an annotation
-    carrying a coordinate canonical JSON cannot express — a NaN or an infinity —
-    is 409 `UNSERIALIZABLE_MANIFEST`, and the message names it. Nothing is
-    published, because writing that value as `null` would lose it silently and
-    writing it as `NaN` would produce a manifest no other tool can read. The
-    remedy is to correct the annotation and publish again.
+    An annotation carrying a coordinate canonical JSON cannot express, a NaN or
+    an infinity, is 409 `UNSERIALIZABLE_MANIFEST`, and the message names it.
+    Nothing is published, since `null` would lose the value silently and `NaN`
+    no other tool reads; correct the annotation and publish again.
 
-    An open batch (any batch of the project that is not `completed`) that has saved work -
-    an edit, a confirmation, a skip, a deletion, a track change or a model's proposal - on an
-    asset the dataset holds is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,
-    each with at most 20 asset ids) and the exact `batch_total` and `asset_total` in `detail`:
-    the release would freeze labels nobody has reviewed. Finish and promote the batch, or send
-    `allow_unreviewed: true` to snapshot that work as it stands. Draft, approved and untouched
-    batches, and completed ones, never block. Finishing the batch lifts the guard even when a
-    model proposal was skipped first; those labels then stay in the trunk as they stand.
+    An open batch (any batch of the project not `completed`) with saved work on an asset the
+    dataset holds (an edit, confirmation, skip, deletion, track change or model
+    proposal) is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,
+    each with at most 20 asset ids) and the exact `batch_total` and `asset_total`
+    in `detail`. Finish and promote the batch, or send `allow_unreviewed: true` to
+    snapshot that work as it stands. Draft, approved, untouched and completed
+    batches never block, and finishing a batch lifts the guard even when a model
+    proposal was skipped first; those labels stay in the trunk as they stand.
 
-    Whatever `allow_unreviewed` says, such a batch is 409 `RELEASE_HAS_DELETED_LABELS`, with
-    the same `detail`, when it holds a member that carried a label when its job began and
-    carries none now: the release would ship that asset as a negative nobody reviewed.
-    Finish the batch to confirm the deletion, label the asset again, or remove it from the
-    dataset. An asset that began with no labels is never refused this way.
+    Whatever `allow_unreviewed` says, such a batch is 409
+    `RELEASE_HAS_DELETED_LABELS`, with the same `detail`, when a member carried a
+    label when its job began and carries none now: the release would ship it as
+    a negative nobody reviewed. Finish the batch to confirm the deletion, label
+    the asset again, or remove it from the dataset. An asset that began with no
+    labels is never refused this way.
 
     The active schema must also describe every annotation the release would
-    freeze. Otherwise publishing is 409
-    `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with per-class blockers in `detail`.
-    Reconcile those annotations or restore a compatible active schema, then
-    publish again.
+    freeze, or publishing is 409 `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with
+    per-class blockers in `detail`. Reconcile those annotations or restore a
+    compatible active schema.
 
-    Every asset carrying a 3D label must have a calibration — its own, else its
-    source's — which the release embeds beside it. Without one publishing is
-    409 `CALIBRATION_MISSING`, and with one measured at another size than the
-    asset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D
-    label embeds no calibration and is written as manifest version 3.
+    Every asset carrying a 3D label must have a calibration, its own or else its
+    source's, which the release embeds. Without one publishing is 409
+    `CALIBRATION_MISSING`, and with one measured at another size than the asset
+    422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D label embeds no
+    calibration and is manifest version 3.
 
     A track observing an annotation the release copies is listed with those
     observations only, in source position order, and makes the release a
@@ -271,9 +280,8 @@ def get_release(workspace: WorkspaceDep, release_id: UUID) -> ReleaseOut:
 def get_release_manifest(workspace: WorkspaceDep, release_id: UUID) -> StreamingResponse:
     """The frozen document itself, byte for byte.
 
-    Streamed straight off the blob store rather than parsed and re-serialized, so
-    what arrives hashes to `manifest_hash` — which is the point of a hash-pinned
-    artifact and would not survive a round trip through this build's JSON encoder.
+    Streamed straight off the blob store rather than re-serialized, so what
+    arrives hashes to `manifest_hash`.
 
     Cached forever and never revalidated: the document is named by its own digest,
     so these bytes cannot change. The `ETag` is that digest.
@@ -294,20 +302,17 @@ def get_release_manifest(workspace: WorkspaceDep, release_id: UUID) -> Streaming
 def verify_release(workspace: WorkspaceDep, release_id: UUID) -> ReleaseVerificationOut:
     """Re-read and re-hash everything this release names.
 
-    A report rather than a verdict, because "is this still intact?" has more than
-    two useful answers and somebody looking at a damaged workspace needs the list.
-    `missing` and `corrupt` are never merged: a blob that is gone was deleted out
-    from under us, while one whose bytes no longer hash to its own name was
-    altered in place, and the remedies differ.
+    A report rather than a verdict. `missing` and `corrupt` are never merged: a
+    blob that is gone was deleted, while one whose bytes no longer hash to its
+    own name was altered in place, and the remedies differ.
 
     `manifest_intact` is settled first. When it is false, `checked` is zero and
-    every list is empty — an altered document is not an inventory worth walking.
+    every list is empty: an altered document is not an inventory worth walking.
 
     `cache_mismatches` is where the release row disagrees with the document it
-    names. Anything in it is a bug in this build rather than damage.
+    names, which is a bug in this build rather than damage.
 
-    A GET because it changes nothing, but it is not free: it reads every blob the
-    release names.
+    It changes nothing, but reads every blob the release names.
     """
     return ReleaseVerificationOut.of(ReleaseService(workspace).verify(release_id))
 
@@ -316,22 +321,19 @@ def verify_release(workspace: WorkspaceDep, release_id: UUID) -> ReleaseVerifica
 def get_release_assignment(workspace: WorkspaceDep, release_id: UUID) -> SplitAssignmentOut:
     """Materialize the release's split recipe into train/val/test folds.
 
-    Computed from the frozen manifest, never from the dataset as it stands today —
-    reading live membership would let a curator change a published release's folds
-    by editing the trunk afterwards.
+    Computed from the frozen manifest, never the live dataset, so editing the
+    trunk cannot change a published release's folds.
 
     Deterministic, and keyed on each asset's *content hash* rather than its id, so
     identical bytes land in the same fold and cannot straddle a train/test
     boundary, and, when the recipe groups, identical bytes under two group labels
-    join the two groups. The recipe is the manifest's own where the manifest
-    carries one, so editing the release row cannot move a fold. Nothing is
-    stored; asking twice gives the same answer.
+    join the two groups. The recipe is the manifest's own where it carries one,
+    so editing the release row cannot move a fold.
+    Nothing is stored; asking twice gives the same answer.
 
-    A release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a
-    defect in the release: no recipe means one undivided set, and answering
-    all-train would be indistinguishable from a real recipe that said so. An
-    unknown release is the other 404, `RELEASE_NOT_FOUND` — the code is what
-    tells "there is no such release" from "that release divides into one fold".
+    A release published without a recipe is 404 `NO_SPLIT_RECIPE`, which is not
+    a defect: no recipe means one undivided set, and answering all-train would
+    look like a recipe that said so. An unknown release is 404 `RELEASE_NOT_FOUND`.
     """
     return SplitAssignmentOut.of(ReleaseService(workspace).assignment(release_id))
 
@@ -391,66 +393,58 @@ def check_export(
     drivers: DriversDep,
     release_id: UUID,
     address: AddressQuery,
+    classes: ClassSelectionQuery,
     recipe: RecipeQuery = None,
 ) -> ExportCompatibilityOut:
     """Say what the named target or format would drop from this release, without writing anything.
 
-    The pre-flight for `POST /releases/{release_id}/export`: same release, same
-    address, same recipe, same document the export refuses with and writes into
-    its own output. A client showing a consent dialog asks this first; one that
-    would rather find out by being refused does not have to.
-
-    `recipe` names a pre-processing recipe of the release's project, and the
-    answer then includes whether that recipe can run over this release: a
-    recipe that augments against a release published without a split is 409
-    `AUGMENTATION_REQUIRES_SPLIT`, a step that cannot move a geometry the
-    export would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, a step
-    the target's task or the registry cannot vouch for over a label the export
-    would carry is answered with `refusal` (below; `POST .../recipe-assessment`
-    lists every offending step, class and geometry), and a step needing a source size
-    the manifest never recorded, or any recipe on an export that writes scans,
-    is 409 `EXPORT_SOURCE_UNREADABLE`, and a recipe export over the export budget
-    (files or estimated size) is 409 `EXPORT_BUDGET_EXCEEDED`. An unknown recipe is 404
-    `PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver
-    applies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the
-    one step that loses labels, and the report counts it: a label it cuts away
-    is dropped and one it cuts down is degraded, and either needs
-    `allow_lossy`.
+    The pre-flight for `POST /releases/{release_id}/export`: same arguments, and
+    the same report the export refuses with and writes into its output. It
+    writes nothing and always answers the same.
 
     Exactly one of `target` and `format`. A target narrows its format to the
-    geometries its trainer has a task for, so a report for `target=yolov10`
-    can say `dropped` where one for `format=ultralytics` says `supported`;
-    `target` on the report says which question it answers. An unknown target is
-    404 `EXPORT_TARGET_NOT_FOUND`, an unknown format 404 `EXPORT_FORMAT_NOT_FOUND`,
-    an unknown release 404 `RELEASE_NOT_FOUND`. A target two installed formats
-    both declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable
-    is 500 `EXPORT_BUDGET_INVALID`, and a release whose manifest
-    blob is gone is 500 `WORKSPACE_CORRUPT`; neither is something the request
-    can fix.
+    geometries its trainer has a task for, and `target` on the report says
+    which question it answers. An unknown target, format or release is 404
+    `EXPORT_TARGET_NOT_FOUND`, `EXPORT_FORMAT_NOT_FOUND` or `RELEASE_NOT_FOUND`.
 
-    `compatible` is the release verdict. It is not the same question as the
-    format's `lossy` flag, which `GET /formats` publishes: that is the format's
-    blanket statement about everything a capability list cannot see, while this
-    is about the labels *this* release actually holds. `consent_required` is the
-    one answer to "will export refuse without `allow_lossy=true`": it is true
-    when the release is not `compatible`, when `uncarried` names a task-relevant
-    facet its labels hold that a lossy format does not write (attributes,
-    tracks, calibration, ...; confidence, provenance and groups are reported
-    but never ask), or when a lossy format does not say what it loses.
+    `include_class` and `exclude_class` are the export's, refused alike (422
+    `INVALID_CLASS_SELECTION`); `class_selection` reports them, never as a loss.
+
+    `recipe` is refused as the export refuses it: 404
+    `PREPROCESSING_RECIPE_NOT_FOUND`, 409 `AUGMENTATION_REQUIRES_SPLIT`,
+    `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, `EXPORT_SOURCE_UNREADABLE` or
+    `EXPORT_BUDGET_EXCEEDED`. A `fill` or `center_crop` resize is the one
+    step that loses labels: one it cuts away is dropped, one it cuts down
+    degraded, and either needs `allow_lossy`.
+
+    `compatible` is this release's verdict, not the format's blanket `lossy`
+    flag from `GET /formats`. `consent_required` answers "will export refuse
+    without `allow_lossy=true`": true when the release is not `compatible`, when
+    `uncarried` names a task-relevant facet a lossy format does not write
+    (attributes, tracks, calibration, ...; confidence, provenance and groups are
+    reported but never ask), or when a lossy format does not say what it loses.
     `refusal` is set, and `consent_required` false, when the export would write
-    none of the release's labels, or the recipe has a step the target's task
-    cannot serve: export refuses those with the same sentence, 409
-    `EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`, whatever the
-    consent.
+    none of the labels or the recipe has a step the target's task or the
+    registry cannot vouch for over a label it would carry
+    (`POST .../recipe-assessment` lists every offending step, class and
+    geometry); export refuses those, whatever the consent, as 409
+    `EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`.
 
-    A GET because it writes nothing and answers the same thing every time — a
-    release is immutable, so this response is as stable as the release is.
+    A target two installed formats both declare is 500 `EXPORT_TARGET_CONFLICT`,
+    a mis-set export budget variable 500 `EXPORT_BUDGET_INVALID`, a step kind no
+    installed driver applies 500 `PREPROCESSING_DRIVER_NOT_FOUND`, and a manifest
+    blob that is gone 500 `WORKSPACE_CORRUPT`.
     """
     exporter, target = _addressed(exporters, address)
     spec = _recipe_spec(workspace, release_id, recipe)
     return ExportCompatibilityOut.of(
         ReleaseService(workspace, export_budget()).check_export(
-            release_id, exporter, target=target, recipe=spec, drivers=drivers
+            release_id,
+            exporter,
+            target=target,
+            recipe=spec,
+            drivers=drivers,
+            class_selection=classes,
         )
     )
 
@@ -462,49 +456,50 @@ def assess_recipe(
     drivers: DriversDep,
     release_id: UUID,
     address: AddressQuery,
+    classes: ClassSelectionQuery,
     body: RecipeSpecBody,
 ) -> RecipeAssessmentOut:
     """Say what a draft recipe would do to this release, for one target or format.
 
-    The body is the spec itself, saved or not, in the shape a recipe is stored
-    with. The answer is every verdict the recipe receives over what the export
-    would carry — per step, class, geometry and modality, with reasons — and
-    then either the files an export of it would write (the images the format
-    reads, augmented variants, each fold's images, and the labels a `fill` or
-    `center_crop` resize cuts away or down) or the refusal that export would
-    answer with instead, as its error `code` and `message`. The format is run
-    over what the export would hand it, into a scratch directory removed
-    afterwards, so a format that leaves an image out is counted without it,
-    and a layout the format refuses is reported as the export job would fail.
+    The body is the spec itself, saved or not. The answer is every verdict the
+    recipe receives over what the export would carry, per step, class, geometry
+    and modality, with reasons, then either the files an export of it would
+    write (source images, augmented variants, each fold's images, and the labels
+    a `fill` or `center_crop` resize cuts away or down) or the `code` and
+    `message` that export would refuse with. The format runs over what the
+    export would hand it, into a scratch directory removed afterwards, so what
+    it leaves out or refuses is counted as the job would meet it.
 
-    `estimated_bytes` in the counts is an estimate and not a count: the
-    recorded sizes of the source blobs summed over the files written, null
-    when one is missing. An export of more files, or an estimated size, than
-    the export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.
+    `estimated_bytes` is the recorded sizes of the source blobs summed over the
+    files written, null when one is missing. More files, or a larger estimate,
+    than the export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.
 
     A recipe problem is never an error status here. `refusal` is set exactly
-    when an export of the same spec, with `allow_lossy=true`, would refuse it,
-    and carries that refusal's code and message. Consent is not judged: an
-    export without `allow_lossy` of a lossy format, or through a cropping
-    resize, is refused for the loss before the recipe, and
+    when an export of the same spec, with `allow_lossy=true`, would refuse it.
+    Consent is not judged: an export without `allow_lossy` is refused for a
+    format's or a cropping resize's loss before the recipe, and
     `GET /releases/{release_id}/export-compatibility` is that answer.
 
-    Exactly one of `target` and `format`, as for export; both or neither is a
-    422 `VALIDATION_ERROR`, and so is a spec that breaks the recipe grammar.
-    An unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404
-    `EXPORT_TARGET_NOT_FOUND` and an unknown format 404
-    `EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is
-    500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is 500
-    `EXPORT_BUDGET_INVALID`, and a release whose manifest blob is gone
-    is 500 `WORKSPACE_CORRUPT`.
-
-    A POST because a draft is a body and not a stored name; it writes nothing
-    and answers the same thing every time for the same spec.
+    Exactly one of `target` and `format`; both or neither is 422
+    `VALIDATION_ERROR`, as is a spec that breaks the recipe grammar.
+    `include_class` and `exclude_class` are the export's, refused alike as 422
+    `INVALID_CLASS_SELECTION`. An
+    unknown release, target or format is 404 `RELEASE_NOT_FOUND`,
+    `EXPORT_TARGET_NOT_FOUND` or `EXPORT_FORMAT_NOT_FOUND`. A target two
+    installed formats both declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set
+    export budget variable 500 `EXPORT_BUDGET_INVALID`, and a release whose
+    manifest blob is gone 500 `WORKSPACE_CORRUPT`. It writes nothing and
+    answers the same every time for the same spec.
     """
     exporter, target = _addressed(exporters, address)
     return RecipeAssessmentOut.of(
         ReleaseService(workspace, export_budget()).assess_recipe(
-            release_id, exporter, body.to_domain(), target=target, drivers=drivers
+            release_id,
+            exporter,
+            body.to_domain(),
+            target=target,
+            drivers=drivers,
+            class_selection=classes,
         )
     )
 
@@ -557,62 +552,54 @@ def export_release(
     response: Response,
     release_id: UUID,
     address: AddressQuery,
+    classes: ClassSelectionQuery,
     allow_lossy: AllowLossyQuery = False,
     recipe: RecipeQuery = None,
 ) -> BackgroundJobOut:
-    """Queue the release for writing, and answer at once with the job to poll.
+    """Queue the release for writing, and answer 202 at once with the job to poll.
 
-    **202, not 200, and this is a breaking change to this one endpoint.** It used
-    to block until the exporter finished and answer with the archive. A real
-    exporter walks every asset in a release and copies its bytes, which is
-    minutes of work behind a request that has no way to report progress and every
-    proxy's timeout in front of it. So this now follows the launch-and-poll
-    contract the ingest routes have always used: poll
-    `GET /background-jobs/{id}` — the `Location` header names it — until `state`
-    is `succeeded`, then `GET /background-jobs/{id}/artifact` for the archive.
+    Poll `GET /background-jobs/{id}`, which the `Location` header names, until
+    `state` is `succeeded`, then `GET /background-jobs/{id}/artifact` for the
+    archive. It changes nothing a later read can see; re-exporting overwrites
+    the previous archive.
 
-    **Exactly one of `target` and `format`.** A target is the model the
-    release will train — `GET /export-targets` lists them — and resolves to
-    the format that writes for it; a format addresses no trainer. Both or
-    neither is a 422 `VALIDATION_ERROR`. An export addressed to a target
-    carries only the geometries its trainer has a task for, and the report it
-    writes names the target.
+    **Exactly one of `target` and `format`**; both or neither is a 422
+    `VALIDATION_ERROR`. A target is the model the release will train
+    (`GET /export-targets`) and resolves to its format; an export addressed to
+    one carries only the geometries its trainer has a task for, and its report
+    names the target.
 
-    **Everything a caller can be told now is still told now.** Which targets
-    and formats exist is a property of this deployment, and an unknown name is
-    404 `EXPORT_TARGET_NOT_FOUND` or 404 `EXPORT_FORMAT_NOT_FOUND` on this
-    request. A format that cannot carry everything the release holds is 409
-    `LOSSY_EXPORT_NOT_CONSENTED` on this request too, and retrying is the
-    identical call plus `allow_lossy=true`. One that would write none of the
-    release's labels is 409 `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy`
-    says, naming what a target or format must carry instead. An unknown release is 404
-    `RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a
-    job id holds one that will run. A target two installed formats both
-    declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is
-    500 `EXPORT_BUDGET_INVALID`, and a release whose manifest blob
-    is gone is 500 `WORKSPACE_CORRUPT`.
+    **Every refusal a request can make is made now and creates no job**, so a
+    job id is one that will run. An unknown target, format or release is 404
+    `EXPORT_TARGET_NOT_FOUND`, `EXPORT_FORMAT_NOT_FOUND` or `RELEASE_NOT_FOUND`.
+    A format that cannot carry everything the release holds is 409
+    `LOSSY_EXPORT_NOT_CONSENTED`; retry with `allow_lossy=true`. One that would
+    write none of the release's labels is 409 `EXPORT_SOURCE_UNREADABLE`
+    whatever `allow_lossy` says, naming what a target or format must carry
+    instead. A target two installed formats both declare is 500
+    `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable 500
+    `EXPORT_BUDGET_INVALID`, and a manifest blob that is gone 500
+    `WORKSPACE_CORRUPT`.
 
-    **`recipe` applies a pre-processing recipe of the release's project**, by
-    name, and the job carries the recipe as it stood when this request was
-    made: editing or deleting the recipe afterwards changes nothing about the
-    export. Whether the recipe can run is answered now, like consent — 409
-    `AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a release
-    published without a split, 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`
-    for a step that cannot move a geometry the export would carry, 409
-    `AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry
-    cannot vouch for over a label the export would carry, 409
-    `EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest
-    never recorded or for any recipe on an export that writes scans, 409
-    `EXPORT_BUDGET_EXCEEDED` for a recipe export over the export budget, 404
-    `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and
-    500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
-    applies. The
-    report written into the output records the recipe, its hash, and which
-    written file came from which asset.
+    **`include_class` or `exclude_class`**, repeatable and never both, writes
+    some of the release's frozen classes, carried by value in the job; the
+    removal is not a loss `allow_lossy` covers. One the release cannot take is
+    422 `INVALID_CLASS_SELECTION`.
 
-    A POST because it does work and writes files, though it changes nothing a
-    later read can see: the release is immutable, and re-exporting overwrites the
-    previous archive.
+    **`recipe` applies a pre-processing recipe of the project**, carried by value
+    as it stood at this request, so editing or deleting it afterwards changes
+    nothing: 409 `AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a
+    release published without a split, 409
+    `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` for a step that cannot move a
+    geometry the export would carry, 409 `AUGMENTATION_INCOMPATIBLE` for a step
+    the target's task or the registry cannot vouch for over a label the export
+    would carry, 409 `EXPORT_SOURCE_UNREADABLE` for a step needing a source size
+    the manifest never recorded or any recipe on an export that writes scans,
+    409 `EXPORT_BUDGET_EXCEEDED` over the export budget (files or estimated
+    size), 404 `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project lacks,
+    and 500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver
+    applies. The report written into the output records the recipe, its hash,
+    the class selection, and which written file came from which asset.
     """
     exporter, target = _addressed(exporters, address)
     spec = _recipe_spec(workspace, release_id, recipe)
@@ -627,6 +614,7 @@ def export_release(
         target=target,
         recipe=spec,
         drivers=None if spec is None else drivers,
+        class_selection=classes,
     )
     job = workspace.job_queue.enqueue(
         BackgroundJobSpec(
@@ -637,6 +625,7 @@ def export_release(
                 target=None if target is None else target.name,
                 allow_lossy=allow_lossy,
                 recipe=None if spec is None else (recipe, spec),
+                class_selection=classes,
             ),
             idempotent=True,
         )
