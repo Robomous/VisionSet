@@ -118,6 +118,7 @@ function proposalSet(assetId: string, components: unknown[] = []): Record<string
     plan: {
       schema_version: 1,
       asked_classes: ["vehicle"],
+      schema_pinned: true,
       produces: ["bbox"],
       excluded_classes: [],
       prompt: "text_detect",
@@ -589,6 +590,7 @@ describe("detector to pose", () => {
       plan: {
         ...(base["plan"] as Record<string, unknown>),
         asked_classes: ["person"],
+        schema_pinned: true,
         produces: ["keypoints"],
         excluded_classes: [{ name: "hand", reasons: ["incompatible_skeleton"], conflicts_with: [] }],
         tasks: ["pose"],

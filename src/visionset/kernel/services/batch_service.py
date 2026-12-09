@@ -49,6 +49,7 @@ from visionset.kernel.domain import (
     DELETABLE_STATES,
     EDITABLE_STATES,
     JOB_TRANSITIONS,
+    PLANNABLE_STATES,
     PRE_LABEL_JOB_TYPE,
     PRE_LABELABLE_STATES,
     REPINNABLE_STATES,
@@ -592,6 +593,27 @@ class BatchService:
                 f"batch {batch.name!r} is {batch.state.value!r}, not "
                 f"{BatchState.IN_ANNOTATION.value!r}; a model can only pre-label a "
                 f"batch that is in annotation"
+            )
+        return batch
+
+    def require_plannable(self, batch_id: UUID) -> Batch:
+        """The batch, if a pre-label plan may be read for it right now.
+
+        A read-only gate, wider than :meth:`require_pre_labelable`: what
+        :data:`PLANNABLE_STATES` decides. Refused in the same vocabulary, because
+        the state that cannot be planned is the one no run could enter either.
+
+        Raises:
+            BatchNotFound: no such batch in this workspace.
+            BatchNotInAnnotation: the batch is ``completed``, so no run could
+                ever pre-label it and there is nothing to plan.
+        """
+        batch = self.get(batch_id)
+        if batch.state not in PLANNABLE_STATES:
+            raise BatchNotInAnnotation(
+                f"batch {batch.name!r} is {batch.state.value!r}; a pre-label plan is read "
+                f"for a batch that is draft, approved or in annotation, and a "
+                f"{batch.state.value!r} batch is closed to further work"
             )
         return batch
 

@@ -205,6 +205,7 @@ function planOf(overrides: Record<string, unknown> = {}): Record<string, unknown
   return {
     schema_version: 3,
     asked_classes: ["person", "car"],
+    schema_pinned: true,
     produces: ["bbox"],
     excluded_classes: [
       { name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] },
@@ -1121,6 +1122,7 @@ function planFollowsSelection(): void {
       body: planOf({
         produces,
         asked_classes: produces.includes("polygon") ? [...asked, "lane"] : asked,
+        schema_pinned: true,
         excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] }, ...lane],
       }),
     };
@@ -1395,6 +1397,7 @@ it("names the classes whose words collide, beside a classify run", async () => {
         status: 200,
         body: planOf({
           asked_classes: ["scene"],
+          schema_pinned: true,
           produces: ["classification_tag"],
           excluded_classes: [
             { name: "Car", reasons: ["name_collision"], conflicts_with: ["car"] },

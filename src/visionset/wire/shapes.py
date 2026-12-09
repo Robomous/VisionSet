@@ -465,6 +465,7 @@ class PreLabelPlan(TypedDict):
     prompt: str
     tasks: list[str]
     class_geometries: list[ClassGeometry]
+    schema_pinned: bool
 
 
 @closed

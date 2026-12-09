@@ -574,7 +574,9 @@ passed over, and `annotations_written` at the top level is the total across the 
 job with `pre_label_job` is instead a decision to run that job, so a `completed` one is refused
 rather than passed over. `get_pre_label_plan` takes the same connection and answers the same
 thing before the wait — it stays batch-scoped, since the prompt comes from the batch's pin and is
-the same for every job of it. All four tools take an optional `geometries`: omitted, a run writes
+the same for every job of it. It also answers for a `draft` or `approved` batch, so an agent can
+check a draft before `approve_batch`; a draft's plan has `schema_pinned` false and uses the active
+schema version, so it is provisional (see [batches.md](batches.md#pre-labeling)). All four tools take an optional `geometries`: omitted, a run writes
 every shape the model produces, which is what every call did before the parameter existed;
 named, it writes only those, a region in any other shape counts as discarded, and `produces` in
 the plan is the selection. A shape the model does not produce is refused before anything runs.

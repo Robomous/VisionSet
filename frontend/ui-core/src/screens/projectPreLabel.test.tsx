@@ -132,6 +132,7 @@ function planFor(request: Request): Answer {
     body: {
       schema_version: 1,
       asked_classes: produces.includes("polygon") ? ["person", "lane"] : ["person"],
+      schema_pinned: true,
       produces,
       excluded_classes: [{ name: "vehicle", reasons: ["required_attribute"], conflicts_with: [] }, ...lane],
       prompt: "text_detect",

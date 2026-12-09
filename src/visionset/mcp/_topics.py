@@ -63,8 +63,14 @@ before anything runs.
   others), and, for a detector-and-pose pipeline only, `incompatible_skeleton` (the
   class's keypoint spec does not name the pose model's joints in its order). More
   than one can hold, which is why `reasons` is a list.
-- Every class of the pinned schema is in exactly one of the two lists;
-  `schema_version` is the pin both came from, and a re-pin changes both.
+- Every class of the schema is in exactly one of the two lists;
+  `schema_version` is the version both came from (the pin, or for a draft the
+  active version), and a re-pin changes both.
+- A `draft` batch can be planned before `approve_batch`. It has no pin yet, so its
+  plan uses the project's active schema version and says `schema_pinned` false: it
+  is provisional, since approval pins whatever version is active then and the
+  draft's assets can still change. A `completed` batch is refused. Planning needs
+  the connection set up but loads no model; running needs the batch started.
 
 Pass the same `geometries` to the plan as to the run. Every run result carries its
 own `plan`: read it whenever `assets_labeled` is lower than expected, because a run

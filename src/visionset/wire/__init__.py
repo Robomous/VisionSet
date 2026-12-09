@@ -781,8 +781,10 @@ def pre_label_plan(value: PreLabelPlan) -> shapes.PreLabelPlan:
     One spelling for the tool that answers the plan on its own and for the run
     that reports the plan it ran under; two would be how an agent comes to see
     ``excluded_classes`` under one and something else under the other.
-    ``schema_version`` is the pin both halves were derived from — a re-pin
-    changes both. ``produces`` is the shapes the model answers in, sorted.
+    ``schema_version`` is the version both halves were derived from — the pin, or
+    for a draft the active version; a re-pin changes both.
+    ``produces`` is the shapes the model answers in, sorted.
+    ``schema_pinned`` is false for a draft's provisional plan over the active version.
     """
     return {
         "schema_version": value.schema_version,
@@ -802,6 +804,7 @@ def pre_label_plan(value: PreLabelPlan) -> shapes.PreLabelPlan:
             {"name": one.name, "geometries": sorted(shape.value for shape in one.geometries)}
             for one in value.class_geometries
         ],
+        "schema_pinned": value.schema_pinned,
     }
 
 

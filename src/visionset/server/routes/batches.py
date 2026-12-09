@@ -38,11 +38,9 @@ from visionset.inference import (
     PreLabelLaunch,
     PreLabelParameters,
     enqueue_or_join_launch,
-    plan_for,
+    planned,
     prepare_batch_launch,
-    prepare_connection,
     prepare_project_launch,
-    require_detectable_schema,
 )
 from visionset.kernel.domain import AssetSort, DatasetActor, MembershipChange
 from visionset.kernel.services import (
@@ -383,51 +381,51 @@ def pre_label_plan(
 ) -> PreLabelPlanOut:
     """The classes a run would ask this connection's model for, and the shapes it would write.
 
-    A run's prompt is the batch's pinned schema narrowed to the classes the
-    model can answer — a class is asked for when it admits a shape the run
-    writes and demands no attribute a prediction cannot supply — and that
-    narrowing is invisible once the run has finished. Read this before
-    launching to say which classes are in the prompt and which are not, with
-    the reason beside each, and which shapes a run will write: `produces` is
-    the model's declared shapes, so a schema of polygon classes is askable of a
-    model that answers polygons and refused for one that answers boxes.
+    A run's prompt is the batch's schema narrowed to the classes the model can
+    answer — a class is asked for when it admits a shape the run writes and
+    demands no attribute a prediction cannot supply. Read this before launching
+    to see which classes are in the prompt, which are not and why, and which
+    shapes a run writes: `produces` is the model's declared shapes, narrowed to
+    `geometries` when given. `connection_id` is required because the plan is a
+    property of the schema **and** the model.
 
-    `connection_id` is required because the plan is a property of the schema
-    **and** the model: the same schema yields a different prompt for a detector
-    and for a segmenter. `geometries` is the launch's own restriction, read
-    here first: pass the shapes a launch would name and `produces` is that
-    selection, with every class only those shapes cannot hold moved to
-    `excluded_classes`. Omitted, the plan is for every shape the model produces.
+    A read: it writes, queues, pins and loads nothing. A `draft`, `approved` or
+    `in_annotation` batch is planned; a launch needs `in_annotation`. A draft
+    has no pin, so its plan uses the project's active schema version and says
+    `schema_pinned` false: provisional, not a promise about what approval pins.
+    The connection must be set up (weights downloaded), but no model is loaded.
 
-    Refused on the same terms the launch uses, in the same order, so reading the plan and then
-    launching gets one set of answers: an unknown connection is 404
-    `INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409
-    `INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422
-    `UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;
-    a `geometries` naming a shape the model does not produce is 422
-    `GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not
-    `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected
-    shapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
-    optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,
-    and a batch open for annotation but pinning no schema version is a broken invariant and
-    answers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers
-    500 with the code naming why — `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,
-    `BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`
-    (an advisory, or no safetensors) — and
-    a connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`
-    rather than running on the CPU. Each carries the platform and runtime in `detail`. A
-    connection of a kind nothing in this build runs answers 500
-    `INFERENCE_CONNECTION_NOT_RUNNABLE`.
+    Refusals, batch before connection: an unknown batch is 404
+    `BATCH_NOT_FOUND`; a `completed` batch is 409 `BATCH_NOT_IN_ANNOTATION`; a
+    draft whose project has no schema is 404 `SCHEMA_NOT_FOUND`; an unknown
+    connection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; one not set up is 409
+    `INFERENCE_CONNECTION_NOT_SET_UP`; one answering places rather than words is
+    422 `UNSUPPORTED_PROMPT`; an unoffered `task` is 422 `UNSUPPORTED_TASK`; a
+    `geometries` naming a shape the model does not produce is 422
+    `GEOMETRY_NOT_PRODUCED`; a schema with no class the selected shapes can be
+    written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the
+    optional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE`; one whose
+    runtime cannot run a model answers 500 `UNSUPPORTED_PLATFORM`,
+    `UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or
+    `INFERENCE_SECURITY_RESTRICTED`, and a missing device 500
+    `INFERENCE_DEVICE_UNAVAILABLE`, each with the platform and runtime in
+    `detail`. A connection kind nothing here runs is 500
+    `INFERENCE_CONNECTION_NOT_RUNNABLE`; an approved or open batch pinning no
+    schema is 500 `WORKSPACE_CORRUPT`.
     """
-    prepared = prepare_connection(
-        workspace,
-        pre_label_parameters(connection_id, geometries=geometries, task=task, prompt=prompt),
+    parameters = pre_label_parameters(
+        connection_id, geometries=geometries, task=task, prompt=prompt
     )
-    batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(
-        workspace, batch, prepared.offers.produces, prepared.offers.tasks
+    return PreLabelPlanOut.of(
+        planned(
+            workspace,
+            batch_id=batch_id,
+            connection_id=parameters.connection_id,
+            geometries=parameters.geometries,
+            task=parameters.task,
+            prompt=parameters.prompt,
+        )
     )
-    return PreLabelPlanOut.of(plan_for(schema, prepared.offers))
 
 
 @router.post(

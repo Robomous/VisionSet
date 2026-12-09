@@ -66,7 +66,10 @@ def inference_plan(
 ) -> None:
     """Say what a pre-label run of a connection over a batch would ask, and in which shapes.
 
-    Runs no model. `batch pre-label` with the same options runs exactly this plan.
+    Runs no model and writes nothing; the connection must be set up. A draft, approved or
+    in-annotation batch can be planned. A draft's plan is provisional: it uses the active
+    schema version, and approval may pin another. `batch pre-label` with the same options,
+    once the batch is in annotation, asks under the schema pinned by then.
     """
     with opened_workspace(workspace) as service:
         connection_id = InferenceConnectionService(service).resolve(connection).id

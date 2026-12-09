@@ -134,6 +134,20 @@ is a decision that should have to be made rather than inherited.
 """
 
 
+PLANNABLE_STATES: Final[frozenset[BatchState]] = frozenset(
+    {BatchState.DRAFT, BatchState.APPROVED, BatchState.IN_ANNOTATION}
+)
+"""The states in which a pre-label plan may be read for a batch.
+
+A plan is a read — which classes a model would be asked for — and writes
+nothing, so it is not gated on ``PRE_LABELABLE_STATES``: a person deciding
+whether to approve a draft is exactly who needs it. A draft has no pin yet, so
+its plan is derived from the project's active schema and is provisional. A
+``completed`` batch is closed to further work, so planning a run nobody could
+launch is refused. Not a ``BatchAction``: nothing changes, so nothing is offered.
+"""
+
+
 DELETABLE_STATES: Final[frozenset[BatchState]] = frozenset(
     {BatchState.DRAFT, BatchState.APPROVED, BatchState.IN_ANNOTATION}
 )

@@ -658,6 +658,12 @@ def announce_plan(plan: PreLabelPlan) -> None:
     nothing under the other three, and afterwards there is only the silence to
     explain.
     """
+    if not plan.schema_pinned:
+        note(
+            f"Provisional: the batch is a draft, so this plan uses the active schema version "
+            f"{plan.schema_version}; approval pins the version active then, and pre-labeling "
+            "needs the batch approved and started."
+        )
     note(
         f"Asking for {len(plan.asked)} class(es): {', '.join(plan.asked)}; "
         f"what it finds lands as {shapes_prose(plan.produces)}."

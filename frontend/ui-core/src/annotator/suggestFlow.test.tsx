@@ -1589,6 +1589,7 @@ describe("Detect and outline", () => {
       },
       plan: {
         asked_classes: ["sign"],
+        schema_pinned: true,
         class_geometries: [{ name: "sign", geometries: ["polygon"] }],
         excluded_classes: [],
         produces: ["polygon"],

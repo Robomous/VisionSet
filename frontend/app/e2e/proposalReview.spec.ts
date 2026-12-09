@@ -87,6 +87,7 @@ function proposalSet(assetId: string): unknown {
     },
     plan: {
       asked_classes: ["vehicle"],
+      schema_pinned: true,
       class_geometries: [{ name: "vehicle", geometries: ["bbox"] }],
       excluded_classes: [],
       produces: ["bbox"],
@@ -135,6 +136,7 @@ function poseSet(assetId: string): unknown {
     plan: {
       ...base["plan"],
       asked_classes: ["person"],
+      schema_pinned: true,
       class_geometries: [{ name: "person", geometries: ["keypoints"] }],
       excluded_classes: [{ name: "landmarks", reasons: ["incompatible_skeleton"], conflicts_with: [] }],
       produces: ["keypoints"],

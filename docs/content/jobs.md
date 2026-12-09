@@ -460,7 +460,8 @@ job is refused with 409 `JOB_FINISHED` rather than passed over — naming one jo
 run it — and a job whose batch is not `in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`. The batch
 and project launches fan the same row out over open jobs; there is no `GET /jobs/{id}/pre-label`,
 because the plan is a property of the batch's pin and the model, and
-`GET /batches/{id}/pre-label` answers it for every job of the batch alike.
+`GET /batches/{id}/pre-label` answers it for every job of the batch alike - and for a draft, which
+has no jobs yet, provisionally against the active schema.
 
 `POST /jobs/{id}/pre-label/abandon` takes `{"run_id", "owner"}`, the running run's `job_id` and
 `owner` as `JobOut.pre_label_run` showed them, and answers the job with that run settled. It

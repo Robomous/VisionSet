@@ -116,7 +116,9 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "repin": "repin_batch",
             "start": "start_batch",
         },
-        guard="require_batch require_batch_head require_draft require_pre_labelable",
+        guard=(
+            "require_batch require_batch_head require_draft require_plannable require_pre_labelable"
+        ),
         transaction="approve_in",
         lookup="assets holding latest_pre_label_job modalities pre_label_runs",
         orchestration="hold_draft",

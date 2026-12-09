@@ -841,6 +841,7 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
                 "prompt": "text_detect",
                 "tasks": ["detect"],
                 "class_geometries": [{"name": "sign", "geometries": ["bbox"]}],
+                "schema_pinned": True,
             },
         }
     ]
@@ -967,6 +968,7 @@ def test_the_plan_names_the_prompt_and_every_class_left_out_of_it(
         "prompt": "text_detect",
         "tasks": ["detect"],
         "class_geometries": [{"name": "sign", "geometries": ["bbox"]}],
+        "schema_pinned": True,
     }
 
 
@@ -1008,16 +1010,17 @@ def test_the_plan_refuses_a_schema_with_no_box_class(
     assert "no class that a box can be written as" in refusal["message"]
 
 
-def test_the_plan_refuses_a_batch_that_is_not_being_annotated(
+def test_the_plan_of_a_draft_is_provisional(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _, batch_id = ingested(monkeypatch, tmp_path, count=2)
     connection_id = _connection()
     _predicting(monkeypatch)
 
-    refusal = error(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
+    plan = payload(call("get_pre_label_plan", batch_id=batch_id, connection=connection_id))
 
-    assert refusal["message"]
+    assert (plan["schema_version"], plan["schema_pinned"]) == (1, False)
+    assert payload(call("get_batch", batch_id=batch_id))["state"] == "draft"
 
 
 def test_a_batch_that_is_not_being_annotated_is_refused_and_writes_nothing(

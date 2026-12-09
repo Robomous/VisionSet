@@ -478,13 +478,16 @@ def get_pre_label_plan(
 which it would leave out, and what shapes it would write.
 
     Call this before `pre_label_batch`: that call blocks for minutes, this one is a
-    single read. `asked_classes` is the prompt; `excluded_classes` names every other
-    class of the pinned schema with each reason; `produces` is the shapes the run
-    would write; `prompt`, `tasks` and `class_geometries` say how each class is
-    asked and in which shapes. Pass the same `geometries`, `task` and `prompt` as to
-    the run: the run uses exactly this plan. Refused on the same terms as
-    `pre_label_batch`: a task or prompt the model does not offer, a batch that is
-    not `in_annotation`, and a schema with nothing askable.
+    single read that writes nothing and loads no model. `asked_classes` is the prompt;
+    `excluded_classes` names every other class of the schema with each reason;
+    `produces` is the shapes the run would write; `prompt`, `tasks` and
+    `class_geometries` say how each class is asked and in which shapes. Pass the same
+    `geometries`, `task` and `prompt` as to the run. A `draft`, `approved` or
+    `in_annotation` batch can be planned, so a draft can be checked before
+    `approve_batch`; its plan has `schema_pinned` false and uses the project's active
+    schema version, so it is provisional. Refused for a `completed` batch, a task or
+    prompt the model does not offer, a connection not set up, and a schema with
+    nothing askable.
 
     Details: visionset://pre-labeling
 """

@@ -1893,20 +1893,20 @@ class PreLabelClassGeometryOut(BaseModel):
 class PreLabelPlanOut(BaseModel):
     """The words a run would ask a model for over this batch, and the shapes it would write.
 
-    A run's prompt is the batch's pinned schema, narrowed to the classes the
+    A run's prompt is the batch's schema, narrowed to the classes the
     model's declared shapes can be written as. That narrowing is invisible in
     the run's result — a schema whose `vehicle` class requires a `color`
     attribute yields no vehicles and no explanation — so it is published here,
     before a run starts, with the left-out classes named beside the asked-for
     ones.
 
-    Every class the pinned schema declares appears in exactly one of the two
+    Every class the schema declares appears in exactly one of the two
     lists, both in the schema's own declaration order. A batch whose schema has
     no askable class at all is refused rather than answered with an empty
     `asked_classes`: pre-labeling it is impossible, not merely unproductive.
     """
 
-    #: The pinned version these lists were derived from. A re-pin changes both.
+    #: The version these lists were derived from: the pin, or a draft's active version.
     schema_version: int
     #: The prompt itself — the classes a run will ask the model about.
     asked_classes: list[str]
@@ -1924,6 +1924,8 @@ class PreLabelPlanOut(BaseModel):
     tasks: list[str]
     #: Each asked class with the shapes a run writes it in, in `asked_classes` order.
     class_geometries: list[PreLabelClassGeometryOut]
+    #: False for a draft: `schema_version` is the active version, not a pin.
+    schema_pinned: bool
 
     @classmethod
     def of(cls, plan: PreLabelPlan) -> Self:
@@ -1948,6 +1950,7 @@ class PreLabelPlanOut(BaseModel):
                 )
                 for one in plan.class_geometries
             ],
+            schema_pinned=plan.schema_pinned,
         )
 
 
