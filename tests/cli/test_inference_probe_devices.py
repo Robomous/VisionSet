@@ -224,13 +224,12 @@ def test_a_visible_cpu_does_not_admit_a_model_that_needs_a_gpu(torch_stub: list[
 def test_probing_downloads_nothing_and_needs_no_workspace(
     torch_stub: list[Any], monkeypatch: pytest.MonkeyPatch, tmp_path: Any
 ) -> None:
-    import huggingface_hub
+    import socket
 
     def refuse(*_: object, **__: object) -> None:
         raise AssertionError("a device probe reached the network")
 
-    monkeypatch.setattr(huggingface_hub, "snapshot_download", refuse)
-    monkeypatch.setattr(huggingface_hub, "hf_hub_download", refuse)
+    monkeypatch.setattr(socket.socket, "connect", refuse)
     monkeypatch.chdir(tmp_path)
     assert providers("--probe-devices").exit_code == 0
     assert list(tmp_path.iterdir()) == []
