@@ -339,10 +339,14 @@ class _Composing(ImageWriter):
 
 
 class _Centred(_Pictured):
-    """Eight real pictures, each holding one box small enough at its centre that no tile cuts it."""
+    """Eight real pictures, each holding one box, by default small enough at its centre that no
+    tile cuts it."""
 
-    def __init__(self, tmp_path: Path) -> None:
+    def __init__(
+        self, tmp_path: Path, box: tuple[float, float, float, float] = (31.0, 23.0, 2.0, 2.0)
+    ) -> None:
         super().__init__(tmp_path, assets=8)
+        self.box = box
 
     def ready(self) -> UUID:
         self.schemas.create_version(self.project.id, [SIGN])
@@ -352,7 +356,7 @@ class _Centred(_Pictured):
         self.batches.start(batch.id)
         self.jobs.start(job.id)
         for asset_id in self.asset_ids:
-            self.annotations.add(job.id, [_sign(asset_id, 31.0, 23.0, 2.0, 2.0)])
+            self.annotations.add(job.id, [_sign(asset_id, *self.box)])
         self.jobs.complete(job.id)
         self.batches.complete(batch.id)
         self.datasets.promote(batch.id)
@@ -464,6 +468,51 @@ def test_consent_is_asked_when_a_tile_cuts_a_box_and_not_otherwise(tmp_path: Pat
     assert result.preprocessing.augment_clipped_annotations == 0
     assert result.augmented_annotation_count == 4 * result.augmented_file_count
     centred.close()
+
+
+#: A box over the whole 64 by 48 picture: every tile shows a centred part of it,
+#: so a tile cuts it and never cuts it away.
+WHOLE = (0.0, 0.0, 64.0, 48.0)
+
+
+@pytest.mark.parametrize(
+    ("min_visible", "status"),
+    [(0.001, "degraded"), (1.0, "dropped")],
+    ids=["clipped-only", "discarded-only"],
+)
+def test_a_clipped_box_and_a_discarded_one_each_need_consent_and_count_apart(
+    tmp_path: Path, min_visible: float, status: str
+) -> None:
+    fixture = _Centred(tmp_path, box=WHOLE)
+    release = fixture.releases.publish(fixture.ready(), "v1", split=SPLIT)
+    spec = _spec(AugmentStep(op=AugmentOp.MOSAIC, params={"min_visible": min_visible}))
+
+    with pytest.raises(LossyExportNotConsented, match="mosaic augmentation") as refused:
+        fixture.releases.export(
+            release.id, _Composing(), tmp_path / "refused", recipe=spec, drivers=drivers()
+        )
+    assert not (tmp_path / "refused").exists()
+    rows = [one for one in refused.value.compatibility.classes if one.augmented_by == "mosaic"]
+    assert rows and {one.status.value for one in rows} == {status}
+
+    result = fixture.releases.export(
+        release.id,
+        _Composing(),
+        tmp_path / "written",
+        allow_lossy=True,
+        recipe=spec,
+        drivers=drivers(),
+    )
+    preprocessing = result.preprocessing
+    assert preprocessing is not None
+    counted = (preprocessing.augment_clipped_annotations, preprocessing.augment_dropped_annotations)
+    if status == "degraded":
+        # Every copy is cut and none falls under a thousandth of its area: clipped, never dropped.
+        assert counted[0] > 0 and counted[1] == 0
+    else:
+        # Under a min_visible of 1 a cut copy is dropped, never kept clipped.
+        assert counted[0] == 0 and counted[1] > 0
+    fixture.close()
 
 
 def test_a_format_without_composites_and_a_preview_of_a_variant_are_refused(
