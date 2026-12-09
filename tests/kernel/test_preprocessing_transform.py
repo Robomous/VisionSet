@@ -300,10 +300,17 @@ def test_a_step_transforms_exactly_the_geometries_it_declares(
     step = AugmentStep(op=op)
     spec = _spec(step, variants=1)
     asset = _asset(geometry)
+    donors = (
+        [_asset(content_hash=f"d{index}") for index in range(3)]
+        if step.operation.reads_donors
+        else []
+    )
 
     if geometry.type in step.supported_geometries:
-        view = transform_manifest(_manifest(asset), spec, _train(asset))
-        (variant,) = [file for file in view.files if file.variant == 1]
+        view = transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
+        (variant,) = [
+            file for file in view.files if file.variant == 1 and file.asset_id == asset.asset_id
+        ]
         if not variant.annotations:
             # A lossy step may cut the label away, and then it says so.
             assert [loss.dropped for loss in variant.augment_losses] == [True]
@@ -311,7 +318,7 @@ def test_a_step_transforms_exactly_the_geometries_it_declares(
         assert variant.annotations[0].geometry.type is geometry.type
         return
     with pytest.raises(PreprocessingStepUnsupportedGeometry) as caught:
-        transform_manifest(_manifest(asset), spec, _train(asset))
+        transform_manifest(_manifest(asset, *donors), spec, _train(asset, *donors))
     assert (caught.value.step, caught.value.geometry) == (op.value, geometry.type.value)
     assert caught.value.asset_id == str(asset.asset_id)
 

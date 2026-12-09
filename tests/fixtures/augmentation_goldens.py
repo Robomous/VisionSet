@@ -11,9 +11,10 @@ already written, not a fixture to refresh.
 An operation registered later adds recipes of its own when it lands (``vflip``
 and ``rotate`` with #1241, the photometric, camera-degradation and occlusion
 ops with #1243, #1244 and #1245, the moves, zoom, shear and crops with #1241 and
-#1242), and only adds: every entry already in the file stays byte for byte what
-it was. The one kind of entry that may change is a refusal a later issue lifts,
-because no export was ever written under it: #1246 let a resize carry a mask,
+#1242, and ``mosaic``, which composes donors of four other sizes), and only
+adds: every entry already in the file stays byte for byte what it was. The one
+kind of entry that may change is a refusal a later issue lifts, because no
+export was ever written under it: #1246 let a resize carry a mask,
 so the ``mask`` views of the resize recipes went from a refusal to a digest.
 
     uv run python -m tests.fixtures.augmentation_goldens   # rewrite the JSON
@@ -50,6 +51,7 @@ from visionset.kernel.domain import (
     PolylineGeometry,
     RecipeSpec,
     SplitAssignment,
+    TransformedView,
     brightness_contrast_factors,
     canonical_bytes,
     mask_from_bitmap,
@@ -74,6 +76,11 @@ IMAGE_HASH = "c0ffee" + "0" * 58
 DRIVERS = {"resize": PillowResizeDriver(), "augment": PillowAugmentDriver()}
 
 GEOMETRY_WIDTH, GEOMETRY_HEIGHT = 40, 30
+
+#: The train images a recipe composing images reads beside its base, every one a
+#: size of its own, so a tile scaled by the wrong size moves a golden.
+DONOR_SIZES = ((53, 19), (17, 41), (29, 29), (64, 12))
+DONOR_HASHES = tuple(f"{0xD0 + index:02x}" * 32 for index in range(len(DONOR_SIZES)))
 
 #: The ops whose draws the entries above record by name. Every op after them
 #: records its whole draw under ``plan``, so their entries stay as they were.
@@ -214,6 +221,18 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             ),
         }
     )
+    # A composing step, alone and between a resize and a pixel-value step.
+    documents.update(
+        {
+            "mosaic": _doc(_augment("mosaic"), variants=3),
+            "letterbox-mosaic-brightness": _doc(
+                _resize("letterbox", 48, 32),
+                _augment("mosaic", params={"min_visible": 0.5}),
+                _augment("brightness_contrast", 0.3),
+                variants=2,
+            ),
+        }
+    )
     # The two balance policies, grouped: a balance changes the hash and never a draw.
     documents.update(
         {
@@ -268,7 +287,79 @@ def geometry_samples() -> dict[GeometryType, Geometry]:
     }
 
 
-def _manifest(geometry_type: GeometryType, geometry: Geometry) -> Manifest:
+def donor_images() -> dict[str, bytes]:
+    """Each donor as a gradient of its own size, keyed by its content hash."""
+    images: dict[str, bytes] = {}
+    for index, (content_hash, (width, height)) in enumerate(
+        zip(DONOR_HASHES, DONOR_SIZES, strict=True)
+    ):
+        image = Image.new("RGB", (width, height))
+        image.putdata(
+            [
+                ((x * 5 + index * 60) % 256, (y * 9) % 256, (x + y + index * 40) % 256)
+                for y in range(height)
+                for x in range(width)
+            ]
+        )
+        buffer = io.BytesIO()
+        image.save(buffer, format="PNG")
+        images[content_hash] = buffer.getvalue()
+    return images
+
+
+def _donor_assets() -> tuple[ManifestAsset, ...]:
+    return tuple(
+        ManifestAsset(
+            asset_id=UUID(int=0xD000 + index),
+            content_hash=content_hash,
+            uri=f"/img/donor-{index}.png",
+            width=width,
+            height=height,
+            annotations=(
+                _annotation(
+                    0x100 + index,
+                    BboxGeometry(x=width / 4, y=height / 4, width=width / 2, height=height / 2),
+                    "donor",
+                ),
+            ),
+        )
+        for index, (content_hash, (width, height)) in enumerate(
+            zip(DONOR_HASHES, DONOR_SIZES, strict=True)
+        )
+    )
+
+
+def _composing(spec: RecipeSpec) -> bool:
+    return any(isinstance(step, AugmentStep) and step.operation.reads_donors for step in spec.steps)
+
+
+def _composed_view(spec: RecipeSpec, asset: ManifestAsset, *, showcase: bool) -> TransformedView:
+    """``asset`` and the donors as one train fold, so a composing step has images to read."""
+    assets = (asset, *_donor_assets())
+    classes = (LabelClass(name="donor", geometries=(GeometryType.BBOX,)),)
+    manifest = Manifest(schema_version=1, classes=classes, assets=assets)
+    folds = SplitAssignment(train=tuple(one.asset_id for one in assets))
+    return transform_manifest(manifest, spec, folds, showcase=showcase)
+
+
+def _plans(spec: RecipeSpec, content_hash: str, *, showcase: bool = False) -> dict[int, Any]:
+    """The plans a composing ``spec`` gives a 37 by 23 image ``content_hash``, by variant."""
+    asset = ManifestAsset(
+        asset_id=UUID(int=0xC000),
+        content_hash=content_hash,
+        uri="/img/source.png",
+        width=37,
+        height=23,
+    )
+    view = _composed_view(spec, asset, showcase=showcase)
+    return {
+        file.variant: file.plan
+        for file in view.files
+        if file.asset_id == asset.asset_id and file.variant > 0
+    }
+
+
+def _manifest(geometry_type: GeometryType, geometry: Geometry, *, donors: bool = False) -> Manifest:
     three_d = geometry_type in (GeometryType.CUBOID_3D, GeometryType.POLYLINE_3D)
     asset = ManifestAsset(
         asset_id=UUID(int=0xB000 + list(GeometryType).index(geometry_type)),
@@ -282,7 +373,10 @@ def _manifest(geometry_type: GeometryType, geometry: Geometry) -> Manifest:
         ),
     )
     classes = (LabelClass(name="thing", geometries=(geometry_type,)),)
-    return Manifest(schema_version=1, classes=classes, assets=(asset,))
+    if not donors:
+        return Manifest(schema_version=1, classes=classes, assets=(asset,))
+    classes += (LabelClass(name="donor", geometries=(GeometryType.BBOX,)),)
+    return Manifest(schema_version=1, classes=classes, assets=(asset, *_donor_assets()))
 
 
 def _digest(data: bytes) -> str:
@@ -296,8 +390,8 @@ def _refusal(exc: VisionSetError) -> str:
 def _views(spec: RecipeSpec, *, showcase: bool) -> dict[str, str]:
     views: dict[str, str] = {}
     for geometry_type, geometry in geometry_samples().items():
-        manifest = _manifest(geometry_type, geometry)
-        folds = SplitAssignment(train=(manifest.assets[0].asset_id,))
+        manifest = _manifest(geometry_type, geometry, donors=_composing(spec))
+        folds = SplitAssignment(train=tuple(one.asset_id for one in manifest.assets))
         try:
             view = transform_manifest(manifest, spec, folds, showcase=showcase)
         except VisionSetError as exc:
@@ -330,13 +424,26 @@ def _pixels(data: bytes) -> str:
 
 
 def _pixel_outputs(spec: RecipeSpec, image: bytes) -> dict[str, str]:
+    composing = _composing(spec)
+    plans = _plans(spec, IMAGE_HASH) if composing else {}
+    read = donor_images().__getitem__ if composing else None
     outputs: dict[str, str] = {}
     for k in range(spec.variants_per_asset + 1):
-        result = transformed_bytes(spec, DRIVERS, image, content_hash=IMAGE_HASH, variant=k)
+        result = transformed_bytes(
+            spec, DRIVERS, image, content_hash=IMAGE_HASH, variant=k, plan=plans.get(k), donors=read
+        )
         outputs[str(k)] = _pixels(result)
     if spec.variants_per_asset:
+        plan = _plans(spec, IMAGE_HASH, showcase=True).get(1) if composing else None
         showcase = transformed_bytes(
-            spec, DRIVERS, image, content_hash=IMAGE_HASH, variant=1, showcase=True
+            spec,
+            DRIVERS,
+            image,
+            content_hash=IMAGE_HASH,
+            variant=1,
+            showcase=True,
+            plan=plan,
+            donors=read,
         )
         outputs["showcase"] = _pixels(showcase)
     return outputs
@@ -356,6 +463,7 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
     ]
     draws: list[dict[str, Any]] = []
     for content_hash in CONTENT_HASHES:
+        plans = _plans(spec, content_hash) if _composing(spec) else {}
         for k in range(1, spec.variants_per_asset + 1):
             seed = variant_seed(spec_hash, content_hash, k)
             entry: dict[str, Any] = {
@@ -370,7 +478,10 @@ def _draws(spec: RecipeSpec, spec_hash: str) -> list[dict[str, Any]]:
                 ]
             if rotates:
                 entry["rotate"] = rotate_degrees(rotates[0], seed).hex()
-            if later:
+            if k in plans:
+                entry["plan"] = [draw.model_dump(mode="json") for draw in plans[k].draws]
+                entry["mosaic"] = plans[k].mosaic.model_dump(mode="json")
+            elif later:
                 entry["plan"] = [sample_step(step, seed).model_dump(mode="json") for step in later]
             draws.append(entry)
     return draws

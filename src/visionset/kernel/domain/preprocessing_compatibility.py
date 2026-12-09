@@ -85,6 +85,7 @@ class ReasonCode(OpenVocabulary):
     LOSS_REQUIRES_CONSENT = "loss_requires_consent"
     REQUIRES_SPLIT = "requires_split"
     UNKNOWN_COMBINATION = "unknown_combination"
+    FORMAT_UNSUPPORTED = "format_unsupported"
 
 
 class LabelKind(OpenVocabulary):
@@ -470,6 +471,7 @@ def resolve_augmentation(
     target_tasks: frozenset[Task] | None = None,
     installed_step_kinds: frozenset[str] | None = None,
     judged_as: Mapping[GeometryType, LabelKind] | None = None,
+    composites: bool | None = None,
 ) -> AugmentationResolution:
     """Every step of ``recipe`` judged against everything ``carried`` holds.
 
@@ -482,8 +484,12 @@ def resolve_augmentation(
     written as by the export's format - ``{GeometryType.MASK: LabelKind.PANOPTIC}``
     for a format writing masks as panoptic segments - and every step, a resize
     included, is then judged over those labels as the published table judges
-    the kind: refused, except the operations :data:`PLAIN_OPERATIONS` lists. Every problem
-    is collected; nothing stops at the first.
+    the kind: refused, except the operations :data:`PLAIN_OPERATIONS` lists.
+    ``composites`` says whether the export's format writes a composed image's
+    boxes as the plain objects they are; a step that reads donors is refused
+    ``format_unsupported`` when it is ``False``, and ``None`` leaves it unjudged
+    for a caller that holds no format. Every problem is collected; nothing
+    stops at the first.
 
     Raises:
         ValueError: ``judged_as`` names a kind that is not gated.
@@ -498,7 +504,9 @@ def resolve_augmentation(
             entries.extend(_resolve_resize(step, carried, installed_step_kinds, kinds))
         else:
             entries.extend(
-                _resolve_augment(step, recipe, carried, target_tasks, installed_step_kinds, kinds)
+                _resolve_augment(
+                    step, recipe, carried, target_tasks, installed_step_kinds, kinds, composites
+                )
             )
     return AugmentationResolution(entries=tuple(entries))
 
@@ -560,6 +568,7 @@ def _resolve_augment(
     target_tasks: frozenset[Task] | None,
     installed_step_kinds: frozenset[str] | None,
     kinds: Mapping[GeometryType, LabelKind],
+    composites: bool | None = None,
 ) -> list[StepCompatibility]:
     operation = _operation_of(step)
     if operation is None:
@@ -579,6 +588,17 @@ def _resolve_augment(
                 operation.version,
                 ReasonCode.DRIVER_UNAVAILABLE,
                 f"no driver is declared to apply {step.name} version {operation.version}",
+            )
+        )
+    if operation.reads_donors and composites is False:
+        entries.append(
+            _step_entry(
+                step,
+                operation.version,
+                ReasonCode.FORMAT_UNSUPPORTED,
+                f"{step.name} composes four train images into one, and this export's format "
+                "does not declare that it writes a composed image's boxes; export to a format "
+                "that does, as the built-in ultralytics, coco and voc formats do",
             )
         )
     if recipe.variants_per_asset >= 1 and not carried.split:

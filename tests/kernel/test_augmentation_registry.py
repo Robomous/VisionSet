@@ -212,9 +212,21 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "parameters": (INERT_AMOUNT, ("min_size", "float", 0.6, 0.1, 0.95, False, False)),
         "reads_labels": True,
     },
+    ("mosaic", 1): {
+        "family": "spatial",
+        "semantics": "preserves",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("detect",),
+        "drivers": ("pillow",),
+        "preview": False,
+        "parameters": (INERT_AMOUNT, ("min_visible", "float", 0.25, 0.0, 1.0, True, False)),
+        "reads_donors": True,
+    },
 }
 for _entry in EXPECTED.values():
     _entry.setdefault("reads_labels", False)
+    _entry.setdefault("reads_donors", False)
 
 
 def _summary(operation: AugmentOperation) -> dict[str, Any]:
@@ -227,6 +239,7 @@ def _summary(operation: AugmentOperation) -> dict[str, Any]:
         "drivers": operation.drivers,
         "preview": operation.preview,
         "reads_labels": operation.reads_labels,
+        "reads_donors": operation.reads_donors,
         "parameters": tuple(
             (
                 one.name,
@@ -316,7 +329,7 @@ def test_the_amount_parameter_is_the_steps_own_field_constraint() -> None:
 
 def test_an_unknown_op_is_refused() -> None:
     with pytest.raises(ValidationError, match="op"):
-        AugmentStep.model_validate({"op": "mosaic"})
+        AugmentStep.model_validate({"op": "mixup"})
 
 
 def test_an_unregistered_version_is_refused_and_names_the_registered_ones() -> None:

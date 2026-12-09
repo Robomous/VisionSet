@@ -44,15 +44,18 @@ from visionset.kernel.domain.geometry import (
 )
 from visionset.kernel.domain.preprocessing import (
     CROPPING_STRATEGIES,
+    SHOWCASE_SEED,
     THREE_D,
     AugmentOp,
     AugmentStep,
     RecipeSpec,
     ResizeStep,
     recipe_hash,
+    variant_seed,
 )
 from visionset.kernel.domain.preprocessing_balance import variant_counts
 from visionset.kernel.domain.preprocessing_plan import (
+    MOSAIC_DONORS,
     AutocontrastDraw,
     BrightnessContrastDraw,
     ChannelShiftDraw,
@@ -64,6 +67,9 @@ from visionset.kernel.domain.preprocessing_plan import (
     HflipDraw,
     HueSaturationDraw,
     JpegDraw,
+    MosaicDonor,
+    MosaicDraw,
+    MosaicSnapshot,
     MotionBlurDraw,
     NoiseDraw,
     ObjectBox,
@@ -81,7 +87,9 @@ from visionset.kernel.domain.preprocessing_plan import (
     VflipDraw,
     ZoomDraw,
     dropout_rects,
+    mosaic_visible,
     sample_plan,
+    select_donors,
     spatial_map,
 )
 from visionset.kernel.domain.raster_mask import (
@@ -103,7 +111,9 @@ from visionset.kernel.domain.release import (
 )
 from visionset.kernel.domain.schema import AttributeValue, GeometryType
 from visionset.kernel.errors import (
+    AugmentationDonorsInsufficient,
     AugmentationRequiresSplit,
+    AugmentationTracksUnsupported,
     ExportSourceUnreadable,
     PreprocessingStepUnsupportedGeometry,
 )
@@ -120,6 +130,11 @@ VARIANT_MARKER: Final = "-aug"
 #: :class:`ObjectSnapshot`'s whole digest, so one image under two different
 #: labels is two files.
 OBJECTS_MARKER: Final = "-obj"
+
+#: What follows a source content hash in the key of a variant composed with
+#: other images: ``<hash>-mos<digest>-aug<k>``, ``<digest>`` its
+#: :class:`MosaicSnapshot`'s whole digest.
+MOSAIC_MARKER: Final = "-mos"
 
 #: The namespace a variant's annotation id is derived in. A manifest annotation
 #: id is a UUID, and ``"{id}-aug{k}"`` is not one, so the manifest handed to a
@@ -225,8 +240,11 @@ class TransformedAnnotation(BaseModel):
     A ``ManifestAnnotation`` with its geometry moved and its identity widened:
     variant 0 keeps the annotation's own id, and variant ``k`` carries
     ``"{id}-aug{k}"``, so every label in the output traces to the manifest
-    annotation it came from. Class, attributes, provenance, model reference
-    and confidence are copied as they stood.
+    annotation it came from; a composed variant's labels come from four images
+    and carry ``"{id}-mos{k}-{base asset id}"``, so one donor's label placed in
+    two bases' variants, even two holding the same bytes, is two labels. Class,
+    attributes, provenance, model reference and confidence are copied as they
+    stood.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -297,8 +315,12 @@ class TransformedFile(BaseModel):
     def key(self) -> str:
         """The content key the export reads and names this file under."""
         objects = None if self.plan is None else self.plan.objects
+        mosaic = None if self.plan is None else self.plan.mosaic
         return variant_content_hash(
-            self.content_hash, self.variant, None if objects is None else objects.digest()
+            self.content_hash,
+            self.variant,
+            None if objects is None else objects.digest(),
+            None if mosaic is None else mosaic.digest(),
         )
 
 
@@ -430,9 +452,13 @@ def transform_manifest(
     Each variant's draws are its :func:`sample_plan`, carried on the file as
     the value the pixel driver reads. A recipe holding a step that reads
     labels samples it from the asset's :func:`object_snapshot` too, read once
-    per asset. ``showcase`` samples every plan from :data:`SHOWCASE_SEED`, so
-    each augmentation lands at its declared strength rather than one draw of
-    it — a preview's way of showing what a step does. An export never sets it.
+    per asset. A recipe holding a step that composes images samples it from a
+    :class:`MosaicSnapshot` too: three other images of the train fold, chosen
+    per variant by :func:`select_donors` from the variant's own seed, and their
+    labels are placed beside the base's. ``showcase`` samples every plan from
+    :data:`SHOWCASE_SEED`, so each augmentation lands at its declared strength
+    rather than one draw of it — a preview's way of showing what a step does.
+    An export never sets it.
 
     Raises:
         AugmentationRequiresSplit: the spec asks for variants and ``folds`` is
@@ -443,6 +469,10 @@ def transform_manifest(
             pixel-moving step over a 3D label.
         ExportSourceUnreadable: a step needs the source image's dimensions and
             the manifest never recorded them.
+        AugmentationDonorsInsufficient: a step composes images and the train
+            fold holds fewer than three beside an image it augments.
+        AugmentationTracksUnsupported: a step composes images and a train
+            image is a frame a track observes or a sequence holds.
     """
     if spec.variants_per_asset >= 1 and folds is None:
         raise AugmentationRequiresSplit(
@@ -457,6 +487,7 @@ def transform_manifest(
     augments = tuple(step for step in spec.steps if isinstance(step, AugmentStep))
     if counts is None:
         counts = variant_counts(manifest, spec, folds)
+    donors = _donor_pool(manifest, spec, fold_of, counts)
     files: list[TransformedFile] = []
     for asset in manifest.assets:
         fold = fold_of.get(asset.asset_id)
@@ -471,9 +502,91 @@ def transform_manifest(
                 showcase=showcase,
                 spec_hash=spec_hash,
                 objects=objects,
+                mosaic=None
+                if donors is None
+                else donors.snapshot(asset, resize, spec_hash, k, showcase=showcase),
             )
-            files.append(_variant_file(asset, resize, augments, plan))
+            files.append(_variant_file(asset, resize, augments, plan, donors))
     return TransformedView(files=tuple(files))
+
+
+class _DonorPool(NamedTuple):
+    """The train images a step that composes them may read, one asset per content hash."""
+
+    step: AugmentStep
+    assets: Mapping[str, ManifestAsset]
+
+    def snapshot(
+        self,
+        asset: ManifestAsset,
+        resize: ResizeStep | None,
+        spec_hash: str,
+        variant: int,
+        *,
+        showcase: bool = False,
+    ) -> MosaicSnapshot:
+        """The donors variant ``variant`` of ``asset`` composes, chosen from its own seed."""
+        seed = SHOWCASE_SEED if showcase else variant_seed(spec_hash, asset.content_hash, variant)
+        pool = [content_hash for content_hash in self.assets if content_hash != asset.content_hash]
+        width, height = _canvas(asset, resize, self.step.name)
+        first, second, third = (
+            MosaicDonor(content_hash=content_hash, width=size[0], height=size[1])
+            for content_hash in select_donors(pool, self.step, seed)
+            for size in (_canvas(self.assets[content_hash], resize, self.step.name),)
+        )
+        return MosaicSnapshot(width=width, height=height, donors=(first, second, third))
+
+
+def _canvas(asset: ManifestAsset, resize: ResizeStep | None, step: str) -> tuple[int, int]:
+    if resize is not None:
+        return resize.width, resize.height
+    return _dimensions(asset, step)
+
+
+def _donor_pool(
+    manifest: Manifest, spec: RecipeSpec, fold_of: Mapping[UUID, Fold], counts: Mapping[UUID, int]
+) -> _DonorPool | None:
+    """The train images a recipe's composing step reads, or ``None`` for a recipe with none.
+
+    Each distinct content hash of the train fold, held by the first of its
+    assets in the manifest's canonical order, whose labels it carries.
+
+    Raises:
+        AugmentationTracksUnsupported: a train image is a frame of a sequence.
+        AugmentationDonorsInsufficient: an image the recipe augments has fewer
+            than three others in the train fold.
+    """
+    step = next(
+        (one for one in spec.steps if isinstance(one, AugmentStep) and one.operation.reads_donors),
+        None,
+    )
+    if step is None:
+        return None
+    train = [asset for asset in manifest.assets if fold_of.get(asset.asset_id) == "train"]
+    held = {asset.asset_id for asset in train}
+    sequenced = {one.asset_id for track in manifest.tracks for one in track.observations} | {
+        one.asset_id for source in manifest.sources for one in source.occurrences
+    }
+    framed = sorted(sequenced & held, key=str)
+    if framed:
+        raise AugmentationTracksUnsupported(
+            f"{step.name} composes four train images into one, and {len(framed)} train "
+            f"image(s) are frames of a sequence (asset {framed[0]} first), whose track and "
+            f"frame identity a composed image cannot keep; export without {step.name}, or "
+            "from a release whose train fold holds no sequence frames"
+        )
+    assets: dict[str, ManifestAsset] = {}
+    for asset in train:
+        assets.setdefault(asset.content_hash, asset)
+    beside = max(len(assets) - 1, 0)
+    if any(counts.get(asset.asset_id, 0) for asset in train) and beside < MOSAIC_DONORS:
+        raise AugmentationDonorsInsufficient(
+            f"{step.name} composes each train image with {MOSAIC_DONORS} other train images, "
+            f"and the train fold holds {len(assets)} distinct image(s), so {beside} beside "
+            f"each; publish a release whose train fold holds at least {MOSAIC_DONORS + 1} "
+            f"distinct images, or export without {step.name}"
+        )
+    return _DonorPool(step, assets)
 
 
 def object_snapshot(asset: ManifestAsset, spec: RecipeSpec) -> ObjectSnapshot | None:
@@ -618,6 +731,7 @@ def _variant_file(
     resize: ResizeStep | None,
     augments: tuple[AugmentStep, ...],
     plan: VariantPlan,
+    donors: _DonorPool | None = None,
 ) -> TransformedFile:
     variant = plan.variant
     placed = _placed(asset, resize)
@@ -665,6 +779,18 @@ def _variant_file(
                     mapped = spatial_map(spatial, width, height)
                     labels = _mapped_labels(labels, step.op, mapped, losses=losses)
                     width, height = mapped.width, mapped.height
+            case MosaicDraw() as mosaic:
+                assert plan.mosaic is not None and donors is not None
+                sources = [labels]
+                for donor in plan.mosaic.donors:
+                    held = donors.assets[donor.content_hash]
+                    carried = _placed(held, resize).labels
+                    _refuse_unsupported(held, step, [geometry for _, geometry in carried])
+                    sources.append(carried)
+                labels = _mosaic_labels(
+                    sources, mosaic, plan.mosaic, step.op, mosaic_visible(step), losses=losses
+                )
+                width, height = plan.mosaic.width, plan.mosaic.height
             case CoarseDropoutDraw() as dropout:
                 if moves:
                     width, height = _known_size(width, height, asset, step.name)
@@ -700,7 +826,13 @@ def _variant_file(
         width=width,
         height=height,
         annotations=tuple(
-            _copied(annotation, geometry, f"{annotation.id}-aug{variant}")
+            _copied(
+                annotation,
+                geometry,
+                f"{annotation.id}-aug{variant}"
+                if plan.mosaic is None
+                else f"{annotation.id}-mos{variant}-{asset.asset_id}",
+            )
             for annotation, geometry in labels
         ),
         dropped=placed.dropped,
@@ -708,6 +840,81 @@ def _variant_file(
         augment_losses=tuple(losses.values()),
         plan=plan,
     )
+
+
+def _mosaic_labels(
+    sources: Sequence[list[tuple[ManifestAnnotation, Geometry]]],
+    draw: MosaicDraw,
+    snapshot: MosaicSnapshot,
+    op: AugmentOp,
+    min_visible: float,
+    *,
+    losses: dict[UUID, AugmentLoss],
+) -> list[tuple[ManifestAnnotation, Geometry]]:
+    """Every source's boxes on its tile: scaled exactly as its pixels are, cut at the tile.
+
+    A box is kept when at least ``min_visible`` of its area, scaled onto the
+    canvas, lies on its tile, and is then clipped to the tile and reported cut
+    if the tile's edge took any of it; otherwise it is dropped.
+    """
+    kept: list[tuple[ManifestAnnotation, Geometry]] = []
+    for tile in draw.tiles:
+        source_width, source_height = snapshot.size_of(tile.source)
+        scale = (tile.scaled_width / source_width, tile.scaled_height / source_height)
+        offset = (float(tile.x - tile.crop_x), float(tile.y - tile.crop_y))
+        edges = (tile.x, tile.y, tile.x + tile.width, tile.y + tile.height)
+        for annotation, geometry in sources[tile.source]:
+            if not isinstance(geometry, BboxGeometry):
+                raise AssertionError(f"no mosaic carries a {geometry.type.value}")
+            placed = _tiled_box(geometry, scale, offset, edges, min_visible)
+            if placed is None:
+                losses[annotation.id] = AugmentLoss(
+                    annotation_id=annotation.id, op=op, dropped=True
+                )
+                continue
+            box, cut = placed
+            if cut:
+                losses[annotation.id] = AugmentLoss(
+                    annotation_id=annotation.id, op=op, dropped=False
+                )
+            kept.append((annotation, box))
+    return kept
+
+
+def _tiled_box(
+    box: BboxGeometry,
+    scale: tuple[float, float],
+    offset: tuple[float, float],
+    edges: Rect,
+    min_visible: float,
+) -> tuple[BboxGeometry, bool] | None:
+    """``box`` scaled and moved onto its tile and clipped to it, and whether the tile cut it.
+
+    ``None`` when less than ``min_visible`` of its area is left, or a box of
+    no area lies off the tile.
+    """
+    left, top = box.x * scale[0] + offset[0], box.y * scale[1] + offset[1]
+    right = (box.x + box.width) * scale[0] + offset[0]
+    bottom = (box.y + box.height) * scale[1] + offset[1]
+    near_x, near_y, far_x, far_y = edges
+    cut = (
+        left < near_x - _EDGE_TOLERANCE
+        or top < near_y - _EDGE_TOLERANCE
+        or right > far_x + _EDGE_TOLERANCE
+        or bottom > far_y + _EDGE_TOLERANCE
+    )
+    kept_left, kept_top = min(max(left, near_x), far_x), min(max(top, near_y), far_y)
+    kept_right, kept_bottom = min(max(right, near_x), far_x), min(max(bottom, near_y), far_y)
+    full = (right - left) * (bottom - top)
+    visible = (kept_right - kept_left) * (kept_bottom - kept_top)
+    if full > 0 and (visible <= 0 or visible < min_visible * full):
+        return None
+    if full <= 0 and cut:
+        return None
+    kept = BboxGeometry(
+        x=kept_left, y=kept_top, width=kept_right - kept_left, height=kept_bottom - kept_top
+    )
+    return kept, cut
 
 
 def _turned_labels(
@@ -1514,20 +1721,26 @@ def _unreachable_3d(geometry: Polyline3DGeometry | Cuboid3DGeometry) -> Assertio
     return AssertionError(f"no pixel-moving step transforms a {geometry.type.value}")
 
 
-def variant_content_hash(content_hash: str, variant: int, objects: str | None = None) -> str:
+def variant_content_hash(
+    content_hash: str, variant: int, objects: str | None = None, mosaic: str | None = None
+) -> str:
     """The key an exported file is read and named under.
 
     Variant 0 is the source hash itself, so a base image keeps its
     original-hash-derived name; variant ``k`` is ``"{hash}-aug{k}"``, which is
     both the name on disk and what the export's content reader resolves. A
     variant whose plan read the labels passes ``objects``, its snapshot's
-    digest, and is ``"{hash}-obj{digest}-aug{k}"``.
+    digest, and is ``"{hash}-obj{digest}-aug{k}"``; one composed with other
+    images passes ``mosaic``, its donors' digest, and is
+    ``"{hash}-mos{digest}-aug{k}"``.
     """
     if variant == 0:
         return content_hash
-    if objects is None:
-        return f"{content_hash}{VARIANT_MARKER}{variant}"
-    return f"{content_hash}{OBJECTS_MARKER}{objects}{VARIANT_MARKER}{variant}"
+    if objects is not None:
+        return f"{content_hash}{OBJECTS_MARKER}{objects}{VARIANT_MARKER}{variant}"
+    if mosaic is not None:
+        return f"{content_hash}{MOSAIC_MARKER}{mosaic}{VARIANT_MARKER}{variant}"
+    return f"{content_hash}{VARIANT_MARKER}{variant}"
 
 
 def source_of_content_hash(key: str) -> tuple[str, int]:
@@ -1535,9 +1748,10 @@ def source_of_content_hash(key: str) -> tuple[str, int]:
     head, marker, tail = key.rpartition(VARIANT_MARKER)
     if not (marker and tail.isdigit()):
         return key, 0
-    source, tagged, tag = head.rpartition(OBJECTS_MARKER)
-    if tagged and tag and all(c in "0123456789abcdef" for c in tag):
-        return source, int(tail)
+    for tag_marker in (OBJECTS_MARKER, MOSAIC_MARKER):
+        source, tagged, tag = head.rpartition(tag_marker)
+        if tagged and tag and all(c in "0123456789abcdef" for c in tag):
+            return source, int(tail)
     return head, int(tail)
 
 

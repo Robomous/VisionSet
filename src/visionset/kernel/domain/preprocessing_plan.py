@@ -10,6 +10,9 @@ else it could be. A preview shows one, and a per-output provenance record can
 serialize one. A recipe holding a step that reads labels adds one input, the
 :class:`ObjectSnapshot` of the image's labels, read once and carried on the
 plan, so its plan is a function of ``(recipe, content hash, snapshot, k)``.
+A recipe holding a step that composes other images adds the
+:class:`MosaicSnapshot` naming them, chosen upstream by :func:`select_donors`
+and carried on the plan the same way.
 
 The legacy operations keep reading the fixed words of the variant seed they
 always read — brightness word 1, contrast word 2, rot90 word 3 — so every
@@ -26,6 +29,7 @@ Nothing here keeps state, reads a clock or touches a global random source.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from math import ceil, exp, floor, log, sqrt
 from typing import Annotated, Final, Literal, assert_never
@@ -55,6 +59,7 @@ from visionset.kernel.domain.preprocessing import (
     MIN_QUALITY,
     MIN_SCALE,
     MIN_SIZE,
+    MIN_VISIBLE,
     OBJECT_MIN_SIZE,
     PAD_FILL,
     SHOWCASE_SEED,
@@ -64,6 +69,7 @@ from visionset.kernel.domain.preprocessing import (
     RecipeSpec,
     brightness_contrast_factors,
     recipe_hash,
+    recipe_reads_donors,
     recipe_reads_labels,
     rot90_quarter_turns,
     variant_seed,
@@ -75,6 +81,12 @@ STEP_STREAM_DOMAIN: Final = b"visionset:augment:step-stream:1\x00"
 
 OBJECT_SNAPSHOT_DOMAIN: Final = b"visionset:augment:object-snapshot:1\x00"
 """The tag an :class:`ObjectSnapshot`'s digest is taken under, apart from every other digest."""
+
+MOSAIC_SNAPSHOT_DOMAIN: Final = b"visionset:augment:mosaic-snapshot:1\x00"
+"""The tag a :class:`MosaicSnapshot`'s digest is taken under, apart from every other digest."""
+
+MOSAIC_DONORS: Final = 3
+"""How many train images beside the base a ``mosaic`` variant composes."""
 
 JPEG_MAX_QUALITY: Final = 95
 """The highest quality a ``jpeg`` step draws, the quality a JPEG source is re-encoded at."""
@@ -394,6 +406,55 @@ class RandomResizedCropDraw(BaseModel):
     fallback: bool = False
 
 
+class MosaicTile(BaseModel):
+    """Where one source lands on a mosaic's canvas, in whole pixels.
+
+    ``source`` is 0 for the base image and ``1..3`` for the snapshot's donors in
+    their order. The source, as the resize left it, is scaled to
+    ``scaled_width × scaled_height`` - covering the tile, aspect kept as nearly as
+    whole pixels allow - and the ``width × height`` window at ``(crop_x, crop_y)``
+    of it is pasted at ``(x, y)``. An empty tile, of a canvas too small to split,
+    scales to nothing.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: int = Field(ge=0, le=MOSAIC_DONORS)
+    x: int = Field(ge=0)
+    y: int = Field(ge=0)
+    width: int = Field(ge=0)
+    height: int = Field(ge=0)
+    scaled_width: int = Field(ge=0)
+    scaled_height: int = Field(ge=0)
+    crop_x: int = Field(ge=0)
+    crop_y: int = Field(ge=0)
+
+
+class MosaicDraw(BaseModel):
+    """The centre a variant's four tiles meet at, and each tile, in quadrant order.
+
+    The tiles are top-left, top-right, bottom-left and bottom-right, and each
+    names a different source.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.MOSAIC] = AugmentOp.MOSAIC
+    version: int = Field(default=1, ge=1)
+    centre_x: int = Field(ge=0)
+    centre_y: int = Field(ge=0)
+    tiles: tuple[MosaicTile, MosaicTile, MosaicTile, MosaicTile]
+
+    @field_validator("tiles")
+    @classmethod
+    def _each_source_once(
+        cls, value: tuple[MosaicTile, MosaicTile, MosaicTile, MosaicTile]
+    ) -> tuple[MosaicTile, MosaicTile, MosaicTile, MosaicTile]:
+        if sorted(tile.source for tile in value) != list(range(MOSAIC_DONORS + 1)):
+            raise ValueError("a mosaic's four tiles name the base and each donor once")
+        return value
+
+
 StepDraw = Annotated[
     HflipDraw
     | BrightnessContrastDraw
@@ -417,7 +478,8 @@ StepDraw = Annotated[
     | ShearDraw
     | RandomCropDraw
     | RandomResizedCropDraw
-    | ObjectSafeCropDraw,
+    | ObjectSafeCropDraw
+    | MosaicDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -467,6 +529,54 @@ class ObjectSnapshot(BaseModel):
         return sha256_hex(OBJECT_SNAPSHOT_DOMAIN + canonical_bytes(self))
 
 
+class MosaicDonor(BaseModel):
+    """One train image a mosaic composes, by content hash, at the size the resize left it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    content_hash: str = Field(min_length=1)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
+class MosaicSnapshot(BaseModel):
+    """The images a step that composes them reads beside the base, as it reads them.
+
+    ``width × height`` is the canvas the step runs on - the base image after the
+    resize - and ``donors`` the three other train images, in the order
+    :func:`select_donors` chose them, each at its own size after the same resize.
+    Chosen once per variant from the release's train fold and recorded whole,
+    so a replay re-derives the draw from the snapshot alone; :meth:`digest`
+    names it in the variant's content key.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+    donors: tuple[MosaicDonor, MosaicDonor, MosaicDonor]
+
+    @field_validator("donors")
+    @classmethod
+    def _distinct(
+        cls, value: tuple[MosaicDonor, MosaicDonor, MosaicDonor]
+    ) -> tuple[MosaicDonor, MosaicDonor, MosaicDonor]:
+        if len({one.content_hash for one in value}) != len(value):
+            raise ValueError("a mosaic's donors are three different images")
+        return value
+
+    def digest(self) -> str:
+        """The sha256 of the snapshot's canonical bytes, under :data:`MOSAIC_SNAPSHOT_DOMAIN`."""
+        return sha256_hex(MOSAIC_SNAPSHOT_DOMAIN + canonical_bytes(self))
+
+    def size_of(self, source: int) -> tuple[int, int]:
+        """The size of a tile's ``source``: the canvas for the base, a donor's own otherwise."""
+        if source == 0:
+            return self.width, self.height
+        donor = self.donors[source - 1]
+        return donor.width, donor.height
+
+
 class VariantPlan(BaseModel):
     """Every draw of variant ``variant`` of one image under one recipe.
 
@@ -475,7 +585,9 @@ class VariantPlan(BaseModel):
     preview's plan — rather than seeded ones; an export's plans never set it.
     ``objects`` is the snapshot a recipe holding a step that reads labels was
     sampled from, and is ``None``, and left out of the serialized plan, for
-    every other recipe.
+    every other recipe. ``mosaic`` is likewise the donors a recipe holding a
+    step that composes images read; it is not part of the seed, which is the
+    variant seed of ``(recipe, content hash, k)`` that chose them.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -485,6 +597,7 @@ class VariantPlan(BaseModel):
     variant: int = Field(ge=1)
     showcase: bool = False
     objects: ObjectSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
+    mosaic: MosaicSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
     draws: tuple[StepDraw, ...]
 
     def seed(self) -> bytes:
@@ -894,6 +1007,127 @@ def crop_rect(window: CropWindow, width: int, height: int) -> tuple[int, int, in
     return left, top, right, bottom
 
 
+#: Which words of its own stream ``mosaic`` v1 reads: a donor per word from
+#: word 0, then the centre's two coordinates, then the three swaps that order
+#: the four sources over the quadrants.
+_MOSAIC_CENTRE_WORDS: Final = (MOSAIC_DONORS, MOSAIC_DONORS + 1)
+_MOSAIC_ORDER_WORD: Final = MOSAIC_DONORS + 2
+
+
+def _below(word: int, count: int) -> int:
+    """An index in ``[0, count)`` from a 32-bit word, by multiplication rather than modulo."""
+    return word * count >> 32
+
+
+def select_donors(pool: Sequence[str], step: AugmentStep, seed: bytes) -> tuple[str, str, str]:
+    """The three images of ``pool`` a ``mosaic`` variant composes beside its base, in order.
+
+    ``pool`` is every content hash the step may read - the train fold's, the
+    base's own left out - and is sorted here, so no caller's iteration order
+    reaches the choice. The choice is the first three places of a Fisher-Yates
+    shuffle over it, word ``i`` of the step's stream choosing place ``i``.
+    :data:`SHOWCASE_SEED` answers the first three.
+
+    Raises:
+        ValueError: ``pool`` holds fewer than three distinct hashes.
+    """
+    ordered = sorted(set(pool))
+    if len(ordered) < MOSAIC_DONORS:
+        raise ValueError(
+            f"a mosaic composes {MOSAIC_DONORS} images beside its base, and the pool holds "
+            f"{len(ordered)}"
+        )
+    if seed != SHOWCASE_SEED:
+        stream = step_stream(seed, step)
+        for place in range(MOSAIC_DONORS):
+            chosen = place + _below(stream.word(place), len(ordered) - place)
+            ordered[place], ordered[chosen] = ordered[chosen], ordered[place]
+    first, second, third = ordered[:MOSAIC_DONORS]
+    return first, second, third
+
+
+def _centre(word: int, extent: int) -> int:
+    low = max(1, extent // 4)
+    high = max(low, min(extent - 1, 3 * extent // 4))
+    return low + _below(word, high - low + 1)
+
+
+def _rounded(numerator: int, denominator: int) -> int:
+    """``numerator / denominator`` rounded half up, in integers."""
+    return (2 * numerator + denominator) // (2 * denominator)
+
+
+def _covered(tile: tuple[int, int, int, int], source: int, size: tuple[int, int]) -> MosaicTile:
+    """``source`` scaled to cover the ``(x, y, width, height)`` tile, aspect kept, centred."""
+    x, y, width, height = tile
+    source_width, source_height = size
+    if width == 0 or height == 0:
+        return MosaicTile(
+            source=source,
+            x=x,
+            y=y,
+            width=width,
+            height=height,
+            scaled_width=0,
+            scaled_height=0,
+            crop_x=0,
+            crop_y=0,
+        )
+    if width * source_height >= height * source_width:
+        scaled_width = width
+        scaled_height = max(height, _rounded(source_height * width, source_width))
+    else:
+        scaled_height = height
+        scaled_width = max(width, _rounded(source_width * height, source_height))
+    return MosaicTile(
+        source=source,
+        x=x,
+        y=y,
+        width=width,
+        height=height,
+        scaled_width=scaled_width,
+        scaled_height=scaled_height,
+        crop_x=(scaled_width - width) // 2,
+        crop_y=(scaled_height - height) // 2,
+    )
+
+
+def _mosaic(step: AugmentStep, seed: bytes, snapshot: MosaicSnapshot) -> MosaicDraw:
+    width, height = snapshot.width, snapshot.height
+    order = list(range(MOSAIC_DONORS + 1))
+    if seed == SHOWCASE_SEED:
+        centre_x, centre_y = max(1, width // 2), max(1, height // 2)
+    else:
+        stream = step_stream(seed, step)
+        centre_x = _centre(stream.word(_MOSAIC_CENTRE_WORDS[0]), width)
+        centre_y = _centre(stream.word(_MOSAIC_CENTRE_WORDS[1]), height)
+        for offset, last in enumerate(range(len(order) - 1, 0, -1)):
+            chosen = _below(stream.word(_MOSAIC_ORDER_WORD + offset), last + 1)
+            order[last], order[chosen] = order[chosen], order[last]
+    centre_x, centre_y = min(centre_x, width), min(centre_y, height)
+    quadrants = (
+        (0, 0, centre_x, centre_y),
+        (centre_x, 0, width - centre_x, centre_y),
+        (0, centre_y, centre_x, height - centre_y),
+        (centre_x, centre_y, width - centre_x, height - centre_y),
+    )
+    first, second, third, fourth = (
+        _covered(quadrant, source, snapshot.size_of(source))
+        for quadrant, source in zip(quadrants, order, strict=True)
+    )
+    return MosaicDraw(
+        version=step.version,
+        centre_x=centre_x,
+        centre_y=centre_y,
+        tiles=(first, second, third, fourth),
+    )
+
+
+def mosaic_visible(step: AugmentStep) -> float:
+    """The share of a box's area a ``mosaic`` step's tile must keep for the box to be kept."""
+    return _parameter(step, MIN_VISIBLE)
+
+
 SpatialDraw = (
     TranslateDraw
     | ZoomDraw
@@ -975,15 +1209,21 @@ def dropout_rects(
 
 
 def sample_step(
-    step: AugmentStep, seed: bytes, *, objects: ObjectSnapshot | None = None
+    step: AugmentStep,
+    seed: bytes,
+    *,
+    objects: ObjectSnapshot | None = None,
+    mosaic: MosaicSnapshot | None = None,
 ) -> StepDraw:
     """What one augmentation step draws from one variant seed.
 
-    ``objects`` is the snapshot a step that reads labels chooses from; every
-    other step ignores it.
+    ``objects`` is the snapshot a step that reads labels chooses from, and
+    ``mosaic`` the donors a step that composes images places; every other step
+    ignores both.
 
     Raises:
-        ValueError: the step reads labels and ``objects`` is ``None``.
+        ValueError: the step reads labels and ``objects`` is ``None``, or it
+            composes images and ``mosaic`` is ``None``.
     """
     match step.op:
         case AugmentOp.HFLIP:
@@ -1043,6 +1283,13 @@ def sample_step(
                     "of them was given"
                 )
             return _object_safe_crop(step, seed, objects)
+        case AugmentOp.MOSAIC:
+            if mosaic is None:
+                raise ValueError(
+                    "mosaic composes the images its snapshot names, and no snapshot of them "
+                    "was given"
+                )
+            return _mosaic(step, seed, mosaic)
         case _:
             assert_never(step.op)
 
@@ -1083,6 +1330,7 @@ def sample_plan(
     showcase: bool = False,
     spec_hash: str | None = None,
     objects: ObjectSnapshot | None = None,
+    mosaic: MosaicSnapshot | None = None,
 ) -> VariantPlan:
     """The plan of augmented variant ``variant`` (``1..n``) of one image.
 
@@ -1093,16 +1341,22 @@ def sample_plan(
     ``objects`` is the image's :class:`ObjectSnapshot`, which a recipe holding
     a step that reads labels needs and every other recipe ignores: its plan
     neither carries one nor seeds from one, so its draws are what they always were.
+    ``mosaic`` is the :class:`MosaicSnapshot` a recipe holding a step that
+    composes images needs, chosen by :func:`select_donors`; it is carried on the
+    plan and, unlike ``objects``, never seeds it.
 
     Raises:
-        ValueError: ``variant`` is below 1, or the recipe reads labels and
-            ``objects`` is ``None``.
+        ValueError: ``variant`` is below 1, the recipe reads labels and
+            ``objects`` is ``None``, or it composes images and ``mosaic`` is ``None``.
     """
     if variant < 1:
         raise ValueError(f"variant 0 is the base image and has no plan, and {variant} is below it")
     snapshot = objects if recipe_reads_labels(spec) else None
     if snapshot is None and recipe_reads_labels(spec):
         raise ValueError("this recipe chooses draws from the labels, and no snapshot was given")
+    donors = mosaic if recipe_reads_donors(spec) else None
+    if donors is None and recipe_reads_donors(spec):
+        raise ValueError("this recipe composes other images, and no snapshot of them was given")
     plan_hash = recipe_hash(spec) if spec_hash is None else spec_hash
     seed = (
         SHOWCASE_SEED
@@ -1117,8 +1371,9 @@ def sample_plan(
         variant=variant,
         showcase=showcase,
         objects=snapshot,
+        mosaic=donors,
         draws=tuple(
-            sample_step(step, seed, objects=snapshot)
+            sample_step(step, seed, objects=snapshot, mosaic=donors)
             for step in spec.steps
             if isinstance(step, AugmentStep)
         ),

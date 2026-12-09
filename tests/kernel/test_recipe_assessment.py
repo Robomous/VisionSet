@@ -129,12 +129,14 @@ EVERYTHING = RecipeSpec(
         ResizeStep(strategy=ResizeStrategy.FILL, width=48, height=32),
         # A step that reads labels reads them before anything moves them, and
         # coarse_dropout judges what it hides once, so it comes after every cut.
+        # mosaic is a recipe's one move, so it is judged on its own in OPS.
         *(
             AugmentStep(op=operation.op, version=operation.version)
             for operation in sorted(
                 augment_operations(),
                 key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
             )
+            if not operation.reads_donors
         ),
     ),
     variants_per_asset=3,
@@ -885,6 +887,7 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
                         augment_operations(),
                         key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
                     )
+                    if not operation.reads_donors
                 ),
             ),
             variants_per_asset=8,

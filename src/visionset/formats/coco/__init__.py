@@ -128,6 +128,7 @@ class CocoExporter:
     """Writes a release as COCO instances JSON, one file per split."""
 
     format_name = "coco"
+    writes_composites = True
 
     #: Nothing the domain can represent is dropped: geometry is native, and
     #: everything COCO has no field for rides in a ``visionset`` object per

@@ -412,6 +412,7 @@ def check_export(
 
     `recipe` is refused as the export refuses it: 404
     `PREPROCESSING_RECIPE_NOT_FOUND`, 409 `AUGMENTATION_REQUIRES_SPLIT`,
+    `AUGMENTATION_DONORS_INSUFFICIENT`, `AUGMENTATION_TRACKS_UNSUPPORTED`,
     `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, `EXPORT_SOURCE_UNREADABLE` or
     `EXPORT_BUDGET_EXCEEDED`. A `fill` or `center_crop` resize is the one
     step that loses labels: one it cuts away is dropped, one it cuts down
@@ -595,6 +596,8 @@ def export_release(
     the target's task or the registry cannot vouch for over a label the export
     would carry, 409 `EXPORT_SOURCE_UNREADABLE` for a step needing a source size
     the manifest never recorded or any recipe on an export that writes scans,
+    409 `AUGMENTATION_DONORS_INSUFFICIENT` or `AUGMENTATION_TRACKS_UNSUPPORTED`
+    for a `mosaic` short of train images or over sequence frames,
     409 `EXPORT_BUDGET_EXCEEDED` over the export budget (files or estimated
     size), 404 `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project lacks,
     and 500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver

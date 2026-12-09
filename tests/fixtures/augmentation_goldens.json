@@ -2967,6 +2967,957 @@
    },
    "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"hflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"rotate\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   },
+  "letterbox-mosaic-brightness": {
+   "canonical": "{\"steps\":[{\"height\":32,\"kind\":\"resize\",\"pad_value\":114,\"strategy\":\"letterbox\",\"width\":48},{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"mosaic\",\"params\":{\"min_visible\":0.5}},{\"amount\":0.3,\"kind\":\"augment\",\"op\":\"brightness_contrast\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "height": 32,
+      "kind": "resize",
+      "strategy": "letterbox",
+      "width": 48
+     },
+     {
+      "kind": "augment",
+      "op": "mosaic",
+      "params": {
+       "min_visible": 0.5
+      }
+     },
+     {
+      "amount": 0.3,
+      "kind": "augment",
+      "op": "brightness_contrast"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "brightness_contrast": [
+      "0x1.842146c4ea87ap-1",
+      "0x1.d162d0d204960p-1"
+     ],
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 32,
+        "width": 48
+       }
+      ],
+      "height": 32,
+      "width": 48
+     },
+     "plan": [
+      {
+       "centre_x": 15,
+       "centre_y": 8,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 0,
+         "crop_y": 1,
+         "height": 8,
+         "scaled_height": 10,
+         "scaled_width": 15,
+         "source": 2,
+         "width": 15,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 7,
+         "height": 8,
+         "scaled_height": 22,
+         "scaled_width": 33,
+         "source": 0,
+         "width": 33,
+         "x": 15,
+         "y": 0
+        },
+        {
+         "crop_x": 10,
+         "crop_y": 0,
+         "height": 24,
+         "scaled_height": 24,
+         "scaled_width": 36,
+         "source": 1,
+         "width": 15,
+         "x": 0,
+         "y": 8
+        },
+        {
+         "crop_x": 1,
+         "crop_y": 0,
+         "height": 24,
+         "scaled_height": 24,
+         "scaled_width": 36,
+         "source": 3,
+         "width": 33,
+         "x": 15,
+         "y": 8
+        }
+       ],
+       "version": 1
+      },
+      {
+       "brightness": 0.7580663791061533,
+       "contrast": 0.9089570289964222,
+       "op": "brightness_contrast",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "103d5f6018c665a45927ae04b8230ce275f1d600176659070f0926907f0970e2"
+    },
+    {
+     "brightness_contrast": [
+      "0x1.30a4fd97170b6p+0",
+      "0x1.0786f63ceded6p+0"
+     ],
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "height": 32,
+        "width": 48
+       }
+      ],
+      "height": 32,
+      "width": 48
+     },
+     "plan": [
+      {
+       "centre_x": 30,
+       "centre_y": 15,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 0,
+         "crop_y": 2,
+         "height": 15,
+         "scaled_height": 20,
+         "scaled_width": 30,
+         "source": 0,
+         "width": 30,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 2,
+         "crop_y": 0,
+         "height": 15,
+         "scaled_height": 15,
+         "scaled_width": 23,
+         "source": 2,
+         "width": 18,
+         "x": 30,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 1,
+         "height": 17,
+         "scaled_height": 20,
+         "scaled_width": 30,
+         "source": 1,
+         "width": 30,
+         "x": 0,
+         "y": 15
+        },
+        {
+         "crop_x": 4,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 26,
+         "source": 3,
+         "width": 18,
+         "x": 30,
+         "y": 15
+        }
+       ],
+       "version": 1
+      },
+      {
+       "brightness": 1.1900175565597642,
+       "contrast": 1.029403104663222,
+       "op": "brightness_contrast",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "e3df5626d112fbfb8c8b9a65d05a9062c4112a331abaf558bd25ca4245920e57"
+    },
+    {
+     "brightness_contrast": [
+      "0x1.b5aba3ed82786p-1",
+      "0x1.81de9bd2e8450p-1"
+     ],
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 32,
+        "width": 48
+       }
+      ],
+      "height": 32,
+      "width": 48
+     },
+     "plan": [
+      {
+       "centre_x": 31,
+       "centre_y": 17,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 0,
+         "crop_y": 2,
+         "height": 17,
+         "scaled_height": 21,
+         "scaled_width": 31,
+         "source": 2,
+         "width": 31,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 4,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 26,
+         "source": 0,
+         "width": 17,
+         "x": 31,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 3,
+         "height": 15,
+         "scaled_height": 21,
+         "scaled_width": 31,
+         "source": 3,
+         "width": 31,
+         "x": 0,
+         "y": 17
+        },
+        {
+         "crop_x": 3,
+         "crop_y": 0,
+         "height": 15,
+         "scaled_height": 15,
+         "scaled_width": 23,
+         "source": 1,
+         "width": 17,
+         "x": 31,
+         "y": 17
+        }
+       ],
+       "version": 1
+      },
+      {
+       "brightness": 0.8548251368931552,
+       "contrast": 0.7536514944987491,
+       "op": "brightness_contrast",
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "77a1dbdd420f089b16e42c85f49a203dca3724ff122d60549044ae0197d2f3fe"
+    },
+    {
+     "brightness_contrast": [
+      "0x1.23c10a91d6f44p+0",
+      "0x1.a7032501da365p-1"
+     ],
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 32,
+        "width": 48
+       },
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 32,
+        "width": 48
+       }
+      ],
+      "height": 32,
+      "width": 48
+     },
+     "plan": [
+      {
+       "centre_x": 31,
+       "centre_y": 11,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 0,
+         "crop_y": 5,
+         "height": 11,
+         "scaled_height": 21,
+         "scaled_width": 31,
+         "source": 2,
+         "width": 31,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 11,
+         "scaled_height": 11,
+         "scaled_width": 17,
+         "source": 1,
+         "width": 17,
+         "x": 31,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 21,
+         "scaled_height": 21,
+         "scaled_width": 32,
+         "source": 0,
+         "width": 31,
+         "x": 0,
+         "y": 11
+        },
+        {
+         "crop_x": 7,
+         "crop_y": 0,
+         "height": 21,
+         "scaled_height": 21,
+         "scaled_width": 32,
+         "source": 3,
+         "width": 17,
+         "x": 31,
+         "y": 11
+        }
+       ],
+       "version": 1
+      },
+      {
+       "brightness": 1.1396643262914532,
+       "contrast": 0.8261958660851688,
+       "op": "brightness_contrast",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "f00391e9bb97119d35d7f42ccaa80e829b02c67875ea1def9e50115087e1a51e"
+    }
+   ],
+   "geometry": {
+    "bbox": "887bf8b213d25bb83dffae696c28bb0c1569e7735cf2718039f47960aca879e8",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "31e77aec29ad39962184e44ca4c3bd337eb1b42fceabdfb35118ec60ada2b0a4",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'resize' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "e577233f732a5a33ec3e2c15e61cc5592b995e07265e1a470837c084e6c19fc7",
+   "pixels": {
+    "0": "PNG:RGB:48x32:57b2e018f7bcbe6aa2caabf886b6d723d90e007716c96c3222b919a67a1262f2",
+    "1": "PNG:RGB:48x32:fb564efdb813a70ef2d373e9094c57df259fc7f0d981948198fffee0459a0345",
+    "2": "PNG:RGB:48x32:114ddf2caef234b636679f0321fb519bf8c9c6aac365b90b5ae3766928d0db7c",
+    "showcase": "PNG:RGB:48x32:7ae6dcdb09e87693f6c8a5b119d290967a4c26189ede42994375ae5d70f511b1"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"height\": 32, \"kind\": \"resize\", \"pad_value\": 114, \"strategy\": \"letterbox\", \"width\": 48}, {\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"mosaic\", \"params\": {\"min_visible\": 0.5}, \"version\": 1}, {\"amount\": 0.3, \"kind\": \"augment\", \"op\": \"brightness_contrast\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "mosaic": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"mosaic\"}],\"target\":null,\"variants_per_asset\":3}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "mosaic"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 3
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       },
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 19,
+        "width": 53
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 12,
+        "width": 64
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 20,
+       "centre_y": 17,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 35,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 91,
+         "source": 3,
+         "width": 20,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 5,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 27,
+         "source": 0,
+         "width": 17,
+         "x": 20,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 7,
+         "height": 6,
+         "scaled_height": 20,
+         "scaled_width": 20,
+         "source": 1,
+         "width": 20,
+         "x": 0,
+         "y": 17
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 6,
+         "scaled_height": 6,
+         "scaled_width": 17,
+         "source": 2,
+         "width": 17,
+         "x": 20,
+         "y": 17
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "5f0c31ff4d95d0f7ce47e271bf305bc7f49f34424349d5bf442f9d090fc4f7a7"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 19,
+        "width": 53
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 12,
+        "width": 64
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 11,
+       "centre_y": 10,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 8,
+         "crop_y": 0,
+         "height": 10,
+         "scaled_height": 10,
+         "scaled_width": 28,
+         "source": 1,
+         "width": 11,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 13,
+         "crop_y": 0,
+         "height": 10,
+         "scaled_height": 10,
+         "scaled_width": 53,
+         "source": 2,
+         "width": 26,
+         "x": 11,
+         "y": 0
+        },
+        {
+         "crop_x": 1,
+         "crop_y": 0,
+         "height": 13,
+         "scaled_height": 13,
+         "scaled_width": 13,
+         "source": 3,
+         "width": 11,
+         "x": 0,
+         "y": 10
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 1,
+         "height": 13,
+         "scaled_height": 16,
+         "scaled_width": 26,
+         "source": 0,
+         "width": 26,
+         "x": 11,
+         "y": 10
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "e21e78d9276b1515db31a9c93d58eb99cb9b50cf19b853bf8868072dda0ddad1"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 3,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "height": 41,
+        "width": 17
+       },
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 19,
+        "width": 53
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 27,
+       "centre_y": 6,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 0,
+         "crop_y": 29,
+         "height": 6,
+         "scaled_height": 65,
+         "scaled_width": 27,
+         "source": 1,
+         "width": 27,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 3,
+         "crop_y": 0,
+         "height": 6,
+         "scaled_height": 6,
+         "scaled_width": 17,
+         "source": 2,
+         "width": 10,
+         "x": 27,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 27,
+         "source": 0,
+         "width": 27,
+         "x": 0,
+         "y": 6
+        },
+        {
+         "crop_x": 3,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 17,
+         "source": 3,
+         "width": 10,
+         "x": 27,
+         "y": 6
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "25a2c8d98e2220ace37769045958b1bf72593a5c3b5ba4ac0112427fede960b8"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 12,
+        "width": 64
+       },
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 19,
+        "width": 53
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 11,
+       "centre_y": 9,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 18,
+         "crop_y": 0,
+         "height": 9,
+         "scaled_height": 9,
+         "scaled_width": 48,
+         "source": 1,
+         "width": 11,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 3,
+         "height": 9,
+         "scaled_height": 16,
+         "scaled_width": 26,
+         "source": 0,
+         "width": 26,
+         "x": 11,
+         "y": 0
+        },
+        {
+         "crop_x": 14,
+         "crop_y": 0,
+         "height": 14,
+         "scaled_height": 14,
+         "scaled_width": 39,
+         "source": 2,
+         "width": 11,
+         "x": 0,
+         "y": 9
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 6,
+         "height": 14,
+         "scaled_height": 26,
+         "scaled_width": 26,
+         "source": 3,
+         "width": 26,
+         "x": 11,
+         "y": 9
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "ea804f1c86402737fd41eeccda5837d807ccb916c509d00d5b4fe6f1408f248c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1d1",
+        "height": 41,
+        "width": 17
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 12,
+        "width": 64
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 19,
+       "centre_y": 11,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 20,
+         "crop_y": 0,
+         "height": 11,
+         "scaled_height": 11,
+         "scaled_width": 59,
+         "source": 3,
+         "width": 19,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 3,
+         "height": 11,
+         "scaled_height": 18,
+         "scaled_width": 18,
+         "source": 2,
+         "width": 18,
+         "x": 19,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 12,
+         "scaled_height": 12,
+         "scaled_width": 19,
+         "source": 0,
+         "width": 19,
+         "x": 0,
+         "y": 11
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 15,
+         "height": 12,
+         "scaled_height": 43,
+         "scaled_width": 18,
+         "source": 1,
+         "width": 18,
+         "x": 19,
+         "y": 11
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "6c4e066e452ed5fe8e3215c6f8ab6ccde0068704fc001b79baa1e71cc02c928c"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 3,
+     "mosaic": {
+      "donors": [
+       {
+        "content_hash": "d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0",
+        "height": 19,
+        "width": 53
+       },
+       {
+        "content_hash": "d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2d2",
+        "height": 29,
+        "width": 29
+       },
+       {
+        "content_hash": "d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3d3",
+        "height": 12,
+        "width": 64
+       }
+      ],
+      "height": 23,
+      "width": 37
+     },
+     "plan": [
+      {
+       "centre_x": 17,
+       "centre_y": 17,
+       "op": "mosaic",
+       "tiles": [
+        {
+         "crop_x": 37,
+         "crop_y": 0,
+         "height": 17,
+         "scaled_height": 17,
+         "scaled_width": 91,
+         "source": 3,
+         "width": 17,
+         "x": 0,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 1,
+         "height": 17,
+         "scaled_height": 20,
+         "scaled_width": 20,
+         "source": 2,
+         "width": 20,
+         "x": 17,
+         "y": 0
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 0,
+         "height": 6,
+         "scaled_height": 6,
+         "scaled_width": 17,
+         "source": 1,
+         "width": 17,
+         "x": 0,
+         "y": 17
+        },
+        {
+         "crop_x": 0,
+         "crop_y": 3,
+         "height": 6,
+         "scaled_height": 12,
+         "scaled_width": 20,
+         "source": 0,
+         "width": 20,
+         "x": 17,
+         "y": 17
+        }
+       ],
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "d87e9d4440a5c3ee413ea9ab2c4221df563de43442ad947a050eac610cd9c5e9"
+    }
+   ],
+   "geometry": {
+    "bbox": "071fddb2d1fc2dbe6ace256b5a8522bf410373bae5b5b3c8d7d806baa9dccd41",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "c47d71014c881bad70247dfb1d54d52b9270feaa0a1810e4c13c8f2a4170586b",
+    "classification_tag": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a classification_tag (asset 00000000-0000-0000-0000-00000000b008 carries one). Remove the step, or export a release without classification_tag labels",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a mask (asset 00000000-0000-0000-0000-00000000b003 carries one). Remove the step, or export a release without mask labels",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polygon (asset 00000000-0000-0000-0000-00000000b002 carries one). Remove the step, or export a release without polygon labels",
+    "polyline": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline (asset 00000000-0000-0000-0000-00000000b004 carries one). Remove the step, or export a release without polyline labels",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'mosaic' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "0c0ed962bb5579c18a7688e63cfa43468f12bb534d7a36e1632467f3c04b8906",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:998a263d1b5010bf22bf4feb20c0ff7bf879519a996de481dbe8b998da184064",
+    "2": "PNG:RGB:37x23:34c8b25905d68f9a76f162fe53ca410bbc62d920a2f786167b9ed5d60721eeb3",
+    "3": "PNG:RGB:37x23:bfce43e676952b368fc67c15849b3df7a6bc70755310fe12e541e305f6ac64e4",
+    "showcase": "PNG:RGB:37x23:fbae0e92813cb61a6c25160111ac5785719b89096dfc502f485c62b6403426dc"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"mosaic\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
+  },
   "random_crop": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_crop\"}],\"target\":null,\"variants_per_asset\":2}",
    "document": {

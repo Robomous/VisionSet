@@ -173,8 +173,10 @@ from visionset.kernel.domain import (
 from visionset.kernel.domain.layout import EXPORTS_DIRNAME
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
+    AugmentationDonorsInsufficient,
     AugmentationIncompatible,
     AugmentationRequiresSplit,
+    AugmentationTracksUnsupported,
     ConstraintViolated,
     EmptyRelease,
     ExportBudgetExceeded,
@@ -201,6 +203,7 @@ from visionset.kernel.ports import (
     Exporter,
     PreprocessingDriver,
     UnitOfWork,
+    accepts_donors,
     accepts_draw,
     driver_for,
     driver_name,
@@ -697,6 +700,10 @@ class ReleaseService:
                 this release's frozen classes.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
+            AugmentationDonorsInsufficient: a recipe step composes train images
+                and the train fold holds fewer than three beside an augmented one.
+            AugmentationTracksUnsupported: a recipe step composes train images
+                and the train fold holds frames of a sequence.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
             PreprocessingDriverNotFound: ``drivers`` was given and none of
@@ -859,6 +866,10 @@ class ReleaseService:
                 acceptable.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
+            AugmentationDonorsInsufficient: a recipe step composes train images
+                and the train fold holds fewer than three beside an augmented one.
+            AugmentationTracksUnsupported: a recipe step composes train images
+                and the train fold holds frames of a sequence.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
             AugmentationIncompatible: ``target`` trains a label the export
@@ -927,7 +938,8 @@ class ReleaseService:
         augmented variants are generated for the train fold only. The plugin
         then sees one manifest asset per file to write: base images under
         their source hash, variants under ``<hash>-aug<k>`` (``<hash>-obj<digest>-aug<k>``
-        when a step reads labels), and ``content``
+        when a step reads labels, ``<hash>-mos<digest>-aug<k>`` when one composes
+        images), and ``content``
         resolves either to the driver-transformed bytes. ``drivers`` are the
         installed :class:`PreprocessingDriver` instances keyed by step kind,
         composed by the caller because the kernel may not scan entry points.
@@ -1007,6 +1019,10 @@ class ReleaseService:
                 acceptable.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
+            AugmentationDonorsInsufficient: a recipe step composes train images
+                and the train fold holds fewer than three beside an augmented one.
+            AugmentationTracksUnsupported: a recipe step composes train images
+                and the train fold holds frames of a sequence.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
                 transform a geometry the export would carry.
             AugmentationIncompatible: ``target`` trains a label the export
@@ -1088,7 +1104,9 @@ class ReleaseService:
                 if recipe is not None:
                     mapping = reader.mapping(dest, written)
                     keys = [
-                        variant_content_hash(row.source_content_hash, row.variant, row.objects)
+                        variant_content_hash(
+                            row.source_content_hash, row.variant, row.objects, row.mosaic
+                        )
                         for row in mapping
                     ]
                     balanced = plan_balance(_balanced_over(addressed, exporter), recipe, assignment)
@@ -1826,6 +1844,8 @@ def _judged(
 
 _RECIPE_REFUSALS: Final = (
     AugmentationRequiresSplit,
+    AugmentationDonorsInsufficient,
+    AugmentationTracksUnsupported,
     PreprocessingStepUnsupportedGeometry,
     AugmentationIncompatible,
     PreprocessingDriverNotFound,
@@ -2046,7 +2066,8 @@ def _transformed(
             asset, which records no pixel size and is not an image.
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
             AugmentationIncompatible, PreprocessingDriverNotFound,
-            ExportSourceUnreadable: from :func:`_refuse_unresolved` and
+            ExportSourceUnreadable, AugmentationDonorsInsufficient,
+            AugmentationTracksUnsupported: from :func:`_refuse_unresolved` and
             ``transform_manifest``.
     """
     handed = _handed(manifest, exporter, target)
@@ -2075,7 +2096,8 @@ def _transform_handed(
             asset, which records no pixel size and is not an image.
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
             AugmentationIncompatible, PreprocessingDriverNotFound,
-            ExportSourceUnreadable: from :func:`_refuse_unresolved` and
+            ExportSourceUnreadable, AugmentationDonorsInsufficient,
+            AugmentationTracksUnsupported: from :func:`_refuse_unresolved` and
             ``transform_manifest``.
     """
     _refuse_before_transform(handed, exporter, recipe, assignment, resolution, drivers, budgeted)
@@ -2163,7 +2185,10 @@ def _require_within_budget(
     emits, and assets sharing a content hash share their keys, as the plugin
     reads them once. Under a recipe that reads labels a variant's key carries
     its label snapshot's digest too, as the file the plugin writes does, so
-    assets sharing bytes share variants only while they share that snapshot. A
+    assets sharing bytes share variants only while they share that snapshot.
+    A composed variant's donors are chosen from its source hash and index alone,
+    so its key adds nothing to count, and the donors it reads are files the
+    export hands over anyway, under their own keys, never more files. A
     format that leaves an image out writes fewer files, so the count is an
     upper bound, and the size of each is estimated as its source blob's. The
     bytes are summed over those same keys as the assessment's
@@ -2445,7 +2470,8 @@ def _resolved(
 
     The one spelling :meth:`ReleaseService.recipe_compatibility`, pre-flight
     and export share, so the three cannot disagree about what is refused.
-    A format writing a geometry as a gated kind declares it in ``judged_as``.
+    A format writing a geometry as a gated kind declares it in ``judged_as``,
+    and one writing a composed image's boxes declares ``writes_composites``.
     """
     return resolve_augmentation(
         recipe,
@@ -2453,6 +2479,7 @@ def _resolved(
         target_tasks=None if target is None else target.tasks,
         installed_step_kinds=None if drivers is None else frozenset(drivers),
         judged_as=getattr(exporter, "judged_as", None),
+        composites=getattr(exporter, "writes_composites", False) is True,
     )
 
 
@@ -2475,7 +2502,8 @@ def _refuse_unresolved(
 
     Raises:
         AugmentationRequiresSplit, PreprocessingStepUnsupportedGeometry,
-            ExportSourceUnreadable: from ``transform_manifest``.
+            ExportSourceUnreadable, AugmentationDonorsInsufficient,
+            AugmentationTracksUnsupported: from ``transform_manifest``.
         PreprocessingDriverNotFound: a step's kind has no installed driver,
             or the registry declares none for its operation.
         AugmentationIncompatible: any other refusal.
@@ -2650,6 +2678,7 @@ def transformed_bytes(
     variant: int,
     showcase: bool = False,
     plan: VariantPlan | None = None,
+    donors: Callable[[str], bytes] | None = None,
 ) -> bytes:
     """One image through the recipe's steps, for one variant.
 
@@ -2662,10 +2691,13 @@ def transformed_bytes(
     way of showing each step at its declared strength; an export never sets it.
     ``plan`` is that plan as the transform carried it on the variant's file,
     which a recipe holding a step that reads labels must pass: the pixels
-    never see a label, only the plan sampled from them.
+    never see a label, only the plan sampled from them. ``donors`` reads a
+    source image's bytes by content hash, for a plan that composes the images
+    its snapshot names; each goes through the recipe's resize before the step.
 
     Raises:
-        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
+        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step,
+            or the one applying a composing step takes no donor images.
     """
     return _run(
         spec,
@@ -2675,6 +2707,7 @@ def transformed_bytes(
         variant=variant,
         showcase=showcase,
         plan=plan,
+        donors=donors,
     ).image
 
 
@@ -2697,11 +2730,13 @@ def _run(
     variant: int,
     showcase: bool = False,
     plan: VariantPlan | None = None,
+    donors: Callable[[str], bytes] | None = None,
 ) -> _Transformed:
     """:func:`transformed_bytes`, keeping the plan, the drivers and the steps skipped.
 
     Raises:
-        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
+        PreprocessingDriverNotFound: no driver in ``drivers`` applies a step,
+            or the one applying a composing step takes no donor images.
     """
     spec_hash = recipe_hash(spec)
     if variant > 0 and plan is None:
@@ -2721,13 +2756,17 @@ def _run(
     image = source
     applied: list[tuple[int, str, PreprocessingDriver]] = []
     skipped: list[tuple[int, StepSkipReason]] = []
+    resized: list[tuple[ResizeStep, PreprocessingDriver]] = []
     for index, step in enumerate(spec.steps):
         if isinstance(step, ResizeStep):
             driver = driver_for(drivers, step.kind)
             image = driver.apply(step, image, seed=seed, variant=variant)
+            resized.append((step, driver))
         elif plan is not None:
             driver = driver_for(drivers, step.kind)
-            if accepts_draw(driver):
+            if step.operation.reads_donors:
+                image = _composed(step, driver, image, plan, seed, drivers, resized, donors)
+            elif accepts_draw(driver):
                 draw = plan.draw_for(step)
                 image = driver.apply(step, image, seed=seed, variant=variant, draw=draw)
             else:
@@ -2737,6 +2776,40 @@ def _run(
             continue
         applied.append((index, step.kind, driver))
     return _Transformed(image, plan, tuple(applied), tuple(skipped))
+
+
+def _composed(
+    step: AugmentStep,
+    driver: PreprocessingDriver,
+    image: bytes,
+    plan: VariantPlan,
+    seed: bytes,
+    drivers: Mapping[str, PreprocessingDriver],
+    resized: Sequence[tuple[ResizeStep, PreprocessingDriver]],
+    donors: Callable[[str], bytes] | None,
+) -> bytes:
+    """``image`` with the donors its plan names composed in, each through the same resize.
+
+    Raises:
+        PreprocessingDriverNotFound: ``driver`` takes no donor images.
+    """
+    if not accepts_donors(driver):
+        raise PreprocessingDriverNotFound(
+            f"the installed {step.kind} driver {driver_name(driver)} cannot apply {step.name}: "
+            "its apply takes no donor images; install a driver that does",
+            installed=tuple(sorted(drivers)),
+        )
+    if plan.mosaic is None or donors is None:
+        raise ValueError(f"{step.name} composes donor images, and none were given to read")
+    pictures: list[bytes] = []
+    for donor in plan.mosaic.donors:
+        picture = donors(donor.content_hash)
+        for resize, resizer in resized:
+            picture = resizer.apply(resize, picture, seed=seed, variant=plan.variant)
+        pictures.append(picture)
+    compose = cast(Callable[..., bytes], driver.apply)
+    draw = {"draw": plan.draw_for(step)} if accepts_draw(driver) else {}
+    return compose(step, image, seed=seed, variant=plan.variant, donors=tuple(pictures), **draw)
 
 
 @dataclass(frozen=True)
@@ -2754,6 +2827,7 @@ class _Produced:
     ran: bool = False
     plan: ExportPlan | None = None
     objects: str | None = None
+    mosaic: str | None = None
     applied: tuple[int, ...] = ()
     skipped: tuple[tuple[int, StepSkipReason], ...] = ()
 
@@ -2771,7 +2845,8 @@ class _RecordingReader:
     here: a plugin streaming a large image into a file wants the stream. Under
     a recipe every key resolves through :func:`transformed_bytes` — a base
     image under its source hash, a variant under ``<hash>-aug<k>`` — and the
-    bytes are held in memory, because a driver returns bytes.
+    bytes are held in memory, because a driver returns bytes. A composed
+    variant reads its donors' blobs too, and its plan records all four sources.
 
     Every read is recorded, so the result can count the images the plugin took
     and, under a recipe, trace each written file to its source.
@@ -2814,6 +2889,7 @@ class _RecordingReader:
             content_hash=source_hash,
             variant=variant,
             plan=self._plans.get(key) if variant > 0 else None,
+            donors=self._read_whole,
         )
         for _, kind, driver in run.applied:
             if kind not in self._applied_by:
@@ -2831,6 +2907,7 @@ class _RecordingReader:
                 content_hash=source_hash,
                 variant=variant,
                 objects=run.plan.objects,
+                mosaic=run.plan.mosaic,
                 draws=run.plan.draws,
             ),
             applied=tuple(index for index, _, _ in run.applied),
@@ -2838,8 +2915,15 @@ class _RecordingReader:
             objects=None
             if run.plan is None or run.plan.objects is None
             else run.plan.objects.digest(),
+            mosaic=None
+            if run.plan is None or run.plan.mosaic is None
+            else run.plan.mosaic.digest(),
         )
         return BytesIO(run.image)
+
+    def _read_whole(self, content_hash: str) -> bytes:
+        with self._open(content_hash) as stream:
+            return stream.read()
 
     def _open(self, content_hash: str) -> BinaryIO:
         try:
@@ -2993,7 +3077,9 @@ class _DryReader(_RecordingReader):
 
 
 def _key_of(produced: _Produced) -> str:
-    return variant_content_hash(produced.source_content_hash, produced.variant, produced.objects)
+    return variant_content_hash(
+        produced.source_content_hash, produced.variant, produced.objects, produced.mosaic
+    )
 
 
 def _mapping_row(dest: Path, path: Path, produced: _Produced) -> ExportFileMapping:
@@ -3004,6 +3090,7 @@ def _mapping_row(dest: Path, path: Path, produced: _Produced) -> ExportFileMappi
         exported_sha256=produced.exported_sha256,
         variant=produced.variant,
         objects=produced.objects,
+        mosaic=produced.mosaic,
     )
 
 

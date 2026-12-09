@@ -55,8 +55,11 @@ from visionset.kernel import (
     AssetNotInJob,
     AssetNotJudged,
     AssetNotWritable,
+    AugmentationDonorsInsufficient,
     AugmentationIncompatible,
+    AugmentationPreviewUnsupported,
     AugmentationRequiresSplit,
+    AugmentationTracksUnsupported,
     BackgroundJobNotFound,
     BackupDestinationRefused,
     BackupVerificationFailed,
@@ -516,6 +519,11 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # Change-the-state-and-resubmit: publish a release with a split and the
     # identical export succeeds.
     AugmentationRequiresSplit: _Http(409),
+    # A composing recipe over a train fold too small to compose, or holding
+    # frames of a sequence. The same reading: publish a release whose train fold
+    # holds enough single images and the identical export succeeds.
+    AugmentationDonorsInsufficient: _Http(409),
+    AugmentationTracksUnsupported: _Http(409),
     # A recipe step meeting a geometry this release carries and the step cannot
     # move. LOSSY_EXPORT_NOT_CONSENTED's reading — a well-formed request refused
     # by the release's content — without the consent flag, because a label that
@@ -593,6 +601,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # A task this model has no offer for. 422 beside UNSUPPORTED_PROMPT, one axis
     # over: the request is what is wrong, and the remedy is another task or model.
     UnsupportedTask: _Http(422),
+    # A preview of a variant that composes other train images. 422 beside
+    # UNSUPPORTED_TASK: no state change helps; the remedy is the base variant,
+    # or the export's pre-flight for what a composed one holds.
+    AugmentationPreviewUnsupported: _Http(422),
     # A proposal whose id does not match what it says. 422: the body is wrong, and
     # the remedy is to send the proposal as it was proposed.
     ProposalMismatch: _Http(422),

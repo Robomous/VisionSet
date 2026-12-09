@@ -93,6 +93,7 @@ class VocExporter:
     """Writes a release as a Pascal VOC detection dataset."""
 
     format_name = "voc"
+    writes_composites = True
 
     #: A VOC ``<object>`` has a fixed set of children its consumers index by tag
     #: name, so attributes, confidence and provenance have nowhere to go. COCO can

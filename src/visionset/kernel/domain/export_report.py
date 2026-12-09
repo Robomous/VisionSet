@@ -18,15 +18,28 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from visionset.kernel.domain.preprocessing import RecipeSpec, recipe_hash, recipe_reads_labels
+from visionset.kernel.domain.preprocessing import (
+    AugmentStep,
+    RecipeSpec,
+    recipe_hash,
+    recipe_reads_donors,
+    recipe_reads_labels,
+    variant_seed,
+)
 from visionset.kernel.domain.preprocessing_balance import BalanceReport
-from visionset.kernel.domain.preprocessing_plan import ObjectSnapshot, StepDraw, sample_plan
+from visionset.kernel.domain.preprocessing_plan import (
+    MosaicSnapshot,
+    ObjectSnapshot,
+    StepDraw,
+    sample_plan,
+    select_donors,
+)
 from visionset.kernel.domain.release import ExportCompatibility
 from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionUnsupported
 
 #: The newest ``report_version`` this build reads and writes. A report without
 #: the key is version 1.
-REPORT_VERSION: Final = 5
+REPORT_VERSION: Final = 6
 
 #: The first version that records a plan per written variant.
 PLANS_VERSION: Final = 2
@@ -43,6 +56,11 @@ OBJECTS_VERSION: Final = 4
 #: refuses the report by its version rather than by an unknown key.
 CLASS_SELECTION_VERSION: Final = 5
 
+#: The first version that records the images a composed variant was made from.
+#: An export writes it only when its recipe holds a step that composes images,
+#: so every other export writes the version it always did.
+MOSAIC_VERSION: Final = 6
+
 
 class ExportFileMapping(BaseModel):
     """One image the export wrote, traced to the manifest asset it came from.
@@ -53,7 +71,8 @@ class ExportFileMapping(BaseModel):
     written, which differs from the source for every resized or augmented
     file. ``variant`` 0 is the base image; augmented variants count from 1.
     ``objects`` is the digest of the label snapshot a variant's plan read,
-    left out for every variant whose plan read none.
+    left out for every variant whose plan read none; ``mosaic`` is likewise the
+    digest of the donors a composed variant was made from.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -63,6 +82,7 @@ class ExportFileMapping(BaseModel):
     exported_sha256: str
     variant: int = Field(ge=0)
     objects: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    mosaic: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ExportPlan(BaseModel):
@@ -73,6 +93,8 @@ class ExportPlan(BaseModel):
     export never samples a showcase plan. ``objects`` is the label snapshot a
     recipe that reads labels sampled the plan from, recorded whole so a replay
     re-derives the plan from the report alone; it is left out otherwise.
+    ``mosaic`` is, the same way, the base's canvas and the three donor images a
+    composed variant was made from, so the report names all four sources.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -80,6 +102,7 @@ class ExportPlan(BaseModel):
     content_hash: str
     variant: int = Field(ge=1)
     objects: ObjectSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
+    mosaic: MosaicSnapshot | None = Field(default=None, exclude_if=lambda value: value is None)
     draws: tuple[StepDraw, ...]
 
     @property
@@ -87,10 +110,15 @@ class ExportPlan(BaseModel):
         """The digest of :attr:`objects`, the value a mapping row records."""
         return None if self.objects is None else self.objects.digest()
 
+    @property
+    def mosaic_digest(self) -> str | None:
+        """The digest of :attr:`mosaic`, the value a mapping row records."""
+        return None if self.mosaic is None else self.mosaic.digest()
+
 
 def plan_order(plan: ExportPlan) -> tuple[str, str, int]:
-    """Where a plan sorts in a report: by source hash, label digest, then numerically by variant."""
-    return (plan.content_hash, plan.objects_digest or "", plan.variant)
+    """Where a plan sorts in a report: by source hash, snapshot digest, then variant as a number."""
+    return (plan.content_hash, plan.objects_digest or plan.mosaic_digest or "", plan.variant)
 
 
 class ExportSource(BaseModel):
@@ -191,7 +219,8 @@ class ExportPreprocessing(BaseModel):
 
     Version 4 added the label snapshot to a plan and its digest to a mapping
     row, for a recipe holding a step that reads labels; see
-    :data:`OBJECTS_VERSION`.
+    :data:`OBJECTS_VERSION`. Version 6 added the donor snapshot the same way,
+    for a recipe holding a step that composes images; see :data:`MOSAIC_VERSION`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -280,9 +309,12 @@ class ExportReport(BaseModel):
     def written(
         cls, compatibility: ExportCompatibility, preprocessing: ExportPreprocessing | None
     ) -> ExportReport:
-        """The version an export writes: 5 with a class selection, 4 if a recipe reads labels."""
+        """The version an export writes: 6 if a recipe composes images, 5 with a class
+        selection, 4 if a recipe reads labels, and 3 otherwise."""
         reads = preprocessing is not None and recipe_reads_labels(preprocessing.spec)
-        if compatibility.class_selection is not None:
+        if preprocessing is not None and recipe_reads_donors(preprocessing.spec):
+            version = MOSAIC_VERSION
+        elif compatibility.class_selection is not None:
             version = CLASS_SELECTION_VERSION
         else:
             version = OBJECTS_VERSION if reads else OBJECTS_VERSION - 1
@@ -382,7 +414,9 @@ class PlanMismatch(BaseModel):
 
     ``replayed`` is ``None`` when the recorded variant is outside the
     ``1..n`` its source was given - ``variants_per_asset``, or the count a
-    balance recorded for the source - so no plan exists for it.
+    balance recorded for the source - so no plan exists for it, or when a
+    composed variant names a donor the export did not read as a source, or its
+    own base.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -394,13 +428,14 @@ class PlanMismatch(BaseModel):
 
 
 class PlanKey(BaseModel):
-    """One variant, by source hash, label digest when its plan read labels, and index."""
+    """One variant, by source hash, the digest of a snapshot its plan read, and index."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     content_hash: str
     variant: int
     objects: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    mosaic: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class EnvironmentDifference(BaseModel):
@@ -441,7 +476,11 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
     A plan is a function of the spec, the source hash and the variant alone -
     and of the label snapshot it records, for a recipe that reads labels - so
     a differing plan is a mismatch wherever it is replayed. A plan of such a
-    recipe that records no snapshot cannot be re-derived and is a mismatch. The codec and the
+    recipe that records no snapshot cannot be re-derived and is a mismatch. A
+    composed variant's donors are chosen again from the variant's seed over the
+    images the plans name - the train images, which every plan of a composing
+    recipe is of - less its base, and must be the ones it records, in order, and
+    sources the export read; its placement is re-derived from them. The codec and the
     drivers decide the bytes, never the plan: when they differ and every plan
     matches, the outcome is ``environment_differs``, not a mismatch.
 
@@ -464,11 +503,14 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
         for source in preprocessing.sources
         if source.variants is not None
     }
+    read = {source.content_hash for source in preprocessing.sources}
+    trained = {plan.content_hash for plan in preprocessing.plans}
     mismatches: list[PlanMismatch] = []
     for recorded in preprocessing.plans:
         replayed = (
             _replayed(spec, spec_hash, recorded)
             if recorded.variant <= _bound(spec, given, recorded.content_hash)
+            and _donors_read(spec, spec_hash, recorded, read, trained)
             else None
         )
         if replayed != recorded:
@@ -481,12 +523,13 @@ def replay_export_report(report: ExportReport, environment: ExportEnvironment) -
                 )
             )
     written = {
-        (row.source_content_hash, row.objects, row.variant)
+        (row.source_content_hash, row.objects, row.mosaic, row.variant)
         for row in preprocessing.mapping
         if row.variant >= 1
     }
     named = Counter(
-        (plan.content_hash, plan.objects_digest, plan.variant) for plan in preprocessing.plans
+        (plan.content_hash, plan.objects_digest, plan.mosaic_digest, plan.variant)
+        for plan in preprocessing.plans
     )
     missing = _keys(written - set(named))
     unexpected = _keys(set(named) - written)
@@ -519,6 +562,7 @@ def _replayed(spec: RecipeSpec, spec_hash: str, recorded: ExportPlan) -> ExportP
             variant=recorded.variant,
             spec_hash=spec_hash,
             objects=recorded.objects,
+            mosaic=recorded.mosaic,
         )
     except ValueError:
         return None
@@ -526,8 +570,28 @@ def _replayed(spec: RecipeSpec, spec_hash: str, recorded: ExportPlan) -> ExportP
         content_hash=recorded.content_hash,
         variant=recorded.variant,
         objects=plan.objects,
+        mosaic=plan.mosaic,
         draws=plan.draws,
     )
+
+
+def _donors_read(
+    spec: RecipeSpec, spec_hash: str, recorded: ExportPlan, read: set[str], trained: set[str]
+) -> bool:
+    if recorded.mosaic is None:
+        return True
+    donors = tuple(one.content_hash for one in recorded.mosaic.donors)
+    composing = [
+        step for step in spec.steps if isinstance(step, AugmentStep) and step.operation.reads_donors
+    ]
+    if len(composing) != 1 or not set(donors) <= read:
+        return False
+    seed = variant_seed(spec_hash, recorded.content_hash, recorded.variant)
+    try:
+        chosen = select_donors(sorted(trained - {recorded.content_hash}), composing[0], seed)
+    except ValueError:
+        return False
+    return chosen == donors
 
 
 def _bound(spec: RecipeSpec, given: dict[str, int], content_hash: str) -> int:
@@ -536,10 +600,12 @@ def _bound(spec: RecipeSpec, given: dict[str, int], content_hash: str) -> int:
     return min(spec.variants_per_asset, given.get(content_hash, 0))
 
 
-def _keys(keys: set[tuple[str, str | None, int]]) -> tuple[PlanKey, ...]:
+def _keys(keys: set[tuple[str, str | None, str | None, int]]) -> tuple[PlanKey, ...]:
     return tuple(
-        PlanKey(content_hash=hash_, variant=k, objects=objects)
-        for hash_, objects, k in sorted(keys, key=lambda key: (key[0], key[1] or "", key[2]))
+        PlanKey(content_hash=hash_, variant=k, objects=objects, mosaic=mosaic)
+        for hash_, objects, mosaic, k in sorted(
+            keys, key=lambda key: (key[0], key[1] or "", key[2] or "", key[3])
+        )
     )
 
 

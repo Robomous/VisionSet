@@ -10,6 +10,7 @@ from tests.fixtures.samples import EXPORT_COMPATIBILITY
 
 from visionset.kernel.domain import (
     CLASS_SELECTION_VERSION,
+    MOSAIC_VERSION,
     OBJECTS_VERSION,
     REPORT_VERSION,
     AugmentOp,
@@ -29,6 +30,8 @@ from visionset.kernel.domain import (
     ExportPreprocessing,
     ExportReport,
     ExportSource,
+    MosaicDonor,
+    MosaicSnapshot,
     ObjectSnapshot,
     PlanKey,
     RecipeSpec,
@@ -38,9 +41,12 @@ from visionset.kernel.domain import (
     draw_values,
     read_export_report,
     recipe_hash,
+    recipe_reads_donors,
     recipe_reads_labels,
     replay_export_report,
     sample_plan,
+    select_donors,
+    variant_seed,
 )
 from visionset.kernel.error_codes import error_code, error_detail
 from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionUnsupported
@@ -61,6 +67,49 @@ DRIVERS = (
 )
 HERE = ExportEnvironment(pillow_version="12.0.0", drivers=DRIVERS)
 OBJECTS = ObjectSnapshot(width=64, height=48, boxes=((40.0, 8.0, 60.0, 20.0), (2.0, 3.0, 9.0, 9.0)))
+#: The train images of a composing export, by content hash, with their sizes.
+TRAIN = {SOURCE: 64, "cd" * 32: 64, "ce" * 32: 32, "cf" * 32: 80, "d0" * 32: 48}
+HELD_OUT = "ee" * 32
+
+
+def _composed(spec: RecipeSpec, content_hash: str, variant: int) -> ExportPlan:
+    """The plan an export writes for a ``mosaic`` variant: donors chosen as the export chooses."""
+    (step,) = spec.steps
+    assert isinstance(step, AugmentStep)
+    chosen = select_donors(
+        sorted(set(TRAIN) - {content_hash}),
+        step,
+        variant_seed(recipe_hash(spec), content_hash, variant),
+    )
+    mosaic = MosaicSnapshot(
+        width=TRAIN[content_hash],
+        height=48,
+        donors=tuple(MosaicDonor(content_hash=one, width=TRAIN[one], height=48) for one in chosen),
+    )
+    return _planned(spec, content_hash, variant, mosaic)
+
+
+def _planned(
+    spec: RecipeSpec, content_hash: str, variant: int, mosaic: MosaicSnapshot
+) -> ExportPlan:
+    draws = sample_plan(spec, content_hash=content_hash, variant=variant, mosaic=mosaic).draws
+    return ExportPlan(content_hash=content_hash, variant=variant, mosaic=mosaic, draws=draws)
+
+
+def _composed_report(spec: RecipeSpec, plans: tuple[ExportPlan, ...]) -> ExportReport:
+    """A report of ``plans``, its mapping and sources written to agree with them."""
+    rows = tuple(
+        _row(plan.variant, plan.content_hash).model_copy(update={"mosaic": plan.mosaic_digest})
+        for plan in plans
+    )
+    sources = tuple(
+        ExportSource(content_hash=content_hash, asset_ids=(UUID(int=index),))
+        for index, content_hash in enumerate((*TRAIN, HELD_OUT), start=1)
+    )
+    return _report(
+        spec=spec, recipe_hash=recipe_hash(spec), plans=plans, mapping=rows, sources=sources
+    )
+
 
 #: A report as a build before report versions wrote it, typed out by hand.
 LEGACY = """{
@@ -171,7 +220,7 @@ def test_a_current_report_reads_back_into_the_value_that_wrote_it() -> None:
 
     raw = _raw(report)
 
-    assert json.loads(raw)["report_version"] == REPORT_VERSION == 5
+    assert json.loads(raw)["report_version"] == REPORT_VERSION == MOSAIC_VERSION == 6
     assert "balance" not in json.loads(raw)["preprocessing"]
     assert read_export_report(raw) == report
 
@@ -455,25 +504,33 @@ def test_a_report_written_before_consent_required_derives_it(
 @pytest.mark.parametrize("op", list(AugmentOp), ids=str)
 def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> None:
     spec = RecipeSpec(target=None, steps=(AugmentStep(op=op),), variants_per_asset=2)
-    objects = OBJECTS if recipe_reads_labels(spec) else None
-    first, second = (
-        ExportPlan(
-            content_hash=SOURCE,
-            variant=k,
-            objects=objects,
-            draws=sample_plan(spec, content_hash=SOURCE, variant=k, objects=objects).draws,
+    if recipe_reads_donors(spec):
+        first, *rest = (_composed(spec, one, k) for one in TRAIN for k in (1, 2))
+        report = _composed_report(spec, (first, *rest))
+        retagged = first.draws[0].model_copy(update={"version": 2})
+        swapped = _composed_report(spec, (first.model_copy(update={"draws": (retagged,)}), *rest))
+    else:
+        objects = OBJECTS if recipe_reads_labels(spec) else None
+        first, second = (
+            ExportPlan(
+                content_hash=SOURCE,
+                variant=k,
+                objects=objects,
+                draws=sample_plan(spec, content_hash=SOURCE, variant=k, objects=objects).draws,
+            )
+            for k in (1, 2)
         )
-        for k in (1, 2)
-    )
-    digest = None if objects is None else objects.digest()
-    rows = (
-        _row(1).model_copy(update={"objects": digest}),
-        _row(2).model_copy(update={"objects": digest}),
-    )
-    report = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=(first, second), mapping=rows)
-    retagged = first.draws[0].model_copy(update={"version": 2})
-    tampered_plans = (first.model_copy(update={"draws": (retagged,)}), second)
-    swapped = _report(spec=spec, recipe_hash=recipe_hash(spec), plans=tampered_plans, mapping=rows)
+        digest = None if objects is None else objects.digest()
+        rows = (
+            _row(1).model_copy(update={"objects": digest}),
+            _row(2).model_copy(update={"objects": digest}),
+        )
+        recorded = {"spec": spec, "recipe_hash": recipe_hash(spec), "mapping": rows}
+        report = _report(**recorded, plans=(first, second))
+        retagged = first.draws[0].model_copy(update={"version": 2})
+        swapped = _report(
+            **recorded, plans=(first.model_copy(update={"draws": (retagged,)}), second)
+        )
 
     read = read_export_report(_raw(report))
 
@@ -482,6 +539,34 @@ def test_every_registered_op_replays_from_its_written_report(op: AugmentOp) -> N
     tampered = replay_export_report(read_export_report(_raw(swapped)), HERE)
     assert tampered.outcome is ReplayOutcome.MISMATCH
     assert [(one.content_hash, one.variant) for one in tampered.mismatches] == [(SOURCE, 1)]
+
+
+@pytest.mark.parametrize("stranger", ["held-out", "unpicked"])
+def test_a_composed_plan_naming_donors_its_seed_did_not_choose_is_a_mismatch(
+    stranger: str,
+) -> None:
+    spec = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.MOSAIC),), variants_per_asset=2)
+    first, *rest = (_composed(spec, one, k) for one in TRAIN for k in (1, 2))
+    assert first.mosaic is not None
+    chosen = {one.content_hash for one in first.mosaic.donors}
+    (unpicked,) = set(TRAIN) - chosen - {SOURCE}
+    swapped_in = HELD_OUT if stranger == "held-out" else unpicked
+    donors = (
+        MosaicDonor(content_hash=swapped_in, width=TRAIN.get(swapped_in, 48), height=48),
+        *first.mosaic.donors[1:],
+    )
+    forged = _planned(spec, SOURCE, 1, first.mosaic.model_copy(update={"donors": donors}))
+
+    assert replay_export_report(_composed_report(spec, (first, *rest)), HERE).outcome is (
+        ReplayOutcome.MATCH
+    )
+    # The mapping row is rewritten with the plan, so only the donor choice can catch it.
+    replay = replay_export_report(_composed_report(spec, (forged, *rest)), HERE)
+    assert replay.outcome is ReplayOutcome.MISMATCH
+    assert [(one.content_hash, one.variant, one.replayed) for one in replay.mismatches] == [
+        (SOURCE, 1, None)
+    ]
+    assert (replay.missing_plans, replay.unexpected_plans) == ((), ())
 
 
 def test_a_draws_values_are_scalars_named_by_their_path() -> None:
@@ -533,6 +618,12 @@ def test_the_written_version_follows_the_recipe_not_the_variants_it_wrote() -> N
     unread = _report(spec=reads, recipe_hash=recipe_hash(reads), plans=(), mapping=())
     legacy = _report()
 
+    composes = RecipeSpec(
+        target=None, steps=(AugmentStep(op=AugmentOp.MOSAIC),), variants_per_asset=1
+    )
+    mosaic = _report(spec=composes, recipe_hash=recipe_hash(composes), plans=(), mapping=())
+
+    assert ExportReport.written(EXPORT_COMPATIBILITY, mosaic.preprocessing).report_version == 6
     assert ExportReport.written(EXPORT_COMPATIBILITY, unread.preprocessing).report_version == 4
     assert ExportReport.written(EXPORT_COMPATIBILITY, legacy.preprocessing).report_version == 3
     assert ExportReport.written(EXPORT_COMPATIBILITY, None).report_version == 3
@@ -557,7 +648,7 @@ def test_only_a_report_recording_a_selection_is_written_at_its_version() -> None
 
     assert plain.report_version == OBJECTS_VERSION - 1
     assert "class_selection" not in plain.document()
-    assert selected.report_version == CLASS_SELECTION_VERSION == REPORT_VERSION
+    assert selected.report_version == CLASS_SELECTION_VERSION == REPORT_VERSION - 1
     assert selected.document()["class_selection"]["exclude"] == ["car"]
     assert read_export_report(json.dumps(selected.document())) == selected
 
