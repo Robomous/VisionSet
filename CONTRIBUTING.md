@@ -432,7 +432,7 @@ until you run `uv run python scripts/export_public_surface.py` and commit the di
 ### Building the distribution
 
 ```bash
-bash scripts/build_dist.sh          # pnpm -r build → bundle:static → uv build
+bash scripts/build_dist.sh          # pnpm install → pnpm -r build → bundle:static → uv build
 VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging
 ```
 
@@ -447,6 +447,17 @@ why `tests/packaging/` checks the artifact rather than the source tree.
 The script also greps the built `index.html` for `/app/assets/`. A bundle built with the
 dev base references `/assets/…`, which the SPA fallback answers with `index.html` at
 **200** — so the page loads blank rather than failing.
+
+The script installs the frontend dependencies itself, as `CI=true pnpm install
+--frozen-lockfile`: the lockfile is never resolved or rewritten, and `CI=true` (scoped to that
+one command) is pnpm's switch for "no terminal", so a confirmation it would ask interactively
+is answered by its non-interactive default rather than left waiting. It is a no-op when
+`node_modules` already matches the lockfile. The prerequisites are `uv`, `pnpm` at the
+version `package.json` pins (`corepack enable`) and the Node in `.nvmrc`; a missing `pnpm`
+stops the build with that message. A failed install stops it before anything is compiled: a
+lockfile out of step with `package.json` is fixed by a reviewed `pnpm install`, and a stale or
+foreign `node_modules` by `rm -rf node_modules` in this checkout and a rerun. The Python build
+backend is still resolved under the cool-down by `scripts/cooldown.sh`.
 
 CI's `wheel` job runs both and uploads `dist/*` from every build, so there is always
 something installable to hand somebody.

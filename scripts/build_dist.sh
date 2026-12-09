@@ -16,6 +16,25 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
+if ! command -v pnpm >/dev/null 2>&1; then
+  echo "error: pnpm is not on PATH — enable it with 'corepack enable' (version pinned by package.json)" >&2
+  exit 1
+fi
+
+# The install is part of the build, so a fresh checkout does not depend on a manual
+# step this script never stated. `--frozen-lockfile` keeps the lockfile the reviewed
+# artifact (it never resolves or rewrites), and `CI=true` is pnpm's own switch for
+# "no terminal": a confirmation it would otherwise ask, such as rebuilding a
+# `node_modules` left by another pnpm version, is answered by its non-interactive
+# default instead of waiting on a prompt. Scoped to this one command, not exported.
+# `set -e` stops the build here on a failed install, before anything is compiled.
+echo "==> pnpm install --frozen-lockfile"
+if ! CI=true pnpm install --frozen-lockfile; then
+  echo "error: pnpm install --frozen-lockfile failed — nothing was built." >&2
+  echo "       a lockfile out of step with package.json is fixed with a reviewed 'pnpm install'; a stale or foreign node_modules with 'rm -rf node_modules' (in this checkout) and a rerun" >&2
+  exit 1
+fi
+
 echo "==> pnpm -r build"
 pnpm -r build
 
