@@ -811,8 +811,9 @@ The rail — a fixed 48px column on `card` beside the stage, under the back arro
 told apart by space, with a hairline only between runs**:
 
 1. **Moving about** — Select (`V`) and the hand (`H`).
-2. **Drawing** — the schema's shapes, then Suggest (`S`), then the shapes this build cannot draw
-   yet, dimmed. Spaced apart within the run, never interleaved.
+2. **Drawing** — the schema's shapes, then Suggest (`S`), then *Draw over* while a shape or
+   Suggest is armed (below), then the shapes this build cannot draw yet, dimmed. Spaced apart
+   within the run, never interleaved.
 3. **The whole frame** — Frame tags (`T`) and Tracks, each opening a popover beside the rail.
 4. **Looking**, at the foot — hide/show all objects, then the shortcut sheet (`?`).
 
@@ -864,6 +865,32 @@ pressing any tool, or reaching for a class, puts the hand down. **Suggest is not
 group**: it is a mode over the class it borrows, so it is legitimately lit beside a tool and
 keeps its own state. While the hand is on there is no crosshair and no highlighted grip,
 because both would be offers the canvas cannot keep.
+
+**A click on an annotation selects it, whatever is armed.** With a shape tool or Suggest in
+hand, a press that starts on a visible annotation and ends without becoming a drag selects that
+annotation (Ctrl/⌘ toggles it into the selection), puts the class down and disarms Suggest:
+the rail lights Select and stays there — editing the shape and letting it go do not bring the
+class back. Nothing is drawn, no model is asked, and switching mode adds no undo step. A drag
+is still drawing: with the box or rotated-box tool a drag that starts inside an annotation draws
+a new shape over it and leaves the one underneath alone. A press on empty picture behaves as
+before. A hidden annotation is never picked, and the topmost one under the press is.
+
+- **Polygon and path** — the first click picks when it lands on an annotation; once the shape
+  is started, every click adds a vertex wherever it lands, so a polygon can be traced across
+  other shapes.
+- **Suggest** — the first click picks; a click once the session has points or a proposal on
+  screen refines it as before, and an Alt click is still a negative point. Picking discards the
+  fresh session, and a late answer to an ask taken back with `Esc` is ignored.
+- **Brush and Keypoints** — a stroke's start, or a new person's first joint, picks a box,
+  polygon or path under it; a stroke in flight and a person with joints placed always continue.
+  A press over a *mask* or a *pose* is not picked: masks and poses live in their own documents
+  and keep their authoring-first behaviour (painting on, or starting a person over, one).
+
+**To draw or ask over an annotation, hold Shift**, or turn on ***Draw over*** in the rail (a
+layers glyph, pressed while on; its tooltip names `Shift`), the persistent spelling for a pen or
+a finger with no key to hold. Either way a press does exactly what it did before this rule: it
+draws or asks over whatever is under it. *Draw over* is shown only while a shape or Suggest is
+armed, absent on a read-only frame, and kept across frames like the hand.
 
 **While Suggest is armed, the tool's bar carries its options and its state**, in one row:
 

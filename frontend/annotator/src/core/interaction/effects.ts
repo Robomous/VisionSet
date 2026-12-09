@@ -1,5 +1,5 @@
 /**
- * What a turn asks the store to do: eight verbs, as data.
+ * What a turn asks the store (or, for `enter-select`, the host) to do: nine verbs, as data.
  *
  * ## Data, not closures — and testability is the whole argument
  *
@@ -27,7 +27,7 @@
  * store where none is.
  *
  * Two more consequences worth naming. The machine's authority over the document
- * becomes a closed, reviewable list of eight verbs, where a closure-carrying
+ * becomes a closed, reviewable list of nine verbs, where a closure-carrying
  * effect would grant it arbitrary document rewriting. And the cost, stated: a
  * runner is now mandatory (`runEffects.ts`), and this union has to grow when a
  * tool needs a verb it does not have. The second is a feature.
@@ -78,7 +78,13 @@ export type Effect =
   /** Replace one whole as one history entry. A vertex inserted or removed. */
   | { readonly kind: "replace"; readonly annotation: Annotation }
   /** Remove annotations as one history entry. All or nothing. */
-  | { readonly kind: "remove"; readonly ids: readonly string[] };
+  | { readonly kind: "remove"; readonly ids: readonly string[] }
+  /**
+   * A drawing tool's press picked an existing annotation: the host should switch
+   * to the select tool. Not a store verb — `runEffects` ignores it and the adapter
+   * answers it, after the `select` beside it has applied.
+   */
+  | { readonly kind: "enter-select" };
 
 /** One annotation's geometry in a `stage-many` preview. */
 export interface StagedGeometry {

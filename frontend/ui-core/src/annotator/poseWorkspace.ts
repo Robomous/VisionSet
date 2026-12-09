@@ -501,9 +501,10 @@ export function usePoseWorkspace({
             hiddenIds,
             onPlace: placingTool && toolBlocked === null ? place : null,
             placingName: nextJointName,
+            placing: placing !== null,
             onRefused: setRefusal,
           },
-    [store, selection, select, hiddenIds, placingTool, toolBlocked, place, nextJointName],
+    [store, selection, select, hiddenIds, placingTool, toolBlocked, place, nextJointName, placing],
   );
 
   if (store === null || snapshot === null || canvas === null) return null;

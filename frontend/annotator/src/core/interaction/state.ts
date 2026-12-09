@@ -141,12 +141,21 @@ export type InteractionState =
    *
    * `labelClass` is captured at the press so that a class hotkey arriving
    * mid-drag cannot retarget the shape being drawn.
+   *
+   * `pressedOn` is the visible annotation the press landed on, when it landed on
+   * one without the draw-over override. The press is then deferred: released as a
+   * click it picks that annotation instead of drawing; dragged out it draws as
+   * usual. Absent for a press on empty canvas or an overridden one. `dragged`
+   * latches once the pointer has travelled a click's tolerance from `start`: a
+   * deferred press that did is a drag even if it came back, and never picks.
    */
   | {
       readonly type: "drawing-bbox";
       readonly labelClass: string;
       readonly start: Point;
       readonly current: Point;
+      readonly pressedOn?: string;
+      readonly dragged?: true;
     }
   /**
    * A rotated box being dragged out: `drawing-bbox`'s rubber band, finished as an
@@ -158,6 +167,8 @@ export type InteractionState =
       readonly labelClass: string;
       readonly start: Point;
       readonly current: Point;
+      readonly pressedOn?: string;
+      readonly dragged?: true;
     }
   /**
    * A polygon being built click by click. `points` is v1's pending buffer, which

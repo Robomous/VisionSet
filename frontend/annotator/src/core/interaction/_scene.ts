@@ -273,6 +273,7 @@ export class World {
   activeClass: string | null = null;
   tolerances: Tolerances = assetTolerances(1);
   snapping = false;
+  drawOver = false;
   /** How many ids have been handed out. The claim `minted === 1` is about this. */
   minted = 0;
 
@@ -288,6 +289,7 @@ export class World {
       tolerances: this.tolerances,
       labelClass: this.activeClass,
       snapping: this.snapping,
+      drawOver: this.drawOver,
       mint: () => {
         this.minted += 1;
         return `n${this.minted}`;

@@ -187,7 +187,7 @@ import { draftAnnotation } from "./draft";
 import { NO_EFFECTS } from "./effects";
 import type { Effect } from "./effects";
 import { isToggleModifier } from "./events";
-import type { InteractionEvent, InteractionEventType } from "./events";
+import type { InteractionEvent, InteractionEventType, Modifiers } from "./events";
 import { IDLE } from "./state";
 import type {
   InteractionState,
@@ -196,6 +196,7 @@ import type {
   MovingMember,
   VertexEditableGeometry,
 } from "./state";
+import { overridesPick, pickedId, pickedSelection } from "./pick";
 import { nearestInsertion, resolveTarget } from "./target";
 import type { Scene, Target } from "./target";
 import type { Tool } from "./tool";
@@ -221,6 +222,11 @@ export interface InteractionContext {
    * `tolerances.vertex`. A host toggle; absent is off.
    */
   readonly snapping?: boolean;
+  /**
+   * Draw over existing annotations: a drawing tool's press on one draws instead
+   * of picking it, as a held Shift does. A host toggle for touch; absent is off.
+   */
+  readonly drawOver?: boolean;
 }
 
 /** What a turn produced: the next state, and what to ask the store for. */
@@ -385,6 +391,19 @@ function settleObb(
   return idle(
     ...stageOrDiscard(current, canonicalObb(next)),
     { kind: "commit", label: `${verb} ${current.label_class}` },
+  );
+}
+
+/** How far the pointer went from `from`, measured the way a click is: Manhattan. */
+function travelled(from: Point, to: Point): number {
+  return Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]);
+}
+
+/** A drawing tool's press picked `id`: select it and hand the host the select tool. */
+function pickInstead(context: InteractionContext, id: string, modifiers: Modifiers): Transition {
+  return idle(
+    { kind: "select", selection: pickedSelection(context.selection, id, modifiers) },
+    { kind: "enter-select" },
   );
 }
 
@@ -556,13 +575,25 @@ const IDLE_ROW: Row<"idle"> = {
       if (context.tool === "mask" || context.tool === "keypoints") return stay(turn);
       const at = inFrame(context, event.point);
       const cleared: readonly Effect[] = [{ kind: "select", selection: clearSelection() }];
+      const pressedOn = overridesPick(event.modifiers, context.drawOver) ? null : pickedId(target);
       if (context.tool === "bbox" || context.tool === "obb") {
         const type = context.tool === "bbox" ? "drawing-bbox" : "drawing-obb";
+        // A press on an annotation is deferred: a click picks it, a drag draws.
+        // The selection is left alone until the pointer has visibly moved.
+        if (pressedOn !== null) {
+          return {
+            state: { type, labelClass: context.labelClass, start: at, current: at, pressedOn },
+            effects: NO_EFFECTS,
+          };
+        }
         return {
           state: { type, labelClass: context.labelClass, start: at, current: at },
           effects: cleared,
         };
       }
+      // A click-built shape has no drag to tell a draw from a pick, so the first
+      // press decides; once a session is open its presses never reach this row.
+      if (pressedOn !== null) return pickInstead(context, pressedOn, event.modifiers);
       if (context.tool === "polyline") {
         return {
           state: {
@@ -683,22 +714,62 @@ const PRESSING_EMPTY_ROW: Row<"pressing-empty"> = {
   "tool-changed": () => idle(),
 };
 
+type DrawingBox = Extract<InteractionState, { type: "drawing-bbox" | "drawing-obb" }>;
+
+/**
+ * The rubber band follows the pointer. A deferred press (see `pressedOn`) keeps
+ * the selection until its band is a drawn box, so an undrawn drag deselects nothing.
+ */
+function stretchBand<S extends DrawingBox>(
+  turn: Turn<S, Extract<InteractionEvent, { type: "pointer-move" }>>,
+): Transition {
+  const { context, event, state } = turn;
+  const current = inFrame(context, event.point);
+  if (state.pressedOn === undefined) return { state: { ...state, current }, effects: NO_EFFECTS };
+  const dragged = state.dragged === true || travelled(state.start, event.point) >= context.tolerances.click;
+  const next = dragged ? { ...state, current, dragged: true as const } : { ...state, current };
+  if (
+    context.selection.size > 0 &&
+    isDrawnBox(normalizeBbox(state.start, current), context.tolerances.minDraw, context.document.asset)
+  ) {
+    return { state: next, effects: [{ kind: "select", selection: clearSelection() }] };
+  }
+  return { state: next, effects: NO_EFFECTS };
+}
+
+/**
+ * A release too small to be a box. Only a deferred press that never travelled a
+ * click's tolerance picks what it landed on; an undrawn drag, like any other, is nothing.
+ */
+function releaseUndrawn(
+  turn: Turn<DrawingBox, Extract<InteractionEvent, { type: "pointer-up" }>>,
+): Transition {
+  const { context, event, state } = turn;
+  if (
+    state.pressedOn === undefined ||
+    state.dragged === true ||
+    travelled(state.start, event.point) >= context.tolerances.click ||
+    annotationById(context.document, state.pressedOn) === undefined
+  ) {
+    return idle();
+  }
+  return pickInstead(context, state.pressedOn, event.modifiers);
+}
+
 const DRAWING_BBOX_ROW: Row<"drawing-bbox"> = {
-  "pointer-move": (turn) => ({
-    state: { ...turn.state, current: inFrame(turn.context, turn.event.point) },
-    effects: NO_EFFECTS,
-  }),
+  "pointer-move": (turn) => stretchBand(turn),
   "pointer-up": (turn) => {
     if (turn.event.button !== "primary") return stay(turn);
     const end = inFrame(turn.context, turn.event.point);
     const box = normalizeBbox(turn.state.start, end);
-    // A click in a drawing tool is not an annotation. Nothing is added and
-    // nothing is selected — and the selection the press cleared stays cleared,
-    // which is right rather than merely v1's: the click did land on empty canvas.
+    // A click in a drawing tool is not an annotation. Nothing is added. A click
+    // that landed on an annotation picks it (`releaseUndrawn`); an undrawn drag
+    // picks nothing; one on empty canvas selects nothing, and the selection its
+    // press cleared stays cleared.
     // The threshold itself is `tolerance.ts`'s, chosen on a screen and converted
     // once; `bbox.ts` sets out why it is not `MIN_BBOX_SIZE`.
     if (!isDrawnBox(box, turn.context.tolerances.minDraw, turn.context.document.asset)) {
-      return idle();
+      return releaseUndrawn(turn);
     }
     return finishDrawing(turn.context, turn.state.labelClass, box);
   },
@@ -712,15 +783,12 @@ const DRAWING_BBOX_ROW: Row<"drawing-bbox"> = {
  * the same click threshold. Rotation is an edit, made afterwards by the grip.
  */
 const DRAWING_OBB_ROW: Row<"drawing-obb"> = {
-  "pointer-move": (turn) => ({
-    state: { ...turn.state, current: inFrame(turn.context, turn.event.point) },
-    effects: NO_EFFECTS,
-  }),
+  "pointer-move": (turn) => stretchBand(turn),
   "pointer-up": (turn) => {
     if (turn.event.button !== "primary") return stay(turn);
     const box = normalizeBbox(turn.state.start, inFrame(turn.context, turn.event.point));
     if (!isDrawnBox(box, turn.context.tolerances.minDraw, turn.context.document.asset)) {
-      return idle();
+      return releaseUndrawn(turn);
     }
     return finishDrawing(turn.context, turn.state.labelClass, obbFromBox(box));
   },

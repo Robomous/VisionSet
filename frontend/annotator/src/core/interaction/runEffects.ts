@@ -1,5 +1,6 @@
 /**
- * The interpreter: eight effect kinds turned into `AnnotatorStore` calls.
+ * The interpreter: eight effect kinds turned into `AnnotatorStore` calls, and a ninth
+ * (`enter-select`) that is the host's and passes through untouched.
  *
  * The **only** file in `interaction/` that imports `state/store.ts`, which is
  * the point of having it. The machine stays a pure function over data, and every
@@ -73,6 +74,8 @@ function apply(store: AnnotatorStore, effect: Effect): void {
       return;
     case "remove":
       store.execute(removeAnnotationsCommand(effect.ids));
+      return;
+    case "enter-select":
       return;
     default:
       return unreachable(effect);
