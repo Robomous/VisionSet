@@ -296,6 +296,22 @@ def test_a_claimed_run_abandoned_then_stopped_is_not_handed_back(
     )
 
 
+def test_a_run_refused_at_the_fence_records_no_statistics_for_the_refused_frame(
+    world: Fixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    elsewhere(monkeypatch)
+    at_the_nth_asset(world, 2, lambda: abandon(world, the_live_row(world)))
+    launch = prepare_job_launch(world.workspace, world.job_id, asked(world), pool=world.pool)
+
+    report = run_launch(world.workspace, launch, pool=world.pool)
+
+    (item,) = report.items
+    assert item.status is PreLabelJobStatus.FAILED and item.outcome is None
+    assert report.statistics_by_project == {} and report.statistics_unavailable == 0
+    (row,) = pre_label_rows(world.workspace)
+    assert "statistics" not in row.result
+
+
 def test_a_dispatched_run_abandoned_mid_run_writes_nothing_more_and_keeps_its_row(
     world: Fixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:

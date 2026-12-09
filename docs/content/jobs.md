@@ -222,6 +222,11 @@ equivalent request joins it and a different one is refused `PRE_LABEL_RUN_CONFLI
 declaration says the job *may* be asked, not that nothing is already running
 ([the rule](architecture/backend/jobs.md#one-live-pre-label-run-per-job)).
 
+A settled run's recorded result also carries its `statistics`, the annotations it committed per
+class with the model's own confidence, and a result recorded before they existed carries none, which
+reads as unavailable rather than zero ([what a run reports](batches.md#pre-labeling)).
+`JobOut.pre_label_run` does not publish them.
+
 While a run is `running`, `JobOut.pre_label_run` also names its **`owner`**, the process holding
 it, and **`owner_liveness`**, what could be proven about that process here: `alive`, `gone` or
 `unknown`. A run whose owner is gone is settled by the next launch or server start, and so is a

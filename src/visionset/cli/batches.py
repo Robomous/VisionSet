@@ -47,7 +47,8 @@ import typer
 
 from visionset import wire
 from visionset.cli._errors import EXIT_DOMAIN_ERROR
-from visionset.cli._output import JsonOption, document, note, table
+from visionset.cli._output import NEVER, JsonOption, document, note, row, table, widths
+from visionset.cli._progress import Progress
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.inference import ConnectionArgument
@@ -67,6 +68,7 @@ from visionset.inference import (
     run_launch,
     shapes_prose,
 )
+from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.jobs.inline import Surface, pre_label_observer
 from visionset.kernel import ConfirmationRequired, VisionSetError
 from visionset.kernel.domain import (
@@ -695,8 +697,14 @@ def _item_wire(item: PreLabelJobReport) -> dict[str, Any]:
         "joined": item.joined,
         "run_id": str(item.run_id) if item.run_id else None,
         "error": asdict(item.error) if item.error else None,
-        "outcome": asdict(item.outcome) if item.outcome else None,
+        "outcome": _outcome_wire(item.outcome) if item.outcome else None,
     }
+
+
+def _outcome_wire(outcome: PreLabelOutcome) -> dict[str, Any]:
+    body = asdict(outcome)
+    body["statistics"] = outcome.statistics.to_json() if outcome.statistics else None
+    return body
 
 
 def report_wire(report: PreLabelFanOutReport) -> dict[str, Any]:
@@ -706,7 +714,67 @@ def report_wire(report: PreLabelFanOutReport) -> dict[str, Any]:
         "counts": {status.value: count for status, count in report.counts.items()},
         "annotations_written": report.annotations_written,
         "stopped": report.stopped,
+        "statistics": [
+            {
+                "project_id": str(project_id),
+                **statistics.to_json(),
+                "confidence": statistics.confidence.to_json(),
+            }
+            for project_id, statistics in report.statistics_by_project.items()
+        ],
+        "statistics_unavailable": report.statistics_unavailable,
     }
+
+
+def _confidence_cell(value: float | None) -> str:
+    return NEVER if value is None else f"{value:.2f}"
+
+
+def statistics_lines(statistics: PreLabelStatistics) -> list[str]:
+    """A class table for stderr; ``table`` itself would put it on stdout."""
+    total = statistics.annotations
+    columns = ["class", "annotations", "share", "geometry", "conf-min", "conf-mean", "conf-max"]
+    rows = [
+        [
+            entry.label_class,
+            str(entry.annotations),
+            f"{entry.annotations * 100 / total:.0f}%",
+            ", ".join(f"{kind} {count}" for kind, count in entry.geometries) or NEVER,
+            _confidence_cell(entry.confidence.minimum),
+            _confidence_cell(entry.confidence.mean),
+            _confidence_cell(entry.confidence.maximum),
+        ]
+        for entry in statistics.classes
+    ]
+    column_widths = widths(columns, rows)
+    return [row(cells, column_widths) for cells in (columns, *rows)]
+
+
+def _say_statistics(statistics: PreLabelStatistics | None, indent: str = "  ") -> None:
+    if statistics is None:
+        note(f"{indent}Statistics not recorded (this run predates per-class statistics).")
+        return
+    if not statistics.classes:
+        note(f"{indent}No annotations written.")
+        return
+    for line in statistics_lines(statistics):
+        note(f"{indent}{line}")
+    unknown = statistics.confidence.unknown
+    caveat = "Confidence is the model's own score, not a calibrated probability"
+    if unknown:
+        caveat += f"; {unknown} annotation(s) carry none"
+    note(f"{indent}{caveat}.")
+
+
+def _say_project_statistics(report: PreLabelFanOutReport) -> None:
+    for statistics in report.statistics_by_project.values():
+        note("All batches:")
+        _say_statistics(statistics)
+    if report.statistics_unavailable:
+        note(
+            f"Statistics not recorded for {report.statistics_unavailable} job(s) "
+            "(runs that predate per-class statistics)."
+        )
 
 
 def _outcome_prose(outcome: PreLabelOutcome, lead: str = "Pre-labeled") -> str:
@@ -768,6 +836,10 @@ def finish_pre_label(
                     note(f"{where}: {_outcome_prose(item.outcome, 'pre-labeled')}{joined}")
                 else:
                     note(f"{_outcome_prose(item.outcome)}{joined}")
+                if not per_batch:
+                    _say_statistics(item.outcome.statistics)
+        if per_batch:
+            _say_project_statistics(report)
         if not report.items:
             note("No open job to pre-label.")
         elif per_batch:
@@ -819,14 +891,17 @@ def batch_pre_label(
                 label_policy=label_policy,
             ),
         )
-        report = run_launch(
-            service,
-            launch,
-            on_plan=lambda _batch, index, plan: announce_plan(plan) if index == 0 else None,
-            on_progress=lambda _batch, done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
-            on_join=announce_join,
-            observer=pre_label_observer(Surface.CLI),
-        )
+        with Progress() as progress:
+            report = run_launch(
+                service,
+                launch,
+                on_plan=progress.interrupting(
+                    lambda _batch, index, plan: announce_plan(plan) if index == 0 else None
+                ),
+                on_progress=lambda _batch, done, total: progress.update(None, done, total),
+                on_join=progress.interrupting(announce_join),
+                observer=pre_label_observer(Surface.CLI),
+            )
     finish_pre_label(report, json_out=json_out)
 
 

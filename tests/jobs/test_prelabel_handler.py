@@ -13,6 +13,7 @@ import pytest
 
 import visionset.inference.prelabel as prelabel_engine
 from visionset.inference import PreLabelOutcome
+from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.jobs import JobRunner, prelabel
 from visionset.jobs.registry import known_types, resolve
 from visionset.kernel.domain import (
@@ -394,6 +395,9 @@ def test_the_row_settles_succeeded_with_nobody_polling(
     assert stored.result["assets_considered"] == 1
     assert stored.result["assets_labeled"] == 1
     assert stored.result["model_ref"] == "acme/detector@abc123"
+    recorded = PreLabelStatistics.of(stored.result.get("statistics"))
+    assert recorded is not None
+    assert recorded.annotations == stored.result["annotations_written"] == 1
 
 
 def test_a_row_enqueued_before_the_job_key_existed_fails_naming_the_situation(

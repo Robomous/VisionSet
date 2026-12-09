@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -24,11 +25,16 @@ from tests.cli._flow import (
 )
 from tests.fixtures.media import write_images
 
+from visionset.cli import _progress as progress_module
 from visionset.cli import batches as batch_commands
 from visionset.cli.main import app
 from visionset.inference import (
     DEFAULT_MINIMUM_CONFIDENCE,
     PreLabelExclusionReason,
+    PreLabelFanOutReport,
+    PreLabelJobReport,
+    PreLabelJobStatus,
+    PreLabelOutcome,
     PreLabelParameters,
     prepare_connection,
 )
@@ -576,8 +582,8 @@ def test_pre_label_by_connection_id_writes_every_untouched_asset(
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "6\n"
-    assert "Pre-labeling 1/6 asset(s)." in result.stderr
-    assert "Pre-labeling 6/6 asset(s)." in result.stderr
+    assert "Pre-labeling 6/6 asset(s) (100%)\n" in result.stderr
+    assert result.stderr.count("Pre-labeling ") <= 2
     assert "Pre-labeled 6 asset(s), wrote 6 annotation(s)." in result.stderr
     assert predicting.minimum_confidences == [DEFAULT_MINIMUM_CONFIDENCE] * 6
     assert payload(root, "batch", "list", "-p", name)["items"][0]["progress"]["pre_labeled"] == 6
@@ -681,6 +687,23 @@ def test_pre_label_json_emits_the_complete_outcome(
         "assets_skipped": 0,
         "regions_discarded": 0,
         "regions_out_of_bounds": 0,
+        "statistics": {
+            "classes": [
+                {
+                    "label_class": "sign",
+                    "annotations": 6,
+                    "geometries": {"bbox": 6},
+                    "confidence": {
+                        "known": 6,
+                        "unknown": 0,
+                        "minimum": 0.9,
+                        "maximum": 0.9,
+                        "mean": 0.9,
+                        "total": pytest.approx(5.4),
+                    },
+                }
+            ]
+        },
     }
 
 
@@ -1115,8 +1138,8 @@ def test_project_pre_label_runs_every_open_batch(
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "8\n"
-    assert "Pre-labeling 'stills' 6/6 asset(s)." in result.stderr
-    assert "Pre-labeling 'more' 2/2 asset(s)." in result.stderr
+    assert "Pre-labeling 'stills': 6/6 asset(s) (100%)\n" in result.stderr
+    assert "Pre-labeling 'more': 2/2 asset(s) (100%)\n" in result.stderr
     assert (
         f"Batch 'stills' job {jobs_of(root, first)[0]}: "
         "pre-labeled 6 asset(s), wrote 6 annotation(s)." in result.stderr
@@ -1292,3 +1315,246 @@ def test_correct_refuses_a_batch_that_is_not_completed(root: Path, tmp_path: Pat
     _, batch = started_batch(root, tmp_path)
     result = run(root, "batch", "correct", batch, "--name", "too soon")
     assert result.exit_code == 1
+
+
+# --- pre-label statistics and progress ------------------------------------------
+
+
+class _MultiClassPredictor(_FakePredictor):
+    """Two signs (0.9, 0.5) and a lane polygon per asset, or nothing at all."""
+
+    def __init__(self, *, nothing: bool = False) -> None:
+        super().__init__()
+        self._nothing = nothing
+
+    def predict(self, request: object) -> object:
+        def regions() -> tuple[PredictedRegion, ...]:
+            if self._nothing:
+                return ()
+            return (
+                PredictedRegion(
+                    label="sign", confidence=0.9, geometry=BboxGeometry(x=1, y=2, width=3, height=4)
+                ),
+                PredictedRegion(
+                    label="sign", confidence=0.5, geometry=BboxGeometry(x=5, y=6, width=3, height=4)
+                ),
+                PredictedRegion(
+                    label="lane",
+                    confidence=0.7,
+                    geometry=PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (5.0, 5.0)]),
+                ),
+            )
+
+        return (
+            AssetPrediction(
+                asset_id=target.asset_id, model_ref="acme/detector@abc123", regions=regions()
+            )
+            for target in request.targets  # type: ignore[attr-defined]
+        )
+
+
+def _serve(monkeypatch: pytest.MonkeyPatch, predictor: _FakePredictor) -> None:
+    monkeypatch.setattr(
+        prelabel_module,
+        "resident",
+        lambda: _FakePool(predictor, produces=frozenset({GeometryType.BBOX, GeometryType.POLYGON})),
+    )
+
+
+def _two_class_batch(root: Path, tmp_path: Path) -> str:
+    path = tmp_path / "two-class-schema.json"
+    path.write_text(
+        json.dumps(
+            {
+                "classes": [
+                    {"name": "sign", "geometries": ["bbox"]},
+                    {"name": "lane", "geometries": ["polygon"]},
+                ]
+            }
+        ),
+        encoding="utf-8",
+    )
+    project(root, "crossings")
+    ok(root, "schema", "apply", str(path), "--project", "crossings")
+    batch = ok(
+        root, "ingest", str(stills(tmp_path)), "--project", "crossings", "--batch-name", "stills"
+    )
+    ok(root, "batch", "approve", batch)
+    ok(root, "batch", "start", batch)
+    return batch
+
+
+def test_pre_label_prints_a_class_table_and_the_confidence_caveat(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _MultiClassPredictor())
+    batch = _two_class_batch(root, tmp_path)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root))
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "18\n"
+    lines = [line.split() for line in result.stderr.splitlines()]
+    assert [
+        "class",
+        "annotations",
+        "share",
+        "geometry",
+        "conf-min",
+        "conf-mean",
+        "conf-max",
+    ] in lines
+    assert ["lane", "6", "33%", "polygon", "6", "0.70", "0.70", "0.70"] in lines
+    assert ["sign", "12", "67%", "bbox", "12", "0.50", "0.70", "0.90"] in lines
+    assert "model's own score, not a calibrated probability" in result.stderr
+
+
+def test_pre_label_json_stays_clean_and_carries_statistics(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _MultiClassPredictor())
+    batch = _two_class_batch(root, tmp_path)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root), "--json")
+
+    assert result.exit_code == 0, result.output
+    assert "\x1b" not in result.stdout
+    body = json.loads(result.stdout)
+    classes = {c["label_class"]: c for c in body["items"][0]["outcome"]["statistics"]["classes"]}
+    assert classes["sign"]["annotations"] == 12
+    assert classes["sign"]["confidence"]["mean"] == pytest.approx(0.7)
+    assert classes["lane"]["geometries"] == {"polygon": 6}
+    (project_statistics,) = body["statistics"]
+    assert project_statistics["confidence"]["known"] == 18
+    assert {c["label_class"] for c in project_statistics["classes"]} == {"sign", "lane"}
+    assert body["statistics_unavailable"] == 0
+
+
+def test_pre_label_with_no_predictions_says_nothing_was_written_without_a_table(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _serve(monkeypatch, _MultiClassPredictor(nothing=True))
+    batch = _two_class_batch(root, tmp_path)
+
+    connection = _connection(root)
+
+    text = run(root, "batch", "pre-label", batch, connection)
+    body = json.loads(run(root, "batch", "pre-label", batch, connection, "--json").stdout)
+
+    assert text.exit_code == 0, text.output
+    assert "No annotations written." in text.stderr
+    assert "conf-min" not in text.stderr
+    assert body["items"][0]["outcome"]["statistics"] == {"classes": []}
+    assert body["statistics"] == [
+        {
+            "project_id": body["statistics"][0]["project_id"],
+            "classes": [],
+            "confidence": body["statistics"][0]["confidence"],
+        }
+    ]
+
+
+def test_pre_label_progress_redraws_one_line_on_a_terminal(
+    root: Path, tmp_path: Path, predicting: _FakePredictor, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(progress_module.Progress, "_is_interactive", lambda self: True)
+    _, batch = started_batch(root, tmp_path)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root))
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "6\n"
+    assert result.stderr.count(progress_module.CLEAR_LINE) == 6
+    assert "Pre-labeling 6/6 asset(s) (100%)\nPre-labeled 6 asset(s)" in result.stderr
+
+
+def test_pre_label_progress_is_milestones_without_control_sequences_when_redirected(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root))
+
+    assert "\x1b" not in result.stderr and "\r" not in result.stderr
+    assert result.stderr.count("Pre-labeling ") < 6
+
+
+def test_project_pre_label_prefixes_each_batch_and_prints_the_aggregate(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    name, _ = started_batch(root, tmp_path)
+    _second_started_batch(root, tmp_path, name)
+
+    result = run(root, "project", "pre-label", name, _connection(root))
+
+    assert result.exit_code == 0, result.output
+    assert "All batches:" in result.stderr
+    assert ["sign", "8", "100%", "bbox", "8", "0.90", "0.90", "0.90"] in [
+        line.split() for line in result.stderr.splitlines()
+    ]
+
+
+def test_partial_failure_still_reports_statistics_of_the_job_that_ran(
+    root: Path, tmp_path: Path, failing_after_one_job: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path, jobs_of=2)
+
+    result = run(root, "batch", "pre-label", batch, _connection(root), "--json")
+
+    assert result.exit_code == 1, result.output
+    body = json.loads(result.stdout)
+    assert body["items"][0]["outcome"]["statistics"]["classes"][0]["annotations"] == 2
+    assert body["items"][1]["outcome"] is None
+    assert body["statistics"][0]["classes"][0]["annotations"] == 2
+
+
+def test_joined_run_reports_statistics(
+    root: Path, tmp_path: Path, predicting: _FakePredictor
+) -> None:
+    _, batch = started_batch(root, tmp_path)
+    connection = _connection(root)
+    _queue_pre_label_run(root, batch, connection)
+
+    result = run(root, "batch", "pre-label", batch, connection)
+
+    assert result.exit_code == 0, result.output
+    assert "(ran a queued run another caller launched)" in result.stderr
+    assert "conf-mean" in result.stderr
+
+
+def _report(*items: PreLabelJobReport) -> PreLabelFanOutReport:
+    return PreLabelFanOutReport(items)
+
+
+def _stub_item(status: PreLabelJobStatus, outcome: PreLabelOutcome | None) -> PreLabelJobReport:
+    batch = SimpleNamespace(id=uuid4(), name="stills", project_id=uuid4())
+    return PreLabelJobReport(batch, uuid4(), status, outcome=outcome)  # type: ignore[arg-type]
+
+
+def test_a_historical_outcome_says_statistics_were_not_recorded(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    legacy = PreLabelOutcome(1, 1, 2, "m@1")
+    report = _report(_stub_item(PreLabelJobStatus.COMPLETED, legacy))
+
+    batch_commands.finish_pre_label(report, json_out=False)
+    out = capsys.readouterr()
+
+    assert "Statistics not recorded" in out.err
+    assert out.out == "2\n"
+
+    batch_commands.finish_pre_label(report, json_out=True)
+    body = json.loads(capsys.readouterr().out)
+    assert body["items"][0]["outcome"]["statistics"] is None
+    assert body["statistics"] == []
+    assert body["statistics_unavailable"] == 1
+
+
+def test_a_cancelled_job_prints_no_statistics(capsys: pytest.CaptureFixture[str]) -> None:
+    report = _report(_stub_item(PreLabelJobStatus.CANCELLED, None))
+
+    batch_commands.finish_pre_label(report, json_out=False)
+    out = capsys.readouterr()
+
+    assert ": cancelled." in out.err
+    assert "Statistics" not in out.err and "conf-min" not in out.err

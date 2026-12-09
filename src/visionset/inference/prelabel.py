@@ -38,6 +38,7 @@ from pydantic import JsonValue
 
 from visionset.inference.families import WORDS
 from visionset.inference.names import colliding_names
+from visionset.inference.prelabel_statistics import PreLabelStatistics, StatisticsTally
 from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
@@ -212,6 +213,10 @@ class PreLabelOutcome:
     #: were confirmed in another batch, open or completed, or are in the dataset. Not counted
     #: in ``assets_considered``. Zero for a run that was not asked to replace.
     assets_protected: int = 0
+    #: Per-class breakdown of the annotations this run committed. ``None`` for an
+    #: outcome read from a row written before statistics were recorded, which is
+    #: not the same as a run that wrote nothing (empty ``classes``).
+    statistics: PreLabelStatistics | None = None
 
 
 def unsupported_prompt_message(connection_name: str) -> str:
@@ -1253,6 +1258,7 @@ def execute_pre_label(
     considered = labeled = written = skipped = discarded = out_of_bounds = replaced = 0
     stopped_early = False
     model_ref: str | None = None
+    tally = StatisticsTally()
     for asset_id, replacing in targets:
         # Between assets: the last asset is committed and the next has not been
         # touched.
@@ -1364,6 +1370,7 @@ def execute_pre_label(
                 if in_bounds:
                     labeled += 1
                     written += len(in_bounds)
+                    tally.add(in_bounds)
         if on_progress is not None:
             on_progress(considered, total)
 
@@ -1378,6 +1385,7 @@ def execute_pre_label(
         regions_out_of_bounds=out_of_bounds,
         annotations_replaced=replaced,
         assets_protected=protected,
+        statistics=tally.result(),
     )
 
 
@@ -1390,7 +1398,7 @@ def outcome_result(
     :func:`pre_label_recorded`. ``PreLabelRun.of`` reads these keys back, so two
     copies would be two places for the reader's keys to drift from.
     """
-    return {
+    result: dict[str, JsonValue] = {
         "annotation_job_id": str(job_id),
         "batch_id": str(batch_id),
         "assets_considered": outcome.assets_considered,
@@ -1404,6 +1412,9 @@ def outcome_result(
         "annotations_replaced": outcome.annotations_replaced,
         "assets_protected": outcome.assets_protected,
     }
+    if outcome.statistics is not None:
+        result["statistics"] = outcome.statistics.to_json()
+    return result
 
 
 def outcome_of(result: Mapping[str, JsonValue]) -> PreLabelOutcome | None:
@@ -1431,6 +1442,7 @@ def outcome_of(result: Mapping[str, JsonValue]) -> PreLabelOutcome | None:
         regions_out_of_bounds=count("regions_out_of_bounds"),
         annotations_replaced=count("annotations_replaced"),
         assets_protected=count("assets_protected"),
+        statistics=PreLabelStatistics.of(result.get("statistics")),
     )
 
 
