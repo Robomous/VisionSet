@@ -17,6 +17,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
+from visionset.cli._shapes import JobArtifactWritten
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.jobs.artifacts import ArtifactUnavailable, job_artifact
 from visionset.kernel.domain import BackgroundJob, BackgroundJobState
@@ -116,8 +117,11 @@ def background_job_artifact(
         with source.open("rb") as reader, destination.open("xb") as writer:
             shutil.copyfileobj(reader, writer)
     if json_out:
-        document(
-            {"job_id": str(job), "path": str(destination), "bytes": destination.stat().st_size}
-        )
+        receipt: JobArtifactWritten = {
+            "job_id": str(job),
+            "path": str(destination),
+            "bytes": destination.stat().st_size,
+        }
+        document(receipt)
         return
     typer.echo(str(destination))

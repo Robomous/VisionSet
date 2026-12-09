@@ -30,6 +30,12 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import JsonOption, document, moment, note, table
+from visionset.cli._shapes import (
+    AssetContentWritten,
+    AssetFileWritten,
+    AssetPointsWritten,
+    AssetThumbnailWritten,
+)
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import batch_document
 from visionset.kernel import SourceNotFound
@@ -237,20 +243,14 @@ def _copy(source: BinaryIO, out: BinaryIO) -> int:
     return total
 
 
-def _report(
-    destination: Path | None,
-    written: int,
-    media_type: str,
-    extra: dict[str, object],
-    json_out: bool,
-) -> None:
-    if destination is None:
+def _report(receipt: AssetFileWritten | None, json_out: bool) -> None:
+    if receipt is None:
         return
     if json_out:
-        document({"path": str(destination), "bytes": written, "media_type": media_type, **extra})
+        document(receipt)
         return
-    note(f"Wrote {written} bytes ({media_type}) to {destination}.")
-    typer.echo(str(destination))
+    note(f"Wrote {receipt['bytes']} bytes ({receipt['media_type']}) to {receipt['path']}.")
+    typer.echo(receipt["path"])
 
 
 @asset_app.command("content")
@@ -270,10 +270,15 @@ def asset_content(
         with ingest.open_content(found) as stream:
             written = _write(stream, destination)
     _report(
-        destination,
-        written,
-        media_type_of(found.format),
-        {"asset_id": str(found.id), "content_hash": found.content_hash},
+        None
+        if destination is None
+        else AssetContentWritten(
+            path=str(destination),
+            bytes=written,
+            media_type=media_type_of(found.format),
+            asset_id=str(found.id),
+            content_hash=found.content_hash,
+        ),
         json_out,
     )
 
@@ -295,10 +300,15 @@ def asset_thumbnail(
         with ingest.open_thumbnail(found) as stream:
             written = _write(stream, destination)
     _report(
-        destination,
-        written,
-        MEDIA_TYPES[THUMBNAIL_FORMAT],
-        {"asset_id": str(found.id), "thumbnail_hash": found.thumbnail_hash},
+        None
+        if destination is None
+        else AssetThumbnailWritten(
+            path=str(destination),
+            bytes=written,
+            media_type=MEDIA_TYPES[THUMBNAIL_FORMAT],
+            asset_id=str(found.id),
+            thumbnail_hash=found.thumbnail_hash,
+        ),
         json_out,
     )
 
@@ -327,9 +337,14 @@ def asset_points(
         buffer = IngestService(service).points(resolved.id, asset, max_points=max_points).encode()
     written = _write(io.BytesIO(buffer), destination)
     _report(
-        destination,
-        written,
-        OCTET_STREAM,
-        {"asset_id": str(asset), "max_points": max_points},
+        None
+        if destination is None
+        else AssetPointsWritten(
+            path=str(destination),
+            bytes=written,
+            media_type=OCTET_STREAM,
+            asset_id=str(asset),
+            max_points=max_points,
+        ),
         json_out,
     )
