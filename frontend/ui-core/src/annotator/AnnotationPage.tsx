@@ -257,7 +257,7 @@ import { AssetImage } from "./AssetImage";
 import { PointCloudStage } from "./PointCloudStage";
 import { scanSchemaOf, useScanWorkspace } from "./scanWorkspace";
 import { carries3DLabels, labels3D, overlay3DFor, overlay3DNotice, type Overlay3DWithheld } from "./overlay3d";
-import type { AssetProgress, WireAnnotation } from "./jobQueries";
+import type { WireAnnotation } from "./jobQueries";
 import type { BatchAsset } from "../screens/queries";
 import { FrameSession } from "./frameSession";
 import { useMaskWorkspace } from "./maskWorkspace";
@@ -334,7 +334,8 @@ import {
 import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
 import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
 import { KEEP_DRAWING_TOOL_PREF, PRECISE_DEVICE_HINT_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
-import { assetNoun, type Modality } from "../lib/assetNoun";
+import { assetNoun } from "../lib/assetNoun";
+import { JobProgress } from "./jobProgress";
 
 /**
  * Where a project's suggest-through choice is remembered.
@@ -1218,10 +1219,6 @@ function Workspace({
    * with the hand on is navigating the batch, not this asset.
    */
   const [handTool, setHandTool] = useState(false);
-  /**
-   * Draw over existing annotations instead of picking them — the persistent
-   * spelling of a held Shift, for a pen or a finger. Held like the hand.
-   */
   const [drawOver, setDrawOver] = useState(false);
   /**
    * The image's raster masks: their own document in the frame session, their
@@ -1923,15 +1920,6 @@ function Workspace({
     // for another quarter second, which is not a take-back.
     pending.cancel();
     setSession(hasPending(session) ? cleared(session) : null);
-  }
-
-  /**
-   * A press picked an annotation instead of drawing or asking. The canvas only
-   * picks from a fresh suggest session, which `discardSuggestion` closes.
-   */
-  function enterSelect(): void {
-    activateClass(null);
-    discardSuggestion();
   }
 
   /**
@@ -3710,7 +3698,10 @@ function Workspace({
                   // whole of `suggesting`.
                   panTool={handTool}
                   drawOver={drawOver}
-                  onEnterSelect={enterSelect}
+                  onEnterSelect={() => {
+                    activateClass(null);
+                    discardSuggestion();
+                  }}
                   preciseDeviceSeen={preciseDeviceSeen}
                   onPreciseDevice={noteTrackpadSeen}
                   suggestion={diverting}
@@ -4309,90 +4300,6 @@ function ToolOptions({
 
 
 
-
-/** The counts the progress readout needs — the wire's six, and the total. */
-type JobCounts = Readonly<Record<AssetProgress, number>> & { readonly total: number };
-
-/** A count that rolls in when it changes, so progress reads as movement. */
-function RollingNumber({ value }: { readonly value: number }): JSX.Element {
-  return (
-    <span className="inline-flex overflow-hidden tabular-nums">
-      {/* A new element per value: the keyframe runs once, on arrival. */}
-      <span key={value} className="vs-roll">
-        {value}
-      </span>
-    </span>
-  );
-}
-
-/**
- * The settled share as a ring — Paper's counter. The arc eases to its length,
- * and closes in `success`.
- */
-function SettledRing({ settled, total }: { readonly settled: number; readonly total: number }): JSX.Element {
-  const length = 2 * Math.PI * 8.25;
-  const share = total === 0 ? 0 : settled / total;
-  return (
-    <svg viewBox="0 0 20 20" className="size-4 shrink-0" aria-hidden="true">
-      <circle cx="10" cy="10" r="8.25" fill="none" className="stroke-border" strokeWidth="2" />
-      <circle
-        cx="10"
-        cy="10"
-        r="8.25"
-        transform="rotate(-90 10 10)"
-        fill="none"
-        className="stroke-success transition-[stroke-dasharray] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeDasharray={share === 0 ? `0 ${length}` : `${share * length} ${length}`}
-      />
-    </svg>
-  );
-}
-
-
-/**
- * The job's progress — the one place it is shown, as a ring and a count.
- *
- * **Settled is the product's own word**: `SETTLED_PROGRESS` is `{annotated,
- * skipped, accepted}`, and `outstandingWork` is the other three — so settled is
- * the total less that, never a second definition. A readout of `annotated`
- * alone would go backwards when a frame is accepted, which is the one thing a
- * progress readout must never do. A readout and nothing more: the breakdown by
- * state is the job review's, one key (`R`) away.
- */
-function JobProgress({ counts, modality }: { readonly counts: JobCounts | null; readonly modality: Modality }): JSX.Element {
-  if (counts === null) {
-    return (
-      <span className="px-2 text-sm text-muted-foreground" data-testid="job-progress">
-        —
-      </span>
-    );
-  }
-  const settled = Math.max(0, counts.total - outstandingWork(counts));
-  return (
-    <span
-      role="img"
-      className="flex h-7 items-center gap-1.5 rounded-full bg-muted pr-2.5 pl-1.5 text-[13px]"
-      aria-label={`${settled} of ${counts.total} ${assetNoun(modality, counts.total)} settled`}
-      data-testid="job-progress"
-      data-settled={settled}
-    >
-      <SettledRing settled={settled} total={counts.total} />
-      {/* Read as `12 / 48 settled`; the spaces are margins, so the text is `12/48`. */}
-      <span className="tabular-nums" aria-hidden="true">
-        <span className="font-medium">
-          <RollingNumber value={settled} />
-        </span>
-        <span className="text-muted-foreground">
-          <span className="mx-1">/</span>
-          {counts.total}
-          <span className="@max-[56rem]:hidden"> settled</span>
-        </span>
-      </span>
-    </span>
-  );
-}
 
 const SAVE_STATES = {
   edited: { word: "Edited", icon: <CloudUpload aria-hidden="true" /> },
