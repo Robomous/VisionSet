@@ -4085,9 +4085,10 @@ export interface paths {
          *     blanket statement about everything a capability list cannot see, while this
          *     is about the labels *this* release actually holds. `consent_required` is the
          *     one answer to "will export refuse without `allow_lossy=true`": it is true
-         *     when the release is not `compatible`, when `uncarried` names what its
-         *     labels hold that a lossy format does not write (attributes, confidence,
-         *     provenance, tracks, ...), or when a lossy format does not say what it loses.
+         *     when the release is not `compatible`, when `uncarried` names a task-relevant
+         *     facet its labels hold that a lossy format does not write (attributes,
+         *     tracks, calibration, ...; confidence, provenance and groups are reported
+         *     but never ask), or when a lossy format does not say what it loses.
          *     `refusal` is set, and `consent_required` false, when the export would write
          *     none of the release's labels, or the recipe has a step the target's task
          *     cannot serve: export refuses those with the same sentence, 409

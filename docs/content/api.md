@@ -425,7 +425,10 @@ GET  /background-jobs/{job_id}/artifact  →  200 application/zip
 `GET /releases/{id}/export-compatibility` answers `compatible` (what *this release* would lose) and
 `consent_required` (whether the export above refuses without `allow_lossy=true`). They differ for a
 lossy format over a release it carries whole whose labels hold a facet it does not write, named in
-`uncarried`: `compatible: true`, `consent_required: true`. Read `consent_required` to decide whether to ask. The field is additive on the wire, as is
+`uncarried`: `compatible: true`, `consent_required: true`. The exception is metadata no training
+representation reads: `confidence`, `provenance` and `groups` are reported in `uncarried` but ask for
+nothing, so a YOLO export of a release holding only those has `consent_required: false`. Attributes,
+tracks, calibration, keypoint names and vertex visibility stay consent-gated. Read `consent_required` to decide whether to ask. The field is additive on the wire, as is
 `format_notes`: sentences about what every export of the format writes in place of something no
 release holds, such as `kitti`'s placeholder calibration, which ask for no consent.
 

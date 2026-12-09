@@ -208,10 +208,9 @@ _FLAGGED = LabelClass(
     ("fields", "uncarried"),
     [
         ({"attributes": {"moored": True}}, (ExportFacet.ATTRIBUTES,)),
-        ({"provenance": "import"}, (ExportFacet.PROVENANCE,)),
         (
-            {"provenance": "model", "model_ref": "yolo11n@sha256:abc", "confidence": 0.9},
-            (ExportFacet.CONFIDENCE, ExportFacet.PROVENANCE),
+            {"attributes": {"moored": True}, "provenance": "import", "confidence": 0.5},
+            (ExportFacet.ATTRIBUTES, ExportFacet.CONFIDENCE, ExportFacet.PROVENANCE),
         ),
     ],
 )
@@ -233,6 +232,30 @@ def test_a_lossy_format_asks_for_what_the_release_holds_and_it_drops(
     assert refusal.value.compatibility == report  # type: ignore[attr-defined]
     assert "would not be written" in str(refusal.value)
     assert not (tmp_path / "refused").exists()
+
+
+@pytest.mark.parametrize(
+    ("fields", "uncarried"),
+    [
+        ({"provenance": "import"}, (ExportFacet.PROVENANCE,)),
+        (
+            {"provenance": "model", "model_ref": "yolo11n@sha256:abc", "confidence": 0.9},
+            (ExportFacet.CONFIDENCE, ExportFacet.PROVENANCE),
+        ),
+    ],
+)
+def test_metadata_a_lossy_format_omits_is_reported_and_asks_nothing(
+    tmp_path: Path, fields: dict[str, object], uncarried: tuple[ExportFacet, ...]
+) -> None:
+    fixture, release_id, plugin, target = _obb_release(tmp_path, _ship(**fields), (_FLAGGED,))
+
+    report = fixture.releases.check_export(release_id, plugin, target=target)
+    result = fixture.releases.export(release_id, plugin, tmp_path / "out", target=target)
+    fixture.close()
+
+    assert report.compatible and not report.consent_required
+    assert report.uncarried == uncarried
+    assert result.compatibility.uncarried == uncarried
 
 
 def test_a_lossy_format_naming_nothing_it_loses_still_asks_every_time(tmp_path: Path) -> None:

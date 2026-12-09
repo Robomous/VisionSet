@@ -16,7 +16,7 @@ import json
 from collections.abc import Iterator
 from pathlib import Path
 from unittest.mock import patch
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import (
@@ -33,6 +33,7 @@ from tests.cli._flow import (
 from typer.testing import CliRunner
 
 from visionset import wire
+from visionset.cli.export import _report
 from visionset.cli.main import app
 from visionset.formats import registry
 from visionset.formats._targets import self_target
@@ -41,6 +42,8 @@ from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     ClassificationGeometry,
+    ExportCompatibility,
+    ExportFacet,
     GeometryType,
     Manifest,
     PolygonGeometry,
@@ -1061,3 +1064,35 @@ def test_recipe_assess_gives_the_same_correction(
 
     assert result.exit_code == 1, result.output
     assert advice in result.stderr
+
+
+def _compat(**fields: object) -> ExportCompatibility:
+    base: dict[str, object] = {
+        "release_id": uuid4(),
+        "format_name": "ultralytics",
+        "compatible": True,
+        "format_is_lossy": True,
+        "consent_required": False,
+    }
+    return ExportCompatibility(**{**base, **fields})  # type: ignore[arg-type]
+
+
+def test_report_names_informational_omissions_without_claiming_everything(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _report(_compat(uncarried=(ExportFacet.CONFIDENCE, ExportFacet.GROUPS)), json_out=False)
+    err = capsys.readouterr().err
+    assert "carries everything" not in err
+    assert "confidence, groups" in err and "needs no --allow-lossy" in err
+
+
+def test_report_asks_for_consent_when_a_task_relevant_facet_is_omitted(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    _report(
+        _compat(uncarried=(ExportFacet.ATTRIBUTES, ExportFacet.PROVENANCE), consent_required=True),
+        json_out=False,
+    )
+    err = capsys.readouterr().err
+    assert "attributes, provenance" in err and "--allow-lossy" in err
+    assert "needs no --allow-lossy" not in err
