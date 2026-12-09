@@ -92,19 +92,42 @@ def refused(code: str | None, detail: Any) -> Outcome:
     return {"refused": {"code": code, "detail": detail}}
 
 
+class Names(dict[str, str]):
+    """The ids a scenario knows by name; any other id is numbered in the order it is first met.
+
+    ``<id-1>`` twice is one entity and ``<id-1>`` beside ``<id-2>`` is two, so a reference that
+    is collapsed, swapped for another entity's or pointed at the wrong one changes the outcome.
+    """
+
+    def __init__(self, known: dict[str, str] | None = None) -> None:
+        super().__init__(known or {})
+        self._seen: dict[str, str] = {}
+
+    def label(self, uuid: str) -> str:
+        if uuid in self:
+            return self[uuid]
+        return self._seen.setdefault(uuid, f"<id-{len(self._seen) + 1}>")
+
+
 def scrub(value: Any, known: dict[str, str] | None = None) -> Any:
-    """``value`` with ids named or erased and every clock reading and path dropped."""
-    names = known or {}
+    """``value`` with ids named or numbered and every clock reading and path dropped.
+
+    Keys are visited in sorted order so the numbering does not depend on how a surface orders
+    the fields of the same document.
+    """
+    names = known if isinstance(known, Names) else Names(known)
     if isinstance(value, dict):
-        return {k: scrub(v, names) for k, v in value.items() if k not in _VOLATILE}
+        kept = {k: v for k, v in value.items() if k not in _VOLATILE}
+        done = {k: scrub(kept[k], names) for k in sorted(kept, key=str)}
+        return {k: done[k] for k in kept}
     if isinstance(value, list):
         return [scrub(item, names) for item in value]
     if isinstance(value, str):
-        return _UUID.sub(lambda m: names.get(m.group(0), "<id>"), value)
+        return _UUID.sub(lambda m: names.label(m.group(0)), value)
     return value
 
 
-def _names(world: World) -> dict[str, str]:
+def _names(world: World) -> Names:
     named = {
         "project": world.project_id,
         "dataset": world.dataset_id,
@@ -115,7 +138,8 @@ def _names(world: World) -> dict[str, str]:
     }
     found = {str(v): f"<{k}>" for k, v in named.items() if v is not None}
     found.update({str(a): f"<asset-{i}>" for i, a in enumerate(world.assets)})
-    return found
+    found.update({str(v): f"<{k}>" for k, v in world.named.items()})
+    return Names(found)
 
 
 def tree_hashes(directory: Path) -> dict[str, Any]:

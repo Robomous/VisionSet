@@ -1,0 +1,40 @@
+"""One module per operation family: its scenarios and the verbs each surface answers them with.
+
+A family module exposes ``SCENARIOS`` and the mixins ``SdkVerbs``, ``RestVerbs``, ``CliVerbs``
+and ``McpVerbs``; a verb defined on a mixin is mixed into the matching driver in
+``tests.surfaces._drivers``. A family owns its rows in ``_coverage.py`` and nothing else shared.
+"""
+
+from __future__ import annotations
+
+from tests.surfaces.families import (
+    assets,
+    batches,
+    connections,
+    datasets,
+    jobs,
+    labels,
+    machine,
+    projects,
+    recipes,
+    releases,
+    schemas,
+    sources,
+    tracks,
+)
+
+MODULES = (
+    projects,
+    schemas,
+    sources,
+    assets,
+    batches,
+    jobs,
+    labels,
+    tracks,
+    datasets,
+    releases,
+    recipes,
+    connections,
+    machine,
+)

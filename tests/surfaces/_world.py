@@ -82,6 +82,8 @@ class World:
     release_id: UUID | None = None
     queued_job: UUID | None = None
     assets: list[UUID] = field(default_factory=list)
+    named: dict[str, UUID] = field(default_factory=dict)
+    """Further entities a family's scenario creates, by the name its outcomes should show."""
 
 
 def _reached(stage: str, at: str) -> bool:
