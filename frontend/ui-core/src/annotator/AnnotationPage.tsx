@@ -1219,6 +1219,11 @@ function Workspace({
    */
   const [handTool, setHandTool] = useState(false);
   /**
+   * Draw over existing annotations instead of picking them — the persistent
+   * spelling of a held Shift, for a pen or a finger. Held like the hand.
+   */
+  const [drawOver, setDrawOver] = useState(false);
+  /**
    * The image's raster masks: their own document in the frame session, their
    * own history, and the brush's state (`maskWorkspace.ts`). `null` on a scan.
    */
@@ -1918,6 +1923,15 @@ function Workspace({
     // for another quarter second, which is not a take-back.
     pending.cancel();
     setSession(hasPending(session) ? cleared(session) : null);
+  }
+
+  /**
+   * A press picked an annotation instead of drawing or asking. The canvas only
+   * picks from a fresh suggest session, which `discardSuggestion` closes.
+   */
+  function enterSelect(): void {
+    activateClass(null);
+    discardSuggestion();
   }
 
   /**
@@ -3373,6 +3387,7 @@ function Workspace({
           layout="rail"
           readOnly={readOnly}
           hand={{ active: handTool, onToggle: () => setHandTool((on) => !on) }}
+          drawOver={{ active: drawOver, onToggle: () => setDrawOver((on) => !on) }}
           visibility={{
             allHidden: allObjectsHidden,
             empty: hideable.length === 0,
@@ -3694,6 +3709,8 @@ function Workspace({
                   // `diverting`, which drops a parked session, and not the
                   // whole of `suggesting`.
                   panTool={handTool}
+                  drawOver={drawOver}
+                  onEnterSelect={enterSelect}
                   preciseDeviceSeen={preciseDeviceSeen}
                   onPreciseDevice={noteTrackpadSeen}
                   suggestion={diverting}

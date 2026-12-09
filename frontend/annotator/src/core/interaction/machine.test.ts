@@ -61,6 +61,7 @@ const KNOWN_EFFECTS: Record<EffectKind, true> = {
   add: true,
   replace: true,
   remove: true,
+  "enter-select": true,
 };
 
 const EFFECT_KINDS = new Set(Object.keys(KNOWN_EFFECTS));

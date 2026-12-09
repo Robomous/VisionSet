@@ -103,7 +103,7 @@
 
 import { hotkeyForClass, schemaCanSuggest, type AnnotationSchema, type Tool } from "@visionset/annotator";
 
-import { Cuboid, Eye, EyeOff, Hand, Keyboard, Redo2, Rotate3d, Sparkles, Tag, Undo2 } from "lucide-react";
+import { Cuboid, Eye, EyeOff, Hand, Keyboard, Layers, Redo2, Rotate3d, Sparkles, Tag, Undo2 } from "lucide-react";
 
 import { BAND_PRESS } from "../patterns/BandTools";
 import { classColor } from "../palette";
@@ -257,6 +257,16 @@ export interface ToolPaletteProps {
     readonly onToggle: () => void;
   };
   /**
+   * Draw over existing annotations: a press on one draws or asks instead of
+   * picking it. The persistent spelling of a held Shift, so a pen or a finger
+   * can reach it. Shown only while a drawing tool or Suggest is armed, the only
+   * times it changes what a press does; absent on a host without it.
+   */
+  readonly drawOver?: {
+    readonly active: boolean;
+    readonly onToggle: () => void;
+  };
+  /**
    * A viewer, who may navigate and may not draw.
    *
    * The strip used to be absent entirely in this mode, and the reason it gave
@@ -297,7 +307,7 @@ export function ToolPalette(props: ToolPaletteProps): JSX.Element {
         */}
         <MoveRun select={runs.select} rail={rail} palette={props} />
         {runs.drawing && <Rule />}
-        {runs.drawing && <DrawRuns shapes={runs.shapes} pending={runs.pending} suggest={runs.suggest} rail={rail} palette={props} />}
+        {runs.drawing && <DrawRuns shapes={runs.shapes} pending={runs.pending} suggest={runs.suggest} drawOver={runs.drawOver} rail={rail} palette={props} />}
         {/* What belongs to the whole frame: a tag is no shape, it is what the
             whole picture is. A viewer still opens them, to read them. */}
         {runs.frame && <Rule />}
@@ -310,7 +320,7 @@ export function ToolPalette(props: ToolPaletteProps): JSX.Element {
 }
 
 /** What each run holds for this schema and host — plain data, so the component only lays it out. */
-function railRuns({ schema, readOnly = false, suggest, tags, tracks, history }: ToolPaletteProps) {
+function railRuns({ schema, tool, readOnly = false, suggest, drawOver, tags, tracks, history }: ToolPaletteProps) {
   const choices = readOnly ? [] : toolChoices(schema);
   const shapes = choices.filter((choice) => choice.tool !== "select" && choice.unavailable === null);
   const pending = choices.filter((choice) => choice.unavailable !== null);
@@ -320,6 +330,7 @@ function railRuns({ schema, readOnly = false, suggest, tags, tracks, history }: 
     shapes,
     pending,
     suggest: offered,
+    drawOver: !readOnly && (tool !== "select" || offered?.active === true) ? drawOver : undefined,
     drawing: shapes.length > 0 || pending.length > 0 || offered !== undefined,
     frame: tags !== undefined || tracks !== undefined,
     history: readOnly ? undefined : history,
@@ -444,12 +455,14 @@ function DrawRuns({
   shapes,
   pending,
   suggest,
+  drawOver,
   rail,
   palette,
 }: {
   readonly shapes: readonly ToolChoice[];
   readonly pending: readonly ToolChoice[];
   readonly suggest: ToolPaletteProps["suggest"];
+  readonly drawOver: ToolPaletteProps["drawOver"];
   readonly rail: boolean;
   readonly palette: ToolPaletteProps;
 }): JSX.Element {
@@ -484,6 +497,25 @@ function DrawRuns({
             onClick={suggest.onToggle}
           >
             <Sparkles size={ICON} strokeWidth={STROKE_PX} absoluteStrokeWidth aria-hidden="true" />
+          </PaletteButton>
+        </Run>
+      )}
+      {drawOver !== undefined && (
+        <Run>
+          <PaletteButton
+            rail={rail}
+            testId="tool-draw-over"
+            label="Draw over annotations (hold Shift)"
+            name="Draw over"
+            keys="Shift"
+            hint="Draw or ask over annotations instead of selecting them"
+            active={drawOver.active}
+            // A modifier on the armed tool, not the tool: pressed, never the lit edge.
+            edgeless
+            onMouseDown={keepCanvasFocus}
+            onClick={drawOver.onToggle}
+          >
+            <Layers size={ICON} strokeWidth={STROKE_PX} absoluteStrokeWidth aria-hidden="true" />
           </PaletteButton>
         </Run>
       )}

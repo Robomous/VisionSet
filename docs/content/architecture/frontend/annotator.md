@@ -334,6 +334,24 @@ A geometry that wants to be authored implements `GeometryAuthoring` in
 scaling or rounding. Keypoints implement it concretely (`nearestKeypoint`, `moveKeypoint`,
 `keypointsMatchSpec`), and a mask only `bounds` and `cost`.
 
+#### A drawing tool's press on an annotation picks it
+
+One rule, `pickOnPress` in
+[`core/interaction/pick.ts`](../../../../frontend/annotator/src/core/interaction/pick.ts), read in two
+places. The machine reads it for the box, rotated-box, polygon and path tools: a box press on a visible
+annotation enters `drawing-bbox`/`drawing-obb` with `pressedOn` set and keeps the selection until the
+band is a drawn box. Travel of `tolerances.click` (asset pixels, so zoom-stable) latches `dragged`; a
+release that never travelled that far emits `select` plus `enter-select`, and an undrawn drag ends with
+neither. A polygon or path press picks at once;
+presses inside a started shape never pick. The adapter reads it through `smartPick` for the presses it
+routes away from the machine — a fresh suggest session, a brush stroke's start, a new pose's first
+joint — against the visible scene document only, so masks and poses keep their authoring-first
+behaviour. `enter-select` is store-neutral: `runEffects` ignores it, and the canvas answers it after the
+`select` has landed by calling the host's `onEnterSelect` (default `onActivateClass(null)`), so the
+mode change adds no undo entry. The override is `modifiers.shift` or `InteractionContext.drawOver`,
+the host's persistent toggle for a pointer with no keyboard; pointer type is not an input. A lost
+pointer capture mid-drag is a `pointer-cancel`, which ends the press with no selection and no shape.
+
 ### Precision edits
 
 Boxes, rotated boxes and polygons have precision edits beside the pointer. The pure geometry is in

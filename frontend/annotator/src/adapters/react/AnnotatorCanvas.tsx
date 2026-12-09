@@ -186,6 +186,7 @@ import {
 } from "../../core/input";
 import type { Action, Binding, InputHost } from "../../core/input";
 import { choiceAt, hasPending, isDetection, isProposed } from "../../core/interaction/suggestion";
+import { smartPick, type RoutedPress } from "./smartPick";
 import type { Polarity, SuggestionState } from "../../core/interaction/suggestion";
 import { candidateAt, type ProposalReviewState } from "../../core/interaction/proposalReview";
 import { createClipboard } from "../../core/interaction/clipboard";
@@ -326,6 +327,12 @@ export interface PoseCanvasLayer {
   readonly onPlace: ((at: Point) => void) | null;
   /** What the next press of the keypoints tool places, shown beside the pointer, or `null`. */
   readonly placingName?: string | null;
+  /**
+   * A pose has joints placed and the keypoints tool's next press continues it.
+   * Absent or `false` is a fresh start, where a press on a visible scene
+   * annotation picks it instead of starting a pose.
+   */
+  readonly placing?: boolean;
   /** A drag the pose rules refused; nothing was changed. */
   readonly onRefused?: (message: string) => void;
 }
@@ -546,6 +553,19 @@ export interface AnnotatorCanvasProps {
   /** Pull a dragged polygon vertex onto another shape's vertex or edge. Absent is off. */
   readonly snapping?: boolean;
   /**
+   * Draw over existing annotations. Off (the default), a drawing tool's or the
+   * suggest tool's press on a visible annotation picks it and asks for the select
+   * tool; on, it draws or asks as a held Shift does. The persistent spelling of
+   * that override, for a pen or a finger with no Shift to hold.
+   */
+  readonly drawOver?: boolean;
+  /**
+   * A press picked an annotation instead of drawing: switch to the select tool
+   * (and disarm the suggest tool). Absent, the canvas calls `onActivateClass(null)`.
+   * Called after the selection has been set.
+   */
+  readonly onEnterSelect?: () => void;
+  /**
    * The suggest session, or `null`/absent when the tool is not armed.
    *
    * **The host holds it**, for the reason `core/interaction/suggestion.ts` gives
@@ -694,6 +714,8 @@ export function AnnotatorCanvas({
   fitReserveBottom = 0,
   readOnly = false,
   snapping = false,
+  drawOver = false,
+  onEnterSelect,
   suggestion = null,
   onSuggestPoint,
   onToggleSuggestion,
@@ -810,6 +832,10 @@ export function AnnotatorCanvas({
   useLayoutEffect(() => {
     gestureReportNow.current = onGestureChange;
   });
+  const enterSelectNow = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    enterSelectNow.current = onEnterSelect ?? (() => onActivateClass(null));
+  });
   const panNow = useRef<{ readonly x: number; readonly y: number } | null>(null);
 
   /**
@@ -900,6 +926,7 @@ export function AnnotatorCanvas({
         labelClass: activeClass,
         mint,
         snapping,
+        drawOver,
       });
       const wasActive = interactionNow.current.type !== "idle";
       interactionNow.current = turn.state;
@@ -907,8 +934,10 @@ export function AnnotatorCanvas({
       runEffects(store, turn.effects);
       const active = turn.state.type !== "idle";
       if (active !== wasActive) gestureReportNow.current?.(active);
+      // After `runEffects`, so the `select` listed beside it has already landed.
+      if (turn.effects.some((effect) => effect.kind === "enter-select")) enterSelectNow.current();
     },
-    [store, activeClass, activeTool, mint, snapping],
+    [store, activeClass, activeTool, mint, snapping, drawOver],
   );
 
   /**
@@ -1421,6 +1450,26 @@ export function AnnotatorCanvas({
   }
 
   /**
+   * `smartPick` for a press the machine never hears. Answers whether it picked,
+   * in which case the press ends here: the scene annotation is selected, any
+   * mask or pose selection let go, and the host asked for the select tool.
+   */
+  function routedPick(press: RoutedPress, event: ReactPointerEvent<HTMLDivElement>, point: Point): boolean {
+    const scene = {
+      document: withoutHidden(store.document, hiddenNow.current),
+      selection: store.selection,
+      tolerances: assetTolerances(viewNow.current.zoom),
+    };
+    const next = smartPick(press, scene, point, modifiersOf(event), drawOver);
+    if (next === null) return false;
+    store.select(next);
+    if (masksNow.current?.selectedId != null) masksNow.current.onSelect(null);
+    if (posesNow.current?.selected != null) posesNow.current.onSelect(null);
+    enterSelectNow.current();
+    return true;
+  }
+
+  /**
    * Select mode: a press the scene's shapes do not answer picks the mask on top
    * under it. Answers whether it did, so the machine hears nothing of it.
    */
@@ -1716,6 +1765,7 @@ export function AnnotatorCanvas({
       // already accounted for by `imagePoint` and there is no second transform
       // to keep in step with the first.
       if (!withinBounds(point, asset)) return;
+      if (routedPick({ kind: "suggest", suggestion }, event, point)) return;
       // After an empty or refused detection a click is a point again.
       if (isDetection(suggestion) && suggestion.status !== "none" && suggestion.status !== "refused") {
         const choice = event.altKey ? null : choiceAt(suggestion, point, assetTolerances(viewNow.current.zoom).shape);
@@ -1729,6 +1779,7 @@ export function AnnotatorCanvas({
     if (poses !== null && poseDragNow.current === null && interactionNow.current.type === "idle") {
       if (tool === "keypoints") {
         if (pickJoint(event, point, true)) return;
+        if (routedPick({ kind: "keypoints", placing: poses.placing === true }, event, point)) return;
         // The surround is not the image: a joint is placed only on it.
         if (poses.onPlace !== null && withinBounds(point, asset)) poses.onPlace(point);
         return;
@@ -1751,6 +1802,7 @@ export function AnnotatorCanvas({
 
     if (masks !== null && maskStrokeNow.current === null) {
       if (tool === "mask") {
+        if (routedPick({ kind: "mask" }, event, point)) return;
         beginBrush(event, point);
         return;
       }
@@ -1907,6 +1959,15 @@ export function AnnotatorCanvas({
     finishBrush("commit");
     finishJointDrag("commit");
     dispatch({ type: "pointer-cancel" });
+  }
+
+  /**
+   * Capture taken away without a `pointercancel`. A normal release loses capture
+   * too, after `pointerup` has already returned the machine to idle, so only a
+   * drag still in flight hears it.
+   */
+  function handleLostPointerCapture(): void {
+    if (DRAG_STATES.has(interactionNow.current.type)) dispatch({ type: "pointer-cancel" });
   }
 
   /**
@@ -2149,6 +2210,7 @@ export function AnnotatorCanvas({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerCancel}
+        onLostPointerCapture={handleLostPointerCapture}
         // The pane's edge, not the picture's: leaving the image is still hovering
         // the stage, and the crosshair should follow the pointer out into the
         // margin rather than vanish at the boundary.

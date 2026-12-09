@@ -726,3 +726,39 @@ describe("the rail's runs and its lit tool", () => {
     expect(tip.textContent).toContain("Draws lane");
   });
 });
+
+describe("the draw-over toggle (#1658)", () => {
+  const off = (): { active: boolean; onToggle: () => void } => ({ active: false, onToggle: vi.fn() });
+
+  it("is absent under Select, where a press never draws", () => {
+    render(mount({ drawOver: off() }));
+    expect(screen.queryByTestId("tool-draw-over")).toBeNull();
+  });
+
+  it("appears with a drawing tool, named with its Shift shortcut and unpressed", () => {
+    render(mount({ tool: "bbox", activeClass: "vehicle", drawOver: off() }));
+    const toggle = screen.getByTestId("tool-draw-over");
+    expect(toggle.getAttribute("aria-label")).toBe("Draw over annotations (hold Shift)");
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("appears while Suggest is armed even under Select", () => {
+    render(mount({ suggest: { active: true, onToggle: vi.fn() }, drawOver: off() }));
+    expect(screen.getByTestId("tool-draw-over")).toBeTruthy();
+  });
+
+  it("reports the press and reads pressed when the host turns it on", () => {
+    const onToggle = vi.fn();
+    const { rerender } = render(mount({ tool: "polygon", activeClass: "lane", drawOver: { active: false, onToggle } }));
+    fireEvent.click(screen.getByTestId("tool-draw-over"));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+
+    rerender(mount({ tool: "polygon", activeClass: "lane", drawOver: { active: true, onToggle } }));
+    expect(screen.getByTestId("tool-draw-over").getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("is absent for a viewer, with the other drawing controls", () => {
+    render(mount({ tool: "bbox", activeClass: "vehicle", readOnly: true, drawOver: off() }));
+    expect(screen.queryByTestId("tool-draw-over")).toBeNull();
+  });
+});

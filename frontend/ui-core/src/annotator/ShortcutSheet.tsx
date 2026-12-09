@@ -296,6 +296,14 @@ function zooming(mod: string): readonly GestureRow[] {
   ];
 }
 
+function pressing(): readonly GestureRow[] {
+  return [
+    { gesture: "Click an annotation", means: "With a drawing tool or Suggest, selects it and switches to Select" },
+    { gesture: "Drag from inside one", means: "With a box tool, draws a new box over it" },
+    { gesture: "Shift + click or drag", means: "Draws or asks over it instead. The rail's Draw over button does the same" },
+  ];
+}
+
 function touching(): readonly GestureRow[] {
   return [
     { gesture: "One finger", means: "Draws, or pans while the hand is on" },
@@ -376,6 +384,9 @@ export function ShortcutSheet({ open, onOpenChange, registry }: ShortcutSheetPro
             <Rows testId="shortcut-class-rows" rows={classes} apple={apple} />
           </>
         )}
+
+        <h3 className="mt-2 text-base font-semibold">Draw or select</h3>
+        <Gestures testId="shortcut-press-rows" caption="A press that starts on an annotation" rows={pressing()} />
 
         <h3 className="mt-2 text-base font-semibold">Navigate</h3>
         <p className="text-xs text-muted-foreground">

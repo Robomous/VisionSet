@@ -32,4 +32,11 @@ describe("shortcut sheet", () => {
     expect(rows.getByText("Insert")).toBeTruthy();
     expect(rows.getByText("Delete")).toBeTruthy();
   });
+
+  it("names the Shift override for a press that starts on an annotation", () => {
+    render(<ShortcutSheet open onOpenChange={() => undefined} registry={defaultRegistry(schema)} />);
+    const rows = within(screen.getByTestId("shortcut-press-rows"));
+    expect(rows.getByText("Click an annotation")).toBeTruthy();
+    expect(rows.getByText("Shift + click or drag")).toBeTruthy();
+  });
 });

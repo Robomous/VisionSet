@@ -38,8 +38,12 @@ import { PATH_BODY, PATH_ID, PATH_VERTEX, World, doubleClick, down, move, up } f
 import { IDLE } from "./state";
 import { setVertexOccludedCommand } from "./vertexVisibility";
 
-/** Three points running up and to the right — deliberately in descending Y. */
-const A: Point = [200, 400];
+/**
+ * Three points running up and to the right — deliberately in descending Y. `A`
+ * is on empty canvas, because a first press on an annotation picks it; `B` lands
+ * on the scene's polygon, which a press inside an open session never picks.
+ */
+const A: Point = [200, 440];
 const B: Point = [300, 300];
 const C: Point = [400, 200];
 
@@ -150,7 +154,7 @@ describe("ending the path", () => {
   });
 
   it("draws its points in the order they were placed, and nothing sorts them", () => {
-    // The lane runs **upward**: Y descends from 400 to 200. A tool that normalised
+    // The lane runs **upward**: Y descends from 440 to 200. A tool that normalised
     // to ascending Y — TuSimple's rule, which is enforced at export and must not be
     // enforced here — would reverse it, and the reversed lane would look perfectly
     // well-formed. Asserting the order is the only thing that can tell them apart.
@@ -159,7 +163,7 @@ describe("ending the path", () => {
     world.dispatch({ type: "commit" });
 
     expect(drawn(world).points).toEqual([A, B, C]);
-    expect(drawn(world).points.map(([, y]) => y)).toEqual([400, 300, 200]);
+    expect(drawn(world).points.map(([, y]) => y)).toEqual([440, 300, 200]);
   });
 
   it("refuses to end on one point, and keeps the session alive rather than dropping it", () => {

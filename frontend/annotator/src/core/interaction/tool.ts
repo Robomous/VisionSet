@@ -25,10 +25,11 @@
  * It also removes v1's strangest behaviour: clicking any annotation body while a
  * drawing tool was active called `ensureToolAllowed("select")`, so the canvas
  * silently changed the tool out from under the user. Here the tool *is* the
- * active class, so that click would clear the palette selection. The flat rule
- * instead — while a drawing tool is active, the canvas draws — is v1's own
- * `if (activeTool !== "select") return;` guard on every start-move handler, kept,
- * minus the escape hatch.
+ * active class, so a click that picks clears the palette selection — and it does
+ * now, deliberately and only for a click: a press that starts on a visible
+ * annotation and does not become a drag selects it and asks the host for the
+ * select tool (`pick.ts`). A drag still draws, a gesture already begun still
+ * continues, and Shift or the host's `drawOver` restores "the canvas draws".
  *
  * ## The active class — and now the preferred tool — are the HOST's
  *
