@@ -33,6 +33,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import JsonOption, document, note, table
+from visionset.cli._progress import Progress
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.batches import (
     GeometryOption,
@@ -520,12 +521,13 @@ def job_pre_label(
                 label_policy=label_policy,
             ),
         )
-        report = run_launch(
-            service,
-            launch,
-            on_plan=lambda _batch, _index, plan: announce_plan(plan),
-            on_progress=lambda _batch, done, total: note(f"Pre-labeling {done}/{total} asset(s)."),
-            on_join=announce_join,
-            observer=pre_label_observer(Surface.CLI),
-        )
+        with Progress() as progress:
+            report = run_launch(
+                service,
+                launch,
+                on_plan=progress.interrupting(lambda _batch, _index, plan: announce_plan(plan)),
+                on_progress=lambda _batch, done, total: progress.update(None, done, total),
+                on_join=progress.interrupting(announce_join),
+                observer=pre_label_observer(Surface.CLI),
+            )
     finish_pre_label(report, json_out=json_out)

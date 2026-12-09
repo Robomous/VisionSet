@@ -816,6 +816,10 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
         "skipped": 0,
     }
     assert (outcome["failed"], outcome["stopped"]) == (None, False)
+    assert outcome["statistics_unavailable"] == 0
+    [project_statistics] = outcome["statistics"]
+    assert [c["label_class"] for c in project_statistics["classes"]] == ["sign"]
+    assert project_statistics["classes"][0]["annotations"] == 2
     [run_id] = {item["run_id"] for item in outcome["items"]}
     assert outcome["items"] == [
         {
@@ -833,6 +837,22 @@ def test_pre_labeling_blocks_and_returns_what_it_wrote(
             "assets_skipped": 0,
             "regions_discarded": 0,
             "regions_out_of_bounds": 0,
+            "statistics": {
+                "classes": [
+                    {
+                        "label_class": "sign",
+                        "annotations": 2,
+                        "geometries": {"bbox": 2},
+                        "confidence": {
+                            "known": 2,
+                            "unknown": 0,
+                            "minimum": 0.9,
+                            "maximum": 0.9,
+                            "mean": 0.9,
+                        },
+                    }
+                ]
+            },
             "plan": {
                 "schema_version": 1,
                 "asked_classes": ["sign"],

@@ -185,6 +185,22 @@ first failure. A failure stops the run and the later jobs read `skipped`; earlie
 keep their labels, so the report is not atomic. Fix the cause and call again, which
 resumes. `pre_label_job` has one job, so a failure there is an ordinary error.
 
+## What a run wrote, by class
+
+Each item that has an outcome carries `statistics.classes`: per label class, how many
+annotations the run committed (`annotations`), how many of each geometry, and the
+model's confidence in them (`known` and `unknown` counts, `minimum`, `maximum`,
+`mean`). Only annotations this run wrote are counted: not discarded or out-of-bounds
+regions, refused writes, frames passed over, existing labels, or labels a replacing
+run superseded, so the class counts add up to `annotations_written`. Confidence is
+the model's own score, absent for some models, not a calibrated probability, and never
+derived from keypoint visibility; `mean` and the bounds are null when no annotation
+carried one. `pre_label_batch` and `pre_label_project` add `statistics`, one entry per
+project with the classes summed over its jobs (means weighted by annotation, not
+averaged per job), and `statistics_unavailable`, the jobs whose recorded outcome
+predates statistics. Those jobs are unknown, not zero: their item has no `statistics`.
+An empty `classes` means the run wrote nothing.
+
 ## Task and prompt
 
 Every run and plan takes an optional `task` (one of the model's offered tasks:

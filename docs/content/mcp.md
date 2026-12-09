@@ -565,7 +565,9 @@ ordinary error. REST answers the same launch `202` with one row per job.
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
 run superseded as `annotations_replaced`, the `pre_labeled` frames it passed over because
 another batch confirmed their labels or they are in the dataset as `assets_protected`, and the prompt it ran under as `plan` —
-`asked_classes` beside `excluded_classes` and `produces`, so a run that labeled nothing says
+`asked_classes` beside `excluded_classes` and `produces`, and `statistics.classes`, the annotations the run
+committed per class with geometry counts and the model's own, uncalibrated confidence (`known`,
+`unknown`, `minimum`, `maximum`, `mean`; absent for a run recorded before statistics), so a run that labeled nothing says
 which classes it never asked about, and what shapes it was answering in, rather than leaving
 that to a second call. **The job is the unit, so the fan-outs report per job**: `pre_label_batch`
 answers `items`, one entry in exactly that shape per open job with its own `job_id` and `plan`,

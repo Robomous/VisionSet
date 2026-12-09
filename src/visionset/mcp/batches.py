@@ -145,6 +145,7 @@ class PreLabelOutcomeReport(TypedDict):
     regions_discarded: NotRequired[int]
     regions_out_of_bounds: NotRequired[int]
     plan: NotRequired[shapes.PreLabelPlan]
+    statistics: NotRequired[shapes.PreLabelStatistics]
 
 
 @closed
@@ -165,6 +166,8 @@ class BatchPreLabeled(TypedDict):
     counts: dict[str, int]
     stopped: bool
     failed: PreLabelFailure | None
+    statistics: list[shapes.PreLabelProjectStatistics]
+    statistics_unavailable: int
 
 
 @closed
@@ -180,6 +183,8 @@ class ProjectPreLabeled(TypedDict):
     counts: dict[str, int]
     stopped: bool
     failed: PreLabelFailure | None
+    statistics: list[shapes.PreLabelProjectStatistics]
+    statistics_unavailable: int
 
 
 def _batch_payload(workspace: WorkspaceService, batch_id: UUID) -> BatchWithJobs:
@@ -527,6 +532,8 @@ def _pre_label_item(report: PreLabelJobReport) -> JobPreLabelOutcome:
         item["assets_skipped"] = outcome.assets_skipped
         item["regions_discarded"] = outcome.regions_discarded
         item["regions_out_of_bounds"] = outcome.regions_out_of_bounds
+        if outcome.statistics is not None:
+            item["statistics"] = wire.pre_label_statistics(outcome.statistics)
     if report.plan is not None:
         item["plan"] = wire.pre_label_plan(report.plan)
     return item
@@ -543,6 +550,15 @@ def _pre_label_failure(fan_out: PreLabelFanOutReport) -> PreLabelFailure | None:
         "code": None if error is None else error.code,
         "message": "the pre-label run failed" if error is None else error.message,
     }
+
+
+def _pre_label_statistics(
+    fan_out: PreLabelFanOutReport,
+) -> list[shapes.PreLabelProjectStatistics]:
+    return [
+        {"project_id": str(project_id), **wire.pre_label_statistics(statistics)}
+        for project_id, statistics in fan_out.statistics_by_project.items()
+    ]
 
 
 def _pre_label_counts(fan_out: PreLabelFanOutReport) -> dict[str, int]:
@@ -650,6 +666,8 @@ def pre_label_batch(
         "counts": _pre_label_counts(fan_out),
         "stopped": fan_out.stopped,
         "failed": _pre_label_failure(fan_out),
+        "statistics": _pre_label_statistics(fan_out),
+        "statistics_unavailable": fan_out.statistics_unavailable,
     }
 
 
@@ -742,6 +760,8 @@ def pre_label_project(
         "counts": _pre_label_counts(fan_out),
         "stopped": fan_out.stopped,
         "failed": _pre_label_failure(fan_out),
+        "statistics": _pre_label_statistics(fan_out),
+        "statistics_unavailable": fan_out.statistics_unavailable,
     }
 
 

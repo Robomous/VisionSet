@@ -557,6 +557,21 @@ exception that hides the others; the jobs before it keep what they entered, so a
 several jobs is never atomic. See
 [background-jobs.md](architecture/backend/jobs.md#one-live-pre-label-run-per-job).
 
+**A run reports what it wrote, by class.** The outcome's `statistics` lists, per label class, the
+annotations the run committed, how many of each geometry, and the model's confidence in them:
+how many carried one (`known`) and how many did not (`unknown`), then `minimum`, `maximum` and
+`mean` over those that did. Only annotations this run wrote count: a region discarded, off the
+picture or refused, a frame passed over, protected or moved by somebody mid-run, an existing
+label, and a label a replacing run superseded are not, so the class counts add up to
+`annotations_written`. Confidence is the model's own score, not a calibrated probability; a model
+may report none, in which case the bounds and mean are `null` rather than a made-up value, and it
+is never derived from keypoint visibility. A run that wrote nothing has empty `classes`. A run
+recorded before statistics existed has no `statistics` at all, which is "unavailable", not zero.
+A launch over several jobs sums them per project, with means weighted by annotation rather than
+averaged per job, and counts the jobs that have none as `statistics_unavailable`. Statistics are
+part of the launch report and the recorded run result; `pre_label_run` on `JobOut` and `BatchOut`
+does not carry them.
+
 **The job remembers its own run.** `JobService.latest_pre_label_run` reads the queue for the most
 recent `annotation.pre_label` row naming this job - live or settled - and projects it as
 `PreLabelRun`, on `ConnectionJob`'s reasoning: a run outlives the request that launched it, so a

@@ -425,6 +425,33 @@ class ProgressCounts(TypedDict):
 
 
 @closed
+class ConfidenceSummary(TypedDict):
+    known: int
+    unknown: int
+    minimum: float | None
+    maximum: float | None
+    mean: float | None
+
+
+@closed
+class ClassStatistics(TypedDict):
+    label_class: str
+    annotations: int
+    geometries: dict[str, int]
+    confidence: ConfidenceSummary
+
+
+@closed
+class PreLabelStatistics(TypedDict):
+    classes: list[ClassStatistics]
+
+
+@closed
+class PreLabelProjectStatistics(PreLabelStatistics):
+    project_id: str
+
+
+@closed
 class PreLabelRun(TypedDict):
     annotation_job_id: str
     job_id: str

@@ -78,6 +78,7 @@ from visionset.inference import (
     offers_of,
     produces_of,
 )
+from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
     Annotation,
@@ -772,6 +773,33 @@ def pre_label_run(value: PreLabelRun) -> shapes.PreLabelRun:
         "assets_protected": value.assets_protected,
         "owner": value.owner,
         "owner_liveness": None if value.owner_liveness is None else value.owner_liveness.value,
+    }
+
+
+def pre_label_statistics(value: PreLabelStatistics) -> shapes.PreLabelStatistics:
+    """What a pre-label run committed, by class.
+
+    Counts cover only annotations the run wrote. ``confidence`` is the model's own
+    score where it reported one, never a calibrated probability: ``unknown`` counts
+    the annotations without one, and ``minimum``, ``maximum`` and ``mean`` are null
+    when none had one.
+    """
+    return {
+        "classes": [
+            {
+                "label_class": entry.label_class,
+                "annotations": entry.annotations,
+                "geometries": dict(entry.geometries),
+                "confidence": {
+                    "known": entry.confidence.known,
+                    "unknown": entry.confidence.unknown,
+                    "minimum": entry.confidence.minimum,
+                    "maximum": entry.confidence.maximum,
+                    "mean": entry.confidence.mean,
+                },
+            }
+            for entry in value.classes
+        ]
     }
 
 

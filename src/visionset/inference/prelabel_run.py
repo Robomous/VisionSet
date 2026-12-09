@@ -78,6 +78,7 @@ from visionset.inference.prelabel import (
     select_pre_labelable,
     target_for,
 )
+from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.providers import ProviderPool
 from visionset.kernel.adapters.process_owner import describe_owner, is_gone, owner_tag
 from visionset.kernel.adapters.sqlite_progress_reporter import SqliteProgressReporter
@@ -274,6 +275,26 @@ class PreLabelFanOutReport:
     def annotations_written(self) -> int:
         """Labels entered by every run this launch ran or joined."""
         return sum(item.outcome.annotations_written for item in self.items if item.outcome)
+
+    @property
+    def statistics_by_project(self) -> dict[UUID, PreLabelStatistics]:
+        """Class breakdown per project, so equal names in two projects stay apart.
+
+        Jobs whose outcome predates statistics contribute nothing; see
+        :attr:`statistics_unavailable`.
+        """
+        grouped: dict[UUID, list[PreLabelStatistics]] = {}
+        for item in self.items:
+            if item.outcome is not None and item.outcome.statistics is not None:
+                grouped.setdefault(item.batch.project_id, []).append(item.outcome.statistics)
+        return {key: PreLabelStatistics.merge(parts) for key, parts in grouped.items()}
+
+    @property
+    def statistics_unavailable(self) -> int:
+        """Jobs with a recorded outcome that carries no statistics (an older row)."""
+        return sum(
+            1 for item in self.items if item.outcome is not None and item.outcome.statistics is None
+        )
 
     @property
     def failure(self) -> PreLabelJobReport | None:

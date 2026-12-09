@@ -662,7 +662,14 @@ Each item carries `batch_id`, `batch_name`, `job_id`, `status` (`completed`, `jo
 `cancelled` or `skipped`), `joined`, `run_id`, `error` (`code` and `message`, or `null`) and
 `outcome` (the counters, including `regions_discarded` for unmappable model labels and regions in a
 shape left out, and `regions_out_of_bounds` for mapped regions without overlap with a measured
-asset; `null` for a job never run). `counts` tallies the statuses, and a launch with no open job is
+asset; `null` for a job never run). Each outcome also carries `statistics` (per class: `annotations`, `geometries` and a `confidence`
+summary with `known`, `unknown`, `minimum`, `maximum`, `mean`; `null` for a run recorded before
+statistics existed), and the report adds a per-project `statistics` list, one entry per `project_id`
+with the classes summed over its jobs, and `statistics_unavailable`, the jobs that recorded none.
+Without `--json` a per-class table and a confidence line are written to stderr after the summary.
+Confidence is the model's own score, not calibrated, and absent for some models. Progress is a
+single updating line on a terminal and throttled milestone lines otherwise, always on stderr and
+never on stdout. `counts` tallies the statuses, and a launch with no open job is
 `items: []` with every count `0`. A job that **fails** is a line in the report, not an exception:
 the report is still printed, the later jobs read `skipped`, the jobs before it keep what they
 entered, and the command then exits `1` with the failure's message on stderr. Without `--json`

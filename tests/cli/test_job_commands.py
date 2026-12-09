@@ -263,7 +263,7 @@ def test_job_pre_label_writes_the_named_jobs_untouched_assets(
 
     assert result.exit_code == 0, result.output
     assert result.stdout == "3\n"
-    assert "Pre-labeling 1/3 asset(s)." in result.stderr
+    assert "Pre-labeling 3/3 asset(s) (100%)\n" in result.stderr
     assert "Pre-labeled 3 asset(s), wrote 3 annotation(s)." in result.stderr
     assert payload(root, "job", "progress", job)["pre_labeled"] == 3
     assert payload(root, "job", "progress", other)["pre_labeled"] == 0
