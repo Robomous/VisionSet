@@ -228,7 +228,6 @@ def _v(*verbs: str) -> Verified:
     return Verified(verbs)
 
 
-_P = Pending(I_PARITY)
 _FOLDED = _no("mcp-folded-into-parent")
 _OUTSIDE = _na("implemented outside the governed SDK services; adapters call it directly")
 _BROWSER_ONLY = _na("the browser's upload protocol; a clip on the machine is `ingest`")
@@ -239,136 +238,225 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _na("an HTTP liveness probe"),
         sdk=_na("an HTTP liveness probe"),
     ),
-    "get_home": Operation(_na("the browser's landing summary"), _no("mcp-home"), _P),
+    "get_home": Operation(_na("the browser's landing summary"), _no("mcp-home"), _v("home_get")),
     "get_workspace_settings": Operation(
-        _o("settings"), _o("get_workspace_settings"), _P, sdk=_OUTSIDE
+        _o("settings"), _o("get_workspace_settings"), _v("settings_get"), sdk=_OUTSIDE
     ),
-    "list_projects": Operation(_o("project list"), _o("list_projects"), _P),
-    "create_project": Operation(_o("project create"), _o("create_project"), _P),
-    "get_project": Operation(_o("project show"), _o("get_project"), _P),
-    "update_project": Operation(_o("project update"), _o("update_project"), _P),
-    "delete_project": Operation(_o("project delete"), _o("delete_project"), _P),
-    "get_project_stats": Operation(_o("project stats"), _no("mcp-project-stats"), _P),
-    "get_project_progress": Operation(_o("project progress"), _o("get_project"), _P),
+    "list_projects": Operation(_o("project list"), _o("list_projects"), _v("project_list")),
+    "create_project": Operation(_o("project create"), _o("create_project"), _v("project_create")),
+    "get_project": Operation(_o("project show"), _o("get_project"), _v("project_get")),
+    "update_project": Operation(_o("project update"), _o("update_project"), _v("project_update")),
+    "delete_project": Operation(_o("project delete"), _o("delete_project"), _v("project_delete")),
+    "get_project_stats": Operation(
+        _o("project stats"), _no("mcp-project-stats"), _v("project_stats")
+    ),
+    "get_project_progress": Operation(
+        _o("project progress"), _o("get_project"), _v("project_progress")
+    ),
     "pre_label_project_batches": Operation(
-        _o("project pre-label"), _o("pre_label_project"), _P, sdk=_OUTSIDE
+        _o("project pre-label"), _o("pre_label_project"), _v("prelabel_project"), sdk=_OUTSIDE
     ),
     "create_schema_version": Operation(
         _o("schema apply"), _o("create_schema_version"), _v("schema_create")
     ),
-    "list_schema_versions": Operation(_o("schema list"), _FOLDED, _P),
-    "get_schema_version": Operation(_o("schema show"), _o("get_schema"), _P),
-    "get_active_schema": Operation(_o("schema show"), _o("get_schema"), _P),
-    "compare_schema_versions": Operation(_o("schema compare"), _o("compare_schema_versions"), _P),
-    "preview_schema_change": Operation(_o("schema preview"), _o("preview_schema_change"), _P),
-    "list_blocking_assets": Operation(_o("schema blocking-assets"), _o("list_blocking_assets"), _P),
-    "get_schema_draft": Operation(_o("schema draft show"), _o("get_schema_draft"), _P),
-    "save_schema_draft": Operation(_o("schema draft set"), _o("set_schema_draft"), _P),
-    "discard_schema_draft": Operation(_o("schema draft clear"), _o("clear_schema_draft"), _P),
-    "publish_schema_draft": Operation(_o("schema draft publish"), _o("publish_schema_draft"), _P),
-    "list_geometries": Operation(_o("geometry list"), _o("list_geometries"), _P),
+    "list_schema_versions": Operation(_o("schema list"), _FOLDED, _v("schema_list")),
+    "get_schema_version": Operation(_o("schema show"), _o("get_schema"), _v("schema_get_version")),
+    "get_active_schema": Operation(_o("schema show"), _o("get_schema"), _v("schema_get_active")),
+    "compare_schema_versions": Operation(
+        _o("schema compare"), _o("compare_schema_versions"), _v("schema_compare")
+    ),
+    "preview_schema_change": Operation(
+        _o("schema preview"), _o("preview_schema_change"), _v("schema_preview")
+    ),
+    "list_blocking_assets": Operation(
+        _o("schema blocking-assets"), _o("list_blocking_assets"), _v("schema_blocking")
+    ),
+    "get_schema_draft": Operation(_o("schema draft show"), _o("get_schema_draft"), _v("draft_get")),
+    "save_schema_draft": Operation(
+        _o("schema draft set"), _o("set_schema_draft"), _v("draft_save")
+    ),
+    "discard_schema_draft": Operation(
+        _o("schema draft clear"), _o("clear_schema_draft"), _v("draft_discard")
+    ),
+    "publish_schema_draft": Operation(
+        _o("schema draft publish"), _o("publish_schema_draft"), _v("draft_publish")
+    ),
+    "list_geometries": Operation(
+        _o("geometry list"), _o("list_geometries"), _v("geometry_list"), sdk=_OUTSIDE
+    ),
     "register_image_source": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
-    "register_point_cloud_source": Operation(_o("ingest"), _o("ingest"), _P),
-    "list_sources": Operation(_o("source list"), _o("list_sources"), _P),
-    "get_source": Operation(_o("source show"), _FOLDED, _P),
-    "list_frame_occurrences": Operation(_o("track occurrences"), _o("list_frame_occurrences"), _P),
-    "get_source_calibration": Operation(_o("calibration show"), _o("get_calibration"), _P),
-    "set_source_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
-    "clear_source_calibration": Operation(_o("calibration clear"), _o("clear_calibration"), _P),
-    "get_asset_calibration": Operation(_o("calibration show"), _o("get_calibration"), _P),
-    "set_asset_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
-    "clear_asset_calibration": Operation(_o("calibration clear"), _o("clear_calibration"), _P),
+    "register_point_cloud_source": Operation(
+        _o("ingest"), _o("ingest"), _v("source_register_points")
+    ),
+    "list_sources": Operation(_o("source list"), _o("list_sources"), _v("source_list")),
+    "get_source": Operation(_o("source show"), _FOLDED, _v("source_get")),
+    "list_frame_occurrences": Operation(
+        _o("track occurrences"), _o("list_frame_occurrences"), _v("track_occurrences")
+    ),
+    "get_source_calibration": Operation(
+        _o("calibration show"), _o("get_calibration"), _v("calibration_source_get")
+    ),
+    "set_source_calibration": Operation(
+        _o("calibration set"), _o("set_calibration"), _v("calibration_source_set")
+    ),
+    "clear_source_calibration": Operation(
+        _o("calibration clear"), _o("clear_calibration"), _v("calibration_source_clear")
+    ),
+    "get_asset_calibration": Operation(
+        _o("calibration show"), _o("get_calibration"), _v("calibration_asset_get")
+    ),
+    "set_asset_calibration": Operation(
+        _o("calibration set"), _o("set_calibration"), _v("calibration_asset_set")
+    ),
+    "clear_asset_calibration": Operation(
+        _o("calibration clear"), _o("clear_calibration"), _v("calibration_asset_clear")
+    ),
     "start_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
-    "list_ingest_jobs": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
-    "get_ingest_job": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
-    "resume_ingest": Operation(_no("cli-synchronous-ingest"), _no("mcp-no-poll"), _P),
-    "start_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
-    "get_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
-    "abort_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
-    "append_video_import_frames": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
-    "commit_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _P),
+    "list_ingest_jobs": Operation(
+        _no("cli-synchronous-ingest"), _no("mcp-no-poll"), _v("ingest_job_list")
+    ),
+    "get_ingest_job": Operation(
+        _no("cli-synchronous-ingest"), _no("mcp-no-poll"), _v("ingest_job_get")
+    ),
+    "resume_ingest": Operation(
+        _no("cli-synchronous-ingest"), _no("mcp-no-poll"), _v("ingest_job_resume")
+    ),
+    "start_video_import": Operation(
+        _BROWSER_ONLY, _no("mcp-video-import"), _v("video_import_start")
+    ),
+    "get_video_import": Operation(_BROWSER_ONLY, _no("mcp-video-import"), _v("video_import_get")),
+    "abort_video_import": Operation(
+        _BROWSER_ONLY, _no("mcp-video-import"), _v("video_import_abort")
+    ),
+    "append_video_import_frames": Operation(
+        _BROWSER_ONLY, _no("mcp-video-import"), _v("video_import_append")
+    ),
+    "commit_video_import": Operation(
+        _BROWSER_ONLY, _no("mcp-video-import"), _v("video_import_commit")
+    ),
     "start_video_ingest": Operation(_o("ingest"), _o("ingest"), _v("ingest_video")),
-    "list_project_assets": Operation(_o("asset list"), _o("list_project_assets"), _P),
-    "get_asset": Operation(_o("asset show"), _o("get_asset"), _P),
-    "list_asset_batches": Operation(_o("asset batches"), _o("list_asset_batches"), _P),
-    "list_asset_occurrences": Operation(_o("track occurrences"), _o("list_asset_occurrences"), _P),
-    "get_asset_content": Operation(_o("asset content"), _o("get_asset_image"), _P),
-    "get_asset_thumbnail": Operation(_o("asset thumbnail"), _o("get_asset_image"), _P),
+    "list_project_assets": Operation(_o("asset list"), _o("list_project_assets"), _v("asset_list")),
+    "get_asset": Operation(_o("asset show"), _o("get_asset"), _v("asset_get")),
+    "list_asset_batches": Operation(
+        _o("asset batches"), _o("list_asset_batches"), _v("asset_batches")
+    ),
+    "list_asset_occurrences": Operation(
+        _o("track occurrences"), _o("list_asset_occurrences"), _v("asset_occurrences")
+    ),
+    "get_asset_content": Operation(_o("asset content"), _o("get_asset_image"), _v("asset_content")),
+    "get_asset_thumbnail": Operation(
+        _o("asset thumbnail"), _o("get_asset_image"), _v("asset_thumbnail")
+    ),
     "get_asset_points": Operation(
-        _o("asset points"), _o("get_asset_points", "mcp-points-bounded"), _P
+        _o("asset points"), _o("get_asset_points", "mcp-points-bounded"), _v("asset_points")
     ),
     "launch_thumbnail_backfill": Operation(
-        _o("backfill-thumbnails"), _o("backfill_thumbnails"), _P
+        _o("backfill-thumbnails"), _o("backfill_thumbnails"), _v("thumbnail_backfill")
     ),
     "create_batch": Operation(_o("batch create"), _o("create_batch"), _v("batch_create")),
-    "list_batches": Operation(_o("batch list"), _o("list_batches"), _P),
-    "get_batch": Operation(_o("batch show"), _o("get_batch"), _P),
+    "list_batches": Operation(_o("batch list"), _o("list_batches"), _v("batch_list")),
+    "get_batch": Operation(_o("batch show"), _o("get_batch"), _v("batch_show")),
     "delete_batch": Operation(_o("batch delete"), _o("delete_batch"), _v("batch_delete")),
-    "approve_batch": Operation(_o("batch approve"), _o("approve_batch"), _P),
-    "start_batch": Operation(_o("batch start"), _o("start_batch"), _P),
-    "repin_batch": Operation(_o("batch repin"), _o("repin_batch"), _P),
-    "complete_batch": Operation(_o("batch complete"), _o("complete_batch"), _P),
-    "finish_batch": Operation(_o("batch finish"), _o("finish_batch"), _P),
-    "create_correction_batch": Operation(_o("batch correct"), _o("create_correction_batch"), _P),
-    "pre_label_plan": Operation(_o("inference plan"), _o("get_pre_label_plan"), _P, sdk=_OUTSIDE),
-    "pre_label_batch": Operation(_o("batch pre-label"), _o("pre_label_batch"), _P, sdk=_OUTSIDE),
-    "list_batch_jobs": Operation(_o("job list"), _FOLDED, _P),
-    "list_batch_assets": Operation(_o("batch assets"), _o("list_batch_assets"), _P),
+    "approve_batch": Operation(
+        _o("batch approve"), _o("approve_batch"), _v("batch_approve", "batch_approval_start")
+    ),
+    "start_batch": Operation(_o("batch start"), _o("start_batch"), _v("batch_start")),
+    "repin_batch": Operation(_o("batch repin"), _o("repin_batch"), _v("batch_repin")),
+    "complete_batch": Operation(_o("batch complete"), _o("complete_batch"), _v("batch_complete")),
+    "finish_batch": Operation(_o("batch finish"), _o("finish_batch"), _v("batch_finish")),
+    "create_correction_batch": Operation(
+        _o("batch correct"), _o("create_correction_batch"), _v("batch_correct")
+    ),
+    "pre_label_plan": Operation(
+        _o("inference plan"), _o("get_pre_label_plan"), _v("prelabel_plan"), sdk=_OUTSIDE
+    ),
+    "pre_label_batch": Operation(
+        _o("batch pre-label"), _o("pre_label_batch"), _v("prelabel_batch"), sdk=_OUTSIDE
+    ),
+    "list_batch_jobs": Operation(_o("job list"), _FOLDED, _v("batch_jobs")),
+    "list_batch_assets": Operation(_o("batch assets"), _o("list_batch_assets"), _v("batch_assets")),
     "add_batch_assets": Operation(
         _o("batch add-assets"), _o("add_batch_assets"), _v("batch_add_assets")
     ),
     "remove_batch_assets": Operation(
         _o("batch remove-assets"), _o("remove_batch_assets"), _v("batch_remove_assets")
     ),
-    "promote_batch": Operation(_o("batch promote"), _o("promote_batch"), _P),
-    "get_job": Operation(_o("job show"), _o("get_job"), _P),
-    "get_job_progress": Operation(_o("job progress"), _FOLDED, _P),
-    "start_job": Operation(_o("job start"), _no("mcp-start-job"), _P),
-    "pre_label_job": Operation(_o("job pre-label"), _o("pre_label_job"), _P, sdk=_OUTSIDE),
-    "complete_job": Operation(_o("job complete"), _o("complete_job"), _P),
+    "promote_batch": Operation(_o("batch promote"), _o("promote_batch"), _v("batch_promote")),
+    "get_job": Operation(_o("job show"), _o("get_job"), _v("job_show")),
+    "get_job_progress": Operation(_o("job progress"), _FOLDED, _v("job_progress")),
+    "start_job": Operation(_o("job start"), _no("mcp-start-job"), _v("job_start")),
+    "pre_label_job": Operation(
+        _o("job pre-label"), _o("pre_label_job"), _v("prelabel_job"), sdk=_OUTSIDE
+    ),
+    "complete_job": Operation(_o("job complete"), _o("complete_job"), _v("job_complete")),
     "abandon_pre_label_run": Operation(
         _o("job abandon-pre-label"), _no("mcp-operator-abandon"), _v("abandon_pre_label")
     ),
     "assign_job": Operation(_o("job assign"), _no("mcp-assignee"), _v("job_assign")),
-    "next_pending_assets": Operation(_o("job next"), _o("next_pending_assets"), _P),
-    "set_asset_progress": Operation(_o("job mark"), _o("set_asset_progress"), _P),
+    "next_pending_assets": Operation(_o("job next"), _o("next_pending_assets"), _v("job_next")),
+    "set_asset_progress": Operation(_o("job mark"), _o("set_asset_progress"), _v("job_mark")),
     "confirm_pre_labeled": Operation(
         _o("job confirm-pre-labeled"), _o("confirm_pre_labeled"), _v("confirm_pre_labeled")
     ),
     "propose_annotations": Operation(
-        _o("inference propose"), _o("propose_annotations"), _P, sdk=_OUTSIDE
+        _o("inference propose"),
+        _o("propose_annotations"),
+        _v("proposal_propose"),
+        sdk=_OUTSIDE,
     ),
-    "accept_proposals": Operation(_o("inference accept"), _o("accept_proposals"), _P),
-    "propose_tracks_job": Operation(_o("track propose"), _o("propose_tracks"), _P, sdk=_OUTSIDE),
-    "get_track_proposals": Operation(_o("track proposals"), _o("get_track_proposals"), _P),
+    "accept_proposals": Operation(
+        _o("inference accept"), _o("accept_proposals"), _v("proposal_accept")
+    ),
+    "propose_tracks_job": Operation(
+        _o("track propose"), _o("propose_tracks"), _v("track_propose"), sdk=_OUTSIDE
+    ),
+    "get_track_proposals": Operation(
+        _o("track proposals"), _o("get_track_proposals"), _v("track_proposals")
+    ),
     "accept_track_proposals": Operation(
-        _o("track accept-proposals"), _o("accept_track_proposals"), _P
+        _o("track accept-proposals"), _o("accept_track_proposals"), _v("track_accept")
     ),
-    "list_asset_annotations": Operation(_o("annotation list"), _o("list_asset_annotations"), _P),
+    "list_asset_annotations": Operation(
+        _o("annotation list"), _o("list_asset_annotations"), _v("annotation_list")
+    ),
     "add_annotations": Operation(_o("annotation add"), _o("add_annotations"), _v("annotation_add")),
-    "update_annotations": Operation(_o("annotation update"), _o("update_annotations"), _P),
-    "delete_annotations": Operation(_o("annotation delete"), _o("delete_annotations"), _P),
-    "list_tracks": Operation(_o("track list"), _o("list_tracks"), _P),
-    "create_track": Operation(_o("track create"), _o("create_track"), _P),
-    "get_track": Operation(_o("track show"), _o("get_track"), _P),
-    "get_track_status": Operation(_o("track status"), _o("get_track_status"), _P),
-    "start_track": Operation(_o("track start"), _o("start_track"), _P),
-    "observe_track": Operation(_o("track observe"), _o("observe_track"), _P),
-    "unobserve_track": Operation(_o("track unobserve"), _o("unobserve_track"), _P),
-    "unobserve_track_many": Operation(_o("track unobserve"), _o("unobserve_tracks"), _P),
-    "set_track_class": Operation(_o("track set-class"), _o("set_track_class"), _P),
-    "merge_tracks": Operation(_o("track merge"), _o("merge_tracks"), _P),
-    "split_track": Operation(_o("track split"), _o("split_track"), _P),
-    "delete_track": Operation(_o("track delete"), _o("delete_track"), _P),
-    "get_project_dataset": Operation(_o("project dataset"), _FOLDED, _P),
-    "get_dataset": Operation(_o("dataset show"), _FOLDED, _P),
-    "dataset_stats": Operation(_o("dataset stats"), _o("dataset_stats"), _P),
+    "update_annotations": Operation(
+        _o("annotation update"), _o("update_annotations"), _v("annotation_update")
+    ),
+    "delete_annotations": Operation(
+        _o("annotation delete"), _o("delete_annotations"), _v("annotation_delete")
+    ),
+    "list_tracks": Operation(_o("track list"), _o("list_tracks"), _v("track_list")),
+    "create_track": Operation(_o("track create"), _o("create_track"), _v("track_create")),
+    "get_track": Operation(_o("track show"), _o("get_track"), _v("track_get")),
+    "get_track_status": Operation(_o("track status"), _o("get_track_status"), _v("track_status")),
+    "start_track": Operation(_o("track start"), _o("start_track"), _v("track_start")),
+    "observe_track": Operation(_o("track observe"), _o("observe_track"), _v("track_observe")),
+    "unobserve_track": Operation(
+        _o("track unobserve"), _o("unobserve_track"), _v("track_unobserve")
+    ),
+    "unobserve_track_many": Operation(
+        _o("track unobserve"), _o("unobserve_tracks"), _v("track_unobserve_many")
+    ),
+    "set_track_class": Operation(
+        _o("track set-class"), _o("set_track_class"), _v("track_set_class")
+    ),
+    "merge_tracks": Operation(_o("track merge"), _o("merge_tracks"), _v("track_merge")),
+    "split_track": Operation(_o("track split"), _o("split_track"), _v("track_split")),
+    "delete_track": Operation(_o("track delete"), _o("delete_track"), _v("track_delete")),
+    "get_project_dataset": Operation(_o("project dataset"), _FOLDED, _v("project_dataset_read")),
+    "get_dataset": Operation(_o("dataset show"), _FOLDED, _v("dataset_read")),
+    "dataset_stats": Operation(_o("dataset stats"), _o("dataset_stats"), _v("dataset_stats_read")),
     "dataset_quality": Operation(
         _o("dataset quality"), _o("get_quality_report"), _v("quality_dataset")
     ),
-    "list_dataset_assets": Operation(_o("dataset assets"), _no("mcp-no-agent-caller"), _P),
+    "list_dataset_assets": Operation(
+        _o("dataset assets"), _no("mcp-no-agent-caller"), _v("dataset_assets_read")
+    ),
     "list_dataset_asset_annotations": Operation(
-        _o("dataset annotations"), _no("mcp-dataset-asset-annotations"), _P
+        _o("dataset annotations"),
+        _no("mcp-dataset-asset-annotations"),
+        _v("dataset_annotations_read"),
     ),
     "remove_dataset_asset": Operation(
         _o("dataset remove-asset"), _no("curation"), _v("dataset_remove_asset")
@@ -379,24 +467,32 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "publish_release": Operation(
         _o("release publish"), _o("publish_release"), _v("release_publish")
     ),
-    "list_releases": Operation(_o("release list"), _o("list_releases"), _P),
-    "get_release": Operation(_o("release show"), _FOLDED, _P),
-    "get_release_manifest": Operation(_o("release manifest"), _no("mcp-release-membership"), _P),
+    "list_releases": Operation(_o("release list"), _o("list_releases"), _v("releases_read")),
+    "get_release": Operation(_o("release show"), _FOLDED, _v("release_read")),
+    "get_release_manifest": Operation(
+        _o("release manifest"), _no("mcp-release-membership"), _v("release_manifest_read")
+    ),
     "get_release_assignment": Operation(
-        _o("release assignment"), _o("list_release_assets", "mcp-release-membership"), _P
+        _o("release assignment"),
+        _o("list_release_assets", "mcp-release-membership"),
+        _v("release_assignment_read"),
     ),
     "list_asset_releases": Operation(
         _o("asset releases"),
         _o("list_asset_releases"),
-        _P,
+        _v("asset_releases_read"),
         rest=_na("no route; the browser reads release tags beside each dataset asset"),
     ),
-    "verify_release": Operation(_o("release verify"), _o("verify_release"), _P),
-    "get_release_split_report": Operation(_o("release split-report"), _o("get_split_report"), _P),
+    "verify_release": Operation(
+        _o("release verify"), _o("verify_release"), _v("release_verify_read")
+    ),
+    "get_release_split_report": Operation(
+        _o("release split-report"), _o("get_split_report"), _v("release_split_report_read")
+    ),
     "preview_release_split": Operation(
         _o("release split-preview"),
         _o("preview_split"),
-        _P,
+        _v("release_split_preview_read"),
         rest=_no("split-preview-not-rest"),
     ),
     "get_release_quality": Operation(
@@ -404,68 +500,101 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "check_export": Operation(_o("export"), _o("check_export"), _v("export_check")),
     "export_release": Operation(_o("export"), _o("export_release"), _v("export")),
-    "assess_recipe": Operation(_o("recipe assess"), _o("assess_recipe"), _P),
-    "list_formats": Operation(_o("format list"), _o("list_formats"), _P, sdk=_OUTSIDE),
-    "format_matrix": Operation(_o("format matrix"), _o("format_matrix"), _P, sdk=_OUTSIDE),
+    "assess_recipe": Operation(_o("recipe assess"), _o("assess_recipe"), _v("recipe_assess_read")),
+    "list_formats": Operation(
+        _o("format list"), _o("list_formats"), _v("formats_read"), sdk=_OUTSIDE
+    ),
+    "format_matrix": Operation(
+        _o("format matrix"), _o("format_matrix"), _v("format_matrix_read"), sdk=_OUTSIDE
+    ),
     "list_export_targets": Operation(
-        _o("target list"), _o("list_export_targets"), _P, sdk=_OUTSIDE
+        _o("target list"), _o("list_export_targets"), _v("targets_read"), sdk=_OUTSIDE
     ),
     "create_preprocessing_recipe": Operation(
-        _o("recipe create"), _o("create_preprocessing_recipe"), _P
+        _o("recipe create"), _o("create_preprocessing_recipe"), _v("recipe_create")
     ),
     "list_preprocessing_recipes": Operation(
-        _o("recipe list"), _o("list_preprocessing_recipes"), _P
+        _o("recipe list"), _o("list_preprocessing_recipes"), _v("recipe_list")
     ),
-    "get_preprocessing_recipe": Operation(_o("recipe show"), _o("get_preprocessing_recipe"), _P),
+    "get_preprocessing_recipe": Operation(
+        _o("recipe show"), _o("get_preprocessing_recipe"), _v("recipe_get")
+    ),
     "update_preprocessing_recipe": Operation(
-        _o("recipe update"), _o("update_preprocessing_recipe"), _P
+        _o("recipe update"), _o("update_preprocessing_recipe"), _v("recipe_update")
     ),
     "delete_preprocessing_recipe": Operation(
-        _o("recipe delete"), _o("delete_preprocessing_recipe"), _P
+        _o("recipe delete"), _o("delete_preprocessing_recipe"), _v("recipe_delete")
     ),
-    "preview_preprocessing": Operation(_o("recipe preview"), _no("preprocessing-preview"), _P),
+    "preview_preprocessing": Operation(
+        _o("recipe preview"), _no("preprocessing-preview"), _v("recipe_preview")
+    ),
     "list_augmentation_operations": Operation(
-        _o("recipe operations"), _o("list_augmentation_operations"), _P, sdk=_OUTSIDE
+        _o("recipe operations"),
+        _o("list_augmentation_operations"),
+        _v("recipe_operations"),
+        sdk=_OUTSIDE,
     ),
     "list_recipe_presets": Operation(
-        _o("recipe presets"), _o("list_recipe_presets"), _P, sdk=_OUTSIDE
+        _o("recipe presets"), _o("list_recipe_presets"), _v("recipe_presets"), sdk=_OUTSIDE
     ),
     "list_inference_connections": Operation(
-        _o("inference list"), _o("list_inference_connections"), _P
+        _o("inference list"), _o("list_inference_connections"), _v("connection_list")
     ),
     "create_inference_connection": Operation(
-        _o("inference create"), _o("create_inference_connection"), _P
+        _o("inference create"), _o("create_inference_connection"), _v("connection_create")
     ),
-    "get_inference_connection": Operation(_o("inference show"), _o("get_inference_connection"), _P),
+    "get_inference_connection": Operation(
+        _o("inference show"), _o("get_inference_connection"), _v("connection_get")
+    ),
     "update_inference_connection": Operation(
-        _o("inference update"), _o("update_inference_connection"), _P
+        _o("inference update"), _o("update_inference_connection"), _v("connection_update")
     ),
     "delete_inference_connection": Operation(
-        _o("inference delete"), _o("delete_inference_connection"), _P
+        _o("inference delete"), _o("delete_inference_connection"), _v("connection_delete")
     ),
     "download_connection_weights": Operation(
-        _o("inference download"), _o("download_connection_weights"), _P, sdk=_OUTSIDE
+        _o("inference download"),
+        _o("download_connection_weights"),
+        _v("connection_download"),
+        sdk=_OUTSIDE,
     ),
     "check_connection_integrity": Operation(
-        _o("inference check-integrity"), _o("check_connection_integrity"), _P, sdk=_OUTSIDE
+        _o("inference check-integrity"),
+        _o("check_connection_integrity"),
+        _v("connection_check"),
+        sdk=_OUTSIDE,
     ),
     "test_connection_endpoint": Operation(
-        _o("inference test-endpoint"), _o("test_inference_connection"), _P, sdk=_OUTSIDE
+        _o("inference test-endpoint"),
+        _o("test_inference_connection"),
+        _v("connection_test_endpoint"),
+        sdk=_OUTSIDE,
     ),
     "inference_download_size": Operation(
-        _o("inference size"), _o("model_download_size"), _P, sdk=_OUTSIDE
+        _o("inference size"), _o("model_download_size"), _v("inference_size"), sdk=_OUTSIDE
     ),
-    "list_providers": Operation(_o("inference providers"), _o("list_providers"), _P, sdk=_OUTSIDE),
+    "list_providers": Operation(
+        _o("inference providers"), _o("list_providers"), _v("inference_providers"), sdk=_OUTSIDE
+    ),
     "suggest_region": Operation(_no("cli-no-suggest"), _no("mcp-no-suggest"), sdk=_OUTSIDE),
     "detect_instances": Operation(_no("cli-no-suggest"), _no("mcp-no-detect"), sdk=_OUTSIDE),
     "get_background_job": Operation(
-        _o("background-job show"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
+        _o("background-job show"),
+        _no("mcp-background-jobs"),
+        _v("background_job_get"),
+        sdk=_OUTSIDE,
     ),
     "list_background_jobs": Operation(
-        _o("background-job list"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
+        _o("background-job list"),
+        _no("mcp-background-jobs"),
+        _v("background_job_list"),
+        sdk=_OUTSIDE,
     ),
     "get_background_job_artifact": Operation(
-        _o("background-job artifact"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
+        _o("background-job artifact"),
+        _no("mcp-background-jobs"),
+        _v("background_job_artifact"),
+        sdk=_OUTSIDE,
     ),
     "cancel_background_job": Operation(
         _o("job cancel-pre-label", "cancel-pre-label-only"),
@@ -480,40 +609,52 @@ OPERATIONS: Final[dict[str, Operation]] = {
         rest=_no("import-over-rest"),
     ),
     "inspect_import": Operation(
-        _o("import"), _o("inspect_import"), _P, rest=_no("import-over-rest")
+        _o("import"), _o("inspect_import"), _v("import_inspect"), rest=_no("import-over-rest")
     ),
     "replay_export_report": Operation(
-        _o("recipe replay"), _o("replay_export_report"), _P, rest=_no("replay-not-rest")
+        _o("recipe replay"),
+        _o("replay_export_report"),
+        _v("report_replay"),
+        rest=_no("replay-not-rest"),
     ),
     "backup_workspace": Operation(
         _o("workspace backup"),
         _o("backup_workspace"),
-        _P,
+        _v("workspace_backup"),
         rest=_no("workspace-backup-not-rest"),
     ),
     "verify_workspace": Operation(
         _o("workspace verify"),
         _o("verify_workspace"),
-        _P,
+        _v("workspace_verify"),
         rest=_no("workspace-backup-not-rest"),
     ),
     "restore_workspace": Operation(
         _o("workspace restore"),
         _o("restore_workspace"),
-        _P,
+        _v("workspace_restore"),
         rest=_no("workspace-backup-not-rest"),
     ),
     "init_workspace": Operation(
-        _o("init"), _o("init_workspace"), _P, rest=_no("workspace-cli-only")
+        _o("init"), _o("init_workspace"), _v("workspace_init"), rest=_no("workspace-cli-only")
     ),
     "create_token": Operation(
-        _o("token create"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
+        _o("token create"),
+        _no("mcp-never-tokens"),
+        _v("token_create"),
+        rest=_no("workspace-cli-only"),
     ),
     "list_tokens": Operation(
-        _o("token list"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
+        _o("token list"),
+        _no("mcp-never-tokens"),
+        _v("token_list"),
+        rest=_no("workspace-cli-only"),
     ),
     "revoke_token": Operation(
-        _o("token revoke"), _no("mcp-never-tokens"), _P, rest=_no("workspace-cli-only")
+        _o("token revoke"),
+        _no("mcp-never-tokens"),
+        _v("token_revoke"),
+        rest=_no("workspace-cli-only"),
     ),
     "serve_rest": Operation(
         _o("server"),

@@ -199,7 +199,10 @@ def test_an_sdk_only_operation_needs_a_reason(live: check.Live) -> None:
 def test_a_helper_is_not_an_operation_so_it_cannot_satisfy_a_row(live: check.Live) -> None:
     bindings = _with("BatchService", "approve", Role("lookup"))
     out = check.violations(live, scenario_runs(), read_doc=read_doc, bindings=bindings)
-    assert out == ["approve_batch: no SDK member implements it and the row states no SDK stance"]
+    assert out == [
+        "approve_batch: no SDK member implements it and the row states no SDK stance",
+        "approve_batch: a scenario runs it on sdk, which the row says is not offered",
+    ]
 
 
 def test_an_sdk_stance_on_a_row_the_sdk_implements_fails(live: check.Live) -> None:

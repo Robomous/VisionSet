@@ -686,10 +686,10 @@ def test_every_offering_surface_answers_the_same(
     scenario: Scenario, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     outcomes = run_scenario(scenario, tmp_path, monkeypatch)
-    reference = outcomes["sdk"]
+    reference = next(iter(outcomes.values()))
 
     for name, outcome in outcomes.items():
-        assert outcome == reference, f"{name} differs from sdk"
+        assert outcome == reference, f"{name} differs from {next(iter(outcomes))}"
     if scenario.refusal is None:
         assert "ok" in reference, reference
         if scenario.verb.startswith("quality_"):
