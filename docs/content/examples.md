@@ -594,7 +594,8 @@ uv sync --locked --group yolo --group coco --group mot
 VISIONSET_REQUIRE_ULTRALYTICS=1 VISIONSET_REQUIRE_PYCOCOTOOLS=1 VISIONSET_REQUIRE_MOTMETRICS=1 \
 YOLO_OFFLINE=true MPLBACKEND=Agg \
   uv run pytest tests/formats/test_ultralytics_roundtrip.py tests/formats/test_ultralytics_train_smoke.py \
-    tests/formats/test_coco_smoke.py tests/formats/test_mot_motmetrics.py
+    tests/formats/test_coco_smoke.py tests/formats/test_mot_motmetrics.py \
+    tests/formats/test_mot_from_existing_boxes.py
 uv sync
 ```
 
@@ -608,7 +609,7 @@ missing library from a skip into a failure, so a green run means the readers ran
 | --- | --- | --- | --- |
 | `ultralytics` | 8.4.220 | Loads the YOLO exports; trains one CPU epoch on detect, segment, pose, `yolo-obb` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
 | `pycocotools` | 2.0.11 | Loads the COCO export | `test_coco_smoke.py` |
-| `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D and scores it against its source: MOTA and IDF1 1.0, and two switches when two identities are swapped. The IoU distances are computed in the test, because `motmetrics`' own `iou_matrix` calls `np.asfarray`, which NumPy 2 removed | `test_mot_motmetrics.py` |
+| `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D and scores it against its source: MOTA and IDF1 1.0, and two switches when two identities are swapped. The IoU distances are computed in the test, because `motmetrics`' own `iou_matrix` calls `np.asfarray`, which NumPy 2 removed. Also loads a `mot` export of boxes drawn untracked and linked into tracks through the CLI, and scores it against those boxes: MOTA and IDF1 1.0, no switch | `test_mot_motmetrics.py`, `test_mot_from_existing_boxes.py` |
 
 The pins are the versions the lockfile resolves, and CI syncs with `--locked`. Other readers named
 in the matrix (semantic PNG, the five 2D lane formats, `cvat`, `open-images`, `tfrecord`,

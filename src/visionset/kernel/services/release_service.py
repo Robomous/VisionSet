@@ -1924,14 +1924,21 @@ def _writing_no_label(
             f"the class selection keeps of the {chosen.release_labels} release "
             f"{release.tag!r} holds"
         )
+    untracked = len(_untracked(_openable(manifest, exporter), exporter))
+    remedy = (
+        f"it writes a label only where a track observes it, and no released track observes "
+        f"{untracked} of them, so observe them in tracks and publish again, or "
+        if untracked
+        else ""
+    )
     return compatibility.model_copy(
         update={
             "consent_required": False,
             "refusal": (
                 f"{subject} would write none of the {compatibility.excluded_annotations} "
                 f"label(s) {held}, and no consent accepts an export "
-                f"of no labels; export to a target or format that {' and '.join(kinds)}, "
-                "as the export target catalog lists"
+                f"of no labels; {remedy}export to a target or format that "
+                f"{' and '.join(kinds)}, as the export target catalog lists"
             ),
         }
     )
