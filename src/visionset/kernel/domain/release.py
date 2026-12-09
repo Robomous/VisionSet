@@ -1042,6 +1042,25 @@ class SplitReport(BaseModel):
     warnings: tuple[SplitWarning, ...] = ()
 
 
+class SplitPreview(BaseModel):
+    """What a split would cut over a dataset as it stands, before anything is published.
+
+    Provisional: it describes the dataset when it was read and is not a release,
+    so it carries no release id, tag, manifest hash or time. ``report`` is the
+    same :class:`SplitReport` a release published under the recipe would give.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    dataset_id: UUID
+    project_id: UUID
+    schema_version: int = Field(ge=1)
+    asset_count: int = Field(ge=0)
+    annotation_count: int = Field(ge=0)
+    unreviewed_asset_count: int = Field(ge=0)
+    report: SplitReport
+
+
 class _SplitUnit(NamedTuple):
     key: tuple[str, int, str]
     members: tuple[ManifestAsset, ...]

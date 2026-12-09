@@ -106,6 +106,7 @@ SHIPPED = {
     "list_asset_releases",
     "verify_release",
     "get_split_report",
+    "preview_split",
     "get_quality_report",
     "check_export",
     "assess_recipe",

@@ -1,7 +1,8 @@
 # usage: from visionset.cli.releases import release_app
 """``visionset release`` — freezing a dataset, and proving it is still frozen.
 
-Five commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``. A release is the
+Commands: ``publish``, ``list``, ``verify``, ``quality``, ``split-report``, ``split-preview``.
+A release is the
 one truly immutable artifact here, so there is no ``edit`` and no ``delete`` — the fix for
 a wrong release is another release under another tag.
 
@@ -40,7 +41,7 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.formats import registry
 from visionset.kernel import NoSplitRecipe, VisionSetError
-from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitWarning
+from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitReport, SplitWarning
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
@@ -479,6 +480,10 @@ def release_split_report(
     if json_out:
         document(wire.split_report(report))
         return
+    _print_split_report(report)
+
+
+def _print_split_report(report: SplitReport) -> None:
     folds = {"train": report.train, "val": report.val, "test": report.test}
     grouped = report.recipe.group_by is not None
     table(
@@ -507,3 +512,74 @@ def release_split_report(
         )
     for warning in report.warnings:
         note(f"Warning: {warning.message} [{warning.code}]")
+
+
+@release_app.command("split-preview")
+def release_split_preview(
+    project: ProjectOption,
+    split: Annotated[
+        str,
+        typer.Option(
+            "--split",
+            metavar="TRAIN,VAL,TEST",
+            help="Fractions adding up to 1.0, e.g. 0.8,0.1,0.1.",
+        ),
+    ],
+    seed: Annotated[
+        int | None,
+        typer.Option("--seed", help="Fixes the fold assignment (default 0)."),
+    ] = None,
+    group_by: Annotated[
+        SplitGrouping | None,
+        typer.Option("--group-by", help="As `release publish --group-by`."),
+    ] = None,
+    block_size: Annotated[
+        int | None,
+        typer.Option("--block-size", min=1, help="As `release publish --block-size`."),
+    ] = None,
+    allow_unreviewed: Annotated[
+        bool,
+        typer.Option(
+            "--allow-unreviewed",
+            help="Consent to unreviewed work as `release publish` does, instead of refusing.",
+        ),
+    ] = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Show what a split would cut if the dataset were published now, and store nothing.
+
+    Takes the options of `release publish` and needs no tag. It builds the snapshot a
+    publish would freeze, through the same checks, and prints the report
+    `release split-report` would give for a release published with these options. No
+    release, manifest, job or event is created, so try as many seeds, fractions and block
+    sizes as you like, then publish one.
+
+    The result is provisional: promoting a batch, editing a label or publishing a schema
+    version before the publish can change it. It is refused for whatever `release publish`
+    would refuse about the dataset, with the same codes; a clean preview does not check
+    that the tag is free. Warnings are advice and never refuse anything.
+    """
+    recipe = _split_of(split, seed, group_by, block_size)
+    if recipe is None:
+        raise typer.BadParameter("--split is required")
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        preview = ReleaseService(service).preview_split(
+            dataset.id, recipe, allow_unreviewed=allow_unreviewed
+        )
+    if json_out:
+        document(wire.split_preview(preview))
+        return
+    note(
+        f"Preview, not a release: {preview.asset_count} asset(s), "
+        f"{preview.annotation_count} annotation(s), schema version {preview.schema_version}. "
+        f"Nothing was stored."
+    )
+    if preview.unreviewed_asset_count:
+        note(
+            f"Consented to unreviewed work on {preview.unreviewed_asset_count} asset(s); "
+            f"publishing would record it."
+        )
+    _print_split_report(preview.report)

@@ -662,3 +662,199 @@ def test_publishing_with_json_prints_no_split_warning(root: Path, tmp_path: Path
     )
     assert result.exit_code == 0, result.output
     assert "no_group_labels" not in result.stderr
+
+
+# --- the split preview --------------------------------------------------------
+
+
+def _blob_files(root: Path) -> list[str]:
+    return sorted(
+        str(path.relative_to(root)) for path in (root / "blobs").rglob("*") if path.is_file()
+    )
+
+
+def test_split_preview_prints_a_preview_and_no_release(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+
+    result = run(root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+
+    assert result.exit_code == 0, result.output
+    said = plain(result.output)
+    assert "Preview, not a release" in said
+    assert "Nothing was stored" in said
+    assert "FOLD" in said and "REQUESTED" in said
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-", said)
+
+
+def test_split_preview_json_is_the_wire_shape(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+
+    document = payload(
+        root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25", "--seed", "3"
+    )
+
+    assert set(document) == {
+        "dataset_id",
+        "project_id",
+        "schema_version",
+        "asset_count",
+        "annotation_count",
+        "unreviewed_asset_count",
+        "report",
+    }
+    assert document["asset_count"] == 6
+    assert document["unreviewed_asset_count"] == 0
+    assert document["report"]["recipe"]["seed"] == 3
+    assert not {"id", "tag", "manifest_hash"} & set(document)
+
+
+def test_split_preview_json_is_what_the_published_split_report_says(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    cut = ("--split", "0.5,0.25,0.25", "--seed", "5", "--group-by", "group_label")
+    previewed = payload(root, "release", "split-preview", "-p", name, *cut)
+
+    ok(root, "release", "publish", "--tag", "cut", "-p", name, *cut)
+
+    assert previewed["report"] == payload(root, "release", "split-report", "cut", "-p", name)
+
+
+def test_split_preview_stores_nothing_and_needs_no_tag(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    before = _blob_files(root)
+
+    ok(root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+
+    assert _blob_files(root) == before
+    assert payload(root, "release", "list", "-p", name)["total"] == 0
+    ok(root, "release", "publish", "--tag", "v1.0", "-p", name)
+    ok(root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+    assert payload(root, "release", "list", "-p", name)["total"] == 1
+
+
+def test_split_preview_without_a_split_exits_two(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "split-preview", "-p", name)
+    assert result.exit_code == 2, result.output
+
+
+def test_a_group_by_without_a_split_exits_two_on_a_preview(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "split-preview", "-p", name, "--group-by", "group_label")
+    assert result.exit_code == 2, result.output
+
+
+@pytest.mark.parametrize("value", ["0.5,0.5", "0.5,0.25,0.15,0.1", "a,b,c"])
+def test_a_malformed_split_exits_two_on_a_preview(root: Path, tmp_path: Path, value: str) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "split-preview", "-p", name, "--split", value)
+    assert result.exit_code == 2, result.output
+
+
+def test_a_preview_whose_fractions_do_not_add_up_is_a_validation_error(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(root, "release", "split-preview", "-p", name, "--split", "0.5,0.5,0.5", "--json")
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "VALIDATION_ERROR"
+
+
+def test_a_sequence_preview_needs_a_block_size(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root,
+        "release",
+        "split-preview",
+        "-p",
+        name,
+        "--split",
+        "0.7,0.15,0.15",
+        "--group-by",
+        "sequence",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    refused = json.loads(result.stdout)["error"]
+    assert refused["code"] == "VALIDATION_ERROR"
+    assert "block_size" in refused["message"]
+
+
+def test_a_block_size_of_zero_exits_two_on_a_preview(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    result = run(
+        root,
+        "release",
+        "split-preview",
+        "-p",
+        name,
+        "--split",
+        "0.7,0.15,0.15",
+        "--group-by",
+        "sequence",
+        "--block-size",
+        "0",
+    )
+    assert result.exit_code == 2, result.output
+
+
+def test_a_sequence_preview_over_stills_is_refused_with_the_publish_code(
+    root: Path, tmp_path: Path
+) -> None:
+    name = promoted_project(root, tmp_path)
+    cut = (
+        "--split",
+        "0.7,0.15,0.15",
+        "--group-by",
+        "sequence",
+        "--block-size",
+        "5",
+        "--json",
+    )
+    previewed = run(root, "release", "split-preview", "-p", name, *cut)
+    published = run(root, "release", "publish", "--tag", "v1", "-p", name, *cut)
+
+    assert previewed.exit_code == published.exit_code == 1
+    assert json.loads(previewed.stdout)["error"] == json.loads(published.stdout)["error"]
+    assert json.loads(previewed.stdout)["error"]["code"] == "SEQUENCE_SPLIT_REFUSED"
+
+
+def test_a_preview_of_an_empty_dataset_exits_one(root: Path, tmp_path: Path) -> None:
+    name = schemad_project(root, tmp_path)
+    result = run(root, "release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+    assert result.exit_code == 1, result.output
+    assert "Error:" in result.stderr
+
+
+def test_a_preview_over_unreviewed_work_exits_one_until_allowed(root: Path, tmp_path: Path) -> None:
+    name = promoted_project(root, tmp_path)
+    _unreviewed_correction(root, name)
+    cut = ("release", "split-preview", "-p", name, "--split", "0.5,0.25,0.25")
+
+    refused = run(root, *cut)
+
+    assert refused.exit_code == 1, refused.output
+    assert "--allow-unreviewed" in plain(refused.stderr)
+    allowed = run(root, *cut, "--allow-unreviewed")
+    assert allowed.exit_code == 0, allowed.output
+    assert "Consented to unreviewed work on" in plain(allowed.output)
+    assert payload(root, *cut, "--allow-unreviewed")["unreviewed_asset_count"] >= 1
+    assert payload(root, "release", "list", "-p", name)["total"] == 0
+
+
+def test_consent_does_not_lift_a_deleted_label_refusal_on_a_preview(root: Path) -> None:
+    name = _emptied_correction(root)
+    result = run(
+        root,
+        "release",
+        "split-preview",
+        "-p",
+        name,
+        "--split",
+        "0.5,0.25,0.25",
+        "--allow-unreviewed",
+        "--json",
+    )
+    assert result.exit_code == 1, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "RELEASE_HAS_DELETED_LABELS"

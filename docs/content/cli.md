@@ -90,6 +90,7 @@ visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
 visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
 
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]]] [--allow-unreviewed]
+visionset release split-preview --project P --split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]] [--allow-unreviewed] [--json]
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
@@ -863,6 +864,7 @@ and `--json` carries the same count as `unreviewed_asset_count`.
 still committed and reported, stderr names the code, and the exit status is 1, because a check that
 did not run is not a clean cut; any other failure is not swallowed. A release with no recipe makes
 `split-report` exit 1 with `NO_SPLIT_RECIPE`.
+`release split-preview --project P --split TRAIN,VAL,TEST` takes the recipe options of `release publish` and no tag, builds the snapshot a publish would freeze through the same checks and prints what `split-report` would show for it, headed by a line saying nothing was stored. No release, blob, job, event or change-log entry is written, so it is for trying seeds, fractions and block sizes before one publish; `--json` gives the `SplitPreview` document. Whatever `release publish` refuses about the dataset it refuses here with the same code and exit 1 (`--allow-unreviewed` consents as it does there); an unused tag is not checked. The result is provisional, because a change to the dataset before the publish can change it (see [releases.md](releases.md#previewing-a-split)).
 
 `export --project P --release TAG --target T|--format F --out DIR [--allow-lossy]` resolves the
 target or the format through the plugin registry and hands the instance to `ReleaseService.export` -

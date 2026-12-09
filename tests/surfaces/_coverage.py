@@ -93,6 +93,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "The CLI and MCP cancel only pre-labeling runs.",
         "a pre-labeling run writes into an open job, so each surface stops it by the job id",
     ),
+    "split-preview-not-rest": Limit(
+        "surfaces.md",
+        "No split preview over REST or in the browser.",
+        "the browser has no consumer for it, and a route would grow the published API for none",
+    ),
     "import-over-rest": Limit(
         "surfaces.md",
         "No dataset import over REST or in the browser.",
@@ -387,6 +392,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "verify_release": Operation(_o("release verify"), _o("verify_release"), _P),
     "get_release_split_report": Operation(_o("release split-report"), _o("get_split_report"), _P),
+    "preview_release_split": Operation(
+        _o("release split-preview"),
+        _o("preview_split"),
+        _P,
+        rest=_no("split-preview-not-rest"),
+    ),
     "get_release_quality": Operation(
         _o("release quality"), _o("get_quality_report"), _v("quality_release")
     ),

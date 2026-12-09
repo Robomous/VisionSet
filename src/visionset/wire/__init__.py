@@ -174,6 +174,7 @@ from visionset.kernel.domain import (
     Source,
     SplitAssignment,
     SplitFoldReport,
+    SplitPreview,
     SplitRecipe,
     SplitReport,
     SplitWarning,
@@ -1368,6 +1369,19 @@ def split_recipe(value: SplitRecipe) -> shapes.SplitRecipe:
         "seed": value.seed,
         "group_by": None if value.group_by is None else value.group_by.value,
         "block_size": value.block_size,
+    }
+
+
+def split_preview(value: SplitPreview) -> shapes.SplitPreview:
+    """A split cut over the dataset as it stands: provisional, and not a release."""
+    return {
+        "dataset_id": str(value.dataset_id),
+        "project_id": str(value.project_id),
+        "schema_version": value.schema_version,
+        "asset_count": value.asset_count,
+        "annotation_count": value.annotation_count,
+        "unreviewed_asset_count": value.unreviewed_asset_count,
+        "report": split_report(value.report),
     }
 
 

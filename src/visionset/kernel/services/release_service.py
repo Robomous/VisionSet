@@ -123,6 +123,7 @@ from visionset.kernel.domain import (
     SourceKind,
     SplitAssignment,
     SplitGrouping,
+    SplitPreview,
     SplitRecipe,
     SplitReport,
     StepSkipReason,
@@ -318,52 +319,8 @@ class ReleaseService:
                 uow.hold_writes()
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
-                _require_no_deleted_labels(uow, dataset.id)
-                consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
-                active = self._schemas.require_active(uow, dataset.project_id)
-
-                assets = assets_of(uow, dataset)
-                if not assets:
-                    raise EmptyRelease(
-                        f"dataset {dataset.name!r} has no assets; promote a completed batch "
-                        f"into it before publishing a release of it"
-                    )
-
-                manifest_assets = frozen_assets(
-                    uow,
-                    assets,
-                    clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
-                )
-                blockers = _release_schema_blockers(active, manifest_assets)
-                if blockers:
-                    raise ReleaseContentWouldViolateSchema(
-                        "cannot publish this release: its active schema no longer describes "
-                        "annotations in the dataset",
-                        blockers=blockers,
-                    )
-
-                manifest_tracks = _manifest_tracks(uow, manifest_assets)
-                manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
-                if split is not None:
-                    refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
-                    if refusal is not None:
-                        raise SequenceSplitRefused(refusal)
-                manifest = Manifest(
-                    manifest_version=manifest_version_for(
-                        manifest_assets,
-                        manifest_tracks,
-                        manifest_sources,
-                        active.classes,
-                        split=split,
-                        unreviewed_consent=consent,
-                    ),
-                    schema_version=active.version,
-                    classes=active.classes,
-                    assets=manifest_assets,
-                    tracks=manifest_tracks,
-                    sources=manifest_sources,
-                    split=split,
-                    unreviewed_consent=consent,
+                manifest, consent = self._prepared(
+                    uow, dataset, split, allow_unreviewed=allow_unreviewed
                 )
                 project_id = dataset.project_id
                 published = uow.releases.add(
@@ -402,6 +359,114 @@ class ReleaseService:
             )
         )
         return published
+
+    def _prepared(
+        self,
+        uow: UnitOfWork,
+        dataset: Dataset,
+        split: SplitRecipe | None,
+        *,
+        allow_unreviewed: bool,
+    ) -> tuple[Manifest, UnreviewedConsent | None]:
+        """The manifest this dataset would freeze right now, built and not stored.
+
+        The one place the publish preflight lives, so a preview refuses exactly
+        what a publish would, for the reasons it would.
+        """
+        _require_no_deleted_labels(uow, dataset.id)
+        consent = _unreviewed_consent(uow, dataset.id, allow_unreviewed=allow_unreviewed)
+        active = self._schemas.require_active(uow, dataset.project_id)
+
+        assets = assets_of(uow, dataset)
+        if not assets:
+            raise EmptyRelease(
+                f"dataset {dataset.name!r} has no assets; promote a completed batch "
+                f"into it before publishing a release of it"
+            )
+
+        manifest_assets = frozen_assets(
+            uow,
+            assets,
+            clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
+        )
+        blockers = _release_schema_blockers(active, manifest_assets)
+        if blockers:
+            raise ReleaseContentWouldViolateSchema(
+                "cannot publish this release: its active schema no longer describes "
+                "annotations in the dataset",
+                blockers=blockers,
+            )
+
+        manifest_tracks = _manifest_tracks(uow, manifest_assets)
+        manifest_sources = _manifest_sources(uow, dataset.project_id, manifest_assets)
+        if split is not None:
+            refusal = sequence_split_refusal(split, manifest_assets, manifest_sources)
+            if refusal is not None:
+                raise SequenceSplitRefused(refusal)
+        manifest = Manifest(
+            manifest_version=manifest_version_for(
+                manifest_assets,
+                manifest_tracks,
+                manifest_sources,
+                active.classes,
+                split=split,
+                unreviewed_consent=consent,
+            ),
+            schema_version=active.version,
+            classes=active.classes,
+            assets=manifest_assets,
+            tracks=manifest_tracks,
+            sources=manifest_sources,
+            split=split,
+            unreviewed_consent=consent,
+        )
+        return manifest, consent
+
+    def preview_split(
+        self,
+        dataset_id: UUID,
+        split: SplitRecipe,
+        *,
+        allow_unreviewed: bool = False,
+    ) -> SplitPreview:
+        """What ``split`` would cut if the dataset were published right now, storing nothing.
+
+        Builds the manifest :meth:`publish` would freeze through the same
+        preparation and the same preflight, then reports the cut with the same
+        function :meth:`split_report` uses, so for an unchanged dataset the preview
+        and the report of a release published under ``split`` agree. The manifest
+        is dropped: no release row, blob, event, job or change-log entry is made,
+        and the tag is not needed.
+
+        The answer is provisional. It describes the dataset at the moment of the
+        read; promoting a batch, editing a label or publishing a schema version
+        before the real publish can change it. A published release never moves.
+
+        Refuses what :meth:`publish` refuses about the dataset, for the same
+        reasons, and ``allow_unreviewed`` consents exactly as it does: a clean
+        preview is a clean preflight, apart from a tag that is already taken.
+
+        Raises:
+            DatasetNotFound, SchemaNotFound, EmptyRelease, ReleaseHasUnreviewedWork,
+            ReleaseHasDeletedLabels, ReleaseContentWouldViolateSchema,
+            SequenceSplitRefused, CalibrationMissing, CalibrationResolutionMismatch,
+            WorkspaceCorrupt: as :meth:`publish`.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.hold_writes()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            manifest, consent = self._prepared(
+                uow, dataset, split, allow_unreviewed=allow_unreviewed
+            )
+        return SplitPreview(
+            dataset_id=dataset.id,
+            project_id=dataset.project_id,
+            schema_version=manifest.schema_version,
+            asset_count=len(manifest.assets),
+            annotation_count=manifest.annotation_count,
+            unreviewed_asset_count=0 if consent is None else len(consent.asset_ids),
+            report=split_report(split, manifest.assets, manifest.sources),
+        )
 
     # --- reading -----------------------------------------------------------
 

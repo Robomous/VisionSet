@@ -243,6 +243,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "get": "get_release",
             "list": "list_releases",
             "manifest": "get_release_manifest",
+            "preview_split": "preview_release_split",
             "publish": "publish_release",
             "split_report": "get_release_split_report",
             "tags_naming": "list_asset_releases",
