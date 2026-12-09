@@ -596,9 +596,9 @@ def _resolve_augment(
                 step,
                 operation.version,
                 ReasonCode.FORMAT_UNSUPPORTED,
-                f"{step.name} composes four train images into one, and this export's format "
-                "does not declare that it writes a composed image's boxes; export to a format "
-                "that does, as the built-in ultralytics, coco and voc formats do",
+                "it composes four train images into one, and this export's format does not "
+                "declare that it writes a composed image's boxes; export to a format that "
+                "does, as the built-in ultralytics, coco and voc formats do",
             )
         )
     if recipe.variants_per_asset >= 1 and not carried.split:

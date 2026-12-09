@@ -1896,6 +1896,13 @@ describe("an op this build has no words for", () => {
     expect(opWords("hflip", CATALOG[0]).label).toBe("Flip");
   });
 
+  it("says a mosaic moves its boxes rather than the sentence its declared semantics would give", () => {
+    const mosaic = operation("mosaic", { semantics: "preserves", loss: "lossy", reads_donors: true, preview: false });
+    const body = opWords("mosaic", mosaic).body;
+    expect(body.startsWith("Its boxes move with the tile they land in. ")).toBe(true);
+    expect(body).not.toContain("stay where they are");
+  });
+
   it("still gets a row and a switch that works, without a drawing it does not have", async () => {
     renderWithData(<Rows operations={[...CATALOG, ELASTIC]} />);
     const row = await screen.findByTestId("augment-row-elastic");

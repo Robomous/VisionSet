@@ -263,9 +263,9 @@ class PreprocessingRecipeService:
         composes = recipe_reads_donors(spec)
         if composes and variant > 0:
             raise AugmentationPreviewUnsupported(
-                "a step of this recipe composes four train images of a release into each "
-                "variant, and a preview shows one asset, so it can show the base image only; "
-                "check the export to see what its variants hold"
+                "A step of this recipe composes four train images of a release into each "
+                "variant, and a preview shows one asset, so it can show the base image only. "
+                "Check the export to see what its variants hold."
             )
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
