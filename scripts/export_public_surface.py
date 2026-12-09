@@ -452,6 +452,7 @@ CLI_JSON: dict[str, Any] = {
     "schema apply": shapes.SchemaPublication,
     "schema blocking-assets": shapes.Page[shapes.BlockingAsset],
     "schema compare": shapes.SchemaDiff,
+    "schema draft clear": cli_shapes.SchemaDraftCleared,
     "schema draft publish": shapes.SchemaPublication,
     "schema draft set": shapes.SchemaDraft,
     "schema draft show": shapes.SchemaDraft,

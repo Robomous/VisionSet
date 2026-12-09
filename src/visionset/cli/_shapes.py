@@ -36,6 +36,11 @@ class FileWritten(TypedDict):
 
 
 @closed
+class SchemaDraftCleared(TypedDict):
+    cleared: bool
+
+
+@closed
 class AssetFileWritten(FileWritten):
     media_type: str
     asset_id: str

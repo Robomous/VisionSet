@@ -59,6 +59,7 @@ from visionset import wire
 from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
+from visionset.cli._shapes import SchemaDraftCleared
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.kernel.domain import DraftLabelClass, GeometryType, LabelClass, SchemaProvenance
 from visionset.kernel.services import (
@@ -278,12 +279,16 @@ def schema_draft_set(
 def schema_draft_clear(
     project: ProjectOption,
     kind: KindOption = SchemaProvenance.CURATED,
+    json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
     """Throw the draft away. Clearing one that is not there is not an error."""
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         removed = SchemaDraftService(service).discard(resolved.id, kind)
+    if json_out:
+        document(SchemaDraftCleared(cleared=removed))
+        return
     note(
         f"Cleared the {kind.value} draft of {resolved.name!r}."
         if removed

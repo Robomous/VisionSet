@@ -470,7 +470,8 @@ no identities to own one. `--kind` defaults to `curated`; `annotation` is the dr
 add-a-class dialog accumulates into. `show` prints the draft and, when there is none, is refused with `SCHEMA_DRAFT_NOT_FOUND` (exit 1) - the code REST answers with a 404 and `get_schema_draft` returns, because "nothing started" is a typed answer on every surface, not a success with an empty body; `set FILE
 [--note TEXT] [--revision N]` writes it whole from the same JSON shape `apply` reads, except that a
 class here may be incomplete - a blank name or no geometry survives, and publishing is where that is
-refused; `clear` throws it away, and clearing one that is not there is not an error.
+refused; `clear` throws it away, and clearing one that is not there is not an error - `--json` prints
+`{"cleared": true|false}` to say which happened, as `clear_schema_draft` does, and a refusal (an unknown project) carries its code.
 
 `set --based-on V` records the schema version the draft was seeded from, which is what lets a reader
 see the draft is behind the active version. Unlike the classes and the note, an omitted `--based-on`

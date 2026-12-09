@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.cli._flow import run as cli_run
 from tests.surfaces import _world as world_
 from tests.surfaces._scenario import ALL
 from tests.surfaces.families import projects, schemas
@@ -180,15 +179,3 @@ def test_a_refused_write_changes_nothing(
 
     assert outcome["refused"]["code"] == scenario.refusal
     assert _snapshot(world) == before
-
-
-def test_the_cli_refuses_an_unknown_project_on_draft_clear_as_a_sentence_only(
-    tmp_path: Path,
-) -> None:
-    world = world_.build(tmp_path / "ws", "schema")
-
-    result = cli_run(world.root, "schema", "draft", "clear", "--project", "no-such-project")
-
-    assert result.exit_code == 1
-    assert "no-such-project" in result.stderr
-    assert result.stdout == ""
