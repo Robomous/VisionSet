@@ -26,6 +26,7 @@ from validate_skills import (
     ordered_tools,
     parse_call,
     served,
+    undocumented,
     validate,
 )
 
@@ -492,6 +493,36 @@ class IdentifierTest(unittest.TestCase):
         import re as _re
 
         self.assertEqual(set(_re.findall(r"`(delete_\w+)`", DESTRUCTIVE_SENTENCE)), set(HIDDEN))
+
+    def test_a_parameter_the_skill_never_names_is_reported(self) -> None:
+        listing = [
+            {"name": "propose", "inputSchema": {"properties": {"job_id": {}, "pose": {}}}},
+            {"name": "plan", "inputSchema": {"properties": {"job_id": {}}}},
+        ]
+        contract = served(listing)
+        self.assertEqual(undocumented(contract, "`propose(job_id, pose)`, `plan`", ["propose"]), [])
+        self.assertEqual(
+            undocumented(contract, "`propose(job_id)`", ["propose", "gone"]),
+            [
+                "propose takes 'pose', which the skill never names",
+                "gone is not a served tool",
+            ],
+        )
+
+    def test_a_stale_inference_parameter_is_caught_by_the_identifier_check(self) -> None:
+        listing = [
+            {"name": "propose", "inputSchema": {"properties": {"job_id": {}, "segmenter": {}}}}
+        ]
+        contract = served(listing)
+        self.assertEqual(identifiers("`propose(job_id, segmenter)`", contract), [])
+        stale = identifiers("`propose(job_id, segmenter_connection_id)`", contract)
+        self.assertEqual(
+            stale,
+            [
+                "`propose(job_id, segmenter_connection_id)`: propose takes no parameter "
+                "'segmenter_connection_id'"
+            ],
+        )
 
     def test_normalize_resolves_what_a_reader_sees(self) -> None:
         self.assertEqual(normalize("a\\_b \u2011x\u200b \u00a0"), "a_b -x  ")

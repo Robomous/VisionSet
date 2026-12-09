@@ -37,6 +37,7 @@ from test_launch_real import (
 from validate_skills import (
     DESTRUCTIVE_SENTENCE,
     HIDDEN,
+    INFERENCE_TOOLS,
     MISSING,
     READ_ONLY,
     SKILLS,
@@ -44,6 +45,7 @@ from validate_skills import (
     check_identifiers,
     ordered_tools,
     served,
+    undocumented,
 )
 
 WIDTH, HEIGHT = 640, 480
@@ -221,6 +223,9 @@ class SkillWorkflowTest(unittest.TestCase):
 
     def test_every_identifier_in_the_skills_is_served(self) -> None:
         self.assertEqual(check_identifiers(self.contract), [])
+
+    def test_the_inference_skill_names_every_parameter_of_its_tools(self) -> None:
+        self.assertEqual(undocumented(self.contract, skill("inference"), INFERENCE_TOOLS), [])
 
     def test_the_hidden_tools_are_what_the_flag_adds(self) -> None:
         script = next((self.root / "plugin data" / "runtimes").glob("*/venv/bin/visionset"))

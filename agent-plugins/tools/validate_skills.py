@@ -514,6 +514,33 @@ def check_identifiers(contract: Served, skills: Path = SKILLS) -> list[str]:
     return errors
 
 
+INFERENCE_TOOLS = (
+    "get_pre_label_plan",
+    "propose_annotations",
+    "accept_proposals",
+    "pre_label_job",
+    "pre_label_batch",
+    "pre_label_project",
+)
+
+
+def undocumented(contract: Served, text: str, tools: Iterable[str]) -> list[str]:
+    """A served parameter of `tools` that no code span of `text` names."""
+    named = {word for span in _SPAN.findall(normalize(text)) for word in _WORD.findall(span)}
+    errors = []
+    for tool in tools:
+        if tool not in contract.inputs:
+            errors.append(f"{tool} is not a served tool")
+            continue
+        declared = contract.inputs[tool].get("properties", {})
+        errors += [
+            f"{tool} takes {name!r}, which the skill never names"
+            for name in declared
+            if name not in named
+        ]
+    return errors
+
+
 def _section(text: str, section: str) -> list[str]:
     if f"## {section}" not in text.split("\n"):
         raise SkillError(f"no section {section!r}")
