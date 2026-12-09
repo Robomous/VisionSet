@@ -107,7 +107,7 @@ it in its stable order: by op, then version), and never inferred from the code t
 
 | Field | What it says |
 | --- | --- |
-| `parameters` | Every parameter the step carries, with its type (`float`, `int` or `bool`), default and range. `inert` marks one the step validates but the operation never reads. |
+| `parameters` | Every parameter the step carries, with its type (`float`, `int` or `bool`), default and range. `inert` marks one the step validates but the operation never reads: the operation is still applied, and `recipe operations` prints such a parameter as "no effect on this operation". |
 | `family` | `spatial` (moves pixels, and so labels) or `photometric` (changes pixel values only). |
 | `modalities` | What the operation can run on. `image` only; a scan is refused. |
 | `geometries` | What it can transform - read from `AUGMENT_GEOMETRIES`, the table the geometry transform refuses by, never restated. |

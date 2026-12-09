@@ -18,6 +18,7 @@ from tests.cli._flow import (
     workspace,
 )
 from tests.cli.test_export_commands import _labeled_release
+from typer.testing import CliRunner
 
 from visionset import wire
 from visionset.kernel.domain import recipe_preset
@@ -628,3 +629,78 @@ def test_assess_prints_each_class_before_and_after_a_balance(root: Path, tmp_pat
     assert "CLASS BEFORE AFTER TARGET sign 4 12 1000 bus 0 0 5" in text
     assert "Balance (class_target)" in text
     assert "No train label to copy for: bus." in text
+
+
+def test_create_says_variants_are_train_fold_only(root: Path) -> None:
+    name = project(root)
+
+    plain_flip = run(
+        root, "recipe", "create", "a", "-p", name, "--augment", "hflip", "--variants", "1"
+    )
+    resize_only = run(root, "recipe", "create", "b", "-p", name, "--resize", "letterbox:64x64")
+    balanced = run(
+        root,
+        "recipe", "create", "c", "-p", name,
+        "--augment", "hflip", "--variants", "2", "--balance", "uniform",
+    )  # fmt: skip
+
+    assert "1 augmented variant(s) per train-fold image; validation and test images get none." in (
+        plain_flip.output
+    )
+    assert "no augmented variants." in resize_only.output
+    assert "up to 2 augmented variant(s) per train-fold image" in balanced.output
+
+
+def test_operations_marks_an_unread_parameter_without_calling_the_operation_inactive() -> None:
+    printed = CliRunner().invoke(app, ["recipe", "operations"])
+    document = CliRunner().invoke(app, ["recipe", "operations", "--json"])
+
+    assert printed.exit_code == 0, printed.output
+    assert "the operation itself is still applied" in printed.output
+    assert "(inert)" not in printed.output
+    hflip = next(one for one in json.loads(document.stdout)["items"] if one["op"] == "hflip")
+    assert [(p["name"], p["inert"]) for p in hflip["parameters"]] == [("amount", True)]
+    rotate = next(one for one in json.loads(document.stdout)["items"] if one["op"] == "rotate")
+    assert {p["name"]: p["inert"] for p in rotate["parameters"]}["max_degrees"] is False
+
+
+def test_assess_and_export_split_source_images_from_train_variants(
+    root: Path, tmp_path: Path
+) -> None:
+    name, out = _labeled_release(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
+    argv = ("-p", name, "--release", "split", "-f", "ultralytics")
+    flags = ("--augment", "hflip", "--variants", "1")
+
+    assessed = payload(root, "recipe", "assess", *argv, *flags)
+    counts = assessed["counts"]
+    human = run(root, "recipe", "assess", *argv, *flags).output
+    exported = run(root, "export", *argv, "--out", str(out), "--recipe", _saved(root, name, flags))
+
+    base_train = counts["train_images"] - counts["augmented_files"]
+    assert counts["augmented_files"] == base_train
+    assert counts["train_images"] + counts["val_images"] + counts["test_images"] == (
+        counts["source_files"] + counts["augmented_files"]
+    )
+    assert f"Estimate, nothing written yet: {counts['source_files']} source image(s)" in human
+    assert (
+        f"train {counts['train_images']} ({base_train} source + "
+        f"{counts['augmented_files']} variant(s)), val {counts['val_images']}, "
+        f"test {counts['test_images']}; val and test get no variants."
+    ) in human
+    assert "augmented variant(s), written for the train fold only." in exported.output
+    for fold in ("val", "test"):
+        assert not list((out / "labels" / fold).glob("*-aug*"))
+
+
+def test_assess_of_a_resize_only_recipe_reports_no_variants(root: Path, tmp_path: Path) -> None:
+    name, _ = _labeled_release(root, tmp_path)
+    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
+
+    human = run(
+        root, "recipe", "assess", "-p", name, "--release", "split", "-f", "ultralytics",
+        "--resize", "stretch:64x64",
+    ).output  # fmt: skip
+
+    assert "plus 0 augmented variant(s)" in human
+    assert "(" in human and "+ 0 variant(s))" in human

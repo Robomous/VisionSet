@@ -229,7 +229,8 @@ def export(
     if result.preprocessing is not None:
         note(
             f"Recipe {recipe!r} applied: {result.source_file_count} source image(s), "
-            f"{result.augmented_file_count} augmented variant(s)."
+            f"{result.augmented_file_count} augmented variant(s), "
+            "written for the train fold only."
         )
     # On stderr with the rest of the prose, so `visionset export ... | xargs`
     # still gets exactly the directory. Named classes with a count rather than a
