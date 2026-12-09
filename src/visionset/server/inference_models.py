@@ -79,6 +79,28 @@ class RuntimeReasonOut(BaseModel):
     message: str
 
 
+class DeviceOut(BaseModel):
+    """A device the runtime reported."""
+
+    id: str
+    kind: str
+    #: CUDA's logical index.
+    index: int | None
+    name: str | None
+    memory_bytes: int | None
+    #: The GPU's UUID, as `nvidia-smi -L` prints it.
+    uuid: str | None
+
+
+class DeviceProbeOut(BaseModel):
+    """`status`: `not_probed`, `probed`, `no_accelerator`, `runtime_not_installed`,
+    `unsupported_platform` or `probe_failed`. A listing never probes."""
+
+    status: str
+    cuda_visible_devices: str | None
+    devices: list[DeviceOut]
+
+
 class RuntimeProfileOut(BaseModel):
     """This machine's local inference runtime.
 
@@ -101,6 +123,7 @@ class RuntimeProfileOut(BaseModel):
     #: Installed version of each runtime package, `null` when absent.
     versions: dict[str, str | None]
     devices: list[str] | None
+    device_probe: DeviceProbeOut
     reasons: list[RuntimeReasonOut]
 
     @classmethod
@@ -113,7 +136,22 @@ class RuntimeProfileOut(BaseModel):
             python=profile.python_version,
             implementation=profile.implementation,
             versions=dict(profile.versions),
-            devices=None if profile.devices is None else list(profile.devices),
+            devices=None if profile.enumerated is None else list(profile.enumerated),
+            device_probe=DeviceProbeOut(
+                status=profile.probe,
+                cuda_visible_devices=profile.cuda_visible_devices,
+                devices=[
+                    DeviceOut(
+                        id=one.id,
+                        kind=one.kind,
+                        index=one.index,
+                        name=one.name,
+                        memory_bytes=one.memory_bytes,
+                        uuid=one.uuid,
+                    )
+                    for one in profile.device_details
+                ],
+            ),
             reasons=[
                 RuntimeReasonOut(code=one.code, message=one.message) for one in profile.reasons
             ],

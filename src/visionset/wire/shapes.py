@@ -1015,6 +1015,23 @@ class RuntimeReason(TypedDict):
 
 
 @closed
+class Device(TypedDict):
+    id: str
+    kind: str
+    index: int | None
+    name: str | None
+    memory_bytes: int | None
+    uuid: str | None
+
+
+@closed
+class DeviceProbe(TypedDict):
+    status: str
+    cuda_visible_devices: str | None
+    devices: list[Device]
+
+
+@closed
 class RuntimeProfile(TypedDict):
     tier: str
     platform: str
@@ -1024,6 +1041,7 @@ class RuntimeProfile(TypedDict):
     implementation: str
     versions: dict[str, str | None]
     devices: list[str] | None
+    device_probe: DeviceProbe
     reasons: list[RuntimeReason]
 
 

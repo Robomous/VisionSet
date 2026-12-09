@@ -464,6 +464,7 @@ export async function serveVisualApi(page: Page, options: VisualOptions = {}): P
             implementation: "cpython",
             versions: {},
             devices: null,
+            device_probe: { status: "not_probed", cuda_visible_devices: null, devices: [] },
             reasons: [],
           },
         } satisfies Wire["ProviderPage"],

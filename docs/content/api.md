@@ -161,7 +161,7 @@ POST   /inference/connections/{connection_id}/test-endpoint  test an HTTP connec
 POST   /inference/connections/{connection_id}/download    launch   ?repair=true re-fetches damaged files
 POST   /inference/connections/{connection_id}/check-integrity   launch
 GET    /inference/download-size                           ?model_id=&model_revision=
-GET    /inference/providers                               which models the installation can run, this machine's runtime profile, and whether each can run here
+GET    /inference/providers                               which models the installation can run, this machine's runtime profile (`runtime.device_probe` is `not_probed`; this route never probes), and whether each can run here
 POST   /inference/suggest                                 a shape under some points
 POST   /inference/detect                                  every instance of one class, nothing written
 

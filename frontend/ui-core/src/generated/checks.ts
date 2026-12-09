@@ -522,11 +522,17 @@ export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
   /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "offers": [false, mapOf(arrayOf(checkOfferOut))], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);
 
+export const checkDeviceOut: Check<Schemas["DeviceOut"]> =
+  /*#__PURE__*/ object({ "id": [true, isString], "index": [true, either([isInteger, isNull] as const)], "kind": [true, isString], "memory_bytes": [true, either([isInteger, isNull] as const)], "name": [true, either([isString, isNull] as const)], "uuid": [true, either([isString, isNull] as const)] } as const);
+
+export const checkDeviceProbeOut: Check<Schemas["DeviceProbeOut"]> =
+  /*#__PURE__*/ object({ "cuda_visible_devices": [true, either([isString, isNull] as const)], "devices": [true, arrayOf(checkDeviceOut)], "status": [true, isString] } as const);
+
 export const checkRuntimeReasonOut: Check<Schemas["RuntimeReasonOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
 
 export const checkRuntimeProfileOut: Check<Schemas["RuntimeProfileOut"]> =
-  /*#__PURE__*/ object({ "architecture": [true, isString], "devices": [true, either([arrayOf(isString), isNull] as const)], "implementation": [true, isString], "platform": [true, isString], "platform_label": [true, isString], "python": [true, isString], "reasons": [true, arrayOf(checkRuntimeReasonOut)], "tier": [true, isString], "versions": [true, mapOf(either([isString, isNull] as const))] } as const);
+  /*#__PURE__*/ object({ "architecture": [true, isString], "device_probe": [true, checkDeviceProbeOut], "devices": [true, either([arrayOf(isString), isNull] as const)], "implementation": [true, isString], "platform": [true, isString], "platform_label": [true, isString], "python": [true, isString], "reasons": [true, arrayOf(checkRuntimeReasonOut)], "tier": [true, isString], "versions": [true, mapOf(either([isString, isNull] as const))] } as const);
 
 export const checkProviderPage: Check<Schemas["ProviderPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkProviderOut)], "runtime": [true, checkRuntimeProfileOut], "total": [true, isInteger] } as const);

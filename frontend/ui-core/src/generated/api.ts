@@ -6350,6 +6350,37 @@ export interface components {
             phrase: string;
         };
         /**
+         * DeviceOut
+         * @description A device the runtime reported.
+         */
+        DeviceOut: {
+            /** Id */
+            id: string;
+            /** Index */
+            index: number | null;
+            /** Kind */
+            kind: string;
+            /** Memory Bytes */
+            memory_bytes: number | null;
+            /** Name */
+            name: string | null;
+            /** Uuid */
+            uuid: string | null;
+        };
+        /**
+         * DeviceProbeOut
+         * @description `status`: `not_probed`, `probed`, `no_accelerator`, `runtime_not_installed`,
+         *     `unsupported_platform` or `probe_failed`. A listing never probes.
+         */
+        DeviceProbeOut: {
+            /** Cuda Visible Devices */
+            cuda_visible_devices: string | null;
+            /** Devices */
+            devices: components["schemas"]["DeviceOut"][];
+            /** Status */
+            status: string;
+        };
+        /**
          * DistortionBody
          * @description OpenCV radial-tangential distortion coefficients.
          */
@@ -9083,6 +9114,7 @@ export interface components {
         RuntimeProfileOut: {
             /** Architecture */
             architecture: string;
+            device_probe: components["schemas"]["DeviceProbeOut"];
             /** Devices */
             devices: string[] | null;
             /** Implementation */

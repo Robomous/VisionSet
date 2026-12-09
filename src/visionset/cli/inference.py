@@ -305,18 +305,63 @@ def _provider_rows(
     return rows
 
 
+_PROBE_PHRASES: Final = {
+    "not_probed": "not probed (add --probe-devices to enumerate them)",
+    "runtime_not_installed": "not probed, the local inference runtime is not installed",
+    "unsupported_platform": "not probed, the local inference runtime does not run here",
+    "probe_failed": "probe failed",
+}
+
+
+def _devices_phrase(profile: shapes.RuntimeProfile) -> str:
+    status = profile["device_probe"]["status"]
+    if status in _PROBE_PHRASES:
+        return _PROBE_PHRASES[status]
+    found = ", ".join(profile["devices"] or [])
+    return f"{found} (no GPU found)" if status == "no_accelerator" else found
+
+
+def _device_lines(probe: shapes.DeviceProbe) -> list[str]:
+    if probe["status"] not in {"probed", "no_accelerator"}:
+        return []
+    lines = ["Detected devices (a connection's --device takes the id):"]
+    for one in probe["devices"]:
+        extra = [f"index {one['index']}"] if one["index"] is not None else []
+        if one["id"] == "cuda":
+            extra.append("also cuda:0")
+        if one["name"]:
+            extra.append(one["name"])
+        if one["uuid"]:
+            extra.append(f"GPU-{one['uuid']}")
+        if one["memory_bytes"]:
+            extra.append(f"{one['memory_bytes'] / 2**30:.1f} GiB")
+        lines.append(f"  {one['id']}" + (f"  ({'; '.join(extra)})" if extra else ""))
+    if probe["cuda_visible_devices"] is not None:
+        lines.append(
+            f"CUDA_VISIBLE_DEVICES={probe['cuda_visible_devices']!r}: cuda indexes are the "
+            "logical ones this process sees; match a GPU to `nvidia-smi -L` by its UUID."
+        )
+    lines.append(
+        "A detected device is not model readiness: a connection still has to pass the "
+        "runtime check for its model, and none falls back to the CPU."
+    )
+    return lines
+
+
 def _runtime_summary(listing: shapes.ProviderListing) -> list[str]:
     """What this machine's runtime is, and why any curated model cannot run on it."""
     profile = listing["runtime"]
     versions = ", ".join(
         f"{name} {found}" for name, found in profile["versions"].items() if found is not None
     )
-    devices = ", ".join(profile["devices"] or []) or "not probed"
+    probe = profile["device_probe"]
+    devices = _devices_phrase(profile)
     lines = [
         f"Local runtime: {profile['tier']} on {profile['platform_label']}, "
         f"Python {profile['python']} ({versions or 'nothing installed'}); devices: {devices}"
     ]
     lines.extend(reason["message"] for reason in profile["reasons"])
+    lines.extend(_device_lines(probe))
     for item in listing["items"]:
         for entry in item["curated"]:
             verdict = entry["runtime"]
@@ -328,7 +373,19 @@ def _runtime_summary(listing: shapes.ProviderListing) -> list[str]:
 
 
 @inference_app.command("providers")
-def inference_providers(json_out: JsonOption = False) -> None:
+def inference_providers(
+    json_out: JsonOption = False,
+    probe_devices: Annotated[
+        bool,
+        typer.Option(
+            "--probe-devices",
+            help=(
+                "Also enumerate the devices the local runtime can use (imports torch and "
+                "asks the driver; loads no model, downloads nothing)."
+            ),
+        ),
+    ] = False,
+) -> None:
     """The installed drivers, the models each offers by name, and whether each runs here.
 
     A ``provider_id`` here is what ``create --provider`` takes, and a model and
@@ -339,8 +396,14 @@ def inference_providers(json_out: JsonOption = False) -> None:
     The RUNTIME column is ``ok`` or the code a local run of that model would be
     refused with on this machine; the reasons, and this machine's runtime profile,
     are printed on stderr. ``--json`` carries both under ``runtime``.
+
+    Devices are not probed unless ``--probe-devices`` is given, because that imports
+    the local runtime and asks the GPU driver. The probe lists the ids a connection's
+    ``--device`` takes, with GPU names; ``runtime.device_probe.status`` says whether
+    it ran, found only the CPU, or could not run.
     """
-    listing = wire.provider_listing(registered().providers, runtime.listed())
+    profile = runtime.probe_devices() if probe_devices else runtime.listed()
+    listing = wire.provider_listing(registered().providers, profile)
     if json_out:
         document(listing)
         return
