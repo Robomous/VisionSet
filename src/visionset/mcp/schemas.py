@@ -35,7 +35,12 @@ from pydantic import ConfigDict, Field, StrictBool, with_config
 from typing_extensions import TypedDict
 
 from visionset import wire
-from visionset.kernel.domain import DraftLabelClass, LabelClass, SchemaProvenance
+from visionset.kernel.domain import (
+    IMPLEMENTED_GEOMETRIES,
+    DraftLabelClass,
+    LabelClass,
+    SchemaProvenance,
+)
 from visionset.kernel.services import (
     ProjectService,
     SchemaDraftService,
@@ -258,6 +263,22 @@ def preview_schema_change(project: ProjectRef, classes: ClassesParam) -> shapes.
         resolved = ProjectService(workspace).resolve(project)
         preview = SchemaService(workspace).preview(resolved.id, classes)
     return wire.schema_change_preview(preview)
+
+
+class Geometry(TypedDict):
+    """One geometry an annotation can carry."""
+
+    name: str
+
+
+def list_geometries() -> shapes.Page[Geometry]:
+    """List every geometry an annotation can carry on this server, by name.
+
+    Each `name` is a value a label class's `geometries` accepts; a schema
+    naming one outside this list is refused when saved. The set is a property
+    of this build, the same for every project.
+    """
+    return wire.page([Geometry(name=g) for g in sorted(IMPLEMENTED_GEOMETRIES)])
 
 
 def list_blocking_assets(

@@ -1,9 +1,9 @@
 # usage: from visionset.mcp import tracks
 """Track tools: follow one object through the frame occurrences of a sequence source.
 
-There is no ``get_track``: every write answers the whole track, and
-``list_tracks`` reads them all for a source, which is where an agent finds a
-track id in the first place.
+Every write answers the whole track; ``list_tracks`` reads them all for a
+source, which is where an agent finds a track id in the first place, and
+``get_track`` rereads one by id.
 
 ``delete_track`` has no ``confirm``, on ``delete_annotations``' rationale: the
 job write gate is the guard, so once the batch holding a track's observations
@@ -94,6 +94,13 @@ def list_tracks(source_id: SourceRef) -> shapes.Page[shapes.Track]:
     with opened_workspace() as workspace:
         found = TrackService(workspace).list(identifier(source_id, what="source_id"))
     return wire.page([wire.track(t) for t in found])
+
+
+def get_track(track_id: TrackRef) -> shapes.Track:
+    """Read one track: its class, source and every observation in position order."""
+    with opened_workspace() as workspace:
+        found = TrackService(workspace).get(identifier(track_id, what="track_id"))
+    return wire.track(found)
 
 
 def get_track_status(

@@ -77,6 +77,7 @@ visionset annotation delete JOB_ID ANNOTATION_ID...
 visionset track occurrences|list --source SOURCE_ID
 visionset track occurrences --asset ASSET_ID
 visionset track show TRACK_ID
+visionset track proposals JOB_ID [--run RUN_ID]          # reads a recorded run; writes nothing
 visionset track status TRACK_ID --batch BATCH_ID
 visionset track create --source SOURCE_ID --class C [--external-id X]
 visionset track start --job JOB_ID --occurrence OCCURRENCE_ID --annotation ANNOTATION_ID
@@ -110,6 +111,10 @@ visionset recipe list|show NAME|update NAME|delete NAME --project P
 visionset recipe operations                              # no --workspace: the registered augmentations
 visionset recipe presets                                 # no --workspace: the ready-made recipes
 visionset format list                                    # no --workspace: it opens nothing
+visionset geometry list                                  # no --workspace: the shapes this build can store
+visionset background-job list [--state STATE]            # read-only: queued machine work
+visionset background-job show JOB_ID
+visionset background-job artifact JOB_ID [--out PATH]    # a succeeded export's archive; never overwrites
 visionset format matrix                                  # every format, each direction, and what backs it
 visionset target list                                    # the models a release can be exported for
 
@@ -1062,9 +1067,9 @@ Use the comparison below to find which surface offers an operation.
 | Capability | Reachable over |
 | --- | --- |
 | Model-suggested bounds | REST |
-| Ingest jobs, video imports, background jobs, and the home summary | REST |
+| Ingest jobs, video imports, background-job cancellation, and the home summary | REST |
 
-The CLI does not expose these. `job mark` moves progress and writes no labels; labels are
+`background-job` only reads: it lists, shows and downloads the archive of a succeeded job, and cancels nothing (`job cancel-pre-label` stops a pre-labeling run). `track proposals` reads a run recorded by REST or MCP; `track propose` on the CLI still runs inline and records no run, so it answers once. The CLI does not expose the rest. `job mark` moves progress and writes no labels; labels are
 written by `annotation` and `pre-label`.
 
 ### Not on REST or MCP

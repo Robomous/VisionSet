@@ -35,7 +35,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Create and edit annotations | yes | yes | `annotation add`, `annotation update`, `annotation delete`, `annotation list` (a JSON payload from a file or stdin) | `add_annotations`, `update_annotations`, `delete_annotations` |
 | See the image | yes | yes | `asset content`, `asset thumbnail` (a file written with `--output`) | `get_asset_image` |
 | View a scan | a 3D view | `GET .../points` (thinned points) | `asset points` (the same buffer, written with `--output`) | `get_asset_image` (the top-down thumbnail only) |
-| Tracks across frame occurrences in a sequence | The annotator's Tracks popover | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `*_track`, `*_tracks`, `get_track_status` |
+| Tracks across frame occurrences in a sequence | The annotator's Tracks popover | `.../occurrences`, `.../tracks`, writes under `/jobs/{id}/tracks` | `track ...` | `list_frame_occurrences`, `list_asset_occurrences`, `get_track`, `*_track`, `*_tracks`, `get_track_status` |
 | Camera calibration of a source or an asset | - | `GET/PUT/DELETE .../calibration` | `calibration show/set/clear` | `get_calibration`, `set_calibration`, `clear_calibration` |
 | Pre-label with a model | yes | yes | `batch pre-label`, `job pre-label` | `pre_label_batch`, `pre_label_job` |
 | Cancel a pre-labeling run, wherever it was started | no | `POST /background-jobs/{id}/cancel`, with the id from `pre_label_run.job_id` | `job cancel-pre-label` | `cancel_pre_label`, or cancel the request |

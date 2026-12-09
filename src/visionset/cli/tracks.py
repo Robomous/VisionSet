@@ -38,6 +38,7 @@ from visionset.kernel.domain import (
     TrackingMode,
     TrackProposal,
     TrackProposalOrigin,
+    TrackProposalSet,
 )
 from visionset.kernel.services import InferenceConnectionService, SourceService, TrackService
 
@@ -447,6 +448,10 @@ def track_propose(
     if json_out:
         document(wire.track_proposal_set(proposed))
         return
+    _print_proposals(proposed)
+
+
+def _print_proposals(proposed: TrackProposalSet) -> None:
     table(
         _PROPOSAL_COLUMNS,
         [
@@ -471,6 +476,28 @@ def track_propose(
         f"{proposed.detections_unlinked} detection(s) in no proposed track.{stopped} "
         "Nothing written."
     )
+
+
+@track_app.command("proposals")
+def track_proposals(
+    job: Annotated[UUID, typer.Argument(help="The job, by id.")],
+    run: Annotated[
+        UUID | None,
+        typer.Option("--run", help="The tracking run, by id. Default: the job's newest run."),
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Read the tracks a finished tracking run of the job proposed. Writes nothing.
+
+    The JSON is the document `track accept-proposals` takes, with the run's id added.
+    """
+    with opened_workspace(workspace) as service:
+        found = TrackService(service).proposals(job, run)
+    if json_out:
+        document(wire.track_proposal_run(found.run_id, found.proposals))
+        return
+    _print_proposals(found.proposals)
 
 
 @track_app.command("accept-proposals")
