@@ -38,6 +38,7 @@ import typer
 from pydantic import ValidationError
 
 from visionset.cli._output import document, json_requested
+from visionset.cli._shapes import Refusal
 from visionset.kernel import (
     DestructiveSchemaChange,
     ExportBudgetExceeded,
@@ -285,5 +286,6 @@ def _report(
     shown: str | None = None,
 ) -> None:
     if json_requested():
-        document({"error": {"code": code, "message": message, "detail": detail}})
+        refusal: Refusal = {"error": {"code": code, "message": message, "detail": detail}}
+        document(refusal)
     typer.secho(f"Error: {shown or message}", err=True, fg=typer.colors.RED)

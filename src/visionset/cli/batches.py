@@ -50,6 +50,7 @@ from visionset.cli._errors import EXIT_DOMAIN_ERROR
 from visionset.cli._output import NEVER, JsonOption, document, note, row, table, widths
 from visionset.cli._progress import Progress
 from visionset.cli._resolve import ProjectOption
+from visionset.cli._shapes import CompletedBatch, FinishedBatch
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import (
@@ -938,7 +939,11 @@ def batch_complete(
         entered = _promoted(service, completed, quiet=json_out) if promote else None
         payload = batch_document(service, completed)
     if json_out:
-        document(payload if entered is None else {"batch": payload, "promoted": entered})
+        if entered is None:
+            document(payload)
+        else:
+            both: CompletedBatch = {"batch": payload, "promoted": entered}
+            document(both)
         return
     typer.echo(str(completed.id))
 
@@ -998,7 +1003,7 @@ def batch_finish(
         entered = _promoted(service, completed, quiet=json_out) if promote else None
         payload = batch_document(service, completed)
     if json_out:
-        body: dict[str, object] = {"batch": payload, "jobs_completed": finished.jobs_completed}
+        body: FinishedBatch = {"batch": payload, "jobs_completed": finished.jobs_completed}
         if entered is not None:
             body["promoted"] = entered
         document(body)

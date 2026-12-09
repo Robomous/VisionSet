@@ -1,7 +1,8 @@
 """The public SDK, CLI and MCP surfaces match their committed snapshots.
 
-A change to a name, a parameter, a type or a default that users call fails here until the
-snapshot is regenerated, which puts the change in the diff for review. The policy a change is
+A change to a name, a parameter, a type or a default that users call, or to the shape of an
+MCP result or a `--json` document, fails here until the snapshot is regenerated, which puts
+the change in the diff for review. The policy a change is
 judged by is `docs/content/compatibility.md`.
 """
 
@@ -42,7 +43,7 @@ def _golden(script: ModuleType, surface: str) -> Path:
     return script.OUTPUT_DIR / f"{surface}.json"
 
 
-@pytest.mark.parametrize("surface", ["sdk", "cli", "mcp"])
+@pytest.mark.parametrize("surface", ["sdk", "cli", "mcp", "mcp_outputs", "cli_json"])
 def test_the_surface_matches_its_committed_snapshot(script: ModuleType, surface: str) -> None:
     committed = _golden(script, surface).read_text(encoding="utf-8")
 

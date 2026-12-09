@@ -10,8 +10,8 @@ a test rather than a promise: an unannounced change to a public surface fails CI
 | --- | --- | --- |
 | **SDK** | The service classes exported from `visionset.kernel.services` (`__all__`), their public methods and properties, the exceptions in `visionset.kernel.errors`, and `visionset.kernel.error_codes`. | `tests/fixtures/public_surface/sdk.json` |
 | **REST API** | The operations, parameters, request bodies and response bodies in [`openapi.json`](../../openapi.json). | `openapi.json` and `tests/server/test_openapi_contract.py` ([api.md](api.md)) |
-| **CLI** | Every command path, argument, option, its type, default, choices and flag-ness, as `visionset --help` lists them. Exit codes and the `--json` output shapes, which are the wire's. | `tests/fixtures/public_surface/cli.json` |
-| **MCP** | Tool names and their input schemas, the default read/write/destroy annotation, and the top-level keys a result carries. | `tests/fixtures/public_surface/mcp.json` |
+| **CLI** | Every command path, argument, option, its type, default, choices and flag-ness, as `visionset --help` lists them. Exit codes, and the document each `--json` command prints and its refusal, nested fields included. | `tests/fixtures/public_surface/cli.json` and `cli_json.json` |
+| **MCP** | Tool names and their input schemas, the default read/write/destroy annotation, and the whole structured result each tool declares: nested fields, their types, nullability and requiredness, list items, and the refusal alternative. | `tests/fixtures/public_surface/mcp.json` and `mcp_outputs.json` |
 | **Error codes** | The `code` on every refusal, on every surface. | [error-codes.md](error-codes.md), which is generated |
 
 Anything else is **not** public and may change in any release without notice: underscore-prefixed
@@ -78,10 +78,35 @@ from the code itself: names, parameter kinds, annotations, defaults, choices and
 never prose. `tests/surfaces/test_public_surface_snapshots.py` regenerates each in process and
 compares it, so a drifted surface fails with the command to run.
 
+Two more files pin what the surfaces answer:
+
+- `mcp_outputs.json` holds every tool's output schema as the server publishes it, with and
+  without the destructive tools registered. A shape several tools share is written once under
+  `$defs` and referenced by name.
+- `cli_json.json` holds the contract of every command that offers `--json`, and the refusal
+  document every one of them prints. It is derived from the type each command's document
+  already has (a `visionset.wire` shape, the matching MCP result, or a document only the CLI
+  prints, declared in `visionset.cli._shapes`), named per command in the script's `CLI_JSON`.
+  A command whose output is not a document of its own is listed with a reason instead: the
+  release manifest is streamed as stored, so it is `transport`. The pre-label commands'
+  report is listed as `undeclared` until it has a type. Adding `--json` to a command that
+  `CLI_JSON` does not name fails generation.
+
+Both drop descriptions, titles and examples, and sort lists whose order carries no meaning,
+such as `required`, `enum` and the alternatives of `anyOf`. Rewording a tool description or a
+docstring therefore changes neither file. A property whose *name* is `description` or `title` is
+a field and stays. Because each test compares against the committed file rather than against a
+schema generated now, an implementation and its declared type that change together still fail.
+
 A change to a public surface therefore:
 
 1. Regenerate with `uv run python scripts/export_public_surface.py` and commit the diff. The
-   diff is what a reviewer reads, and removed or changed lines are the breaking ones.
+   diff is what a reviewer reads, and removed or changed lines are the breaking ones. In
+   `mcp_outputs.json` and `cli_json.json`, a new property in a result is additive. These are
+   breaking: a removed or renamed property, a changed `type`, a name added to `required` in an
+   input or removed from it in a result, a `null` alternative added to a result field, and an
+   `enum` that loses a member. A shared shape renamed under `$defs`, with the same body, is not
+   a change to the wire.
 2. Add a [release-note fragment](../../CONTRIBUTING.md#release-notes) in `changelog.d/` under
    `added`, `changed`, `deprecated` or `removed`.
 3. If it is breaking, follow the version and deprecation rules on this page, and say in the

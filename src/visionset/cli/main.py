@@ -10,6 +10,7 @@ from typer.core import TyperGroup
 from visionset import __version__
 from visionset.cli._errors import unexpected_failure
 from visionset.cli._output import document, reset_json_requested
+from visionset.cli._shapes import Refusal
 from visionset.cli.annotations import annotation_app
 from visionset.cli.assets import asset_app
 from visionset.cli.background_jobs import background_job_app
@@ -59,7 +60,10 @@ class _Root(TyperGroup):
                 typer_exc: Any = exc
                 typer_exc.show()
                 message = typer_exc.format_message()
-                document({"error": {"code": "USAGE_ERROR", "message": message, "detail": None}})
+                refusal: Refusal = {
+                    "error": {"code": "USAGE_ERROR", "message": message, "detail": None}
+                }
+                document(refusal)
                 raise typer.Exit(code=typer_exc.exit_code) from exc
             raise
         except (typer.Exit, typer.Abort):

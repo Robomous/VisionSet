@@ -27,6 +27,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import JsonOption, document, moment, note, table
+from visionset.cli._shapes import IssuedToken
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.kernel.services import TokenService
 
@@ -55,7 +56,8 @@ def token_create(
         root = service.root
     note(f"Created token {issued.token.name!r} in {root}.")
     if json_out:
-        document({**wire.token(issued.token), "secret": issued.secret})
+        shown: IssuedToken = {**wire.token(issued.token), "secret": issued.secret}
+        document(shown)
     else:
         typer.echo(issued.secret)
     typer.secho(
