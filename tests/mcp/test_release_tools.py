@@ -8,7 +8,15 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.mcp._flow import BBOX, SCHEMA_CLASSES, call, error, open_batch, payload
+from tests.mcp._flow import (
+    BBOX,
+    SCHEMA_CLASSES,
+    call,
+    error,
+    open_batch,
+    payload,
+    schema,
+)
 
 from visionset import wire
 from visionset.formats._targets import self_target
@@ -1095,3 +1103,180 @@ def test_publishing_refuses_a_member_emptied_in_an_open_batch_whatever_the_conse
     assert "`allow_unreviewed` does not lift" in refused["hint"]
     assert refused["detail"]["batches"][0]["asset_ids"] == [asset_id]
     assert payload(call("list_releases", project=project))["items"] == []
+
+
+# --- preview_split -------------------------------------------------------------
+
+THIRDS: dict[str, Any] = {"train": 0.5, "val": 0.25, "test": 0.25, "seed": 3}
+
+
+def test_a_split_preview_is_the_wire_shape_and_carries_no_release_identity(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=4)
+
+    preview = payload(call("preview_split", project=named, split=THIRDS))
+
+    assert set(preview) == {
+        "dataset_id",
+        "project_id",
+        "schema_version",
+        "asset_count",
+        "annotation_count",
+        "unreviewed_asset_count",
+        "report",
+    }
+    assert (preview["asset_count"], preview["annotation_count"]) == (4, 4)
+    assert preview["unreviewed_asset_count"] == 0
+    assert preview["report"]["recipe"]["seed"] == 3
+    assert not {"id", "tag", "manifest_hash"} & set(preview)
+
+
+def test_a_split_preview_is_the_report_the_published_release_gives(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=6)
+    recipes = [THIRDS, {**THIRDS, "seed": 8}, {**THIRDS, "group_by": "group_label"}]
+
+    for index, recipe in enumerate(recipes):
+        preview = payload(call("preview_split", project=named, split=recipe))
+        payload(call("publish_release", project=named, tag=f"v{index}", split=recipe))
+        report = payload(call("get_split_report", project=named, tag=f"v{index}"))
+        assert preview["report"] == report
+
+
+def test_a_split_preview_stores_nothing_and_needs_no_free_tag(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=4)
+    blobs = tmp_path / "ws" / "blobs"
+
+    def stored() -> list[str]:
+        return sorted(str(path) for path in blobs.rglob("*") if path.is_file())
+
+    before = stored()
+    assert before
+    first = payload(call("preview_split", project=named, split=THIRDS))
+    assert payload(call("preview_split", project=named, split=THIRDS)) == first
+    assert stored() == before
+    assert payload(call("list_releases", project=named))["items"] == []
+
+    payload(call("publish_release", project=named, tag="v1.0", split=THIRDS))
+    assert payload(call("preview_split", project=named, split=THIRDS)) == first
+    assert len(payload(call("list_releases", project=named))["items"]) == 1
+
+
+def test_a_split_preview_warns_with_the_stable_codes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2)
+
+    preview = payload(
+        call("preview_split", project=named, split={"train": 0.8, "val": 0.1, "test": 0.1})
+    )
+
+    assert [warning["code"] for warning in preview["report"]["warnings"]] == [
+        "too_few_units",
+        "empty_fold",
+        "empty_fold",
+    ]
+
+
+def test_a_split_preview_refuses_invalid_recipes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2)
+    sequence: dict[str, Any] = {"train": 0.7, "val": 0.15, "test": 0.15, "group_by": "sequence"}
+
+    assert call(
+        "preview_split", project=named, split={"train": 0.5, "val": 0.2, "test": 0.2}
+    ).is_error
+    assert call("preview_split", project=named, split={**sequence, "group_by": "scene"}).is_error
+    assert call("preview_split", project=named, split=sequence).is_error
+    refusal = error(call("preview_split", project=named, split={**sequence, "block_size": 5}))
+    assert refusal["code"] == "SEQUENCE_SPLIT_REFUSED"
+
+
+def test_a_split_preview_of_a_dataset_with_nothing_in_it_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+
+    refused = error(call("preview_split", project=named, split=THIRDS))
+
+    assert refused["code"] == "EMPTY_RELEASE"
+
+
+def test_a_split_preview_refuses_unreviewed_work_until_the_human_consents(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    asset_id = payload(call("next_pending_assets", job_id=job_id, count=1))["items"][0]["id"]
+    payload(
+        call(
+            "add_annotations",
+            job_id=job_id,
+            annotations=[
+                {
+                    "asset_id": asset_id,
+                    "label_class": "sign",
+                    "geometry": BBOX,
+                    "provenance": "human",
+                }
+            ],
+        )
+    )
+    payload(call("complete_job", job_id=job_id))
+    payload(call("complete_batch", batch_id=batch_id))
+    payload(call("promote_batch", batch_id=batch_id))
+    project = payload(call("get_batch", batch_id=batch_id))["project_id"]
+    correction = str(
+        payload(call("create_correction_batch", batch_id=batch_id, name="fixes"))["id"]
+    )
+    fix_job = str(payload(call("approve_batch", batch_id=correction))["jobs"][0]["id"])
+    payload(call("start_batch", batch_id=correction))
+    payload(call("set_asset_progress", job_id=fix_job, asset_id=asset_id, progress="skipped"))
+
+    refused = error(call("preview_split", project=project, split=THIRDS))
+
+    assert refused["code"] == "RELEASE_HAS_UNREVIEWED_WORK"
+    assert refused["retry_with"] == "allow_unreviewed"
+    consented = payload(call("preview_split", project=project, split=THIRDS, allow_unreviewed=True))
+    assert consented["unreviewed_asset_count"] == 1
+    assert payload(call("list_releases", project=project))["items"] == []
+
+
+def test_a_split_preview_refuses_a_member_emptied_in_an_open_batch_whatever_the_consent(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _, batch_id, job_id = open_batch(monkeypatch, tmp_path, count=1)
+    asset_id = payload(call("next_pending_assets", job_id=job_id, count=1))["items"][0]["id"]
+    payload(
+        call(
+            "add_annotations",
+            job_id=job_id,
+            annotations=[
+                {
+                    "asset_id": asset_id,
+                    "label_class": "sign",
+                    "geometry": BBOX,
+                    "provenance": "human",
+                }
+            ],
+        )
+    )
+    payload(call("complete_job", job_id=job_id))
+    payload(call("complete_batch", batch_id=batch_id))
+    payload(call("promote_batch", batch_id=batch_id))
+    project = payload(call("get_batch", batch_id=batch_id))["project_id"]
+    correction = str(
+        payload(call("create_correction_batch", batch_id=batch_id, name="fixes"))["id"]
+    )
+    fix_job = str(payload(call("approve_batch", batch_id=correction))["jobs"][0]["id"])
+    payload(call("start_batch", batch_id=correction))
+    (label,) = payload(call("list_asset_annotations", job_id=fix_job, asset_id=asset_id))["items"]
+    payload(call("delete_annotations", job_id=fix_job, annotation_ids=[label["id"]]))
+
+    refused = error(call("preview_split", project=project, split=THIRDS, allow_unreviewed=True))
+
+    assert refused["code"] == "RELEASE_HAS_DELETED_LABELS"

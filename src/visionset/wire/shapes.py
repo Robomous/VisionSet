@@ -963,6 +963,17 @@ class SplitReport(TypedDict):
 
 
 @closed
+class SplitPreview(TypedDict):
+    dataset_id: str
+    project_id: str
+    schema_version: int
+    asset_count: int
+    annotation_count: int
+    unreviewed_asset_count: int
+    report: SplitReport
+
+
+@closed
 class Token(TypedDict):
     name: str
     created_at: str

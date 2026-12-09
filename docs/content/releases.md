@@ -18,6 +18,7 @@ with WorkspaceService.open("./road-signs") as workspace:
     releases.verify(release.id)  # re-read and re-hash everything it names
     releases.assignment(release.id)  # the recipe, materialized over the frozen asset set
     releases.split_report(release.id)  # what that cut came to, per fold, with its warnings
+    releases.preview_split(dataset.id, recipe)  # the same report before publishing; stores nothing
     releases.list(dataset.id)  # every release of that dataset, oldest first
 ```
 
@@ -542,6 +543,79 @@ scans: an image format is handed only the images, and a cut by count over fewer 
 other boundaries, so its folds would stop matching `assignment` and an augmented variant, generated
 for a train asset, could land in `val`. A plugin whose `export` does not take the keyword is
 called without it, as before.
+
+### Previewing a split
+
+A split is easiest to judge by looking at it, and a release is the wrong thing to look with: it is
+immutable and has no delete, so every candidate published to see what it cut stays in the project
+under its tag. `preview_split` builds the snapshot a publish would freeze now, through the same
+checks, and returns the report `split_report` would give for a release published with that recipe.
+It stores no release, blob, job, event or change-log entry.
+
+```python
+preview = releases.preview_split(dataset.id, SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3))
+preview.asset_count, preview.annotation_count, preview.schema_version
+preview.unreviewed_asset_count  # non-zero only with allow_unreviewed=True
+preview.report  # the SplitReport, warnings included
+```
+
+The preview is **provisional**. Promoting a batch, editing a label or publishing a schema version
+before the real publish can change it, so publish soon after choosing. It is refused for whatever
+a publish would refuse about the dataset, with the same code: an empty dataset, deleted labels,
+unreviewed work unless `allow_unreviewed=True`, a schema blocker, a sequence recipe over data
+with no sequences. It does not check that a tag is free, because it takes none. The recipe is
+validated as it is for a publish, and warnings never refuse anything.
+
+At a terminal, try candidates, read each report, then publish the one you chose:
+
+```bash
+visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 1
+visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 4
+visionset release split-preview --project road-signs --split 0.6,0.2,0.2 --seed 3
+```
+
+The first two cut this 20-image dataset with a `class_missing_from_fold` warning. Seed 1 leaves `car`
+out of `val` and `test`:
+
+```text
+Preview, not a release: 20 asset(s), 19 annotation(s), schema version 1. Nothing was stored.
+FOLD   ASSETS  UNITS  REQUESTED  ACTUAL
+train  12      12     60.0%      60.0%
+val    4       4      20.0%      20.0%
+test   4       4      20.0%      20.0%
+
+CLASS  TRAIN  VAL  TEST
+car    4      0    0
+sign   7      4    4
+Warning: 'car' is labelled in 4 units but absent from the val, test fold(s); only train hold it [class_missing_from_fold]
+```
+
+Seed 4 leaves it out of `val`. Seed 3 reaches every fold with every class and no warning:
+
+```text
+Preview, not a release: 20 asset(s), 19 annotation(s), schema version 1. Nothing was stored.
+FOLD   ASSETS  UNITS  REQUESTED  ACTUAL
+train  12      12     60.0%      60.0%
+val    4       4      20.0%      20.0%
+test   4       4      20.0%      20.0%
+
+CLASS  TRAIN  VAL  TEST
+car    2      1    1
+sign   10     2    3
+```
+
+`release list` is still empty after all three. Publish exactly one release with the options you
+chose, and confirm the stored cut is the one you read:
+
+```bash
+visionset release publish --tag v1.0 --project road-signs --split 0.6,0.2,0.2 --seed 3
+visionset release split-report v1.0 --project road-signs
+```
+
+`split-report` prints the same folds and class counts as the seed 3 preview, as long as the dataset
+did not change in between. `--json` prints the `SplitPreview` document, the report under `report`.
+MCP offers it as `preview_split`; REST and the browser do not, see
+[surfaces.md](surfaces.md#intended-limits).
 
 ## Measured cost
 
@@ -1853,6 +1927,7 @@ than say what it meant to do.
 visionset release publish --tag v1.0 --project road-signs --split 0.7,0.15,0.15 --seed 42
 visionset release list --project road-signs
 visionset release verify v1.0 --project road-signs
+visionset release split-preview --project road-signs --split 0.7,0.15,0.15 --seed 42
 visionset release split-report v1.0 --project road-signs
 visionset release quality v1.0 --project road-signs --format coco
 visionset export --project road-signs --release v1.0 --target yolo11 --out ./out

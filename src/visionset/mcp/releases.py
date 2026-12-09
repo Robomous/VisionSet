@@ -19,8 +19,9 @@ froze one asset. Neither returns annotations or the manifest document.
 ``get_release`` folds into ``list_releases``: the listing already carries every
 published field, so a second tool to fetch one row is a round trip for nothing.
 
-``get_split_report`` is the one split tool: counts per fold and warnings, never a
-list of ids.
+``get_split_report`` is the one split tool for a published release: counts per fold and
+warnings, never a list of ids. ``preview_split`` gives the same report for a cut not yet
+published, and stores nothing.
 
 Two candidates are **not offered as such**. ``get_release_manifest`` returns the whole
 frozen document — every asset, every annotation — which for a real dataset is a token
@@ -279,6 +280,50 @@ def get_split_report(project: ProjectRef, tag: TagRef) -> shapes.SplitReport:
         release = ReleaseService(workspace).resolve(project, tag)
         report = ReleaseService(workspace).split_report(release.id)
     return wire.split_report(report)
+
+
+def preview_split(
+    project: ProjectRef,
+    split: Annotated[
+        SplitRecipe,
+        Field(
+            description=(
+                "The cut to try. Fractions must sum to 1.0; `seed`, `group_by` and "
+                "`block_size` as in `publish_release`."
+            )
+        ),
+    ],
+    allow_unreviewed: Annotated[
+        bool,
+        Field(
+            description=(
+                "Consent to unreviewed work as `publish_release` takes it. This is the "
+                "human's decision; leave it false and ask them when refused with "
+                "RELEASE_HAS_UNREVIEWED_WORK."
+            )
+        ),
+    ] = False,
+) -> shapes.SplitPreview:
+    """Say what a split would cut if the dataset were published now, storing nothing.
+
+    Call it before `publish_release` to compare seeds, fractions and block sizes without
+    leaving a permanent release behind. `report` is what `get_split_report` would return
+    for a release published with the same `split` (see it for the fields and warning
+    codes); the rest is the dataset's `asset_count`, `annotation_count` and the
+    `schema_version` the preview used. No release, tag, id or hash exists yet.
+
+    The result is provisional: a promoted batch, an edited label or a new schema version
+    before the publish can change it. Refuses what `publish_release` refuses about the
+    dataset, with the same codes, and does not check that a tag is free. `warnings`
+    are advice and never block anything.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        preview = ReleaseService(workspace).preview_split(
+            dataset.id, split, allow_unreviewed=allow_unreviewed
+        )
+    return wire.split_preview(preview)
 
 
 TargetRef = Annotated[

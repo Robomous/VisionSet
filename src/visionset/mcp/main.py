@@ -182,6 +182,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (releases.list_asset_releases, READS),
     (releases.verify_release, READS),
     (releases.get_split_report, READS),
+    (releases.preview_split, READS),
     (releases.get_quality_report, READS),
     (formats.list_formats, READS),
     (formats.list_export_targets, READS),
