@@ -35,6 +35,7 @@ from pydantic import ValidationError
 
 from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO, refused_input, validation_summary
+from visionset.cli._exporters import pick_format, pick_target
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._quality import print_quality
 from visionset.cli._resolve import ProjectOption
@@ -43,7 +44,6 @@ from visionset.formats import registry
 from visionset.kernel import NoSplitRecipe, VisionSetError
 from visionset.kernel.domain import SplitGrouping, SplitRecipe, SplitReport, SplitWarning
 from visionset.kernel.error_codes import error_code
-from visionset.kernel.ports import resolve_target
 from visionset.kernel.services import (
     ProjectService,
     QualityService,
@@ -450,9 +450,9 @@ def release_quality(
         exporter = None
         resolved_target = None
         if target is not None:
-            exporter, resolved_target = resolve_target(installed, target)
+            exporter, resolved_target = pick_target(installed, target)
         elif format_name is not None:
-            exporter = registry.pick(installed, format_name)[0]
+            exporter = pick_format(installed, format_name)[0]
         release = ReleaseService(service).resolve(project, tag)
         report = QualityService(service).assess_release(
             release.id, exporter=exporter, target=resolved_target
