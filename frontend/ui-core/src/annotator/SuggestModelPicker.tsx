@@ -101,15 +101,15 @@ const ASK_HEADING: Readonly<Record<Ask, string>> = { outline: "Click to outline"
 
 export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element | null {
   const { outline, outlineId } = props;
-  const active = outline.find((one) => one.id === outlineId) ?? outline[0];
+  const active = outline.find((one) => one.id === outlineId);
   const [open, setOpen] = useState(false);
   const [highlight, setHighlight] = useState("");
   const focus = useReturnFocusOnClose(props.onReturnFocus);
-  if (active === undefined) return null;
+  if (outline.length === 0) return null;
 
   function toggle(next: boolean): void {
     if (next) {
-      setHighlight(active?.id ?? "");
+      setHighlight(active?.id ?? outline[0]?.id ?? "");
       props.onOpen?.();
     }
     setOpen(next);
@@ -120,8 +120,8 @@ export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element 
       <PopoverTrigger asChild>
         <button
           type="button"
-          aria-label={`Model: ${active.name}`}
-          title={active.model_id}
+          aria-label={active === undefined ? "Model: none chosen" : `Model: ${active.name}`}
+          title={active?.model_id}
           data-testid="suggest-connection-select"
           className={cn(
             "inline-flex h-8 max-w-52 shrink-0 items-center @max-[48rem]:max-w-32 gap-1.5 rounded-md px-1.5 text-xs font-medium whitespace-nowrap outline-none select-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/40 data-[state=open]:bg-muted",
@@ -129,8 +129,8 @@ export function SuggestModelPicker(props: SuggestModelPickerProps): JSX.Element 
           )}
           {...focus.trigger}
         >
-          <OriginLogo origin={active.origin} className="size-3.5" decorative />
-          <span className="truncate">{active.name}</span>
+          {active !== undefined && <OriginLogo origin={active.origin} className="size-3.5" decorative />}
+          <span className="truncate">{active?.name ?? "Choose a model"}</span>
           <ChevronsUpDown aria-hidden="true" className="size-3 shrink-0 text-muted-foreground" />
         </button>
       </PopoverTrigger>
@@ -172,7 +172,7 @@ function PickerBody({
 }): JSX.Element {
   const entries = catalog;
   const detectors = onChooseDetector === undefined ? [] : detect;
-  const chosen = new Set([outlineId ?? outline[0]?.id, detectId ?? detectors[0]?.id]);
+  const chosen = new Set([outlineId, detectId]);
   const all = [...outline, ...detectors];
   const [peek, setPeek] = useState<string | null>(null);
   const peeked = peek === null ? undefined : unavailable.find((one) => one.connection.id === peek);

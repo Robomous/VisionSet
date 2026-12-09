@@ -238,13 +238,17 @@ describe("which connection a click goes through", () => {
     expect(usableConnection([connection("not_set_up")]).blocker).toBe("not-ready");
   });
 
-  it("honours a remembered choice, and falls back rather than blocking on a stale one", () => {
+  it("honours a remembered choice, and asks for a pick rather than substituting a stale one", () => {
     const first = connection("ready", { id: "c1" });
     const second = connection("ready", { id: "c2", name: "the other sam" });
 
     expect(usableConnection([first, second], "c2").connection).toBe(second);
-    // A connection somebody deleted must not leave a project unable to suggest.
-    expect(usableConnection([first, second], "gone").connection).toBe(first);
+    expect(usableConnection([first, second], "gone")).toEqual({
+      connection: null,
+      candidates: [first, second],
+      blocker: "pick-model",
+    });
+    expect(usableConnection([first, second], null).connection).toBe(first);
   });
 
   it("names the loading window rather than pretending it is a working tool", () => {
@@ -298,10 +302,13 @@ describe("which models the bar's list offers", () => {
     expect(suggestModels([DUO], ["polygon"]).detect).toEqual([]);
   });
 
-  it("sends Detect all through the detector somebody picked, and falls back rather than blocking", () => {
+  it("sends Detect all through the detector somebody picked, and never substitutes a stale one", () => {
     expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"], "d2").connection?.id).toBe("d2");
-    expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"], "gone").connection?.id).toBe("d1");
-    // A pick that draws nothing this class holds is not used either.
+    expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"], "gone")).toEqual({
+      connection: null,
+      blocker: "pick-model",
+    });
+    expect(usableDetectConnection([SAM, DINO, DINO_BASE], ["bbox"]).connection?.id).toBe("d1");
     const polygonOnly = usableDetectConnection([DINO, DINO_BASE], ["polygon"], "d2");
     expect(polygonOnly).toEqual({ connection: null, blocker: "no-shape" });
   });
@@ -619,6 +626,27 @@ describe("which connection a click goes through, in the bar", () => {
     // A picker over a single option is a decision nobody has, and it would sit
     // in the editor asking to be read on every job.
     expect(screen.queryByTestId("suggest-connection-select")).toBeNull();
+  });
+
+  it("asks for a pick, naming no model, while a remembered one is unusable — even with one candidate", async () => {
+    const onChooseConnection = vi.fn();
+    const user = userEvent.setup();
+    render(mount({ blocker: "pick-model", candidates: [SAM], connectionId: null, onChooseConnection }));
+
+    expect(screen.getByTestId("suggest-pick-model").textContent).toBe("Choose a model");
+    expect(tone()).toBe("warn");
+    expect(tip()).toContain("another is never used in its place");
+    expect(screen.queryByTestId("suggest-configure")).toBeNull();
+    expect(screen.queryByTestId("suggest-connection")).toBeNull();
+    const trigger = screen.getByTestId("suggest-connection-select");
+    expect(trigger.getAttribute("aria-label")).toBe("Model: none chosen");
+    expect(trigger.textContent).not.toContain("local sam");
+
+    await user.click(trigger);
+    await screen.findByTestId("suggest-model-list");
+    expect(screen.getByTestId("suggest-model-c1").getAttribute("data-checked")).toBe("false");
+    await user.click(screen.getByTestId("suggest-model-c1"));
+    expect(onChooseConnection).toHaveBeenCalledWith("c1");
   });
 
   it("offers a picker once there is a choice: names in a list, the highlighted one's facts beside it", async () => {

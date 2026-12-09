@@ -177,6 +177,7 @@ import {
   type PointCloudView,
 } from "@visionset/annotator/react";
 import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
+import { carriedAcross } from "./carriedTool";
 import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
@@ -332,7 +333,7 @@ import {
 } from "./reviewQueue";
 import { DEFAULT_LABEL_POLICY } from "../screens/preLabelModels";
 import { readyBrowserTargets, staleStoredBrowserTarget, type StoredSuggestTarget } from "./suggestTargets";
-import { PRECISE_DEVICE_HINT_PREF, readPref, writePref } from "../data/prefs";
+import { KEEP_DRAWING_TOOL_PREF, PRECISE_DEVICE_HINT_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
 import { assetNoun, type Modality } from "../lib/assetNoun";
 
 /**
@@ -780,34 +781,27 @@ function JobScreen({
    * different query with no data, this component falls through to
    * `LoadingState`, and everything `Workspace` was holding is gone.
    *
-   * That is what would make `activateClass(declared.name)` a promise the page
-   * could not keep after adding a class: it would be armed and then discarded a
-   * few hundred milliseconds later by the very refetch the re-pin causes, so "you
-   * are drawing with it now" would be false in exactly the flow it was written
-   * for — and nothing would say so, because the field would simply read `Select`
-   * again.
+   * Held in `Workspace`, `activateClass(declared.name)` after adding a class
+   * would be armed and then discarded by the very refetch the re-pin causes, so
+   * "you are drawing with it now" would be false, with the field silently
+   * reading `Select` again.
    *
-   * Deliberate consequence: the drawing class now also survives moving to the
-   * next frame, where it used to reset. That is the behaviour somebody labelling
-   * one class across a clip wants, and it is the same lifetime the clipboard has
-   * — this scope is the job, and a paste and a drawing class both stop at its
-   * edge, where the asset frame and the pinned schema are somebody else's.
+   * A real change of frame (`armedFor` below) returns to Select unless the
+   * viewer opted into keeping the tool and the destination can draw with it
+   * (`carriedAcross`). AI is disarmed either way: its session is per frame.
    */
   const [activeClass, setActiveClass] = useState<string | null>(null);
 
   /**
    * Which of the held class's shapes to draw, when it accepts more than one.
    *
-   * Beside `activeClass` and at the same scope, deliberately: they are one
-   * decision read two ways, and a preference kept at a scope those query keys
-   * could move would be lost by a mutation with nothing on screen to say so —
-   * the `ui-capabilities` rule the drawing class already lives under.
+   * Beside `activeClass` and at the same scope: they are one decision read two
+   * ways, and a scope the query keys could move would lose it silently — the
+   * `ui-capabilities` rule the drawing class already lives under.
    *
-   * A *preference*, never the answer. `toolFor` resolves it against what the
-   * class actually accepts and falls back when it cannot be honoured, so this
-   * being stale is harmless and an active tool the class forbids is
-   * unrepresentable. `null` means no preference, which is the state a schema of
-   * one-shape classes never leaves.
+   * A *preference*, never the answer: `toolFor` resolves it against what the
+   * class accepts, so a stale value is harmless and a tool the class forbids is
+   * unrepresentable. `null` means no preference.
    */
   const [activeTool, setActiveTool] = useState<Tool | null>(null);
 
@@ -876,6 +870,22 @@ function JobScreen({
 
   const index = chosen ?? assetPositionOf(assets.data, initialAssetId);
   const asset = assets.data?.[index];
+
+  // Keyed on the asset id, not on `chosen` or the remount, so autosave, refetch,
+  // re-pin and a refused save keep the tool. Adjusted in render so the new
+  // frame's first paint is already settled.
+  const [armedFor, setArmedFor] = useState<string | null>(null);
+  if (asset !== undefined && asset.id !== armedFor) {
+    setArmedFor(asset.id);
+    if (armedFor !== null) {
+      const carried = readFlagPref(KEEP_DRAWING_TOOL_PREF)
+        ? carriedAcross(schema.data, asset, activeClass, activeTool)
+        : null;
+      setActiveClass(carried?.labelClass ?? null);
+      setActiveTool(carried?.tool ?? null);
+    }
+  }
+
   const annotations = useAssetAnnotations(jobId, asset?.id);
 
   // Say which frame is on screen, so whoever holds the router can keep the URL
@@ -1421,11 +1431,10 @@ function Workspace({
   /**
    * Which model this project suggests through, when there is more than one.
    *
-   * **A preference, per project, and never a constraint.** It survives leaving
-   * the editor and coming back — which is the whole point of remembering it —
-   * and `usableConnection` falls back to the first candidate whenever the
-   * remembered one is gone, renamed away from capability, or not downloaded any
-   * more. So a deleted connection cannot leave a project unable to suggest.
+   * **Remembered per project, never substituted.** Used again only while it is
+   * still a candidate for the held class; otherwise no model is in use and the
+   * bar asks for a pick (`pick-model`). With nothing remembered, the first
+   * candidate is used.
    *
    * `readPref`/`writePref` rather than server state: it is a view preference in
    * `prefs.ts`'s own sense — a choice about this browser, not a fact about the
@@ -1435,7 +1444,7 @@ function Workspace({
   const [preferredConnection, setPreferredConnection] = useState<string | null>(() =>
     readPref(preferredConnectionKey(projectId)),
   );
-  const { blocker: usableBlocker } = usableConnection(connections.data?.items, preferredConnection);
+  const { blocker: usableBlocker } = usableConnection(connections.data?.items);
   /**
    * The installation's catalog, read for the model list's card — only once
    * somebody has opened that list, so arming the tool costs no extra request.
@@ -1447,20 +1456,21 @@ function Workspace({
   const sessionKinds = detectClass === undefined ? [] : allowedGeometriesFor(detectClass);
   /*
     The bar's list: only what is ready, answers the ask, and draws a shape this
-    class holds (`suggestModels`). A click goes through the remembered model when
-    the list has it, else the list's first. Where the list is empty — every point
-    model draws something this class cannot hold — there is no model to click
-    through, and the tool says so instead of sending a click that would be refused.
+    class holds (`suggestModels`). A click goes through the remembered model, or
+    the first when none is remembered; otherwise the bar asks for a pick. An empty
+    list means no model draws a shape this class holds, and the tool says so
+    rather than send a click that would be refused.
   */
   const listing = suggestModels(connections.data?.items, sessionKinds, catalog);
   const candidates = listing.outline;
   const connection = defaultModel(candidates, preferredConnection);
-  const serverBlocker = usableBlocker === null && candidates.length === 0 ? "not-capable" : usableBlocker;
+  const serverBlocker =
+    usableBlocker ?? (candidates.length === 0 ? "not-capable" : connection === undefined ? "pick-model" : null);
   const serverExecutor = useServerSuggestionExecutor(connection?.id ?? null);
   /**
    * Which detector Detect all asks, when more than one fits — picked in the same
    * list as the click's model, one pick per ask, and remembered per project on
-   * the same terms: a preference, never a constraint (`usableDetectConnection`).
+   * the same terms: never substituted (`usableDetectConnection`).
    */
   const [preferredDetector, setPreferredDetector] = useState<string | null>(() =>
     readPref(preferredDetectorKey(projectId)),
@@ -1571,7 +1581,6 @@ function Workspace({
     if (target.kind === "browser") explicitlyChosenBrowser.current = true;
     setStoredTarget(target.kind === "browser" ? { kind: "browser", targetId: target.targetId } : { kind: "server" });
     writeStoredSuggestTarget(projectId, target);
-    if (target.kind === "server") setPreferredConnection(connection?.id ?? preferredConnection);
   }
 
   /**
@@ -1749,7 +1758,7 @@ function Workspace({
    * answer to anything asked before is dropped; nothing is written until Accept.
    */
   function detectAndOutline(): void {
-    if (session === null || readOnly || pipeline === null || activeTarget.kind !== "server") return;
+    if (session === null || readOnly || pipeline?.outliner == null || activeTarget.kind !== "server") return;
     const declared = store.document.schema.classes.find((candidate) => candidate.name === session.labelClass);
     if (declared === undefined) return;
     const next = detecting(session);

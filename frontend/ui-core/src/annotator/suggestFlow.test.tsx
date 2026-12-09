@@ -23,7 +23,7 @@ import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { JSX, ReactNode } from "react";
 
-import { clearPrefs, readPref, writePref } from "../data/prefs";
+import { KEEP_DRAWING_TOOL_PREF, clearPrefs, readPref, writeFlagPref, writePref } from "../data/prefs";
 import { AnnotationPage } from "./AnnotationPage";
 import { TooltipProvider } from "@robomous/ui-core";
 import { renderWithData } from "../testing/dataHarness";
@@ -593,6 +593,52 @@ describe("the active class moves and the tool stays armed", () => {
     // effect — and the one a class switch was wrongly grouped with.
     await waitFor(() => expect(screen.queryByTestId("suggest-bar")).toBeNull());
     expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    expect(screen.getByTestId("tool-select").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBeNull();
+  });
+
+  it("disarms on the next frame with the keep-drawing-tool preference on, leaving only the manual tool", async () => {
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+    await open();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggestion-shape");
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    expect(screen.queryByTestId("suggest-bar")).toBeNull();
+    expect(screen.getByTestId("tool-suggest").getAttribute("data-active")).toBe("false");
+    expect(screen.getByTestId("tool-bbox").getAttribute("data-active")).toBe("true");
+    expect(screen.getByTestId("class-row-vehicle").getAttribute("data-selected")).toBe("true");
+    clickCanvas();
+    expect(asks()).toHaveLength(1);
+  });
+
+  it("drops a suggestion that answers after the frame changed, and asks nothing there", async () => {
+    await open();
+    // A visit first, so the destination's annotations are cached and the step
+    // below swaps frames without passing through the loading state.
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    await userEvent.click(screen.getByTestId("prev-asset"));
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET));
+    const gate = held();
+    await arm();
+    clickCanvas();
+    await screen.findByTestId("suggest-asking");
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    gate.release();
+    await waitFor(() => expect(sent.filter((row) => row.path === "/inference/suggest")).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByTestId("suggest-bar")).toBeNull();
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(asks()).toHaveLength(1);
+    expect(asks()[0]?.["asset_id"]).toBe(ASSET);
   });
 });
 
@@ -1108,6 +1154,28 @@ describe("Detect all, and accepting some of it", () => {
     expect(screen.getByTestId("suggest-status").textContent).toBe("5 of 5 chosen");
   });
 
+  it("never substitutes a remembered detector that is gone: Detect all waits for a pick", async () => {
+    connections = [connectionRow("ready"), aDetector()];
+    detection = fiveDetected();
+    writePref(`suggest.detector.${PROJECT}`, "deadbeef-0000-4000-8000-000000000000");
+    await open();
+    await arm();
+
+    const button = await screen.findByTestId("suggest-detect");
+    expect(button.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByTestId("suggest-detect-reason").textContent).toContain("Choose a detector");
+    await userEvent.click(button);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(detects()).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("suggest-connection-select"));
+    const dino = await screen.findByTestId("suggest-model-77777777-7777-4777-8777-777777777777");
+    expect(dino.getAttribute("data-checked")).toBe("false");
+    await userEvent.click(dino);
+    await userEvent.click(screen.getByTestId("suggest-detect"));
+    await waitFor(() => expect(detects()).toHaveLength(1));
+  });
+
   it("asks the detector picked in the model list — one pick per ask — and remembers it per project", async () => {
     const OTHER_DETECTOR = "88888888-8888-4888-8888-888888888888";
     connections = [
@@ -1319,6 +1387,29 @@ describe("Detect all, and accepting some of it", () => {
     expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(false);
   });
 
+  it("drops a detection that answers after the frame changed, and writes nothing", async () => {
+    connections = [connectionRow("ready"), aDetector()];
+    detection = fiveDetected();
+    const latch = held();
+    detectHold = suggestHold;
+    suggestHold = null;
+    await open();
+    await arm();
+    await userEvent.click(await screen.findByTestId("suggest-detect"));
+    await waitFor(() => expect(detects()).toHaveLength(1));
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    latch.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(screen.queryByTestId("suggest-bar")).toBeNull();
+    expect(screen.queryByTestId("suggestion-shape")).toBeNull();
+    expect(screen.getByTestId("object-count").textContent).toBe("0");
+    expect(detects()).toHaveLength(1);
+    expect(sent.some((row) => row.path.endsWith("/annotations"))).toBe(false);
+  });
+
   it("drops the candidates when the frame changes, and writes nothing", async () => {
     await detectFive();
     await userEvent.click(screen.getByTestId("next-asset"));
@@ -1470,6 +1561,61 @@ describe("when there is nothing to suggest through (D6)", () => {
 
     await waitFor(() => expect(asks()).toHaveLength(1));
     expect(asks()[0]?.["connection_id"]).toBe(CONNECTION);
+  });
+
+  it("restores a usable remembered model only on an explicit re-arm after navigation", async () => {
+    connections = [connectionRow("ready"), theOtherSam()];
+    await open();
+    await arm();
+    await userEvent.click(await screen.findByTestId("suggest-connection-select"));
+    await userEvent.click(await screen.findByTestId(`suggest-model-${OTHER_CONNECTION}`));
+    expect(readPref(`suggest.connection.${PROJECT}`)).toBe(OTHER_CONNECTION);
+
+    await userEvent.click(screen.getByTestId("next-asset"));
+    await waitFor(() => expect(screen.getByTestId("annotation-page").dataset["asset"]).toBe(ASSET_TWO));
+    expect(screen.queryByTestId("suggest-bar")).toBeNull();
+    await arm();
+    expect(screen.getByTestId("suggest-connection-select").textContent).toContain("the big one");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asks()).toHaveLength(0);
+
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(asks()[0]?.["connection_id"]).toBe(OTHER_CONNECTION);
+    expect(asks()[0]?.["asset_id"]).toBe(ASSET_TWO);
+  });
+
+  it("asks for an explicit pick, and sends nothing, when the remembered model is no longer usable", async () => {
+    connections = [connectionRow("ready"), theOtherSam()];
+    writePref(`suggest.connection.${PROJECT}`, "deadbeef-0000-4000-8000-000000000000");
+    await open();
+    await arm();
+
+    await screen.findByTestId("suggest-pick-model");
+    expect(screen.getByTestId("suggest-connection-select").getAttribute("aria-label")).toBe("Model: none chosen");
+    clickCanvas();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asks()).toHaveLength(0);
+
+    await userEvent.click(screen.getByTestId("suggest-connection-select"));
+    await userEvent.click(await screen.findByTestId(`suggest-model-${CONNECTION}`));
+    expect(readPref(`suggest.connection.${PROJECT}`)).toBe(CONNECTION);
+    expect(screen.queryByTestId("suggest-pick-model")).toBeNull();
+    clickCanvas();
+    await waitFor(() => expect(asks()).toHaveLength(1));
+    expect(asks()[0]?.["connection_id"]).toBe(CONNECTION);
+  });
+
+  it("asks for a pick when the remembered model is not downloaded any more, even with one candidate", async () => {
+    connections = [connectionRow("ready"), { ...theOtherSam(), setup_state: "not_set_up" }];
+    writePref(`suggest.connection.${PROJECT}`, OTHER_CONNECTION);
+    await open();
+    await arm();
+
+    await screen.findByTestId("suggest-pick-model");
+    clickCanvas();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asks()).toHaveLength(0);
   });
 
   it("sends nothing while the tool is blocked", async () => {
@@ -1778,6 +1924,29 @@ describe("Detect and outline", () => {
     expect(screen.queryByTestId("suggestion-shape")).toBeNull();
     expect(accepted()).toHaveLength(0);
     expect(screen.getByTestId("object-count").textContent).toBe("0");
+  });
+
+  it("never substitutes a remembered outliner that is gone: Detect and outline waits for a pick", async () => {
+    connections = [connectionRow("ready"), detector(), outliner()];
+    proposals = proposalSet();
+    writePref(`suggest.outliner.${PROJECT}`, "deadbeef-0000-4000-8000-000000000000");
+    await open();
+    await arm();
+    await userEvent.click(screen.getByTestId("class-row-sign-name"));
+
+    const run = await screen.findByTestId("suggest-detect-outline");
+    expect(run.hasAttribute("disabled")).toBe(true);
+    await userEvent.click(run);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(proposed()).toHaveLength(0);
+
+    const select = screen.getByTestId("suggest-outliner");
+    expect(select.textContent).toContain("Choose");
+    await userEvent.click(select);
+    await userEvent.click(await screen.findByTestId(`suggest-outliner-${OUTLINER}`));
+    await userEvent.click(screen.getByTestId("suggest-detect-outline"));
+    await waitFor(() => expect(proposed()).toHaveLength(1));
+    expect(proposed()[0]?.["segmenter_connection_id"]).toBe(OUTLINER);
   });
 
   it("asks the outline model picked on the bar", async () => {

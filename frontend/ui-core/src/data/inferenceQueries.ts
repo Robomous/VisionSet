@@ -173,14 +173,15 @@ export function isUsable(connection: Connection): boolean {
 }
 
 /**
- * The model a tool opens on when nobody has chosen: the first, in the list's own
- * order, whose weights are actually on this machine or that is reached over the
- * network; a connection whose cache holds no bytes (a placeholder runtime) only when
- * nothing else is offered. A remembered choice that is still offered always wins.
+ * The model a tool opens on. A remembered choice is honoured only while it is
+ * still offered; one that is not yields `undefined`, never another model, so the
+ * person picks again (#1657). With nothing remembered: the first, in the list's
+ * own order, whose weights are actually on this machine or that is reached over
+ * the network; a connection whose cache holds no bytes (a placeholder runtime)
+ * only when nothing else is offered.
  */
 export function defaultModel(models: readonly Connection[], preferredId?: string | null): Connection | undefined {
-  const preferred = models.find((row) => row.id === preferredId);
-  if (preferred !== undefined) return preferred;
+  if (preferredId != null) return models.find((row) => row.id === preferredId);
   return models.find((row) => (row.weights_cache?.bytes_cached ?? 1) > 0) ?? models[0];
 }
 
@@ -716,9 +717,11 @@ export function useProposeOutlines() {
  * is armed — a job that never suggests makes no inference request at all — so
  * there is a real moment where the answer is not known, and a click landing in it
  * must be told something rather than vanishing. Four states, one union, so the
- * panel's copy is total over them.
+ * panel's copy is total over them. `pick-model` is the one that is not about the
+ * workspace: models are ready, but the one remembered for this project is not
+ * among them, and another is never put in its place.
  */
-export type SuggestBlocker = "checking" | "no-connections" | "not-ready" | "not-capable";
+export type SuggestBlocker = "checking" | "no-connections" | "not-ready" | "not-capable" | "pick-model";
 
 /**
  * The prompt a click needs, which is the whole of what this tool is.
@@ -765,9 +768,8 @@ export interface UsableConnection {
  * would tell somebody their SAM connection is the wrong kind of model when the
  * truth is that its weights have not arrived.
  *
- * `preferredId` is a preference and never a constraint: a remembered choice that
- * is no longer a candidate falls back to the first one rather than blocking the
- * tool over a connection somebody deleted.
+ * `preferredId` is a remembered choice: while it is a candidate it is used, and
+ * once it is not the answer is `pick-model` rather than another candidate.
  */
 export function usableConnection(
   connections: readonly Connection[] | undefined,
@@ -781,7 +783,10 @@ export function usableConnection(
   if (ready.length === 0) return { connection: null, candidates: [], blocker: "not-ready" };
   const candidates = modelsFor(ready, { prompt: capability });
   if (candidates.length === 0) return { connection: null, candidates: [], blocker: "not-capable" };
-  return { connection: defaultModel(candidates, preferredId) ?? null, candidates, blocker: null };
+  const connection = defaultModel(candidates, preferredId);
+  return connection === undefined
+    ? { connection: null, candidates, blocker: "pick-model" }
+    : { connection, candidates, blocker: null };
 }
 
 /** The capability the outline stage of Detect and outline needs: a model asked with a box. */
@@ -807,10 +812,9 @@ export interface UsableDetectConnection {
  * The ready text-detection connection Detect all goes through for this class,
  * with `usableConnection`'s order of refusals ahead of the shape one.
  *
- * `preferredId` is the detector somebody picked in the suggest bar's model list,
- * and like the outline model's it is a preference and never a constraint: one
- * that is gone, not ready, or draws nothing this class holds falls back to the
- * first that fits rather than blocking Detect all.
+ * `preferredId` is the detector somebody picked in the suggest bar's model list.
+ * Like the outline model's, one that is gone, not ready, or draws nothing this
+ * class holds is never replaced by another: Detect all waits for a new pick.
  */
 export function usableDetectConnection(
   connections: readonly Connection[] | undefined,
@@ -820,8 +824,9 @@ export function usableDetectConnection(
   const usable = usableConnection(connections, null, DETECT_CAPABILITY);
   if (usable.blocker !== null) return { connection: null, blocker: usable.blocker };
   const fitting = modelsFor(usable.candidates, { prompt: DETECT_CAPABILITY, geometries: kinds });
+  if (fitting.length === 0) return { connection: null, blocker: "no-shape" };
   const fits = defaultModel(fitting, preferredId);
-  return fits === undefined ? { connection: null, blocker: "no-shape" } : { connection: fits, blocker: null };
+  return fits === undefined ? { connection: null, blocker: "pick-model" } : { connection: fits, blocker: null };
 }
 
 

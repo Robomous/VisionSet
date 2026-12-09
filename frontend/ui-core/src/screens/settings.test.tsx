@@ -1,8 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { clearPrefs, readPref, writePref } from "../data/prefs";
+import { clearPrefs, KEEP_DRAWING_TOOL_PREF, readFlagPref, readPref, writePref } from "../data/prefs";
 import type { ThemePreference } from "../lib/theme";
 import type { Connection } from "../data/inferenceQueries";
 import { renderWithData } from "../testing/dataHarness";
@@ -336,6 +336,58 @@ describe("the This browser section", () => {
     expect(button.getAttribute("aria-describedby")).toBe("settings-reset-layout-description");
     expect(screen.getByTestId("settings-reset-layout-status").getAttribute("role")).toBe("status");
     expect(screen.getByRole("region", { name: "Layout and tips" })).toBeTruthy();
+  });
+});
+
+describe("the keep-drawing-tool preference", () => {
+  function renderBrowser(): void {
+    renderWithData(<SettingsScreen section="browser" onSectionChange={() => {}} {...THEME} />);
+  }
+
+  it("is a labelled switch, off until someone turns it on", () => {
+    renderBrowser();
+    const toggle = screen.getByRole("switch", { name: "Keep drawing tool between frames" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/^Off by default\./)).toBeTruthy();
+  });
+
+  it("writes the preference locally and reads it back on the next visit", async () => {
+    const user = userEvent.setup();
+    renderBrowser();
+    await user.click(screen.getByRole("switch", { name: "Keep drawing tool between frames" }));
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(true);
+    expect(readPref(KEEP_DRAWING_TOOL_PREF)).toBe("true");
+    cleanup();
+    renderBrowser();
+    expect(screen.getByRole("switch", { name: "Keep drawing tool between frames" }).getAttribute("aria-checked")).toBe("true");
+    await user.click(screen.getByRole("switch", { name: "Keep drawing tool between frames" }));
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(false);
+  });
+
+  it("reads corrupt data as off", () => {
+    writePref(KEEP_DRAWING_TOOL_PREF, "yes");
+    renderBrowser();
+    expect(screen.getByRole("switch", { name: "Keep drawing tool between frames" }).getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("works when browser storage is unavailable", async () => {
+    const user = userEvent.setup();
+    const broken = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("denied");
+    });
+    renderBrowser();
+    await user.click(screen.getByRole("switch", { name: "Keep drawing tool between frames" }));
+    expect(screen.getByRole("switch", { name: "Keep drawing tool between frames" }).getAttribute("aria-checked")).toBe("true");
+    broken.mockRestore();
+  });
+
+  it("survives the reset buttons", async () => {
+    const user = userEvent.setup();
+    writePref(KEEP_DRAWING_TOOL_PREF, "true");
+    renderBrowser();
+    await user.click(screen.getByRole("button", { name: "Reset layout" }));
+    await user.click(screen.getByRole("button", { name: "Show again" }));
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(true);
   });
 });
 

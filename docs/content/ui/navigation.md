@@ -20,7 +20,9 @@ section or nav entry, or changes an entry point updates this block in the same p
                                    then what the workspace runs with; each section is a path
                                    segment and a place on the page, named in the index column:
     appearance                       Appearance — the theme: System, Light or Dark (this browser)
-    browser                          Layout and tips — Reset layout and Show dismissed tips again
+    browser                          Layout and tips — Keep drawing tool between frames (the editor's
+                                     continuous-annotation preference), Reset layout and Show
+                                     dismissed tips again
     access                           Access — which credential this browser uses; Use a different
                                      token, and Sign out on a token (this browser)
                                      under Workspace, read-only:

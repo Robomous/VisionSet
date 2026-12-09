@@ -35,7 +35,7 @@
  * answer (the connection count) keeps its line.
  */
 
-import { Alert, AlertDescription, AlertTitle, Button, cn, Skeleton, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
+import { Alert, AlertDescription, AlertTitle, Button, cn, Skeleton, Switch, ToggleGroup, ToggleGroupItem } from "@robomous/ui-core";
 import {
   Activity,
   ArrowUpRight,
@@ -52,6 +52,7 @@ import {
   Package,
   Palette,
   PanelsTopLeft,
+  PenTool,
   Plug,
   Server as ServerIcon,
   Settings,
@@ -67,7 +68,7 @@ import { useState, type JSX, type MouseEvent, type ReactNode } from "react";
 
 import { Async, type AsyncQuery } from "../data/Async";
 import { useConnections } from "../data/inferenceQueries";
-import { resetDismissedTips, resetPanelWidths } from "../data/prefs";
+import { KEEP_DRAWING_TOOL_PREF, readFlagPref, resetDismissedTips, resetPanelWidths, writeFlagPref } from "../data/prefs";
 import { formatCount } from "../lib/format";
 import { THEME_PREFERENCES, type ThemePreference } from "../lib/theme";
 import { PAGE_INSET } from "../patterns/ListPage";
@@ -268,9 +269,41 @@ function Appearance({ theme, onThemeChange }: { readonly theme: ThemePreference;
   );
 }
 
+function KeepDrawingTool(): JSX.Element {
+  const [keep, setKeep] = useState(() => readFlagPref(KEEP_DRAWING_TOOL_PREF));
+  const hintId = "settings-keep-drawing-tool-hint";
+  return (
+    <FieldRow
+      icon={PenTool}
+      label="Drawing tool"
+      testId="settings-keep-drawing-tool"
+      action={
+        <Switch
+          checked={keep}
+          aria-label="Keep drawing tool between frames"
+          aria-describedby={hintId}
+          data-testid="settings-keep-drawing-tool-switch"
+          onCheckedChange={(next) => {
+            writeFlagPref(KEEP_DRAWING_TOOL_PREF, next);
+            setKeep(next);
+          }}
+        />
+      }
+    >
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <span className="text-foreground">Keep drawing tool between frames</span>
+        <span id={hintId} className="text-xs text-pretty text-muted-foreground">
+          Off by default. When on, the drawing class and shape stay armed on the next frame if it can take them; AI assistance is always switched off between frames.
+        </span>
+      </span>
+    </FieldRow>
+  );
+}
+
 function ThisBrowser(): JSX.Element {
   return (
     <>
+      <KeepDrawingTool />
       <ResetRow
         id="settings-reset-layout"
         icon={PanelsTopLeft}

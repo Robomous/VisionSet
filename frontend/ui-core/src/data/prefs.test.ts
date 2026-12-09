@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { clearPrefs, readPref, resetDismissedTips, resetPanelWidths, writePref } from "./prefs";
+import {
+  KEEP_DRAWING_TOOL_PREF,
+  clearPrefs,
+  readFlagPref,
+  readPref,
+  resetDismissedTips,
+  resetPanelWidths,
+  writeFlagPref,
+  writePref,
+} from "./prefs";
 
 const KEPT = {
   theme: "dark",
@@ -71,5 +80,33 @@ describe("a reset when the browser refuses storage", () => {
     expect(readPref("detail-width:model-sheet")).toBe("600");
     expect(resetPanelWidths()).toBe(1);
     expect(readPref("detail-width:model-sheet")).toBeNull();
+  });
+});
+
+describe("a flag preference", () => {
+  it("is off when nothing was stored", () => {
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(false);
+  });
+
+  it("round-trips on and off", () => {
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(true);
+    expect(localStorage.getItem(`visionset.prefs.${KEEP_DRAWING_TOOL_PREF}`)).toBe("true");
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, false);
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(false);
+  });
+
+  it.each(["1", "yes", "TRUE", " true", "on", ""])("reads %j as off", (stored) => {
+    localStorage.setItem(`visionset.prefs.${KEEP_DRAWING_TOOL_PREF}`, stored);
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(false);
+  });
+
+  it("holds for the session when the browser refuses storage", () => {
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("refused", "SecurityError");
+    });
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(false);
+    writeFlagPref(KEEP_DRAWING_TOOL_PREF, true);
+    expect(readFlagPref(KEEP_DRAWING_TOOL_PREF)).toBe(true);
   });
 });
