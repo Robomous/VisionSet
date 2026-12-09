@@ -84,6 +84,7 @@ from visionset.kernel.domain import (
     ScanFrame,
     VideoIngestResult,
     VideoSampling,
+    overlap_notes,
     require_one_batch_target,
     video_sampling,
 )
@@ -516,6 +517,8 @@ def _report_clip(result: VideoIngestResult, *, json_out: bool) -> None:
             f"Ingested {result.frame_count} frame(s) into batch {result.batch_id},"
             f" decoded by {result.materializer}."
         )
+        for line in overlap_notes(result.overlap):
+            note(line)
 
 
 def _start_batch(service: WorkspaceService, result: VideoIngestResult, *, json_out: bool) -> None:

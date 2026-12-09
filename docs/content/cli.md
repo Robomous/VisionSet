@@ -540,7 +540,9 @@ starts the batch, which is why the window is spelled out. `--range` excludes the
 excludes `--range` and `--fps`, and `@N` is on every range or none; the rules are in
 [Several ranges, or exact counts](ingest.md#several-ranges-or-exact-counts). Stderr carries the frame count, the batch
 and the decoder build; stdout carries the batch id alone. `--json` prints `import_id`, `source_id`,
-`batch_id`, `frame_count`, `materializer` and `cancelled`. Ctrl-C stops at the next frame, aborts
+`batch_id`, `frame_count`, `materializer`, `cancelled` and `overlap`. When the clip shares frames
+with an earlier sequence source, stderr also names the sources and points at `release split-preview`;
+see [Shared frames with earlier sources](ingest.md#shared-frames-with-earlier-sources). Ctrl-C stops at the next frame, aborts
 the import and exits 1 with `Cancelled: ...`; a second Ctrl-C interrupts at once. A URL or protocol
 spelling (`http:`, `pipe:`, `concat:`, `file:`) or a FIFO or device is a usage error (exit 2). With no
 FFmpeg the ingest is refused with `VIDEO_DECODER_UNAVAILABLE` and the message says how to install

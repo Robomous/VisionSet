@@ -149,6 +149,11 @@ of one clip at different rates or ranges already were before this change; asset-
 addressing is what actually deduplicates identical frames, and it does that regardless of how
 many sources point at them.
 
+That sharing is reported, not resolved: a clip ingested while another source holds some of its
+frames says which sources they are and how many distinct frames are shared (see [Shared frames with
+earlier sources](ingest.md#shared-frames-with-earlier-sources)). The occurrences of every source
+stay as they were, and a source is never attached to an earlier one with a different extraction.
+
 The unique index underneath `register_images` still carries video's old columns -
 `uq_source_project_kind_path_fps_ranges_scale`, over `(project_id, kind, path,
 coalesce(json_extract(video, '$.extraction_fps'), 0), coalesce(json_extract(video, '$.ranges'),

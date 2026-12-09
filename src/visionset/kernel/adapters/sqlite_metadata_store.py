@@ -48,7 +48,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
 from sqlalchemy.exc import DatabaseError, IntegrityError, NoSuchTableError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
@@ -83,6 +83,7 @@ from visionset.kernel.domain import (
     OrphanGuard,
     ProgressHeld,
     RunFence,
+    SourceOverlapTally,
     TrackObservation,
     VideoImportState,
 )
@@ -1134,6 +1135,49 @@ class SqlUnitOfWork:
             .order_by(text("source.rowid"), t.FrameOccurrenceRow.position)
         ).all()
         return [m.FRAME_OCCURRENCES.to_domain(self._session, row) for row in rows]
+
+    def source_overlap_tally(self, source_id: UUID) -> SourceOverlapTally:
+        """Four aggregates and one grouped read, all keyed on the source's own assets."""
+        fo, other = t.FrameOccurrenceRow, aliased(t.FrameOccurrenceRow)
+        mine = select(fo.asset_id).where(fo.source_id == source_id).distinct().scalar_subquery()
+        occurrences = self._session.scalar(
+            select(func.count()).select_from(fo).where(fo.source_id == source_id)
+        )
+        distinct_assets = self._session.scalar(
+            select(func.count(func.distinct(fo.asset_id))).where(fo.source_id == source_id)
+        )
+        already = self._session.scalar(
+            select(func.count(func.distinct(t.AssetRow.id)))
+            .join(fo, fo.asset_id == t.AssetRow.id)
+            .where(fo.source_id == source_id, t.AssetRow.source_id != source_id)
+        )
+        rows = self._session.execute(
+            select(other.source_id, func.count(func.distinct(other.asset_id)).label("shared"))
+            .join(t.SourceRow, t.SourceRow.id == other.source_id)
+            .where(
+                other.asset_id.in_(mine),
+                other.source_id != source_id,
+                t.SourceRow.project_id
+                == select(t.SourceRow.project_id)
+                .where(t.SourceRow.id == source_id)
+                .scalar_subquery(),
+            )
+            .group_by(other.source_id)
+            .order_by(text("shared DESC"), text("source.rowid"))
+        ).all()
+        shared = self._session.scalar(
+            select(func.count(func.distinct(other.asset_id))).where(
+                other.asset_id.in_(mine),
+                other.source_id != source_id,
+            )
+        )
+        return SourceOverlapTally(
+            occurrences=occurrences or 0,
+            distinct_assets=distinct_assets or 0,
+            already_in_project=already or 0,
+            shared_assets=shared or 0,
+            others=tuple((row[0], row[1]) for row in rows),
+        )
 
     def observation_of(self, annotation_id: UUID) -> TrackObservation | None:
         row = self._session.scalars(

@@ -544,13 +544,24 @@ other boundaries, so its folds would stop matching `assignment` and an augmented
 for a train asset, could land in `val`. A plugin whose `export` does not take the keyword is
 called without it, as before.
 
+Identical bytes also bind blocks. A frame that two sequence sources both hold is one asset, and a
+fold may not contain half of an asset's units, so blocks joined by shared content form one unit and
+land in one fold. Re-ingesting a clip at a second rate is the usual cause, and the folds then come
+out away from the requested fractions; the warnings name how many blocks were bridged and how many
+units merged. The grouping is the leakage protection and stays on. Ingest tells you when a clip
+shares frames with an earlier source ([Shared frames with earlier
+sources](ingest.md#shared-frames-with-earlier-sources)), and the exact fractions are not promised
+when the sharing makes them unreachable.
+
 ### Previewing a split
 
 A split is easiest to judge by looking at it, and a release is the wrong thing to look with: it is
 immutable and has no delete, so every candidate published to see what it cut stays in the project
 under its tag. `preview_split` builds the snapshot a publish would freeze now, through the same
 checks, and returns the report `split_report` would give for a release published with that recipe.
-It stores no release, blob, job, event or change-log entry.
+It stores no release, blob, job, event or change-log entry. From the CLI, `visionset release
+split-preview` shows the fold coverage after sources that share frames have been ingested, before any
+release exists.
 
 ```python
 preview = releases.preview_split(dataset.id, SplitRecipe(train=0.6, val=0.2, test=0.2, seed=3))

@@ -73,7 +73,8 @@ became one call, because there is nothing an agent does between them.
 (`lidar_flu`, `camera_rdf` or `lidar_rfu`), or the path of one video file.** A clip is decoded by
 the machine's own FFmpeg 6.1 or newer, with `fps`, `start_seconds`, `end_seconds` and `scale`
 arguments, and the answer carries `import_id`, `source_id`, `batch_id`, `frame_count`,
-`materializer` and `cancelled`. The path must resolve to a readable regular file; a URL or protocol
+`materializer`, `cancelled` and `overlap`, which names the earlier sources that share frames
+with the clip. The path must resolve to a readable regular file; a URL or protocol
 spelling, a FIFO or a directory that is not a folder of stills is refused with `VALIDATION_ERROR`
 before anything runs. Without FFmpeg the call is refused with `VIDEO_DECODER_UNAVAILABLE`, and the
 person can import the clip in the browser instead. Cancelling the call stops the decode at the next

@@ -286,6 +286,12 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "register_images": "register_image_source",
             "register_point_clouds": "register_point_cloud_source",
         },
+        {
+            "overlap": (
+                "the shared-frame report of one source; every server-side video ingest surface"
+                " returns it as the result's `overlap`, and no adapter reads it on its own yet"
+            )
+        },
         guard="require_source",
         transaction=(
             "add_image_sequence_in add_occurrences_in add_point_cloud_sequence_in "

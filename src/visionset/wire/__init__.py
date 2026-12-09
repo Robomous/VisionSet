@@ -172,6 +172,7 @@ from visionset.kernel.domain import (
     SchemaPublication,
     ServedCapability,
     Source,
+    SourceOverlap,
     SplitAssignment,
     SplitFoldReport,
     SplitPreview,
@@ -562,6 +563,30 @@ def video_ingest(value: VideoIngestResult) -> shapes.VideoIngest:
         "frame_count": value.frame_count,
         "materializer": value.materializer,
         "cancelled": value.cancelled,
+        "overlap": None if value.overlap is None else source_overlap(value.overlap),
+    }
+
+
+def source_overlap(value: SourceOverlap) -> shapes.SourceOverlap:
+    """Which other sequence sources share frames with one source, bounded.
+
+    Counts are of distinct assets except ``occurrences``; ``sources`` names at
+    most the first few and ``omitted_sources`` counts the rest. ``shared_fraction``
+    is ``shared_assets`` over ``distinct_assets``.
+    """
+    return {
+        "occurrences": value.occurrences,
+        "distinct_assets": value.distinct_assets,
+        "repeated_within_source": value.repeated_within_source,
+        "already_in_project": value.already_in_project,
+        "shared_assets": value.shared_assets,
+        "shared_fraction": round(value.shared_fraction, 4),
+        "source_count": value.source_count,
+        "sources": [
+            {"source_id": str(s.source_id), "name": s.name, "shared_assets": s.shared_assets}
+            for s in value.sources
+        ],
+        "omitted_sources": value.omitted_sources,
     }
 
 

@@ -44,6 +44,7 @@ from visionset.kernel.domain import (
     RunFence,
     SchemaDraft,
     Source,
+    SourceOverlapTally,
     StagedFrame,
     TaskGroup,
     Token,
@@ -687,6 +688,17 @@ class UnitOfWork(Protocol):
         Not a repository read for ``batches_holding``'s reason: occurrences are
         parented on their source, and this walks the edge from the asset. An
         asset no sequence holds answers ``[]``.
+        """
+        ...
+
+    def source_overlap_tally(self, source_id: UUID) -> SourceOverlapTally:
+        """How one source's frames are shared with the project's other sequence sources.
+
+        Not a repository read for ``batches_holding``'s reason: it joins
+        occurrences, assets and sources and answers counts. Every count is over
+        the source's own project — assets are project-scoped, so another
+        project's identical bytes are different assets and never appear. A
+        source with no occurrences answers zeros and no others.
         """
         ...
 

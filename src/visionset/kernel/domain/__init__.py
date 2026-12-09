@@ -709,6 +709,13 @@ from visionset.kernel.domain.source import (
     scaled_dimension,
     video_sampling,
 )
+from visionset.kernel.domain.source_overlap import (
+    OVERLAP_SOURCES_SHOWN,
+    OverlappingSource,
+    SourceOverlap,
+    SourceOverlapTally,
+    overlap_notes,
+)
 from visionset.kernel.domain.suggestion import (
     DEFAULT_TOLERANCE,
     MAXIMUM_TOLERANCE,
@@ -1472,6 +1479,11 @@ __all__ = [
     "VideoProvenance",
     "VideoImportState",
     "VideoIngestResult",
+    "OVERLAP_SOURCES_SHOWN",
+    "OverlappingSource",
+    "overlap_notes",
+    "SourceOverlap",
+    "SourceOverlapTally",
     "VideoImport",
     "StagedFrame",
     "IncomingFrame",
