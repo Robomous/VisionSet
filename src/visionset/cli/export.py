@@ -6,7 +6,7 @@ is handed an ``Exporter``, because import-linter forbids ``visionset.kernel``
 importing ``visionset.formats`` — a plugin registry is discovery at runtime, and
 the kernel is the part that must not do any. So resolving a *name* to a plugin is
 the surface's job, and this module does it the one supported way:
-``registry.pick`` for a format and ``resolve_target`` for a target, never a dict
+``pick_format`` for a format and ``pick_target`` for a target, never a dict
 lookup, because a ``KeyError`` is outside the ``VisionSetError`` tree and would
 answer a typo with a generic failure instead of the names that are installed.
 
@@ -53,6 +53,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO
+from visionset.cli._exporters import pick_addressed
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -61,7 +62,7 @@ from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
 from visionset.kernel.domain import ExportCompatibility, ExportTarget
-from visionset.kernel.ports import Exporter, resolve_target
+from visionset.kernel.ports import Exporter
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
     PreprocessingRecipeService,
@@ -285,10 +286,9 @@ def _resolve(target: str | None, format_name: str | None) -> tuple[Exporter, Exp
     """
     # Through the module, so a test can substitute the scan the way the job handler lets it.
     installed = registry.exporters()
-    if target is not None:
-        return resolve_target(installed, target)
-    assert format_name is not None
-    plugin, alias = registry.pick(installed, format_name)
+    plugin, addressed, alias = pick_addressed(installed, target, format_name)
+    if addressed is not None:
+        return plugin, addressed
     if alias is not None:
         note(
             f"--format {alias} is deprecated and will be removed in the next release; "

@@ -902,3 +902,162 @@ def test_a_format_name_given_as_a_target_is_told_which_flag_to_use() -> None:
 
     hint = _hint_for(ExportTargetNotFound("no installed exporter declares target 'yolo'"))
     assert hint is not None and "--format yolo" in hint
+
+
+# --- the other flag's name -----------------------------------------------------
+
+
+def _export_args(name: str, *address: str, out: Path) -> tuple[str, ...]:
+    return ("export", "-p", name, "--release", "v1.0", *address, "--out", str(out))
+
+
+def test_a_target_given_as_a_format_is_told_to_use_target(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+    out = tmp_path / "out"
+
+    result = run(root, *_export_args(name, "--format", "yolo26", out=out))
+
+    assert result.exit_code == 1, result.output
+    assert "'yolo26' is an export target, not a format. Use --target yolo26." in result.stderr
+    assert "resolves to format 'ultralytics'" in result.stderr
+    assert not out.exists()
+
+
+def test_the_target_correction_survives_json_under_the_same_code(
+    root: Path, tmp_path: Path
+) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(root, *_export_args(name, "--format", "yolo26", out=tmp_path / "o"), "--json")
+
+    assert result.exit_code == 1, result.output
+    error = json.loads(result.stdout)["error"]
+    assert error["code"] == "EXPORT_FORMAT_NOT_FOUND"
+    assert "Use --target yolo26" in error["message"]
+    assert "installed formats:" in error["message"]
+
+
+def test_a_format_given_as_a_target_is_told_to_use_format(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(root, *_export_args(name, "--target", "ultralytics", out=tmp_path / "out"))
+
+    assert result.exit_code == 1, result.output
+    assert "'ultralytics' is an installed format, not a target. Use --format ultralytics." in (
+        result.stderr
+    )
+    assert not (tmp_path / "out").exists()
+
+
+def test_the_format_correction_names_the_current_format_when_a_former_name_was_typed(
+    root: Path, tmp_path: Path
+) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(root, *_export_args(name, "--target", "yolo", out=tmp_path / "out"))
+
+    assert result.exit_code == 1, result.output
+    assert "Use --format ultralytics." in result.stderr
+
+
+def test_a_name_that_is_neither_gets_no_recommendation(root: Path, tmp_path: Path) -> None:
+    name = published_release(root, tmp_path)
+
+    for flag in ("--format", "--target"):
+        result = run(root, *_export_args(name, flag, "nothing-here", out=tmp_path / "out"))
+        assert result.exit_code == 1, result.output
+        assert "Use --" not in result.stderr.split("A target names")[0]
+
+
+def test_a_real_format_is_never_redirected_to_a_target_of_the_same_name(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Yolo26Format(LossyExporter):
+        format_name = "yolo26"
+        lossy = False
+        targets = self_target("yolo26-own", frozenset(GeometryType))
+
+    real = registry.exporters
+    monkeypatch.setattr(registry, "exporters", lambda: {**real(), "yolo26": Yolo26Format()})
+    name = published_release(root, tmp_path)
+
+    result = run(root, *_export_args(name, "--format", "yolo26", out=tmp_path / "out"))
+
+    assert result.exit_code == 0, result.output
+    assert "export target" not in result.stderr
+    assert (tmp_path / "out" / "labels.txt").is_file()
+
+
+def test_a_deprecated_alias_still_resolves_beside_a_target_of_that_name(
+    root: Path, tmp_path: Path
+) -> None:
+    name = published_release(root, tmp_path)
+    run(root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=tmp_path / "out"))
+
+    result = run(
+        root, *_export_args(name, "--format", "yolo", "--allow-lossy", out=tmp_path / "out2")
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "--format yolo is deprecated" in result.stderr
+    assert "export target" not in result.stderr
+
+
+def test_the_correction_is_derived_from_whatever_is_installed(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Trainer(LossyExporter):
+        format_name = "trainer-layout"
+        targets = self_target("trainer-layout", frozenset(GeometryType))
+
+    class Other(LossyExporter):
+        format_name = "other-layout"
+        targets = self_target("model-x", frozenset(GeometryType)) | self_target(
+            "model-y", frozenset(GeometryType)
+        )
+
+    monkeypatch.setattr(
+        registry, "exporters", lambda: {"trainer-layout": Trainer(), "other-layout": Other()}
+    )
+    name = published_release(root, tmp_path)
+
+    result = run(root, *_export_args(name, "--format", "model-y", out=tmp_path / "out"))
+
+    assert "Use --target model-y" in result.stderr
+    assert "resolves to format 'other-layout'" in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("command", "flag", "value", "advice"),
+    [
+        ("quality", "--format", "yolo26", "Use --target yolo26"),
+        ("quality", "--target", "ultralytics", "Use --format ultralytics"),
+    ],
+)
+def test_release_quality_gives_the_same_correction(
+    root: Path, tmp_path: Path, command: str, flag: str, value: str, advice: str
+) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(root, "release", command, "v1.0", "-p", name, flag, value)
+
+    assert result.exit_code == 1, result.output
+    assert advice in result.stderr
+
+
+@pytest.mark.parametrize(
+    ("flag", "value", "advice"),
+    [("--format", "yolo26", "Use --target yolo26"), ("--target", "ultralytics", "Use --format")],
+)
+def test_recipe_assess_gives_the_same_correction(
+    root: Path, tmp_path: Path, flag: str, value: str, advice: str
+) -> None:
+    name = published_release(root, tmp_path)
+
+    result = run(
+        root, "recipe", "assess", "-p", name, "--release", "v1.0", flag, value,
+        "--resize", "letterbox:64x64",
+    )  # fmt: skip
+
+    assert result.exit_code == 1, result.output
+    assert advice in result.stderr

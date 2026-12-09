@@ -37,6 +37,7 @@ from visionset.cli._errors import (
     refused_input,
     validation_summary,
 )
+from visionset.cli._exporters import pick_addressed, pick_target
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -62,7 +63,7 @@ from visionset.kernel.domain import (
     recipe_preset,
     recipe_presets,
 )
-from visionset.kernel.ports import Exporter, resolve_target
+from visionset.kernel.ports import Exporter
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
     PreprocessingRecipeService,
@@ -469,7 +470,7 @@ def recipe_preview(
         )
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        addressed = None if target is None else resolve_target(registry.exporters(), target)[1]
+        addressed = None if target is None else pick_target(registry.exporters(), target)[1]
         preview = PreprocessingRecipeService(service).preview(
             resolved.id,
             built,
@@ -745,10 +746,8 @@ def recipe_replay(
 
 def _addressed(target: str | None, format_name: str | None) -> tuple[Exporter, ExportTarget | None]:
     installed = registry.exporters()
-    if target is not None:
-        return resolve_target(installed, target)
-    assert format_name is not None
-    return registry.pick(installed, format_name)[0], None
+    exporter, addressed, _ = pick_addressed(installed, target, format_name)
+    return exporter, addressed
 
 
 def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
