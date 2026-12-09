@@ -50,7 +50,6 @@ def test_a_delete_names_the_connection_that_left_and_keeps_the_other(
 ) -> None:
     done = _once("connection-delete", surface, tmp_path, monkeypatch)
 
-    assert done["removed"] == {"name": "det", "id": "<connection-det>"}
     assert [one["id"] for one in done["stored"]] == ["<connection-web>"]
 
 

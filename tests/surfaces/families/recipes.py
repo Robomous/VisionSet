@@ -467,7 +467,12 @@ SCENARIOS: tuple[Scenario, ...] = (
     Scenario("recipe-operations", "empty", "recipe_operations", {}, CATALOGS),
     Scenario("recipe-presets", "empty", "recipe_presets", {}, CATALOGS),
     Scenario(
-        "recipe-create", "project", "recipe_create", _create("lb", LETTERBOX), ALL, expected={}
+        "recipe-create",
+        "project",
+        "recipe_create",
+        _create("lb", LETTERBOX),
+        ALL,
+        expected={"answered.name": "lb", "answered.spec.variants_per_asset": 0},
     ),
     Scenario(
         "recipe-create-augmenting", "project", "recipe_create", _create("aug", AUGMENTING), ALL
@@ -554,6 +559,10 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "lb", "spec": AUGMENTING},
         ALL,
         prepare=_stored(_recipe("lb", LETTERBOX), _recipe("other", LETTERBOX)),
+        expected={
+            "answered.spec.variants_per_asset": 2,
+            "answered.spec.steps.0.strategy": "stretch",
+        },
     ),
     Scenario(
         "recipe-update-rename",
@@ -562,6 +571,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "lb", "spec": AUGMENTING, "rename": "renamed"},
         ALL,
         prepare=_recipe("lb", LETTERBOX),
+        expected={"answered.name": "renamed", "answered.id": "<recipe-lb>"},
     ),
     Scenario(
         "recipe-update-rename-taken",
@@ -606,6 +616,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "lb"},
         ALL,
         prepare=_stored(_recipe("lb", LETTERBOX), _recipe("aug", AUGMENTING)),
+        expected={"removed": {"name": "lb", "id": "<recipe-lb>"}, "stored.0.name": "aug"},
     ),
     Scenario(
         "recipe-delete-unknown",

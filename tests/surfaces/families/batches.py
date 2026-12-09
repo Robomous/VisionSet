@@ -51,9 +51,7 @@ def _normal_asset(document: dict[str, Any]) -> dict[str, Any]:
 
 
 def _normal_job(document: dict[str, Any]) -> dict[str, Any]:
-    # MCP has no start_job and never lists `start` (docs/content/mcp.md); dropped everywhere.
-    actions = [a for a in document["allowed_actions"] if a != "start"]
-    return {**document, "allowed_actions": actions}
+    return dict(document)
 
 
 def _sdk_batch(ws: WorkspaceService, batch: Any) -> dict[str, Any]:
@@ -819,6 +817,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"target": "draft", "jobs_of": None},
         ALL,
         prepare=_three_asset_draft,
+        expected={"batch.state": "approved", "stored.jobs.0.state": "pending"},
     ),
     Scenario(
         "batches-approve-cut-into-jobs",
@@ -876,6 +875,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"target": "approved"},
         ALL,
         prepare=_approved,
+        expected={"batch.state": "in_annotation", "stored.state": "in_annotation"},
     ),
     Scenario(
         "batches-start-a-draft",
@@ -908,6 +908,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"target": "batch", "allow_destructive": False},
         ALL,
         prepare=_ADD_LANE,
+        expected={"batch.schema_version": 2, "stored.schema_version": 2},
     ),
     Scenario(
         "batches-repin-an-approved-batch",
@@ -983,6 +984,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"target": "batch", "promote": False},
         ALL,
         prepare=_settled(skip=[], finish_job=True),
+        expected={"batch.state": "completed", "promoted": 0},
     ),
     Scenario(
         "batches-complete-and-promote",

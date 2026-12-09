@@ -27,8 +27,6 @@ def test_each_asset_is_a_distinct_entity_in_the_listing(
 
     assert sorted(one["id"] for one in items) == ["<asset-0>", "<asset-1>", "<asset-2>"]
     assert {one["source_id"] for one in items} == {"<source>"}
-    collapsed = [{**one, "id": "<asset-0>"} for one in items]
-    assert collapsed != items
 
 
 def test_one_asset_is_not_another(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

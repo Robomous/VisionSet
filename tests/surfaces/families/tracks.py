@@ -771,9 +771,17 @@ def _scenario(
     prepare: Any = _clip,
     refusal: str | None = None,
     surfaces: tuple[str, ...] = ALL,
+    expected: dict[str, Any] | None = None,
 ) -> Scenario:
     return Scenario(
-        f"tracks-{name}", "empty", verb, arguments, surfaces, refusal=refusal, prepare=prepare
+        f"tracks-{name}",
+        "empty",
+        verb,
+        arguments,
+        surfaces,
+        refusal=refusal,
+        expected=expected or {},
+        prepare=prepare,
     )
 
 
@@ -969,7 +977,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write(track="track", occurrence="occ-2", annotation="unknown"),
         refusal="ANNOTATION_NOT_FOUND",
     ),
-    _scenario("unobserve", "track_unobserve", _write(track="track", occurrence="occ-1")),
+    _scenario(
+        "unobserve",
+        "track_unobserve",
+        _write(track="track", occurrence="occ-1"),
+        expected={"track.observations.0.annotation_id": "<box-0>"},
+    ),
     _scenario(
         "unobserve-not-observed",
         "track_unobserve",
@@ -1025,7 +1038,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write("unknown", track="track", occurrences=["occ-0"]),
         refusal="JOB_NOT_FOUND",
     ),
-    _scenario("set-class", "track_set_class", _write(track="track", label_class="van")),
+    _scenario(
+        "set-class",
+        "track_set_class",
+        _write(track="track", label_class="van"),
+        expected={"track.label_class": "van"},
+    ),
     _scenario("set-class-same", "track_set_class", _write(track="track", label_class="car")),
     _scenario(
         "set-class-not-in-schema",
@@ -1052,7 +1070,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write(track="unknown", label_class="van"),
         refusal="TRACK_NOT_FOUND",
     ),
-    _scenario("merge", "track_merge", _write(track="track", absorbed="other"), prepare=_peers),
+    _scenario(
+        "merge",
+        "track_merge",
+        _write(track="track", absorbed="other"),
+        prepare=_peers,
+        expected={"track.external_id": "ext-7", "track.observations.2.annotation_id": "<spare-2>"},
+    ),
     _scenario(
         "merge-the-later-track-first",
         "track_merge",
@@ -1099,7 +1123,12 @@ SCENARIOS: tuple[Scenario, ...] = (
         _write(track="unknown", absorbed="track"),
         refusal="TRACK_NOT_FOUND",
     ),
-    _scenario("split", "track_split", _write(track="track", occurrence="occ-1")),
+    _scenario(
+        "split",
+        "track_split",
+        _write(track="track", occurrence="occ-1"),
+        expected={"split.created.observations.0.position": 1},
+    ),
     _scenario(
         "split-at-the-first-observation",
         "track_split",
@@ -1148,6 +1177,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "delete-keeps-the-annotations",
         "track_delete",
         _write(track="track", with_annotations=False),
+        expected={"deletion.track_id": "<track>", "deletion.annotations_deleted": 0},
     ),
     _scenario(
         "delete-with-the-annotations",
@@ -1294,6 +1324,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "track_accept",
         {"job": "job-b", "run": "run", "edit": None},
         prepare=_proposed,
+        expected={"accepted.annotations_written": 2, "accepted.already_accepted": 0},
     ),
     _scenario(
         "accept-again",

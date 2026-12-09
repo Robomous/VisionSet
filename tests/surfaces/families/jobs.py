@@ -48,15 +48,16 @@ SUMMARY = ("id", "batch_id", "state", "assignee", "asset_count", "allowed_action
 DETAIL = (*SUMMARY, "batch_state", "schema_version", "progress")
 
 
-def _fields(document: dict[str, Any], keys: tuple[str, ...], names: dict[str, str]) -> Outcome:
+def _fields(surface: Any, document: dict[str, Any], keys: tuple[str, ...]) -> Outcome:
     """The job as a client branches on it, ids named.
 
-    ``start`` is dropped from ``allowed_actions`` on every surface: MCP has no start tool and
-    withholds it (``NO_JOB_TOOL``), and a job's start is compared through ``job_start``.
+    MCP has no start tool and withholds ``start`` from ``allowed_actions`` (``NO_JOB_TOOL``);
+    every other surface reports it.
     """
     kept = {key: document[key] for key in keys}
-    kept["allowed_actions"] = [a for a in kept["allowed_actions"] if a != "start"]
-    return scrub(plain(kept), names)
+    if surface.name == "mcp":
+        kept["allowed_actions"] = [a for a in kept["allowed_actions"] if a != "start"]
+    return scrub(plain(kept), surface.names)
 
 
 def _which(surface: Any, job: str) -> UUID:
@@ -167,9 +168,7 @@ def _counts_of(progress: dict[str, int], names: dict[str, str]) -> Outcome:
 
 
 def _started(surface: Any, response: dict[str, Any], after: dict[str, Any]) -> Outcome:
-    return ok(
-        job=_fields(response, SUMMARY, surface.names), after=_fields(after, DETAIL, surface.names)
-    )
+    return ok(job=_fields(surface, response, SUMMARY), after=_fields(surface, after, DETAIL))
 
 
 def _marked(surface: Any, asset: UUID, progress: str, after: dict[str, Any]) -> Outcome:
@@ -340,7 +339,7 @@ def _launched(
     """
     return ok(
         launched=surface._scrub(plain(items)),
-        jobs=[_fields(job, DETAIL, surface.names) for job in jobs] if observed else None,
+        jobs=[_fields(surface, job, DETAIL) for job in jobs] if observed else None,
     )
 
 
@@ -876,7 +875,7 @@ SCENARIOS = SCENARIOS + PRE_LABEL_SCENARIOS
 class SdkVerbs:
     def job_show(self, job: str) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
-            return ok(**_fields(_sdk_document(ws, _which(self, job)), DETAIL, self.names))
+            return ok(**_fields(self, _sdk_document(ws, _which(self, job)), DETAIL))
 
         return self._try(act)
 
@@ -956,7 +955,7 @@ class RestVerbs:
         document = self._jobs_document(_which(self, job))
         if "refused" in document:
             return document
-        return ok(**_fields(document, DETAIL, self.names))
+        return ok(**_fields(self, document, DETAIL))
 
     def job_progress(self, job: str) -> Outcome:
         response = self.client.get(f"/jobs/{_which(self, job)}/progress")
@@ -1061,7 +1060,7 @@ class RestVerbs:
 class CliVerbs:
     def job_show(self, job: str) -> Outcome:
         code, body = self._run("job", "show", str(_which(self, job)))
-        return self._fold(code, body, lambda found: ok(**_fields(found, DETAIL, self.names)))
+        return self._fold(code, body, lambda found: ok(**_fields(self, found, DETAIL)))
 
     def job_progress(self, job: str) -> Outcome:
         code, body = self._run("job", "progress", str(_which(self, job)))
@@ -1167,7 +1166,7 @@ class McpVerbs:
     def job_show(self, job: str) -> Outcome:
         return self._fold(
             "get_job",
-            lambda found: ok(**_fields(found, DETAIL, self.names)),
+            lambda found: ok(**_fields(self, found, DETAIL)),
             job_id=str(_which(self, job)),
         )
 

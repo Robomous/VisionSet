@@ -13,7 +13,6 @@ NO_CLI: Final = ("sdk", "rest", "mcp")
 KERNEL_AND_HTTP: Final = ("sdk", "rest")
 NO_MCP: Final = ("sdk", "rest", "cli")
 NO_REST: Final = ("sdk", "cli", "mcp")
-NO_MCP: Final = ("sdk", "rest", "cli")
 
 
 @dataclass(frozen=True)

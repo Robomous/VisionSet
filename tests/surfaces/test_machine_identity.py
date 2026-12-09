@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 from tests.surfaces import _world as world_
 from tests.surfaces._scenario import Scenario
-from tests.surfaces._surfaces import Names, scrub
 from tests.surfaces.families import machine
 from tests.surfaces.test_cross_surface_parity import run_scenario
 
@@ -26,10 +25,8 @@ def test_an_inspected_plan_names_the_project_it_was_read_for(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     plan = _sdk(_BY_NAME["machine-inspect-lossless"], tmp_path / "run", monkeypatch)["ok"]
-    other = "00000000-0000-4000-8000-000000000001"
 
     assert plan["project_id"] == "<project>"
-    assert scrub({"project_id": other}, Names({}))["project_id"] != plan["project_id"]
 
 
 def test_revoking_one_token_is_not_revoking_another(

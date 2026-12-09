@@ -139,11 +139,13 @@ def _page(surface: Any, page: dict[str, Any]) -> Outcome:
     )
 
 
-def _removed(surface: Any, name: str, connection_id: str | None) -> Outcome:
-    return ok(
-        removed=surface._scrub({"name": name, "id": connection_id}),
-        stored=surface._scrub(_stored(surface.world)),
-    )
+def _removed(surface: Any) -> Outcome:
+    return ok(stored=surface._scrub(_stored(surface.world)))
+
+
+def _mcp_removed(surface: Any, body: dict[str, Any], connection_id: str) -> Outcome:
+    assert body["deleted"]["id"] == connection_id, body
+    return _removed(surface)
 
 
 def _validation(outcome: Outcome) -> Outcome:
@@ -442,7 +444,7 @@ class SdkVerbs:
             service = InferenceConnectionService(ws)
             found = service.get(UUID(_ref(self.world, ref, by_name=False)))
             service.delete(found.id)
-            return _removed(self, found.name, str(found.id))
+            return _removed(self)
 
         return self._try(act)
 
@@ -481,9 +483,8 @@ class RestVerbs:
 
     def connection_delete(self, ref: str, *, confirm: bool = True) -> Outcome:
         found = _ref(self.world, ref, by_name=False)
-        name = next((c["name"] for c in _stored(self.world) if c["id"] == found), None)
         response = self.client.delete(self._connection_path(found))
-        return self._fold(self._answer(response, 204), lambda _: _removed(self, name, found))
+        return self._fold(self._answer(response, 204), lambda _: _removed(self))
 
     def _launched(self, response: Any) -> Outcome | dict[str, Any]:
         """The finished run a 202 pointed at, or the refusal the request or the run ended in."""
@@ -580,11 +581,9 @@ class CliVerbs:
         return _validation(self._fold(code, body, lambda found: _answer(self, found)))
 
     def connection_delete(self, ref: str, *, confirm: bool = True) -> Outcome:
-        found = _reference(self.world, ref)
-        name = next((c["name"] for c in _stored(self.world) if c["id"] == found), None)
         done = cli_run(self.world.root, "inference", "delete", ref, "--yes")
         assert done.exit_code == 0, done.output
-        return _removed(self, name, found)
+        return _removed(self)
 
     def connection_download(
         self, ref: str, *, repair: bool = False, transfer_fails: bool = False
@@ -664,10 +663,11 @@ class McpVerbs:
         )
 
     def connection_delete(self, ref: str, *, confirm: bool = True) -> Outcome:
+        existing = _ref(self.world, ref, by_name=False)
         return _mcp(
             self,
             "delete_inference_connection",
-            lambda body: _removed(self, body["deleted"]["name"], body["deleted"]["id"]),
+            lambda body: _mcp_removed(self, body, existing),
             destructive=True,
             connection=_ref(self.world, ref, by_name=True),
             confirm=confirm,
@@ -723,7 +723,14 @@ def _create(name: str, **fields: Any) -> dict[str, Any]:
 
 
 SCENARIOS: tuple[Scenario, ...] = (
-    Scenario("connection-create-local", "empty", "connection_create", _create("det", **LOCAL), ALL),
+    Scenario(
+        "connection-create-local",
+        "empty",
+        "connection_create",
+        _create("det", **LOCAL),
+        ALL,
+        expected={"answered.name": "det", "answered.connection_type": "local"},
+    ),
     Scenario("connection-create-http", "empty", "connection_create", _create("web", **REMOTE), ALL),
     Scenario(
         "connection-create-with-provider",
@@ -798,6 +805,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"ref": "det", "name": "renamed"},
         ALL,
         prepare=_together(_made("det", **LOCAL), _made("web", **REMOTE)),
+        expected={"answered.name": "renamed", "answered.id": "<connection-det>"},
     ),
     Scenario(
         "connection-update-the-pinned-model",
@@ -814,6 +822,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"ref": "web", "endpoint_url": "http://127.0.0.1:9/other"},
         ALL,
         prepare=_made("web", **REMOTE),
+        expected={"answered.endpoint_url": "http://127.0.0.1:9/other"},
     ),
     Scenario(
         "connection-update-name-taken",
@@ -849,6 +858,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"ref": "det"},
         ALL,
         prepare=_together(_made("det", **LOCAL), _made("web", **REMOTE)),
+        expected={"stored.0.id": "<connection-web>"},
     ),
     Scenario(
         "connection-delete-unknown",

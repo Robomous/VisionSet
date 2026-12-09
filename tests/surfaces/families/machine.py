@@ -679,6 +679,10 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "ci", "confirm": True},
         SDK_CLI,
         prepare=_with_tokens,
+        expected={
+            "token": {"name": "ci", "revoked": True},
+            "tokens": [{"name": "ci", "revoked": True}, {"name": "ops", "revoked": True}],
+        },
     ),
     _scenario(
         "machine-token-revoke-by-name-ignoring-case",
@@ -687,6 +691,10 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "CI", "confirm": True},
         SDK_CLI,
         prepare=_with_tokens,
+        expected={
+            "token": {"name": "ci", "revoked": True},
+            "tokens": [{"name": "ci", "revoked": True}, {"name": "ops", "revoked": True}],
+        },
     ),
     _scenario(
         "machine-token-revoke-twice-is-a-no-op",
@@ -695,6 +703,10 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"name": "ops", "confirm": True},
         SDK_CLI,
         prepare=_with_tokens,
+        expected={
+            "token": {"name": "ops", "revoked": True},
+            "tokens": [{"name": "ci", "revoked": False}, {"name": "ops", "revoked": True}],
+        },
     ),
     _scenario(
         "machine-token-revoke-without-confirmation",

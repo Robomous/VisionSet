@@ -23,14 +23,7 @@ from tests.formats.test_ultralytics import Fixture
 from tests.server._jobs import InlineDispatcher
 from tests.surfaces import _world as world_
 from tests.surfaces._drivers import DRIVERS, FAMILY_SCENARIOS
-from tests.surfaces._scenario import (  # noqa: F401
-    ALL,
-    KERNEL_AND_HTTP,
-    NO_CLI,
-    NO_MCP,
-    NO_REST,
-    Scenario,
-)
+from tests.surfaces._scenario import ALL, KERNEL_AND_HTTP, NO_MCP, NO_REST, Scenario
 from tests.surfaces._surfaces import Cli, Outcome, Surface, rest_client
 
 from visionset.kernel.domain import Annotation, BboxGeometry, GeometryType, LabelClass
@@ -681,6 +674,26 @@ def run_scenario(
     return outcomes
 
 
+def _at(document: Any, path: str) -> Any:
+    for part in path.split("."):
+        document = document[int(part)] if isinstance(document, list) else document[part]
+    return document
+
+
+def _without_start(value: Any) -> Any:
+    """MCP withholds `start` from a job's `allowed_actions` (docs/content/mcp.md)."""
+    if isinstance(value, dict):
+        return {
+            k: [a for a in v if a != "start"]
+            if k == "allowed_actions" and "batch_id" in value
+            else _without_start(v)
+            for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_without_start(v) for v in value]
+    return value
+
+
 @pytest.mark.parametrize("scenario", SCENARIOS, ids=lambda s: s.name)
 def test_every_offering_surface_answers_the_same(
     scenario: Scenario, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -689,7 +702,10 @@ def test_every_offering_surface_answers_the_same(
     reference = next(iter(outcomes.values()))
 
     for name, outcome in outcomes.items():
-        assert outcome == reference, f"{name} differs from {next(iter(outcomes))}"
+        if name == "mcp":
+            assert outcome == _without_start(reference), f"mcp differs from {next(iter(outcomes))}"
+        else:
+            assert outcome == reference, f"{name} differs from {next(iter(outcomes))}"
     if scenario.refusal is None:
         assert "ok" in reference, reference
         if scenario.verb.startswith("quality_"):
@@ -697,7 +713,7 @@ def test_every_offering_surface_answers_the_same(
             assert report["version"] == 1
             assert report["counts"]["blocking"] == QUALITY_BLOCKING[scenario.name]
         for key, value in scenario.expected.items():
-            assert reference["ok"][key] == value, (key, reference)
+            assert _at(reference["ok"], key) == value, (key, reference)
     else:
         assert reference["refused"]["code"] == scenario.refusal, reference
 

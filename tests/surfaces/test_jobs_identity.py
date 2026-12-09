@@ -13,7 +13,7 @@ from tests.surfaces import _world as world_
 from tests.surfaces._drivers import DRIVERS
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces.families import jobs
-from tests.surfaces.test_cross_surface_parity import run_scenario
+from tests.surfaces.test_cross_surface_parity import _without_start, run_scenario
 
 BY_NAME = {scenario.name: scenario for scenario in jobs.SCENARIOS}
 
@@ -26,8 +26,11 @@ def _sub(base: Path, name: str) -> Path:
 
 def _reference(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     outcomes = run_scenario(BY_NAME[name], tmp_path, monkeypatch)
-    assert len({json.dumps(o, sort_keys=True) for o in outcomes.values()}) == 1, outcomes
-    return outcomes["sdk" if "sdk" in outcomes else "rest"]
+    reference = outcomes["sdk" if "sdk" in outcomes else "rest"]
+    for name, outcome in outcomes.items():
+        expected = _without_start(reference) if name == "mcp" else reference
+        assert outcome == expected, (name, outcomes)
+    return reference
 
 
 def test_next_pending_names_each_asset_once_and_in_order(

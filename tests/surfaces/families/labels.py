@@ -647,6 +647,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"edits": [_edit(0)]},
         ALL,
         prepare=_seeded,
+        expected={"annotations.0.geometry.x": 30.0, "annotations.0.attributes.occluded": True},
     ),
     Scenario(
         "label-update-second-of-two",
@@ -761,7 +762,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="JOB_FINISHED",
     ),
     Scenario(
-        "label-delete-one", "open", "annotation_delete", {"annotations": [1]}, ALL, prepare=_seeded
+        "label-delete-one",
+        "open",
+        "annotation_delete",
+        {"annotations": [1]},
+        ALL,
+        prepare=_seeded,
+        expected={"stored.progress": ["annotated", "annotated", "unannotated"]},
     ),
     Scenario(
         "label-delete-last-on-asset",
@@ -778,6 +785,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"annotations": [0, 2]},
         ALL,
         prepare=_seeded,
+        expected={"stored.progress": ["annotated", "unannotated", "unannotated"]},
     ),
     Scenario(
         "label-delete-repeated-id-counts-once",
@@ -910,7 +918,19 @@ SCENARIOS: tuple[Scenario, ...] = (
         prepare=_connected,
         refusal="BATCH_NOT_IN_ANNOTATION",
     ),
-    Scenario("proposal-accept-unreviewed", "open", "proposal_accept", {}, ALL, prepare=_detector),
+    Scenario(
+        "proposal-accept-unreviewed",
+        "open",
+        "proposal_accept",
+        {},
+        ALL,
+        prepare=_detector,
+        expected={
+            "already_accepted": 0,
+            "written.0.provenance": "model",
+            "written.0.label_class": "sign",
+        },
+    ),
     Scenario(
         "proposal-accept-reviewed",
         "open",

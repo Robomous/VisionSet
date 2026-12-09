@@ -6,9 +6,7 @@ got the relationship wrong would: the comparison the parity scenarios make must 
 
 from __future__ import annotations
 
-import copy
 from pathlib import Path
-from typing import Any
 
 import pytest
 from tests.mcp._flow import call
@@ -30,14 +28,6 @@ def _agreed(name: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Outco
     return reference
 
 
-def _replaced(value: Any, old: str, new: str) -> Any:
-    if isinstance(value, dict):
-        return {k: _replaced(v, old, new) for k, v in value.items()}
-    if isinstance(value, list):
-        return [_replaced(v, old, new) for v in value]
-    return new if value == old else value
-
-
 def test_a_dataset_is_told_apart_from_its_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -45,8 +35,6 @@ def test_a_dataset_is_told_apart_from_its_project(
 
     assert found["id"] == "<dataset>"
     assert found["project_id"] == "<project>"
-    swapped = {**found, "id": found["project_id"], "project_id": found["id"]}
-    assert swapped != found
 
 
 def test_the_trunk_lists_each_member_once_in_promotion_order(
@@ -55,12 +43,6 @@ def test_the_trunk_lists_each_member_once_in_promotion_order(
     page = _agreed("dataset-assets-all", tmp_path, monkeypatch)["ok"]["page"]
 
     assert [one["id"] for one in page["items"]] == ["<asset-0>", "<asset-1>", "<asset-2>"]
-    collapsed = copy.deepcopy(page)
-    collapsed["items"][1]["id"] = "<asset-0>"
-    assert collapsed != page
-    reordered = copy.deepcopy(page)
-    reordered["items"].reverse()
-    assert reordered != page
 
 
 def test_a_member_names_the_releases_that_hold_it_and_the_batch_that_brought_it(
@@ -71,9 +53,6 @@ def test_a_member_names_the_releases_that_hold_it_and_the_batch_that_brought_it(
     tags = {one["id"]: one["release_tags"] for one in page["items"]}
     assert tags == {"<asset-1>": ["v1", "v2"], "<asset-2>": ["v1", "v2"], "<asset-0>": ["v2"]}
     assert {one["promoted_by_batch_id"] for one in page["items"]} == {"<batch>"}
-    wrong = copy.deepcopy(page)
-    wrong["items"][2]["release_tags"] = ["v1", "v2"]
-    assert wrong != page
 
 
 def test_annotations_belong_to_the_asset_that_was_asked_for(
@@ -83,7 +62,6 @@ def test_annotations_belong_to_the_asset_that_was_asked_for(
     items = asked["ok"]["page"]["items"]
 
     assert [one["asset_id"] for one in items] == ["<asset-2>"]
-    assert _replaced(asked, "<asset-2>", "<asset-0>") != asked
 
 
 def test_the_annotations_of_a_member_keep_their_order_and_their_jobs(
@@ -106,9 +84,6 @@ def test_a_release_names_the_dataset_it_froze_and_is_told_apart_from_its_peers(
     assert (first["id"], second["id"]) == ("<release>", "<release-v2>")
     assert {first["dataset_id"], second["dataset_id"]} == {"<dataset>"}
     assert first["manifest_hash"] != second["manifest_hash"]
-    swapped = copy.deepcopy(page)
-    swapped["items"][0]["manifest_hash"] = second["manifest_hash"]
-    assert swapped != page
 
 
 def test_an_asset_lists_only_the_releases_that_froze_it(
@@ -119,7 +94,6 @@ def test_an_asset_lists_only_the_releases_that_froze_it(
 
     assert [r["id"] for r in only_second["ok"]["page"]["items"]] == ["<release-v2>"]
     assert [r["id"] for r in both["ok"]["page"]["items"]] == ["<release-v1>", "<release-v2>"]
-    assert _replaced(only_second, "<release-v2>", "<release-v1>") != only_second
 
 
 def test_a_lost_blob_is_reported_under_the_asset_that_lost_it(
@@ -136,9 +110,6 @@ def test_a_lost_blob_is_reported_under_the_asset_that_lost_it(
     assert lost["missing"] == [hashes[1]] and lost["corrupt"] == []
     assert altered["corrupt"] == [hashes[1]] and altered["missing"] == []
     assert hashes[0] != hashes[1]
-    wrong = copy.deepcopy(lost)
-    wrong["missing"] = [hashes[0]]
-    assert wrong != lost
 
 
 def test_an_altered_manifest_stops_the_walk(
@@ -156,9 +127,6 @@ def test_the_folds_partition_the_release_whichever_way_a_surface_pages_them(
 
     held = [one for fold in ("train", "val", "test") for one in cut[fold]]
     assert sorted(held) == ["<asset-0>", "<asset-1>", "<asset-2>"]
-    moved = copy.deepcopy(cut)
-    moved["train"], moved["val"] = cut["val"], cut["train"]
-    assert moved != cut
 
 
 def test_the_manifest_is_the_frozen_document_of_the_release_it_was_read_for(
@@ -211,9 +179,6 @@ def test_every_target_is_written_by_a_listed_format_that_lists_it_back(
     assert {one["format"] for one in targets} <= set(listed)
     assert all(one["name"] in listed[one["format"]]["targets"] for one in targets)
     assert {one["format"] for one in matrix if one["direction"] == "export"} == set(listed)
-    wrong = copy.deepcopy(targets)
-    wrong[0]["format"] = "no-such-format"
-    assert wrong != targets
 
 
 def test_a_split_that_does_not_add_up_is_refused_by_the_mcp_schema_not_by_an_envelope(

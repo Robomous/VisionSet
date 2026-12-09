@@ -13,7 +13,9 @@ from pathlib import Path
 
 from tests.surfaces import _coverage_check as check
 from tests.surfaces._coverage import I_PARITY, OPERATIONS, Pending
-from tests.surfaces.test_cross_surface_parity import ALL, DRIVERS, SCENARIOS
+from tests.surfaces._drivers import DRIVERS
+from tests.surfaces._scenario import ALL
+from tests.surfaces.test_cross_surface_parity import SCENARIOS
 
 DOCS = Path(__file__).resolve().parents[2] / "docs" / "content"
 
