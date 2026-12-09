@@ -110,7 +110,8 @@ LIMITS: Final[dict[str, Limit]] = {
     ),
     "workspace-cli-only": Limit(
         "surfaces.md",
-        "API tokens are CLI-only, and workspace creation is the CLI's or MCP's `init_workspace` alone.",
+        "API tokens are CLI-only, and workspace creation is the CLI's or MCP's "
+        "`init_workspace` alone.",
         "they act on the machine's own files and credentials",
     ),
     "workspace-backup-not-rest": Limit(
