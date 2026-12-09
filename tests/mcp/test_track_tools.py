@@ -36,6 +36,31 @@ def test_occurrences_tracks_and_status_are_read(world: TrackWorld) -> None:
     assert status["progress"]["annotated"] == 2
 
 
+def test_get_track_answers_the_wire_projection_with_its_observations(world: TrackWorld) -> None:
+    got = payload(call("get_track", track_id=world.track))
+    (listed,) = payload(call("list_tracks", source_id=world.source))["items"]
+    assert got == listed
+    assert got["label_class"] == "car"
+    assert got["source_id"] == world.source
+    assert _positions(got) == [0, 1]
+    assert all(o["occurrence_id"] and o["annotation_id"] for o in got["observations"])
+
+
+def test_get_track_refuses_an_unknown_or_malformed_id(world: TrackWorld) -> None:
+    assert error(call("get_track", track_id=str(uuid4())))["code"] == "TRACK_NOT_FOUND"
+    assert error(call("get_track", track_id="nope"))["code"] == "VALIDATION_ERROR"
+
+
+def test_get_track_reads_a_track_of_a_second_source_by_id_alone(
+    world: TrackWorld, tmp_path: Path
+) -> None:
+    second = repeat_clip(tmp_path / "ws", [0])
+    other = payload(call("create_track", source_id=second, label_class="car"))
+    got = payload(call("get_track", track_id=other["id"]))
+    assert got["source_id"] == second
+    assert got["id"] != world.track
+
+
 def test_an_asset_s_occurrences_name_every_source_it_sits_in(
     world: TrackWorld, tmp_path: Path
 ) -> None:

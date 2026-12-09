@@ -96,6 +96,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (schemas.compare_schema_versions, READS),
     (schemas.preview_schema_change, READS),
     (schemas.list_blocking_assets, READS),
+    (schemas.list_geometries, READS),
     (schemas.create_schema_version, WRITES),
     (schemas.get_schema_draft, READS),
     (schemas.set_schema_draft, WRITES),
@@ -150,6 +151,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (tracks.list_frame_occurrences, READS),
     (tracks.list_asset_occurrences, READS),
     (tracks.list_tracks, READS),
+    (tracks.get_track, READS),
     (tracks.get_track_status, READS),
     (tracks.propose_tracks, WRITES),
     (tracks.get_track_proposals, READS),
@@ -200,6 +202,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     # configured, price a download, configure, fetch, verify, ask the endpoint,
     # edit.
     (inference.list_inference_connections, READS),
+    (inference.get_inference_connection, READS),
     (inference.list_providers, READS),
     (inference.model_download_size, READS),
     (inference.create_inference_connection, WRITES),

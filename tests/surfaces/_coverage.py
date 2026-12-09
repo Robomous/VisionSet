@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from typing import Final
 
 I_PARITY: Final = 1627
-I_GAPS: Final = 1628
 I_BATCH_CLI: Final = 1619
 I_MCP_GAPS: Final = 1622
 
@@ -261,12 +260,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "save_schema_draft": Operation(_o("schema draft set"), _o("set_schema_draft"), _P),
     "discard_schema_draft": Operation(_o("schema draft clear"), _o("clear_schema_draft"), _P),
     "publish_schema_draft": Operation(_o("schema draft publish"), _o("publish_schema_draft"), _P),
-    "list_geometries": Operation(_todo(I_GAPS), _todo(I_GAPS), _P),
+    "list_geometries": Operation(_o("geometry list"), _o("list_geometries"), _P),
     "register_image_source": Operation(_o("ingest"), _o("ingest"), _v("ingest")),
     "register_point_cloud_source": Operation(_o("ingest"), _o("ingest"), _P),
     "list_sources": Operation(_o("source list"), _o("list_sources"), _P),
     "get_source": Operation(_o("source show"), _FOLDED, _P),
-    "list_frame_occurrences": Operation(_todo(I_GAPS), _o("list_frame_occurrences"), _P),
+    "list_frame_occurrences": Operation(_o("track occurrences"), _o("list_frame_occurrences"), _P),
     "get_source_calibration": Operation(_o("calibration show"), _o("get_calibration"), _P),
     "set_source_calibration": Operation(_o("calibration set"), _o("set_calibration"), _P),
     "clear_source_calibration": Operation(_o("calibration clear"), _o("clear_calibration"), _P),
@@ -335,7 +334,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "accept_proposals": Operation(_o("inference accept"), _o("accept_proposals"), _P),
     "propose_tracks_job": Operation(_o("track propose"), _o("propose_tracks"), _P, sdk=_OUTSIDE),
-    "get_track_proposals": Operation(_todo(I_GAPS), _o("get_track_proposals"), _P),
+    "get_track_proposals": Operation(_o("track proposals"), _o("get_track_proposals"), _P),
     "accept_track_proposals": Operation(
         _o("track accept-proposals"), _o("accept_track_proposals"), _P
     ),
@@ -345,7 +344,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "delete_annotations": Operation(_o("annotation delete"), _o("delete_annotations"), _P),
     "list_tracks": Operation(_o("track list"), _o("list_tracks"), _P),
     "create_track": Operation(_o("track create"), _o("create_track"), _P),
-    "get_track": Operation(_o("track show"), _todo(I_GAPS), _P),
+    "get_track": Operation(_o("track show"), _o("get_track"), _P),
     "get_track_status": Operation(_o("track status"), _o("get_track_status"), _P),
     "start_track": Operation(_o("track start"), _o("start_track"), _P),
     "observe_track": Operation(_o("track observe"), _o("observe_track"), _P),
@@ -425,7 +424,7 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "create_inference_connection": Operation(
         _o("inference create"), _o("create_inference_connection"), _P
     ),
-    "get_inference_connection": Operation(_o("inference show"), _todo(I_GAPS), _P),
+    "get_inference_connection": Operation(_o("inference show"), _o("get_inference_connection"), _P),
     "update_inference_connection": Operation(
         _o("inference update"), _o("update_inference_connection"), _P
     ),
@@ -447,10 +446,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_providers": Operation(_o("inference providers"), _o("list_providers"), _P, sdk=_OUTSIDE),
     "suggest_region": Operation(_no("cli-no-suggest"), _no("mcp-no-suggest"), sdk=_OUTSIDE),
     "detect_instances": Operation(_no("cli-no-suggest"), _no("mcp-no-detect"), sdk=_OUTSIDE),
-    "get_background_job": Operation(_todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE),
-    "list_background_jobs": Operation(_todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE),
+    "get_background_job": Operation(
+        _o("background-job show"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
+    ),
+    "list_background_jobs": Operation(
+        _o("background-job list"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
+    ),
     "get_background_job_artifact": Operation(
-        _todo(I_GAPS), _no("mcp-background-jobs"), sdk=_OUTSIDE
+        _o("background-job artifact"), _no("mcp-background-jobs"), _P, sdk=_OUTSIDE
     ),
     "cancel_background_job": Operation(
         _o("job cancel-pre-label", "cancel-pre-label-only"),

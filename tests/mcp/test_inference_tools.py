@@ -15,6 +15,7 @@ from __future__ import annotations
 import threading
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from tests.fixtures.endpoint import serving_endpoint
@@ -214,6 +215,25 @@ def test_the_listing_carries_the_whole_document(root: Path) -> None:
     assert page["total"] == 1
     (row,) = page["items"]
     assert row == created
+
+
+def test_get_answers_the_listing_row_by_name_or_id(root: Path) -> None:
+    created = payload(call("create_inference_connection", **LOCAL))
+    assert payload(call("get_inference_connection", connection="LOCAL-GD")) == created
+    assert payload(call("get_inference_connection", connection=created["id"])) == created
+    (row,) = payload(call("list_inference_connections"))["items"]
+    assert row == created
+    for key in ("origin", "model_revision", "setup_state", "allowed_actions", "capabilities"):
+        assert key in created
+
+
+def test_get_refuses_an_unknown_connection(root: Path) -> None:
+    assert error(call("get_inference_connection", connection="ghost"))["code"] == (
+        "INFERENCE_CONNECTION_NOT_FOUND"
+    )
+    assert error(call("get_inference_connection", connection=str(uuid4())))["code"] == (
+        "INFERENCE_CONNECTION_NOT_FOUND"
+    )
 
 
 # --- update -------------------------------------------------------------------

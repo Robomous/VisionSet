@@ -119,6 +119,7 @@ the exact tool names, parameters, and descriptions served to clients.
 | `get_schema` | The classes, the active version, and every version that exists. |
 | `compare_schema_versions` | What one version did to another. Writes nothing. |
 | `preview_schema_change` | What a proposed change would do. Writes nothing. |
+| `list_geometries` | The geometry kinds this build can store, by name. |
 | `list_blocking_assets` | The frames whose annotations a proposed change would orphan, paged. Writes nothing. |
 | `create_schema_version` | Apply one. `allow_destructive` for a narrowing change. |
 | `get_schema_draft` | The version a project is still writing, shared and revision-stamped. |
@@ -254,6 +255,7 @@ annotation already drawn at each (see
 | `list_frame_occurrences` | A sequence source's positions and the asset each decoded to, in position order. |
 | `list_asset_occurrences` | An asset's occurrences in every sequence source it sits in, by source registration then position: which sources' tracks may observe it. |
 | `list_tracks` | A source's tracks, each with its observations. Where a track id comes from. |
+| `get_track` | One track by id, with its observations and class, without listing the source's tracks. |
 | `get_track_status` | A track's observations counted by the progress their assets hold in one batch; `settled` only when the batch holds every observation of a non-empty track and each is settled. |
 | `create_track` | An empty track of a class the active schema declares, on a video, image-sequence or point-cloud-sequence source. |
 | `start_track` | Create a track of an annotation's class and observe the annotation with it, in one write: a refusal leaves no empty track. The class is judged against the batch's pinned version. |
@@ -304,6 +306,7 @@ annotation write already did. There is no `get_track`; every write answers the w
 
 | | |
 | --- | --- |
+| `get_inference_connection` | One connection by name or id: origin, revision, runtime compatibility, admission, capabilities and actions. |
 | `list_inference_connections` | Every configured connection, with setup state and actions. |
 | `list_providers` | The installed inference drivers and the checkpoints each offers by name, to pick a `provider_id` and a pinned model from, plus this machine's runtime profile and whether each model can run here, with the reason when it cannot. |
 | `model_download_size` | What fetching a model would cost, before anything fetches it. |

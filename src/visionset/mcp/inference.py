@@ -416,6 +416,19 @@ def delete_inference_connection(
 
 # ``list``-named tools stay last, the CLI's rule for the class-body reason —
 # and here simply because the listing is the fold target the docstring argues.
+def get_inference_connection(connection: ConnectionRef) -> shapes.Connection:
+    """Read one model connection, by name or id, as `list_inference_connections` shows it.
+
+    Carries the same setup state, allowed actions, weights cache, latest
+    download and integrity runs, and capability backfill as the listing, so
+    reading one connection and reading the list never disagree.
+    """
+    with opened_workspace() as workspace:
+        found = InferenceConnectionService(workspace).resolve(connection)
+        reading = read_connection(workspace, found)
+    return wire.connection_reading(reading)
+
+
 def list_inference_connections() -> shapes.Page[shapes.Connection]:
     """List this workspace's model connections, oldest first.
 

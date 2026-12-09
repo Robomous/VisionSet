@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-106 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+109 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -23,6 +23,7 @@ error envelope, and the three gate words.
 | `compare_schema_versions` | `project`, `from_version`, `to_version` | Say what one schema version did to another. Writes nothing. |
 | `preview_schema_change` | `project`, `classes` | Say what applying these classes would change, without applying anything. |
 | `list_blocking_assets` | `project`, `classes`, `limit`?, `offset`? | List the frames that make `preview_schema_change` report `is_refused`. |
+| `list_geometries` | — | List every geometry an annotation can carry on this server, by name. |
 | `create_schema_version` | `project`, `classes`, `description`?, `provenance`?, `allow_destructive`? | Create the next schema version from a complete list of classes. |
 | `get_schema_draft` | `project`, `kind`? | Read the schema version this project is still writing. |
 | `set_schema_draft` | `project`, `classes`, `kind`?, `note`?, `revision`?, `based_on`?, `clear_based_on`? | Write the whole draft, creating it when there is none. |
@@ -66,6 +67,7 @@ error envelope, and the three gate words.
 | `list_frame_occurrences` | `source_id` | List a sequence source's frame occurrences, in position order. |
 | `list_asset_occurrences` | `asset_id` | List an asset's frame occurrences across every sequence source it sits in. |
 | `list_tracks` | `source_id` | List a sequence source's tracks, in creation order, each with its observations. |
+| `get_track` | `track_id` | Read one track: its class, source and every observation in position order. |
 | `get_track_status` | `track_id`, `batch_id` | Count a track's observations by the progress their assets hold in one batch. |
 | `propose_tracks` | `job_id`, `connection`, `source_id`, `start`, `end`, `mode`?, `prompt`?, `association`?, `minimum_confidence`? | Run a detector over a range of a sequence and link its boxes into tracks. |
 | `get_track_proposals` | `job_id`, `run_id`? | Read the tracks a finished tracking run of this job proposed. Writes nothing. |
@@ -109,6 +111,7 @@ error envelope, and the three gate words.
 | `create_preprocessing_recipe` | `project`, `name`, `spec` | Store a named pre-processing recipe on a project, for `export_release` to apply. |
 | `update_preprocessing_recipe` | `project`, `name`, `spec`, `new_name`? | Replace a pre-processing recipe's spec whole, and rename it when `new_name` is given. |
 | `list_inference_connections` | — | List this workspace's model connections, oldest first. |
+| `get_inference_connection` | `connection` | Read one model connection, by name or id, as `list_inference_connections` shows it. |
 | `list_providers` | — | List the inference drivers installed here, and the models each offers by name. |
 | `model_download_size` | `model_id`, `model_revision` | How big fetching that model's weights would be. Nothing is downloaded. |
 | `create_inference_connection` | `name`, `connection_type`, `model_id`, `model_revision`, `device`?, `precision`?, `endpoint_url`?, `provider_id`?, `credential_env`?, `origin`? | Configure a connection. Nothing is downloaded and nothing is contacted. |

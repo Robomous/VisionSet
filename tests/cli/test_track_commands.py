@@ -9,11 +9,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from tests.cli._flow import ok, payload, project, run, usage_error, workspace
+from tests.cli._rest import rest_get
 from tests.fixtures.tracks import FRAMES, TrackWorld, repeat_clip, track_world
 from tests.formats.test_cvat import TRACKS, _video_source
 
-from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION
-from visionset.kernel.domain import AssetProgress, ImportLossKind
+from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, record_tracking_run
+from visionset.kernel.domain import AssetProgress, ImportLossKind, SequenceRange
 from visionset.kernel.services import JobService, WorkspaceService
 
 _EVERY_CONSENT = [arg for kind in ImportLossKind for arg in ("--consent-lossy", kind.value)]
@@ -77,6 +78,25 @@ def test_an_asset_lists_its_occurrences_in_every_source(root: Path, world: Track
         ]
         for o in found["items"]
     ]
+
+
+def test_a_source_lists_repeated_bytes_as_occurrences_at_each_position(
+    root: Path, world: TrackWorld
+) -> None:
+    repeat = repeat_clip(root, [99, 1, 1])
+    found = payload(root, "track", "occurrences", "--source", repeat)
+    rest = rest_get(root, f"/sources/{repeat}/occurrences")
+
+    assert found == rest
+    assert [o["position"] for o in found["items"]] == [0, 1, 2]
+    assert found["items"][1]["asset_id"] == found["items"][2]["asset_id"] == world.assets[1]
+    assert found["items"][1]["id"] != found["items"][2]["id"]
+
+
+def test_an_unknown_source_has_no_occurrences_to_list(root: Path, world: TrackWorld) -> None:
+    assert _refusal(root, "track", "occurrences", "--source", str(uuid4()))["code"] == (
+        "SOURCE_NOT_FOUND"
+    )
 
 
 @pytest.mark.parametrize("targets", [(), ("--source", "s", "--asset", "a")])
@@ -364,6 +384,47 @@ def test_propose_writes_nothing_and_accept_stores_it_once(
     assert [t["id"] for t in first["tracks"]] == [chosen]
     assert first["annotations_written"] == 2
     assert (again["annotations_written"], again["already_accepted"]) == (0, 1)
+
+
+def _record_run(root: Path, world: TrackWorld) -> None:
+    connection = payload(root, "inference", "show", "multi")["id"]
+    with WorkspaceService.open(root) as service:
+        record_tracking_run(
+            service,
+            job_id=UUID(world.jobs[1]),
+            connection_id=UUID(connection),
+            sequence=SequenceRange(source_id=UUID(world.source), start=4, end=5),
+        )
+
+
+def test_proposals_reads_a_recorded_run_without_writing(root: Path, world: TrackWorld) -> None:
+    _detector(root)
+    proposed = _propose(root, world)
+    _record_run(root, world)
+    before = payload(root, "track", "list", "--source", world.source)
+
+    newest = payload(root, "track", "proposals", world.jobs[1])
+    named = payload(root, "track", "proposals", world.jobs[1], "--run", newest["run_id"])
+
+    assert named == newest
+    assert {k: v for k, v in newest.items() if k != "run_id"} == proposed
+    assert newest == rest_get(root, f"/jobs/{world.jobs[1]}/track-proposals/{newest['run_id']}") | {
+        "run_id": newest["run_id"]
+    }
+    assert payload(root, "track", "list", "--source", world.source) == before
+    assert proposed["tracks"][0]["id"] in ok(root, "track", "proposals", world.jobs[1])
+
+
+def test_proposals_refuses_what_has_no_run(root: Path, world: TrackWorld) -> None:
+    _detector(root)
+    _record_run(root, world)
+
+    assert _refusal(root, "track", "proposals", world.jobs[0])["code"] == (
+        "BACKGROUND_JOB_NOT_FOUND"
+    )
+    assert _refusal(root, "track", "proposals", world.jobs[1], "--run", str(uuid4()))["code"] == (
+        "BACKGROUND_JOB_NOT_FOUND"
+    )
 
 
 def test_propose_refuses_mask_propagation_and_a_range_past_the_clip(
