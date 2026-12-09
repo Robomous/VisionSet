@@ -8,7 +8,17 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from tests.cli._flow import jobs_of, ok, payload, project, run, started_batch, stills, workspace
+from tests.cli._flow import (
+    ingested_batch,
+    jobs_of,
+    ok,
+    payload,
+    project,
+    run,
+    started_batch,
+    stills,
+    workspace,
+)
 from tests.inference._scripted_pose import install_pose_pool, person_class, reordered_person
 
 from visionset.cli import proposals
@@ -104,6 +114,28 @@ def test_plan_names_the_prompt_and_refuses_a_task_the_model_does_not_answer(
     )
     assert refused.exit_code == 1
     assert json.loads(refused.stdout)["error"]["code"] == "UNSUPPORTED_TASK"
+
+
+def test_a_draft_plan_says_it_is_provisional_and_the_run_is_refused(
+    root: Path, tmp_path: Path
+) -> None:
+    _, batch = ingested_batch(root, tmp_path)
+    ok(
+        root,
+        *("inference", "create", "multi", "--type", "local", "--model", STUB_MODEL_ID),
+        *("--revision", STUB_MULTI_REVISION, "--device", "cpu", "--precision", "fp32"),
+    )
+    ok(root, "inference", "download", "multi")
+
+    document = payload(root, "inference", "plan", batch, "multi")
+    human = run(root, "inference", "plan", batch, "multi")
+    launched = run(root, "batch", "pre-label", batch, "multi", "--json")
+
+    assert (document["schema_version"], document["schema_pinned"]) == (1, False)
+    assert human.exit_code == 0
+    assert "Provisional: the batch is a draft" in human.stderr
+    assert "schema version 1" in human.stderr
+    assert json.loads(launched.stdout)["error"]["code"] == "BATCH_NOT_IN_ANNOTATION"
 
 
 def test_propose_narrows_a_class_to_some_of_its_shapes(root: Path, tmp_path: Path) -> None:

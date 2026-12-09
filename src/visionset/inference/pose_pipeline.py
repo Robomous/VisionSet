@@ -197,6 +197,7 @@ def pose_plan(schema: AnnotationSchema, plan: PreLabelPlan, joints: Sequence[str
         prompt=plan.prompt,
         tasks=plan.tasks,
         class_geometries=tuple(writes),
+        schema_pinned=plan.schema_pinned,
     )
 
 

@@ -30,7 +30,7 @@ judged in this batch.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
@@ -49,6 +49,7 @@ from visionset.kernel.domain import (
     AssetPrediction,
     AssetProgress,
     Batch,
+    BatchState,
     ClassificationGeometry,
     ClassListPrompt,
     CompatibilityQuestion,
@@ -379,6 +380,9 @@ class PreLabelPlan:
     #: Each asked class with the shapes a region under it may be written as, in
     #: the order of ``asked``. A region in any other shape is discarded.
     class_geometries: tuple[PreLabelClassGeometry, ...] = ()
+    #: ``False`` for a draft batch's plan: no version is pinned yet, so
+    #: ``schema_version`` is the project's active one and approval may pin another.
+    schema_pinned: bool = True
 
 
 def _exclusions(
@@ -540,14 +544,35 @@ def require_detectable_schema(
         SchemaHasNoDetectableClass: the pinned schema holds no class a
             detection could be written as.
     """
+    schema = _pinned_schema(workspace, batch)
+    _require_asked(prompt_plan(schema, produces, tasks=tasks))
+    return schema
+
+
+def _pinned_schema(workspace: WorkspaceService, batch: Batch) -> AnnotationSchema:
     if batch.schema_version is None:
         raise WorkspaceCorrupt(
             f"batch {batch.name!r} is {batch.state.value!r} but pinned no schema version; "
             "approval is what pins one, and it is never unset"
         )
-    schema = SchemaService(workspace).get(batch.project_id, batch.schema_version)
-    _require_asked(prompt_plan(schema, produces, tasks=tasks))
-    return schema
+    return SchemaService(workspace).get(batch.project_id, batch.schema_version)
+
+
+def _plannable_schema(workspace: WorkspaceService, batch: Batch) -> AnnotationSchema:
+    """The schema a plan of ``batch`` is derived from: its pin, or for a draft the active one.
+
+    ``batch`` is expected to have passed :meth:`BatchService.require_plannable`.
+    A draft pins nothing until approval, so its plan reads the project's active
+    version and is provisional: a later version published before approval is
+    what approval pins instead.
+
+    Raises:
+        SchemaNotFound: a draft's project has no schema yet.
+        WorkspaceCorrupt: an approved or open batch pinned no schema version.
+    """
+    if batch.state is BatchState.DRAFT:
+        return SchemaService(workspace).get_active(batch.project_id)
+    return _pinned_schema(workspace, batch)
 
 
 def select_pre_labelable(
@@ -873,15 +898,30 @@ def planned(
 ) -> PreLabelPlan:
     """The plan a run of that connection over that batch would prompt with, without running it.
 
-    The same lookups in the same order as :func:`pre_label` — connection, then
-    the selection, then batch, then schema — so a surface that reads this and
-    then launches gets one set of refusals, not two. ``geometries`` narrows the
-    plan to those of the model's shapes, exactly as it narrows the run; ``None``
-    is every shape the model produces. ``task`` and ``prompt`` choose among the
-    model's offers as :func:`resolve_offers` does; ``None`` asks what a run
-    always asked.
+    A read: it writes nothing, queues nothing, pins nothing and loads no model.
+    It is answered for a batch that is ``draft``, ``approved`` or
+    ``in_annotation`` — wider than a run, which needs ``in_annotation``. A draft
+    has no pin, so its plan is derived from the project's active schema and
+    carries ``schema_pinned`` ``False``: provisional, not a promise about the
+    version approval will pin or the assets the batch will hold.
+
+    The batch and its schema are read before the connection, so a refusal about
+    the batch never waits on a connection's setup. The connection is then
+    resolved through the pool's ``served`` — the same admission a run passes,
+    which needs the connection set up (a local one's weights downloaded) but
+    builds nothing. A plan is not proof a run will succeed.
+
+    ``geometries`` narrows the plan to those of the model's shapes, exactly as
+    it narrows the run; ``None`` is every shape the model produces. ``task`` and
+    ``prompt`` choose among the model's offers as :func:`resolve_offers` does;
+    ``None`` asks what a run always asked.
 
     Raises:
+        BatchNotFound: no such batch in this workspace.
+        BatchNotInAnnotation: the batch is ``completed``, so no run could enter it.
+        SchemaNotFound: a draft's project has no schema yet.
+        WorkspaceCorrupt: an approved or open batch pinned no schema version — a
+            broken invariant, since approval is what pins one.
         InferenceConnectionNotFound: no such connection.
         InferenceConnectionNotSetUp: a local connection whose weights are absent.
         InferenceConnectionNotRunnable: nothing here runs that kind.
@@ -889,23 +929,22 @@ def planned(
         UnsupportedPrompt: that connection's model answers places, not words.
         GeometryNotProduced: ``geometries`` names a shape the model does not
             produce, or no shape at all.
-        BatchNotFound: no such batch in this workspace.
-        BatchNotInAnnotation: the batch is not open for annotation, so a model
-            cannot pre-label it.
-        WorkspaceCorrupt: the batch is open but pinned no schema version — a
-            broken invariant, since approval is what pins one.
-        SchemaHasNoDetectableClass: the pinned schema holds no class a shape
-            this model produces could be written as.
+        SchemaHasNoDetectableClass: the schema holds no class a shape this
+            model produces could be written as.
     """
+    batch = BatchService(workspace).require_plannable(batch_id)
+    schema = _plannable_schema(workspace, batch)
     offers = resolved_for(
         workspace,
         connection_id,
         OutputSelection(task=task, prompt=prompt, geometries=geometries),
         pool=pool,
     )
-    batch = BatchService(workspace).require_pre_labelable(batch_id)
-    schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
-    return plan_for(schema, offers)
+    _require_asked(prompt_plan(schema, offers.produces, tasks=offers.tasks))
+    plan = plan_for(schema, offers)
+    if batch.state is BatchState.DRAFT:
+        return replace(plan, schema_pinned=False)
+    return plan
 
 
 @dataclass(frozen=True, slots=True)

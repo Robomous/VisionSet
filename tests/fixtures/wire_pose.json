@@ -198,6 +198,7 @@
         "keypoints"
       ],
       "prompt": "class_list",
+      "schema_pinned": true,
       "schema_version": 1,
       "tasks": [
         "pose"

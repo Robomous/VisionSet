@@ -860,6 +860,7 @@ export async function serveDetectAndOutline(
         origin,
         plan: {
           asked_classes: ["lane"],
+          schema_pinned: true,
           class_geometries: [{ name: "lane", geometries: ["polygon"] }],
           excluded_classes: [],
           produces: ["polygon"],

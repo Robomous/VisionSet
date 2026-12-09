@@ -6831,7 +6831,7 @@
         "type": "object"
       },
       "PreLabelPlanOut": {
-        "description": "The words a run would ask a model for over this batch, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema, narrowed to the classes the\nmodel's declared shapes can be written as. That narrowing is invisible in\nthe run's result \u2014 a schema whose `vehicle` class requires a `color`\nattribute yields no vehicles and no explanation \u2014 so it is published here,\nbefore a run starts, with the left-out classes named beside the asked-for\nones.\n\nEvery class the pinned schema declares appears in exactly one of the two\nlists, both in the schema's own declaration order. A batch whose schema has\nno askable class at all is refused rather than answered with an empty\n`asked_classes`: pre-labeling it is impossible, not merely unproductive.",
+        "description": "The words a run would ask a model for over this batch, and the shapes it would write.\n\nA run's prompt is the batch's schema, narrowed to the classes the\nmodel's declared shapes can be written as. That narrowing is invisible in\nthe run's result \u2014 a schema whose `vehicle` class requires a `color`\nattribute yields no vehicles and no explanation \u2014 so it is published here,\nbefore a run starts, with the left-out classes named beside the asked-for\nones.\n\nEvery class the schema declares appears in exactly one of the two\nlists, both in the schema's own declaration order. A batch whose schema has\nno askable class at all is refused rather than answered with an empty\n`asked_classes`: pre-labeling it is impossible, not merely unproductive.",
         "properties": {
           "asked_classes": {
             "items": {
@@ -6865,6 +6865,10 @@
             "title": "Prompt",
             "type": "string"
           },
+          "schema_pinned": {
+            "title": "Schema Pinned",
+            "type": "boolean"
+          },
           "schema_version": {
             "title": "Schema Version",
             "type": "integer"
@@ -6884,7 +6888,8 @@
           "excluded_classes",
           "prompt",
           "tasks",
-          "class_geometries"
+          "class_geometries",
+          "schema_pinned"
         ],
         "title": "PreLabelPlanOut",
         "type": "object"
@@ -13993,7 +13998,7 @@
     },
     "/batches/{batch_id}/pre-label": {
       "get": {
-        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's pinned schema narrowed to the classes the\nmodel can answer \u2014 a class is asked for when it admits a shape the run\nwrites and demands no attribute a prediction cannot supply \u2014 and that\nnarrowing is invisible once the run has finished. Read this before\nlaunching to say which classes are in the prompt and which are not, with\nthe reason beside each, and which shapes a run will write: `produces` is\nthe model's declared shapes, so a schema of polygon classes is askable of a\nmodel that answers polygons and refused for one that answers boxes.\n\n`connection_id` is required because the plan is a property of the schema\n**and** the model: the same schema yields a different prompt for a detector\nand for a segmenter. `geometries` is the launch's own restriction, read\nhere first: pass the shapes a launch would name and `produces` is that\nselection, with every class only those shapes cannot hold moved to\n`excluded_classes`. Omitted, the plan is for every shape the model produces.\n\nRefused on the same terms the launch uses, in the same order, so reading the plan and then\nlaunching gets one set of answers: an unknown connection is 404\n`INFERENCE_CONNECTION_NOT_FOUND`; a connection not set up yet is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one whose model answers places rather than words is 422\n`UNSUPPORTED_PROMPT`; a `task` it has no offer for is 422 `UNSUPPORTED_TASK`;\na `geometries` naming a shape the model does not produce is 422\n`GEOMETRY_NOT_PRODUCED`; an unknown batch is 404 `BATCH_NOT_FOUND`; a batch that is not\n`in_annotation` is 409 `BATCH_NOT_IN_ANNOTATION`; a pinned schema with no class the selected\nshapes can be written as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the\noptional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE` with the install command,\nand a batch open for annotation but pinning no schema version is a broken invariant and\nanswers 500 `WORKSPACE_CORRUPT`. A machine whose local runtime cannot run a model answers\n500 with the code naming why \u2014 `UNSUPPORTED_PLATFORM`, `UNSUPPORTED_RUNTIME_VERSION`,\n`BROKEN_RUNTIME_DEPENDENCY` or `INFERENCE_SECURITY_RESTRICTED`\n(an advisory, or no safetensors) \u2014 and\na connection naming a device this machine lacks answers 500 `INFERENCE_DEVICE_UNAVAILABLE`\nrather than running on the CPU. Each carries the platform and runtime in `detail`. A\nconnection of a kind nothing in this build runs answers 500\n`INFERENCE_CONNECTION_NOT_RUNNABLE`.",
+        "description": "The classes a run would ask this connection's model for, and the shapes it would write.\n\nA run's prompt is the batch's schema narrowed to the classes the model can\nanswer \u2014 a class is asked for when it admits a shape the run writes and\ndemands no attribute a prediction cannot supply. Read this before launching\nto see which classes are in the prompt, which are not and why, and which\nshapes a run writes: `produces` is the model's declared shapes, narrowed to\n`geometries` when given. `connection_id` is required because the plan is a\nproperty of the schema **and** the model.\n\nA read: it writes, queues, pins and loads nothing. A `draft`, `approved` or\n`in_annotation` batch is planned; a launch needs `in_annotation`. A draft\nhas no pin, so its plan uses the project's active schema version and says\n`schema_pinned` false: provisional, not a promise about what approval pins.\nThe connection must be set up (weights downloaded), but no model is loaded.\n\nRefusals, batch before connection: an unknown batch is 404\n`BATCH_NOT_FOUND`; a `completed` batch is 409 `BATCH_NOT_IN_ANNOTATION`; a\ndraft whose project has no schema is 404 `SCHEMA_NOT_FOUND`; an unknown\nconnection is 404 `INFERENCE_CONNECTION_NOT_FOUND`; one not set up is 409\n`INFERENCE_CONNECTION_NOT_SET_UP`; one answering places rather than words is\n422 `UNSUPPORTED_PROMPT`; an unoffered `task` is 422 `UNSUPPORTED_TASK`; a\n`geometries` naming a shape the model does not produce is 422\n`GEOMETRY_NOT_PRODUCED`; a schema with no class the selected shapes can be\nwritten as is 409 `SCHEMA_HAS_NO_DETECTABLE_CLASS`. A machine without the\noptional local runtime answers 500 `LOCAL_INFERENCE_UNAVAILABLE`; one whose\nruntime cannot run a model answers 500 `UNSUPPORTED_PLATFORM`,\n`UNSUPPORTED_RUNTIME_VERSION`, `BROKEN_RUNTIME_DEPENDENCY` or\n`INFERENCE_SECURITY_RESTRICTED`, and a missing device 500\n`INFERENCE_DEVICE_UNAVAILABLE`, each with the platform and runtime in\n`detail`. A connection kind nothing here runs is 500\n`INFERENCE_CONNECTION_NOT_RUNNABLE`; an approved or open batch pinning no\nschema is 500 `WORKSPACE_CORRUPT`.",
         "operationId": "pre_label_plan",
         "parameters": [
           {

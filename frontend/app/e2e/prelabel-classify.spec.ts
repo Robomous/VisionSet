@@ -169,6 +169,7 @@ async function serveApi(page: Page, sent: Request[], options: Options): Promise<
         json: {
           schema_version: 3,
           asked_classes: schema.classes.filter((one) => one.geometries.includes(tagging ? "classification_tag" : "bbox")).map((one) => one.name),
+          schema_pinned: true,
           produces: tagging ? ["classification_tag"] : ["bbox"],
           excluded_classes: schema.classes
             .filter((one) => !one.geometries.includes(tagging ? "classification_tag" : "bbox"))

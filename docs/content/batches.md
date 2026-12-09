@@ -335,6 +335,9 @@ same table and named sets this service enforces with - never a second copy of th
 | `in_annotation` | `complete` (once every asset is settled), `repin`, `pre_label`, `delete` | as above, plus `PRE_LABELABLE_STATES` and `SETTLED_PROGRESS` over the batch's tally |
 | `completed` | `promote`, `create_correction` | `PROMOTABLE_STATES`, `CORRECTABLE_STATES` |
 
+Reading a [pre-label plan](#pre-labeling) is not an action and changes nothing, so no row declares
+it; it is answered in every state of `PLANNABLE_STATES` - `draft`, `approved` and `in_annotation`.
+
 Six of the nine change no state at all and so appear in no row of `BATCH_TRANSITIONS` - which
 is why those sets are named rather than written inline. Promotion is the clearest: it moves
 assets into the trunk and leaves the batch exactly where it was. `pre_label` is declared from
@@ -405,19 +408,38 @@ name reads as the same prompt word (`name_collision`, with `conflicts_with` nami
 None is visible in the counters a run reports - a schema whose `vehicle` requires a `color` completes a run, labels no vehicles, and
 the counts say nothing about why - so `GET /batches/{id}/pre-label` answers both halves before a
 run starts: `asked_classes` is the prompt, and `excluded_classes` names the rest with every reason
-that holds against each. Every class the pinned schema declares appears in exactly one of the two
+that holds against each. Every class the schema the plan read declares appears in exactly one of the two
 lists. It takes the connection (`?connection_id=`), because the prompt is a property of the schema
 **and** the model — a schema of polygon classes is askable of a segmenter and refused for a
 detector — and answers `produces`, the shapes the run will write; the dialog re-reads it when the
 model changes. A batch whose schema has no askable class at all is refused with the same
 `SCHEMA_HAS_NO_DETECTABLE_CLASS` the launch answers, rather than reported as an empty prompt.
-The plan is a property of the batch's pin and the model, so it is the same for every job of the
+The plan is a property of the batch's schema (its pin, or for a draft the active version) and the model, so it is the same for every job of the
 batch and the route stays batch-scoped. At a terminal `visionset batch pre-label` writes the same
 two lines to stderr once, before the first job's first forward pass. The MCP tool
 `get_pre_label_plan` answers the same two halves, and there alone the plan also travels *in* the
 outcome: `pre_label_job` returns it under `plan`, and `pre_label_batch` returns one `items` entry
 per job each carrying its own, so an agent that asked for nothing it expected never needs a second
 call.
+
+**A plan can be read before the batch is approved; a run cannot start until it is in annotation.**
+The plan is a read - it writes no annotation, queues no job, pins no schema, changes no batch
+state and loads no model - so it is answered for a `draft`, `approved` or `in_annotation` batch
+(`PLANNABLE_STATES`), and refused for a `completed` one with 409 `BATCH_NOT_IN_ANNOTATION`. An
+`approved` or `in_annotation` batch is planned against its pin. A `draft` has no pin yet, so its
+plan uses the project's **active** schema version (`schema_version` names it) and says
+`schema_pinned: false`; a draft whose project has no schema is 404 `SCHEMA_NOT_FOUND`. A draft's
+plan is provisional: approval pins whatever version is active then, the draft's assets can still
+change, and the plan is not cached - publish a schema version and the next plan reads it. Check
+which classes a model would be asked for, then approve. A plan is not predictions: no model output
+is previewed on a draft, and pre-labeling still needs the batch approved and started - a draft or
+approved batch's launch is refused with 409 `BATCH_NOT_IN_ANNOTATION`, and nothing a model answers
+is stored against a draft. The batch and its schema are checked before the connection, so a
+refusal about the batch never waits on a model download. Planning still asks the connection what
+it serves, which needs it set up - a local connection's weights downloaded, or 409
+`INFERENCE_CONNECTION_NOT_SET_UP` - but loads nothing; a run loads the weights in the local runtime.
+A plan does not prove a run will succeed. The REST route, `visionset inference plan` and
+`get_pre_label_plan` are one implementation and answer the same plan.
 
 **What a run writes is every shape the model answers words in, unless the request says which.** A
 model declares its offers (`ConnectionOut.offers`), and a run reads the shapes of the offers asked

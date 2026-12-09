@@ -719,16 +719,103 @@ def test_the_plan_refuses_a_schema_with_no_box_class(
     assert body["message"]
 
 
-def test_the_plan_refuses_a_batch_that_is_not_being_annotated(
+def test_the_plan_of_a_draft_is_provisional_and_its_launch_is_refused(
     client: TestClient, draft_batch: OpenBatch
 ) -> None:
-    response = client.get(
+    before = _pre_label_job_count(client)
+
+    plan = client.get(
         f"/batches/{draft_batch.id}/pre-label",
         params={"connection_id": draft_batch.connection_id},
+    )
+    launch = client.post(
+        f"/batches/{draft_batch.id}/pre-label",
+        json={"connection_id": draft_batch.connection_id},
+    )
+
+    assert plan.status_code == 200, plan.text
+    assert (plan.json()["asked_classes"], plan.json()["schema_pinned"]) == (["sign"], False)
+    assert launch.status_code == 409
+    assert launch.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+    assert client.get(f"/batches/{draft_batch.id}").json()["state"] == "draft"
+    assert _pre_label_job_count(client) == before
+
+
+def test_the_plan_of_an_approved_batch_reads_its_pin(
+    client: TestClient, approved_batch: OpenBatch
+) -> None:
+    response = client.get(
+        f"/batches/{approved_batch.id}/pre-label",
+        params={"connection_id": approved_batch.connection_id},
+    )
+
+    assert response.status_code == 200, response.text
+    assert (response.json()["schema_version"], response.json()["schema_pinned"]) == (1, True)
+
+
+def _completed(client: TestClient, batch: OpenBatch) -> None:
+    for asset in client.get(f"/batches/{batch.id}/assets").json()["items"]:
+        client.put(
+            f"/jobs/{batch.job_id}/assets/{asset['id']}/progress", json={"progress": "skipped"}
+        )
+    assert client.post(f"/jobs/{batch.job_id}/start").status_code == 200
+    assert client.post(f"/jobs/{batch.job_id}/complete").status_code == 200
+    assert client.post(f"/batches/{batch.id}/complete").status_code == 200
+
+
+def test_the_plan_refuses_a_completed_batch(
+    client: TestClient, in_annotation_batch: OpenBatch
+) -> None:
+    _completed(client, in_annotation_batch)
+
+    response = client.get(
+        f"/batches/{in_annotation_batch.id}/pre-label",
+        params={"connection_id": in_annotation_batch.connection_id},
     )
 
     assert response.status_code == 409
     assert response.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+
+
+def _not_set_up(client: TestClient) -> str:
+    made = client.post(
+        "/inference/connections",
+        json={
+            "name": f"c-{uuid4().hex[:8]}",
+            "connection_type": "local",
+            "model_id": "some/grounding-dino",
+            "model_revision": "v1",
+            "device": "cpu",
+            "precision": "fp32",
+        },
+    ).json()
+    return str(made["id"])
+
+
+def test_a_plan_refuses_the_batch_before_a_connection_without_weights(
+    client: TestClient, in_annotation_batch: OpenBatch
+) -> None:
+    connection = _not_set_up(client)
+
+    unknown = client.get(f"/batches/{uuid4()}/pre-label", params={"connection_id": connection})
+    _completed(client, in_annotation_batch)
+    completed = client.get(
+        f"/batches/{in_annotation_batch.id}/pre-label", params={"connection_id": connection}
+    )
+
+    assert unknown.json()["code"] == "BATCH_NOT_FOUND"
+    assert completed.json()["code"] == "BATCH_NOT_IN_ANNOTATION"
+
+
+def test_a_draft_plan_needs_the_connection_set_up(
+    client: TestClient, draft_batch: OpenBatch
+) -> None:
+    response = client.get(
+        f"/batches/{draft_batch.id}/pre-label", params={"connection_id": _not_set_up(client)}
+    )
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "INFERENCE_CONNECTION_NOT_SET_UP"
 
 
 def test_the_plan_of_an_unknown_batch_is_not_found(

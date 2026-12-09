@@ -650,7 +650,10 @@ run writes every shape the model produces. `--task` runs one of the tasks the mo
 sends class names as words, `class_list` names them from the model's closed class list, and
 `unprompted` asks nothing. Omitted, the run asks as it always has. A task or prompt the model does
 not offer is refused before a model loads, and `inference plan` with the same options prints
-the plan the run will use. Progress and the summary are written to stderr; normal
+the plan the run will use. `inference plan` also answers for a draft or approved batch, so a
+batch can be checked before approval; a draft's plan is provisional, uses the active schema
+version and says so on stderr (`schema_pinned: false` under `--json`) - see
+[batches.md](batches.md#pre-labeling). Progress and the summary are written to stderr; normal
 stdout contains `annotations_written`.
 
 **`--json` on any of the three pre-label commands prints one report document**, and prints it
