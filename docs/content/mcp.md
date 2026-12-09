@@ -689,6 +689,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `POST /jobs/{job_id}/start` | Takes a pending job; see [below](#actions-with-no-matching-tool). |
 | `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered, except that `cancel_pre_label` cancels a job's pre-labeling run and `get_job` reads it. |
 | `POST /projects/{id}/video-imports`, `/video-imports/{id}/frames`, `/video-imports/{id}/commit`, `GET` and `DELETE /video-imports/{id}` | Browser-side video import; see the dropped `register_video_source` above. |
+| `POST /projects/{id}/video-ingests` | Uploads a clip for the server to decode. Not offered: MCP reaches the same decoder through `ingest` with a video path on this machine. |
 | `GET /home` | The landing-page summary for the UI. Not offered. |
 | `POST /jobs/{job_id}/pre-label/abandon` | Abandons a running pre-labeling run whose owner cannot be shown alive. Operator-only, never offered here: an agent-supplied flag is not a person's consent. When `get_job`'s `pre_label_run.owner_liveness` reads `unknown` or `gone`, ask the operator, who runs `visionset job abandon-pre-label`. |
 
@@ -718,8 +719,8 @@ surface and are not renamed to match.
 | `create_project` result | the project | `{project, dataset}` | the project |
 | Pending-asset count | `n` | `count` | `--count` / `-n` |
 | Pending-asset count when omitted | 10 | 10 | 10 |
-| Batch assets filtered by job | `job` | `job_id` | not available |
-| Pre-label plan connection | `connection_id` | `connection` | not available |
+| Batch assets filtered by job | `job` | `job_id` | `batch assets --job` |
+| Pre-label plan connection | `connection_id` | `connection` | `inference plan BATCH_ID CONNECTION` (positional) |
 
 **`name` and `label_class` are one rule, not two spellings.** A class carries its own name as
 `name`, like every other named thing; any other object that *refers* to a class by that name

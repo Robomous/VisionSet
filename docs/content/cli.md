@@ -1191,8 +1191,8 @@ project, so REST has it too, as the background job `POST /projects/{id}/thumbnai
   is a command (`batch repin`, `batch correct`, `batch add-assets` / `remove-assets`, `batch delete`).
 - `job` documents list `start`, `pre_label` and `complete`; all three are commands.
 
-On MCP a pending job also lists `start`, for which there is no tool - see
-[mcp.md](mcp.md#actions-with-no-matching-tool).
+MCP trims `start` from a pending job's `allowed_actions`, because it has no `start_job` tool: the
+first write starts the job - see [mcp.md](mcp.md#actions-with-no-matching-tool).
 
 ### Names and shapes
 

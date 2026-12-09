@@ -260,11 +260,9 @@ def start_ingest(
     condition that stops the run reaching any further file at all is reported in
     `error`.
 
-    **Only a folder of stills is run here.** This server holds no decoder, so a
-    `video` source has nothing it could read: a clip is decoded by the client
-    that holds the file and its frames are posted to
-    `POST /projects/{project_id}/video-imports` instead. Asking for a run over
-    one is 422 `UNSUPPORTED_MEDIA`.
+    **Only a folder of stills is run here.** A clip goes to
+    `POST /projects/{project_id}/video-ingests`, or its frames to
+    `.../video-imports`. A run over a `video` source is 422 `UNSUPPORTED_MEDIA`.
 
     `batch_id` puts what this run gathers into a batch that already exists,
     which is how a second source joins the first one's batch. It has to be a

@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Use when the VisionSet tools are missing, the VisionSet server will not start or times out, the agent sees the wrong workspace or no projects, or someone asks how the VisionSet plugin finds or installs the visionset command, which workspace it opens, or why it cannot delete things.
+description: Use when the VisionSet tools are missing, the VisionSet server will not start or times out, the agent sees the wrong workspace or no projects, or someone asks how the VisionSet plugin finds or installs the visionset command, which workspace it opens, or why project, batch, connection and recipe deletion is not offered.
 ---
 
 # Diagnose the VisionSet plugin

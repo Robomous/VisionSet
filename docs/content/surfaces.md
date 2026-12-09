@@ -16,7 +16,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 
 | Step | Browser | REST | CLI | MCP |
 | --- | --- | --- | --- | --- |
-| Create a workspace | - | - | `init` | - |
+| Create a workspace | - | - | `init` | `init_workspace`, only the workspace this server resolved, with no path |
 | Create a project | yes | yes | `project create` | `create_project` |
 | Rename a project or edit its description | yes | `PATCH /projects/{id}` | `project update … --name`, `--description` | `update_project` with `name`, `description` |
 | Read workspace settings | yes, read-only: Settings shows integrations and the job executor | `GET /settings` | `settings` | `get_workspace_settings` |
@@ -67,8 +67,10 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 
 The browser's export screen does not offer a class selection yet; the REST API does.
 
-"yes" in the browser column means there is a screen for it; the REST column is the complete
-surface, and a dash means the step does not exist on that surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
+"yes" in the browser column means there is a screen for it; the REST column lists what REST
+routes exist, and it lacks dataset import, backup and restore, workspace creation, tokens and
+`replay_export_report`, each a deliberate limit below. A dash means the step does not exist on that
+surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
 [mcp-tools.md](mcp-tools.md) are the complete listings.
 
 ## Intended limits
@@ -85,7 +87,7 @@ Use the following routes when an operation is available through a different surf
 | **No dataset import over REST or in the browser.** `import` and `import_dataset` read a directory on the machine VisionSet runs on. | REST has no route that takes a server-side path, because it would hand every token holder an arbitrary-directory read, and there is no upload variant yet. | Run `visionset import` or the MCP tools on that machine. See [import.md](import.md). |
 | **The browser's quality report is a summary.** The Dataset section shows the `draft` and `release` reports' counts and findings, but no `target` report and no evidence ids. | An asset has no address of its own in the app to link to, and what one model's format loses is already the Export panel's preflight. | Read the evidence or a `target` report over REST, the CLI or MCP. See [quality.md](quality.md). |
 | **MCP does not remove an asset from a dataset.** There is no `remove_dataset_asset` tool, with or without `--allow-destructive`. | What a dataset should contain is a person's judgement, not a step in producing one, so editing the trunk's membership is not an agent workflow. Nothing is destroyed by a removal, which is why it is a limit rather than a gated tool. An agent can still read the change log with `list_dataset_changes`. | `visionset dataset remove-asset`, the browser or `DELETE /datasets/{id}/assets/{asset_id}`. To fix labels rather than drop a frame, open a correction batch (REST, the browser, `visionset batch correct` or MCP `create_correction_batch`). See [datasets](datasets.md#which-surface-reaches-curation). |
-| **Workspace creation and API tokens are CLI-only.** | They act on the machine's own files and credentials, so there is no remote tool to call. | `visionset init`, `visionset token ...`. |
+| **API tokens are CLI-only, and workspace creation is the CLI's or MCP's `init_workspace` alone.** | They act on the machine's own files and credentials, so REST and the browser have no route. MCP's `init_workspace` takes no path: it initializes only the workspace the server resolved at startup, and refuses a directory that holds anything. | `visionset init`, `visionset token ...`, or `init_workspace`. |
 | **No split preview over REST or in the browser.** | A preview is read only and has no browser consumer, so a route would grow the published API for nothing; the browser reads a cut only after a publish. | `visionset release split-preview` or `preview_split`. See [releases.md](releases.md#previewing-a-split). |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
 | **The CLI and MCP cancel only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row (an inline export and a tracking run still leave their own settled row, so recipe usage and `track proposals` see them). | Cancel over REST; the browser offers no cancel. |
