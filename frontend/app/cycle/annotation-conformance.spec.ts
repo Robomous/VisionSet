@@ -458,16 +458,12 @@ test("a rotated box, a review that is refused, a confirmed model label and a ref
 
     await page.getByTestId("export-target").click();
     await page.getByRole("option", { name: /yolo-obb/i }).click();
-    // Every box is written, but the confirmed model box's provenance has nowhere to go, so the first press asks.
-    await page.getByTestId("export-submit").click();
-    const consent = page.getByTestId("lossy-consent");
-    await expect(consent).toContainText("yolo-obb accepts rotated boxes only");
-    await expect(consent.getByTestId("lossy-classes")).toHaveCount(0);
-    await consent.getByTestId("lossy-checkbox").check();
+    // Every box is written; the model box's provenance has nowhere to go, but that is informational and asks for nothing.
     const [download] = await Promise.all([
       page.waitForEvent("download"),
       page.getByTestId("export-submit").click(),
     ]);
+    await expect(page.getByTestId("lossy-consent")).toHaveCount(0);
     const archive = readFileSync((await download.path()) as string);
     expect(archive.subarray(0, 2).toString("latin1")).toBe("PK");
 

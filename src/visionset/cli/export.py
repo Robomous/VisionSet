@@ -61,7 +61,7 @@ from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
-from visionset.kernel.domain import ExportCompatibility, ExportTarget
+from visionset.kernel.domain import INFORMATIONAL_FACETS, ExportCompatibility, ExportTarget
 from visionset.kernel.ports import Exporter
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
@@ -116,7 +116,10 @@ def export(
         bool,
         typer.Option(
             "--allow-lossy",
-            help="Accept a format that cannot carry everything the release holds.",
+            help=(
+                "Accept losing annotations, geometry or task-relevant fields. "
+                "Confidence, provenance and groups never need it."
+            ),
         ),
     ] = False,
     allow_non_empty: Annotated[
@@ -338,7 +341,14 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
     # are different things to consent to, and one total covering both is a
     # sentence that is wrong about half of what it counts.
     if report.refusal is None and not report.consent_required:
-        note(f"{report.format_name} carries everything this release holds.")
+        if report.uncarried:
+            held = ", ".join(one.value.replace("_", " ") for one in report.uncarried)
+            note(
+                f"{report.format_name} does not write the {held} this release holds; "
+                "this is informational and needs no --allow-lossy."
+            )
+        else:
+            note(f"{report.format_name} carries everything this release holds.")
         return
     if not report.compatible:
         crops = sorted({one.cropped_by for one in report.classes if one.cropped_by is not None})
@@ -359,6 +369,8 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
     if report.uncarried and report.refusal is None:
         held = ", ".join(one.value.replace("_", " ") for one in report.uncarried)
         note(f"{report.format_name} does not write the {held} this release holds.")
+        if any(one in INFORMATIONAL_FACETS for one in report.uncarried):
+            note("Confidence, provenance and groups are informational; the rest need consent.")
     elif report.compatible and report.consent_required:
         # A lossy format that does not say what it loses asks every time, and the
         # per-class table structurally cannot show why.

@@ -397,7 +397,8 @@ def check_export(
     as its bounding box, counted by `degraded_annotations`). `compatible` is the release
     verdict: true means nothing in this release is dropped or reduced. `consent_required`
     is what `export_release` needs `allow_lossy` for: true when `compatible` is false,
-    when `uncarried` names what the labels hold that a lossy format does not write, or
+    when `uncarried` names a task-relevant facet (not confidence, provenance or groups) that
+    a lossy format does not write, or
     when a lossy format does not say what it loses. `refusal` is set, and
     `consent_required` false, when the export would write none of the release's labels
     or `recipe` has a step the target's task cannot serve: `export_release` refuses that

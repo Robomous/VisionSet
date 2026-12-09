@@ -69,6 +69,7 @@ from visionset.kernel.domain import (
     CROPPING_STRATEGIES,
     DEFAULT_EXPORT_BUDGET,
     IMPLEMENTED_GEOMETRIES,
+    INFORMATIONAL_FACETS,
     SHOWCASE_SEED,
     SPLIT_MANIFEST_VERSION,
     THREE_D,
@@ -3293,7 +3294,11 @@ def _compatibility(
         # that happens rather than told after.
         compatible=compatible,
         format_is_lossy=exporter.lossy,
-        consent_required=(not compatible or bool(uncarried) or (exporter.lossy and loses is None)),
+        consent_required=(
+            not compatible
+            or any(one not in INFORMATIONAL_FACETS for one in uncarried)
+            or (exporter.lossy and loses is None)
+        ),
         excluded_annotations=dropped,
         excluded_assets=len(touched[ClassExportStatus.DROPPED]),
         degraded_annotations=degraded,
@@ -3569,8 +3574,9 @@ def _loss_reason(compatibility: ExportCompatibility) -> str:
         parts.append(f"{compatibility.degraded_annotations} would be reduced")
     if compatibility.untagged_assets:
         parts.append(f"{compatibility.untagged_assets} asset(s) carry no tag and would be left out")
-    if compatibility.uncarried:
-        held = ", ".join(one.value.replace("_", " ") for one in compatibility.uncarried)
+    needing = [one for one in compatibility.uncarried if one not in INFORMATIONAL_FACETS]
+    if needing:
+        held = ", ".join(one.value.replace("_", " ") for one in needing)
         parts.append(f"its {held} would not be written")
     if not parts:
         parts.append("the format is lossy by declaration")

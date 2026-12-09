@@ -263,8 +263,9 @@ what the format declares it can write, so the numbers are exact. Each class has 
 
 `compatible` is the release verdict: true means the format loses nothing from this
 release. `consent_required` is what `allow_lossy` gates: true when `compatible` is false,
-when `uncarried` lists something the labels hold that a lossy format does not write
-(attributes, confidence, provenance, tracks, ...), or when a lossy format does not say
+when `uncarried` lists a task-relevant facet the labels hold that a lossy format does not
+write (attributes, tracks, calibration, ...; confidence, provenance and groups are listed
+but never ask), or when a lossy format does not say
 what it loses; `export_release` then refuses until you pass it. The same report comes
 back with that refusal and is written to the export directory as
 `visionset-export-report.json`, so checking first is a convenience. When the export

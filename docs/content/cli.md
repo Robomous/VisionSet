@@ -890,6 +890,10 @@ A release tag is **case-sensitive** where a project name is not: a tag is an ide
 somebody reads. `--allow-lossy` is a third gate word beside `--yes` and `--allow-destructive`, never
 merged with either. See [releases.md](releases.md#at-a-terminal).
 
+`--allow-lossy` is for losing annotations, geometry or task-relevant fields (attributes, tracks,
+calibration, keypoint names, vertex visibility). A format that omits only `confidence`,
+`provenance` or `groups` exports without it, and `--check` exits 0 while still naming them.
+
 **`export --check` asks the question without committing to it.** It prints the per-class
 compatibility report - one row per class: name, geometry, what happens to it, how many annotations
 and assets, and why - and writes nothing. `--out` is not required under it; `--allow-lossy` is

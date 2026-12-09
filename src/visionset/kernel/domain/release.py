@@ -42,7 +42,7 @@ import math
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import BinaryIO, Literal, NamedTuple
+from typing import BinaryIO, Final, Literal, NamedTuple
 from uuid import UUID, uuid4
 
 from pydantic import (
@@ -1825,6 +1825,16 @@ class ExportFacet(StrEnum):
     UNJUDGED_VERTICES = "unjudged_vertices"
 
 
+#: Facets whose omission is reported but never asks for consent: no training
+#: representation reads them, and the release keeps them. Every other facet
+#: (attributes, tracks, calibration, keypoint names, vertex visibility, ...)
+#: can be task-relevant, so a format dropping one asks. A facet added to
+#: ``ExportFacet`` is consent-requiring until it is named here.
+INFORMATIONAL_FACETS: Final[frozenset[ExportFacet]] = frozenset(
+    {ExportFacet.CONFIDENCE, ExportFacet.PROVENANCE, ExportFacet.GROUPS}
+)
+
+
 def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[ExportFacet]:
     """The facets ``manifest``'s assets, and the labels of theirs in ``written``, hold."""
     held: set[ExportFacet] = set()
@@ -1932,8 +1942,10 @@ class ExportCompatibility(BaseModel):
     #: alone can tell "this release is clean" from "this format loses nothing".
     format_is_lossy: bool
     #: ``export_release`` refuses this export unless ``allow_lossy`` is passed:
-    #: this release is not ``compatible``, ``uncarried`` is not empty, or the
-    #: format declares itself lossy without saying what it loses.
+    #: this release is not ``compatible``, ``uncarried`` holds a facet outside
+    #: ``INFORMATIONAL_FACETS``, or the format declares itself lossy without
+    #: saying what it loses. Informational omissions are reported in ``uncarried``
+    #: and ask for nothing.
     #: The one rule behind both ``check`` and the gate, so they cannot disagree;
     #: ``compatible`` stays the release verdict and never absorbs the declaration.
     consent_required: bool
