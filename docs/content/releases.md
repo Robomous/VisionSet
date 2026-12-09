@@ -1065,10 +1065,9 @@ that the names are not human-readable, which a directory destined for a trainer 
 
 #### `ultralytics`
 
-The descriptor is `path: .`, one key per fold present, and `names` as a mapping from index:
+The descriptor has one key per fold present and `names` as a mapping from index, and no `path` key:
 
 ```yaml
-path: .
 train: images/train
 val: images/val
 test: images/test
@@ -1080,9 +1079,22 @@ names:
 There is no `nc`; the trainer counts the mapping. `train` and `val` are both required by the
 trainer, so a release published without a recipe - one undivided set - still declares `val` and
 points it at the training images: that says "there is no held-out set", where omitting the key
-would say "this file is malformed". `test` is written only when it has something in it. `path: .`
-resolves against the working directory of the process that loads the file, so a training run
-starts from inside the export directory. `images/` → `labels/` is a string substitution on the
+would say "this file is malformed". `test` is written only when it has something in it.
+
+**There is no `path` key, so the export is portable.** An explicit `path: .` is resolved by
+Ultralytics against the loading process's working directory (#1670). Without it, `check_det_dataset`
+uses the directory holding the yaml, so the split paths resolve from wherever the export sits:
+moved, renamed, extracted from an archive, or in a path with spaces. No absolute path is written,
+and equivalent exports write identical bytes. Train from any directory by passing the descriptor's
+absolute path, without editing it:
+
+```bash
+cd /anywhere && yolo detect train data=/data/road-signs-yolo/data.yaml model=yolo11n.pt
+```
+
+This was verified against Ultralytics 8.4.231's `check_det_dataset`; other consumers that require a
+`path` key need it added on their side. Descriptors written earlier with `path: .` still import.
+`images/` → `labels/` is a string substitution on the
 resolved image path, not a configured location, so those two directory names are load-bearing.
 
 **The task is derived from the release, never chosen.** One export is written for one of the
@@ -1115,7 +1127,6 @@ When the release holds a keypoints label, every label row is
 descriptor adds `kpt_shape: [N, 3]`:
 
 ```yaml
-path: .
 train: images/train
 val: images/val
 kpt_shape: [17, 3]
@@ -1221,7 +1232,7 @@ lost label (see [import](import.md#formats)). Each picture gets a label file, em
 #### `yolo-obb`
 
 The `ultralytics` detection layout - `images/<fold>/<content-hash>.<ext>`,
-`labels/<fold>/<content-hash>.txt` and the same `data.yaml`, `path: .`, a key per fold present and
+`labels/<fold>/<content-hash>.txt` and the same `data.yaml` - no `path`, a key per fold present and
 `names` by index in the release's frozen schema order - with one row per rotated box:
 
 ```text

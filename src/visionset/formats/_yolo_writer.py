@@ -389,7 +389,13 @@ def fold_path(folds: set[str], wanted: str, fallback: str, *, prefix: str = "") 
 def write_data_yaml(
     target: Path, names: list[str], folds: set[str], *, keypoints: int | None = None
 ) -> None:
-    """The descriptor: ``path: .``, one key per fold present, ``names`` as a mapping.
+    """The descriptor: one key per fold present, ``names`` as a mapping, and no ``path``.
+
+    **``path`` is omitted on purpose.** An explicit ``path: .`` is taken by
+    ultralytics relative to the loading process's working directory; without
+    the key it falls back to the directory holding the yaml, so the export
+    loads wherever it is moved, renamed or extracted and no absolute path is
+    baked into it.
 
     ``names`` is a mapping from index rather than a list, because the index is
     the thing that matters and a list makes it positional and invisible. No
@@ -410,7 +416,6 @@ def write_data_yaml(
     train = fold_path(folds, "train", present[0])
     lines = [
         HEADER_COMMENT,
-        "path: .",
         f"train: {train}",
         f"val: {fold_path(folds, 'val', train)}",
     ]

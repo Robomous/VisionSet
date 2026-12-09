@@ -160,8 +160,9 @@ visionset export --project road-signs --release v1.0 --target yolo11 --out ../ro
 
 Export to a directory outside the workspace. The output contains `data.yaml`, fold directories
 under `images/` and `labels/`, and `visionset-export-report.json`. Check that each fold has
-enough images for training and evaluation. Start Ultralytics from inside `../road-signs-yolo`
-because the descriptor uses `path: .`.
+enough images for training and evaluation. The descriptor holds no absolute path, so you can train
+from any directory by passing its absolute path, for example
+`yolo detect train data=/path/to/road-signs-yolo/data.yaml`, and move or rename the export freely.
 
 For other targets, layouts, and optional export-time resizing or augmentation, see
 [exporting](releases.md#exporting) and [pre-processing](preprocessing.md).
