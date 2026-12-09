@@ -111,6 +111,27 @@ def test_a_clip_is_decoded_as_a_job_and_the_upload_is_removed(
     assert _staged(root) == []
 
 
+def test_the_job_result_reports_shared_frames_with_earlier_sources(
+    client: TestClient, project: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
+
+    def result_of(**fields: Any) -> Any:
+        launched = _upload(client, project, **fields)
+        assert launched.status_code == 202, launched.text
+        return client.get(launched.headers["Location"]).json()["result"]
+
+    first = result_of(fps=1)
+    second = result_of(fps=2)
+
+    assert first["overlap"]["source_count"] == 0
+    overlap = second["overlap"]
+    assert (overlap["shared_assets"], overlap["distinct_assets"]) == (6, 12)
+    assert overlap["sources"] == [
+        {"source_id": first["source_id"], "name": "drive.mp4", "shared_assets": 6}
+    ]
+
+
 def test_a_job_that_fails_still_removes_the_upload(
     client: TestClient, project: str, root: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

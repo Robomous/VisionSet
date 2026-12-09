@@ -341,6 +341,23 @@ def test_a_clip_is_ingested_through_the_video_import_session(
     assert _imports(tmp_path, named) == [VideoImportState.COMMITTED]
 
 
+def test_a_clip_ingest_reports_the_sources_it_shares_frames_with(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = schema(monkeypatch, tmp_path)
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
+
+    first = payload(call("ingest", project=named, path=str(clip), fps=1))
+    second = payload(call("ingest", project=named, path=str(clip), fps=2))
+
+    assert first["overlap"]["source_count"] == 0
+    overlap = second["overlap"]
+    assert (overlap["shared_assets"], overlap["distinct_assets"]) == (6, 12)
+    assert [s["source_id"] for s in overlap["sources"]] == [first["source_id"]]
+
+
 def test_a_symlink_to_a_clip_is_read_as_the_clip(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -42,6 +42,7 @@ class FakeDecoder:
         late_by: float = 0.0,
         on_frame: Callable[[int], None] | None = None,
         same_content: bool = False,
+        by_time: bool = False,
     ) -> None:
         self.unavailable = unavailable
         self.undecodable = undecodable
@@ -49,6 +50,7 @@ class FakeDecoder:
         self.late_by = late_by
         self.on_frame = on_frame
         self.same_content = same_content
+        self.by_time = by_time
         self.extracted = 0
         self.closed = False
         self.requests: list[FrameRequest] = []
@@ -79,10 +81,11 @@ class FakeDecoder:
                 if self.on_frame is not None:
                     self.on_frame(self.extracted)
                 grid = selection.requested_timestamp(ordinal)
+                seed = round(grid * 10) if self.by_time else ordinal
                 yield DecodedFrame(
                     ordinal=ordinal,
                     source_timestamp=max(0.0, grid - 0.013) + self.late_by,
-                    content=jpeg(0 if self.same_content else ordinal, size),
+                    content=jpeg(0 if self.same_content else seed, size),
                 )
         finally:
             self.closed = True

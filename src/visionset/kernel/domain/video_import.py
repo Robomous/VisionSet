@@ -33,6 +33,7 @@ from pydantic import BaseModel, ConfigDict, Field, SkipValidation, field_validat
 
 from visionset.kernel.domain.asset import GroupLabel
 from visionset.kernel.domain.media import ImageFormat
+from visionset.kernel.domain.source_overlap import SourceOverlap
 
 VIDEO_FRAME_FORMAT: Final = ImageFormat.JPEG
 """What every frame of a video import is, and the only encoding accepted.
@@ -260,7 +261,8 @@ class VideoIngestResult:
     """How one server-side ingest ended.
 
     ``batch_id`` is ``None`` exactly when ``cancelled``: the session was aborted
-    and nothing reached the project.
+    and nothing reached the project. ``overlap`` is the committed source's
+    shared-frame report and is ``None`` exactly then too.
     """
 
     import_id: UUID
@@ -269,3 +271,4 @@ class VideoIngestResult:
     frame_count: int
     materializer: str
     cancelled: bool = False
+    overlap: SourceOverlap | None = None

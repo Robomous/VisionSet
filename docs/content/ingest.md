@@ -496,6 +496,40 @@ after the first frame. Any failure or cancellation aborts the session, so nothin
 project. The decoder's build string is recorded as the source's `materializer`, for example
 `ffmpeg/<version>;select=fps-up;scale=bicubic;qscale=2;threads=1;pix=yuvj420p;bitexact`.
 
+### Shared frames with earlier sources
+
+Importing a clip again, or at another rate, creates a new source every time; identical frame bytes
+are still stored once per project, so the new source's frame occurrences point at some assets an
+earlier source already holds. After a successful commit the result says so in `overlap`:
+
+| Field | Meaning |
+| --- | --- |
+| `occurrences` | Positions this source holds. |
+| `distinct_assets` | The distinct images those positions decoded to. A static shot that decodes to one image ten times is one asset, so `occurrences - distinct_assets` (`repeated_within_source`) is repetition inside the source, not overlap. |
+| `already_in_project` | Distinct assets an earlier source of any kind stored first, still images included. |
+| `shared_assets` | Distinct assets that at least one **other sequence source** of the same project also holds a position of. |
+| `shared_fraction` | `shared_assets / distinct_assets`. |
+| `source_count`, `sources`, `omitted_sources` | The overlapping sources: at most five are named (`source_id`, `name`, `shared_assets`), most shared first, and the rest are only counted. |
+
+This is a read of the occurrences the commit just wrote, so the clip is decoded once and a repeated
+commit answers the same report. It is symmetric: when a later import overlaps an earlier source,
+the earlier one reports the same sharing from then on. It looks only inside the project, so another
+project's identical bytes are different assets and no name from another project appears.
+
+A shared frame is not a claim that two clips are the same video. Two extractions of one clip can
+share a few frames or none, and two different clips can share a few. Nothing is merged, reused,
+renumbered or removed, and the earlier batches stay as they are; different extractions from one
+video are a legitimate workflow, so the report is information, not a refusal. The reason it is worth
+reading is the release split: identical bytes spanning two sequence blocks put those blocks in one
+fold, which can move the folds away from the requested fractions. See [Keeping a sequence's
+neighbours apart](releases.md#keeping-a-sequences-neighbours-apart) and preview the result with
+[`release split-preview`](releases.md#previewing-a-split) before publishing.
+
+A cancelled or failed import commits nothing and carries no report (`overlap` is `null` when
+`cancelled`). The browser's video-import screen commits through `POST
+/video-imports/{import_id}/commit`, which answers the batch as before and has no `overlap` field;
+the report for its source is available through the SDK as `SourceService.overlap(source_id)`.
+
 ### Options
 
 The meaning is the same everywhere; the spelling is not.
@@ -514,7 +548,7 @@ The meaning is the same everywhere; the spelling is not.
 
 `--start` on the CLI is the older flag that approves and starts the batch, which is why the window
 is `--start-seconds` and `--end-seconds`. Every surface answers with `import_id`, `source_id`,
-`batch_id`, `frame_count`, `materializer` and `cancelled`.
+`batch_id`, `frame_count`, `materializer`, `cancelled` and `overlap`.
 
 ```bash
 visionset ingest ./drive.mp4 -p road-signs --fps 2 --start-seconds 10 --end-seconds 70 --scale 50

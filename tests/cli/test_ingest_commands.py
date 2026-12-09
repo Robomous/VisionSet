@@ -420,6 +420,7 @@ def test_a_clip_window_and_json_document(
         "frame_count",
         "materializer",
         "cancelled",
+        "overlap",
     }
     assert decoder.requests[0].selection.ranges[0].start_seconds == 1.0
 
@@ -537,6 +538,63 @@ def test_ctrl_c_cancels_the_clip_and_aborts_the_import(
         project = ProjectService(service).get_by_name("road-signs")
         assert BatchService(service).list(project.id) == []
     assert signal.getsignal(signal.SIGINT) is before
+
+
+def _clip(tmp_path: Path) -> Path:
+    clip = tmp_path / "drive.mp4"
+    clip.write_bytes(b"read by the fake decoder only")
+    return clip
+
+
+def test_a_reimported_clip_says_which_sources_share_its_frames(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _clip(tmp_path)
+    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
+    first = payload(root, "ingest", str(clip), "-p", "road-signs", "--fps", "1")
+    assert first["overlap"]["source_count"] == 0
+
+    result = run(root, "ingest", str(clip), "-p", "road-signs", "--fps", "10")
+
+    assert result.exit_code == 0, result.output
+    assert "Shared frames: 6 of this source's 60 distinct frame(s) (10%)" in result.stderr
+    assert f"({first['source_id']}): 6 shared" in result.stderr
+    assert "visionset release split-preview" in result.stderr
+    assert result.stderr.count("shared\n") == 1
+    assert UUID(result.stdout.strip())
+
+
+def test_a_clip_without_shared_frames_prints_no_overlap_note(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
+
+    result = run(root, "ingest", str(_clip(tmp_path)), "-p", "road-signs", "--fps", "1")
+
+    assert result.exit_code == 0, result.output
+    assert "Shared frames" not in result.stderr
+
+
+def test_the_json_document_carries_the_bounded_overlap_report(
+    root: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = _clip(tmp_path)
+    _with_decoder(monkeypatch, FakeDecoder(by_time=True))
+    first = payload(root, "ingest", str(clip), "-p", "road-signs", "--fps", "1")
+
+    second = payload(root, "ingest", str(clip), "-p", "road-signs", "--fps", "2")
+
+    assert second["overlap"] == {
+        "occurrences": 12,
+        "distinct_assets": 12,
+        "repeated_within_source": 0,
+        "already_in_project": 6,
+        "shared_assets": 6,
+        "shared_fraction": 0.5,
+        "source_count": 1,
+        "sources": [{"source_id": first["source_id"], "name": "drive.mp4", "shared_assets": 6}],
+        "omitted_sources": 0,
+    }
 
 
 def test_a_missing_ffmpeg_is_the_kernels_refusal(

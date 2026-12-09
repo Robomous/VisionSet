@@ -356,6 +356,26 @@ class BackgroundJob(TypedDict):
 
 
 @closed
+class OverlappingSource(TypedDict):
+    source_id: str
+    name: str
+    shared_assets: int
+
+
+@closed
+class SourceOverlap(TypedDict):
+    occurrences: int
+    distinct_assets: int
+    repeated_within_source: int
+    already_in_project: int
+    shared_assets: int
+    shared_fraction: float
+    source_count: int
+    sources: list[OverlappingSource]
+    omitted_sources: int
+
+
+@closed
 class VideoIngest(TypedDict):
     import_id: str
     source_id: str
@@ -363,6 +383,7 @@ class VideoIngest(TypedDict):
     frame_count: int
     materializer: str
     cancelled: bool
+    overlap: SourceOverlap | None
 
 
 @closed

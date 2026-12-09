@@ -51,12 +51,15 @@ from uuid import UUID, uuid4
 
 from visionset.kernel.domain import (
     IMPORTED_SEQUENCE_KINDS,
+    OVERLAP_SOURCES_SHOWN,
     SEQUENCE_KINDS,
     FrameOccurrence,
+    OverlappingSource,
     Project,
     ScanFrame,
     Source,
     SourceKind,
+    SourceOverlap,
     canonical_path,
     geometry_needs_scan_frame,
     normalize_name,
@@ -98,6 +101,35 @@ class SourceService:
         with self._workspace.unit_of_work() as uow:
             self.require_source(uow, source_id)
             return sorted(uow.frame_occurrences.list(source_id), key=lambda o: o.position)
+
+    def overlap(self, source_id: UUID, *, shown: int = OVERLAP_SOURCES_SHOWN) -> SourceOverlap:
+        """Which other sequence sources of the project share frames with this one.
+
+        A read of the occurrences already recorded, so it needs no decoding, is
+        the same before and after a repeated commit, and from either side of an
+        overlap. Counts are of distinct assets; see :class:`SourceOverlap`. Only
+        this source's own project is read, so another project's identical bytes
+        never show up and none of its source names is exposed.
+
+        Raises:
+            SourceNotFound: no such source in this workspace.
+        """
+        with self._workspace.unit_of_work() as uow:
+            self.require_source(uow, source_id)
+            tally = uow.source_overlap_tally(source_id)
+            named = []
+            for other_id, shared in tally.others[:shown]:
+                other = uow.sources.get(other_id)
+                if other is not None:
+                    named.append(OverlappingSource(other_id, other.name, shared))
+        return SourceOverlap(
+            occurrences=tally.occurrences,
+            distinct_assets=tally.distinct_assets,
+            already_in_project=tally.already_in_project,
+            shared_assets=tally.shared_assets,
+            source_count=len(tally.others),
+            sources=tuple(named),
+        )
 
     def asset_occurrences(self, asset_id: UUID) -> list[FrameOccurrence]:
         """Every frame occurrence of the asset, across every source it sits in.

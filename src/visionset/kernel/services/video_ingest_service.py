@@ -30,6 +30,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import WorkspaceCorrupt
 from visionset.kernel.ports import DecodedFrame, FrameRequest, ShouldStop, VideoDecoder
+from visionset.kernel.services.source_service import SourceService
 from visionset.kernel.services.video_import_service import (
     VideoImportService,
     frame_byte_ceiling,
@@ -94,6 +95,11 @@ class VideoIngestService:
         ``should_stop`` is asked between frames, and ``on_progress`` hears the
         session after each staged chunk.
 
+        The result carries the committed source's :class:`SourceOverlap`: which
+        other sequence sources of the project share frames with it. It is read
+        from the occurrences the commit just wrote, so the clip is decoded once,
+        and it only reports — nothing is merged or moved.
+
         Nothing is written before the decoder has identified itself and read the
         clip, so a missing decoder or an unreadable file refuses with no session.
 
@@ -143,12 +149,14 @@ class VideoIngestService:
         except BaseException:
             self._abandon(session.id)
             raise
+        overlap = SourceService(self._workspace).overlap(session.source_id)
         return VideoIngestResult(
             import_id=session.id,
             source_id=session.source_id,
             batch_id=batch.id,
             frame_count=session.expected_frame_count,
             materializer=materializer,
+            overlap=overlap,
         )
 
     def check(
