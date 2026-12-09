@@ -62,6 +62,7 @@ SKIPPED_TOOLS = {
     "npm": "frontend tooling",
     "node": "frontend tooling",
     "docker": "container tooling",
+    "yolo": "the Ultralytics trainer, a consumer of an export",
     "git": "version control",
     "cd": "shell builtin",
     "export": "shell builtin",

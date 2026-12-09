@@ -167,7 +167,6 @@ def test_the_class_index_is_the_schema_order_not_the_alphabet(tmp_path: Path) ->
 
     assert (out / DATA_FILENAME).read_text(encoding="utf-8") == (
         "# Written by VisionSet. Class order is the release's frozen schema.\n"
-        "path: .\n"
         "train: images/train\n"
         # No recipe means one undivided set, and `val` is required — so it names
         # the training images, which says "there is no held-out set" where an
@@ -633,7 +632,7 @@ def test_every_fold_a_release_has_is_named_in_data_yaml(tmp_path: Path) -> None:
     written = (out / DATA_FILENAME).read_text(encoding="utf-8")
     for fold in ("train", "val", "test"):
         assert f"{fold}: images/{fold}" in written
-    assert "path: .\n" in written
+    assert "path:" not in written
 
 
 # --- the whole tree -----------------------------------------------------------
@@ -652,7 +651,6 @@ def test_a_known_release_produces_exactly_these_files(tmp_path: Path) -> None:
     assert _tree(out) == {
         DATA_FILENAME: (
             "# Written by VisionSet. Class order is the release's frozen schema.\n"
-            "path: .\n"
             "train: images/train\n"
             "val: images/train\n"
             "names:\n"

@@ -1,5 +1,5 @@
 # usage: from visionset.formats.ultralytics import UltralyticsExporter, UltralyticsImporter
-"""The Ultralytics dialect: ``data.yaml`` with ``path`` and indexed ``names``, or a class tree.
+"""The Ultralytics dialect: ``data.yaml`` with indexed ``names`` and no ``path``, or a class tree.
 
 The primary export of the thirty-minute flow, and the format every YOLO
 trainer from YOLOv3 to YOLO26 reads. Four decisions carried over from the

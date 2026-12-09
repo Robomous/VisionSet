@@ -185,7 +185,7 @@ def test_a_rotated_box_is_a_class_and_its_four_normalized_corners(tmp_path: Path
     assert row[0] == "1"
     assert [float(value) for value in row[1:]] == pytest.approx(expected, abs=1e-12)
     data = (out / "data.yaml").read_text(encoding="utf-8")
-    assert "path: .\ntrain: images/train\nval: images/train\n" in data
+    assert "train: images/train\nval: images/train\n" in data
     assert data.endswith('names:\n  0: "ship"\n  1: "plane"\n')
 
 

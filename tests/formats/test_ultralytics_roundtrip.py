@@ -27,11 +27,11 @@ runs *this file* rather than the suite, why the ``yolo`` group is not in ``dev``
 and why the fixture below is duplication rather than an import. Do not "clean it
 up".
 
-**``path: .`` resolves against the loading process's working directory.**
-``check_det_dataset`` keeps a relative ``path`` as it is when it exists, and
-``.`` always exists, so the split paths resolve from wherever the loader runs.
-Every load below therefore runs from the export directory, which is the
-contract this descriptor asks of a trainer.
+**The descriptor has no ``path`` key, so it resolves against its own directory.**
+``check_det_dataset`` keeps an explicit relative ``path`` as it is when it
+exists, and ``.`` always exists, so ``path: .`` resolved against the loader's
+working directory (#1670). Without the key it uses the yaml's parent. Every load
+below therefore passes an absolute yaml path from an unrelated working directory.
 """
 
 from __future__ import annotations
@@ -269,9 +269,11 @@ def test_ultralytics_loads_the_export_and_reads_back_the_manifest(
     counts are read off the files the trainer would read.
     """
     exported, manifest = _export(tmp_path, drawing)
-    monkeypatch.chdir(exported)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
 
-    loaded = check_det_dataset(DATA_FILENAME, autodownload=False)
+    loaded = check_det_dataset(str(exported / DATA_FILENAME), autodownload=False)
 
     assert loaded["nc"] == len(CLASSES)
     assert [loaded["names"][index] for index in range(len(CLASSES))] == [
@@ -291,6 +293,23 @@ def test_ultralytics_loads_the_export_and_reads_back_the_manifest(
         if line.strip()
     }
     assert widths == columns
+
+
+def test_ultralytics_loads_the_export_after_it_is_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exported, _ = _export(tmp_path, _boxes)
+    moved = tmp_path / "a moved copy" / "renamed"
+    moved.parent.mkdir()
+    exported.rename(moved)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    loaded = check_det_dataset(str(moved / DATA_FILENAME), autodownload=False)
+
+    for fold in ("train", "val", "test"):
+        assert Path(str(loaded[fold])).parent.parent == moved.resolve()
 
 
 # --- classify ------------------------------------------------------------------
@@ -341,9 +360,11 @@ def test_ultralytics_reads_the_pose_rows_a_keypoints_release_becomes(
     from ultralytics.data.dataset import YOLODataset
 
     exported, manifest = _export(tmp_path, _faces, POSE_CLASSES)
-    monkeypatch.chdir(exported)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
 
-    loaded = check_det_dataset(DATA_FILENAME, autodownload=False)
+    loaded = check_det_dataset(str(exported / DATA_FILENAME), autodownload=False)
 
     assert list(loaded["kpt_shape"]) == [3, 3]
     assert [loaded["names"][index] for index in range(len(POSE_CLASSES))] == [
