@@ -673,6 +673,8 @@ claims, under every task it claims.
 | `detection` | detect | bbox | `hflip`, `translate` (0.1), `zoom` (0.2), `brightness_contrast`, `gamma`, `coarse_dropout` (3 holes, 0.1) | 3 |
 | `segmentation` | segment, semantic | polygon, mask | `hflip`, `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma` | 2 |
 | `oriented-detection` | obb | obb | `hflip`, `vflip`, `rot90`, `translate` (0.1), `brightness_contrast`, `gamma` | 3 |
+| `d4-rotations` | classify, detect, segment, semantic, obb | classification, bbox, obb, polygon, mask | `rot90` | 2 |
+| `d4-reflections` | classify, detect, segment, semantic, obb | classification, bbox, obb, polygon, mask | `hflip`, `rot90` | 2 |
 | `pose` | pose | keypoints | `translate` (0.1), `zoom` (0.15), `brightness_contrast`, `gamma`, `coarse_dropout` (2 holes, 0.1) | 2 |
 | `lanes` | - | lane | `translate` (0.03), `zoom` (0.05), `brightness_contrast`, `gamma`, `shadow` | 2 |
 | `camera` | every image task | every 2D kind | `motion_blur`, `noise`, `jpeg` | 2 |
@@ -686,6 +688,15 @@ mirrors nothing, because a lane is named for its side, and keeps its move and zo
 a lane a map cuts is dropped whole. `detection` and `classification` mirror: a class named for a
 side - `left_turn` - needs `hflip` removed. A preset that cuts still needs `allow_lossy` at export
 for what it cuts, like any recipe. No preset balances.
+
+`d4-rotations` and `d4-reflections` draw the symmetries of a square, as presets and not as an
+operation, because a recipe applies each operation at most once and a preset has no random
+choice. `rot90` draws one, two or three quarter turns, never none, so `d4-rotations` makes the
+three turns. `hflip` always mirrors and the `rot90` after it turns one to three quarter turns,
+so `d4-reflections` makes three of the four mirrors; the fourth, a plain mirror, is what `hflip`
+alone gives, as in `classification` and `detection`. Neither draws the image itself. Both claim
+only the tasks and kinds that accept `hflip` and `rot90`: `pose` refuses both, `rot90` refuses a
+lane, and the text and panoptic kinds are not claimed.
 
 `GET /recipe-presets`, `visionset recipe presets` (`--json` for the document) and the MCP tool
 `list_recipe_presets` list the catalog; `visionset recipe create NAME -p P --preset detection`
