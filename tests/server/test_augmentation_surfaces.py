@@ -151,7 +151,7 @@ def test_the_cli_table_names_every_registered_operation_and_its_parameters() -> 
     assert printed.exit_code == 0, printed.output
     for operation in augment_operations():
         assert operation.op.value in printed.stdout
-    assert "amount float (0.0, 0.5] default 0.2 (inert)" in printed.stdout
+    assert "amount float (0.0, 0.5] default 0.2 (no effect on this operation)" in printed.stdout
 
 
 # --- version and params, written and read back -----------------------------------

@@ -122,7 +122,13 @@ AmountOption = Annotated[
 VariantsOption = Annotated[
     int | None,
     typer.Option(
-        "--variants", min=0, max=8, help="Augmented variants per train-fold image, 0 to 8."
+        "--variants",
+        min=0,
+        max=8,
+        help=(
+            "Augmented variants per train-fold image, 0 to 8 (the most one image gets "
+            "with --balance). Validation and test images get none."
+        ),
     ),
 ]
 TargetOption = Annotated[
@@ -312,16 +318,24 @@ def _row(recipe: PreprocessingRecipe) -> tuple[str, ...]:
     )
 
 
+def _variants_phrase(spec: RecipeSpec) -> str:
+    count = spec.variants_per_asset
+    if count == 0:
+        return "no augmented variants."
+    amount = f"up to {count}" if spec.balance is not None else str(count)
+    return (
+        f"{amount} augmented variant(s) per train-fold image; validation and test images get none."
+    )
+
+
 def _print(
     recipe: PreprocessingRecipe, *, used_by: RecipeUsage | None, json_out: bool, verb: str
 ) -> None:
     if json_out:
         document(wire.preprocessing_recipe(recipe, used_by=used_by))
         return
-    note(
-        f"{verb} recipe {recipe.name!r}: {_steps_summary(recipe.spec)}, "
-        f"{recipe.spec.variants_per_asset} variant(s) per train image."
-    )
+    steps = _steps_summary(recipe.spec)
+    note(f"{verb} recipe {recipe.name!r}: {steps}, {_variants_phrase(recipe.spec)}")
     typer.echo(recipe.name)
 
 
@@ -345,8 +359,11 @@ def recipe_create(
     """Store a new recipe under a name.
 
     Either `--spec FILE` or the flag form, which `--preset` starts from a
-    catalog recipe. Augmentation runs on the train fold only, so `--variants`
-    above 0 needs a release published with a split.
+    catalog recipe. Augmentation runs on the train fold only: `--variants N`
+    adds N augmented copies of each train-fold image (at most N with
+    `--balance`), and validation and test images get none, so `--variants`
+    above 0 needs a release published with a split. A resize applies to every
+    fold's base images.
     """
     built = spec_of(
         spec,
@@ -584,6 +601,11 @@ def recipe_operations(json_out: JsonOption = False) -> None:
             for one in operations
         ],
     )
+    if any(parameter.inert for one in operations for parameter in one.parameters):
+        note(
+            "A parameter marked 'no effect on this operation' is carried by every step but never "
+            "read by that operation; the operation itself is still applied."
+        )
 
 
 @recipe_app.command("presets")
@@ -617,7 +639,7 @@ def recipe_presets_command(json_out: JsonOption = False) -> None:
 def _parameters_summary(operation: AugmentOperation) -> str:
     return "; ".join(
         f"{one.name} {one.kind.value} {one.range_text()} default {one.default}"
-        + (" (inert)" if one.inert else "")
+        + (" (no effect on this operation)" if one.inert else "")
         for one in operation.parameters
     )
 
@@ -777,15 +799,18 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
     counts = assessment.counts
     assert counts is not None
     note(
-        f"Would write {counts.source_files} source image(s) and "
-        f"{counts.augmented_files} augmented variant(s)."
+        f"Estimate, nothing written yet: {counts.source_files} source image(s) plus "
+        f"{counts.augmented_files} augmented variant(s) of train-fold images, "
+        f"{counts.source_files + counts.augmented_files} image(s) in all."
     )
     if counts.estimated_bytes is not None:
         note(f"Estimated size: about {counts.estimated_bytes:,} byte(s), not exact.")
     if counts.train_images is not None:
+        base_train = counts.train_images - counts.augmented_files
         note(
-            f"Folds: {counts.train_images} train, {counts.val_images} val, "
-            f"{counts.test_images} test image(s)."
+            f"Folds after export: train {counts.train_images} ({base_train} source + "
+            f"{counts.augmented_files} variant(s)), val {counts.val_images}, "
+            f"test {counts.test_images}; val and test get no variants."
         )
     if counts.dropped_labels or counts.clipped_labels:
         note(

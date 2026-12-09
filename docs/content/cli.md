@@ -970,8 +970,19 @@ image is resized as it says, and augmented variants of the train-fold images are
 their sources. `--check` with a recipe also refuses now what the export would refuse -
 augmentation over a release published without a split, or a step that cannot move a geometry
 the release carries - at exit 1 with the reason. The human output adds one line naming the
-source and augmented counts; `--json` carries them as `source_file_count` and
+source and augmented counts and says the variants are for the train fold only; `--json` carries them as `source_file_count` and
 `augmented_file_count`, with the recipe under `preprocessing`.
+
+Variants are written for the train fold only, so validation and test images stay as published and
+measure the model on data it never saw. Take 120 source images split 95 train, 15 validation and 10
+test, and `recipe create hflip-x2 --augment hflip --variants 1`: the export adds one variant for each
+of the 95 train images, giving 190 train, 15 validation and 10 test, 215 images in all. The other 25
+images get no variant. With `--balance`, `--variants` is the most one train image gets, so the
+number of variants can be lower. A resize is not an augmentation and applies to every fold's base
+images. `recipe assess` prints this arithmetic as an estimate before anything is written, and
+`recipe operations` marks a parameter an operation never reads as "no effect on this operation":
+`hflip` carries the shared `amount` parameter but ignores it, and is still applied to every
+variant.
 
 `recipe replay PATH` [replays](preprocessing.md#determinism-and-its-scope) an export's report:
 `PATH` is the `visionset-export-report.json` an export wrote, or the directory holding it. It
