@@ -18,6 +18,8 @@ from tests.server._api import api_client
 from tests.server._flow import batch_from_ingest, open_job, project_with_schema
 from tests.server._jobs import InlineDispatcher
 
+from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
+
 
 @pytest.fixture()
 def runner() -> InlineDispatcher:
@@ -179,13 +181,12 @@ def test_next_honours_n_and_never_invents_assets(
     assert len(waiting(client, job_id, n=99)) == 3
 
 
-def test_next_defaults_to_one(client: TestClient, working: tuple[str, str]) -> None:
+def test_next_defaults_to_the_shared_count(client: TestClient, working: tuple[str, str]) -> None:
     _, job_id = working
 
     body = client.get(f"/jobs/{job_id}/next").json()
 
-    assert body["total"] == 1
-    assert len(body["items"]) == 1
+    assert len(body["items"]) == min(body["total"], NEXT_PENDING_DEFAULT)
 
 
 def test_a_marked_asset_stops_being_offered(client: TestClient, working: tuple[str, str]) -> None:

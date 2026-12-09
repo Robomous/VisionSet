@@ -431,8 +431,9 @@ def propose_tracks(
     To store some, pass `origin` and the chosen `tracks` unchanged to
     `accept_track_proposals`.
     """
-    if start > end:
-        raise InvalidSequenceRange(f"the range starts at {start}, after its end {end}")
+    sequence = SequenceRange(
+        source_id=identifier(source_id, what="source_id"), start=start, end=end
+    )
     message = "Tracking occurrences"
 
     def recorded(run_id: UUID) -> None:
@@ -445,9 +446,7 @@ def propose_tracks(
             workspace,
             job_id=identifier(job_id, what="job_id"),
             connection_id=resolved.id,
-            sequence=SequenceRange(
-                source_id=identifier(source_id, what="source_id"), start=start, end=end
-            ),
+            sequence=sequence,
             parameters=(
                 None if association is None else AssociationParameters(**association.model_dump())
             ),
@@ -529,7 +528,7 @@ def accept_track_proposals(
         try:
             parsed_origin = wire.track_proposal_origin_from(origin.model_dump(mode="json"))
             parsed = wire.track_proposals_from([one.model_dump(mode="json") for one in tracks])
-        except ValueError as exc:
+        except (ValueError, InvalidSequenceRange) as exc:
             raise ProposalMismatch(f"the proposed tracks do not parse as proposed: {exc}") from None
         accepted = TrackService(workspace).accept_proposals(
             identifier(job_id, what="job_id"), parsed_origin, parsed

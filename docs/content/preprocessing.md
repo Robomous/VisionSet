@@ -61,8 +61,11 @@ identifies it. Three consequences follow, and all three are by design:
 
 - a renamed recipe leaves the exports it ran under its old name behind;
 - a new recipe created under a deleted recipe's name inherits that recipe's exports;
-- only queued exports count - `POST /releases/{id}/export` leaves a job behind, while the CLI's
-  `export` and MCP's `export_release` write straight to a directory and leave no record.
+- a recipe is used by every *succeeded* export of one of the project's releases that applied it,
+  whichever door ran it: `POST /releases/{id}/export` queues an `export.release` job, and the CLI's
+  `export` and MCP's `export_release`, which run inline, record each export as one such row of
+  their own (see [background jobs](background-jobs.md#inline-exports)). A failed, cancelled or
+  refused export does not count.
 
 ## The grammar
 

@@ -91,6 +91,7 @@ from visionset.kernel.domain import (
     Attribute,
     AugmentOperation,
     AugmentParameter,
+    BackgroundJob,
     BackupSummary,
     BalanceReport,
     Batch,
@@ -126,6 +127,7 @@ from visionset.kernel.domain import (
     InferenceProvenance,
     IngestFailure,
     IngestJob,
+    IngestResult,
     IntegrityCheck,
     KeypointsGeometry,
     KeypointSpec,
@@ -574,6 +576,55 @@ def ingest_job(value: IngestJob) -> shapes.IngestJob:
         "total": value.total,
         "failures": [ingest_failure(f) for f in value.failures],
         "group_label": value.group_label,
+    }
+
+
+def ingest_outcome(
+    result: IngestResult, job: IngestJob, registered: Source
+) -> shapes.IngestOutcome:
+    """A finished folder ingest: the run's row as polled, and what the run counted.
+
+    The one document a synchronous surface answers with, so the CLI and MCP agree
+    key for key. It carries ``IngestJob``'s fields under the same names — except the
+    row's ``id``, which is ``ingest_job_id`` here because a bare ``id`` beside a
+    ``source`` would not say whose it is, and ``error``, which an MCP answer reserves
+    for a refusal and a finished run never has — and the counts only a caller that
+    waited can have.
+    """
+    return {
+        "source": source(registered),
+        "ingest_job_id": str(job.id),
+        "state": job.state.value,
+        "batch_id": None if result.batch_id is None else str(result.batch_id),
+        "batch_name": job.batch_name,
+        "processed": job.processed,
+        "total": job.total,
+        "created": result.created,
+        "deduplicated": result.deduplicated,
+        "group_label": result.group_label,
+        "kept_other_label": result.kept_other_label,
+        "failed": result.failed,
+        "failures": [ingest_failure(f) for f in result.failures],
+    }
+
+
+def background_job(value: BackgroundJob) -> shapes.BackgroundJob:
+    """One unit of background work and how far it has got; ``payload`` stays internal."""
+    return {
+        "id": str(value.id),
+        "type": value.type,
+        "state": value.state.value,
+        "processed": value.processed,
+        "total": value.total,
+        "failures": [{"name": f.name, "reason": f.reason} for f in value.failures],
+        "error": value.error,
+        "error_code": value.error_code,
+        "result": dict(value.result),
+        "cancel_requested": value.cancel_requested,
+        "attempt": value.attempt,
+        "created_at": _moment(value.created_at),
+        "started_at": None if value.started_at is None else _moment(value.started_at),
+        "finished_at": None if value.finished_at is None else _moment(value.finished_at),
     }
 
 

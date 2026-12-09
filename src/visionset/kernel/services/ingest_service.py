@@ -108,6 +108,7 @@ from visionset.kernel.domain import (
     normalize_name,
     report_name,
     require_move,
+    require_one_batch_target,
     thinned,
 )
 from visionset.kernel.errors import (
@@ -388,7 +389,9 @@ class IngestService:
             InvalidName: ``batch_name`` or ``group_label`` is blank once
                 stripped, longer than 255 characters, or holds a control
                 character.
+            ValueError: both ``batch_id`` and ``batch_name`` were given.
         """
+        require_one_batch_target(batch_id, batch_name)
         label = None if group_label is None else normalize_name(group_label, what="capture group")
         with self._workspace.unit_of_work() as uow:
             source = self._sources.require_source(uow, source_id)
@@ -460,6 +463,7 @@ class IngestService:
             InvalidName: ``batch_name`` or ``group_label`` is blank once
                 stripped, longer than 255 characters, or holds a control
                 character.
+            ValueError: both ``batch_id`` and ``batch_name`` were given.
             FileNotFoundError: the source's path is no longer on disk.
             NotADirectoryError: a directory source's path is now a file.
         """
@@ -493,6 +497,8 @@ class IngestService:
         cannot, and neither can one stuck at ``running`` — that is a process that
         died without reporting anything, so ingest the source again instead,
         which creates nothing and leaves the crashed row as the record it is.
+        A run interrupted in a live process (Ctrl-C, ``SystemExit``) is not
+        stuck: it recorded itself ``failed`` on the way out, so it resumes.
 
         Raises:
             IngestJobNotFound: no such ingest job in this workspace.
@@ -685,7 +691,10 @@ class IngestService:
                         },
                     )
                 )
-        except Exception as exc:
+        except BaseException as exc:
+            # BaseException on purpose: a Ctrl-C or SystemExit leaves no other
+            # code that knows this row is mid-run, and a row left at ``running``
+            # cannot be resumed.
             self._fail(job_id, str(exc) or exc.__class__.__name__)
             raise
 
@@ -1003,7 +1012,7 @@ class IngestService:
         """
         with self._workspace.unit_of_work() as uow:
             job = uow.ingest_jobs.get(job_id)
-            if job is None:
+            if job is None or job.state is IngestState.COMPLETED:
                 return
             require_move(INGEST_TRANSITIONS, job.state, IngestState.FAILED, _subject(job_id))
             uow.ingest_jobs.update(

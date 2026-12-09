@@ -64,10 +64,31 @@ fork ``batch_id`` and fill ``IngestService.list`` with retries.
 
 ``running -> running`` is deliberately **absent**, which means a run stuck at
 ``running`` cannot be resumed. That state is a process that died without
-reporting anything, not a failure somebody can read — and the remedy already
-exists: ingest the source again, which content addressing makes create nothing.
-Letting a resume overwrite the row would erase the only evidence the crash left.
+reporting anything (a kill, a power cut), not a failure somebody can read — and
+the remedy already exists: ingest the source again, which content addressing
+makes create nothing. Letting a resume overwrite the row would erase the only
+evidence the crash left. An *interruption* the process can see — Ctrl-C, a
+``SystemExit`` — is not that case: the run settles its own row to ``failed``
+before the exception leaves, so ``resume`` takes it.
 """
+
+
+def require_one_batch_target(batch_id: object | None, batch_name: str | None) -> None:
+    """Refuse a run that names both an existing batch and a new one.
+
+    ``batch_id`` fills a batch that exists and ``batch_name`` names one the run
+    creates; a request giving both says two different things, and picking one
+    silently is how somebody's assets end up in a batch they did not choose.
+    Every surface and every entry point that places a run — a folder ingest, a
+    video import — calls this before it has done anything.
+
+    Raises:
+        ValueError: both were given.
+    """
+    if batch_id is not None and batch_name is not None:
+        raise ValueError(
+            "batch_id fills an existing batch and batch_name names a new one; give one, not both"
+        )
 
 
 class IngestFailureKind(StrEnum):

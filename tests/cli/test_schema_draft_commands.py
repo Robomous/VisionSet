@@ -30,10 +30,13 @@ def _document(tmp_path: Path, classes: list[dict]) -> Path:
     return path
 
 
-def test_show_on_a_project_with_no_draft_says_so(root: Path) -> None:
+def test_show_on_a_project_with_no_draft_is_a_coded_refusal(root: Path) -> None:
     result = run(root, "schema", "draft", "show", "-p", "road-signs")
-    assert result.exit_code == 0
-    assert "no curated draft" in result.stderr.lower()
+    assert result.exit_code == 1
+    assert "no curated schema draft" in result.stderr.lower()
+    refused = run(root, "schema", "draft", "show", "-p", "road-signs", "--json")
+    assert refused.exit_code == 1
+    assert json.loads(refused.stdout)["error"]["code"] == "SCHEMA_DRAFT_NOT_FOUND"
 
 
 def test_set_then_show_round_trips_a_half_typed_class(root: Path, tmp_path: Path) -> None:
@@ -72,10 +75,9 @@ def test_publish_creates_the_version_and_clears_the_draft(root: Path, tmp_path: 
     result = run(root, "schema", "draft", "publish", "-p", "road-signs", "--revision", "1")
     assert result.exit_code == 0, result.output
     assert result.stdout.strip().endswith("1")
-    assert (
-        "has no curated draft"
-        in run(root, "schema", "draft", "show", "-p", "road-signs").stderr.lower()
-    )
+    refused = run(root, "schema", "draft", "show", "-p", "road-signs")
+    assert refused.exit_code == 1
+    assert "has no curated schema draft" in refused.stderr.lower()
 
 
 def test_publishing_an_unfinished_class_fails_and_names_it(root: Path, tmp_path: Path) -> None:
@@ -90,10 +92,9 @@ def test_clear_removes_it(root: Path, tmp_path: Path) -> None:
     document = _document(tmp_path, [{"name": "car"}])
     ok(root, "schema", "draft", "set", str(document), "-p", "road-signs")
     assert ok(root, "schema", "draft", "clear", "-p", "road-signs") == ""
-    assert (
-        "has no curated draft"
-        in run(root, "schema", "draft", "show", "-p", "road-signs").stderr.lower()
-    )
+    refused = run(root, "schema", "draft", "show", "-p", "road-signs")
+    assert refused.exit_code == 1
+    assert "has no curated schema draft" in refused.stderr.lower()
 
 
 def test_publish_without_a_revision_is_a_usage_error_and_publishes_nothing(
@@ -181,4 +182,5 @@ def test_based_on_and_its_clear_together_are_a_usage_error(root: Path, tmp_path:
     )
     assert result.exit_code == 2
     assert "at most one of --based-on and --clear-based-on" in usage_error(result)
-    assert "has no curated draft" in run(root, "schema", "draft", "show", "-p", "road-signs").stderr
+    shown = run(root, "schema", "draft", "show", "-p", "road-signs")
+    assert "has no curated schema draft" in shown.stderr

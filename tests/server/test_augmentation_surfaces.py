@@ -277,8 +277,8 @@ def test_the_cli_round_trips_a_version_and_its_params_through_show_json(
         encoding="utf-8",
     )
     refused = cli.run(root, "recipe", "create", "bad", "-p", name, "--spec", str(spec_file))
-    assert refused.exit_code == 2
-    assert "hflip has no version 3" in cli.usage_error(refused)
+    assert refused.exit_code == 1
+    assert "hflip has no version 3" in refused.output
 
 
 # --- a legacy recipe keeps its hash ----------------------------------------------

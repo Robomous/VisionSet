@@ -101,6 +101,7 @@ from visionset.kernel.domain import (
     AugmentOp,
     AugmentParameter,
     AugmentStep,
+    BackgroundJob,
     BackgroundJobState,
     BackupSummary,
     DatasetChange,
@@ -118,6 +119,7 @@ from visionset.kernel.domain import (
     ImportLossKind,
     ImportPlan,
     ImportRun,
+    ItemFailure,
     LabelClass,
     Liveness,
     ModelCapability,
@@ -161,6 +163,21 @@ from visionset.wire import shapes
 #: once, so neither list nor either reason goes unprojected. It is derived from
 #: a schema rather than stored, which is why it is built here rather than in the
 #: domain samples.
+BACKGROUND_JOB = BackgroundJob(
+    type="export.release",
+    state=BackgroundJobState.FAILED,
+    processed=2,
+    total=5,
+    failures=(ItemFailure(name="a.png", reason="unreadable"),),
+    error="the disk went away",
+    error_code="WORKSPACE_DISK_FULL",
+    result={"archive": "exports/a.zip", "count": 2},
+    cancel_requested=True,
+    attempt=2,
+    started_at=datetime(2026, 12, 1, 10, 0, 1, 250000, tzinfo=UTC),
+    finished_at=datetime(2026, 12, 1, 10, 5, tzinfo=UTC),
+)
+
 PRE_LABEL_PLAN = PreLabelPlan(
     schema_version=SCHEMA_VERSION.version,
     asked=("sign",),
@@ -429,6 +446,7 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("source", wire.source(SOURCE), models.SourceOut),
     ("video_provenance", wire.video_provenance(SOURCE.require_video()), models.VideoProvenanceOut),
     ("ingest_job", wire.ingest_job(INGEST_JOB), models.IngestJobOut),
+    ("background_job", wire.background_job(BACKGROUND_JOB), models.BackgroundJobOut),
     ("ingest_failure", wire.ingest_failure(INGEST_FAILURE), models.IngestFailureOut),
     # Both kinds, so a projection cannot pass by hardcoding one of them.
     ("ingest_failure_corrupt", wire.ingest_failure(CORRUPT_FAILURE), models.IngestFailureOut),
@@ -1005,6 +1023,7 @@ SHAPES: dict[str, Any] = {
     "source": shapes.Source,
     "video_provenance": shapes.VideoProvenance,
     "ingest_job": shapes.IngestJob,
+    "background_job": shapes.BackgroundJob,
     "ingest_failure": shapes.IngestFailure,
     "ingest_failure_corrupt": shapes.IngestFailure,
     "asset": shapes.Asset,

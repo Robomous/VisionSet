@@ -229,9 +229,10 @@ class AnnotationService:
             raise ValueError("suggested_by needs offers_of to judge what a connection answers")
         with self._workspace.unit_of_work() as uow:
             job, batch = self._jobs.require_writable_job(uow, job_id)
-            self._jobs.hold_open_job(uow, job)
             if not annotations:
+                self._jobs.require_open_job(job)
                 return []
+            self._jobs.hold_open_job(uow, job)
             job = self._jobs.with_progress(uow, job, (a.asset_id for a in annotations))
             if offers_of is not None:
                 annotations = _attributed(uow, annotations, suggested_by, offers_of)

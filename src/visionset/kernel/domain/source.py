@@ -304,6 +304,22 @@ def counted_selection(
     )
 
 
+def _refuse_bounds(
+    extraction_fps: float | None,
+    sample_count: int | None,
+    start_seconds: float | None,
+    end_seconds: float | None,
+) -> None:
+    if extraction_fps is not None and not (math.isfinite(extraction_fps) and extraction_fps > 0):
+        raise ValueError(f"the extraction rate must be a positive number, got {extraction_fps}")
+    if sample_count is not None and sample_count < 1:
+        raise ValueError(f"a sample count must be at least 1, got {sample_count}")
+    if start_seconds is not None and not (math.isfinite(start_seconds) and start_seconds >= 0):
+        raise ValueError(f"the start time must be 0 or more seconds, got {start_seconds}")
+    if end_seconds is not None and not (math.isfinite(end_seconds) and end_seconds > 0):
+        raise ValueError(f"the end time must be a positive number of seconds, got {end_seconds}")
+
+
 def _refuse_too_many(ranges: int) -> None:
     if ranges > MAX_SAMPLE_RANGES:
         raise ValueError(
@@ -424,10 +440,14 @@ def video_sampling(
     is ``sample_count`` alone or ranges that each carry a count.
 
     Raises:
-        ValueError: counted and uncounted ranges mixed; counts combined with a
-            rate or a window; a whole-clip count combined with ranges; ranges
-            combined with a window; or more than ``MAX_SAMPLE_RANGES`` ranges.
+        ValueError: a rate that is not a positive finite number, a whole-clip
+            count below one, a window start below zero or a window end that is
+            not positive; counted and uncounted ranges mixed; counts combined
+            with a rate or a window; a whole-clip count combined with ranges;
+            ranges combined with a window; or more than ``MAX_SAMPLE_RANGES``
+            ranges.
     """
+    _refuse_bounds(extraction_fps, sample_count, start_seconds, end_seconds)
     _refuse_too_many(len(ranges))
     window = start_seconds is not None or end_seconds is not None
     counted = [r.count is not None for r in ranges]

@@ -14,7 +14,12 @@ from tests.fixtures.tracks import FRAMES, TrackWorld, repeat_clip, track_world
 from tests.formats.test_cvat import TRACKS, _video_source
 
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, record_tracking_run
-from visionset.kernel.domain import AssetProgress, ImportLossKind, SequenceRange
+from visionset.kernel.domain import (
+    TRACK_PROPOSAL_JOB_TYPE,
+    AssetProgress,
+    ImportLossKind,
+    SequenceRange,
+)
 from visionset.kernel.services import JobService, WorkspaceService
 
 _EVERY_CONSENT = [arg for kind in ImportLossKind for arg in ("--consent-lossy", kind.value)]
@@ -360,6 +365,39 @@ def _propose(root: Path, world: TrackWorld, *extra: str) -> dict[str, Any]:
     )
 
 
+def _without_run(document: dict[str, Any]) -> dict[str, Any]:
+    return {k: v for k, v in document.items() if k != "run_id"}
+
+
+def test_propose_records_a_run_that_proposals_reads_back(root: Path, world: TrackWorld) -> None:
+    _detector(root)
+
+    proposed = _propose(root, world)
+
+    stored = payload(root, "track", "proposals", world.jobs[1], "--run", proposed["run_id"])
+    assert stored == proposed
+    with WorkspaceService.open(root) as service:
+        (row,) = service.job_queue.list(types={TRACK_PROPOSAL_JOB_TYPE})
+    assert (str(row.id), row.state.value) == (proposed["run_id"], "succeeded")
+
+
+def test_propose_prints_the_run_id_to_read_it_again_by(root: Path, world: TrackWorld) -> None:
+    _detector(root)
+
+    result = run(
+        root,
+        *("track", "propose", world.jobs[1], "--connection", "multi"),
+        *("--source", world.source, "--start", "4", "--end", "5"),
+    )
+
+    assert result.exit_code == 0, result.output
+    out = result.output
+    assert "track proposals" in out
+    with WorkspaceService.open(root) as service:
+        (row,) = service.job_queue.list(types={TRACK_PROPOSAL_JOB_TYPE})
+    assert str(row.id) in out
+
+
 def test_propose_writes_nothing_and_accept_stores_it_once(
     root: Path, world: TrackWorld, tmp_path: Path
 ) -> None:
@@ -399,7 +437,7 @@ def _record_run(root: Path, world: TrackWorld) -> None:
 
 def test_proposals_reads_a_recorded_run_without_writing(root: Path, world: TrackWorld) -> None:
     _detector(root)
-    proposed = _propose(root, world)
+    proposed = _without_run(_propose(root, world))
     _record_run(root, world)
     before = payload(root, "track", "list", "--source", world.source)
 

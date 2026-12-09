@@ -167,9 +167,14 @@ dependents - so resuming is the same unit of work continuing, on the same row. A
 attempt would fork `batch_id` and turn `IngestService.list` into a list of retries.
 
 **`running → running` is deliberately missing**, so a run stuck at `running` cannot be resumed.
-That state is a process that died without reporting anything, not a failure anybody can read.
-The remedy already exists - ingest the source again, which creates nothing - and it leaves the
-stuck row as the only evidence the crash left.
+That state is a process that died without reporting anything (a kill, a power cut), not a failure
+anybody can read. The remedy already exists - ingest the source again, which creates nothing - and
+it leaves the stuck row as the only evidence the crash left.
+
+An **interruption the process survives** is the other case: Ctrl-C (`KeyboardInterrupt`) or a
+`SystemExit` unwinding through a run. The run records itself `failed` before the exception leaves,
+counters where it stopped, so `resume` takes it. The CLI holds further Ctrl-Cs off until that write
+is done, which is what keeps a repeated interrupt from leaving a row at `running`.
 
 ## Progress a caller can poll
 
@@ -240,7 +245,8 @@ that opens and commits while nothing is being decoded; what the single-writer wa
 is a transaction held **across** the decode, not the existence of writes during that phase.
 
 The honest consequence, stated rather than hidden: a process killed between transactions can leave
-assets in the project with no batch and a job stuck at `running`. Finding it is what the job
+assets in the project with no batch and a job stuck at `running` (an interrupt the process can
+see, such as Ctrl-C, settles the row `failed` instead). Finding it is what the job
 record is for, and ingesting the source again is what fixes it - see the lifecycle above for why
 that is the remedy rather than a resume.
 
@@ -411,11 +417,13 @@ report goes to stderr, one line per refused file, so a redirected stdout stays a
 it up, and a CLI process has none - a detached job would simply never run. Polling is what the
 server is for: `visionset server`, then `GET /ingest-jobs/{id}`.
 
-**Interrupting a run leaves the job row at `running`, and there is no `--resume`.** The remedy needs
-no new vocabulary: run the same line again. Registration finds the same source, `enqueue` does not
-consult other jobs, and content addressing means the new run creates nothing the old one already
-created. The stuck row stays as the only evidence that something was interrupted, which is the same
-posture the kernel takes about a crashed process.
+**Interrupting a folder run with Ctrl-C records the job `failed`, and there is no `--resume`.** The
+first Ctrl-C unwinds the read and the kernel settles the row; further ones are held off until it
+has, and the command exits 1. The remedy needs no new vocabulary: run the same line again.
+Registration finds the same source, `enqueue` does not consult other jobs, and content addressing
+means the new run creates nothing the old one already created. The `failed` row stays, and
+`POST /ingest-jobs/{id}/resume` on a server takes it too. Only a killed process leaves a row at
+`running`, which nothing resumes.
 
 ## Over HTTP
 

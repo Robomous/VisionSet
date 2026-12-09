@@ -35,7 +35,8 @@ open :class:`WorkspaceService` and nothing else, and never names an adapter.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -84,6 +85,8 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.services import _job_start as job_start
+from visionset.kernel.services._job_start import JobStart
 from visionset.kernel.services.batch_service import (
     BatchService,
     jobs_of,
@@ -101,6 +104,10 @@ class HoldingBatch:
     progress: dict[AssetProgress, int]
     pre_label_run: PreLabelRun | None
     modalities: tuple[Modality, ...]
+
+
+NEXT_PENDING_DEFAULT = 10
+"""How many waiting assets a surface hands out when the caller names no count."""
 
 
 class JobService:
@@ -405,42 +412,39 @@ class JobService:
         """
         return self._move(job_id, AnnotationJobState.IN_PROGRESS)
 
-    def start_if_pending(self, job_id: UUID) -> bool:
-        """Start the job, if it is still ``pending`` — deciding once, not twice.
+    @contextmanager
+    def starting_on_write(self, job_id: UUID) -> Iterator[JobStart]:
+        """Let the writes inside this block start the job, in their own transactions.
 
-        For the MCP auto-start adapter, which used to read the state
-        (``get``) and then move it (``start``) as two separate calls. A
-        concurrent starter (another surface, or another call racing this one)
-        landing between those two calls left the second one re-reading the
-        job as already ``in_progress`` and raising ``InvalidTransition`` for
-        a job whose write should have been allowed. This method reads the
-        state once and decides from that single read, then writes guarded on
-        it: a start landing between the read and the write makes the write
-        refuse, and the answer is ``False``, as it would be had that start
-        landed first.
+        For a surface whose caller should never have to say "I am working on
+        this": a writer that holds the job open (:meth:`hold_open_job` — every
+        annotation write, :meth:`mark`, :meth:`confirm_pre_labeled`, an accepted
+        proposal, a track write) moves it from ``pending`` to ``in_progress``
+        inside the same transaction as the write, and :meth:`complete` starts it
+        on the way to ``completed``. A write refused or rolled back takes the
+        start with it, so a refusal never leaves a job started. A write that
+        changes nothing and so holds nothing — an empty ``add``, a ``mark`` to
+        the state the asset already holds — starts nothing. A write that
+        holds the job and then finds nothing to do (a confirmation with no
+        frame to confirm, an acceptance of proposals already stored) still
+        starts it.
 
-        Returns ``False``, without raising, for any state other than
-        ``pending`` — including ``completed`` — so the caller's own write gate
-        is what names the refusal (``JobFinished``), exactly as it would if
-        this were never called.
+        Only ``job_id`` is started, only from ``pending``, and only by the
+        ``JOB_TRANSITIONS`` edge: a job already ``in_progress`` (including one a
+        concurrent caller started first) reports no start, and a ``completed``
+        one is left for the write's own gate to refuse. ``started`` on the
+        handle reads ``True`` once a transaction that made the move has
+        committed, and is final when the block exits.
 
-        Raises:
-            JobNotFound: no such job in this workspace.
-            BatchNotInAnnotation: the job's batch is not open for annotation,
-                and the job was ``pending``.
+        Scoped to the calling thread or task, and undone on exit even when the
+        block raises.
         """
-        with self._workspace.unit_of_work() as uow:
-            job = self.require_job(uow, job_id)
-            if job.state is not AnnotationJobState.PENDING:
-                return False
-            self.require_open_batch(uow, job)
-            require_move(
-                JOB_TRANSITIONS, job.state, AnnotationJobState.IN_PROGRESS, f"job {job.id}"
-            )
-            stored = self._set_state(
-                uow, job.id, expected=job.state, state=AnnotationJobState.IN_PROGRESS
-            )
-            return stored is None
+        claim = JobStart(job_id=job_id)
+        token = job_start.ACTIVE.set(claim)
+        try:
+            yield claim
+        finally:
+            job_start.ACTIVE.reset(token)
 
     def complete(self, job_id: UUID) -> AnnotationJob:
         """Close the job, if every asset in it has been dealt with.
@@ -454,42 +458,43 @@ class JobService:
         that from its jobs when asked, and one machine in two places is one too
         many.
 
+        Under :meth:`starting_on_write` a ``pending`` job is started and
+        completed in this one transaction, so a refusal leaves it ``pending``.
+
         Raises:
             JobNotFound: no such job in this workspace.
             BatchNotInAnnotation: the job's batch is not open for annotation.
-            InvalidTransition: the job is not ``in_progress``.
+            InvalidTransition: the job is not ``in_progress`` (nor ``pending``
+                under :meth:`starting_on_write`).
             JobNotComplete: an asset is still unsettled.
+            StaleWrite: the job moved while this call was deciding.
         """
         with self._workspace.unit_of_work() as uow:
             job = self.require_job(uow, job_id)
             self.require_open_batch(uow, job)
+            claim = job_start.claim_for(job.id) if job.state is AnnotationJobState.PENDING else None
+            if claim is not None:
+                require_move(
+                    JOB_TRANSITIONS, job.state, AnnotationJobState.IN_PROGRESS, f"job {job.id}"
+                )
+                job = job.model_copy(update={"state": AnnotationJobState.IN_PROGRESS})
             require_move(JOB_TRANSITIONS, job.state, AnnotationJobState.COMPLETED, f"job {job.id}")
 
             _require_settled(job)
+            if claim is not None:
+                stored = self._start_claimed(uow, job.id, claim)
+                if stored is not None and stored is not AnnotationJobState.IN_PROGRESS:
+                    raise StaleWrite(
+                        f"job {job.id} was 'pending' when this move was decided and is "
+                        f"{stored.value!r} now, so completing it would overwrite a change "
+                        f"nobody here saw; read it again and decide again"
+                    )
             self._require_state_write(uow, job, AnnotationJobState.COMPLETED)
             # Judged again under the write lock just taken: a mark that committed
             # after the first read would otherwise complete a job holding it.
             completed = self.require_job(uow, job_id)
             _require_settled(completed)
             return completed
-
-    def require_settled(self, job_id: UUID) -> None:
-        """Refuse, writing nothing, unless every asset in the job is settled.
-
-        The check ``complete`` makes, available on its own so that a surface which
-        starts a job on the caller's behalf can ask *before* it moves anything: a
-        refused completion must not leave the job started.
-
-        Raises:
-            JobNotFound: no such job in this workspace.
-            BatchNotInAnnotation: the job's batch is not open for annotation, which
-                ``complete`` would refuse first.
-            JobNotComplete: an asset is still unsettled.
-        """
-        with self._workspace.unit_of_work() as uow:
-            job = self.require_job(uow, job_id)
-            self.require_open_batch(uow, job)
-            _require_settled(job)
 
     def assign(self, job_id: UUID, assignee: str | None) -> AnnotationJob:
         """Name who is working this job, or clear it with ``None``.
@@ -692,19 +697,49 @@ class JobService:
     def hold_open_job(self, uow: UnitOfWork, job: AnnotationJob) -> None:
         """:meth:`require_open_job`, held until the caller's transaction ends.
 
-        For a caller about to write into the job. A guarded write of the state
-        just read takes the write lock, so a ``complete`` committing between the
-        read and the caller's write refuses that write instead of finishing a job
-        that then changes under it.
+        For a caller about to write into the job, past :meth:`require_open_batch`.
+        A guarded write of the state just read takes the write lock, so a
+        ``complete`` committing between the read and the caller's write refuses
+        that write instead of finishing a job that then changes under it.
+
+        Under :meth:`starting_on_write` naming this job, a ``pending`` job is
+        moved to ``in_progress`` by that same guarded write, so it commits or
+        rolls back with the caller's transaction.
 
         Raises:
             JobFinished: the job is ``completed``.
         """
         self.require_open_job(job)
+        claim = job_start.claim_for(job.id)
         state = job.state
-        while (stored := self._set_state(uow, job.id, expected=state, state=state)) is not None:
+        while True:
+            if claim is not None and state is AnnotationJobState.PENDING:
+                stored = self._start_claimed(uow, job.id, claim)
+            else:
+                stored = self._set_state(uow, job.id, expected=state, state=state)
+            if stored is None:
+                return
             self.require_open_job(job.model_copy(update={"state": stored}))
             state = stored
+
+    def _start_claimed(
+        self, uow: UnitOfWork, job_id: UUID, claim: JobStart
+    ) -> AnnotationJobState | None:
+        require_move(
+            JOB_TRANSITIONS,
+            AnnotationJobState.PENDING,
+            AnnotationJobState.IN_PROGRESS,
+            f"job {job_id}",
+        )
+        stored = self._set_state(
+            uow,
+            job_id,
+            expected=AnnotationJobState.PENDING,
+            state=AnnotationJobState.IN_PROGRESS,
+        )
+        if stored is None:
+            job_start.wrote_start(claim, uow)
+        return stored
 
     def _set_state(
         self,

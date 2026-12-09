@@ -134,7 +134,7 @@ def test_a_run_of_another_job_or_no_run_is_not_found(rig: Rig) -> None:
 def test_a_launch_is_refused_before_anything_runs(rig: Rig) -> None:
     _refused(rig.launch(mode="mask_propagation"), 422, "TRACKING_MODE_UNSUPPORTED")
     _refused(rig.launch(end=99), 422, "INVALID_SEQUENCE_RANGE")
-    assert rig.launch(start=5, end=4).status_code == 422
+    _refused(rig.launch(start=5, end=4), 422, "INVALID_SEQUENCE_RANGE")
 
 
 def test_an_edited_track_is_refused_on_accept(rig: Rig) -> None:

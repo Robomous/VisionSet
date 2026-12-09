@@ -62,6 +62,7 @@ from visionset.kernel.domain import (
     PreLabelRun,
 )
 from visionset.kernel.services import BatchService, InferenceConnectionService, JobService
+from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
 
 job_app = typer.Typer(help="Drive annotation jobs.", no_args_is_help=True)
 
@@ -218,7 +219,7 @@ def job_next(
     count: Annotated[
         int,
         typer.Option("--count", "-n", min=1, help="How many to hand back."),
-    ] = 10,
+    ] = NEXT_PENDING_DEFAULT,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:

@@ -983,12 +983,21 @@
         "require_open_batch": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "Batch"},
         "require_open_job": {"kind": "method", "parameters": [{"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}], "returns": "None"},
         "require_pre_labelable": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "tuple[AnnotationJob, Batch]"},
-        "require_settled": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "None"},
         "require_writable_job": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "tuple[AnnotationJob, Batch]"},
         "start": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "AnnotationJob"},
-        "start_if_pending": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "bool"},
+        "starting_on_write": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}], "returns": "Iterator[JobStart]"},
         "with_progress": {"kind": "method", "parameters": [{"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Iterable[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_ids"}], "returns": "AnnotationJob"}
       }
+    },
+    "JobStart": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "bool", "default": "False", "kind": "POSITIONAL_OR_KEYWORD", "name": "started"}, {"annotation": "object | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "_written_in"}],
+        "returns": "None"
+      },
+      "members": {}
     },
     "PreprocessingRecipeService": {
       "bases": [
@@ -1110,6 +1119,7 @@
         "discard": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}], "returns": "bool"},
         "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}], "returns": "SchemaDraft | None"},
         "publish": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "int", "default": null, "kind": "KEYWORD_ONLY", "name": "expected_revision"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "allow_destructive"}], "returns": "SchemaPublication"},
+        "require": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}], "returns": "SchemaDraft"},
         "save": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "SchemaProvenance", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "kind"}, {"annotation": "Sequence[DraftLabelClass]", "default": null, "kind": "KEYWORD_ONLY", "name": "classes"}, {"annotation": "str", "default": "''", "kind": "KEYWORD_ONLY", "name": "note"}, {"annotation": "int | None | _Omitted", "default": "<_Omitted>", "kind": "KEYWORD_ONLY", "name": "based_on"}, {"annotation": "int | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "expected_revision"}], "returns": "SchemaDraft"}
       }
     },
@@ -1303,7 +1313,7 @@
         "recipe_assessments": {"kind": "property"},
         "require_project_name": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "name"}, {"annotation": "UUID | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exclude"}], "returns": "str"},
         "root": {"kind": "property"},
-        "unit_of_work": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "AbstractContextManager[UnitOfWork]"},
+        "unit_of_work": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}], "returns": "Iterator[UnitOfWork]"},
         "workspace": {"kind": "property"},
         "workspace_id": {"kind": "property"}
       }

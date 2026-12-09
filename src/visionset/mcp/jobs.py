@@ -59,7 +59,8 @@ from visionset.kernel.services import (
     JobService,
     ProposalService,
 )
-from visionset.mcp._autostart import autostarted
+from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
+from visionset.mcp._autostart import autostarting
 from visionset.mcp._errors import from_arguments
 from visionset.mcp._progress import PreLabelProgress, call_cancelled, reporting
 from visionset.mcp._resolve import ConnectionRef, identifier
@@ -264,9 +265,10 @@ def complete_job(job_id: JobRef) -> JobDetailStarted:
     frame — or to `set_asset_progress` it to `skipped`.
 
     You do not have to start the job first. A job nobody has written to yet is
-    started here before it is closed, and `job_started` in the answer says
+    started and closed here in one step, and `job_started` in the answer says
     whether that happened — which is the ordinary case for a correction batch
-    whose assets all arrived already labeled and needed no edits.
+    whose assets all arrived already labeled and needed no edits. A refusal
+    leaves the job `pending`.
 
     Completing a job does not complete its batch: `complete_batch` derives that
     from all the jobs, and is a separate call.
@@ -274,20 +276,16 @@ def complete_job(job_id: JobRef) -> JobDetailStarted:
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
         service = JobService(workspace)
-        # Asked before the start, so a refusal leaves the job as it was found:
-        # starting a job and then refusing to complete it is a side effect the
-        # caller never asked for and the refusal does not mention.
-        service.require_settled(resolved)
-        started = autostarted(workspace, resolved)
-        completed = service.complete(resolved)
-        return {**_job_payload(service, completed.id), "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            completed = service.complete(resolved)
+        return {**_job_payload(service, completed.id), "job_started": start.started}
 
 
 def next_pending_assets(
     job_id: JobRef,
     count: Annotated[
         int, Field(ge=1, description="How many assets to return. Must be at least 1.")
-    ] = 10,
+    ] = NEXT_PENDING_DEFAULT,
 ) -> shapes.Page[shapes.Asset]:
     """Get the next assets in a job that nobody has annotated yet.
 
@@ -334,14 +332,14 @@ def set_asset_progress(
     `in_annotation`.
 
     Marking an asset starts the job if nobody had, and `job_started` says whether
-    that happened.
+    that happened. A refused mark, or one that changes nothing, starts nothing.
     """
     with opened_workspace() as workspace:
         resolved_job = identifier(job_id, what="job_id")
         resolved_asset = identifier(asset_id, what="asset_id")
-        started = autostarted(workspace, resolved_job)
-        JobService(workspace).mark(resolved_job, resolved_asset, progress)
-    return {**wire.asset_progress(resolved_asset, progress), "job_started": started}
+        with autostarting(workspace, resolved_job) as start:
+            JobService(workspace).mark(resolved_job, resolved_asset, progress)
+    return {**wire.asset_progress(resolved_asset, progress), "job_started": start.started}
 
 
 def confirm_pre_labeled(
@@ -376,9 +374,11 @@ def confirm_pre_labeled(
     """
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved)
-        found = JobService(workspace).confirm_pre_labeled(resolved, min_confidence=min_confidence)
-    return {**wire.pre_label_confirmation(found), "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            found = JobService(workspace).confirm_pre_labeled(
+                resolved, min_confidence=min_confidence
+            )
+    return {**wire.pre_label_confirmation(found), "job_started": start.started}
 
 
 class ProposalOriginInput(BaseModel):
@@ -400,7 +400,7 @@ class ProposalOriginInput(BaseModel):
     components: list[OriginComponentInput] = Field(default_factory=list)
 
     def to_domain(self) -> ProposalOrigin:
-        return ProposalOrigin.model_validate(self.model_dump())
+        return ProposalOrigin.read(self.model_dump())
 
 
 class ProposalInput(BaseModel):
@@ -602,13 +602,13 @@ def accept_proposals(
 
     Details: visionset://pre-labeling
     """
+    domain_origin = origin.to_domain()
     with from_arguments():
-        domain_origin = origin.to_domain()
         selected = [one.to_domain() for one in proposals]
     with opened_workspace() as workspace:
         resolved = identifier(job_id, what="job_id")
-        started = autostarted(workspace, resolved)
-        accepted = ProposalService(workspace).accept(
-            resolved, domain_origin, selected, intent=intent
-        )
-    return {**wire.proposal_acceptance(accepted), "job_started": started}
+        with autostarting(workspace, resolved) as start:
+            accepted = ProposalService(workspace).accept(
+                resolved, domain_origin, selected, intent=intent
+            )
+    return {**wire.proposal_acceptance(accepted), "job_started": start.started}

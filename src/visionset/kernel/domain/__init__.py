@@ -317,6 +317,7 @@ from visionset.kernel.domain.ingest import (
     IngestState,
     ThumbnailBackfill,
     report_name,
+    require_one_batch_target,
 )
 from visionset.kernel.domain.job import (
     BACKGROUND_JOB_TRANSITIONS,
@@ -1487,6 +1488,7 @@ __all__ = [
     "count_spans",
     "counted_selection",
     "exact_seconds",
+    "require_one_batch_target",
     "video_sampling",
     "expected_frames",
     "grid_bounds",

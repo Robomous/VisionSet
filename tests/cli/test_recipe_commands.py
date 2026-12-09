@@ -118,8 +118,8 @@ def test_a_refusal_names_the_field_and_never_pydantics_own_rendering(
 
     result = run(root, "recipe", "create", "x", "-p", name, "--spec", str(bad))
 
-    assert result.exit_code == 2
-    message = usage_error(result)
+    assert result.exit_code == 1
+    message = result.stderr
     assert "mystery" in message
     assert "errors.pydantic.dev" not in message
     assert "[type=" not in message
@@ -148,19 +148,28 @@ def test_the_spec_file_and_the_flag_form_are_one_choice_at_exit_two(
     assert "Say what the recipe does" in usage_error(neither)
 
 
-def test_a_spec_that_breaks_the_grammar_is_refused_with_the_rule_at_exit_two(root: Path) -> None:
+def test_a_spec_that_breaks_the_grammar_is_refused_with_the_rule_at_exit_one(root: Path) -> None:
     name = project(root)
 
     result = run(root, "recipe", "create", "x", "-p", name, "--augment", "hflip")
 
-    assert result.exit_code == 2
-    assert "at least one variant" in usage_error(result)
+    assert result.exit_code == 1
+    assert "at least one variant" in result.stderr
     bad_resize = run(root, "recipe", "create", "x", "-p", name, "--resize", "crop:640x640")
-    assert bad_resize.exit_code == 2
-    assert "stretch, letterbox" in usage_error(bad_resize)
+    assert bad_resize.exit_code == 1
+    assert "stretch, letterbox" in bad_resize.stderr
     bad_op = run(root, "recipe", "create", "x", "-p", name, "--augment", "blur", "--variants", "1")
-    assert bad_op.exit_code == 2
-    assert "blur" in usage_error(bad_op)
+    assert bad_op.exit_code == 1
+    assert "blur" in bad_op.stderr
+
+
+def test_a_resize_that_is_not_strategy_and_size_is_a_usage_error(root: Path) -> None:
+    name = project(root)
+
+    result = run(root, "recipe", "create", "x", "-p", name, "--resize", "letterbox")
+
+    assert result.exit_code == 2
+    assert "STRATEGY:WxH" in usage_error(result)
 
 
 def test_a_taken_name_and_an_unknown_name_exit_one(root: Path) -> None:
@@ -560,17 +569,14 @@ def test_a_preset_starts_a_recipe_that_flags_adjust_and_a_balance_is_stored(root
     [
         (("--preset", "detection", "--augment", "hflip"), "drop --augment"),
         (("--augment", "hflip", "--variants", "1", "--max-variants", "2"), "give --balance"),
-        (("--augment", "hflip", "--variants", "1", "--balance", "most"), "policy must be"),
         (("--augment", "hflip", "--variants", "1", "--balance", "class_target:car"), "CLASS=N"),
-        (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
-        (("--preset", "nope"), "no recipe preset is named"),
         (
             ("--augment", "hflip", "--variants", "1", "--balance", "class_target:car=1,car=2"),
             "twice",
         ),
     ],
 )
-def test_a_preset_or_balance_the_line_cannot_mean_is_a_usage_error(
+def test_a_balance_the_line_cannot_be_read_as_is_a_usage_error(
     root: Path, argv: tuple[str, ...], message: str
 ) -> None:
     name = project(root)
@@ -579,6 +585,27 @@ def test_a_preset_or_balance_the_line_cannot_mean_is_a_usage_error(
 
     assert result.exit_code == 2
     assert message in usage_error(result)
+
+
+@pytest.mark.parametrize(
+    ("argv", "message"),
+    [
+        (("--augment", "hflip", "--variants", "1", "--balance", "most"), "policy must be"),
+        (("--augment", "hflip", "--balance", "uniform"), "variants_per_asset 0"),
+        (("--preset", "nope"), "no recipe preset is named"),
+    ],
+)
+def test_a_preset_or_balance_the_domain_refuses_is_a_validation_error_at_exit_one(
+    root: Path, argv: tuple[str, ...], message: str
+) -> None:
+    name = project(root)
+
+    result = run(root, "recipe", "create", "x", "-p", name, *argv, "--json")
+
+    assert result.exit_code == 1
+    refused = json.loads(result.stdout)["error"]
+    assert refused["code"] == "VALIDATION_ERROR"
+    assert message in refused["message"]
 
 
 def test_assess_prints_each_class_before_and_after_a_balance(root: Path, tmp_path: Path) -> None:

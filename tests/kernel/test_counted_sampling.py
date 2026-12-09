@@ -252,6 +252,26 @@ def test_more_ranges_than_the_bound_are_refused_in_either_mode() -> None:
     assert len(counted_selection(counted[:-1], duration_seconds=47.68)[1]) == MAX_SAMPLE_RANGES
 
 
+@pytest.mark.parametrize(
+    ("bounds", "message"),
+    [
+        ({"extraction_fps": 0}, "extraction rate"),
+        ({"extraction_fps": -2.0}, "extraction rate"),
+        ({"extraction_fps": float("nan")}, "extraction rate"),
+        ({"extraction_fps": float("inf")}, "extraction rate"),
+        ({"sample_count": 0}, "sample count"),
+        ({"start_seconds": -0.5}, "start time"),
+        ({"end_seconds": 0}, "end time"),
+        ({"end_seconds": -1}, "end time"),
+    ],
+)
+def test_a_bound_every_surface_refuses_is_refused_by_the_kernel(
+    bounds: dict[str, float], message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        video_sampling(**bounds)  # type: ignore[arg-type]
+
+
 def test_a_position_is_found_in_its_range_and_nowhere_else() -> None:
     cut = _cut(*(_c(i * 0.04, i * 0.04 + 0.02, 2) for i in range(MAX_SAMPLE_RANGES)))
     bounds = cut.position_bounds()

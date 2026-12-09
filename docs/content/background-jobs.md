@@ -27,7 +27,7 @@ handling for one GIL.
 | Type | Handler | Launched by |
 | --- | --- | --- |
 | `ingest.resume` | `visionset/jobs/ingest.py` | `POST /sources/{id}/ingest-jobs`, `POST /ingest-jobs/{id}/resume` |
-| `export.release` | `visionset/jobs/export.py` | `POST /releases/{id}/export` |
+| `export.release` | `visionset/jobs/export.py` | `POST /releases/{id}/export`; CLI `export` and MCP `export_release` write the same row inline |
 | `video.ingest` | `visionset/jobs/video_ingest.py` | `POST /projects/{id}/video-ingests` |
 | `inference.download_weights` | `visionset/jobs/weights.py` | `POST /inference/connections/{id}/download` |
 | `inference.check_integrity` | `visionset/jobs/integrity.py` | `POST /inference/connections/{id}/check-integrity` |
@@ -47,10 +47,24 @@ check-integrity`, `visionset job pre-label`, `visionset batch pre-label`, and
 no worker. The MCP pre-label tools run inline too. An inline pre-label run is still
 a row: it is written `running` and its `worker` names its process as
 `inline:<machine>:<pid>:<start ticks>`, so it takes part in the one-live-run rule below
-and a crash leaves a row that says whose it was. MCP `propose_tracks` records its tracking run the
-same way, so `get_track_proposals` and `GET /jobs/{id}/track-proposals/{run_id}` read its
+and a crash leaves a row that says whose it was. MCP `propose_tracks` and CLI `track propose` record their tracking run the
+same way, so `get_track_proposals`, `track proposals` and `GET /jobs/{id}/track-proposals/{run_id}` read its
 proposals after the call; a row whose process ended without settling it is reported as never
 going to propose anything.
+
+### Inline exports
+
+CLI `export` and MCP `export_release` record each export as one `export.release` row, so a
+[recipe's `used_by`](preprocessing.md#which-exports-ran-a-recipe) counts them as it counts a
+queued one. The row is written `running`, naming the process in `worker` and not idempotent,
+when the export first reads a file; every refusal made before that (an unknown release, format,
+target or recipe, a destination that is refused or not empty, consent, the budget, an unreadable
+image) leaves no row. It settles `succeeded` with the export's outcome, `failed` with the
+error's code, or `cancelled` by an interrupt, and a process that dies leaves it `running` for
+the same sweeps that settle any dead inline row. An inline row has no `archive` in its result,
+because nothing was zipped into the workspace: `background-job download` and the artifact route
+answer that it produced no downloadable artifact. A queued export is recorded by its handler
+alone, so one execution is one row.
 
 **A pre-labeling row is keyed by the annotation job it is over**, `annotation_job_id`
 in its payload beside the `batch_id` that leads to the pinned schema. A batch is

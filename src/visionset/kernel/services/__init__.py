@@ -14,6 +14,7 @@ from visionset.kernel.domain.layout import (
     DB_FILENAME,
     EXPORTS_DIRNAME,
 )
+from visionset.kernel.services._job_start import JobStart
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.batch_service import BatchService, FinishedBatch
@@ -68,6 +69,7 @@ __all__ = [
     "InferenceConnectionService",
     "IngestService",
     "JobService",
+    "JobStart",
     "ProposalAcceptance",
     "ProposalService",
     "PreprocessingRecipeService",

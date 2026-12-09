@@ -69,6 +69,18 @@ class SchemaDraftService:
             self._require_project(uow, project_id)
             return self._stored(uow, project_id, kind)
 
+    def require(self, project_id: UUID, kind: SchemaProvenance) -> SchemaDraft:
+        """The project's draft of that kind.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            SchemaDraftNotFound: the project has no draft of that kind.
+        """
+        draft = self.get(project_id, kind)
+        if draft is None:
+            raise SchemaDraftNotFound(f"project {project_id} has no {kind.value} schema draft")
+        return draft
+
     def save(
         self,
         project_id: UUID,

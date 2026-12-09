@@ -54,8 +54,8 @@ from __future__ import annotations
 
 import os
 import shutil
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -100,6 +100,7 @@ from visionset.kernel.ports import (
     PointCloudProcessor,
     UnitOfWork,
 )
+from visionset.kernel.services._job_start import committed as job_start_committed
 from visionset.kernel.services.assessment_cache import AssessmentCache
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.point_sample_cache import PointSampleCache
@@ -618,9 +619,16 @@ class WorkspaceService:
     def format_version(self) -> int:
         return self._metadata_store.format_version
 
-    def unit_of_work(self) -> AbstractContextManager[UnitOfWork]:
-        """One transaction, so that later services never reach for the store."""
-        return self._metadata_store.unit_of_work()
+    @contextmanager
+    def unit_of_work(self) -> Iterator[UnitOfWork]:
+        """One transaction, so that later services never reach for the store.
+
+        Reached past the ``with`` only when the store committed, which is what
+        lets :meth:`JobService.starting_on_write` report a start as made.
+        """
+        with self._metadata_store.unit_of_work() as uow:
+            yield uow
+        job_start_committed(uow)
 
     # --- workspace-level rules --------------------------------------------
 

@@ -46,6 +46,7 @@ Binding = Implements | Role | SdkOnly
 DATA_CLASSES: Final = frozenset(
     {
         "FinishedBatch",
+        "JobStart",
         "ProposalAcceptance",
         "TrackProposalAcceptance",
         "TrackProposalRun",
@@ -194,13 +195,13 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         guard=(
             "require_job require_open_batch require_open_job require_pre_labelable "
-            "require_settled require_writable_job"
+            "require_writable_job"
         ),
         lookup=(
             "batch batch_of batch_progress latest_pre_label_run live_job pre_label_runs "
             "with_progress"
         ),
-        orchestration="hold_open_job start_if_pending",
+        orchestration="hold_open_job starting_on_write",
     ),
     "PreprocessingRecipeService": _service(
         {
@@ -255,7 +256,8 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "get": "get_schema_draft",
             "publish": "publish_schema_draft",
             "save": "save_schema_draft",
-        }
+        },
+        lookup="require",
     ),
     "SchemaService": _service(
         {

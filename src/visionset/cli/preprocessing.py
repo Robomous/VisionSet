@@ -31,7 +31,12 @@ import typer
 from pydantic import ValidationError
 
 from visionset import wire
-from visionset.cli._errors import EXIT_ANSWER_IS_NO, domain_errors, validation_summary
+from visionset.cli._errors import (
+    EXIT_ANSWER_IS_NO,
+    domain_errors,
+    refused_input,
+    validation_summary,
+)
 from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -166,12 +171,13 @@ def spec_of(
     balance: str | None = None,
     max_variants: int | None = None,
 ) -> RecipeSpec:
-    """The spec the command line describes, or a usage error saying what is wrong.
+    """The spec the command line describes.
 
-    ``RecipeSpec`` refuses a spec that breaks the grammar with a pydantic
-    ``ValidationError`` — not a ``VisionSetError``, so it would surface only as a
-    generic failure rather than the reason. Caught here and re-raised as Click's own refusal,
-    which is what exit 2 is for.
+    Flags that contradict each other, an option value that is not the shape its
+    flag takes, and a file that is not JSON are usage errors (exit 2). A spec the
+    domain refuses, whether through ``RecipeSpec`` or through a strategy, augmentation,
+    balance policy or preset the catalog does not know, is the same
+    ``VALIDATION_ERROR`` REST and MCP answer, at exit 1.
 
     ``preset`` starts from a catalog recipe instead of an empty one: its steps
     stand, ``resize`` is put in front of them and ``variants`` replaces its count.
@@ -214,7 +220,7 @@ def spec_of(
             balance=None if balance is None else _balance_of(balance, max_variants),
         )
     except (ValidationError, ValueError) as exc:
-        raise typer.BadParameter(_one_line(exc)) from exc
+        raise refused_input(_one_line(exc)) from exc
 
 
 def _balance_of(value: str, max_variants: int | None) -> ClassBalance:
@@ -233,9 +239,7 @@ def _balance_of(value: str, max_variants: int | None) -> ClassBalance:
         chosen = BalancePolicy(policy)
     except ValueError as exc:
         known = ", ".join(one.value for one in BalancePolicy)
-        raise typer.BadParameter(
-            f"--balance policy must be one of {known}, not {policy!r}"
-        ) from exc
+        raise ValueError(f"--balance policy must be one of {known}, not {policy!r}") from exc
     return ClassBalance(policy=chosen, targets=targets, max_variants=max_variants)
 
 
@@ -245,7 +249,10 @@ def _spec_document(path: Path) -> Any:
     ``recipe show --json`` prints the recipe with its spec under ``spec``, and the
     help says that output can be fed back, so both shapes are read.
     """
-    loaded = json.loads(path.read_text(encoding="utf-8"))
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise typer.BadParameter(f"{path} is not JSON: {exc}") from exc
     if isinstance(loaded, dict) and isinstance(loaded.get("spec"), dict) and "steps" not in loaded:
         return loaded["spec"]
     return loaded
@@ -262,9 +269,7 @@ def _resize_of(value: str, pad: int) -> ResizeStep:
         chosen = ResizeStrategy(strategy)
     except ValueError as exc:
         known = ", ".join(one.value for one in ResizeStrategy)
-        raise typer.BadParameter(
-            f"--resize strategy must be one of {known}, not {strategy!r}"
-        ) from exc
+        raise ValueError(f"--resize strategy must be one of {known}, not {strategy!r}") from exc
     return ResizeStep(strategy=chosen, width=int(width), height=int(height), pad_value=pad)
 
 
@@ -275,7 +280,7 @@ def _augment_names(value: str | None) -> list[str]:
     known = {one.value for one in AugmentOp}
     for name in names:
         if name not in known:
-            raise typer.BadParameter(
+            raise ValueError(
                 f"--augment names must be among {', '.join(sorted(known))}, not {name!r}"
             )
     return names

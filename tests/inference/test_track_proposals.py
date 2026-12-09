@@ -326,7 +326,7 @@ def test_a_model_that_does_not_detect_is_refused(clip: Clip) -> None:
 def test_a_range_must_start_and_end_at_held_positions(clip: Clip) -> None:
     with pytest.raises(InvalidSequenceRange, match="position 9"):
         clip.propose(start=0, end=9)
-    with pytest.raises(ValueError, match="starts at or before its end"):
+    with pytest.raises(InvalidSequenceRange, match="starts at or before its end"):
         SequenceRange(source_id=clip.source_id, start=4, end=1)
 
 
