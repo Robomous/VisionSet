@@ -54,6 +54,15 @@ _TONE = (
     _step(AugmentOp.GAMMA, max_gamma=1.3),
 )
 
+_D4_TASKS = (Task.CLASSIFY, Task.DETECT, Task.SEGMENT, Task.SEMANTIC, Task.OBB)
+_D4_KINDS = (
+    LabelKind.CLASSIFICATION,
+    LabelKind.BBOX,
+    LabelKind.OBB,
+    LabelKind.POLYGON,
+    LabelKind.MASK,
+)
+
 RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
     RecipePreset(
         name="classification",
@@ -124,6 +133,28 @@ RECIPE_PRESETS: Final[tuple[RecipePreset, ...]] = (
             _step(AugmentOp.TRANSLATE, max_translate=0.1),
             *_TONE,
         ),
+    ),
+    RecipePreset(
+        name="d4-rotations",
+        title="Quarter turns",
+        description=(
+            "A quarter, half or three-quarter turn, never none: the three turns of a square. "
+            "Not for pose or lanes, which refuse it."
+        ),
+        tasks=_D4_TASKS,
+        kinds=_D4_KINDS,
+        spec=_spec(2, AugmentStep(op=AugmentOp.ROT90)),
+    ),
+    RecipePreset(
+        name="d4-reflections",
+        title="Mirrors and quarter turns",
+        description=(
+            "A mirror, then a quarter, half or three-quarter turn: the three mirrors of a "
+            "square that a flip alone does not make, never the image itself. Not for pose or lanes."
+        ),
+        tasks=_D4_TASKS,
+        kinds=_D4_KINDS,
+        spec=_spec(2, AugmentStep(op=AugmentOp.HFLIP), AugmentStep(op=AugmentOp.ROT90)),
     ),
     RecipePreset(
         name="pose",
