@@ -25,12 +25,11 @@ features documented here, build the wheel from the current checkout. The source 
 git clone https://github.com/Robomous/VisionSet
 cd VisionSet
 uv sync --locked
-pnpm install --frozen-lockfile
 bash scripts/build_dist.sh
 uv tool install --reinstall dist/visionset-*.whl
 ```
 
-The [build script](../../scripts/build_dist.sh) compiles and bundles the browser app before building
+The [build script](../../scripts/build_dist.sh) installs the frontend dependencies from the lockfile (`pnpm install --frozen-lockfile`, non-interactive), compiles and bundles the browser app before building
 the Python wheel. A plain `pip install git+https://github.com/Robomous/VisionSet`, or an install
 straight from the checkout without the build script, has **no browser app**: the SDK, CLI, REST API
 and MCP server work, but `/app/` answers a page saying the app is not bundled, and `visionset server`
