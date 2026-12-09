@@ -68,6 +68,14 @@ redistributed twice, is in
 none of it. When that changes, this row changes with it — the `Used by` line above is meant to
 be checkable, not aspirational.
 
+## ONNX Runtime for Python — optional, not bundled
+
+The Python `onnxruntime` package is an optional dependency: the `onnx` extra
+(`pip install "visionset[onnx]"`) requires `onnxruntime==1.29.0`, and a base install does not
+include it. It is not part of the VisionSet wheel; the wheel contains only VisionSet's own
+`src/visionset/` files and its browser bundle, which holds no ONNX Runtime. Installing the
+extra fetches the package from the index, and it keeps its own licence.
+
 ## Everything else
 
 The remaining dependencies are permissively licensed (MIT, BSD, Apache-2.0, ISC and

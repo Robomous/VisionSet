@@ -70,10 +70,21 @@ installed VisionSet server; the plugin holds no model logic.
    `prompt` chosen, before any run. Pass the same `task`, `prompt` and `geometries` to every
    later call.
 4. `get_asset_image(project, asset_id)` for the image you are about to ask about.
-5. `propose_annotations(job_id, asset_id, connection, task, prompt, geometries, class_geometries)` asks the model
-   about one asset and writes nothing. It returns `origin` and `proposals`, each with a
-   `label_class`, the model's own `label`, a `confidence` and a geometry in the asset's native
-   pixels. `class_geometries` narrows named classes to some of their shapes. Compare each to the image and show the person what you would keep.
+5. `propose_annotations(job_id, asset_id, connection, task, prompt, geometries, class_geometries)`
+   asks the model about one asset and writes nothing. It returns `origin` and `proposals`, each
+   with a `label_class`, the model's own `label`, a `confidence` and a geometry in the asset's
+   native pixels. `class_geometries` narrows named classes to some of their shapes. Compare each
+   to the image and show the person what you would keep. Three more parameters change what is
+   asked; send them only when the person wants it. `segmenter` names a second connection that
+   outlines each box `connection` finds, so `connection` is a text-prompted detector and the
+   segmenter takes box prompts. `pose` names a second connection that estimates the joints of
+   each person `connection` finds, so `connection` is a detector asked for the schema's keypoints
+   classes and the pose model takes box prompts. Each is a connection by name or id whose
+   `offers` say it can play that role; never pick one yourself. Naming both is refused with
+   `UNSUPPORTED_TASK`, and the same connection twice with `PIPELINE_CONNECTION_REUSED`.
+   `label_policy` applies only to a run or proposal that classifies: `multi_label`, the default,
+   proposes every class at or above the floor, `single_label` at most the top-scoring one, and
+   is refused with `UNSUPPORTED_TASK` unless the run only classifies.
 6. `accept_proposals(job_id, origin, proposals)` stores the selected proposals, all or none, and
    only unchanged ones with the `origin` it came with. Left at the default `intent` they enter
    an untouched asset as `pre_labeled`, and `job_started` says whether storing them started the job. `PROPOSAL_MISMATCH` means one was edited, and
@@ -108,7 +119,9 @@ what `list_providers` offers for this machine. Only when the person names the mo
 
 - `pre_label_batch` and `pre_label_project` are the same run over a whole batch or over a
   project's open batches, with the same `task`, `prompt` and `geometries`, and the same plan
-  first.
+  first. `pre_label_project` takes `project`, and `batch_ids` to run only some of its
+  batches in that order. A run also takes `minimum_confidence` and `label_policy` as
+  `propose_annotations` does; `segmenter` and `pose` are for a proposal only.
 - A `pre_labeled` asset is a model's guess waiting for a person. It leaves that state only by
   review in the annotate skill, or by `confirm_pre_labeled(job_id)` when the person asks to
   keep the model's labels unseen: it settles them as `annotated`, never `accepted`, and each
