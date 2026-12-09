@@ -62,8 +62,10 @@ from visionset.kernel.domain import (
     EXPORT_RECIPE_SPEC_KEY,
     EXPORT_RELEASE_KEY,
     EXPORT_TARGET_KEY,
+    ClassSelection,
     ExportResult,
     RecipeSpec,
+    export_class_selection,
     export_job_payload,
 )
 from visionset.kernel.ports import ProgressReporter, resolve_target
@@ -84,10 +86,16 @@ def payload_for(
     target: str | None,
     allow_lossy: bool,
     recipe: tuple[str | None, RecipeSpec] | None = None,
+    class_selection: ClassSelection | None = None,
 ) -> dict[str, JsonValue]:
     """The payload this handler expects. See ``export_job_payload``, which builds it."""
     return export_job_payload(
-        release_id, format_name, target=target, allow_lossy=allow_lossy, recipe=recipe
+        release_id,
+        format_name,
+        target=target,
+        allow_lossy=allow_lossy,
+        recipe=recipe,
+        class_selection=class_selection,
     )
 
 
@@ -269,6 +277,7 @@ def run(
         named = snapshot.get(EXPORT_RECIPE_NAME_KEY)
         recipe_name = None if named is None else str(named)
         spec = RecipeSpec.model_validate(snapshot[EXPORT_RECIPE_SPEC_KEY])
+    class_selection = export_class_selection(payload)
 
     workspace = workspace_for(workspace_root)
     # Through the *module*, never ``from ... import exporters``: a module global
@@ -307,6 +316,7 @@ def run(
             recipe_name=recipe_name,
             drivers=None if spec is None else preprocessing_registry.drivers(),
             checkpoint=checkpoint,
+            class_selection=class_selection,
         )
         if reporter.is_cancelled():
             raise ExportInterrupted

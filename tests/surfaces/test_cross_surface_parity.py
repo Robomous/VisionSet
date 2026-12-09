@@ -25,7 +25,7 @@ from tests.server._jobs import InlineDispatcher
 from tests.surfaces import _world as world_
 from tests.surfaces._surfaces import Cli, Mcp, Outcome, Rest, Sdk, Surface, rest_client
 
-from visionset.kernel.domain import Annotation
+from visionset.kernel.domain import Annotation, BboxGeometry, GeometryType, LabelClass
 
 ALL: Final = ("sdk", "rest", "cli", "mcp")
 NO_CLI: Final = ("sdk", "rest", "mcp")
@@ -368,6 +368,30 @@ SCENARIOS: Final = (
         {"format_name": "cvat-images", "allow_lossy": True},
         ALL,
         expected={"file_count": 4, "format": "cvat-images"},
+    ),
+    Scenario(
+        "check-class-not-frozen",
+        "released",
+        "export_check",
+        {"format_name": "coco", "exclude": ["no-such-class"]},
+        ALL,
+        refusal="INVALID_CLASS_SELECTION",
+    ),
+    Scenario(
+        "export-class-include-and-exclude",
+        "released",
+        "export",
+        {"format_name": "coco", "allow_lossy": False, "include": ["sign"], "exclude": ["sign"]},
+        ALL,
+        refusal="INVALID_CLASS_SELECTION",
+    ),
+    Scenario(
+        "export-class-leaves-none",
+        "released",
+        "export",
+        {"format_name": "coco", "allow_lossy": True, "exclude": ["sign"]},
+        ALL,
+        refusal="INVALID_CLASS_SELECTION",
     ),
     Scenario("dataset-changes-none-yet", "schema", "dataset_changes", {}, ALL),
     Scenario(
@@ -752,3 +776,63 @@ def test_a_lossy_format_asks_nothing_on_any_surface_of_a_release_it_carries_whol
         report = outcome["ok"]["report"]
         assert report["compatible"] and not report["consent_required"]
         assert report["format_is_lossy"] and report["uncarried"] == []
+
+
+def _three_class_world(tmp_path: Path) -> world_.World:
+    names = ("car", "person", "truck")
+    fixture = Fixture(
+        tmp_path,
+        classes=tuple(LabelClass(name=one, geometries=(GeometryType.BBOX,)) for one in names),
+    )
+
+    def box(name: str, x: float) -> Annotation:
+        return Annotation(
+            asset_id=uuid4(),
+            label_class=name,
+            schema_version=1,
+            geometry=BboxGeometry(x=x, y=4, width=8, height=8),
+            provenance="human",
+        )
+
+    fixture.label({0: [box("car", 4), box("person", 20)], 1: [box("truck", 36)]})
+    release_id = fixture.publish(world_.TAG)
+    fixture.close()
+    return world_.World(tmp_path / "ws", release_id=release_id)
+
+
+@pytest.mark.parametrize(
+    ("selection", "exported", "excluded"),
+    [
+        ({"exclude": ["person"]}, ["car", "truck"], ["person"]),
+        ({"include": ["truck", "car"]}, ["car", "truck"], ["person"]),
+    ],
+    ids=["exclude", "include"],
+)
+def test_every_surface_writes_the_same_selected_classes_and_reports_them_alike(
+    selection: dict[str, list[str]],
+    exported: list[str],
+    excluded: list[str],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _three_class_world(tmp_path)
+    checks: dict[str, Outcome] = {}
+    exports: dict[str, Outcome] = {}
+    for name in ALL:
+        scratch = tmp_path / name
+        scratch.mkdir()
+        with ExitStack() as stack:
+            surface = _surface(name, world, scratch, stack, monkeypatch)
+            checks[name] = surface.export_check("ultralytics", **selection)
+            exports[name] = surface.export("ultralytics", allow_lossy=True, **selection)
+
+    reference = checks["sdk"]["ok"]["report"]["class_selection"]
+    assert reference["exported_classes"] == exported
+    assert [one["name"] for one in reference["excluded_classes"]] == excluded
+    assert (reference["removed_annotations"], reference["affected_assets"]) == (1, 1)
+    for name in ALL:
+        assert checks[name] == checks["sdk"], f"{name} check differs from sdk"
+        assert exports[name] == exports["sdk"], f"{name} export differs from sdk"
+        written = exports[name]["ok"]["files"]["visionset-export-report.json"]
+        assert written["class_selection"] == reference
+        assert written["report_version"] == 5

@@ -1,4 +1,4 @@
-# usage: from visionset.cli._exporters import pick_format, pick_target
+# usage: from visionset.cli._exporters import pick_format, pick_target, class_selection_of
 """Resolve ``--format`` and ``--target`` for a command, naming the other flag when it was the slip.
 
 A format is a serialization (``ultralytics``); a target is a trainer that
@@ -15,9 +15,12 @@ resolution — installed format, then deprecated alias — has failed, so a vali
 from __future__ import annotations
 
 from collections.abc import Mapping
+from typing import Annotated
+
+import typer
 
 from visionset.formats import registry
-from visionset.kernel.domain import ExportTarget
+from visionset.kernel.domain import ClassSelection, ClassSelectionAccounting, ExportTarget
 from visionset.kernel.errors import (
     ExportFormatNotFound,
     ExportTargetConflict,
@@ -67,3 +70,54 @@ def pick_addressed(
     assert format_name is not None
     exporter, alias = pick_format(installed, format_name)
     return exporter, None, alias
+
+
+IncludeClassOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--include-class",
+        help="Export only this class of the release, by its frozen name. Repeatable.",
+    ),
+]
+
+ExcludeClassOption = Annotated[
+    list[str] | None,
+    typer.Option(
+        "--exclude-class",
+        help="Leave this class of the release out, by its frozen name. Repeatable.",
+    ),
+]
+
+
+def class_selection_of(
+    include: list[str] | None, exclude: list[str] | None
+) -> ClassSelection | None:
+    """The selection the two flags ask for, or ``None`` when neither was given.
+
+    Raises:
+        InvalidClassSelection: both flags, or a blank name.
+    """
+    if not include and not exclude:
+        return None
+    return ClassSelection.of(include=include or (), exclude=exclude or ())
+
+
+def selection_lines(selection: ClassSelectionAccounting) -> list[str]:
+    """The class selection in sentences, kept apart from what a format loses."""
+    exported = ", ".join(selection.exported_classes)
+    lines = [
+        f"Classes: {len(selection.exported_classes)} exported, "
+        f"{len(selection.excluded_classes)} excluded by request "
+        f"({selection.removed_annotations} annotation(s) on "
+        f"{selection.affected_assets} asset(s)). Not a loss; needs no --allow-lossy.",
+        f"Exported, in release order: {exported}.",
+    ]
+    if selection.excluded_classes:
+        excluded = ", ".join(
+            f"{one.name} ({one.annotations} on {one.assets} asset(s))"
+            for one in selection.excluded_classes
+        )
+        lines.append(f"Excluded: {excluded}.")
+    if selection.removed_tracks:
+        lines.append(f"{selection.removed_tracks} track(s) of excluded classes were dropped.")
+    return lines

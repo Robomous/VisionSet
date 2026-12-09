@@ -83,6 +83,8 @@ from visionset.kernel.domain import (
     ClassCompatibility,
     ClassCount,
     ClassExportStatus,
+    ClassSelection,
+    ClassSelectionAccounting,
     Dataset,
     ExportBudget,
     ExportCompatibility,
@@ -133,6 +135,7 @@ from visionset.kernel.domain import (
     UnreviewedBatch,
     UnreviewedConsent,
     VariantPlan,
+    apply_class_selection,
     assign_split,
     augment_operation,
     canonical_bytes,
@@ -179,6 +182,7 @@ from visionset.kernel.errors import (
     ExportDestinationRefused,
     ExportSourceUnreadable,
     InvalidAnnotation,
+    InvalidClassSelection,
     LossyExportNotConsented,
     NoSplitRecipe,
     PreprocessingDriverNotFound,
@@ -635,6 +639,7 @@ class ReleaseService:
         target: ExportTarget | None = None,
         recipe: RecipeSpec | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
+        class_selection: ClassSelection | None = None,
     ) -> ExportCompatibility:
         """What this format would drop from this release, before anything is written.
 
@@ -682,8 +687,14 @@ class ReleaseService:
         of forty and an asset losing its only one both count once, which is why
         the two numbers are published together rather than one being derived.
 
+        ``class_selection`` narrows the export to some of the release's frozen
+        classes before anything else is judged; see :meth:`export`. What it
+        removed is the report's ``class_selection``, never a loss.
+
         Raises:
             ReleaseNotFound: no such release in this workspace.
+            InvalidClassSelection: ``class_selection`` cannot be applied to
+                this release's frozen classes.
             AugmentationRequiresSplit: the recipe augments and the release was
                 published without a split recipe.
             PreprocessingStepUnsupportedGeometry: a recipe step cannot
@@ -698,11 +709,11 @@ class ReleaseService:
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
-        manifest = self._read_manifest(release)
-        refused = _writing_no_label(release, manifest, exporter, target)
+        manifest, chosen = _selected(self._read_manifest(release), class_selection, recipe)
+        refused = _writing_no_label(release, manifest, exporter, target, chosen)
         if refused is not None:
             return refused
-        compatibility = _compatibility(release, manifest, exporter, target)
+        compatibility = _judged(release, manifest, exporter, target, chosen)
         if recipe is None:
             return compatibility
         try:
@@ -719,8 +730,8 @@ class ReleaseService:
             return compatibility.model_copy(
                 update={"consent_required": False, "refusal": str(incompatible)}
             )
-        return _compatibility(
-            release, manifest, exporter, target, cropping=_cropping_of(recipe, view)
+        return _judged(
+            release, manifest, exporter, target, chosen, cropping=_cropping_of(recipe, view)
         )
 
     def recipe_compatibility(
@@ -731,6 +742,7 @@ class ReleaseService:
         *,
         target: ExportTarget | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
+        class_selection: ClassSelection | None = None,
     ) -> AugmentationResolution:
         """Whether each step of ``recipe`` can serve each label this export would carry.
 
@@ -743,10 +755,12 @@ class ReleaseService:
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
+            InvalidClassSelection: ``class_selection`` cannot be applied to
+                this release's frozen classes.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
-        manifest = self._read_manifest(release)
+        manifest, _ = _selected(self._read_manifest(release), class_selection, recipe)
         return _resolved(
             _handed(manifest, exporter, target),
             exporter,
@@ -764,6 +778,7 @@ class ReleaseService:
         *,
         target: ExportTarget | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
+        class_selection: ClassSelection | None = None,
     ) -> RecipeAssessment:
         """What ``recipe`` would do to this release for this export, without raising for it.
 
@@ -783,18 +798,22 @@ class ReleaseService:
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
+            InvalidClassSelection: ``class_selection`` cannot be applied to
+                this release's frozen classes.
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
+        manifest, chosen = _selected(self._read_manifest(release), class_selection, recipe)
         return _assessed(
             release,
-            self._read_manifest(release),
+            manifest,
             exporter,
             recipe,
             target,
             drivers,
             self._budgeted(),
             self._workspace.recipe_assessments,
+            chosen=chosen,
         )
 
     def require_export_consent(
@@ -806,6 +825,7 @@ class ReleaseService:
         target: ExportTarget | None = None,
         recipe: RecipeSpec | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
+        class_selection: ClassSelection | None = None,
     ) -> ExportCompatibility:
         """The compatibility report, or refuse because the caller has not consented.
 
@@ -832,6 +852,8 @@ class ReleaseService:
 
         Raises:
             ReleaseNotFound: no such release in this workspace.
+            InvalidClassSelection: ``class_selection`` cannot be applied to
+                this release's frozen classes.
             LossyExportNotConsented: the format, or a cropping resize in the
                 recipe, drops information and the caller has not said that is
                 acceptable.
@@ -852,9 +874,17 @@ class ReleaseService:
             WorkspaceCorrupt: the manifest blob is gone, or is not a manifest.
         """
         release = self.get(release_id)
-        manifest = self._read_manifest(release)
+        manifest, chosen = _selected(self._read_manifest(release), class_selection, recipe)
         return _consented(
-            release, manifest, exporter, allow_lossy, target, recipe, drivers, self._budgeted()
+            release,
+            manifest,
+            exporter,
+            allow_lossy,
+            target,
+            recipe,
+            drivers,
+            self._budgeted(),
+            chosen=chosen,
         )[0]
 
     def export(
@@ -871,6 +901,7 @@ class ReleaseService:
         recipe_name: str | None = None,
         drivers: Mapping[str, PreprocessingDriver] | None = None,
         checkpoint: ExportCheckpoint | None = None,
+        class_selection: ClassSelection | None = None,
     ) -> ExportResult:
         """Write this release into ``dest`` in the exporter's format.
 
@@ -954,8 +985,23 @@ class ReleaseService:
         the reported ones even when it is handed fewer assets than the release
         froze.
 
+        ``class_selection`` keeps or removes classes by the names the release
+        froze, never the live schema's, and is applied once, first, to a copy:
+        the plugin, the recipe, a balance, the reports and the blob checks all
+        see the narrowed manifest. An excluded class leaves the class list, so
+        the plugin numbers the retained classes in their frozen order by its
+        own rules; its labels and tracks leave every asset, and every asset is
+        still handed over, so the folds are the release's own. What it removed
+        is reported in the compatibility's ``class_selection`` and is not a
+        loss: it asks no consent and ``allow_lossy`` does not stand in for it,
+        and an asset it left with no tag is not counted in ``untagged_assets``.
+
         Raises:
             ReleaseNotFound: no such release in this workspace.
+            InvalidClassSelection: ``class_selection`` names a class the
+                release did not freeze, both includes and excludes, leaves no
+                class, removes every label the release holds, or removes a
+                class ``recipe``'s balance targets.
             LossyExportNotConsented: the format, or a cropping resize in the
                 recipe, drops information and the caller has not said that is
                 acceptable.
@@ -988,7 +1034,7 @@ class ReleaseService:
                 workspace too.
         """
         release = self.get(release_id)
-        manifest = self._read_manifest(release)
+        manifest, chosen = _selected(self._read_manifest(release), class_selection, recipe)
         compatibility, view = _consented(
             release,
             manifest,
@@ -998,6 +1044,7 @@ class ReleaseService:
             recipe,
             {} if drivers is None else drivers,
             self._budgeted(),
+            chosen=chosen,
         )
         addressed = _handed(manifest, exporter, target)
         assignment = _split_of(release, manifest)
@@ -1719,6 +1766,64 @@ def _split_of(release: Release, manifest: Manifest) -> SplitAssignment | None:
         return None
 
 
+class _Chosen(NamedTuple):
+    """A selection applied to a manifest: its record, and the assets it took a label from."""
+
+    accounting: ClassSelectionAccounting
+    cleared: frozenset[UUID]
+    release_labels: int
+
+
+def _selected(
+    manifest: Manifest, selection: ClassSelection | None, recipe: RecipeSpec | None = None
+) -> tuple[Manifest, _Chosen | None]:
+    """``manifest`` narrowed to ``selection``, resolved against its frozen classes.
+
+    Raises:
+        InvalidClassSelection: ``selection`` cannot be applied to ``manifest``,
+            or ``recipe``'s balance targets a class it removes.
+    """
+    if selection is None or selection.is_unfiltered:
+        return manifest, None
+    narrowed, accounting = apply_class_selection(manifest, selection.resolve(manifest.classes))
+    removed = {one.name for one in accounting.excluded_classes}
+    aimed = sorted(
+        removed & set(() if recipe is None or recipe.balance is None else recipe.balance.targets)
+    )
+    if aimed:
+        raise InvalidClassSelection(
+            f"the recipe's balance targets {', '.join(map(repr, aimed))}, which the class "
+            f"selection removes; drop the target from the recipe or keep the class"
+        )
+    cleared = frozenset(
+        before.asset_id
+        for before, after in zip(manifest.assets, narrowed.assets, strict=True)
+        if len(before.annotations) != len(after.annotations)
+    )
+    return narrowed, _Chosen(accounting, cleared, manifest.annotation_count)
+
+
+def _selection_of(chosen: _Chosen | None) -> ClassSelection | None:
+    return None if chosen is None else chosen.accounting.selection
+
+
+def _judged(
+    release: Release,
+    manifest: Manifest,
+    exporter: Exporter,
+    target: ExportTarget | None,
+    chosen: _Chosen | None,
+    *,
+    cropping: _Cropping | None = None,
+) -> ExportCompatibility:
+    """:func:`_compatibility` of the narrowed ``manifest``, carrying the selection's record."""
+    if chosen is None:
+        return _compatibility(release, manifest, exporter, target, cropping=cropping)
+    return _compatibility(
+        release, manifest, exporter, target, cropping=cropping, excused=chosen.cleared
+    ).model_copy(update={"class_selection": chosen.accounting})
+
+
 _RECIPE_REFUSALS: Final = (
     AugmentationRequiresSplit,
     PreprocessingStepUnsupportedGeometry,
@@ -1741,6 +1846,8 @@ def _consented(
     recipe: RecipeSpec | None,
     drivers: Mapping[str, PreprocessingDriver] | None,
     budgeted: _Budgeted,
+    *,
+    chosen: _Chosen | None = None,
 ) -> tuple[ExportCompatibility, TransformedView | None]:
     """The report, and the recipe's view, or refuse an export nobody consented to.
 
@@ -1753,8 +1860,8 @@ def _consented(
     consent: no consent accepts it, so asking for one first would be asking for
     nothing. Nothing is written either way.
     """
-    _refuse_writing_no_label(release, manifest, exporter, target)
-    compatibility = _compatibility(release, manifest, exporter, target)
+    _refuse_writing_no_label(release, manifest, exporter, target, chosen)
+    compatibility = _judged(release, manifest, exporter, target, chosen)
     if recipe is None:
         _require_consent(release, exporter, compatibility, allow_lossy)
         return compatibility, None
@@ -1763,7 +1870,7 @@ def _consented(
     )
     cropping = _cropping_of(recipe, view)
     if cropping is not None:
-        compatibility = _compatibility(release, manifest, exporter, target, cropping=cropping)
+        compatibility = _judged(release, manifest, exporter, target, chosen, cropping=cropping)
     _require_consent(release, exporter, compatibility, allow_lossy, cropping)
     return compatibility, view
 
@@ -1773,13 +1880,14 @@ def _refuse_writing_no_label(
     manifest: Manifest,
     exporter: Exporter,
     target: ExportTarget | None,
+    chosen: _Chosen | None = None,
 ) -> None:
     """Refuse an export that would drop every label the release holds, whatever the consent.
 
     Consent accepts a loss; an export carrying none of the labels is not a lossy
     copy of the release but a different dataset, of pictures read as negatives.
     """
-    refused = _writing_no_label(release, manifest, exporter, target)
+    refused = _writing_no_label(release, manifest, exporter, target, chosen)
     if refused is not None:
         assert refused.refusal is not None
         raise ExportSourceUnreadable(refused.refusal)
@@ -1790,6 +1898,7 @@ def _writing_no_label(
     manifest: Manifest,
     exporter: Exporter,
     target: ExportTarget | None,
+    chosen: _Chosen | None = None,
 ) -> ExportCompatibility | None:
     """The report carrying the refusal of an export writing no label, or ``None``.
 
@@ -1802,19 +1911,25 @@ def _writing_no_label(
         manifest, exporter, target
     ):
         return None
-    compatibility = _compatibility(release, manifest, exporter, target)
+    compatibility = _judged(release, manifest, exporter, target, chosen)
     subject = f"format {exporter.format_name!r}"
     if target is not None and target.name != exporter.format_name:
         subject = f"target {target.name!r} ({subject})"
     shapes = sorted({row.geometry.value for row in compatibility.classes if row.annotations})
     kinds = [f"carries {', '.join(shapes)}"] if shapes else []
     kinds += [f"writes {row.modality} assets" for row in compatibility.dropped_modalities]
+    held = f"release {release.tag!r} holds"
+    if chosen is not None:
+        held = (
+            f"the class selection keeps of the {chosen.release_labels} release "
+            f"{release.tag!r} holds"
+        )
     return compatibility.model_copy(
         update={
             "consent_required": False,
             "refusal": (
                 f"{subject} would write none of the {compatibility.excluded_annotations} "
-                f"label(s) release {release.tag!r} holds, and no consent accepts an export "
+                f"label(s) {held}, and no consent accepts an export "
                 f"of no labels; export to a target or format that {' and '.join(kinds)}, "
                 "as the export target catalog lists"
             ),
@@ -2115,6 +2230,8 @@ def _assessed(
     drivers: Mapping[str, PreprocessingDriver] | None,
     budgeted: _Budgeted,
     cache: AssessmentCache,
+    *,
+    chosen: _Chosen | None = None,
 ) -> RecipeAssessment:
     """The assessment :meth:`ReleaseService.assess_recipe` answers, over a manifest in hand.
 
@@ -2152,14 +2269,14 @@ def _assessed(
         "balance": None if balanced is None else balanced.report,
     }
     try:
-        _refuse_writing_no_label(release, manifest, exporter, target)
+        _refuse_writing_no_label(release, manifest, exporter, target, chosen)
         _refuse_before_transform(
             handed, exporter, recipe, assignment, resolution, drivers, budgeted
         )
     except _RECIPE_REFUSALS as refused:
         return _refused(addressed, refused)
     dry = cache.get_or_run(
-        _assessment_key(release, exporter, recipe, target),
+        _assessment_key(release, exporter, recipe, target, _selection_of(chosen)),
         lambda: _dry_run(release, handed, exporter, recipe, assignment),
     )
     if dry.refusal is not None or dry.counts is None:
@@ -2181,12 +2298,17 @@ def _refused(addressed: Mapping[str, object], refused: Exception) -> RecipeAsses
 
 
 def _assessment_key(
-    release: Release, exporter: Exporter, recipe: RecipeSpec, target: ExportTarget | None
+    release: Release,
+    exporter: Exporter,
+    recipe: RecipeSpec,
+    target: ExportTarget | None,
+    selection: ClassSelection | None = None,
 ) -> tuple[str, ...]:
     """Every input :func:`_dry_run` reads, so an entry answers only the call it was made for.
 
     The exporter's identity is its class and the sets :func:`_handed` reads off the
-    instance, and the target's is its whole definition rather than its name.
+    instance, and the target's is its whole definition rather than its name. A
+    class selection narrows the manifest the run reads, so it is keyed by value.
     """
     return (
         str(release.id),
@@ -2199,6 +2321,7 @@ def _assessment_key(
         _names(exporter.degraded_geometries),
         _names(supported_modalities_of(exporter)),
         "" if target is None else canonical_bytes(target).decode(),
+        "" if selection is None or selection.is_unfiltered else canonical_bytes(selection).decode(),
     )
 
 
@@ -2999,6 +3122,7 @@ def _compatibility(
     target: ExportTarget | None = None,
     *,
     cropping: _Cropping | None = None,
+    excused: frozenset[UUID] = frozenset(),
 ) -> ExportCompatibility:
     """Judge one manifest against one format's declared capabilities.
 
@@ -3061,6 +3185,10 @@ def _compatibility(
     class. The tags :func:`single_tag` does not keep leave their row for a
     ``dropped`` row of their own, and an asset with no tag to keep is counted
     in ``untagged_assets``: it is not written at all.
+
+    ``excused`` are the assets a class selection took a label from: one left
+    with no tag by the selection alone is a request, not a loss, so it is not
+    counted in ``untagged_assets``, though it is not written either.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -3092,7 +3220,7 @@ def _compatibility(
 
     untracked = _untracked(manifest, exporter)
     untracked_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
-    surplus, untagged_assets = _single_tagged(manifest, exporter, target)
+    surplus, untagged = _single_tagged(manifest, exporter, target)
     surplus_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     solitary: frozenset[GeometryType] = getattr(exporter, "solitary_geometries", frozenset())
     crowded = any(
@@ -3261,7 +3389,8 @@ def _compatibility(
             and annotation.id not in unwritten
         }
         if tagged:
-            untagged_assets += sum(asset.asset_id not in tagged for asset in manifest.assets)
+            untagged |= {one.asset_id for one in manifest.assets if one.asset_id not in tagged}
+    untagged_assets = len(untagged - excused)
 
     dropped = counts[ClassExportStatus.DROPPED] + sum(row.annotations for row in dropped_modalities)
     touched[ClassExportStatus.DROPPED] |= {asset.asset_id for asset in unopenable}
@@ -3335,17 +3464,18 @@ def _untracked(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
 
 def _single_tagged(
     manifest: Manifest, exporter: Exporter, target: ExportTarget | None
-) -> tuple[frozenset[UUID], int]:
+) -> tuple[frozenset[UUID], set[UUID]]:
     """The tags a single-tag format drops beside the one it keeps, and the assets it leaves out."""
     if not getattr(exporter, "single_tag", False):
-        return frozenset(), 0
+        return frozenset(), set()
     if _status_of(GeometryType.CLASSIFICATION_TAG, exporter, target) is ClassExportStatus.DROPPED:
-        return frozenset(), len(manifest.assets)
+        return frozenset(), {asset.asset_id for asset in manifest.assets}
     surplus: set[UUID] = set()
-    untagged = 0
+    untagged: set[UUID] = set()
     for asset in manifest.assets:
         kept, dropped = single_tag(asset.annotations)
-        untagged += kept is None
+        if kept is None:
+            untagged.add(asset.asset_id)
         surplus.update(one.id for one in dropped)
     return frozenset(surplus), untagged
 

@@ -18,14 +18,16 @@ CLI or MCP leaves no row, and no usage.
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import Final
+from typing import Final, TypeGuard
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from visionset.kernel.domain.class_selection import ClassSelection
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState
 from visionset.kernel.domain.preprocessing import RecipeSpec
 from visionset.kernel.domain.release import Release
+from visionset.kernel.errors import InvalidClassSelection
 
 EXPORT_JOB_TYPE: Final = "export.release"
 """The background job that writes a release through a format plugin."""
@@ -37,6 +39,7 @@ EXPORT_ALLOW_LOSSY_KEY: Final = "allow_lossy"
 EXPORT_RECIPE_KEY: Final = "recipe"
 EXPORT_RECIPE_NAME_KEY: Final = "name"
 EXPORT_RECIPE_SPEC_KEY: Final = "spec"
+EXPORT_CLASS_SELECTION_KEY: Final = "class_selection"
 
 
 def export_job_payload(
@@ -46,6 +49,7 @@ def export_job_payload(
     target: str | None,
     allow_lossy: bool,
     recipe: tuple[str | None, RecipeSpec] | None = None,
+    class_selection: ClassSelection | None = None,
 ) -> dict[str, JsonValue]:
     """The payload an export job carries. Built here, read here.
 
@@ -55,8 +59,12 @@ def export_job_payload(
     beside the spec as it stood at the request — never a name to look up again:
     an edit or a delete between the request and the worker's run must not change
     what the worker applies.
+
+    ``class_selection`` is carried by value too, as the normalized ``include``
+    and ``exclude`` names, and the key is left out of an export of every class,
+    so such a payload is the one it always was.
     """
-    return {
+    payload: dict[str, JsonValue] = {
         EXPORT_RELEASE_KEY: str(release_id),
         EXPORT_FORMAT_KEY: format_name,
         EXPORT_TARGET_KEY: target,
@@ -68,6 +76,35 @@ def export_job_payload(
             EXPORT_RECIPE_SPEC_KEY: recipe[1].model_dump(mode="json"),
         },
     }
+    if class_selection is not None and not class_selection.is_unfiltered:
+        payload[EXPORT_CLASS_SELECTION_KEY] = {
+            "include": list(class_selection.include),
+            "exclude": list(class_selection.exclude),
+        }
+    return payload
+
+
+def export_class_selection(payload: Mapping[str, JsonValue]) -> ClassSelection | None:
+    """The class selection an export payload carries, or ``None`` for every class.
+
+    A payload written before selections existed has no key and reads as ``None``.
+
+    Raises:
+        InvalidClassSelection: the recorded selection is not one an export accepts.
+    """
+    recorded = payload.get(EXPORT_CLASS_SELECTION_KEY)
+    if recorded is None:
+        return None
+    if not isinstance(recorded, dict):
+        raise InvalidClassSelection("an export payload's class selection must be an object")
+    include, exclude = recorded.get("include") or [], recorded.get("exclude") or []
+    if not _names(include) or not _names(exclude):
+        raise InvalidClassSelection("an export payload's class selection lists class names")
+    return ClassSelection.of(include=include, exclude=exclude)
+
+
+def _names(value: JsonValue) -> TypeGuard[list[str]]:
+    return isinstance(value, list) and all(isinstance(one, str) for one in value)
 
 
 class RecipeUsage(BaseModel):

@@ -70,7 +70,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2864 to 2880 KiB for pre-label statistics and terminal progress (#1650): the wheel
 #: measured 2935611 bytes, 2875 bytes over the old ceiling, from the statistics module, its wire
 #: shapes and the progress renderer.
-MAX_WHEEL_BYTES = 2880 * 1024
+#: Raised from 2880 to 2896 KiB for export class selection (#1659): the wheel measured 2950140
+#: bytes, 1020 bytes over the old ceiling, from the selection module, its filter and the
+#: CLI, MCP and REST options.
+MAX_WHEEL_BYTES = 2896 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

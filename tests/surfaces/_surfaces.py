@@ -17,7 +17,7 @@ import json
 import os
 import re
 import zipfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,7 @@ from visionset import wire
 from visionset.formats import registry
 from visionset.kernel.domain import (
     Annotation,
+    ClassSelection,
     CountedRange,
     Geometry,
     ImportConsent,
@@ -395,6 +396,22 @@ def _trunk(world: World, names: dict[str, str]) -> Outcome:
     return ok(members=scrub(members, names), changes=scrub(log, names))
 
 
+def _selection(include: Sequence[str], exclude: Sequence[str]) -> ClassSelection | None:
+    return ClassSelection.of(include=include, exclude=exclude) if include or exclude else None
+
+
+def _class_flags(include: Sequence[str], exclude: Sequence[str]) -> list[str]:
+    return [
+        *(arg for name in include for arg in ("--include-class", name)),
+        *(arg for name in exclude for arg in ("--exclude-class", name)),
+    ]
+
+
+def _class_arguments(include: Sequence[str], exclude: Sequence[str]) -> dict[str, list[str]]:
+    chosen = {"include_classes": list(include), "exclude_classes": list(exclude)}
+    return {key: value for key, value in chosen.items() if value}
+
+
 def _export_fields(document: dict[str, Any], files: dict[str, Any]) -> Outcome:
     return ok(
         format=document["format"],
@@ -501,11 +518,14 @@ class Sdk(Surface):
 
         return self._try(act)
 
-    def export_check(self, format_name: str) -> Outcome:
+    def export_check(
+        self, format_name: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()
+    ) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             report = ReleaseService(ws).check_export(
                 self.world.release_id,
                 registry.pick(registry.exporters(), format_name)[0],
+                class_selection=_selection(include, exclude),
             )
             return ok(report=self._scrub(plain(wire.export_compatibility(report))))
 
@@ -548,7 +568,14 @@ class Sdk(Surface):
 
         return self._try(act)
 
-    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+    def export(
+        self,
+        format_name: str,
+        *,
+        allow_lossy: bool,
+        include: Sequence[str] = (),
+        exclude: Sequence[str] = (),
+    ) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
             dest = self._dest()
             result = ReleaseService(ws).export(
@@ -556,6 +583,7 @@ class Sdk(Surface):
                 registry.pick(registry.exporters(), format_name)[0],
                 dest,
                 allow_lossy=allow_lossy,
+                class_selection=_selection(include, exclude),
             )
             document = plain(wire.export_result(result))
             return _export_fields(document, tree_hashes(dest))
@@ -746,10 +774,16 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 201), _release_fields)
 
-    def export_check(self, format_name: str) -> Outcome:
+    def export_check(
+        self, format_name: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()
+    ) -> Outcome:
         response = self.client.get(
             f"/releases/{self.world.release_id}/export-compatibility",
-            params={"format": format_name},
+            params={
+                "format": format_name,
+                "include_class": list(include),
+                "exclude_class": list(exclude),
+            },
         )
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
@@ -775,10 +809,22 @@ class Rest(Surface):
         )
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
-    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+    def export(
+        self,
+        format_name: str,
+        *,
+        allow_lossy: bool,
+        include: Sequence[str] = (),
+        exclude: Sequence[str] = (),
+    ) -> Outcome:
         queued = self.client.post(
             f"/releases/{self.world.release_id}/export",
-            params={"format": format_name, "allow_lossy": allow_lossy},
+            params={
+                "format": format_name,
+                "allow_lossy": allow_lossy,
+                "include_class": list(include),
+                "exclude_class": list(exclude),
+            },
         )
         answer = self._answer(queued, 202)
         if "refused" in answer:
@@ -979,9 +1025,19 @@ class Cli(Surface):
         code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
         return self._fold(code, body, _release_fields)
 
-    def export_check(self, format_name: str) -> Outcome:
+    def export_check(
+        self, format_name: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()
+    ) -> Outcome:
         code, body = self._run(
-            "export", "--project", PROJECT, "--release", TAG, "--format", format_name, "--check"
+            "export",
+            "--project",
+            PROJECT,
+            "--release",
+            TAG,
+            "--format",
+            format_name,
+            "--check",
+            *_class_flags(include, exclude),
         )
         if code == 1 and "error" not in body:
             return ok(report=self._scrub(body))
@@ -1007,11 +1063,22 @@ class Cli(Surface):
         code, body = self._run(*argv, *([] if format_name is None else ["--format", format_name]))
         return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
 
-    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+    def export(
+        self,
+        format_name: str,
+        *,
+        allow_lossy: bool,
+        include: Sequence[str] = (),
+        exclude: Sequence[str] = (),
+    ) -> Outcome:
         dest = self._dest()
         argv = ["export", "--project", PROJECT, "--release", TAG, "--format", format_name]
         code, body = self._run(
-            *argv, "--out", str(dest), *(["--allow-lossy"] if allow_lossy else [])
+            *argv,
+            "--out",
+            str(dest),
+            *(["--allow-lossy"] if allow_lossy else []),
+            *_class_flags(include, exclude),
         )
         return self._fold(code, body, lambda document: _export_fields(document, tree_hashes(dest)))
 
@@ -1174,13 +1241,16 @@ class Mcp(Surface):
     def release_publish(self, tag: str) -> Outcome:
         return self._fold("publish_release", _release_fields, project=PROJECT, tag=tag)
 
-    def export_check(self, format_name: str) -> Outcome:
+    def export_check(
+        self, format_name: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()
+    ) -> Outcome:
         return self._fold(
             "check_export",
             lambda body: ok(report=self._scrub(body)),
             project=PROJECT,
             tag=TAG,
             format=format_name,
+            **_class_arguments(include, exclude),
         )
 
     def quality_dataset(self) -> Outcome:
@@ -1207,7 +1277,14 @@ class Mcp(Surface):
             **extra,
         )
 
-    def export(self, format_name: str, *, allow_lossy: bool) -> Outcome:
+    def export(
+        self,
+        format_name: str,
+        *,
+        allow_lossy: bool,
+        include: Sequence[str] = (),
+        exclude: Sequence[str] = (),
+    ) -> Outcome:
         dest = self._dest()
         return self._fold(
             "export_release",
@@ -1217,6 +1294,7 @@ class Mcp(Surface):
             format=format_name,
             dest=str(dest),
             allow_lossy=allow_lossy,
+            **_class_arguments(include, exclude),
         )
 
     def ingest(

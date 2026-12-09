@@ -1280,3 +1280,102 @@ def test_a_split_preview_refuses_a_member_emptied_in_an_open_batch_whatever_the_
     refused = error(call("preview_split", project=project, split=THIRDS, allow_unreviewed=True))
 
     assert refused["code"] == "RELEASE_HAS_DELETED_LABELS"
+
+
+def test_check_export_reports_a_class_selection_apart_from_the_loss(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2, lane=True)
+    payload(call("publish_release", project=named, tag="v1.0"))
+
+    report = payload(
+        call("check_export", project=named, tag="v1.0", format="dummy", exclude_classes=["lane"])
+    )
+    whole = payload(call("check_export", project=named, tag="v1.0", format="dummy"))
+
+    selection = report["class_selection"]
+    assert selection["exclude"] == ["lane"]
+    assert [one["name"] for one in selection["excluded_classes"]] == ["lane"]
+    assert selection["excluded_classes"][0]["annotations"] == 1
+    assert (selection["removed_annotations"], selection["affected_assets"]) == (1, 1)
+    assert "lane" not in [one["label_class"] for one in report["classes"]]
+    assert "lane" not in selection["exported_classes"]
+    assert "class_selection" not in whole
+
+
+def test_export_release_writes_the_selection_into_its_report(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2, lane=True)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    dest = tmp_path / "exports" / "dummy"
+
+    result = payload(
+        call(
+            "export_release",
+            project=named,
+            tag="v1.0",
+            format="dummy",
+            dest=str(dest),
+            include_classes=["sign"],
+        )
+    )
+
+    written = json.loads((dest / EXPORT_REPORT_FILENAME).read_text(encoding="utf-8"))
+    assert written["class_selection"] == result["compatibility"]["class_selection"]
+    assert written["class_selection"]["include"] == ["sign"]
+    assert written["report_version"] == 5
+
+
+def test_assess_recipe_judges_only_the_selected_classes(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=2, lane=True)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    spec = {
+        "target": None,
+        "steps": [{"kind": "resize", "strategy": "letterbox", "width": 32, "height": 32}],
+        "variants_per_asset": 0,
+    }
+
+    assessment = payload(
+        call(
+            "assess_recipe",
+            project=named,
+            tag="v1.0",
+            spec=spec,
+            format="dummy",
+            exclude_classes=["lane"],
+        )
+    )
+
+    whole = payload(call("assess_recipe", project=named, tag="v1.0", spec=spec, format="dummy"))
+
+    assert "lane" in {entry["label_class"] for entry in whole["resolution"]}
+    assert "lane" not in {entry["label_class"] for entry in assessment["resolution"]}
+
+
+@pytest.mark.parametrize(
+    "selection",
+    [
+        {"include_classes": ["sign"], "exclude_classes": ["lane"]},
+        {"exclude_classes": ["no-such-class"]},
+    ],
+    ids=["both", "unknown"],
+)
+def test_a_class_selection_the_release_cannot_take_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, selection: dict[str, list[str]]
+) -> None:
+    named = promoted(monkeypatch, tmp_path, count=1, lane=True)
+    payload(call("publish_release", project=named, tag="v1.0"))
+    dest = tmp_path / "exports" / "dummy"
+
+    refused = error(
+        call(
+            "export_release", project=named, tag="v1.0", format="dummy", dest=str(dest), **selection
+        )
+    )
+    checked = error(call("check_export", project=named, tag="v1.0", format="dummy", **selection))
+
+    assert refused["code"] == checked["code"] == "INVALID_CLASS_SELECTION"
+    assert not dest.exists()

@@ -1230,6 +1230,24 @@ class ModalityCompatibility(TypedDict):
 
 
 @closed
+class DeselectedClass(TypedDict):
+    name: str
+    annotations: int
+    assets: int
+
+
+@closed
+class ClassSelection(TypedDict):
+    include: list[str]
+    exclude: list[str]
+    exported_classes: list[str]
+    excluded_classes: list[DeselectedClass]
+    removed_annotations: int
+    affected_assets: int
+    removed_tracks: int
+
+
+@closed
 class ExportCompatibility(TypedDict):
     release_id: str
     format: str
@@ -1247,6 +1265,7 @@ class ExportCompatibility(TypedDict):
     untagged_assets: int
     uncarried: list[str]
     format_notes: list[str]
+    class_selection: NotRequired[ClassSelection]
 
 
 @closed

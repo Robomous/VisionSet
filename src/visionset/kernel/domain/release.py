@@ -63,11 +63,16 @@ from visionset.kernel.domain.calibration import (
     geometry_fits_modality,
     geometry_needs_calibration,
 )
+from visionset.kernel.domain.class_selection import (
+    ClassSelectionAccounting,
+    ExcludedClass,
+    ResolvedClassSelection,
+)
 from visionset.kernel.domain.export_target import ResizeStrategy
 from visionset.kernel.domain.geometry import Geometry, VertexVisibility
 from visionset.kernel.domain.media import PointCloudMetadata
 from visionset.kernel.domain.schema import AttributeValue, GeometryType, LabelClass
-from visionset.kernel.errors import UnserializableManifest
+from visionset.kernel.errors import InvalidClassSelection, UnserializableManifest
 
 #: The format of the manifest document itself — independent of ``FORMAT_VERSION``
 #: (the workspace database) and of the package version (which build made it).
@@ -483,6 +488,64 @@ def manifest_within(manifest: Manifest, assets: tuple[ManifestAsset, ...]) -> Ma
             "tracks": tracks_within(manifest.tracks, assets),
             "sources": tuple(sources),
         }
+    )
+
+
+def apply_class_selection(
+    manifest: Manifest, resolved: ResolvedClassSelection
+) -> tuple[Manifest, ClassSelectionAccounting]:
+    """``manifest`` cut to ``resolved``'s retained classes, and what the cut removed.
+
+    Every asset stays, so the split and the assets an export reads are the
+    release's own; an asset left with no label is a negative. Each excluded
+    class leaves the class list, its labels leave every asset, and every track
+    of it, or left observing no label, leaves too, so nothing in the result
+    names a removed label, track or class. ``manifest`` itself is not changed.
+
+    Raises:
+        InvalidClassSelection: the manifest holds labels and the selection
+            would remove every one of them.
+    """
+    dropped = frozenset(resolved.excluded)
+    removed: dict[str, int] = dict.fromkeys(resolved.excluded, 0)
+    touched: dict[str, int] = dict.fromkeys(resolved.excluded, 0)
+    affected = 0
+    assets = []
+    for asset in manifest.assets:
+        kept = tuple(one for one in asset.annotations if one.label_class not in dropped)
+        if len(kept) == len(asset.annotations):
+            assets.append(asset)
+            continue
+        affected += 1
+        lost = [one.label_class for one in asset.annotations if one.label_class in dropped]
+        for name in lost:
+            removed[name] += 1
+        for name in set(lost):
+            touched[name] += 1
+        assets.append(asset.model_copy(update={"annotations": kept}))
+    if manifest.annotation_count and not any(asset.annotations for asset in assets):
+        raise InvalidClassSelection(
+            f"the class selection removes every one of the release's "
+            f"{manifest.annotation_count} label(s), which would export its images as "
+            f"negatives; keep at least one class the release labels"
+        )
+    narrowed = manifest_within(
+        manifest.model_copy(
+            update={"classes": tuple(one for one in manifest.classes if one.name not in dropped)}
+        ),
+        tuple(assets),
+    )
+    return narrowed, ClassSelectionAccounting(
+        include=resolved.selection.include,
+        exclude=resolved.selection.exclude,
+        exported_classes=resolved.retained,
+        excluded_classes=tuple(
+            ExcludedClass(name=name, annotations=removed[name], assets=touched[name])
+            for name in resolved.excluded
+        ),
+        removed_annotations=sum(removed.values()),
+        affected_assets=affected,
+        removed_tracks=len(manifest.tracks) - len(narrowed.tracks),
     )
 
 
@@ -1980,6 +2043,13 @@ class ExportCompatibility(BaseModel):
     #: What the format writes in place of something no release holds, such as a
     #: placeholder calibration, in the exporter's own words. It asks for nothing.
     format_notes: tuple[str, ...] = ()
+    #: The classes the export was asked to keep or remove, and what that removed.
+    #: Requested, not a loss: it is counted here alone, never in the
+    #: ``excluded_*`` counts, ``compatible`` or ``consent_required``. Omitted
+    #: when the export writes every class.
+    class_selection: ClassSelectionAccounting | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
     @model_validator(mode="before")
     @classmethod

@@ -2802,6 +2802,61 @@
         "title": "ClassExportStatus",
         "type": "string"
       },
+      "ClassSelectionOut": {
+        "properties": {
+          "affected_assets": {
+            "title": "Affected Assets",
+            "type": "integer"
+          },
+          "exclude": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exclude",
+            "type": "array"
+          },
+          "excluded_classes": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedClassOut"
+            },
+            "title": "Excluded Classes",
+            "type": "array"
+          },
+          "exported_classes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Exported Classes",
+            "type": "array"
+          },
+          "include": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Include",
+            "type": "array"
+          },
+          "removed_annotations": {
+            "title": "Removed Annotations",
+            "type": "integer"
+          },
+          "removed_tracks": {
+            "title": "Removed Tracks",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "include",
+          "exclude",
+          "exported_classes",
+          "excluded_classes",
+          "removed_annotations",
+          "affected_assets",
+          "removed_tracks"
+        ],
+        "title": "ClassSelectionOut",
+        "type": "object"
+      },
       "ClassificationBody": {
         "additionalProperties": false,
         "description": "A whole-asset tag: a class with no coordinates.",
@@ -4460,6 +4515,29 @@
         "title": "ErrorBody",
         "type": "object"
       },
+      "ExcludedClassOut": {
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "annotations",
+          "assets"
+        ],
+        "title": "ExcludedClassOut",
+        "type": "object"
+      },
       "ExecutorStatusOut": {
         "description": "How the job executor is tuned. Every `value` is null when `problem` is set.",
         "properties": {
@@ -4533,6 +4611,16 @@
       "ExportCompatibilityOut": {
         "description": "What one format would drop from one release, worked out before writing.\n\n`target` names the trainer the release was judged for, and is null when it\nwas judged against the format alone.",
         "properties": {
+          "class_selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClassSelectionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "classes": {
             "items": {
               "$ref": "#/components/schemas/ClassCompatibilityOut"
@@ -15299,7 +15387,7 @@
         ]
       },
       "post": {
-        "description": "Freeze the trunk as it stands into an immutable, named snapshot.\n\nWhat is frozen is the content: every member asset, every annotation on it as\nit was, and the schema version those labels were judged against. Deleting an\nannotation afterwards cannot reach backwards into a published release.\n\nPublishing twice from an unchanged dataset produces byte-identical manifests\nand therefore the same `manifest_hash`, because nothing time-, machine- or\nidentity-specific goes inside the document. The tag, the timestamp and the\nbuild live on the release row instead.\n\n`split` is stored as a recipe, not materialized. `GET\n/releases/{release_id}/assignment` cuts the folds on demand, deterministically\nand from the frozen asset set. Fractions must sum to 1.0.\n\nTags are unique per dataset and **case-sensitive**, like a git tag: `v1.0` and\n`V1.0` are two releases, and reusing one is 409 `RELEASE_TAG_TAKEN`; a blank\ntag is 422 `INVALID_NAME`. A dataset\nwith no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine, since\nunlabeled images are legitimate training data. A sequence split that cannot\nfill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A project with no schema is 404\n`SCHEMA_NOT_FOUND`, because there is no version to pin, and an unknown dataset\nis 404 `DATASET_NOT_FOUND`.\n\nOne refusal is about the labels rather than about the request: an annotation\ncarrying a coordinate canonical JSON cannot express \u2014 a NaN or an infinity \u2014\nis 409 `UNSERIALIZABLE_MANIFEST`, and the message names it. Nothing is\npublished, because writing that value as `null` would lose it silently and\nwriting it as `NaN` would produce a manifest no other tool can read. The\nremedy is to correct the annotation and publish again.\n\nAn open batch (any batch of the project that is not `completed`) that has saved work -\nan edit, a confirmation, a skip, a deletion, a track change or a model's proposal - on an\nasset the dataset holds is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,\neach with at most 20 asset ids) and the exact `batch_total` and `asset_total` in `detail`:\nthe release would freeze labels nobody has reviewed. Finish and promote the batch, or send\n`allow_unreviewed: true` to snapshot that work as it stands. Draft, approved and untouched\nbatches, and completed ones, never block. Finishing the batch lifts the guard even when a\nmodel proposal was skipped first; those labels then stay in the trunk as they stand.\n\nWhatever `allow_unreviewed` says, such a batch is 409 `RELEASE_HAS_DELETED_LABELS`, with\nthe same `detail`, when it holds a member that carried a label when its job began and\ncarries none now: the release would ship that asset as a negative nobody reviewed.\nFinish the batch to confirm the deletion, label the asset again, or remove it from the\ndataset. An asset that began with no labels is never refused this way.\n\nThe active schema must also describe every annotation the release would\nfreeze. Otherwise publishing is 409\n`RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with per-class blockers in `detail`.\nReconcile those annotations or restore a compatible active schema, then\npublish again.\n\nEvery asset carrying a 3D label must have a calibration \u2014 its own, else its\nsource's \u2014 which the release embeds beside it. Without one publishing is\n409 `CALIBRATION_MISSING`, and with one measured at another size than the\nasset it is 422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D\nlabel embeds no calibration and is written as manifest version 3.\n\nA track observing an annotation the release copies is listed with those\nobservations only, in source position order, and makes the release a\nmanifest version 7. A release no track observes omits `tracks`.\n\nA release holding an asset of an image-sequence source lists that source\nwith every occurrence whose asset it holds, as `sources`, and is a manifest\nversion 9; so is one whose observed timing is unknown (`null`, not `0`).\nA point-cloud sequence is listed the same way with `kind`\n`point_cloud_sequence`, and makes the release a manifest version 11, as a\ntrack on a scan does. A release holding no sequenced asset omits `sources`.",
+        "description": "Freeze the trunk as it stands into an immutable, named snapshot.\n\nWhat is frozen is the content: every member asset, every annotation on it as\nit was, and the schema version those labels were judged against. Deleting an\nannotation afterwards cannot reach backwards into a published release.\n\nPublishing twice from an unchanged dataset produces byte-identical manifests,\nso the same `manifest_hash`: nothing time-, machine- or identity-specific goes\ninside the document. The tag, the timestamp and the build live on the row.\n\n`split` is stored as a recipe, not materialized; `GET\n/releases/{release_id}/assignment` cuts the folds on demand, deterministically\nand from the frozen asset set. Fractions must sum to 1.0.\n\nTags are unique per dataset and **case-sensitive**, like a git tag: reusing\none is 409 `RELEASE_TAG_TAKEN`, and a blank tag is 422 `INVALID_NAME`. A\ndataset with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine. A\nsequence split that cannot fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A\nproject with no schema is 404 `SCHEMA_NOT_FOUND`, and an unknown dataset 404\n`DATASET_NOT_FOUND`.\n\nAn annotation carrying a coordinate canonical JSON cannot express, a NaN or\nan infinity, is 409 `UNSERIALIZABLE_MANIFEST`, and the message names it.\nNothing is published, since `null` would lose the value silently and `NaN`\nno other tool reads; correct the annotation and publish again.\n\nAn open batch (any batch of the project not `completed`) with saved work on an asset the\ndataset holds (an edit, confirmation, skip, deletion, track change or model\nproposal) is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,\neach with at most 20 asset ids) and the exact `batch_total` and `asset_total`\nin `detail`. Finish and promote the batch, or send `allow_unreviewed: true` to\nsnapshot that work as it stands. Draft, approved, untouched and completed\nbatches never block, and finishing a batch lifts the guard even when a model\nproposal was skipped first; those labels stay in the trunk as they stand.\n\nWhatever `allow_unreviewed` says, such a batch is 409\n`RELEASE_HAS_DELETED_LABELS`, with the same `detail`, when a member carried a\nlabel when its job began and carries none now: the release would ship it as\na negative nobody reviewed. Finish the batch to confirm the deletion, label\nthe asset again, or remove it from the dataset. An asset that began with no\nlabels is never refused this way.\n\nThe active schema must also describe every annotation the release would\nfreeze, or publishing is 409 `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with\nper-class blockers in `detail`. Reconcile those annotations or restore a\ncompatible active schema.\n\nEvery asset carrying a 3D label must have a calibration, its own or else its\nsource's, which the release embeds. Without one publishing is 409\n`CALIBRATION_MISSING`, and with one measured at another size than the asset\n422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D label embeds no\ncalibration and is manifest version 3.\n\nA track observing an annotation the release copies is listed with those\nobservations only, in source position order, and makes the release a\nmanifest version 7. A release no track observes omits `tracks`.\n\nA release holding an asset of an image-sequence source lists that source\nwith every occurrence whose asset it holds, as `sources`, and is a manifest\nversion 9; so is one whose observed timing is unknown (`null`, not `0`).\nA point-cloud sequence is listed the same way with `kind`\n`point_cloud_sequence`, and makes the release a manifest version 11, as a\ntrack on a scan does. A release holding no sequenced asset omits `sources`.",
         "operationId": "publish_release",
         "parameters": [
           {
@@ -24801,7 +24889,7 @@
     },
     "/releases/{release_id}/assignment": {
       "get": {
-        "description": "Materialize the release's split recipe into train/val/test folds.\n\nComputed from the frozen manifest, never from the dataset as it stands today \u2014\nreading live membership would let a curator change a published release's folds\nby editing the trunk afterwards.\n\nDeterministic, and keyed on each asset's *content hash* rather than its id, so\nidentical bytes land in the same fold and cannot straddle a train/test\nboundary, and, when the recipe groups, identical bytes under two group labels\njoin the two groups. The recipe is the manifest's own where the manifest\ncarries one, so editing the release row cannot move a fold. Nothing is\nstored; asking twice gives the same answer.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`. That is not a\ndefect in the release: no recipe means one undivided set, and answering\nall-train would be indistinguishable from a real recipe that said so. An\nunknown release is the other 404, `RELEASE_NOT_FOUND` \u2014 the code is what\ntells \"there is no such release\" from \"that release divides into one fold\".",
+        "description": "Materialize the release's split recipe into train/val/test folds.\n\nComputed from the frozen manifest, never the live dataset, so editing the\ntrunk cannot change a published release's folds.\n\nDeterministic, and keyed on each asset's *content hash* rather than its id, so\nidentical bytes land in the same fold and cannot straddle a train/test\nboundary, and, when the recipe groups, identical bytes under two group labels\njoin the two groups. The recipe is the manifest's own where it carries one,\nso editing the release row cannot move a fold.\nNothing is stored; asking twice gives the same answer.\n\nA release published without a recipe is 404 `NO_SPLIT_RECIPE`, which is not\na defect: no recipe means one undivided set, and answering all-train would\nlook like a recipe that said so. An unknown release is 404 `RELEASE_NOT_FOUND`.",
         "operationId": "get_release_assignment",
         "parameters": [
           {
@@ -24890,7 +24978,7 @@
     },
     "/releases/{release_id}/export": {
       "post": {
-        "description": "Queue the release for writing, and answer at once with the job to poll.\n\n**202, not 200, and this is a breaking change to this one endpoint.** It used\nto block until the exporter finished and answer with the archive. A real\nexporter walks every asset in a release and copies its bytes, which is\nminutes of work behind a request that has no way to report progress and every\nproxy's timeout in front of it. So this now follows the launch-and-poll\ncontract the ingest routes have always used: poll\n`GET /background-jobs/{id}` \u2014 the `Location` header names it \u2014 until `state`\nis `succeeded`, then `GET /background-jobs/{id}/artifact` for the archive.\n\n**Exactly one of `target` and `format`.** A target is the model the\nrelease will train \u2014 `GET /export-targets` lists them \u2014 and resolves to\nthe format that writes for it; a format addresses no trainer. Both or\nneither is a 422 `VALIDATION_ERROR`. An export addressed to a target\ncarries only the geometries its trainer has a task for, and the report it\nwrites names the target.\n\n**Everything a caller can be told now is still told now.** Which targets\nand formats exist is a property of this deployment, and an unknown name is\n404 `EXPORT_TARGET_NOT_FOUND` or 404 `EXPORT_FORMAT_NOT_FOUND` on this\nrequest. A format that cannot carry everything the release holds is 409\n`LOSSY_EXPORT_NOT_CONSENTED` on this request too, and retrying is the\nidentical call plus `allow_lossy=true`. One that would write none of the\nrelease's labels is 409 `EXPORT_SOURCE_UNREADABLE` whatever `allow_lossy`\nsays, naming what a target or format must carry instead. An unknown release is 404\n`RELEASE_NOT_FOUND`. None of these creates a job, so a caller holding a\njob id holds one that will run. A target two installed formats both\ndeclare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is\n500 `EXPORT_BUDGET_INVALID`, and a release whose manifest blob\nis gone is 500 `WORKSPACE_CORRUPT`.\n\n**`recipe` applies a pre-processing recipe of the release's project**, by\nname, and the job carries the recipe as it stood when this request was\nmade: editing or deleting the recipe afterwards changes nothing about the\nexport. Whether the recipe can run is answered now, like consent \u2014 409\n`AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a release\npublished without a split, 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`\nfor a step that cannot move a geometry the export would carry, 409\n`AUGMENTATION_INCOMPATIBLE` for a step the target's task or the registry\ncannot vouch for over a label the export would carry, 409\n`EXPORT_SOURCE_UNREADABLE` for a step needing a source size the manifest\nnever recorded or for any recipe on an export that writes scans, 409\n`EXPORT_BUDGET_EXCEEDED` for a recipe export over the export budget, 404\n`PREPROCESSING_RECIPE_NOT_FOUND` for a name the project does not have, and\n500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver\napplies. The\nreport written into the output records the recipe, its hash, and which\nwritten file came from which asset.\n\nA POST because it does work and writes files, though it changes nothing a\nlater read can see: the release is immutable, and re-exporting overwrites the\nprevious archive.",
+        "description": "Queue the release for writing, and answer 202 at once with the job to poll.\n\nPoll `GET /background-jobs/{id}`, which the `Location` header names, until\n`state` is `succeeded`, then `GET /background-jobs/{id}/artifact` for the\narchive. It changes nothing a later read can see; re-exporting overwrites\nthe previous archive.\n\n**Exactly one of `target` and `format`**; both or neither is a 422\n`VALIDATION_ERROR`. A target is the model the release will train\n(`GET /export-targets`) and resolves to its format; an export addressed to\none carries only the geometries its trainer has a task for, and its report\nnames the target.\n\n**Every refusal a request can make is made now and creates no job**, so a\njob id is one that will run. An unknown target, format or release is 404\n`EXPORT_TARGET_NOT_FOUND`, `EXPORT_FORMAT_NOT_FOUND` or `RELEASE_NOT_FOUND`.\nA format that cannot carry everything the release holds is 409\n`LOSSY_EXPORT_NOT_CONSENTED`; retry with `allow_lossy=true`. One that would\nwrite none of the release's labels is 409 `EXPORT_SOURCE_UNREADABLE`\nwhatever `allow_lossy` says, naming what a target or format must carry\ninstead. A target two installed formats both declare is 500\n`EXPORT_TARGET_CONFLICT`, a mis-set export budget variable 500\n`EXPORT_BUDGET_INVALID`, and a manifest blob that is gone 500\n`WORKSPACE_CORRUPT`.\n\n**`include_class` or `exclude_class`**, repeatable and never both, writes\nsome of the release's frozen classes, carried by value in the job; the\nremoval is not a loss `allow_lossy` covers. One the release cannot take is\n422 `INVALID_CLASS_SELECTION`.\n\n**`recipe` applies a pre-processing recipe of the project**, carried by value\nas it stood at this request, so editing or deleting it afterwards changes\nnothing: 409 `AUGMENTATION_REQUIRES_SPLIT` for an augmenting recipe over a\nrelease published without a split, 409\n`PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY` for a step that cannot move a\ngeometry the export would carry, 409 `AUGMENTATION_INCOMPATIBLE` for a step\nthe target's task or the registry cannot vouch for over a label the export\nwould carry, 409 `EXPORT_SOURCE_UNREADABLE` for a step needing a source size\nthe manifest never recorded or any recipe on an export that writes scans,\n409 `EXPORT_BUDGET_EXCEEDED` over the export budget (files or estimated\nsize), 404 `PREPROCESSING_RECIPE_NOT_FOUND` for a name the project lacks,\nand 500 `PREPROCESSING_DRIVER_NOT_FOUND` for a step kind no installed driver\napplies. The report written into the output records the recipe, its hash,\nthe class selection, and which written file came from which asset.",
         "operationId": "export_release",
         "parameters": [
           {
@@ -24916,7 +25004,7 @@
             }
           },
           {
-            "description": "A pre-processing recipe of the release's project, by name. `GET /projects/{project_id}/preprocessing-recipes` lists them. Omit to apply no transform.",
+            "description": "A recipe of the release's project, as `GET /projects/{project_id}/preprocessing-recipes` names it. Omit for no transform.",
             "in": "query",
             "name": "recipe",
             "required": false,
@@ -24929,12 +25017,12 @@
                   "type": "null"
                 }
               ],
-              "description": "A pre-processing recipe of the release's project, by name. `GET /projects/{project_id}/preprocessing-recipes` lists them. Omit to apply no transform.",
+              "description": "A recipe of the release's project, as `GET /projects/{project_id}/preprocessing-recipes` names it. Omit for no transform.",
               "title": "Recipe"
             }
           },
           {
-            "description": "An export target's name. `GET /export-targets` lists them.",
+            "description": "A name from `GET /export-targets`.",
             "in": "query",
             "name": "target",
             "required": false,
@@ -24947,12 +25035,12 @@
                   "type": "null"
                 }
               ],
-              "description": "An export target's name. `GET /export-targets` lists them.",
+              "description": "A name from `GET /export-targets`.",
               "title": "Target"
             }
           },
           {
-            "description": "An installed format's name. `GET /formats` lists them.",
+            "description": "A name from `GET /formats`.",
             "in": "query",
             "name": "format",
             "required": false,
@@ -24965,8 +25053,32 @@
                   "type": "null"
                 }
               ],
-              "description": "An installed format's name. `GET /formats` lists them.",
+              "description": "A name from `GET /formats`.",
               "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Include Class",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Exclude Class",
+              "type": "array"
             }
           }
         ],
@@ -25055,7 +25167,7 @@
     },
     "/releases/{release_id}/export-compatibility": {
       "get": {
-        "description": "Say what the named target or format would drop from this release, without writing anything.\n\nThe pre-flight for `POST /releases/{release_id}/export`: same release, same\naddress, same recipe, same document the export refuses with and writes into\nits own output. A client showing a consent dialog asks this first; one that\nwould rather find out by being refused does not have to.\n\n`recipe` names a pre-processing recipe of the release's project, and the\nanswer then includes whether that recipe can run over this release: a\nrecipe that augments against a release published without a split is 409\n`AUGMENTATION_REQUIRES_SPLIT`, a step that cannot move a geometry the\nexport would carry is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, a step\nthe target's task or the registry cannot vouch for over a label the export\nwould carry is answered with `refusal` (below; `POST .../recipe-assessment`\nlists every offending step, class and geometry), and a step needing a source size\nthe manifest never recorded, or any recipe on an export that writes scans,\nis 409 `EXPORT_SOURCE_UNREADABLE`, and a recipe export over the export budget\n(files or estimated size) is 409 `EXPORT_BUDGET_EXCEEDED`. An unknown recipe is 404\n`PREPROCESSING_RECIPE_NOT_FOUND`, and a step kind no installed driver\napplies is 500 `PREPROCESSING_DRIVER_NOT_FOUND`. A `fill` or `center_crop` resize is the\none step that loses labels, and the report counts it: a label it cuts away\nis dropped and one it cuts down is degraded, and either needs\n`allow_lossy`.\n\nExactly one of `target` and `format`. A target narrows its format to the\ngeometries its trainer has a task for, so a report for `target=yolov10`\ncan say `dropped` where one for `format=ultralytics` says `supported`;\n`target` on the report says which question it answers. An unknown target is\n404 `EXPORT_TARGET_NOT_FOUND`, an unknown format 404 `EXPORT_FORMAT_NOT_FOUND`,\nan unknown release 404 `RELEASE_NOT_FOUND`. A target two installed formats\nboth declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable\nis 500 `EXPORT_BUDGET_INVALID`, and a release whose manifest\nblob is gone is 500 `WORKSPACE_CORRUPT`; neither is something the request\ncan fix.\n\n`compatible` is the release verdict. It is not the same question as the\nformat's `lossy` flag, which `GET /formats` publishes: that is the format's\nblanket statement about everything a capability list cannot see, while this\nis about the labels *this* release actually holds. `consent_required` is the\none answer to \"will export refuse without `allow_lossy=true`\": it is true\nwhen the release is not `compatible`, when `uncarried` names a task-relevant\nfacet its labels hold that a lossy format does not write (attributes,\ntracks, calibration, ...; confidence, provenance and groups are reported\nbut never ask), or when a lossy format does not say what it loses.\n`refusal` is set, and `consent_required` false, when the export would write\nnone of the release's labels, or the recipe has a step the target's task\ncannot serve: export refuses those with the same sentence, 409\n`EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`, whatever the\nconsent.\n\nA GET because it writes nothing and answers the same thing every time \u2014 a\nrelease is immutable, so this response is as stable as the release is.",
+        "description": "Say what the named target or format would drop from this release, without writing anything.\n\nThe pre-flight for `POST /releases/{release_id}/export`: same arguments, and\nthe same report the export refuses with and writes into its output. It\nwrites nothing and always answers the same.\n\nExactly one of `target` and `format`. A target narrows its format to the\ngeometries its trainer has a task for, and `target` on the report says\nwhich question it answers. An unknown target, format or release is 404\n`EXPORT_TARGET_NOT_FOUND`, `EXPORT_FORMAT_NOT_FOUND` or `RELEASE_NOT_FOUND`.\n\n`include_class` and `exclude_class` are the export's, refused alike (422\n`INVALID_CLASS_SELECTION`); `class_selection` reports them, never as a loss.\n\n`recipe` is refused as the export refuses it: 404\n`PREPROCESSING_RECIPE_NOT_FOUND`, 409 `AUGMENTATION_REQUIRES_SPLIT`,\n`PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, `EXPORT_SOURCE_UNREADABLE` or\n`EXPORT_BUDGET_EXCEEDED`. A `fill` or `center_crop` resize is the one\nstep that loses labels: one it cuts away is dropped, one it cuts down\ndegraded, and either needs `allow_lossy`.\n\n`compatible` is this release's verdict, not the format's blanket `lossy`\nflag from `GET /formats`. `consent_required` answers \"will export refuse\nwithout `allow_lossy=true`\": true when the release is not `compatible`, when\n`uncarried` names a task-relevant facet a lossy format does not write\n(attributes, tracks, calibration, ...; confidence, provenance and groups are\nreported but never ask), or when a lossy format does not say what it loses.\n`refusal` is set, and `consent_required` false, when the export would write\nnone of the labels or the recipe has a step the target's task or the\nregistry cannot vouch for over a label it would carry\n(`POST .../recipe-assessment` lists every offending step, class and\ngeometry); export refuses those, whatever the consent, as 409\n`EXPORT_SOURCE_UNREADABLE` or `AUGMENTATION_INCOMPATIBLE`.\n\nA target two installed formats both declare is 500 `EXPORT_TARGET_CONFLICT`,\na mis-set export budget variable 500 `EXPORT_BUDGET_INVALID`, a step kind no\ninstalled driver applies 500 `PREPROCESSING_DRIVER_NOT_FOUND`, and a manifest\nblob that is gone 500 `WORKSPACE_CORRUPT`.",
         "operationId": "check_export",
         "parameters": [
           {
@@ -25069,7 +25181,7 @@
             }
           },
           {
-            "description": "A pre-processing recipe of the release's project, by name. `GET /projects/{project_id}/preprocessing-recipes` lists them. Omit to apply no transform.",
+            "description": "A recipe of the release's project, as `GET /projects/{project_id}/preprocessing-recipes` names it. Omit for no transform.",
             "in": "query",
             "name": "recipe",
             "required": false,
@@ -25082,12 +25194,12 @@
                   "type": "null"
                 }
               ],
-              "description": "A pre-processing recipe of the release's project, by name. `GET /projects/{project_id}/preprocessing-recipes` lists them. Omit to apply no transform.",
+              "description": "A recipe of the release's project, as `GET /projects/{project_id}/preprocessing-recipes` names it. Omit for no transform.",
               "title": "Recipe"
             }
           },
           {
-            "description": "An export target's name. `GET /export-targets` lists them.",
+            "description": "A name from `GET /export-targets`.",
             "in": "query",
             "name": "target",
             "required": false,
@@ -25100,12 +25212,12 @@
                   "type": "null"
                 }
               ],
-              "description": "An export target's name. `GET /export-targets` lists them.",
+              "description": "A name from `GET /export-targets`.",
               "title": "Target"
             }
           },
           {
-            "description": "An installed format's name. `GET /formats` lists them.",
+            "description": "A name from `GET /formats`.",
             "in": "query",
             "name": "format",
             "required": false,
@@ -25118,8 +25230,32 @@
                   "type": "null"
                 }
               ],
-              "description": "An installed format's name. `GET /formats` lists them.",
+              "description": "A name from `GET /formats`.",
               "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Include Class",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Exclude Class",
+              "type": "array"
             }
           }
         ],
@@ -25208,7 +25344,7 @@
     },
     "/releases/{release_id}/manifest": {
       "get": {
-        "description": "The frozen document itself, byte for byte.\n\nStreamed straight off the blob store rather than parsed and re-serialized, so\nwhat arrives hashes to `manifest_hash` \u2014 which is the point of a hash-pinned\nartifact and would not survive a round trip through this build's JSON encoder.\n\nCached forever and never revalidated: the document is named by its own digest,\nso these bytes cannot change. The `ETag` is that digest.",
+        "description": "The frozen document itself, byte for byte.\n\nStreamed straight off the blob store rather than re-serialized, so what\narrives hashes to `manifest_hash`.\n\nCached forever and never revalidated: the document is named by its own digest,\nso these bytes cannot change. The `ETag` is that digest.",
         "operationId": "get_release_manifest",
         "parameters": [
           {
@@ -25309,7 +25445,7 @@
             }
           },
           {
-            "description": "An export target's name. `GET /export-targets` lists them.",
+            "description": "A name from `GET /export-targets`.",
             "in": "query",
             "name": "target",
             "required": false,
@@ -25322,12 +25458,12 @@
                   "type": "null"
                 }
               ],
-              "description": "An export target's name. `GET /export-targets` lists them.",
+              "description": "A name from `GET /export-targets`.",
               "title": "Target"
             }
           },
           {
-            "description": "An installed format's name. `GET /formats` lists them.",
+            "description": "A name from `GET /formats`.",
             "in": "query",
             "name": "format",
             "required": false,
@@ -25340,7 +25476,7 @@
                   "type": "null"
                 }
               ],
-              "description": "An installed format's name. `GET /formats` lists them.",
+              "description": "A name from `GET /formats`.",
               "title": "Format"
             }
           }
@@ -25430,7 +25566,7 @@
     },
     "/releases/{release_id}/recipe-assessment": {
       "post": {
-        "description": "Say what a draft recipe would do to this release, for one target or format.\n\nThe body is the spec itself, saved or not, in the shape a recipe is stored\nwith. The answer is every verdict the recipe receives over what the export\nwould carry \u2014 per step, class, geometry and modality, with reasons \u2014 and\nthen either the files an export of it would write (the images the format\nreads, augmented variants, each fold's images, and the labels a `fill` or\n`center_crop` resize cuts away or down) or the refusal that export would\nanswer with instead, as its error `code` and `message`. The format is run\nover what the export would hand it, into a scratch directory removed\nafterwards, so a format that leaves an image out is counted without it,\nand a layout the format refuses is reported as the export job would fail.\n\n`estimated_bytes` in the counts is an estimate and not a count: the\nrecorded sizes of the source blobs summed over the files written, null\nwhen one is missing. An export of more files, or an estimated size, than\nthe export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.\n\nA recipe problem is never an error status here. `refusal` is set exactly\nwhen an export of the same spec, with `allow_lossy=true`, would refuse it,\nand carries that refusal's code and message. Consent is not judged: an\nexport without `allow_lossy` of a lossy format, or through a cropping\nresize, is refused for the loss before the recipe, and\n`GET /releases/{release_id}/export-compatibility` is that answer.\n\nExactly one of `target` and `format`, as for export; both or neither is a\n422 `VALIDATION_ERROR`, and so is a spec that breaks the recipe grammar.\nAn unknown release is 404 `RELEASE_NOT_FOUND`, an unknown target 404\n`EXPORT_TARGET_NOT_FOUND` and an unknown format 404\n`EXPORT_FORMAT_NOT_FOUND`. A target two installed formats both declare is\n500 `EXPORT_TARGET_CONFLICT`, a mis-set export budget variable is 500\n`EXPORT_BUDGET_INVALID`, and a release whose manifest blob is gone\nis 500 `WORKSPACE_CORRUPT`.\n\nA POST because a draft is a body and not a stored name; it writes nothing\nand answers the same thing every time for the same spec.",
+        "description": "Say what a draft recipe would do to this release, for one target or format.\n\nThe body is the spec itself, saved or not. The answer is every verdict the\nrecipe receives over what the export would carry, per step, class, geometry\nand modality, with reasons, then either the files an export of it would\nwrite (source images, augmented variants, each fold's images, and the labels\na `fill` or `center_crop` resize cuts away or down) or the `code` and\n`message` that export would refuse with. The format runs over what the\nexport would hand it, into a scratch directory removed afterwards, so what\nit leaves out or refuses is counted as the job would meet it.\n\n`estimated_bytes` is the recorded sizes of the source blobs summed over the\nfiles written, null when one is missing. More files, or a larger estimate,\nthan the export budget allows is a refusal with code `EXPORT_BUDGET_EXCEEDED`.\n\nA recipe problem is never an error status here. `refusal` is set exactly\nwhen an export of the same spec, with `allow_lossy=true`, would refuse it.\nConsent is not judged: an export without `allow_lossy` is refused for a\nformat's or a cropping resize's loss before the recipe, and\n`GET /releases/{release_id}/export-compatibility` is that answer.\n\nExactly one of `target` and `format`; both or neither is 422\n`VALIDATION_ERROR`, as is a spec that breaks the recipe grammar.\n`include_class` and `exclude_class` are the export's, refused alike as 422\n`INVALID_CLASS_SELECTION`. An\nunknown release, target or format is 404 `RELEASE_NOT_FOUND`,\n`EXPORT_TARGET_NOT_FOUND` or `EXPORT_FORMAT_NOT_FOUND`. A target two\ninstalled formats both declare is 500 `EXPORT_TARGET_CONFLICT`, a mis-set\nexport budget variable 500 `EXPORT_BUDGET_INVALID`, and a release whose\nmanifest blob is gone 500 `WORKSPACE_CORRUPT`. It writes nothing and\nanswers the same every time for the same spec.",
         "operationId": "assess_recipe",
         "parameters": [
           {
@@ -25444,7 +25580,7 @@
             }
           },
           {
-            "description": "An export target's name. `GET /export-targets` lists them.",
+            "description": "A name from `GET /export-targets`.",
             "in": "query",
             "name": "target",
             "required": false,
@@ -25457,12 +25593,12 @@
                   "type": "null"
                 }
               ],
-              "description": "An export target's name. `GET /export-targets` lists them.",
+              "description": "A name from `GET /export-targets`.",
               "title": "Target"
             }
           },
           {
-            "description": "An installed format's name. `GET /formats` lists them.",
+            "description": "A name from `GET /formats`.",
             "in": "query",
             "name": "format",
             "required": false,
@@ -25475,8 +25611,32 @@
                   "type": "null"
                 }
               ],
-              "description": "An installed format's name. `GET /formats` lists them.",
+              "description": "A name from `GET /formats`.",
               "title": "Format"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Include Class",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "exclude_class",
+            "required": false,
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Exclude Class",
+              "type": "array"
             }
           }
         ],
@@ -25654,7 +25814,7 @@
     },
     "/releases/{release_id}/verify": {
       "get": {
-        "description": "Re-read and re-hash everything this release names.\n\nA report rather than a verdict, because \"is this still intact?\" has more than\ntwo useful answers and somebody looking at a damaged workspace needs the list.\n`missing` and `corrupt` are never merged: a blob that is gone was deleted out\nfrom under us, while one whose bytes no longer hash to its own name was\naltered in place, and the remedies differ.\n\n`manifest_intact` is settled first. When it is false, `checked` is zero and\nevery list is empty \u2014 an altered document is not an inventory worth walking.\n\n`cache_mismatches` is where the release row disagrees with the document it\nnames. Anything in it is a bug in this build rather than damage.\n\nA GET because it changes nothing, but it is not free: it reads every blob the\nrelease names.",
+        "description": "Re-read and re-hash everything this release names.\n\nA report rather than a verdict. `missing` and `corrupt` are never merged: a\nblob that is gone was deleted, while one whose bytes no longer hash to its\nown name was altered in place, and the remedies differ.\n\n`manifest_intact` is settled first. When it is false, `checked` is zero and\nevery list is empty: an altered document is not an inventory worth walking.\n\n`cache_mismatches` is where the release row disagrees with the document it\nnames, which is a bug in this build rather than damage.\n\nIt changes nothing, but reads every blob the release names.",
         "operationId": "verify_release",
         "parameters": [
           {

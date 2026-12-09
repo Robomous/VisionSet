@@ -825,8 +825,8 @@ untracked box is counted in `excluded_annotations` and asks for consent like any
 [`classification-dir`](#the-classification-dir-format) does, because a class directory gives a
 picture one class. Of an asset's tags, the first by class name in code-point order is kept; each
 other tag leaves its row for a `dropped` row of its own, counted in `excluded_annotations`. An
-asset with no tag to keep is not written at all and is counted in `untagged_assets`; it is
-counted in `excluded_assets` too only when it also carries a label the format drops. A non-zero
+asset with no tag to keep is not written at all and is counted in `untagged_assets`, unless a
+[class selection](#class-selection) took its every tag; it is counted in `excluded_assets` too only when it also carries a label the format drops. A non-zero
 `untagged_assets` makes the report incompatible and is named in the refusal, so either loss asks
 for consent.
 
@@ -896,6 +896,87 @@ the plugin runs (a plugin that clears its own subdirectory would otherwise take 
 when an earlier run left one behind. That is what keeps "an exporter that writes nothing reports
 zero" true, and keeps exporting twice into one directory agreeing with itself.
 
+### Class selection
+
+An export can write only some of a release's classes. `--include-class NAME` keeps the classes
+named and `--exclude-class NAME` removes them; each is repeatable and the two are never combined.
+They work with `--check`, `--json`, `--target`, `--format` and `--recipe`, and `recipe assess`
+takes the same two flags. MCP's `check_export`, `export_release` and `assess_recipe` take
+`include_classes` and `exclude_classes` as lists of names, and over REST the repeatable query
+parameters `include_class` and `exclude_class` go on `GET /releases/{id}/export-compatibility`,
+`POST /releases/{id}/recipe-assessment` and `POST /releases/{id}/export`. The browser's export
+screen does not offer it yet; the REST API does.
+
+```
+$ visionset export --project road-signs --release v1 --target yolo11 --check --exclude-class person
+CLASS  GEOMETRY  STATUS     ANNOTATIONS  ASSETS  REASON
+car    bbox      supported  1            1
+truck  bbox      supported  1            1
+Classes: 2 exported, 1 excluded by request (2 annotation(s) on 2 asset(s)). Not a loss; needs no --allow-lossy.
+Exported, in release order: car, truck.
+Excluded: person (2 on 2 asset(s)).
+ultralytics carries everything this release holds.
+```
+
+Names are resolved against the release's **frozen** classes, the ones its manifest holds, never the
+live schema, so a class renamed or removed after publishing still resolves by the name it was
+published under. The format is handed the retained classes in the release's frozen order, and
+numbers them by its own rules: the written class vocabulary of the output is authoritative. The
+YOLO dialects number the retained classes contiguously from 0 in that order, so excluding a
+middle class renumbers the ones after it. For `car`, `person` and `truck`, `--format ultralytics`
+writes `0: "car"`, `1: "person"`, `2: "truck"` in `data.yaml`; with `--exclude-class person` it
+writes `0: "car"`, `1: "truck"`. A label line `2 0.625000 0.166667 0.125000 0.166667` becomes
+`1 0.625000 0.166667 0.125000 0.166667`, and a file holding a `person` line and a `car` line keeps
+only the `car` line. Other formats number by their own rules, COCO's category ids from 1 for
+instance, so the report names the retained classes and never a number.
+
+Every asset is handed to the format, and the splits and folds are the release's own. One left
+with no label is written as a negative wherever the format writes negatives, an empty label file
+in the YOLO detection dialects. The one exception is a class-directory tree (`ultralytics`
+classify), which has no directory for an image carrying no tag and does not write it: an image
+whose every tag the selection removed is left out. That is requested too, so it is counted in
+`affected_assets` and not in `untagged_assets`, and asks no consent; an image that carried no tag
+before the selection is still counted in `untagged_assets` and still asks. The labels and tracks of
+the excluded classes are removed from what the format sees; the release is not touched, and its
+`manifest_hash` is the same afterwards. The narrowing is applied to the manifest before the plugin
+is handed it, so a [recipe](#a-recipe-at-export), class balancing and augmentation work only on the
+retained annotations. A `class_target` balance naming an excluded class is refused rather than
+planned, so a balance report never names a removed class; a uniform balance aims at the retained
+classes only.
+
+**Excluding a class is a request, not a loss.** It never appears in `excluded_annotations` or
+`excluded_assets`, never makes `compatible` false or `consent_required` true, and needs no
+`--allow-lossy`. The reverse holds as well: `allow_lossy` does not stand in for a selection and
+approves nothing about it. What the format itself cannot carry is still judged, on the narrowed
+export.
+
+A selection is refused with `INVALID_CLASS_SELECTION` (422) when a name is not a frozen class,
+when both `include` and `exclude` are given, when a name is blank, when it leaves no class, when
+it would remove every label of a release that holds labels, or when the export's recipe has a
+balance target on a class it removes. Nothing is written: the CLI prints
+`Error: ...`, exits 1 and creates no output directory, and over REST the refusal comes before a job
+exists. The queued export job carries the selection by value in its payload, as
+`class_selection: {include, exclude}`, validated before the job is created; the pre-flight and the
+worker apply the same selection.
+
+The record is `class_selection`, a key of the compatibility report: at the top level of what
+`check_export`, `export --check --json` and `GET /releases/{id}/export-compatibility` answer and of
+`visionset-export-report.json` (which a REST export writes into its archive), and under
+`compatibility` in an export's result (`export --json`, MCP's `export_release`):
+
+| Field | Meaning |
+| --- | --- |
+| `include`, `exclude` | The request as normalized: stripped, deduplicated and sorted |
+| `exported_classes` | The retained class names, in the release's frozen order |
+| `excluded_classes` | Each removed class as `{name, annotations, assets}`, in frozen order; an unused class counts zero |
+| `removed_annotations` | Annotations of the removed classes |
+| `affected_assets` | Assets that lost at least one label |
+| `removed_tracks` | Tracks of the removed classes |
+
+The key is absent, not null, for an export of every class. A report carrying a selection is
+`report_version` 5; one without writes the version it always did, 3, or 4 when a recipe reads
+labels.
+
 ### A recipe at export
 
 `ReleaseService.export(..., recipe=, recipe_name=, drivers=)` applies a [pre-processing
@@ -928,7 +1009,8 @@ disagree. `source_files` and `augmented_files` equal the export's `source_file_c
 `augmented_file_count`, because both count the images the format reads. Consent is not judged:
 the loss a lossy format or a cropping resize asks `allow_lossy` for is `check_export`'s answer.
 An unknown release or a damaged manifest still raises. Over REST it is
-`POST /releases/{id}/recipe-assessment`, with the spec as the body and the export's `target` or
+`POST /releases/{id}/recipe-assessment`, with the spec as the body, in the shape a recipe is
+stored with, and the export's `target` or
 `format`; the CLI's `recipe assess` and MCP's `assess_recipe` answer from the same call. See
 [preprocessing.md](preprocessing.md#which-step-serves-which-label).
 
@@ -2087,7 +2169,9 @@ build's JSON encoder would put a second serializer between a client and the byte
 because a document named by its own hash cannot change.
 
 **`verify` is a GET and is not free.** It changes nothing, which is what decides the method, but
-it re-reads and re-hashes every blob the release names. `missing` and `corrupt` stay separate
+it re-reads and re-hashes every blob the release names. It answers with a report rather than a
+verdict, because "is this still intact?" has more than two useful answers and somebody looking at
+a damaged workspace needs the list. `missing` and `corrupt` stay separate
 lists because they are different faults with different remedies, and `ok` is published as a
 plain field so a client does not re-derive the conjunction slightly differently from us.
 
@@ -2097,7 +2181,9 @@ else; another value is a 422 `VALIDATION_ERROR`.
 
 **A release with no split recipe has no assignment and no split report**, and that is a
 `404 NO_SPLIT_RECIPE` rather than an empty answer. No recipe means one undivided set; answering all-train would be
-indistinguishable from a real recipe that said so.
+indistinguishable from a real recipe that said so. An unknown release is the other 404,
+`RELEASE_NOT_FOUND`, and the code is what tells "there is no such release" from "that release
+divides into one fold".
 
 **Export is queued**, and this document used to record the opposite. The limit was that
 launch-and-poll needs a row to poll and a row needs a table; #328 gave the product a generic one,

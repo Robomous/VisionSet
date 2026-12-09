@@ -53,7 +53,13 @@ import typer
 
 from visionset import wire
 from visionset.cli._errors import EXIT_ANSWER_IS_NO
-from visionset.cli._exporters import pick_addressed
+from visionset.cli._exporters import (
+    ExcludeClassOption,
+    IncludeClassOption,
+    class_selection_of,
+    pick_addressed,
+    selection_lines,
+)
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -139,6 +145,8 @@ def export(
             ),
         ),
     ] = None,
+    include_class: IncludeClassOption = None,
+    exclude_class: ExcludeClassOption = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -160,6 +168,13 @@ def export(
     refuse — augmentation over a release published without a split, a step
     that cannot move a geometry the release carries, or any recipe on an export
     that writes scans.
+
+    `--include-class` or `--exclude-class`, each repeatable and never both,
+    writes only some of the release's classes, named as the release froze them.
+    The format numbers the retained classes, in the release's order, by its own
+    rules, and the release itself is unchanged. Leaving a class
+    out is requested, not lost, so it needs no `--allow-lossy`, and the report
+    records the selection and what it removed.
     """
     # A usage error rather than a domain one, so Click formats it and it exits 2:
     # nothing has been resolved yet, no workspace has been opened, and the mistake
@@ -172,6 +187,7 @@ def export(
         )
 
     with opened_workspace(workspace) as service:
+        selection = class_selection_of(include_class, exclude_class)
         # Inside the block on purpose: ``ExportFormatNotFound`` and
         # ``ExportTargetNotFound`` are ``VisionSetError``s naming every installed
         # name, and ``opened_workspace`` is what turns one into a sentence and exit 1.
@@ -189,6 +205,7 @@ def export(
                 target=addressed,
                 recipe=spec,
                 drivers=None if spec is None else preprocessing_registry.drivers(),
+                class_selection=selection,
             )
             _report(report, json_out=json_out)
             # `consent_required` is what `ReleaseService.export` gates on, and not
@@ -207,6 +224,7 @@ def export(
             target=None if addressed is None else addressed.name,
             allow_lossy=allow_lossy,
             recipe=None if spec is None else (recipe, spec),
+            class_selection=selection,
         )
         with recorded_export(Surface.CLI, service, payload) as run:
             result = ReleaseService(service, export_budget()).export(
@@ -220,6 +238,7 @@ def export(
                 recipe_name=recipe,
                 drivers=None if spec is None else preprocessing_registry.drivers(),
                 checkpoint=run.checkpoint,
+                class_selection=selection,
             )
             run.finished(result)
     if json_out:
@@ -235,6 +254,9 @@ def export(
             f"{result.augmented_file_count} augmented variant(s), "
             "written for the train fold only."
         )
+    if result.compatibility.class_selection is not None:
+        for line in selection_lines(result.compatibility.class_selection):
+            note(line)
     # On stderr with the rest of the prose, so `visionset export ... | xargs`
     # still gets exactly the directory. Named classes with a count rather than a
     # total, because "polygon, 1204" is what somebody acts on and a bare total is
@@ -333,6 +355,9 @@ def _report(report: ExportCompatibility, *, json_out: bool) -> None:
         ],
     )
 
+    if report.class_selection is not None:
+        for line in selection_lines(report.class_selection):
+            note(line)
     if report.refusal is None:
         for one in report.format_notes:
             note(one)

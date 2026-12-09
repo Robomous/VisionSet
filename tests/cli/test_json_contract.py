@@ -44,6 +44,7 @@ from tests.fixtures.samples import (
     DATASET_STATS,
     DRAFT_KEYPOINT_CLASS,
     EXPORT_COMPATIBILITY,
+    EXPORT_COMPATIBILITY_SELECTED,
     EXPORT_PREPROCESSING,
     EXPORT_RESULT,
     EXPORT_RESULT_WITH_RECIPE,
@@ -109,6 +110,7 @@ from visionset.kernel.domain import (
     EnvironmentDifference,
     ExecutorStatus,
     ExecutorVariable,
+    ExportCompatibility,
     FrameOccurrence,
     GeometryType,
     ImportedClass,
@@ -605,9 +607,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     # The compatibility report is published by all three surfaces, so it is gated like every
     # other shared shape — and the on-disk copy is checked against the wire
     # projection in `tests/kernel/test_release_service.py`, which closes the loop.
+    # Selected, so the key-set parity sees the optional `class_selection`; the
+    # unselected report that omits it is pinned by its own test.
     (
         "export_compatibility",
-        wire.export_compatibility(EXPORT_COMPATIBILITY),
+        wire.export_compatibility(EXPORT_COMPATIBILITY_SELECTED),
         models.ExportCompatibilityOut,
     ),
     (
@@ -824,6 +828,22 @@ def test_the_compatibility_report_agrees_value_for_value_with_the_rest_model() -
 
     assert rest == wire.export_compatibility(EXPORT_COMPATIBILITY)
     assert rest["untagged_assets"] == EXPORT_COMPATIBILITY.untagged_assets != 0
+
+
+@pytest.mark.parametrize(
+    "report", [EXPORT_COMPATIBILITY, EXPORT_COMPATIBILITY_SELECTED], ids=["every", "selected"]
+)
+def test_a_class_selection_is_absent_not_null_on_every_copy_of_the_report(
+    report: ExportCompatibility,
+) -> None:
+    rest = models.ExportCompatibilityOut.of(report).model_dump(mode="json")
+    on_disk = report.model_dump(mode="json", by_alias=True)
+
+    assert rest == wire.export_compatibility(report)
+    assert ("class_selection" in rest) is (report.class_selection is not None)
+    assert ("class_selection" in on_disk) is (report.class_selection is not None)
+    if report.class_selection is not None:
+        assert rest["class_selection"] == on_disk["class_selection"]
 
 
 # --- the timestamp format the parity gate depends on -------------------------

@@ -228,6 +228,11 @@ the compatibility report claimed. A fourth exporter registering into the group
 either lands a counter there or is declared as one that writes nothing - a format
 cannot be added and quietly skipped.
 
+An export's [class selection](../../releases.md#class-selection) narrows the manifest before the plugin
+is handed it, so a plugin needs no change for it: it sees only the retained classes, in the release's
+frozen order, and numbers them by its own rules, as it numbers a whole release's. The report's
+`class_selection` names the retained classes and records what was removed; it is not a loss.
+
 ## Verification matrix
 
 The [support matrix](../../support-matrix.md) rates each labeling task and cites this table for its formats.

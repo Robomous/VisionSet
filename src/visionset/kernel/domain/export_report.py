@@ -26,7 +26,7 @@ from visionset.kernel.errors import ExportReportUnreadable, ExportReportVersionU
 
 #: The newest ``report_version`` this build reads and writes. A report without
 #: the key is version 1.
-REPORT_VERSION: Final = 4
+REPORT_VERSION: Final = 5
 
 #: The first version that records a plan per written variant.
 PLANS_VERSION: Final = 2
@@ -36,6 +36,12 @@ PLANS_VERSION: Final = 2
 #: version 3 otherwise, so every export of any other recipe writes the report it
 #: always did.
 OBJECTS_VERSION: Final = 4
+
+#: The first version that can record a class selection. An export writes it
+#: only when it was asked to keep or remove classes, so an export of every class
+#: writes the version it always did, and a build that cannot read the record
+#: refuses the report by its version rather than by an unknown key.
+CLASS_SELECTION_VERSION: Final = 5
 
 
 class ExportFileMapping(BaseModel):
@@ -274,10 +280,14 @@ class ExportReport(BaseModel):
     def written(
         cls, compatibility: ExportCompatibility, preprocessing: ExportPreprocessing | None
     ) -> ExportReport:
-        """The report an export writes: version 4 when its recipe reads labels, 3 otherwise."""
+        """The version an export writes: 5 with a class selection, 4 if a recipe reads labels."""
         reads = preprocessing is not None and recipe_reads_labels(preprocessing.spec)
+        if compatibility.class_selection is not None:
+            version = CLASS_SELECTION_VERSION
+        else:
+            version = OBJECTS_VERSION if reads else OBJECTS_VERSION - 1
         return cls(
-            report_version=OBJECTS_VERSION if reads else OBJECTS_VERSION - 1,
+            report_version=version,
             compatibility=compatibility,
             preprocessing=preprocessing,
         )

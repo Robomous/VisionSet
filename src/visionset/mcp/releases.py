@@ -49,7 +49,13 @@ from visionset.formats import registry
 from visionset.jobs import export as export_job
 from visionset.jobs.inline import Surface, recorded_export
 from visionset.jobs.settings import export_budget
-from visionset.kernel.domain import ExportTarget, RecipeSpec, SplitFold, SplitRecipe
+from visionset.kernel.domain import (
+    ClassSelection,
+    ExportTarget,
+    RecipeSpec,
+    SplitFold,
+    SplitRecipe,
+)
 from visionset.kernel.ports import Exporter, resolve_target
 from visionset.kernel.services import (
     EXPORT_REPORT_FILENAME,
@@ -378,6 +384,39 @@ RecipeRef = Annotated[
 ]
 """Module-level for the ``inspect.signature`` reason."""
 
+IncludeClasses = Annotated[
+    list[str] | None,
+    Field(
+        description=(
+            "Export only these classes, by the names the release froze. "
+            "Never with `exclude_classes`."
+        )
+    ),
+]
+"""Module-level for the ``inspect.signature`` reason."""
+
+ExcludeClasses = Annotated[
+    list[str] | None,
+    Field(
+        description=(
+            "Leave these classes out, by the names the release froze. Their labels are "
+            "removed, not lost, so this needs no `allow_lossy`. Never with `include_classes`."
+        )
+    ),
+]
+"""Module-level for the ``inspect.signature`` reason."""
+
+
+def _selection(include: list[str] | None, exclude: list[str] | None) -> ClassSelection | None:
+    """The selection asked for, or ``None`` for every class.
+
+    Raises:
+        InvalidClassSelection: both lists, or a blank name.
+    """
+    if not include and not exclude:
+        return None
+    return ClassSelection.of(include=include or (), exclude=exclude or ())
+
 
 def check_export(
     project: ProjectRef,
@@ -385,6 +424,8 @@ def check_export(
     target: TargetRef = None,
     format: FormatRef = None,
     recipe: RecipeRef = None,
+    include_classes: IncludeClasses = None,
+    exclude_classes: ExcludeClasses = None,
 ) -> shapes.ExportCompatibility | Refusal:
     """Say what a target or a format would drop from a release, without writing anything.
 
@@ -405,12 +446,15 @@ def check_export(
     whatever `allow_lossy` says.
     `recipe` also checks what the export would refuse for that pre-processing recipe,
     and counts the labels a `fill` or `center_crop` resize would cut down or away.
+    `include_classes` or `exclude_classes` narrows the export; `class_selection` then
+    reports it, never as loss or consent.
 
     Details: visionset://export
     """
     if (target is None) == (format is None):
         return refused("give exactly one of target and format")
     with opened_workspace() as workspace:
+        selection = _selection(include_classes, exclude_classes)
         release = ReleaseService(workspace).resolve(project, tag)
         plugin, addressed = _addressed(target, format)
         spec = (
@@ -424,6 +468,7 @@ def check_export(
             target=addressed,
             recipe=spec,
             drivers=None if spec is None else preprocessing_registry.drivers(),
+            class_selection=selection,
         )
     return wire.export_compatibility(report)
 
@@ -492,6 +537,8 @@ def assess_recipe(
     ],
     target: TargetRef = None,
     format: FormatRef = None,
+    include_classes: IncludeClasses = None,
+    exclude_classes: ExcludeClasses = None,
 ) -> shapes.RecipeAssessment | Refusal:
     """Say what a draft pre-processing recipe would do to a release, without saving or writing it.
 
@@ -507,13 +554,15 @@ def assess_recipe(
     `balance`, `balance` gives each class's train labels `before` and `after`
     the planned variants, refused or not. A recipe problem is
     never an error here; whether the export needs `allow_lossy` is `check_export`'s
-    answer.
+    answer. `include_classes` and `exclude_classes` assess the export of only those
+    classes, as `export_release` takes them.
 
     Details: visionset://export
     """
     if (target is None) == (format is None):
         return refused("give exactly one of target and format")
     with opened_workspace() as workspace:
+        selection = _selection(include_classes, exclude_classes)
         release = ReleaseService(workspace).resolve(project, tag)
         plugin, addressed = _addressed(target, format)
         assessment = ReleaseService(workspace, export_budget()).assess_recipe(
@@ -522,6 +571,7 @@ def assess_recipe(
             spec,
             target=addressed,
             drivers=preprocessing_registry.drivers(),
+            class_selection=selection,
         )
     return wire.recipe_assessment(assessment)
 
@@ -595,6 +645,8 @@ def export_release(
         ),
     ] = False,
     recipe: RecipeRef = None,
+    include_classes: IncludeClasses = None,
+    exclude_classes: ExcludeClasses = None,
 ) -> shapes.ExportResult | Refusal:
     """Write a release to a local directory, for a target or in one of the installed formats.
 
@@ -612,8 +664,9 @@ def export_release(
     pre-processing recipe (`list_preprocessing_recipes`) and writes augmented variants for the
     train fold; an export that writes scans (`kitti`) refuses any recipe with
     `EXPORT_SOURCE_UNREADABLE`, and one that would write more files or an estimated size
-    than the export budget allows refuses with `EXPORT_BUDGET_EXCEEDED`. A report is written
-    to `dest` as `visionset-export-report.json`.
+    than the export budget allows refuses with `EXPORT_BUDGET_EXCEEDED`. `include_classes`
+    or `exclude_classes` writes only some classes; not a loss. A report
+    is written to `dest` as `visionset-export-report.json`.
 
     Details: visionset://export
     """
@@ -621,6 +674,7 @@ def export_release(
         return refused("give exactly one of target and format")
 
     with opened_workspace() as workspace:
+        selection = _selection(include_classes, exclude_classes)
         release = ReleaseService(workspace).resolve(project, tag)
         plugin, addressed = _addressed(target, format)
         spec = (
@@ -634,6 +688,7 @@ def export_release(
             target=None if addressed is None else addressed.name,
             allow_lossy=allow_lossy,
             recipe=None if spec is None else (recipe, spec),
+            class_selection=selection,
         )
         with recorded_export(Surface.MCP, workspace, payload) as run:
             result = ReleaseService(workspace, export_budget()).export(
@@ -647,6 +702,7 @@ def export_release(
                 recipe_name=recipe,
                 drivers=None if spec is None else preprocessing_registry.drivers(),
                 checkpoint=run.checkpoint,
+                class_selection=selection,
             )
             run.finished(result)
     return wire.export_result(result)

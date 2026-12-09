@@ -282,6 +282,27 @@ status; those rows are still listed with their zeros.
 a geometry list cannot see (attributes, confidence, provenance) and is true of the
 format forever; `compatible` is about the labels this release holds.
 
+## Class selection
+
+`include_classes` (keep only these) or `exclude_classes` (leave these out), never
+both, narrows an export to some of the release's classes, named as the release froze
+them; a class renamed or removed from the schema since still resolves by its frozen
+name. The format numbers the retained classes, in the release's order, by its own
+rules: the YOLO dialects from 0, so excluding the middle of `car`, `person`, `truck`
+writes `car` as 0 and `truck` as 1, while COCO numbers from 1. Every image is handed
+to the format, one left with no label written as a negative where the format writes
+negatives (a classify tree writes no untagged image), and the release is unchanged.
+`check_export`, `assess_recipe` and `export_release` take the same pair.
+
+A removal is requested, not lost: it is never in `excluded_*`, `compatible` or
+`consent_required`, so it needs no `allow_lossy`, and `allow_lossy` does not stand in
+for it. The report's `class_selection` gives the selection, the retained classes in
+order, each excluded class with the labels and assets it was removed from, and
+`removed_annotations`, `affected_assets` and `removed_tracks`. An unknown class, both
+lists, a blank name, a selection leaving no class, or no label in a labelled release,
+or a recipe balance target on a removed class refuses with `INVALID_CLASS_SELECTION`,
+and nothing is written.
+
 ## Destination
 
 `dest` must be an absolute path outside the workspace, and either missing or an empty

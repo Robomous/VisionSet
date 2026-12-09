@@ -103,6 +103,7 @@ from visionset.kernel.domain import (
     ClassCompatibility,
     ClassCount,
     ClassificationGeometry,
+    ClassSelectionAccounting,
     Cuboid3DGeometry,
     Dataset,
     DatasetChange,
@@ -1793,11 +1794,28 @@ def class_compatibility(value: ClassCompatibility) -> shapes.ClassCompatibility:
     }
 
 
+def class_selection(value: ClassSelectionAccounting) -> shapes.ClassSelection:
+    """The classes an export was asked to keep or remove, and what that removed."""
+    return {
+        "include": list(value.include),
+        "exclude": list(value.exclude),
+        "exported_classes": list(value.exported_classes),
+        "excluded_classes": [
+            {"name": one.name, "annotations": one.annotations, "assets": one.assets}
+            for one in value.excluded_classes
+        ],
+        "removed_annotations": value.removed_annotations,
+        "affected_assets": value.affected_assets,
+        "removed_tracks": value.removed_tracks,
+    }
+
+
 def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibility:
     """What a format would drop from a release. The same document on all three
     surfaces — attached to a refusal, carried on a result, written into the
-    output."""
-    return {
+    output. ``class_selection`` is absent, not null, from an export of every
+    class, as it is from the report the export writes."""
+    document: shapes.ExportCompatibility = {
         "release_id": str(value.release_id),
         "format": value.format_name,
         "target": value.target,
@@ -1823,6 +1841,9 @@ def export_compatibility(value: ExportCompatibility) -> shapes.ExportCompatibili
         "uncarried": [one.value for one in value.uncarried],
         "format_notes": list(value.format_notes),
     }
+    if value.class_selection is not None:
+        document["class_selection"] = class_selection(value.class_selection)
+    return document
 
 
 def recipe_step(value: Step) -> shapes.RecipeStep:

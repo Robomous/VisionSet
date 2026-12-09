@@ -55,6 +55,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Preview a split before publishing | **no** | **no** | `release split-preview` | `preview_split` |
 | See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |
+| Export only some of a release's classes | **no** | `include_class` / `exclude_class` on `POST /releases/{id}/export`, `GET /releases/{id}/export-compatibility` and `POST /releases/{id}/recipe-assessment` | `export --include-class` / `--exclude-class`, `recipe assess` | `include_classes` / `exclude_classes` on `export_release`, `check_export`, `assess_recipe` |
 | Preprocessing recipes | yes | yes | `recipe ...` | `*_preprocessing_recipe` |
 | Render one asset through a recipe spec | yes, the recipe editor | `POST /projects/{id}/preprocessing-preview` | `recipe preview` | **no** |
 | Assess a draft recipe against a release | no | `POST /releases/{id}/recipe-assessment` | `recipe assess` | `assess_recipe` |
@@ -63,6 +64,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Create or revoke API tokens | - | - | `token ...` | - |
 | Back up, verify and restore a workspace | - | - | `workspace backup`, `workspace verify`, `workspace restore` | `backup_workspace`, `verify_workspace`, `restore_workspace` |
 | Start the server | - | - | `server` | - |
+
+The browser's export screen does not offer a class selection yet; the REST API does.
 
 "yes" in the browser column means there is a screen for it; the REST column is the complete
 surface, and a dash means the step does not exist on that surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
