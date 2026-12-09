@@ -152,7 +152,6 @@ import {
   withChoice,
   detecting,
   toolFor,
-  drawableGeometries,
   withClass,
   withPoint,
   withTolerance,
@@ -177,7 +176,8 @@ import {
   type AnnotatorView,
   type PointCloudView,
 } from "@visionset/annotator/react";
-import { WireFormatError, parseAssetDescriptor, parseSchema } from "@visionset/annotator";
+import { WireFormatError, parseAssetDescriptor } from "@visionset/annotator";
+import { carriedAcross } from "./carriedTool";
 import { ArrowLeft, ArrowUpRight, Box, CheckCheck, ChevronRight, CloudAlert, CloudCheck, CloudUpload, Eye, Hand, ListChecks, Loader2, MonitorSmartphone, Redo2, SkipForward, Sparkles, TriangleAlert, Undo2 } from "lucide-react";
 import {
   useCallback,
@@ -781,34 +781,27 @@ function JobScreen({
    * different query with no data, this component falls through to
    * `LoadingState`, and everything `Workspace` was holding is gone.
    *
-   * That is what would make `activateClass(declared.name)` a promise the page
-   * could not keep after adding a class: it would be armed and then discarded a
-   * few hundred milliseconds later by the very refetch the re-pin causes, so "you
-   * are drawing with it now" would be false in exactly the flow it was written
-   * for — and nothing would say so, because the field would simply read `Select`
-   * again.
+   * Held in `Workspace`, `activateClass(declared.name)` after adding a class
+   * would be armed and then discarded by the very refetch the re-pin causes, so
+   * "you are drawing with it now" would be false, with the field silently
+   * reading `Select` again.
    *
-   * Surviving a remount is not surviving navigation: a real change of frame
-   * (`armedFor` below) puts the editor back in Select, unless the viewer opted
-   * into keeping the drawing tool and the destination can still draw with it —
-   * see `carriedAcross`. Interactive AI is disarmed either way, because its
-   * session lives in the per-frame `Workspace`.
+   * A real change of frame (`armedFor` below) returns to Select unless the
+   * viewer opted into keeping the tool and the destination can draw with it
+   * (`carriedAcross`). AI is disarmed either way: its session is per frame.
    */
   const [activeClass, setActiveClass] = useState<string | null>(null);
 
   /**
    * Which of the held class's shapes to draw, when it accepts more than one.
    *
-   * Beside `activeClass` and at the same scope, deliberately: they are one
-   * decision read two ways, and a preference kept at a scope those query keys
-   * could move would be lost by a mutation with nothing on screen to say so —
-   * the `ui-capabilities` rule the drawing class already lives under.
+   * Beside `activeClass` and at the same scope: they are one decision read two
+   * ways, and a scope the query keys could move would lose it silently — the
+   * `ui-capabilities` rule the drawing class already lives under.
    *
-   * A *preference*, never the answer. `toolFor` resolves it against what the
-   * class actually accepts and falls back when it cannot be honoured, so this
-   * being stale is harmless and an active tool the class forbids is
-   * unrepresentable. `null` means no preference, which is the state a schema of
-   * one-shape classes never leaves.
+   * A *preference*, never the answer: `toolFor` resolves it against what the
+   * class accepts, so a stale value is harmless and a tool the class forbids is
+   * unrepresentable. `null` means no preference.
    */
   const [activeTool, setActiveTool] = useState<Tool | null>(null);
 
@@ -878,12 +871,9 @@ function JobScreen({
   const index = chosen ?? assetPositionOf(assets.data, initialAssetId);
   const asset = assets.data?.[index];
 
-  // The frame the drawing tool was last settled for. Keyed on the asset id rather
-  // than on `chosen` or the remount, so an autosave, a refetch, a loading
-  // fallthrough or a re-pin — none of which change the frame — keep the tool, and
-  // a refused save, which never moves `chosen`, keeps it too. Adjusted during
-  // render rather than in an effect so the destination's first paint is already
-  // in its settled tool.
+  // Keyed on the asset id, not on `chosen` or the remount, so autosave, refetch,
+  // re-pin and a refused save keep the tool. Adjusted in render so the new
+  // frame's first paint is already settled.
   const [armedFor, setArmedFor] = useState<string | null>(null);
   if (asset !== undefined && asset.id !== armedFor) {
     setArmedFor(asset.id);
@@ -1008,33 +998,6 @@ function JobScreen({
           })}
     />
   );
-}
-
-/**
- * What of the held drawing tool a destination frame can keep, or `null` for Select.
- *
- * Only the manual class and shape: the class must be declared, draw something,
- * and the frame must declare `annotate`. A held shape the class cannot draw is
- * dropped rather than left for `toolFor` to reinterpret.
- */
-function carriedAcross(
-  schema: unknown,
-  destination: BatchAsset,
-  activeClass: string | null,
-  activeTool: Tool | null,
-): { readonly labelClass: string; readonly tool: Tool | null } | null {
-  if (activeClass === null || schema === undefined || !declares(destination, ASSET_ACTION.annotate)) return null;
-  let declared;
-  try {
-    declared = parseSchema(schema).classes.find((one) => one.name === activeClass);
-  } catch (error) {
-    if (!(error instanceof WireFormatError)) throw error;
-    return null;
-  }
-  if (declared === undefined) return null;
-  const drawable: readonly Tool[] = drawableGeometries(declared);
-  if (drawable.length === 0) return null;
-  return { labelClass: activeClass, tool: activeTool !== null && drawable.includes(activeTool) ? activeTool : null };
 }
 
 interface WorkspaceProps {
@@ -1468,12 +1431,10 @@ function Workspace({
   /**
    * Which model this project suggests through, when there is more than one.
    *
-   * **Remembered per project, and never substituted.** It survives leaving the
-   * editor and coming back — which is the whole point of remembering it — and is
-   * used again only while it is still a candidate for the held class. Once it is
-   * gone, not downloaded, or draws nothing the class holds, no model is in use
-   * and the bar asks for a pick (`pick-model`) rather than sending the click to
-   * another model (#1657). With nothing remembered, the first candidate is used.
+   * **Remembered per project, never substituted.** Used again only while it is
+   * still a candidate for the held class; otherwise no model is in use and the
+   * bar asks for a pick (`pick-model`). With nothing remembered, the first
+   * candidate is used.
    *
    * `readPref`/`writePref` rather than server state: it is a view preference in
    * `prefs.ts`'s own sense — a choice about this browser, not a fact about the
@@ -1495,11 +1456,10 @@ function Workspace({
   const sessionKinds = detectClass === undefined ? [] : allowedGeometriesFor(detectClass);
   /*
     The bar's list: only what is ready, answers the ask, and draws a shape this
-    class holds (`suggestModels`). A click goes through the remembered model when
-    the list has it, the list's first when nothing is remembered, and nowhere
-    otherwise — the bar asks for a pick. Where the list is empty — every point
-    model draws something this class cannot hold — there is no model to click
-    through, and the tool says so instead of sending a click that would be refused.
+    class holds (`suggestModels`). A click goes through the remembered model, or
+    the first when none is remembered; otherwise the bar asks for a pick. An empty
+    list means no model draws a shape this class holds, and the tool says so
+    rather than send a click that would be refused.
   */
   const listing = suggestModels(connections.data?.items, sessionKinds, catalog);
   const candidates = listing.outline;
