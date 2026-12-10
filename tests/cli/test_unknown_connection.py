@@ -56,7 +56,7 @@ COMMANDS = [
 
 def _refusal(root: Path, args: tuple[str, ...], ref: str, *, as_json: bool) -> tuple[int, str, str]:
     argv = tuple(ref if part == "{ref}" else part for part in args)
-    result = run(root, *argv, *(("--json",) if as_json and args[1] != "delete" else ()))
+    result = run(root, *argv, *(("--json",) if as_json else ()))
     return result.exit_code, result.stdout.replace(ref, "REF"), result.stderr.replace(ref, "REF")
 
 
@@ -79,7 +79,7 @@ def test_an_unknown_connection_is_refused_the_same_way_at_every_call_site(
 
     assert exit_code == 1
     assert f"Error: {MESSAGES[kind]}" in stderr
-    if as_json and command != "delete":
+    if as_json:
         assert json.loads(stdout) == {
             "error": {
                 "code": "INFERENCE_CONNECTION_NOT_FOUND",

@@ -18,7 +18,6 @@ from typing import Any
 from unittest.mock import patch
 from uuid import UUID, uuid4
 
-from tests.cli._flow import run as cli_run
 from tests.cli._flow import runner
 from tests.mcp._flow import call as mcp_call
 from tests.mcp._flow import call_destructive as mcp_call_destructive
@@ -581,9 +580,8 @@ class CliVerbs:
         return _validation(self._fold(code, body, lambda found: _answer(self, found)))
 
     def connection_delete(self, ref: str, *, confirm: bool = True) -> Outcome:
-        done = cli_run(self.world.root, "inference", "delete", ref, "--yes")
-        assert done.exit_code == 0, done.output
-        return _removed(self)
+        code, body = self._connection_run("delete", ref, *(["--yes"] if confirm else []))
+        return self._fold(code, body, lambda _: _removed(self))
 
     def connection_download(
         self, ref: str, *, repair: bool = False, transfer_fails: bool = False
@@ -865,7 +863,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "empty",
         "connection_delete",
         {"ref": MISSING_ID},
-        ("sdk", "rest", "mcp"),
+        ALL,
         refusal="INFERENCE_CONNECTION_NOT_FOUND",
         prepare=_made("det", **LOCAL),
     ),
@@ -874,7 +872,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "empty",
         "connection_delete",
         {"ref": "det", "confirm": False},
-        ("mcp",),
+        ("mcp", "cli"),
         refusal="CONFIRMATION_REQUIRED",
         prepare=_made("det", **LOCAL),
     ),

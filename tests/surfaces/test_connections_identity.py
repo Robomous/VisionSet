@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from tests.cli._flow import run as cli_run
 from tests.surfaces import _world as world_
 from tests.surfaces.families import connections
 from tests.surfaces.test_cross_surface_parity import SCENARIOS, run_scenario
@@ -87,20 +86,6 @@ def test_a_download_before_and_after_differ_in_what_the_connection_declares(
 
     assert "check_integrity" not in before_actions
     assert "check_integrity" in after_actions
-
-
-def test_the_cli_delete_has_no_json_so_a_refusal_is_its_exit_code_and_nothing_removed(
-    tmp_path: Path,
-) -> None:
-    scenario = BY_NAME["connection-delete-unknown"]
-    world = world_.build(tmp_path / "ws", scenario.stage)
-    assert scenario.prepare is not None
-    scenario.prepare(world)
-
-    refused = cli_run(world.root, "inference", "delete", connections.UNKNOWN, "--yes")
-
-    assert refused.exit_code == 1
-    assert [c["name"] for c in connections._stored(world)] == ["det"]
 
 
 def test_an_unconfirmed_mcp_delete_removes_nothing(
