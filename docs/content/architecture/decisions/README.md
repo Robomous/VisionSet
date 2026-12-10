@@ -73,6 +73,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [Three-dimensional labels are calibrated image labels](three-dimensional-labels-are-calibrated-image-labels.md) | A 3D label belongs to an image asset, in its sensor frame, with calibration stored per source. Point clouds are a separate modality, not admitted by adding a geometry, and their labels are read in the frame their source declares. |
 
+## Depth maps
+
+| Page | The rule |
+| --- | --- |
+| [A depth map is a per-asset raster, not an annotation](a-depth-map-is-a-per-asset-raster-not-an-annotation.md) | Depth is one dense metric raster per image asset, in metres along the sensor's forward axis, with non-finite pixels as the invalid value; it is never an annotation, a geometry kind or a modality. Depth stays unsupported, and a quantising export is lossy. |
+
 ## Tracking across frames
 
 | Page | The rule |
