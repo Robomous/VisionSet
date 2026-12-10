@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from tests.cli._flow import run as cli_run
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import Outcome, ok
 from tests.surfaces._world import LANE, SIGN, World
@@ -409,12 +408,8 @@ class CliVerbs:
         )
 
     def draft_discard(self: Any, project: str, kind: str, times: int) -> Outcome:
-        # `schema draft clear` has no `--json`: success is the exit code, and what it did is read
-        # back through the kernel. A refusal there is only a sentence on stderr, so no scenario
-        # sends the CLI one (see test_schemas_identity).
         for _ in range(times):
-            result = cli_run(
-                self.world.root,
+            code, body = self._run(
                 "schema",
                 "draft",
                 "clear",
@@ -423,7 +418,9 @@ class CliVerbs:
                 "--kind",
                 kind,
             )
-            assert result.exit_code == 0, result.output
+            answer = self._fold(code, body, lambda found: ok(cleared=found["cleared"]))
+            if "refused" in answer:
+                return answer
         return _view(self, stored=stored_drafts(self.world))
 
     def draft_publish(
@@ -980,7 +977,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         "schema",
         "draft_discard",
         {"project": GONE, "kind": "curated", "times": 1},
-        ("sdk", "rest", "mcp"),
+        ALL,
         refusal="PROJECT_NOT_FOUND",
     ),
     Scenario(
