@@ -704,17 +704,13 @@ MIN_VISIBLE: Final = AugmentParameter(
 )
 """``mosaic``'s share of a box's area its tile must keep for the box to be kept."""
 
-MAX_DENSITY: Final = AugmentParameter(
-    name="max_density",
-    kind=ParameterKind.FLOAT,
-    default=0.3,
-    minimum=0.0,
-    maximum=0.7,
-    exclusive_minimum=True,
-    description=(
-        "Each variant blends every pixel toward a uniform light grey haze (200 of 255) by a "
-        "share drawn from (0, max_density]."
-    ),
+MAX_DENSITY: Final = _float(
+    "max_density",
+    0.3,
+    0.01,
+    0.7,
+    "Each variant blends every pixel toward a uniform light grey haze (200 of 255) by a "
+    "share drawn from (0, max_density].",
 )
 
 

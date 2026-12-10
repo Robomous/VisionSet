@@ -244,7 +244,7 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
         "drivers": ("pillow",),
         "preview": True,
-        "parameters": (INERT_AMOUNT, ("max_density", "float", 0.3, 0.0, 0.7, True, False)),
+        "parameters": (INERT_AMOUNT, ("max_density", "float", 0.3, 0.01, 0.7, False, False)),
     },
 }
 for _entry in EXPECTED.values():

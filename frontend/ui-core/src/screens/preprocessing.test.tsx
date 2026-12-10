@@ -1463,22 +1463,24 @@ describe("what the recipe makes for the release it was opened from", () => {
       expect(within(dialog).queryByTestId("recipe-preview-key")).toBeNull();
     });
 
-    it("lists each label a step cut, with the class and the step", async () => {
+    it("lists each label a step cut, hid or hazed, with the class and the step", async () => {
       const dialog = await openOnVariant({
         losses: [
           { annotation_id: ASSET_A, label_class: "car", step: "rotate", dropped: true },
           { annotation_id: ASSET_C, label_class: "dog", step: "resize", dropped: false },
           { annotation_id: ASSET_D, label_class: "cat", step: "coarse_dropout", dropped: false },
           { annotation_id: ASSET_C, label_class: "dog", step: "rotate", dropped: true },
+          { annotation_id: ASSET_B, label_class: "clear", step: "fog", dropped: false },
         ],
       });
       const losses = await within(dialog).findByTestId("recipe-preview-losses");
-      expect(losses.textContent).toContain("3 labels affected");
+      expect(losses.textContent).toContain("4 labels affected");
       expect(within(losses).getAllByTestId("recipe-preview-loss").map((one) => one.textContent)).toEqual([
         "car: cut away by Tilt",
         "dog: cut down by the resize",
         "cat: hidden by Cutout",
         "dog: cut away by Tilt",
+        "clear: hazed by Fog",
       ]);
     });
 

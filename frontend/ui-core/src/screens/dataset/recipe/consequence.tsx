@@ -171,10 +171,11 @@ function plainValue(value: boolean | number | string): string {
   return typeof value === "number" ? String(Number(value.toFixed(3))) : String(value);
 }
 
-const LOSS_VERBS = { cut: "cut away", clipped: "cut down", hidden: "hidden" } as const;
+const LOSS_VERBS = { cut: "cut away", clipped: "cut down", hidden: "hidden", hazed: "hazed" } as const;
 
 function lossVerb(loss: PreprocessingPreview["losses"][number]): string {
   if (loss.step === "coarse_dropout") return LOSS_VERBS.hidden;
+  if (loss.step === "fog") return LOSS_VERBS.hazed;
   return loss.dropped ? LOSS_VERBS.cut : LOSS_VERBS.clipped;
 }
 

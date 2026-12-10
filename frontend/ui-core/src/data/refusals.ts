@@ -495,6 +495,14 @@ function describeLostAssets(lost: LostAssets): string[] {
   return sentences;
 }
 
+/** The lossy consent's title: what kind of loss it asks about. Fog keeps every shape and only hazes tags. */
+export function consentTitle(lost: readonly ClassCompatibility[] | null, assets: LostAssets, details: readonly string[], detailsOnly: boolean): string {
+  if (detailsOnly) return "Some label details cannot be exported";
+  const hazedOnly =
+    lost !== null && lost.length > 0 && lost.every((one) => one.augmented_by === "fog") && assets.untagged === 0 && assets.modalities.length === 0 && details.length === 0;
+  return hazedOnly ? "Some tags may not survive the recipe's fog" : "Some shapes cannot be exported";
+}
+
 /** `"boxes"`, or `"box"` for exactly one; a geometry the build has no word for stays raw. */
 function geometryNoun(geometry: string, count: number): string {
   const table: Record<string, string> = count === 1 ? GEOMETRY_LABELS : GEOMETRY_PLURALS;
@@ -558,7 +566,8 @@ function classDrops(
     recipe.push(`The recipe's ${crops} resize would leave ${cut}.`);
   }
   const hidden = augmented.filter((one) => one.augmented_by === "coarse_dropout");
-  const trimmed = augmented.filter((one) => one.augmented_by !== "coarse_dropout");
+  const hazed = augmented.filter((one) => one.augmented_by === "fog");
+  const trimmed = augmented.filter((one) => one.augmented_by !== "coarse_dropout" && one.augmented_by !== "fog");
   if (trimmed.length > 0) {
     const ops = listed([...new Set(trimmed.map((one) => one.augmented_by))].map((one) => `${one}`));
     const cut = listed(summed(trimmed, (status) => (status === "degraded" ? "cut down" : "cut away")));
@@ -567,6 +576,10 @@ function classDrops(
   if (hidden.length > 0) {
     const covered = listed(summed(hidden, (status) => (status === "degraded" ? "partly hidden" : "hidden past keeping")));
     recipe.push(`The recipe's coarse_dropout would leave ${covered} in its variants.`);
+  }
+  if (hazed.length > 0) {
+    const veiled = listed(summed(hazed, () => "under a haze a weather or visibility class may not survive"));
+    recipe.push(`The recipe's fog would leave ${veiled} in its variants.`);
   }
   if (recipe.length === 0) return sentence;
   return refused.length === 0 ? recipe.join(" ") : `${sentence} ${recipe.join(" ")}`;

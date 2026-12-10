@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./errors.js";
-import { describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
+import { consentTitle, describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
 
 describe("refusalProse — browser target refusals", () => {
   it("explains that this device is positive-point only, without inventing a server-error sentence", () => {
@@ -87,6 +87,19 @@ describe("describeTargetDrops — a lossy augmentation", () => {
   it("says hidden, not cut, for the labels a dropout's rectangles cover", () => {
     const sentence = describeTargetDrops(yolo, [row("dropped", 4, "coarse_dropout"), row("degraded", 2, "coarse_dropout")]);
     expect(sentence).toBe("The recipe's coarse_dropout would leave 4 boxes hidden past keeping and 2 boxes partly hidden in its variants.");
+  });
+
+  it("says hazed, not cut, for the tags fog keeps whole", () => {
+    const sentence = describeTargetDrops(yolo, [row("degraded", 6, "fog", "classification_tag")]);
+    expect(sentence).toBe("The recipe's fog would leave 6 tags under a haze a weather or visibility class may not survive in its variants.");
+  });
+
+  it("titles a consent about fog's hazed tags as tags, not shapes, and keeps the shapes title otherwise", () => {
+    const none = { untagged: 0, modalities: [] };
+    expect(consentTitle([row("degraded", 6, "fog", "classification_tag")], none, [], false)).toBe("Some tags may not survive the recipe's fog");
+    expect(consentTitle([row("degraded", 6, "fog", "classification_tag"), row("dropped", 1, "rotate")], none, [], false)).toBe("Some shapes cannot be exported");
+    expect(consentTitle([row("degraded", 6, "fog", "classification_tag")], { untagged: 1, modalities: [] }, [], false)).toBe("Some shapes cannot be exported");
+    expect(consentTitle([], none, ["x"], true)).toBe("Some label details cannot be exported");
   });
 
   it("keeps the target's losses, the crop's and the augmentation's apart", () => {

@@ -12,6 +12,7 @@ from collections.abc import Callable
 from uuid import UUID
 
 import pytest
+from pydantic import ValidationError
 from tests.fixtures.augmentation_goldens import (
     GEOMETRY_HEIGHT,
     GEOMETRY_WIDTH,
@@ -126,6 +127,14 @@ def test_a_showcase_draw_is_each_step_at_its_declared_strength() -> None:
     dropout = showcase(AugmentOp.COARSE_DROPOUT, holes=2, max_size=0.3)
     assert isinstance(dropout, CoarseDropoutDraw)
     assert [(hole.width, hole.height) for hole in dropout.holes] == [(0.3, 0.3)] * 2
+
+
+def test_fog_refuses_a_density_too_small_to_draw_and_draws_above_zero_at_its_floor() -> None:
+    with pytest.raises(ValidationError, match="max_density"):
+        AugmentStep(op=AugmentOp.FOG, params={"max_density": 5e-324})
+    floor = AugmentStep(op=AugmentOp.FOG, params={"max_density": 0.01})
+    seeds = [*SEEDS, b"\0" * 32]
+    assert all(0.0 < sample_step(floor, seed).density <= 0.01 for seed in seeds)  # type: ignore[union-attr]
 
 
 def test_a_parameter_bounds_the_draw_it_names() -> None:

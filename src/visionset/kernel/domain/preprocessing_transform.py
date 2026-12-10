@@ -367,16 +367,16 @@ class TransformedView(BaseModel):
 
     @property
     def augment_clipped_count(self) -> int:
-        """How many variant copies of labels a lossy augmentation cut down and kept."""
+        """How many variant copies of labels an augmentation cut down, or hazed, and kept."""
         return sum(not loss.dropped for file in self.files for loss in file.augment_losses)
 
 
 class PreviewLoss(BaseModel):
-    """A label a step cut away (``dropped``) or cut down and kept, on the shown image.
+    """A label a step cut away (``dropped``), or cut down, hid or hazed, on the shown image.
 
     ``step`` is the step's name: ``resize`` for a cropping resize, which every
-    image of the asset loses alike, or the augmentation's op, which cut this
-    variant alone.
+    image of the asset loses alike, or the augmentation's op, which affected
+    this variant alone; ``fog`` keeps an image-level tag whole under a haze.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

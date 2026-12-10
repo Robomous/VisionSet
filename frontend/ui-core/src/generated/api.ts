@@ -8168,10 +8168,11 @@ export interface components {
         };
         /**
          * PreviewLossOut
-         * @description A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.
+         * @description A label a step cut away (`dropped`), or cut down, hid or hazed and kept, on the shown image.
          *
          *     `step` is `resize` for a cropping resize, which every image of the asset
-         *     loses alike, or the augmentation's `op`, which cut the shown variant alone.
+         *     loses alike, or the augmentation's `op`, which affected the shown variant
+         *     alone; `fog` keeps an image-level tag whole under a haze.
          */
         PreviewLossOut: {
             /**

@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 
 import { asApiError } from "../../data/errors";
 import { Alert, AlertDescription, AlertTitle, FieldError } from "@robomous/ui-core";
-import { describeClassCount, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
+import { consentTitle, describeClassCount, describeLostDetails, describeTargetDrops, jobFailureProse, lostAssets, lostClasses, lostDetails, refusalProse } from "../../data/refusals";
 import { EmptyState, ErrorState } from "../../patterns/AsyncStates";
 import { ExportTargetSelect } from "../../patterns/ExportTargetSelect";
 import { saveBlob } from "../download";
@@ -299,7 +299,7 @@ function Consent({
   const detailsOnly = chosen !== undefined && shapesKept && details.length > 0;
   return (
     <Alert variant="destructive" data-testid="lossy-consent">
-      <AlertTitle>{detailsOnly ? "Some label details cannot be exported" : "Some shapes cannot be exported"}</AlertTitle>
+      <AlertTitle>{consentTitle(lost, whole, details, detailsOnly)}</AlertTitle>
       <AlertDescription>
         {/* The sentence names the target and the counts when the 409
             carried its report; without one, the vocabulary's own line. */}
