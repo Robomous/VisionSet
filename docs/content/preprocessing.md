@@ -705,6 +705,10 @@ that a second such op does not invent its own:
 - A driver that cannot take donors is refused for the op with `PreprocessingDriverNotFound`: the
   optional `donors` keyword is introspected as `draw` is.
 
+Which later multi-image operations this contract admits, and which it does not, is decided in
+[the #1251 amendment](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste).
+None of them is registered.
+
 ### Changing pixel values: colour, tone and camera
 
 The ops that change pixel values keep every pixel where it is, so each
