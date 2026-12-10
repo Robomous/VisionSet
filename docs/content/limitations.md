@@ -74,6 +74,14 @@ evidence ids and no `target` report.
   a label. A move, a zoom, a shear or a crop drops a lane or a keypoint set it carries partly off
   the picture rather than clipping it, and the crops refuse an image-level tag. See
   [pre-processing](preprocessing.md#choosing-the-window-from-the-labels).
+- **`mosaic` is boxes only, over a train fold of at least four images.** It composes a 2x2 tiling of
+  the base and three other train images of the release, for axis-aligned boxes and the
+  `ultralytics`, `coco` and `voc` formats; a polygon, mask, rotated box, keypoint set, lane or tag, any
+  other format and a release whose train fold holds frames of a sequence are refused. A box under
+  `min_visible` of its area on its tile is discarded, and the recipe needs `allow_lossy`. It must be
+  the first augmentation, takes no `balance`, has no preview of a variant, and picks donors only from
+  the same release's train fold. MixUp, CutMix and Copy-Paste (#1251) are not implemented. See
+  [pre-processing](preprocessing.md#composing-four-images-what-survives-the-tiles).
 - **A mirror does not swap left and right keypoints.** A keypoint spec declares names and a
   skeleton, never left/right pairs, so under a pose target `hflip` and `vflip` are refused over
   keypoints, and without one they mirror the coordinates only.
@@ -265,7 +273,6 @@ Each is absent today. Listing one here says only that it is not supported.
 A maintainer approved these on 2026-12-01 as deferred past 0.1.0, and they are public future work.
 Each is absent today, and approval sets no date or release.
 
-- Mosaic augmentation (#1250)
 - MixUp, CutMix and Copy-Paste augmentation (#1251)
 - Advanced geometric augmentation packs (#1252)
 - Plugin directory submissions (#1269): the listing materials and the provider routes are

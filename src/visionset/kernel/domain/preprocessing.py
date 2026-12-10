@@ -173,6 +173,7 @@ class AugmentOp(StrEnum):
     RANDOM_CROP = "random_crop"
     RANDOM_RESIZED_CROP = "random_resized_crop"
     OBJECT_SAFE_CROP = "object_safe_crop"
+    MOSAIC = "mosaic"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -233,6 +234,9 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     AugmentOp.RANDOM_RESIZED_CROP: PIXEL_GEOMETRIES
     - {GeometryType.CLASSIFICATION_TAG, GeometryType.OBB},
     AugmentOp.OBJECT_SAFE_CROP: PIXEL_GEOMETRIES - {GeometryType.CLASSIFICATION_TAG},
+    # Four pictures share one canvas: only an axis-aligned box keeps its meaning
+    # through the cover-fit scale and the cut at its tile's edge.
+    AugmentOp.MOSAIC: frozenset({GeometryType.BBOX}),
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
@@ -247,6 +251,7 @@ CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.RANDOM_CROP,
         AugmentOp.RANDOM_RESIZED_CROP,
         AugmentOp.OBJECT_SAFE_CROP,
+        AugmentOp.MOSAIC,
     }
 )
 
@@ -385,7 +390,10 @@ class AugmentOperation(BaseModel):
     at its declared strength. ``reads_labels`` says its draw is chosen from the
     labels as well as the seed, so a variant's identity carries the digest of
     the :class:`~visionset.kernel.domain.preprocessing_plan.ObjectSnapshot` it
-    read. Every collection is a tuple in its vocabulary's
+    read. ``reads_donors`` says it composes other train images of the release
+    into the variant, so a variant's identity carries the digest of the
+    :class:`~visionset.kernel.domain.preprocessing_plan.MosaicSnapshot` naming
+    them. Every collection is a tuple in its vocabulary's
     declaration order, so the serialized registry is byte-stable.
     """
 
@@ -403,6 +411,7 @@ class AugmentOperation(BaseModel):
     drivers: tuple[str, ...]
     preview: bool
     reads_labels: bool = False
+    reads_donors: bool = False
 
     def parameter(self, name: str) -> AugmentParameter | None:
         """The declared parameter of that name, if the operation has one."""
@@ -665,6 +674,21 @@ OBJECT_MIN_SIZE: Final = _float(
     "to hold the first one. The variant is the window's size.",
 )
 
+MIN_VISIBLE: Final = AugmentParameter(
+    name="min_visible",
+    kind=ParameterKind.FLOAT,
+    default=0.25,
+    minimum=0.0,
+    maximum=1.0,
+    exclusive_minimum=True,
+    description=(
+        "Each variant tiles four train images around a centre drawn in the middle half of "
+        "the canvas, each scaled to cover its tile and cut at its edge; a box keeps at least "
+        "this share of its area or is dropped."
+    ),
+)
+"""``mosaic``'s share of a box's area its tile must keep for the box to be kept."""
+
 
 def _operation(
     op: AugmentOp,
@@ -676,6 +700,7 @@ def _operation(
     parameters: tuple[AugmentParameter, ...] = (),
     loss: LossPolicy = LossPolicy.LOSSLESS,
     reads_labels: bool = False,
+    reads_donors: bool = False,
 ) -> AugmentOperation:
     return AugmentOperation(
         op=op,
@@ -688,8 +713,10 @@ def _operation(
         semantics=semantics,
         loss=loss,
         drivers=("pillow",),
-        preview=True,
+        # A preview shows one asset, and a step composing others has none beside it.
+        preview=not reads_donors,
         reads_labels=reads_labels,
+        reads_donors=reads_donors,
     )
 
 
@@ -809,6 +836,16 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             parameters=(OBJECT_MIN_SIZE,),
             loss=LossPolicy.LOSSY,
             reads_labels=True,
+        ),
+        _operation(
+            AugmentOp.MOSAIC,
+            family=AugmentFamily.SPATIAL,
+            amount=_INERT_AMOUNT,
+            tasks=frozenset({Task.DETECT}),
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(MIN_VISIBLE,),
+            loss=LossPolicy.LOSSY,
+            reads_donors=True,
         ),
     )
 }
@@ -1035,6 +1072,23 @@ class RecipeSpec(BaseModel):
                         f"object_safe_crop comes before {op.value} in a recipe holding both: "
                         "it chooses its window from the labels where the resize left them"
                     )
+        if AugmentOp.MOSAIC in ops:
+            if ops[0] is not AugmentOp.MOSAIC:
+                raise ValueError(
+                    f"mosaic comes after {ops[0].value} in a recipe holding both: it composes "
+                    "the images where the resize left them, and only a resize may precede it"
+                )
+            for op in ops[1:]:
+                if op not in PIXEL_VALUE_OPS and op is not AugmentOp.COARSE_DROPOUT:
+                    raise ValueError(
+                        f"mosaic and {op.value} cannot share a recipe: after a mosaic only steps "
+                        "that change pixel values, or coarse_dropout, may run"
+                    )
+            if self.balance is not None:
+                raise ValueError(
+                    "a balance counts each variant as a copy of its image's labels, and a "
+                    "mosaic variant holds four images' labels; drop the balance or the mosaic"
+                )
         if self.variants_per_asset >= 1 and not ops:
             raise ValueError(
                 "variants_per_asset asks for augmented outputs and no augmentation "
@@ -1096,6 +1150,11 @@ def variant_seed(recipe_hash: str, content_hash: str, k: int, objects: str | Non
 def recipe_reads_labels(spec: RecipeSpec) -> bool:
     """Whether a step of ``spec`` chooses its draw from the labels as well as the seed."""
     return any(step.operation.reads_labels for step in spec.steps if isinstance(step, AugmentStep))
+
+
+def recipe_reads_donors(spec: RecipeSpec) -> bool:
+    """Whether a step of ``spec`` composes other train images of the release into a variant."""
+    return any(step.operation.reads_donors for step in spec.steps if isinstance(step, AugmentStep))
 
 
 def brightness_contrast_factors(seed: bytes, amount: float) -> tuple[float, float]:

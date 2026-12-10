@@ -36,7 +36,10 @@ export const FITS: readonly { readonly value: ResizeChoice; readonly label: stri
  * parameters are the catalog's (`GET /augmentation-operations`), so an op this
  * build has no words for still gets a row, under its own id.
  */
-const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly title: string; readonly body?: string }>> = {
+/** `effect` replaces the sentence the op's declared semantics would give, for an op that sentence would misdescribe. */
+const OP_COPY: Partial<
+  Record<AugmentOp, { readonly label: string; readonly title: string; readonly body?: string; readonly effect?: string }>
+> = {
   hflip: { label: "Flip", title: "Mirrors left to right" },
   brightness_contrast: { label: "Brightness", title: "Darker or lighter", body: "Each variant shifts brightness and contrast, by up to its amount." },
   rot90: { label: "Rotate", title: "Quarter turns" },
@@ -92,6 +95,12 @@ const OP_COPY: Partial<Record<AugmentOp, { readonly label: string; readonly titl
     title: "Keeps a window that holds at least one labelled object whole",
     body: "The window is placed from each image's own labels, so it runs before any step that moves them. Other labels it cuts are trimmed or dropped, so the export asks first. An image with no labels gets a centred window. Image-level tags are refused.",
   },
+  mosaic: {
+    label: "Mosaic",
+    title: "Tiles the image with three others from the training split",
+    effect: "Its boxes move with the tile they land in.",
+    body: "Each variant is four training images in a 2×2 grid, so it needs at least four, and runs before any step that moves a label. Boxes under the share kept, or cut by their tile, are dropped or trimmed, so the export asks first. Only boxes, written as YOLO, COCO or VOC. The preview shows the original only.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {
@@ -118,7 +127,7 @@ export interface OpWords {
 /** The row's words: this build's copy where it has some, the catalog's declaration otherwise. */
 export function opWords(op: string, operation: AugmentOperation | undefined): OpWords {
   const copy = OP_COPY[op as AugmentOp];
-  const effect = operation === undefined ? undefined : SEMANTICS_WORDS[operation.semantics];
+  const effect = copy?.effect ?? (operation === undefined ? undefined : SEMANTICS_WORDS[operation.semantics]);
   const family = operation === undefined ? undefined : FAMILY_WORDS[operation.family];
   return {
     label: copy?.label ?? op,

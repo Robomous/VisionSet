@@ -1356,6 +1356,7 @@ class AugmentOperation(TypedDict):
     drivers: list[str]
     preview: bool
     reads_labels: bool
+    reads_donors: bool
 
 
 @closed
@@ -1479,6 +1480,7 @@ class ExportFileMapping(TypedDict):
     exported_sha256: str
     variant: int | None
     objects: str | None
+    mosaic: str | None
 
 
 @closed
@@ -1534,6 +1536,7 @@ class ReplayedPlan(TypedDict):
     content_hash: str
     variant: int
     objects: str | None
+    mosaic: str | None
     draws: list[SampledDraw]
 
 
@@ -1550,6 +1553,7 @@ class PlanKey(TypedDict):
     content_hash: str
     variant: int
     objects: str | None
+    mosaic: str | None
 
 
 @closed

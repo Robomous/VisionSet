@@ -25,6 +25,13 @@ class PreprocessingDriver(Protocol):
     geometry transform moved the annotations by — and a driver applies exactly
     that. A driver whose ``apply`` takes no ``draw`` is still called, without
     it, and must then derive the same draw with ``sample_step(step, seed)``.
+
+    A step that composes other images - ``mosaic`` - is applied only by a driver
+    whose ``apply`` also takes ``donors``, a keyword outside this signature so
+    no existing driver stops matching it: the donor images' bytes, through the
+    recipe's resize already, in the order the plan's snapshot names them. The
+    kernel refuses the step for any other driver with
+    ``PreprocessingDriverNotFound``; see :func:`accepts_donors`.
     """
 
     step_kinds: frozenset[str]
@@ -42,12 +49,21 @@ class PreprocessingDriver(Protocol):
 
 def accepts_draw(driver: PreprocessingDriver) -> bool:
     """Whether ``driver.apply`` takes ``draw``, the keyword the port gained with plans."""
+    return _accepts(driver, "draw")
+
+
+def accepts_donors(driver: PreprocessingDriver) -> bool:
+    """Whether ``driver.apply`` takes ``donors``, the images a composing step reads."""
+    return _accepts(driver, "donors")
+
+
+def _accepts(driver: PreprocessingDriver, keyword: str) -> bool:
     try:
         parameters = inspect.signature(driver.apply).parameters.values()
     except (TypeError, ValueError):
         return False
     return any(
-        parameter.name == "draw" or parameter.kind is inspect.Parameter.VAR_KEYWORD
+        parameter.name == keyword or parameter.kind is inspect.Parameter.VAR_KEYWORD
         for parameter in parameters
     )
 

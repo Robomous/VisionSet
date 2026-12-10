@@ -132,6 +132,7 @@ class UltralyticsExporter:
     """Writes a release as an Ultralytics dataset, for the task the manifest implies."""
 
     format_name = "ultralytics"
+    writes_composites = True
 
     #: A label row is a class index and coordinates, and a class tree is a
     #: directory name: attributes, confidence and per-annotation provenance are

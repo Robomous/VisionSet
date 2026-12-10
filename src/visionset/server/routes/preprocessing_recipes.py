@@ -162,7 +162,8 @@ def preview_preprocessing(
     `ASSET_NOT_FOUND`. A step that cannot transform a geometry the asset carries
     is 409 `PREPROCESSING_STEP_UNSUPPORTED_GEOMETRY`, and a step needing a source
     size the asset never recorded, or an asset whose bytes are gone, is 409
-    `EXPORT_SOURCE_UNREADABLE`. `target` narrows the labels as an export to it
+    `EXPORT_SOURCE_UNREADABLE`; a `mosaic` variant is 422
+    `AUGMENTATION_PREVIEW_UNSUPPORTED`. `target` narrows the labels as an export to it
     does; an unknown one is 404 `EXPORT_TARGET_NOT_FOUND`, and one two installed
     formats declare 500 `EXPORT_TARGET_CONFLICT`. A rendered image in
     an encoding this server cannot name is 422 `UNSUPPORTED_MEDIA`, and a step

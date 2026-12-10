@@ -33,10 +33,19 @@
     "AssetNotWritable": [
       "VisionSetError"
     ],
+    "AugmentationDonorsInsufficient": [
+      "VisionSetError"
+    ],
     "AugmentationIncompatible": [
       "VisionSetError"
     ],
+    "AugmentationPreviewUnsupported": [
+      "VisionSetError"
+    ],
     "AugmentationRequiresSplit": [
+      "VisionSetError"
+    ],
+    "AugmentationTracksUnsupported": [
       "VisionSetError"
     ],
     "BackgroundJobNotFound": [
@@ -552,8 +561,11 @@
     "AssetNotInJob": "ASSET_NOT_IN_JOB",
     "AssetNotJudged": "ASSET_NOT_JUDGED",
     "AssetNotWritable": "ASSET_NOT_WRITABLE",
+    "AugmentationDonorsInsufficient": "AUGMENTATION_DONORS_INSUFFICIENT",
     "AugmentationIncompatible": "AUGMENTATION_INCOMPATIBLE",
+    "AugmentationPreviewUnsupported": "AUGMENTATION_PREVIEW_UNSUPPORTED",
     "AugmentationRequiresSplit": "AUGMENTATION_REQUIRES_SPLIT",
+    "AugmentationTracksUnsupported": "AUGMENTATION_TRACKS_UNSUPPORTED",
     "BackgroundJobNotFound": "BACKGROUND_JOB_NOT_FOUND",
     "BackupDestinationRefused": "BACKUP_DESTINATION_REFUSED",
     "BackupVerificationFailed": "BACKUP_VERIFICATION_FAILED",

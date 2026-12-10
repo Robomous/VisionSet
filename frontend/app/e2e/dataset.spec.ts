@@ -182,6 +182,7 @@ function augmentation(op: Wire["AugmentOp"], family: Wire["AugmentFamily"], sema
     drivers: ["pillow"],
     preview: true,
     reads_labels: false,
+    reads_donors: false,
   };
 }
 

@@ -4962,7 +4962,8 @@ class AugmentOperationOut(BaseModel):
     and `modalities` are what it can serve; anything not listed is refused.
     `drivers` names the built-in drivers that apply it, and `preview` whether a
     preview's `showcase` can show it at its declared strength. `reads_labels`
-    says it chooses its draw from the image's labels too.
+    says it chooses its draw from the image's labels too, `reads_donors` from
+    other train images.
     """
 
     op: AugmentOp
@@ -4977,6 +4978,7 @@ class AugmentOperationOut(BaseModel):
     drivers: list[str]
     preview: bool
     reads_labels: bool
+    reads_donors: bool
 
     @classmethod
     def of(cls, operation: AugmentOperation) -> Self:
@@ -4993,6 +4995,7 @@ class AugmentOperationOut(BaseModel):
             drivers=list(operation.drivers),
             preview=operation.preview,
             reads_labels=operation.reads_labels,
+            reads_donors=operation.reads_donors,
         )
 
 

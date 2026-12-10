@@ -48,6 +48,7 @@ from visionset.kernel.domain import (
     geometry_needs_calibration,
     normalize_name,
     recipe_hash,
+    recipe_reads_donors,
     recipe_usage,
     require_calibration,
     require_image,
@@ -55,6 +56,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import (
     AssetNotFound,
+    AugmentationPreviewUnsupported,
     ConstraintViolated,
     ExportSourceUnreadable,
     InvalidName,
@@ -255,7 +257,16 @@ class PreprocessingRecipeService:
             PreprocessingDriverNotFound: no driver in ``drivers`` applies a step.
             UnsupportedMedia: the rendered bytes are not a JPEG, PNG or WebP, or
                 the asset is a point cloud, which no recipe transforms.
+            AugmentationPreviewUnsupported: ``variant`` is an augmented one and
+                a step composes other train images, which one asset does not hold.
         """
+        composes = recipe_reads_donors(spec)
+        if composes and variant > 0:
+            raise AugmentationPreviewUnsupported(
+                "A step of this recipe composes four train images of a release into each "
+                "variant, and a preview shows one asset, so it can show the base image only. "
+                "Check the export to see what its variants hold."
+            )
         with self._workspace.unit_of_work() as uow:
             self._require_project(uow, project_id)
             asset = uow.assets.get(asset_id)
@@ -288,7 +299,7 @@ class PreprocessingRecipeService:
             spec,
             SplitAssignment(train=(asset.id,)),
             showcase=showcase,
-            counts={asset.id: spec.variants_per_asset},
+            counts={asset.id: 0 if composes else spec.variants_per_asset},
         )
         file = next(one for one in view.files if one.variant == variant)
         spec_hash = recipe_hash(spec)

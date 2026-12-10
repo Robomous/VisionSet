@@ -40,6 +40,7 @@ from visionset.kernel.ports.point_cloud_processor import (
 from visionset.kernel.ports.point_segmenter import PointSegmenter
 from visionset.kernel.ports.preprocessing import (
     PreprocessingDriver,
+    accepts_donors,
     accepts_draw,
     driver_for,
     driver_name,
@@ -79,6 +80,7 @@ __all__ = [
     "PointCloudReading",
     "PointSegmenter",
     "PreprocessingDriver",
+    "accepts_donors",
     "accepts_draw",
     "driver_for",
     "driver_name",

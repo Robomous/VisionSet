@@ -2049,6 +2049,37 @@ class AugmentationRequiresSplit(VisionSetError):
     """
 
 
+class AugmentationDonorsInsufficient(VisionSetError):
+    """A recipe composing train images met a train fold with too few to compose.
+
+    A ``mosaic`` variant tiles its base with three other train images, chosen
+    from the distinct images of the release's train fold, and a fold holding
+    fewer than three beside the base has nothing to choose. Raised at pre-flight
+    and again at export, before anything is written; the remedy is a release
+    whose train fold holds more images, or a recipe without the step.
+    """
+
+
+class AugmentationPreviewUnsupported(VisionSetError):
+    """A preview asked for an augmented variant of a step one asset cannot show.
+
+    A ``mosaic`` variant composes its base with three other train images of a
+    release, and a preview renders one asset of a project with no release or
+    fold behind it. Its base variant still renders; what an augmented one holds
+    is answered by the export's pre-flight and report instead.
+    """
+
+
+class AugmentationTracksUnsupported(VisionSetError):
+    """A recipe composing train images met a train fold holding frames of a sequence.
+
+    A composed variant tiles four images into one, and a track's observations
+    or a source's frame positions name one image each; neither says what a
+    tile of a frame beside three other pictures is. Refused rather than written
+    with the identity dropped, before anything is written.
+    """
+
+
 class PreprocessingStepUnsupportedGeometry(VisionSetError):
     """A recipe step met an annotation geometry it cannot transform.
 

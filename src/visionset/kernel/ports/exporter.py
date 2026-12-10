@@ -171,6 +171,11 @@ class Exporter(Protocol):
     # ``coco-panoptic`` writes masks and polygons as panoptic segments. A recipe's steps are
     # then judged over those labels as ``resolve_augmentation`` judges the kind.
 
+    # Optional, read with ``getattr``: ``writes_composites: bool`` says the format
+    # writes every box of an image composed from several train images, such as a
+    # ``mosaic`` variant, as an independent object with no sequence or track
+    # identity. A recipe step that reads donors is refused for a format without it.
+
     # Optional, read through :func:`supported_modalities_of`:
     # ``supported_modalities: frozenset[str]`` names the asset modalities this
     # format can write. A plain ``str`` set, matching ``Asset.modality``: a

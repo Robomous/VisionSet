@@ -22,6 +22,8 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    MosaicDonor,
+    MosaicSnapshot,
     ObjectSnapshot,
     RecipeSpec,
     ResizeStep,
@@ -458,7 +460,19 @@ def test_brightness_contrast_scales_a_flat_image_by_the_kernels_brightness_facto
 _OBJECTS = ObjectSnapshot(width=40, height=30, boxes=((2.0, 5.0, 6.0, 9.0),))
 
 
+_DONORS = (_png((20, 10), (0, 90, 0)), _png((12, 30), 50, "L"), _png((30, 30), (0, 0, 220)))
+
+
 def _applied(step: AugmentStep, source: bytes, *, seed: bytes, variant: int) -> bytes:
+    if step.operation.reads_donors:
+        width, height = _open(source).size
+        donors = tuple(
+            MosaicDonor(content_hash=f"{index:02x}" * 32, width=one.width, height=one.height)
+            for index, one in enumerate(map(_open, _DONORS), start=1)
+        )
+        mosaic = MosaicSnapshot(width=width, height=height, donors=donors)
+        draw = sample_step(step, seed, mosaic=mosaic)
+        return AUGMENT.apply(step, source, seed=seed, variant=variant, draw=draw, donors=_DONORS)
     if not step.operation.reads_labels:
         return AUGMENT.apply(step, source, seed=seed, variant=variant)
     draw = sample_step(step, seed, objects=_OBJECTS)

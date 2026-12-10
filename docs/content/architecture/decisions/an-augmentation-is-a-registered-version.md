@@ -175,3 +175,38 @@ function of `(recipe, content hash, snapshot, k)`, and every other plan stays a 
 `object_safe_crop` v1 is the first such operation. What it guarantees, how it falls back and what
 it refuses are in
 [Choosing the window from the labels](../../preprocessing.md#choosing-the-window-from-the-labels).
+
+## Amendment: operations that compose other images
+
+Accepted with [#1250](https://github.com/Robomous/VisionSet/issues/1250), which shipped `mosaic`.
+The paragraphs above are left as they were decided; this is what changed.
+
+**An explicitly versioned operation may depend on several sources.** The registry declares it, as
+`reads_donors`, so no surface infers it. Its plan is a function of
+`(recipe, content hash, donor snapshot, k)`, and every other plan stays what it was, byte for byte.
+
+- **The donors are a snapshot chosen upstream.** `MosaicSnapshot` holds the canvas and the content
+  hash and size of three other images. A pure function, `select_donors`, chooses them from the
+  release's train-fold base images - sorted by content hash, the base left out - and the variant's
+  own seed, and `sample_plan` takes the result as an input; it never selects. No set order, clock
+  or global random source reaches the choice.
+- **The pool is the train fold, and nothing else.** A validation or test image is never a donor,
+  and a pool too small, or a train fold holding frames of a sequence, is a typed refusal before any
+  write.
+- **The snapshot is part of the identity.** The variant's key is `<hash>-mos<digest>-aug<k>`,
+  the digest the sha256 of the snapshot's canonical bytes under its own domain tag, while the seed
+  stays the one of `(recipe, content hash, k)`: the donors follow from it, so they cannot be part
+  of it. A recipe that composes nothing keeps its seeds, keys and plans.
+- **One plan, carried.** The plan carries the snapshot and the placements it drew, and every
+  consumer reads it; the pixel driver is handed the draw and the donor images the snapshot names,
+  and chooses nothing. A driver whose `apply` takes no donors is refused for the op.
+- **The report records the donors.** An export whose recipe composes images writes report version
+  6, each plan carrying its snapshot and each mapping row its digest, so a replay re-derives the
+  plan from the report alone; every other export writes the version it did, and earlier versions
+  still read.
+- **A format declares it can write one.** `writes_composites` says an exporter writes a composed
+  image's boxes as plain objects with no sequence identity; an op that composes images is refused
+  for a format without it.
+
+`mosaic` v1 is the first such operation, and the contract a later multi-image operation builds on is
+in [Composing four images](../../preprocessing.md#composing-four-images-what-survives-the-tiles).

@@ -49,10 +49,19 @@ export function verdictsByStep(entries: readonly StepCompatibility[]): ReadonlyM
 
 /** Every operation on at its newest version and defaults, with the one variant that asks for them. */
 export function probeSpec(operations: readonly AugmentOperation[]): RecipeSpec {
+  return probing(operations, (operation) => operation.reads_donors !== true);
+}
+
+/** The operations that compose other images, alone: the recipe rules refuse them beside a step that moves a label. */
+export function composingProbeSpec(operations: readonly AugmentOperation[]): RecipeSpec {
+  return probing(operations, (operation) => operation.reads_donors === true);
+}
+
+function probing(operations: readonly AugmentOperation[], keep: (operation: AugmentOperation) => boolean): RecipeSpec {
   return {
     target: null,
     steps: inRecipeOrder(
-      latestOperations(operations).map((operation) => {
+      latestOperations(operations).filter(keep).map((operation) => {
         const step = newAugment(operation);
         return { kind: "augment" as const, op: step.op, amount: Number(step.amount), version: step.version, params: {} };
       }),
@@ -81,7 +90,9 @@ export function useAssessments(release: Release | undefined, target: string | un
   const draft = useRecipeAssessment(release?.id, target, settled, specKey);
   const probe = probeSpec(operations);
   const probed = useRecipeAssessment(release?.id, target, probe.steps.length === 0 ? null : probe, JSON.stringify(probe));
-  const verdicts = new Map(target === undefined ? [] : verdictsByStep(probed.data?.resolution ?? []));
+  const composing = composingProbeSpec(operations);
+  const composed = useRecipeAssessment(release?.id, target, composing.steps.length === 0 ? null : composing, JSON.stringify(composing));
+  const verdicts = new Map(target === undefined ? [] : [...verdictsByStep(probed.data?.resolution ?? []), ...verdictsByStep(composed.data?.resolution ?? [])]);
   const held = new Set<string>(settled?.steps.flatMap((step) => (step.kind === "augment" ? [step.op] : [])) ?? []);
   for (const [step, verdict] of target === undefined ? [] : verdictsByStep(draft.data?.resolution ?? [])) {
     if (held.has(step)) verdicts.set(step, verdict);

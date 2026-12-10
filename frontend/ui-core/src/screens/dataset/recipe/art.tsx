@@ -172,6 +172,16 @@ export function OpArt({ op, amount = 0.2, className }: { readonly op: AugmentOp;
             <rect x={-PW / 2} y={-PH / 2} width={PW} height={PH} rx={4} className="vs-recipe-art-move fill-background" style={{ opacity: Math.min(0.8, reach * 1.4) }} />
           </g>
         </>
+      ) : op === "mosaic" ? (
+        <>
+          {[-1, 1].flatMap((column) =>
+            [-1, 1].map((row) => (
+              <g key={`${column}${row}`} transform={`translate(${93 + column * 11.75} ${24 + row * 7.75}) scale(0.25)`}>
+                <Photo clip={`${id}m${column}${row}`} />
+              </g>
+            )),
+          )}
+        </>
       ) : (
         <>
           <g transform="translate(93 24) scale(0.5)">

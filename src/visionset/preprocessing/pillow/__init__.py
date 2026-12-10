@@ -24,7 +24,7 @@ from __future__ import annotations
 import hashlib
 import io
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Final, assert_never
 
@@ -46,6 +46,8 @@ from visionset.kernel.domain import (
     HflipDraw,
     HueSaturationDraw,
     JpegDraw,
+    MosaicDraw,
+    MosaicTile,
     MotionBlurDraw,
     NoiseDraw,
     ObjectSafeCropDraw,
@@ -255,7 +257,11 @@ class PillowAugmentDriver:
     ``random_resized_crop`` resample through the inverse of the kernel's
     :func:`spatial_map` onto the canvas it names, the bare canvas the draw's
     fill: nearest for a map that moves whole pixels, which is then an exact
-    copy, and bilinear otherwise.
+    copy, and bilinear otherwise. ``mosaic`` takes the three donor images as
+    ``donors``, already through the recipe's resize, and pastes each source's
+    tile of its draw: the source resized to the tile's scaled size as a resize
+    step resizes, then cut at the tile's crop offset. A donor is converted to
+    the base's mode, and the result is encoded in the base's format.
 
     Every other op keeps the canvas and every pixel's position. Alpha is carried
     untouched except where ``coarse_dropout`` fills a hole, which is opaque. A
@@ -291,6 +297,7 @@ class PillowAugmentDriver:
             AugmentOp.RANDOM_CROP,
             AugmentOp.RANDOM_RESIZED_CROP,
             AugmentOp.OBJECT_SAFE_CROP,
+            AugmentOp.MOSAIC,
         )
     )
 
@@ -302,8 +309,13 @@ class PillowAugmentDriver:
         seed: bytes,
         variant: int,
         draw: StepDraw | None = None,
+        donors: Sequence[bytes] = (),
     ) -> bytes:
-        """The variant this draw describes for one augmentation, in the source's format."""
+        """The variant this draw describes for one augmentation, in the source's format.
+
+        ``donors`` are the images a ``mosaic`` draw composes beside this one, in
+        the order its plan's snapshot names them; every other draw ignores them.
+        """
         if not isinstance(step, AugmentStep):
             raise TypeError(f"{type(self).__name__} applies augment steps, not {step.kind!r}")
         if variant != 0:
@@ -317,8 +329,48 @@ class PillowAugmentDriver:
         with decoded.image as source:
             if isinstance(draw, JpegDraw):
                 return _compressed(source, decoded, draw.quality)
+            if isinstance(draw, MosaicDraw):
+                return _encode(_composed(source, draw, donors), decoded)
             result = source if draw is None else _augmented(source, draw)
             return _encode(result, decoded)
+
+
+def _composed(source: Image.Image, draw: MosaicDraw, donors: Sequence[bytes]) -> Image.Image:
+    if len(donors) != len(draw.tiles) - 1:
+        raise ValueError(
+            f"a mosaic composes {len(draw.tiles) - 1} donor images, and {len(donors)} were given"
+        )
+    pictures = [source]
+    for donor in donors:
+        with _decode(donor).image as decoded:
+            pictures.append(decoded.convert(source.mode))
+    canvas = Image.new(source.mode, source.size, _pad_colour(source.mode, 0))
+    for tile in draw.tiles:
+        if tile.width == 0 or tile.height == 0:
+            continue
+        with _visible(pictures[tile.source], tile) as cut:
+            canvas.paste(cut, (tile.x, tile.y))
+    return canvas
+
+
+def _visible(picture: Image.Image, tile: MosaicTile) -> Image.Image:
+    # Only the window a tile shows is resampled: scaling a long, thin donor whole
+    # to cover a tile can need orders of magnitude more pixels than the canvas.
+    across = tile.scaled_width / picture.width
+    down = tile.scaled_height / picture.height
+    window = (
+        tile.crop_x / across,
+        tile.crop_y / down,
+        (tile.crop_x + tile.width) / across,
+        (tile.crop_y + tile.height) / down,
+    )
+    scaled = (tile.scaled_width, tile.scaled_height)
+    return picture.resize(
+        (tile.width, tile.height),
+        _resample(picture.size, scaled),
+        box=window,
+        reducing_gap=None,
+    )
 
 
 def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
@@ -380,6 +432,8 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return filled
         case ShadowDraw(strength=strength, degrees=degrees):
             return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
+        case MosaicDraw():
+            raise AssertionError("a mosaic draw is applied with its donors before this")
         case (
             TranslateDraw()
             | ZoomDraw()

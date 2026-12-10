@@ -121,7 +121,7 @@ export const checkAugmentFamily: Check<Schemas["AugmentFamily"]> =
   /*#__PURE__*/ oneOf(["spatial", "photometric"] as const);
 
 export const checkAugmentOp: Check<Schemas["AugmentOp"]> =
-  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow", "translate", "zoom", "shear", "random_crop", "random_resized_crop", "object_safe_crop"] as const);
+  /*#__PURE__*/ oneOf(["hflip", "brightness_contrast", "rot90", "vflip", "rotate", "hue_saturation", "gamma", "grayscale", "channel_shift", "autocontrast", "gaussian_blur", "motion_blur", "noise", "jpeg", "downscale", "coarse_dropout", "shadow", "translate", "zoom", "shear", "random_crop", "random_resized_crop", "object_safe_crop", "mosaic"] as const);
 
 export const checkParameterKind: Check<Schemas["ParameterKind"]> =
   /*#__PURE__*/ oneOf(["float", "int", "bool"] as const);
@@ -142,7 +142,7 @@ export const checkTask: Check<Schemas["Task"]> =
   /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
-  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
 
 export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
@@ -574,7 +574,7 @@ export const checkRecipeRefusalOut: Check<Schemas["RecipeRefusalOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
 
 export const checkReasonCode: Check<Schemas["ReasonCode"]> =
-  /*#__PURE__*/ openOneOf(["modality_unsupported", "geometry_unsupported", "task_unsupported", "semantics_unrepresentable", "driver_unavailable", "loss_requires_consent", "requires_split", "unknown_combination"] as const);
+  /*#__PURE__*/ openOneOf(["modality_unsupported", "geometry_unsupported", "task_unsupported", "semantics_unrepresentable", "driver_unavailable", "loss_requires_consent", "requires_split", "unknown_combination", "format_unsupported"] as const);
 
 export const checkVerdict: Check<Schemas["Verdict"]> =
   /*#__PURE__*/ oneOf(["supported", "conditional", "refused"] as const);
