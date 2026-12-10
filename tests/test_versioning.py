@@ -20,7 +20,7 @@ def declared_version() -> str:
 
 def test_version_file_is_the_release(declared_version: str) -> None:
     """Pinned, so a bump is a deliberate edit in two places. See `docs/content/releasing.md`."""
-    assert declared_version == "0.1.0"
+    assert declared_version == "0.2.0"
 
 
 def test_installed_distribution_reports_the_declared_version(declared_version: str) -> None:
