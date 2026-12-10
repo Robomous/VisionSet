@@ -52,6 +52,7 @@ const TARGETS = [
     format: "dummy",
     tasks: [],
     geometries: ["bbox", "polygon"],
+    depth: false,
     hints: NO_HINTS,
   },
   {
@@ -61,6 +62,7 @@ const TARGETS = [
     format: "ultralytics",
     tasks: ["detect", "segment", "classify", "pose"],
     geometries: ["bbox", "polygon", "classification_tag"],
+    depth: false,
     hints: HINTS,
   },
   {
@@ -70,6 +72,7 @@ const TARGETS = [
     format: "ultralytics",
     tasks: ["detect"],
     geometries: ["bbox"],
+    depth: false,
     hints: HINTS,
   },
   {
@@ -79,6 +82,7 @@ const TARGETS = [
     format: "yolov5-yaml",
     tasks: ["detect"],
     geometries: ["bbox"],
+    depth: false,
     hints: HINTS,
   },
 ];

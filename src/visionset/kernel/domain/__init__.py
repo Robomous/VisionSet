@@ -172,6 +172,7 @@ from visionset.kernel.domain.depth import (
     ray_to_z_loss,
     read_depth,
 )
+from visionset.kernel.domain.depth_transform import depth_carried
 from visionset.kernel.domain.events import (
     AnnotationOperation,
     AnnotationsWritten,
@@ -427,6 +428,7 @@ from visionset.kernel.domain.prediction import (
 from visionset.kernel.domain.preprocessing import (
     ABERRATION_MAX_PIXELS,
     AMOUNT,
+    AUGMENT_DEPTH,
     AUGMENT_GEOMETRIES,
     AUGMENT_OPERATIONS,
     CROPPING_STRATEGIES,
@@ -439,6 +441,7 @@ from visionset.kernel.domain.preprocessing import (
     OCCLUDABLE_GEOMETRIES,
     PIXEL_GEOMETRIES,
     PIXEL_VALUE_OPS,
+    RESIZE_DEPTH,
     RESIZE_GEOMETRIES,
     SHOWCASE_SEED,
     THREE_D,
@@ -449,6 +452,7 @@ from visionset.kernel.domain.preprocessing import (
     AugmentStep,
     BalancePolicy,
     ClassBalance,
+    DepthRule,
     LossPolicy,
     ParameterKind,
     ParameterValue,
@@ -460,6 +464,8 @@ from visionset.kernel.domain.preprocessing import (
     augment_operation,
     augment_operations,
     brightness_contrast_factors,
+    depth_dropped_by,
+    depth_resampled_by,
     recipe_hash,
     recipe_reads_donors,
     recipe_reads_labels,
@@ -632,6 +638,7 @@ from visionset.kernel.domain.raster_mask import (
 from visionset.kernel.domain.recipe_assessment import (
     RecipeAssessment,
     RecipeCounts,
+    RecipeDepth,
     RecipeRefusal,
 )
 from visionset.kernel.domain.release import (
@@ -1156,8 +1163,10 @@ __all__ = [
     "TargetFamily",
     "Task",
     "TARGET_NAME_PATTERN",
+    "AUGMENT_DEPTH",
     "AUGMENT_GEOMETRIES",
     "CROPPING_STRATEGIES",
+    "RESIZE_DEPTH",
     "RESIZE_GEOMETRIES",
     "EVERY_GEOMETRY",
     "PIXEL_GEOMETRIES",
@@ -1187,6 +1196,7 @@ __all__ = [
     "AugmentFamily",
     "AugmentOperation",
     "AugmentParameter",
+    "DepthRule",
     "LossPolicy",
     "ParameterKind",
     "ParameterValue",
@@ -1267,6 +1277,9 @@ __all__ = [
     "MosaicSnapshot",
     "MosaicTile",
     "mosaic_visible",
+    "depth_carried",
+    "depth_dropped_by",
+    "depth_resampled_by",
     "recipe_reads_donors",
     "select_donors",
     "sample_step",
@@ -1324,6 +1337,7 @@ __all__ = [
     "RecipeUsage",
     "RecipeAssessment",
     "RecipeCounts",
+    "RecipeDepth",
     "RecipeRefusal",
     "recipe_usage",
     "EXPORT_JOB_TYPE",

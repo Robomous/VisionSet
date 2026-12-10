@@ -109,6 +109,7 @@ const LANE_TARGET: Wire["ExportTargetOut"] = {
   format: "openlane",
   geometries: ["polyline"],
   tasks: [],
+  depth: false,
   hints: { augmentation_common: false, trainer_resizes: false },
 };
 
@@ -179,6 +180,7 @@ function augmentation(op: Wire["AugmentOp"], family: Wire["AugmentFamily"], sema
     tasks: ["detect", "segment"],
     semantics,
     loss: "lossless",
+    depth: family === "photometric" ? "unchanged" : "resampled",
     drivers: ["pillow"],
     preview: true,
     reads_labels: false,
@@ -231,6 +233,7 @@ function assessment(body: Wire["RecipeSpecBody"], target: string | null): Wire["
     format: "openlane",
     resolution,
     balance: null,
+    depth: null,
     counts: refused ? null : { source_files: 3, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
     refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "rot90 cannot move polyline labels." } : null,
   };

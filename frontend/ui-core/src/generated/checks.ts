@@ -132,6 +132,9 @@ export const checkParameterKind: Check<Schemas["ParameterKind"]> =
 export const checkAugmentParameterOut: Check<Schemas["AugmentParameterOut"]> =
   /*#__PURE__*/ object({ "default": [true, either([isBoolean, isInteger, isNumber] as const)], "description": [true, isString], "exclusive_minimum": [true, isBoolean], "inert": [true, isBoolean], "kind": [true, checkParameterKind], "maximum": [true, either([isInteger, isNumber, isNull] as const)], "minimum": [true, either([isInteger, isNumber, isNull] as const)], "name": [true, isString] } as const);
 
+export const checkDepthRule: Check<Schemas["DepthRule"]> =
+  /*#__PURE__*/ oneOf(["unchanged", "resampled", "dropped"] as const);
+
 export const checkGeometryType: Check<Schemas["GeometryType"]> =
   /*#__PURE__*/ oneOf(["bbox", "obb", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
 
@@ -145,7 +148,7 @@ export const checkTask: Check<Schemas["Task"]> =
   /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
-  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "depth": [true, checkDepthRule], "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
 
 export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
@@ -582,6 +585,9 @@ export const checkBalanceReportOut: Check<Schemas["BalanceReportOut"]> =
 export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
   /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "estimated_bytes": [true, either([isInteger, isNull] as const)], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
 
+export const checkRecipeDepthOut: Check<Schemas["RecipeDepthOut"]> =
+  /*#__PURE__*/ object({ "dropped_by": [true, arrayOf(isString)], "maps": [true, isInteger], "resampled_by": [true, arrayOf(isString)], "written": [true, isBoolean] } as const);
+
 export const checkRecipeRefusalOut: Check<Schemas["RecipeRefusalOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
 
@@ -595,7 +601,7 @@ export const checkStepCompatibilityOut: Check<Schemas["StepCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "geometry": [true, either([checkGeometryType, isNull] as const)], "label_class": [true, either([isString, isNull] as const)], "message": [true, isString], "modality": [true, either([oneOf(["image", "point_cloud"] as const), isNull] as const)], "reasons": [true, arrayOf(checkReasonCode)], "step": [true, isString], "verdict": [true, checkVerdict], "version": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkRecipeAssessmentOut: Check<Schemas["RecipeAssessmentOut"]> =
-  /*#__PURE__*/ object({ "balance": [true, either([checkBalanceReportOut, isNull] as const)], "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "balance": [true, either([checkBalanceReportOut, isNull] as const)], "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "depth": [true, either([checkRecipeDepthOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
 
 export const checkLabelKind: Check<Schemas["LabelKind"]> =
   /*#__PURE__*/ openOneOf(["classification", "bbox", "obb", "polygon", "mask", "lane", "keypoints", "image_3d", "scan", "text", "panoptic"] as const);

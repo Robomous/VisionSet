@@ -5164,9 +5164,12 @@ export interface components {
          *     `drivers` names the built-in drivers that apply it, and `preview` whether a
          *     preview's `showcase` can show it at its declared strength. `reads_labels`
          *     says it chooses its draw from the image's labels too, `reads_donors` from
-         *     other train images.
+         *     other train images. `depth` is what it does to an image's depth map:
+         *     `unchanged`, `resampled` nearest-neighbour with the picture, or `dropped`
+         *     from its variants.
          */
         AugmentOperationOut: {
+            depth: components["schemas"]["DepthRule"];
             /** Drivers */
             drivers: string[];
             family: components["schemas"]["AugmentFamily"];
@@ -6390,6 +6393,24 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * DepthRule
+         * @description What a recipe step does to an image's depth map, declared rather than inferred.
+         *
+         *     ``unchanged``: the step moves no pixel, so every pixel keeps its distance.
+         *     ``resampled``: the step moves pixels by an affine map, and the depth map
+         *     follows through the same map nearest-neighbour, so each output pixel holds
+         *     one source pixel's distance or none, never a blend, and a pixel the map
+         *     leaves bare holds none. An affine map of the image plane keeps its third
+         *     row, so the camera's forward axis stays where it was and every carried
+         *     distance is still the z-depth of the point it measures; the intrinsics
+         *     change, and no variant carries a calibration. ``dropped``: the step's
+         *     variants are written without a depth map, because no such map exists for
+         *     it - a projective warp is a different view, whose z-depths differ, and a
+         *     mosaic holds four cameras in one picture.
+         * @enum {string}
+         */
+        DepthRule: "unchanged" | "resampled" | "dropped";
         /**
          * DetectRequest
          * @description Find every instance of one class on one image, through which connection.
@@ -8901,11 +8922,12 @@ export interface components {
          *
          *     Exactly one of `counts` and `refusal` is set. `resolution` lists every
          *     verdict either way, so a refused recipe still says which steps and labels
-         *     are at fault.
+         *     are at fault. `depth` is null when the export is handed no depth map.
          */
         RecipeAssessmentOut: {
             balance: components["schemas"]["BalanceReportOut"] | null;
             counts: components["schemas"]["RecipeCountsOut"] | null;
+            depth: components["schemas"]["RecipeDepthOut"] | null;
             /** Format */
             format: string;
             refusal: components["schemas"]["RecipeRefusalOut"] | null;
@@ -8951,6 +8973,25 @@ export interface components {
             train_images: number | null;
             /** Val Images */
             val_images: number | null;
+        };
+        /**
+         * RecipeDepthOut
+         * @description What an export of the recipe does to the depth maps it is handed.
+         *
+         *     `maps` counts the assets handed with one; `written` says the format writes
+         *     depth maps at all. `resampled_by` names the steps that move a map with its
+         *     picture, nearest-neighbour, and `dropped_by` the steps that leave it out of
+         *     every variant; the base images keep theirs.
+         */
+        RecipeDepthOut: {
+            /** Dropped By */
+            dropped_by: string[];
+            /** Maps */
+            maps: number;
+            /** Resampled By */
+            resampled_by: string[];
+            /** Written */
+            written: boolean;
         };
         /**
          * RecipePresetOut

@@ -57,6 +57,7 @@ const YOLO11: ExportTarget = {
   format: "ultralytics",
   tasks: ["detect", "segment"],
   geometries: ["bbox", "polygon"],
+  depth: false,
   hints: {
     recommended_size: [640, 640],
     recommended_strategy: "letterbox",
@@ -77,6 +78,7 @@ const DUMMY: ExportTarget = {
   format: "dummy",
   tasks: [],
   geometries: ["bbox"],
+  depth: false,
   hints: {
     recommended_size: null,
     recommended_strategy: null,
@@ -122,6 +124,7 @@ function operation(op: AugmentOp, rest: Partial<AugmentOperation> = {}): Augment
     tasks: ["detect", "segment"],
     semantics: op === "hflip" ? "mirrors" : op === "rot90" ? "reorients" : "preserves",
     loss: "lossless",
+    depth: op === "brightness_contrast" ? "unchanged" : "resampled",
     drivers: ["pillow"],
     preview: true,
     reads_labels: false,
@@ -1367,7 +1370,7 @@ describe("what the recipe makes for the release it was opened from", () => {
     // The server's answer, as a function of what it was sent: two train, one val, one test, and the variants it was asked for.
     handlers.push((request) => {
       if (request.method !== "POST" || !pathOf(request).endsWith("/recipe-assessment")) return undefined;
-      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } } };
+      return { status: 200, body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, depth: null, counts: { source_files: 4, augmented_files: 6, train_images: 8, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } } };
     });
     const dialog = await openFromSplitRelease();
     // No model, here or in the export: nothing to count against, and nothing asked.
@@ -1394,7 +1397,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says the refusal an export of the draft would answer with, in prose, never its code", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, depth: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
     });
     baseline();
     const exported = await openExport();
@@ -1518,7 +1521,7 @@ describe("what the recipe makes for the release it was opened from", () => {
       on("POST", /\/preprocessing-preview$/, { status: 200, body: PICTURE });
       on("POST", /\/recipe-assessment$/, {
         status: 200,
-        body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
+        body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], balance: null, depth: null, counts: null, refusal: { code: "AUGMENTATION_REQUIRES_SPLIT", message: "release v1 has no split" } },
       });
       const dialog = await openFromSplitRelease();
       await chooseTarget(/YOLO11/);
@@ -1544,7 +1547,7 @@ describe("what the recipe makes for the release it was opened from", () => {
   it("says an unsplit release's count without folds, and asks for no folds", async () => {
     on("POST", /\/recipe-assessment$/, {
       status: 200,
-      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } },
+      body: { release_id: RELEASE, target: "yolo11", format: "ultralytics", resolution: [], refusal: null, balance: null, depth: null, counts: { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 1, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null } },
     });
     baseline();
     const exported = await openExport();
@@ -1601,6 +1604,7 @@ describe("the augment rows read the catalog", () => {
           format: "ultralytics",
           resolution,
           balance: null,
+          depth: null,
           counts: refused ? null : { source_files: 4, augmented_files: 0, train_images: null, val_images: null, test_images: null, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
           refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: ROT90_REFUSED } : null,
         },
@@ -2199,6 +2203,7 @@ describe("the distribution a balance plans", () => {
         format: "ultralytics",
         resolution: [],
         balance: REPORT,
+        depth: null,
         counts: refused ? null : { source_files: 4, augmented_files: 12, train_images: 14, val_images: 1, test_images: 1, dropped_labels: 0, clipped_labels: 0, augment_dropped_labels: 0, augment_clipped_labels: 0, estimated_bytes: null },
         refusal: refused ? { code: "AUGMENTATION_INCOMPATIBLE", message: "Refused." } : null,
       },

@@ -104,10 +104,33 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
 - No export target lists the `depth` task: these targets carry depth maps under `carries_depth`,
   and no trainer reads them yet.
 
+## Augmentation (decided in #1714)
+
+- **Each step declares what it does to a depth map.** `DepthRule` is a field of every registered
+  augmentation, read from one table, `AUGMENT_DEPTH`, and every resize strategy is `resampled`: a
+  step that moves no pixel leaves the map `unchanged`; one that moves pixels by an affine map has
+  it `resampled` nearest-neighbour through the same map the labels move by; one with no faithful
+  map has it `dropped` from its variants. An op no rule names drops the map, so "unknown is
+  unsupported" holds in code, and a depth map is never treated as an ordinary image.
+- **Nearest-neighbour only, never a blend.** Each output pixel copies the one source sample under its
+  centre's pre-image, or holds NaN where that is off the source; padding and bare canvas hold no
+  measurement. No value is interpolated, so no measured distance is mixed with an invalid one.
+- **An affine step keeps the metres; a projective one does not.** An affine map of the image plane
+  keeps the camera's forward axis, so every carried value is still the z-depth of the point it
+  measures, and only the intrinsics change - which no variant carries. `perspective` is a different
+  view, with other z-depths, and `mosaic` holds four cameras in one picture: both are `dropped`.
+- **Variants carry their own map**, named by the sha256 of its stored bytes, worked out again from
+  the source map and the variant's plan when the format reads it, so it is deterministic and the
+  release manifest is unchanged. A recipe holding a `dropped` step reports `depth` uncarried and
+  asks consent; the base images keep their maps either way.
+- Registered versions did not change: no export was ever written with a depth map through a recipe,
+  since one was dropped, so declaring the rules turned a reported loss into a transform without
+  changing any written picture or label, as #1246 did for masks.
+
 ## Open questions this page does not settle
 
 - The trainer targets for the `depth` task.
-- The augmentation rules that keep a depth map valid, and a preview that does not mislead.
+- A recipe preview that shows a depth map without misleading.
 - Checkpoint admission for any depth model, and what makes one metric.
 
 Each is implementation work that needs its own issue after this decision; none is started by

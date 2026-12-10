@@ -118,6 +118,7 @@ from visionset.kernel.domain import (
     DatasetStats,
     DepthAttachment,
     DepthLossKind,
+    DepthRule,
     DraftAttribute,
     DraftKeypointIndex,
     DraftKeypointSpec,
@@ -4955,12 +4956,27 @@ class BalanceReportOut(BaseModel):
     classes: list[BalancedClassOut]
 
 
+class RecipeDepthOut(BaseModel):
+    """What an export of the recipe does to the depth maps it is handed.
+
+    `maps` counts the assets handed with one; `written` says the format writes
+    depth maps at all. `resampled_by` names the steps that move a map with its
+    picture, nearest-neighbour, and `dropped_by` the steps that leave it out of
+    every variant; the base images keep theirs.
+    """
+
+    maps: int
+    written: bool
+    resampled_by: list[str]
+    dropped_by: list[str]
+
+
 class RecipeAssessmentOut(BaseModel):
     """What a recipe would do to one release, for one target or format.
 
     Exactly one of `counts` and `refusal` is set. `resolution` lists every
     verdict either way, so a refused recipe still says which steps and labels
-    are at fault.
+    are at fault. `depth` is null when the export is handed no depth map.
     """
 
     release_id: UUID
@@ -4970,6 +4986,7 @@ class RecipeAssessmentOut(BaseModel):
     counts: RecipeCountsOut | None
     refusal: RecipeRefusalOut | None
     balance: BalanceReportOut | None
+    depth: RecipeDepthOut | None
 
     @classmethod
     def of(cls, assessment: RecipeAssessment) -> Self:
@@ -4985,6 +5002,9 @@ class RecipeAssessmentOut(BaseModel):
             balance=None
             if assessment.balance is None
             else BalanceReportOut.model_validate(assessment.balance.model_dump()),
+            depth=None
+            if assessment.depth is None
+            else RecipeDepthOut.model_validate(assessment.depth.model_dump()),
         )
 
 
@@ -5028,7 +5048,9 @@ class AugmentOperationOut(BaseModel):
     `drivers` names the built-in drivers that apply it, and `preview` whether a
     preview's `showcase` can show it at its declared strength. `reads_labels`
     says it chooses its draw from the image's labels too, `reads_donors` from
-    other train images.
+    other train images. `depth` is what it does to an image's depth map:
+    `unchanged`, `resampled` nearest-neighbour with the picture, or `dropped`
+    from its variants.
     """
 
     op: AugmentOp
@@ -5040,6 +5062,7 @@ class AugmentOperationOut(BaseModel):
     tasks: list[Task]
     semantics: SemanticEffect
     loss: LossPolicy
+    depth: DepthRule
     drivers: list[str]
     preview: bool
     reads_labels: bool
@@ -5057,6 +5080,7 @@ class AugmentOperationOut(BaseModel):
             tasks=list(operation.tasks),
             semantics=operation.semantics,
             loss=operation.loss,
+            depth=operation.depth,
             drivers=list(operation.drivers),
             preview=operation.preview,
             reads_labels=operation.reads_labels,

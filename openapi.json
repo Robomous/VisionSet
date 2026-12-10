@@ -1178,8 +1178,11 @@
         "type": "string"
       },
       "AugmentOperationOut": {
-        "description": "One registered version of one augmentation, as the registry declares it.\n\n`op` and `version` are what an `augment` step names. `geometries`, `tasks`\nand `modalities` are what it can serve; anything not listed is refused.\n`drivers` names the built-in drivers that apply it, and `preview` whether a\npreview's `showcase` can show it at its declared strength. `reads_labels`\nsays it chooses its draw from the image's labels too, `reads_donors` from\nother train images.",
+        "description": "One registered version of one augmentation, as the registry declares it.\n\n`op` and `version` are what an `augment` step names. `geometries`, `tasks`\nand `modalities` are what it can serve; anything not listed is refused.\n`drivers` names the built-in drivers that apply it, and `preview` whether a\npreview's `showcase` can show it at its declared strength. `reads_labels`\nsays it chooses its draw from the image's labels too, `reads_donors` from\nother train images. `depth` is what it does to an image's depth map:\n`unchanged`, `resampled` nearest-neighbour with the picture, or `dropped`\nfrom its variants.",
         "properties": {
+          "depth": {
+            "$ref": "#/components/schemas/DepthRule"
+          },
           "drivers": {
             "items": {
               "type": "string"
@@ -1258,6 +1261,7 @@
           "tasks",
           "semantics",
           "loss",
+          "depth",
           "drivers",
           "preview",
           "reads_labels",
@@ -4099,6 +4103,16 @@
         ],
         "title": "DepthLossOut",
         "type": "object"
+      },
+      "DepthRule": {
+        "description": "What a recipe step does to an image's depth map, declared rather than inferred.\n\n``unchanged``: the step moves no pixel, so every pixel keeps its distance.\n``resampled``: the step moves pixels by an affine map, and the depth map\nfollows through the same map nearest-neighbour, so each output pixel holds\none source pixel's distance or none, never a blend, and a pixel the map\nleaves bare holds none. An affine map of the image plane keeps its third\nrow, so the camera's forward axis stays where it was and every carried\ndistance is still the z-depth of the point it measures; the intrinsics\nchange, and no variant carries a calibration. ``dropped``: the step's\nvariants are written without a depth map, because no such map exists for\nit - a projective warp is a different view, whose z-depths differ, and a\nmosaic holds four cameras in one picture.",
+        "enum": [
+          "unchanged",
+          "resampled",
+          "dropped"
+        ],
+        "title": "DepthRule",
+        "type": "string"
       },
       "DetectRequest": {
         "additionalProperties": false,
@@ -9362,7 +9376,7 @@
         "x-visionset-open": true
       },
       "RecipeAssessmentOut": {
-        "description": "What a recipe would do to one release, for one target or format.\n\nExactly one of `counts` and `refusal` is set. `resolution` lists every\nverdict either way, so a refused recipe still says which steps and labels\nare at fault.",
+        "description": "What a recipe would do to one release, for one target or format.\n\nExactly one of `counts` and `refusal` is set. `resolution` lists every\nverdict either way, so a refused recipe still says which steps and labels\nare at fault. `depth` is null when the export is handed no depth map.",
         "properties": {
           "balance": {
             "anyOf": [
@@ -9378,6 +9392,16 @@
             "anyOf": [
               {
                 "$ref": "#/components/schemas/RecipeCountsOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecipeDepthOut"
               },
               {
                 "type": "null"
@@ -9429,7 +9453,8 @@
           "resolution",
           "counts",
           "refusal",
-          "balance"
+          "balance",
+          "depth"
         ],
         "title": "RecipeAssessmentOut",
         "type": "object"
@@ -9519,6 +9544,41 @@
           "estimated_bytes"
         ],
         "title": "RecipeCountsOut",
+        "type": "object"
+      },
+      "RecipeDepthOut": {
+        "description": "What an export of the recipe does to the depth maps it is handed.\n\n`maps` counts the assets handed with one; `written` says the format writes\ndepth maps at all. `resampled_by` names the steps that move a map with its\npicture, nearest-neighbour, and `dropped_by` the steps that leave it out of\nevery variant; the base images keep theirs.",
+        "properties": {
+          "dropped_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Dropped By",
+            "type": "array"
+          },
+          "maps": {
+            "title": "Maps",
+            "type": "integer"
+          },
+          "resampled_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Resampled By",
+            "type": "array"
+          },
+          "written": {
+            "title": "Written",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "maps",
+          "written",
+          "resampled_by",
+          "dropped_by"
+        ],
+        "title": "RecipeDepthOut",
         "type": "object"
       },
       "RecipePresetOut": {

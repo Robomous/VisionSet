@@ -1387,6 +1387,7 @@ class AugmentOperation(TypedDict):
     tasks: list[str]
     semantics: str
     loss: str
+    depth: str
     drivers: list[str]
     preview: bool
     reads_labels: bool
@@ -1427,6 +1428,14 @@ class RecipeRefusal(TypedDict):
 
 
 @closed
+class RecipeDepth(TypedDict):
+    maps: int
+    written: bool
+    resampled_by: list[str]
+    dropped_by: list[str]
+
+
+@closed
 class RecipeAssessment(TypedDict):
     release_id: str
     format: str
@@ -1435,6 +1444,7 @@ class RecipeAssessment(TypedDict):
     counts: RecipeCounts | None
     refusal: RecipeRefusal | None
     balance: BalanceReport | None
+    depth: RecipeDepth | None
 
 
 @closed

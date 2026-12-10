@@ -854,8 +854,9 @@ A lossy format that names nothing it loses asks every time, since its loss canno
 format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
 An image's depth map is reported whatever the format's `lossy` says. A release holding one names
-`depth` in `uncarried` for a format that writes no depth map, `coco` included, and for any export
-through a pre-processing recipe, since no registered operation carries a depth map through one;
+`depth` in `uncarried` for a format that writes no depth map, `coco` included, and for an export
+through a pre-processing recipe holding a step whose depth rule is `dropped`
+([Depth maps through a recipe](preprocessing.md#depth-maps-through-a-recipe));
 it names `depth_precision` for a format that quantises the map, as `kitti-depth` does. Both ask
 consent. A release holding no depth map reports, and exports, exactly as it did before depth
 existed. See [the depth formats](#the-depth-formats).
@@ -1509,8 +1510,11 @@ and `GET /export-targets` carry the same fact as `depth`.
   and `format_notes` names how many maps hold one. The report names `depth_precision` in
   `uncarried`, so an export needs consent.
 
-A pre-processing recipe moves pixels and no registered operation carries a depth map through it, so
-an export through one writes no depth map and reports `depth`.
+A pre-processing recipe carries each map with its picture, nearest-neighbour, through every step
+whose depth rule says how, and each written file, a variant included, gets its own map under its own
+name: `depth/<fold>/<hash>-aug<k>.<suffix>`. A step whose rule is `dropped`, `perspective` or
+`mosaic`, writes its variants without one and the report names `depth`; see
+[Depth maps through a recipe](preprocessing.md#depth-maps-through-a-recipe).
 
 ### The coco-panoptic format
 

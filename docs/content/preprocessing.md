@@ -120,6 +120,7 @@ it in its stable order: by op, then version), and never inferred from the code t
 | `preview` | Whether a preview's `showcase` can show it at its declared strength. `mosaic` cannot: it composes other images of a release. |
 | `reads_donors` | Whether it composes other train images of the release, its donors, as well as the base. Only `mosaic` does; see [Composing four images](#composing-four-images-what-survives-the-tiles). |
 | `reads_labels` | Whether it chooses its draw from the image's labels as well as the seed. Only `object_safe_crop` does; see [Choosing the window from the labels](#choosing-the-window-from-the-labels). |
+| `depth` | What it does to an image's depth map: `unchanged`, `resampled` nearest-neighbour with the picture, or `dropped` from its variants. Read from `AUGMENT_DEPTH`; see [Depth maps through a recipe](#depth-maps-through-a-recipe). |
 
 | op | version | family | `amount` | semantics | loss | tasks |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -187,7 +188,7 @@ a zoom, a shear, the crops and a perspective warp neither mirror nor re-axis the
 keypoint keeps its identity and they serve `pose`. `classify` is absent from the crops, because a
 window can leave out what an image-level class names. `detect` and `obb` are absent from
 `perspective`, which refuses both kinds of box. `depth` is absent from all of them because no label the system carries is a
-depth map. Ten ops are `lossy`: `rotate`, whose turned canvas no longer covers the source's
+depth map and no target trains the task; what an op does to an image's depth map is its `depth` rule. Ten ops are `lossy`: `rotate`, whose turned canvas no longer covers the source's
 corners, so a label near an edge can be cut down or away - see
 [Rotating: what survives the turn](#rotating-what-survives-the-turn) - `coarse_dropout`,
 whose holes can hide a label past keeping - see [Hiding: what survives the holes](#hiding-what-survives-the-holes) - and
@@ -760,6 +761,50 @@ Drivers are plugins on the `PreprocessingDriver` port, discovered over the
 instances rather than names. The built-in pair uses Pillow, the only image dependency: a JPEG
 comes back a JPEG at quality 95 with its chroma subsampling kept, a PNG a lossless PNG, and any
 other encoding a PNG. No metadata travels.
+
+## Depth maps through a recipe
+
+An image's [depth map](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)
+goes through a recipe beside its picture, and each step says what happens to it as a declared rule,
+never inferred: an op's `depth` in the registry, and `resampled` for every resize strategy.
+
+| Rule | Steps | What the map becomes |
+| --- | --- | --- |
+| `unchanged` | `brightness_contrast`, `hue_saturation`, `gamma`, `grayscale`, `channel_shift`, `autocontrast`, `gaussian_blur`, `motion_blur`, `noise`, `jpeg`, `downscale`, `coarse_dropout`, `shadow`, `vignette`, `fog`, `chromatic_aberration` | The map as it was. No pixel moves, or, for `chromatic_aberration`, no label does; a `coarse_dropout` hole hides the picture, not the scene, so the distance under it is still measured. |
+| `resampled` | every resize strategy, `hflip`, `vflip`, `rot90`, `rotate`, `translate`, `zoom`, `shear`, `random_crop`, `random_resized_crop`, `object_safe_crop` | The map carried through the step's own map, nearest-neighbour. |
+| `dropped` | `perspective`, `mosaic` | No map: the step's variants are written without one. |
+
+**Nearest-neighbour, never a blend.** Each output pixel takes the source sample under `floor` of the
+inverse map at its centre, `(x + 0.5, y + 0.5)`, as a mask does, or holds no measurement (NaN) where
+that point is off the source - a letterbox's pad, the canvas a move or a turn leaves bare. Every
+distance written is one the map measured, copied bit for bit, and no measured distance is blended
+with another or with a missing one. A mirror, a quarter turn, a whole-pixel move and a crop permute
+or cut pixels and are exact copies; a zoom, a turn, a shear, a resized crop and a scaling resize
+repeat or skip source pixels, so a surface thinner than a pixel can thin or thicken, as a mask's
+can. Each step resamples on its own, in the recipe's order, as the driver resamples the picture.
+The map uses the geometry transform's map, so where the driver's filter reads a pixel's
+neighbourhood the map can sit up to half a pixel from it; for a whole-pixel map the two agree
+exactly.
+
+**Why an affine step keeps the metres.** A value is the z-depth of the point a pixel sees, along the
+camera's forward axis. An affine map of the image plane - a mirror, a turn, a move, a zoom, a
+shear, a crop, a resize - leaves the projection's third row as it was, so the camera's forward axis
+does not move and every point keeps its z: a zoom makes a surface look nearer and leaves its
+metres where they were. What changes is the intrinsics the variant would need to be unprojected,
+and no variant carries a calibration, so none is falsified. A projective warp is a different view
+of the scene, whose z-depths differ from the ones measured, and a mosaic holds four cameras in one
+picture, so both are `dropped`.
+
+**What an export writes.** A carried map is named by the sha256 of its stored bytes and worked
+out again from its source map and the variant's plan when the format reads it, so the same recipe
+over the same release writes the same bytes. Only augmentations drop a map, and they run over
+variants alone, so the base images keep theirs whatever the recipe holds. A release holding a map
+and a recipe holding a `dropped` step reports `depth` in `uncarried`, and the export asks
+consent; a recipe carrying every map asks nothing and says so in `format_notes`. An op a later
+version registers without naming a rule drops the map: unknown is unsupported. The recipe
+assessment states the same as `depth` - the maps the export is handed, whether the format writes
+them, and the steps that resample and drop them - and the recipe editor says which ops drop one.
+A preview shows no depth map.
 
 ## Determinism, and its scope
 

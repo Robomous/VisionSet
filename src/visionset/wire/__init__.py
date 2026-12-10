@@ -161,6 +161,7 @@ from visionset.kernel.domain import (
     QualityReport,
     RecipeAssessment,
     RecipeCounts,
+    RecipeDepth,
     RecipePreset,
     RecipeSpec,
     RecipeUsage,
@@ -1976,6 +1977,7 @@ def augment_operation(value: AugmentOperation) -> shapes.AugmentOperation:
         "tasks": [one.value for one in value.tasks],
         "semantics": value.semantics.value,
         "loss": value.loss.value,
+        "depth": value.depth.value,
         "drivers": list(value.drivers),
         "preview": value.preview,
         "reads_labels": value.reads_labels,
@@ -2026,6 +2028,17 @@ def recipe_assessment(value: RecipeAssessment) -> shapes.RecipeAssessment:
         if value.refusal is None
         else {"code": value.refusal.code, "message": value.refusal.message},
         "balance": None if value.balance is None else balance_report(value.balance),
+        "depth": None if value.depth is None else recipe_depth(value.depth),
+    }
+
+
+def recipe_depth(value: RecipeDepth) -> shapes.RecipeDepth:
+    """What an export of a recipe does to the depth maps it is handed."""
+    return {
+        "maps": value.maps,
+        "written": value.written,
+        "resampled_by": list(value.resampled_by),
+        "dropped_by": list(value.dropped_by),
     }
 
 

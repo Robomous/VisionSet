@@ -33,6 +33,8 @@ from visionset.formats.registry import exporters
 from visionset.kernel.domain import (
     Asset,
     AssetDepth,
+    AugmentOp,
+    AugmentStep,
     DepthLossKind,
     DepthRaster,
     ExportFacet,
@@ -47,6 +49,7 @@ from visionset.kernel.domain import (
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
+    SplitRecipe,
     TargetFamily,
 )
 from visionset.kernel.errors import (
@@ -91,7 +94,14 @@ def _raster(seed: int, *, extremes: bool = False) -> DepthRaster:
 class Released:
     """A published release of three pictures, two carrying a depth map."""
 
-    def __init__(self, tmp_path: Path, *, labelled: bool = False, extremes: bool = False) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        *,
+        labelled: bool = False,
+        extremes: bool = False,
+        split: SplitRecipe | None = None,
+    ) -> None:
         self.fixture = Fixture(tmp_path / "origin")
         self.fixture.label({0: [_box(x=4, y=4, width=10, height=10)]} if labelled else {})
         assets = self.fixture.batches.assets(self.fixture.batch_id)
@@ -104,7 +114,7 @@ class Released:
             )
             self.maps[asset.content_hash] = raster
         self.plain = assets[2].content_hash
-        self.release_id = self.fixture.publish()
+        self.release_id = self.fixture.publish(split=split)
 
     def close(self) -> None:
         self.fixture.close()
@@ -327,7 +337,25 @@ def test_a_depth_format_is_not_refused_as_writing_no_label(tmp_path: Path) -> No
     released.close()
 
 
-def test_a_recipe_drops_the_depth_maps_and_says_so(tmp_path: Path) -> None:
+ALL_TRAIN = SplitRecipe(train=1.0, val=0.0, test=0.0)
+
+
+def _augmenting(*ops: AugmentOp, variants: int = 2) -> RecipeSpec:
+    return RecipeSpec(
+        target=None,
+        steps=tuple(AugmentStep(op=op) for op in ops),
+        variants_per_asset=variants,
+    )
+
+
+def _tiff_raster(path: Path) -> DepthRaster:
+    width, height, samples = _tiff_floats(path)
+    return DepthRaster.of(width, height, samples)
+
+
+def test_a_resizing_recipe_carries_each_map_nearest_neighbour_and_asks_nothing(
+    tmp_path: Path,
+) -> None:
     released = Released(tmp_path)
     releases = released.fixture.releases
     recipe = RecipeSpec(
@@ -339,9 +367,101 @@ def test_a_recipe_drops_the_depth_maps_and_says_so(tmp_path: Path) -> None:
         released.release_id, DepthTiffExporter(), recipe=recipe, drivers=drivers
     )
 
+    assert report.uncarried == ()
+    assert not report.consent_required
+    assert any("nearest-neighbour" in note for note in report.format_notes)
+    dest = tmp_path / "out"
+    releases.export(released.release_id, DepthTiffExporter(), dest, recipe=recipe, drivers=drivers)
+    released.close()
+
+    for content_hash, source in released.maps.items():
+        carried = _tiff_raster(dest / "depth" / "train" / f"{content_hash}.tiff")
+        assert (carried.width, carried.height) == (64, 64)
+        assert {v for v in carried.values if isfinite(v)} <= {
+            v for v in source.values if isfinite(v)
+        }
+        assert all(isnan(value) for value in carried.values[:64]), "the letterbox pad is bare"
+
+
+def test_each_variant_writes_its_own_map_moved_with_its_picture(tmp_path: Path) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    recipe = _augmenting(AugmentOp.HFLIP)
+    dest = _export(
+        released,
+        DepthTiffExporter(),
+        tmp_path / "out",
+        recipe=recipe,
+        drivers=preprocessing_registry.drivers(),
+    )
+    released.close()
+
+    depth = dest / "depth" / "train"
+    for content_hash, source in released.maps.items():
+        for k in (1, 2):
+            mirrored = _tiff_raster(depth / f"{content_hash}-aug{k}.tiff")
+            assert [
+                mirrored.values[y * WIDTH + x] for y in range(HEIGHT) for x in range(WIDTH)
+            ] == pytest.approx(
+                [
+                    source.values[y * WIDTH + WIDTH - 1 - x]
+                    for y in range(HEIGHT)
+                    for x in range(WIDTH)
+                ],
+                nan_ok=True,
+            )
+    assert sorted(path.name for path in depth.iterdir()) == sorted(
+        f"{content_hash}{suffix}.tiff"
+        for content_hash in released.maps
+        for suffix in ("", "-aug1", "-aug2")
+    )
+    lines = (dest / "train.txt").read_text().splitlines()
+    assert f"images/train/{released.plain}-aug1.png" in lines, "a picture without a map has none"
+
+
+def test_the_same_recipe_writes_the_same_depth_bytes(tmp_path: Path) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    recipe = _augmenting(AugmentOp.ROTATE, AugmentOp.RANDOM_RESIZED_CROP)
+    drivers = preprocessing_registry.drivers()
+    first = _export(
+        released,
+        DepthTiffExporter(),
+        tmp_path / "a",
+        recipe=recipe,
+        drivers=drivers,
+        allow_lossy=True,
+    )
+    second = _export(
+        released,
+        DepthTiffExporter(),
+        tmp_path / "b",
+        recipe=recipe,
+        drivers=drivers,
+        allow_lossy=True,
+    )
+    released.close()
+
+    written = sorted((first / "depth" / "train").iterdir())
+    assert len(written) == 6
+    for path in written:
+        assert path.read_bytes() == (second / "depth" / "train" / path.name).read_bytes()
+
+
+def test_a_step_that_cannot_carry_a_map_drops_it_from_the_variants_and_asks(
+    tmp_path: Path,
+) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    releases = released.fixture.releases
+    recipe = _augmenting(AugmentOp.HFLIP, AugmentOp.PERSPECTIVE, variants=1)
+    drivers = preprocessing_registry.drivers()
+    report = releases.check_export(
+        released.release_id, DepthTiffExporter(), recipe=recipe, drivers=drivers
+    )
+
     assert report.uncarried == (ExportFacet.DEPTH,)
     assert report.consent_required
-    assert any("no depth map is written" in note for note in report.format_notes)
+    assert any(
+        note.startswith("perspective cannot carry a depth map") for note in report.format_notes
+    )
     with pytest.raises(LossyExportNotConsented):
         releases.export(
             released.release_id,
@@ -350,17 +470,81 @@ def test_a_recipe_drops_the_depth_maps_and_says_so(tmp_path: Path) -> None:
             recipe=recipe,
             drivers=drivers,
         )
-    dest = tmp_path / "out"
-    releases.export(
-        released.release_id,
+    assert not (tmp_path / "refused").exists()
+    dest = _export(
+        released,
         DepthTiffExporter(),
-        dest,
-        allow_lossy=True,
+        tmp_path / "out",
         recipe=recipe,
         drivers=drivers,
+        allow_lossy=True,
     )
-    assert not (dest / "depth").exists()
     released.close()
+
+    assert sorted(path.name for path in (dest / "depth" / "train").iterdir()) == sorted(
+        f"{content_hash}.tiff" for content_hash in released.maps
+    )
+
+
+def test_a_quantising_format_under_a_carrying_recipe_reports_precision_only(
+    tmp_path: Path,
+) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    report = released.fixture.releases.check_export(
+        released.release_id,
+        KittiDepthExporter(),
+        recipe=_augmenting(AugmentOp.VFLIP),
+        drivers=preprocessing_registry.drivers(),
+    )
+    released.close()
+
+    assert report.uncarried == (ExportFacet.DEPTH_PRECISION,)
+
+
+def test_a_variant_s_map_read_is_not_counted_as_a_picture(tmp_path: Path) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    progress: list[tuple[int, int]] = []
+    result = released.fixture.releases.export(
+        released.release_id,
+        DepthTiffExporter(),
+        tmp_path / "out",
+        recipe=_augmenting(AugmentOp.HFLIP, variants=1),
+        drivers=preprocessing_registry.drivers(),
+        checkpoint=lambda done, total: progress.append((done, total)),
+    )
+    released.close()
+
+    assert result.source_file_count + result.augmented_file_count == 6
+    assert progress == [(done, 6) for done in range(6)]
+
+
+def test_the_assessment_says_what_the_recipe_does_to_the_maps(tmp_path: Path) -> None:
+    released = Released(tmp_path, split=ALL_TRAIN)
+    releases = released.fixture.releases
+    drivers = preprocessing_registry.drivers()
+    recipe = RecipeSpec(
+        target=None,
+        steps=(
+            ResizeStep(strategy=ResizeStrategy.STRETCH, width=64, height=64),
+            AugmentStep(op=AugmentOp.HFLIP),
+            AugmentStep(op=AugmentOp.NOISE),
+            AugmentStep(op=AugmentOp.PERSPECTIVE),
+        ),
+        variants_per_asset=1,
+    )
+    carried = releases.assess_recipe(
+        released.release_id, DepthTiffExporter(), recipe, drivers=drivers
+    ).depth
+    unwritten = releases.assess_recipe(
+        released.release_id, exporters()["coco"], recipe, drivers=drivers
+    ).depth
+    released.close()
+
+    assert carried is not None and unwritten is not None
+    assert (carried.maps, carried.written) == (2, True)
+    assert carried.resampled_by == ("resize", "hflip")
+    assert carried.dropped_by == ("perspective",)
+    assert (unwritten.maps, unwritten.written) == (2, False)
 
 
 def test_a_depth_map_read_is_not_counted_as_a_picture(tmp_path: Path, released: Released) -> None:
