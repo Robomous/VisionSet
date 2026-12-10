@@ -1,0 +1,15 @@
+---
+import Default from "@astrojs/starlight/components/Footer.astro";
+import light from "../assets/robomous-logo-banner.svg";
+import dark from "../assets/robomous-logo-banner-white.png";
+---
+
+<Default><slot /></Default>
+
+<div class="robomous-credit">
+  <a href="https://github.com/Robomous" rel="noopener">
+    <span>Built by</span>
+    <img class="on-light" src={light.src} alt="Robomous" />
+    <img class="on-dark" src={dark.src} alt="Robomous" />
+  </a>
+</div>

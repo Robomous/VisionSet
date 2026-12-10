@@ -57,27 +57,53 @@
 }
 
 /*
- * Narrow screens: the wordmark carries the name, so the title text beside it is the
- * same word twice and it is what pushes the search control off the bar.
+ * Header wordmark. Starlight sizes the logo to the header height; the explicit cap
+ * keeps the wide VisionSet wordmark from crowding the search control on a phone.
+ * Height only — `display` belongs to Starlight's own light/dark switching.
  */
-@media (max-width: 768px) {
-  .site-title span,
-  .header .site-title span,
-  a.site-title > span {
-    display: none !important;
-  }
+.site-title img {
+  height: 1.5rem;
+  width: auto;
+}
 
-  /*
-   * Height only. `display` is deliberately untouched: Starlight switches between
-   * the light and dark banners with its own `light:sl-hidden` / `dark:sl-hidden`
-   * classes, and setting `display` here overrides that — both logos then show at
-   * once, or neither does, depending on which rule wins.
-   */
-  .site-title img,
-  .header .site-title img {
-    max-height: 32px !important;
-    width: auto !important;
+@media (max-width: 768px) {
+  .site-title img {
+    height: 1.25rem;
   }
+}
+
+/* The Robomous credit in the page footer: small and quiet by design. */
+.robomous-credit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-top: 1.5rem;
+  font-size: var(--sl-text-xs);
+  color: var(--sl-color-gray-3);
+}
+
+.robomous-credit a {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.robomous-credit a:hover {
+  color: var(--sl-color-white);
+}
+
+.robomous-credit img {
+  height: 0.875rem;
+  width: auto;
+  opacity: 0.8;
+}
+
+:root[data-theme="light"] .robomous-credit .on-dark,
+:root:not([data-theme="light"]) .robomous-credit .on-light {
+  display: none;
 }
 
 /*
