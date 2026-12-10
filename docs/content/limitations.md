@@ -80,7 +80,8 @@ evidence ids and no `target` report.
   other format and a release whose train fold holds frames of a sequence are refused. A box under
   `min_visible` of its area on its tile is discarded, and the recipe needs `allow_lossy`. It must be
   the first augmentation, takes no `balance`, has no preview of a variant, and picks donors only from
-  the same release's train fold. MixUp, CutMix and Copy-Paste (#1251) are not implemented. See
+  the same release's train fold. MixUp, CutMix and Copy-Paste (#1251) are not implemented: their
+  design gate approved box CutMix as a design only and deferred the rest; see [the decision](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste). See
   [pre-processing](preprocessing.md#composing-four-images-what-survives-the-tiles).
 - **A mirror does not swap left and right keypoints.** A keypoint spec declares names and a
   skeleton, never left/right pairs, so under a pose target `hflip` and `vflip` are refused over
@@ -273,7 +274,10 @@ Each is absent today. Listing one here says only that it is not supported.
 A maintainer approved these on 2026-12-01 as deferred past 0.1.0, and they are public future work.
 Each is absent today, and approval sets no date or release.
 
-- MixUp, CutMix and Copy-Paste augmentation (#1251)
+- MixUp, CutMix and Copy-Paste augmentation (#1251): none is implemented. The design gate approved box
+  CutMix and box-local photometric transforms as designs awaiting their own issues, and deferred
+  MixUp, Copy-Paste and CutMix beyond boxes, because no format VisionSet writes holds a soft label
+  and no label records its visible extent; see [the decision](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste)
 - Advanced geometric augmentation packs (#1252)
 - Plugin directory submissions (#1269): the listing materials and the provider routes are
   prepared and recorded in [Agent plugins](../../agent-plugins/README.md#directory-submissions),

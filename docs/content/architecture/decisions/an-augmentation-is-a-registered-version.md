@@ -234,3 +234,79 @@ The paragraphs above are left as they were decided; this is what changed.
 
 `mosaic` v1 is the first such operation, and the contract a later multi-image operation builds on is
 in [Composing four images](../../preprocessing.md#composing-four-images-what-survives-the-tiles).
+
+## Amendment: MixUp, CutMix and Copy-Paste
+
+Accepted with [#1251](https://github.com/Robomous/VisionSet/issues/1251), the design gate for
+MixUp, CutMix and instance Copy-Paste. It registers no operation. The paragraphs above are left as
+they were decided; this is what is decided for the multi-image operations after `mosaic`.
+
+**Every label a variant writes is one class at full weight, over pixels the variant shows. An
+operation whose output would need anything else is refused, never approximated.**
+
+- **No label weight.** An `Annotation` carries one `label_class`. Its `confidence` is a model's
+  score for its own label - the `confidence` export facet, which `coco`, `kitti`, `mot` and
+  `open-images` write - and not a mixing coefficient. There is no field for a weight other than
+  that facet, and the tag writers (`classification`, `classification-dir`, `ultralytics`
+  classify, `cvat-images`, `cvat-video`) write class names. A soft label - two classes at λ and
+  1 - λ, or an object at reduced weight - has nowhere to land. Writing it at full weight, or
+  writing λ as `confidence` or an attribute, is ruled out.
+- **Clipped at an edge, never cut down inside the frame.** A label cut by the edge of the canvas
+  or of a `mosaic` tile is clipped, as the crops and `mosaic` already clip it. A label covered by
+  pixels a step fills or pastes inside the frame is never cut down to what remains and never
+  marked occluded: a box is kept whole or dropped, as `coarse_dropout` decides, and a polygon or
+  mask that would still name the covered pixels is refused. Nothing in the data model says
+  whether a polygon or mask was drawn to the visible or the full extent, or whether a mask is one
+  instance or a whole class's region (`split_class_map` writes one mask per class).
+- **Donors by the #1250 contract.** Donors are base images of the same release's train fold,
+  chosen upstream by a pure function over the pool sorted by content hash and the variant's own
+  seed, and carried on the plan as a snapshot. A content key holds one snapshot tag, `-obj` or
+  `-mos` (`variant_content_hash`), never both, so a donor choice that reads labels - a donor
+  picked for its class - needs its own decision on the key and the seed.
+
+VisionSet writes training files and runs no trainer. Mixing that a trainer applies per batch, with
+weights it puts into the loss, stays the trainer's, and an export does not imitate it. The release
+is read and never written, and every loss is consented to with `allow_lossy` before anything is
+written.
+
+| Operation | Labels | Decision | Reason | Revisit when |
+| --- | --- | --- | --- | --- |
+| MixUp | `classification_tag` | Deferred | The mixed image's label is two weighted classes: a soft label no writer can hold | The manifest carries a label weight as an export facet, and a format declares that it writes one, with an independent reader |
+| MixUp | boxes, polygons, masks, rotated boxes, keypoints | Deferred | Every object of both images is drawn at partial opacity. Writing both sets at full weight presents a half-visible object as a whole one and drops the weight silently, which extends #1250's rule that no soft label is silently mapped to a hard one | As above, per object |
+| CutMix | `classification_tag` | Deferred | The label is two classes weighted by area: a soft label | As for MixUp |
+| CutMix | `bbox`, task `detect` | **Approved design**, not implemented | One train donor's rectangle pasted onto the base. Donor boxes cut at the patch edge are clipped, as `mosaic` clips at a tile edge, and kept by a `min_visible` rule; base boxes covered by the patch inside the frame are kept whole or dropped by `coarse_dropout`'s keep fraction. Targets are the formats declaring `writes_composites`: `ultralytics`, `coco` and `voc`. `select_donors` and `MosaicSnapshot` hold exactly three donors, so a one-donor selection and snapshot, with its own key tag, is new code under the same contract | Implemented only through its own follow-up issue, under the test plan below |
+| CutMix | polygons, masks | Deferred | A base polygon or mask under the patch would have to be cut down to its visible part, which the rule above forbids; a polygon is also one ring, which cannot hold the hole a patch leaves | A per-label visible-or-amodal marker and a decision that lets a step cut a marked label to its remaining pixels; for polygons, a geometry with holes or parts |
+| CutMix | rotated boxes, keypoints, lanes, 3D labels | Deferred | `mosaic`, the one composing operation, refuses them, so no rule places a donor's rotated box, keypoint set, lane or 3D label on part of a canvas | A placement rule per geometry |
+| Instance Copy-Paste | polygons, masks | Deferred | (1) No visible-or-amodal marker, so a donor polygon drawn to the full extent would paste its occluder's pixels as the object. (2) No instance-or-class marker, so a mask may be a whole class's region. (3) A base instance the paste covers would have to be cut to its visible part, which the rule forbids; a polygon could not hold the result either. (4) Choosing donor objects by class reads labels, and the key holds one snapshot tag | Both markers on the label, the cutting decision above, for polygons a geometry with holes or parts, and a key carrying a label snapshot and a donor snapshot together |
+| Instance crop and paste, box-shaped | `bbox` | Deferred | The pasted rectangle would carry the donor's background and any other object overlapping the box, unlabeled or partly labeled. Choosing which donor box to paste reads donor labels, which needs both snapshots in one key | A key carrying both snapshots, and an overlap rule for donor boxes that intersect the pasted one |
+| Box-local photometric transforms | `bbox` | **Approved design**, not implemented | A `reads_labels` operation over the existing `ObjectSnapshot` that changes pixel values inside boxes and moves no label, so it is `lossless`. Its plan hands the driver whole-pixel rectangles, as `dropout_rects` does, and never a label. It is declared by what it changes, as the whole-image ops are: `recolors` for colour or tone, `obscures` for a haze, `preserves` otherwise | Implemented only through its own follow-up issue, under the test plan below |
+
+Per export format:
+
+| Formats | Verdict |
+| --- | --- |
+| `ultralytics`, `coco`, `voc` | The only formats declaring `writes_composites`, so the only targets of the approved box CutMix. `ultralytics` classify gets no MixUp or CutMix |
+| `coco`, polygons and masks | Keeps overlapping instance masks, so it would be the first target of Copy-Paste once its blockers are removed |
+| `segmentation-png` | Writes a class map in which a pixel two classes claim takes the lower id, recorded under `visionset.overlaps`. A pasted mask would rewrite ownership without a rule. Deferred with Copy-Paste |
+| `coco-panoptic` | Refuses an overlap. Deferred with Copy-Paste |
+| `classification`, `classification-dir`, `cvat-images`, `cvat-video` tags | No soft label. MixUp and CutMix would be refused on every one |
+| Every other format | No `writes_composites`. A multi-image step would be refused as `format_unsupported`, as `mosaic` is |
+
+**Test plan for an approved operation.** Each follow-up issue's acceptance holds at least these,
+extending the existing goldens and focused tests:
+
+- **Identity.** Deterministic content keys and annotation ids in the `mosaic` form. A recipe
+  without the operation keeps its seeds, keys, plans and report version, byte for byte.
+- **Box and pixel consistency.** The rectangle the geometry transform judges labels against is the
+  one the pixel driver pastes or changes: both read one placement from the plan, as
+  `dropout_rects` is read.
+- **Occlusion and loss.** `AugmentLoss` records only whether a copy was dropped, so telling a donor
+  box clipped at the patch edge from a base box kept whole under the patch means extending it.
+  `allow_lossy` is required whenever a box is clipped, covered or dropped, and the counts consented
+  to are the counts written.
+- **Train-only donor lineage.** No validation or test image is ever a donor. A pool too small and a
+  train fold holding sequence frames are typed refusals before any write. The report records the
+  donor snapshot, and a replay re-derives it and reports a `mismatch` otherwise.
+
+Nothing in the table is registered; until its issue ships, an approved design is not an available
+operation.

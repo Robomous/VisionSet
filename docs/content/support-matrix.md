@@ -316,7 +316,7 @@ and promises no release.
 
 | Item | Status | Stated in |
 | --- | --- | --- |
-| MixUp, CutMix and Copy-Paste (#1251) | Approved future work | [Limitations](limitations.md#possible-future-work) |
+| MixUp, CutMix and Copy-Paste (#1251) | Approved future work | [Limitations](limitations.md#possible-future-work); [design gate](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste) |
 | Advanced geometric augmentation packs (#1252) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 | Plugin directory submissions (#1269) | Approved future work | [Limitations](limitations.md#possible-future-work) |
 
