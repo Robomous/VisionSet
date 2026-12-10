@@ -163,3 +163,10 @@ privately, as described in [SECURITY.md](SECURITY.md).
 
 Apache-2.0, copyright [Robomous](https://robomous.ai). See [LICENSE](LICENSE) and
 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for the notices of the bundled browser app.
+
+---
+
+<p align="center">
+  Built and maintained by <a href="https://robomous.ai">Robomous</a>.<br>
+  <a href="https://robomous.ai"><img src="https://cdn.robomous.ai/public-images/robomous-banner.svg" alt="Robomous.ai" width="120"></a>
+</p>
