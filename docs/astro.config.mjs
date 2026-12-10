@@ -30,14 +30,13 @@ export default defineConfig({
       description:
         "Local-first, SDK-first computer-vision dataset tooling by Robomous — ingest, annotate, version, split and export, with every surface a thin client of one SDK.",
       favicon: "/favicon.ico",
-      // The Robomous wordmark, one per theme — the same banner and the same accent
-      // the other Robomous documentation sites carry, so they read as one family.
-      // A PNG for dark rather than a second SVG because that is the asset the
-      // brand set ships; Starlight swaps them with its own light/dark classes.
+      // The VisionSet wordmark, one per theme. It already says the product's name, so
+      // it replaces the title text; Robomous is credited in the footer instead.
       logo: {
-        light: "./src/assets/robomous-logo-banner.svg",
-        dark: "./src/assets/robomous-logo-banner-white.png",
-        alt: "Robomous",
+        light: "./src/assets/visionset-logo.svg",
+        dark: "./src/assets/visionset-logo-white.svg",
+        alt: "VisionSet",
+        replacesTitle: true,
       },
       // Every page carries its own `editUrl` in frontmatter, written by the
       // projection. A global `baseUrl` cannot work here: `content/README.md` is
@@ -60,6 +59,7 @@ export default defineConfig({
         },
       },
       components: {
+        Footer: "./src/components/Footer.astro",
         // Adds the client half of the mermaid support below. It renders Starlight's
         // own `<Head>` and appends to it, so nothing standard is lost.
         Head: "./src/components/Head.astro",
