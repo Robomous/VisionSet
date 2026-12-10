@@ -267,6 +267,22 @@ export {
   type RampTheme,
 } from "./core/pointcloud/ramp";
 export {
+  DEPTH_LUT_SIZE,
+  DEPTH_RAMP,
+  NO_MEASUREMENT_RGBA,
+  depthAt,
+  depthLut,
+  depthRange,
+  hatchPeriod,
+  normaliseDepth,
+  onHatch,
+  paintDepth,
+  validShare,
+  type DepthProbe,
+  type DepthRange,
+  type DepthRaster,
+} from "./core/depth/depthMap";
+export {
   cuboidSegments,
   polylineSegments,
   scanLabels,

@@ -6,7 +6,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { formatBytes, formatShare } from "./format";
+import { formatBytes, formatMetres, formatShare } from "./format";
 
 describe("formatBytes", () => {
   it("keeps small counts in bytes", () => {
@@ -46,5 +46,18 @@ describe("formatShare", () => {
   it("says a tiny share is there without inventing its size", () => {
     expect(formatShare(0.0004)).toBe("<0.1%");
     expect(formatShare(0)).toBe((0).toLocaleString(undefined, { minimumFractionDigits: 1 }) + "%");
+  });
+});
+
+describe("formatMetres", () => {
+  it("states the unit, with fewer decimals as the depth grows", () => {
+    expect(formatMetres(0.4213)).toBe("0.42 m");
+    expect(formatMetres(3.1)).toBe("3.10 m");
+    expect(formatMetres(12.44)).toBe("12.4 m");
+    expect(formatMetres(148.2)).toBe("148 m");
+  });
+
+  it("never prints NaN", () => {
+    expect(formatMetres(Number.NaN)).toBe("—");
   });
 });

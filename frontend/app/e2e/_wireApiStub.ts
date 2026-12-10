@@ -562,6 +562,10 @@ export async function serveApi(
         } satisfies Wire["AssetProgressOut"],
       });
     }
+    // No frame here carries a depth map; a spec that needs one routes it over this.
+    if (/\/assets\/[^/]+\/depth$/.test(path) && request.method() === "GET") {
+      return route.fulfill({ status: 404, json: { code: "DEPTH_NOT_FOUND", message: "this asset carries no depth map" } });
+    }
     // Only a frame carrying a 3D label asks; `effective` is null for any other.
     if (path.endsWith("/calibration") && request.method() === "GET") {
       const assetId = path.split("/").at(-2) ?? "";

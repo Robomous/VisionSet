@@ -26,7 +26,7 @@ from frame to frame.
 | --- | --- |
 | Bar | back (heading the rail's column) · the batch's name `›` `Job · n frames` (`Job · n scans` for a job of scans) — then, at the far end, the save state and the job's progress |
 | Rail | four runs: Select and the hand; the shapes, then Suggest, then the shapes not drawable yet; the frame's tags (on a schema with a tag class) and the sequence's Tracks (on a frame of a sequence); at the foot, hide/show all objects, then the shortcut sheet. On a scan the same runs hold the scan's tools: Select and Orbit; Cuboid and 3D polyline; the scan's tags and tracks; the same foot |
-| Stage | the tool's bar over the picture (the active tool and the class it draws; while Suggest is armed, its options and its state; at its far end, *Confirm labels*, *Review job* on the last frame, then undo and redo). On a scan the same bar names the scan's tool, the class it draws and what the next press does, with the same far end. On the picture: the frame's information ⓘ top-left, with the frame's tag chips beside it on a schema with a tag class, notices top-right, and the frame dock bottom centre — `‹ Frame n of m ›`, the job's frames, the zoom; on a scan, the scan's zoom and its display menu |
+| Stage | the tool's bar over the picture (the active tool and the class it draws; while Suggest is armed, its options and its state; at its far end, *Confirm labels*, *Review job* on the last frame, then undo and redo). On a scan the same bar names the scan's tool, the class it draws and what the next press does, with the same far end. On the picture: the frame's information ⓘ top-left, with the frame's tag chips beside it on a schema with a tag class, notices top-right, and the frame dock bottom centre — `‹ Frame n of m ›`, the job's frames, the zoom, and on an image with a depth map its depth menu, whose legend then sits bottom-left; on a scan, the scan's zoom and its display menu |
 | Panel | 256px, after the stage: Classes and Annotations, from its top |
 
 **There is no Next and no Skip.** Walking a job is navigation: the dock's `‹` / `›` and the
@@ -89,7 +89,9 @@ same save-first path), Escape puts it back. At either end an arrow stays, withhe
 (`This is the last frame`), so the pill keeps its shape. None of its buttons takes the focus on
 press, so the canvas keeps the keyboard; arriving on a frame hands the keyboard to its view, so a
 walk of `→` presses reaches every frame. The picture is fitted above the band the pill stands
-in, so at fit the pill covers none of it; zoomed or panned, the picture may pass under it.
+in, so at fit the pill covers none of it; zoomed or panned, the picture may pass under it. An image
+that carries a depth map adds the depth button (`Layers`) at the pill's end, after the zoom
+([The depth layer](#the-depth-layer)); an image without one does not show it.
 
 **The tool bar's far end is what is done to the frame as a whole, then the command log.**
 
@@ -1381,6 +1383,38 @@ It must stay distinguishable from the page background as well as from the image:
 with white borders has to show where it ends. The e2e suite asserts the contrast gap on the
 light page rather than the hex; the dark page is held by the visual baselines. `stage` is a
 VisionSet-specific semantic token and is recorded as such in [`DESIGN.md`](../../../DESIGN.md).
+
+## The depth layer
+
+**A depth map is a layer to look at the picture through, never a tool.** It is measured, not drawn
+by hand ([the decision](../architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)),
+so the editor has no depth tool and nothing on the layer is a target: the pane stays the one input
+surface.
+
+- **The dock's depth button opens its menu**: a *Depth* switch (*Show the depth map*) and an
+  *Opacity* slider, 10–100% in steps of 5, 70% to begin with. Both are the job's, so they hold
+  from one frame to the next. The samples are read only once the layer is switched on.
+- **The layer sits on the asset's pixel grid**: a canvas at the map's own size inside the stage's
+  transform, over the picture and under every label, nearest-neighbour at every zoom so a
+  measured pixel is never blended with an unmeasured one. It adds no stage CSS variable, and
+  the opacity is a style that repaints nothing. A map whose size is not the asset's is not drawn,
+  and says so.
+- **Valid depth is viridis**, perceptually uniform and readable with the common colour-vision
+  deficiencies, near dark to far light, linear between the descriptor's minimum and maximum over
+  valid pixels — the range is the server's, never recomputed here, and nothing is clipped.
+- **No measurement is a grey hatch**, a colour viridis never takes, clear between its lines; a
+  non-finite pixel never enters the ramp.
+- **The legend, at the stage's bottom-left while the layer is shown**, is the ramp drawn from the
+  same table as the layer with its two ends in metres (*1.50 m*, *12.3 m*), the mapping
+  (*Linear · full range of valid pixels*), the hatch swatch named *No measurement*, the source
+  when the map names one, and an info glyph that says the unit and the axis: metres along the
+  camera's forward (z) axis, not along each pixel's ray, and measured — not relative, not
+  inverse, not a colour image. A map with no valid pixel says *No pixel in this map carries a
+  measurement.* in the ramp's place and draws only the hatch.
+- **The readout** is the legend's last line: the asset pixel under the pointer and its depth —
+  *x 64, y 200 · 2.00 m*, or *· no measurement* — read from the decoded samples at the pixel that
+  contains the pointer, at any zoom. Off the picture it asks to be pointed at it. While the
+  samples load it says so, and a refused read is a sentence in its place.
 
 ## The rotated box
 

@@ -226,6 +226,7 @@ import {
 import type { Viewport } from "../viewport";
 import { AnnotationLayer } from "./AnnotationLayer";
 import { Overlay3DLayer } from "./Overlay3DLayer";
+import { DepthLayer, type DepthLayerInput } from "./DepthLayer";
 import { KeypointLayer } from "./KeypointLayer";
 import { createDecodedAssetImage, type DecodedAssetImage } from "./decodedAssetImage";
 import { useAnnotatorSnapshot } from "./hooks";
@@ -432,6 +433,16 @@ export interface AnnotatorCanvasProps {
    * layer's `memo`.
    */
   readonly overlay3d?: readonly Projected3DLabel[];
+  /**
+   * The asset's depth map, drawn read-only over the picture and under every
+   * label, outside the document. Memoize it; a new object repaints the layer.
+   */
+  readonly depth?: DepthLayerInput | null;
+  /**
+   * The pointer's place in asset pixels while it is over the stage, `null` once
+   * it leaves or a pan takes it. A report for a host readout; keep it stable.
+   */
+  readonly onHoverChange?: (point: Point | null) => void;
   /**
    * Keypoints annotations (`keypointLabels`), drawn read-only beneath the
    * annotations and outside the document, like `overlay3d`. One whose id is in
@@ -702,6 +713,8 @@ export function AnnotatorCanvas({
   onViewChange,
   hiddenIds,
   overlay3d,
+  depth,
+  onHoverChange,
   keypoints,
   onHostAction,
   admitTag,
@@ -812,6 +825,9 @@ export function AnnotatorCanvas({
   const [view, setView] = useState<Viewport>(IDENTITY_VIEWPORT);
   const [interaction, setInteraction] = useState<InteractionState>(IDLE);
   const [hover, setHover] = useState<Point | null>(null);
+  useEffect(() => {
+    onHoverChange?.(hover);
+  }, [hover, onHoverChange]);
   /**
    * The object whose chip is under the pointer, if any: hovering a chip is
    * hovering its shape. Set from the pointer-move only when it changes, so a move
@@ -2289,6 +2305,7 @@ export function AnnotatorCanvas({
               imageRendering: imageRenderingAt(view.zoom),
             }}
           />
+          {depth != null && <DepthLayer depth={depth} />}
           {masks !== null && (
             <MaskLayer
               store={masks.store}

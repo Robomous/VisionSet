@@ -217,6 +217,7 @@ import type { RoutedLink } from "../patterns/routed";
 import { AnnotatorPanel, TagsPanel, type TrackMark } from "./AnnotatorPanel";
 import type { AttributesHandle } from "./AttributesForm";
 import { FrameDock } from "./FrameDock";
+import { DEFAULT_DEPTH_VIEW, DepthLegend, DepthMenu, useDepthDisplay, type DepthView } from "./DepthDisplay";
 import { DOCK_RESERVE_PX } from "./frameDockLayout";
 import { FrameInfo } from "./FrameInfo";
 import { FrameTags } from "./FrameTags";
@@ -770,6 +771,8 @@ function JobScreen({
    * why: what is copied is a geometry in this asset's own pixels.
    */
   const [clipboard] = useState<Clipboard>(createClipboard);
+  // Whether the depth layer is shown and how strongly, for the clipboard's reason: it outlives a frame.
+  const [depthView, setDepthView] = useState<DepthView>(DEFAULT_DEPTH_VIEW);
 
   /**
    * The drawing class, held **here** rather than in `Workspace`.
@@ -968,6 +971,8 @@ function JobScreen({
       loaded={annotations.data}
       counts={progress.data ?? null}
       clipboard={clipboard}
+      depthView={depthView}
+      onDepthView={setDepthView}
       activeClass={activeClass}
       activeTool={activeTool}
       tolerance={tolerance}
@@ -1075,6 +1080,9 @@ interface WorkspaceProps {
   } | null;
   /** Held by `JobScreen`, so `mod+c` here and `mod+v` on the next frame is one clipboard. */
   readonly clipboard: Clipboard;
+  /** Held by `JobScreen`, so the depth layer stays as it was set from one frame to the next. */
+  readonly depthView: DepthView;
+  readonly onDepthView: (view: DepthView) => void;
   /** The suggest tool's tolerance, held one level up so it outlives a frame. */
   readonly tolerance: number;
   readonly onTolerance: (tolerance: number) => void;
@@ -1147,6 +1155,8 @@ function Workspace({
   loaded,
   counts,
   clipboard,
+  depthView,
+  onDepthView,
   tolerance,
   onTolerance: setTolerance,
   activeClass,
@@ -1183,6 +1193,8 @@ function Workspace({
   const store: AnnotatorStore = frame.store;
 
   const isScan = asset.modality === "point_cloud";
+  const depth = useDepthDisplay(projectId, asset, !isScan, depthView, onDepthView);
+  const depthOffered = !isScan && (depth.depth !== null || depth.descriptor.isError);
   // The scan's cuboids live in their own store beside the image one, held by the
   // same frame session so an autosave keeps them as it keeps a box. Read-only is
   // the same wire declaration `readOnly` below reads.
@@ -3640,6 +3652,8 @@ function Workspace({
                   onViewChange={setView}
                   hiddenIds={hiddenIds}
                   overlay3d={overlay3d.labels}
+                  depth={depth.layer}
+                  onHoverChange={depth.onHoverChange}
                   viewRef={viewRef}
                   // The frame dock stands on the stage's bottom edge; a fit ends above it.
                   fitReserveBottom={DOCK_RESERVE_PX}
@@ -3820,6 +3834,8 @@ function Workspace({
             </div>
           </div>
 
+          {!isScan && <DepthLegend display={depth} />}
+
           <EditorNotices>
             {masks !== null && <MaskStrokeRefusal masks={masks} />}
             {poses !== null && <PoseEditRefusal poses={poses} />}
@@ -3965,6 +3981,7 @@ function Workspace({
             }
             // A scan zooms its own camera: its zoom and display menu are the stage's, put here.
             {...(isScan ? { extra: <span ref={setScanControls} data-testid="stage-controls-slot" className="flex items-center" /> } : {})}
+            {...(depthOffered ? { extra: <DepthMenu display={depth} onReturnFocus={returnFocus} /> } : {})}
             // Centred on the scan's view, clear of the close-ups' column.
             {...(isScan && scanDisplay.closeUps ? { className: "left-[calc((100%-15.5rem)/2)]" } : {})}
           />

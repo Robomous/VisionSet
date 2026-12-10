@@ -400,7 +400,7 @@ selection is a 2px ink ring with a gap of page colour; keyboard focus adds a 3px
 colour outside it. A right-click on a tile selects it and opens its menu: *Focus on image* (not
 while already focused), *Show only* its source (where the page shows several), and *Copy content
 hash*, which says so in a toast because the menu that asked has closed. Nothing on it writes:
-the section is read-only.
+the section is read-only, but for the removal of a depth map below.
 
 *The selected image* sits beside the grid: the image fitted on the stage colour, its facts under
 it — Source, Frame (index and time, for a frame), Size, Format, Added and a short, copyable
@@ -409,6 +409,19 @@ toggle at its right end. *Focus* (Enter, the well, a second press on the selecte
 toggle) widens the image to the pane and folds the grid into a two-column rail beside it, where
 every image but the selected one steps back; the same toggle, Enter or `Esc` folds it back. The
 two columns never swap places, so the toggle that expanded is under the pointer to collapse.
+
+*An image with a depth map* carries a **Depth map** list under its facts
+(`screens/images/DepthFacts.tsx`, a `DescriptionList`): the share of valid pixels with its count
+(*83.3% · 5 of 6*), the range in metres over valid pixels (*No pixel carries a measurement* when
+none is valid), the source (*Not recorded* when unnamed) and the size, headed *metres, along the
+camera's z axis*. The figures are the server's descriptor (`GET
+/projects/{id}/assets/{asset_id}/depth`); an image without a map shows nothing, and a refused
+read is a sentence in its place. **Remove depth map** under the list asks first, in a card from the
+button — *Remove the depth map?*, that the image and its labels stay and that a release holding the
+map keeps its own copy, then Cancel (focused) and the destructive *Remove depth map*. It is
+offered whenever there is a map, because the live layer is not gated by batch, job or progress
+state ([the decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md));
+success is a toast and the list leaves, and a refusal is a toast carrying its prose.
 
 *A point-cloud scan* takes the picture's place as its cached top-down thumbnail (`ScanPreview`),
 and fetches no points until **Open in 3D** asks for them; the live view then fades in over it, in
@@ -1494,6 +1507,18 @@ this build does not know is refused by the response check before any projection,
 the generic *The server answered with something this app does not recognise.* under
 `MALFORMED_RESPONSE`. A refetch that fails while a calibration is already drawn keeps drawing it
 and raises no notice.
+
+#### A depth map is a layer to look through, not a tool
+
+An image whose descriptor answers (`GET /projects/{id}/assets/{asset_id}/depth`; a
+`DEPTH_NOT_FOUND` is no map, not an error) offers its depth map as a read-only layer from the
+frame dock; there is no depth tool, because a depth map is measured, never drawn by hand. The
+samples (`…/depth/data`, `VSDEPTH1`) are read only once the layer is switched on, and drawn on a
+canvas at the asset's own size inside the stage's one transform, so it moves with the zoom and
+pan, nearest-neighbour at every zoom. The ramp's ends are the descriptor's minimum and maximum over
+valid pixels, never recomputed in the browser; a pixel with no measurement is a grey hatch and
+never a ramp colour. The layer is not in the document: it is not counted, hit-tested, undone or
+saved. How it reads is in [the annotator](ui/annotator.md#the-depth-layer).
 
 #### Point-cloud scans are viewed in 3D, and their labels edited there
 

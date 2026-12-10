@@ -33,6 +33,7 @@ export {
 } from "./pending";
 export { AnnotationLayer, type AnnotationLayerProps } from "./AnnotationLayer";
 export { Overlay3DLayer, type Overlay3DLayerProps } from "./Overlay3DLayer";
+export { DepthLayer, type DepthLayerInput, type DepthLayerProps } from "./DepthLayer";
 export { KEYPOINT_PX, KeypointLayer, type KeypointLayerProps } from "./KeypointLayer";
 export { PoseLayer, type PoseLayerProps } from "./PoseLayer";
 export { TransientLayer, type TransientLayerProps } from "./TransientLayer";
