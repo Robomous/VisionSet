@@ -63,6 +63,7 @@ from visionset.kernel.domain.preprocessing import (
     OBJECT_MIN_SIZE,
     PAD_FILL,
     SHOWCASE_SEED,
+    VIGNETTE_STRENGTH,
     AugmentOp,
     AugmentParameter,
     AugmentStep,
@@ -298,6 +299,16 @@ class ShadowDraw(BaseModel):
     degrees: float = Field(ge=0.0, lt=360.0, allow_inf_nan=False)
 
 
+class VignetteDraw(BaseModel):
+    """How dark the frame's edges become; the centre is left as it was."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.VIGNETTE] = AugmentOp.VIGNETTE
+    version: int = Field(default=1, ge=1)
+    strength: float = Field(gt=0.0, lt=1.0, allow_inf_nan=False)
+
+
 class TranslateDraw(BaseModel):
     """How far one variant moves, as shares of the canvas's width and height, and its fill."""
 
@@ -473,6 +484,7 @@ StepDraw = Annotated[
     | DownscaleDraw
     | CoarseDropoutDraw
     | ShadowDraw
+    | VignetteDraw
     | TranslateDraw
     | ZoomDraw
     | ShearDraw
@@ -800,6 +812,15 @@ def _shadow(step: AugmentStep, seed: bytes) -> ShadowDraw:
         version=step.version,
         strength=_open_below(stream, 0, strength),
         degrees=360.0 * stream.word(1) / 2**32,
+    )
+
+
+def _vignette(step: AugmentStep, seed: bytes) -> VignetteDraw:
+    strength = _parameter(step, VIGNETTE_STRENGTH)
+    if seed == SHOWCASE_SEED:
+        return VignetteDraw(version=step.version, strength=strength)
+    return VignetteDraw(
+        version=step.version, strength=_open_below(step_stream(seed, step), 0, strength)
     )
 
 
@@ -1266,6 +1287,8 @@ def sample_step(
             return _coarse_dropout(step, seed)
         case AugmentOp.SHADOW:
             return _shadow(step, seed)
+        case AugmentOp.VIGNETTE:
+            return _vignette(step, seed)
         case AugmentOp.TRANSLATE:
             return _translate(step, seed)
         case AugmentOp.ZOOM:

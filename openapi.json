@@ -1085,6 +1085,7 @@
           "downscale",
           "coarse_dropout",
           "shadow",
+          "vignette",
           "translate",
           "zoom",
           "shear",

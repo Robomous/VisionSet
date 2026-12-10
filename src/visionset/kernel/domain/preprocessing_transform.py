@@ -85,6 +85,7 @@ from visionset.kernel.domain.preprocessing_plan import (
     TranslateDraw,
     VariantPlan,
     VflipDraw,
+    VignetteDraw,
     ZoomDraw,
     dropout_rects,
     mosaic_visible,
@@ -814,6 +815,7 @@ def _variant_file(
                 | JpegDraw()
                 | DownscaleDraw()
                 | ShadowDraw()
+                | VignetteDraw()
             ):
                 pass
             case unreachable:

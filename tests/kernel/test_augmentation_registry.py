@@ -150,6 +150,19 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
             ("max_strength", "float", 0.5, 0.05, 0.8, False, False),
         ),
     },
+    ("vignette", 1): {
+        "family": "photometric",
+        "semantics": "preserves",
+        "loss": "lossless",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            INERT_AMOUNT,
+            ("max_strength", "float", 0.4, 0.01, 0.8, False, False),
+        ),
+    },
     **{
         (op, 1): {
             "family": "spatial",
