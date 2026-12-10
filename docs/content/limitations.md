@@ -59,8 +59,14 @@ evidence ids and no `target` report.
   edge is lit only where that edge is the polygon's left or top side, so a flip can move the tie
   to the other side: only such pixels differ, no segment empties, and two polygons sharing the
   edge still split it. A mask holding that pixel then overlaps, and the export refuses.
-- **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no
-  shipped target lists.
+- **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no shipped
+  target lists. [The
+  decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) keeps a
+  depth map as a per-asset raster, not an annotation, and starts none of it.
+- **OCR is not implemented.** No geometry carries a transcription and no format writes one. [The
+  decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) makes a
+  transcription a string attribute of a `bbox`, `obb` or `polygon` region, and the schema field that
+  designates it does not exist yet.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
   tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
   part is hidden. No colour-defined class is detected: the colour ops are declared `recolors` and

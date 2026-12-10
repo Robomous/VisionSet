@@ -105,7 +105,7 @@ export option; a test holds every installed target to that.
 | Point-cloud 3D cuboids | yes | No trainer task | `kitti` on import (a test-local projection from the devkit's conventions) and on export (a test-local parser of the written files); neither is the devkit's own code | Conditional | `tests/formats/test_kitti_import.py`, `tests/formats/test_kitti_independent_reader.py`, `tests/kernel/test_point_cloud_budget_invariance.py`, `tests/kernel/test_point_cloud_parser_matrix.py`, `tests/formats/test_nuscenes_import.py`, `frontend/app/e2e/pointCloud.spec.ts` | `test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files by hand with `struct` and no `kitti` code, and holds hand-computed camera-frame `location`, `h w l` and `rotation_y` for yaw 0, pi/2, a negative yaw and a wrapping yaw (1 micrometre, 1 microradian), and the placeholder calibration, zero 2D box, truncation 0 and occlusion 3. It is written from the published conventions, not the official devkit's code or a third-party loader, so a misreading shared with its author is not caught. A sampling budget never changes a stored cuboid or the scan's point count, and the reader's encodings (PCD ascii, binary and `binary_compressed`; PLY ascii and both byte orders) yield the same finite points with coordinates passed through unscaled (metres is the documented assumption, not something tested). Evidence against real KITTI and nuScenes data is opt-in and does not run in CI. `nuscenes` is import-only. Full nuScenes fidelity is not claimed |
 | Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
 | Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
-| Depth | no | No target lists `depth`; no geometry carries a depth map | none | Unsupported | none | Nothing implements it |
+| Depth | no | No target lists `depth`; no geometry carries a depth map | none | Unsupported | none | Nothing implements it. [Decided](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) as a per-asset metric raster stored beside the asset, not an annotation; storage, formats and trainer targets are not started |
 
 ### Minimum complete workflow for each Stable task
 
@@ -250,7 +250,17 @@ is a gap a flag closes.
 - **SAM 3 as an offered model.** The checkpoint is denied admission (weights under the SAM License)
   and is listed disabled with its reason; a connection somebody already made keeps working
   ([verdicts](architecture/backend/model-admission.md#verdicts-recorded-today)).
-- **Depth, 3D lanes as a task, and full nuScenes fidelity**, as the [evidence table](#evidence-and-status) states.
+- **Depth.** `Task.DEPTH` is rejected as a model offer and no export target lists it. The
+  [decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) settles
+  a depth map as one metric raster per asset, stored beside the asset and not as an annotation;
+  storage, formats, trainer targets and augmentation rules each wait for their own issue.
+- **OCR.** `text` is a gated label kind that no geometry carries, and no format carries a
+  transcription. The
+  [decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) settles a
+  text region as an existing 2D geometry with its transcription as a string attribute, which the
+  schema must designate; that schema field, the trainer task, the export targets and the editor
+  control each wait for their own issue.
+- **3D lanes as a task and full nuScenes fidelity**, as the [evidence table](#evidence-and-status) states.
 
 ### What each admitted checkpoint answers
 
