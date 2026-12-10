@@ -109,7 +109,7 @@ const OP_COPY: Partial<
   chromatic_aberration: {
     label: "Colour fringing",
     title: "Pulls the red and blue channels slightly apart",
-    body: "Each variant moves them by up to its share of the width, never more than 2 pixels. Labels stay where they are; 3D labels are refused.",
+    body: "Each variant moves them by up to its share of the width, never more than 2 pixels. 3D labels are refused.",
   },
 };
 
