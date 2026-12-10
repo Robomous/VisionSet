@@ -21,12 +21,14 @@ from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
     BboxGeometry,
+    Geometry,
     GeometryType,
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
     ManifestObservation,
     ManifestTrack,
+    PolygonGeometry,
     RecipeSpec,
     ResizeStep,
     ResizeStrategy,
@@ -431,6 +433,13 @@ def _cropped_asset() -> tuple[ManifestAsset, ManifestAnnotation, ManifestAnnotat
     return asset, kept, lost
 
 
+def _outline(box: Geometry) -> PolygonGeometry:
+    assert isinstance(box, BboxGeometry)
+    right, bottom = box.x + box.width, box.y + box.height
+    corners = [(box.x, box.y), (right, box.y), (right, bottom), (box.x, bottom)]
+    return PolygonGeometry(points=corners)
+
+
 def test_a_crop_that_drops_an_observed_annotation_drops_its_observation() -> None:
     asset, kept, lost = _cropped_asset()
     observing = [
@@ -459,9 +468,16 @@ def test_a_crop_that_drops_an_observed_annotation_drops_its_observation() -> Non
     assert Manifest.model_validate_json(canonical_bytes(handed)) == handed
 
 
-@pytest.mark.parametrize("op", [AugmentOp.HFLIP, AugmentOp.FOG], ids=str)
+@pytest.mark.parametrize("op", [AugmentOp.HFLIP, AugmentOp.FOG, AugmentOp.PERSPECTIVE], ids=str)
 def test_an_augmented_variant_never_observes_a_track(op: AugmentOp) -> None:
     asset, kept, _ = _cropped_asset()
+    if op is AugmentOp.PERSPECTIVE:
+        # perspective refuses a box, so the same objects are carried as outlines.
+        outlined = tuple(
+            one.model_copy(update={"geometry": _outline(one.geometry)}) for one in asset.annotations
+        )
+        asset = asset.model_copy(update={"annotations": outlined})
+        kept = outlined[0]
     track = ManifestTrack(
         id=uuid4(),
         source_id=uuid4(),

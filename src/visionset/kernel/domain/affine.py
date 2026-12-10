@@ -1,5 +1,5 @@
 # usage: from visionset.kernel.domain import Affine, rotation_about_centre
-"""Planar affine maps in the pixel frame, the one arithmetic every spatial step shares.
+"""Planar affine and projective maps in the pixel frame, the arithmetic every spatial step shares.
 
 **The frame.** Coordinates are continuous and pixel-edge: ``(0, 0)`` is the
 top-left corner of the top-left pixel, ``x`` grows right and ``y`` grows down,
@@ -130,6 +130,114 @@ def shearing(degrees: float, axis: Literal["horizontal", "vertical"], about: Poi
         linear = Affine(1.0, 0.0, 0.0, slope, 1.0, 0.0)
     cx, cy = about
     return translation(-cx, -cy).then(linear).then(translation(cx, cy))
+
+
+@dataclass(frozen=True)
+class Homography:
+    """``(x, y) ↦ ((a·x + b·y + c) / w, (d·x + e·y + f) / w)`` with ``w = g·x + h·y + i``.
+
+    A projective map of the plane, in the same pixel-edge frame as :class:`Affine`:
+    it keeps straight lines straight but not parallel ones parallel. Its use is
+    a canvas mapped onto a convex quadrilateral near it, where ``w`` stays
+    positive over the canvas both ways, so no point it is asked about crosses
+    the horizon. :meth:`coefficients` of the inverse are the eight Pillow's
+    ``Image.transform(..., Image.Transform.PERSPECTIVE, data)`` expects.
+    """
+
+    a: float
+    b: float
+    c: float
+    d: float
+    e: float
+    f: float
+    g: float
+    h: float
+    i: float = 1.0
+
+    def __call__(self, point: Point) -> Point:
+        x, y = point
+        w = self.g * x + self.h * y + self.i
+        return ((self.a * x + self.b * y + self.c) / w, (self.d * x + self.e * y + self.f) / w)
+
+    def inverse(self) -> Homography:
+        """The map undoing this one, scaled so its last coefficient is 1.
+
+        Raises:
+            ValueError: the map is singular, or its inverse sends the origin to infinity.
+        """
+        a, b, c, d, e, f, g, h, i = (
+            self.a,
+            self.b,
+            self.c,
+            self.d,
+            self.e,
+            self.f,
+            self.g,
+            self.h,
+            self.i,
+        )
+        adjugate = (
+            e * i - f * h,
+            c * h - b * i,
+            b * f - c * e,
+            f * g - d * i,
+            a * i - c * g,
+            c * d - a * f,
+            d * h - e * g,
+            b * g - a * h,
+            a * e - b * d,
+        )
+        if a * adjugate[0] + b * adjugate[3] + c * adjugate[6] == 0.0:
+            raise ValueError("a singular projective map has no inverse")
+        last = adjugate[8]
+        if last == 0.0:
+            raise ValueError("this projective map's inverse sends the origin to infinity")
+        return Homography(*(value / last for value in adjugate))
+
+    def coefficients(self) -> tuple[float, float, float, float, float, float, float, float]:
+        """``(a, b, c, d, e, f, g, h)`` over ``i``, the order Pillow's perspective reads them in."""
+        i = self.i
+        return (
+            self.a / i,
+            self.b / i,
+            self.c / i,
+            self.d / i,
+            self.e / i,
+            self.f / i,
+            self.g / i,
+            self.h / i,
+        )
+
+
+PlaneMap = Affine | Homography
+"""A map of the pixel plane a spatial step moves labels and pixels through."""
+
+
+def quad_warp(
+    width: float, height: float, corners: tuple[Point, Point, Point, Point]
+) -> Homography:
+    """The projective map taking a ``width × height`` canvas's corners to ``corners``.
+
+    ``corners`` are where the top-left, top-right, bottom-right and bottom-left
+    corners land, in that order, and must be a convex quadrilateral. The unit
+    square's closed form (Heckbert 1989) after scaling the canvas onto it.
+
+    Raises:
+        ValueError: the corners are collinear in a way no projective map reaches.
+    """
+    (x0, y0), (x1, y1), (x2, y2), (x3, y3) = corners
+    dx1, dx2, dx3 = x1 - x2, x3 - x2, x0 - x1 + x2 - x3
+    dy1, dy2, dy3 = y1 - y2, y3 - y2, y0 - y1 + y2 - y3
+    det = dx1 * dy2 - dx2 * dy1
+    if det == 0.0:
+        raise ValueError("the corners of a projective warp are not a quadrilateral")
+    g = (dx3 * dy2 - dx2 * dy3) / det
+    h = (dx1 * dy3 - dx3 * dy1) / det
+    a, b, c = x1 - x0 + g * x1, x3 - x0 + h * x3, x0
+    d, e, f = y1 - y0 + g * y1, y3 - y0 + h * y3, y0
+    return Homography(
+        a / width, b / height, c, d / width, e / height, f, g / width, h / height, 1.0
+    )
 
 
 def horizontal_flip(width: float) -> Affine:

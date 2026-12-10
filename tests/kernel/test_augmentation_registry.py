@@ -246,6 +246,20 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "preview": True,
         "parameters": (INERT_AMOUNT, ("max_density", "float", 0.3, 0.01, 0.7, False, False)),
     },
+    ("perspective", 1): {
+        "family": "spatial",
+        "semantics": "preserves",
+        "loss": "lossy",
+        "modalities": ("image",),
+        "tasks": ("segment", "classify", "pose", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            INERT_AMOUNT,
+            ("max_distortion", "float", 0.08, 0.01, 0.25, False, False),
+            ("fill", "int", 0, 0, 255, False, False),
+        ),
+    },
 }
 for _entry in EXPECTED.values():
     _entry.setdefault("reads_labels", False)

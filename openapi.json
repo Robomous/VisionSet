@@ -1093,7 +1093,8 @@
           "random_resized_crop",
           "object_safe_crop",
           "mosaic",
-          "fog"
+          "fog",
+          "perspective"
         ],
         "title": "AugmentOp",
         "type": "string"

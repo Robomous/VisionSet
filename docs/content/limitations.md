@@ -71,7 +71,7 @@ evidence ids and no `target` report.
   and `random_resized_crop` draw their window without reading labels, so their variant can keep no
   object; `object_safe_crop` holds one object's bounding box whole, but only as of its own step - a
   later cut, turn or hole can still take it, counted - and it must run before any step that moves
-  a label. A move, a zoom, a shear or a crop drops a lane or a keypoint set it carries partly off
+  a label. A move, a zoom, a shear, a crop or a perspective warp drops a lane or a keypoint set it carries partly off
   the picture rather than clipping it, and the crops refuse an image-level tag. See
   [pre-processing](preprocessing.md#choosing-the-window-from-the-labels).
 - **`mosaic` is boxes only, over a train fold of at least four images.** It composes a 2x2 tiling of

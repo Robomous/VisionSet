@@ -36,7 +36,13 @@ from typing import Annotated, Final, Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from visionset.kernel.domain.affine import Affine, scaling, shearing, translation
+from visionset.kernel.domain.affine import (
+    PlaneMap,
+    quad_warp,
+    scaling,
+    shearing,
+    translation,
+)
 from visionset.kernel.domain.preprocessing import (
     CUTOFF,
     FILL,
@@ -44,6 +50,7 @@ from visionset.kernel.domain.preprocessing import (
     MAX_ASPECT,
     MAX_DEGREES,
     MAX_DENSITY,
+    MAX_DISTORTION,
     MAX_GAMMA,
     MAX_HUE,
     MAX_LENGTH,
@@ -371,6 +378,50 @@ class ShearDraw(BaseModel):
         return value
 
 
+class PerspectiveCorner(BaseModel):
+    """How far one corner moves, as shares of the canvas's short side, right and down."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def _within_reach(self) -> PerspectiveCorner:
+        # Within this reach the four corners stay a convex quadrilateral whose
+        # horizon lies off the canvas both ways, so every map and its inverse is finite.
+        if MAX_DISTORTION.maximum is not None and (
+            sqrt(self.x * self.x + self.y * self.y) > MAX_DISTORTION.maximum + 1e-12
+        ):
+            raise ValueError(
+                f"a perspective corner moves at most {MAX_DISTORTION.maximum} of the short side"
+            )
+        return self
+
+
+class PerspectiveDraw(BaseModel):
+    """Where one variant's four corners move, and its fill.
+
+    ``corners`` are the top-left, top-right, bottom-right and bottom-left
+    corners' offsets, in that order; the picture is warped by the one
+    projective map taking the canvas's corners to the moved ones, on a canvas
+    of its own size. Never every offset 0, which would be the base image.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.PERSPECTIVE] = AugmentOp.PERSPECTIVE
+    version: int = Field(default=1, ge=1)
+    corners: tuple[PerspectiveCorner, PerspectiveCorner, PerspectiveCorner, PerspectiveCorner]
+    fill: int = Field(ge=0, le=255)
+
+    @model_validator(mode="after")
+    def _moves(self) -> PerspectiveDraw:
+        if all(corner.x == 0.0 and corner.y == 0.0 for corner in self.corners):
+            raise ValueError("a perspective draw that moves no corner would be the base image")
+        return self
+
+
 class CropWindow(BaseModel):
     """A window as shares of the canvas it lands on, so it fits any size, and lies on it."""
 
@@ -503,7 +554,8 @@ StepDraw = Annotated[
     | RandomResizedCropDraw
     | ObjectSafeCropDraw
     | MosaicDraw
-    | FogDraw,
+    | FogDraw
+    | PerspectiveDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -874,6 +926,33 @@ def _shear(step: AugmentStep, seed: bytes) -> ShearDraw:
     )
 
 
+def _perspective(step: AugmentStep, seed: bytes) -> PerspectiveDraw:
+    reach, fill = _parameter(step, MAX_DISTORTION), _whole(step, PAD_FILL)
+    if seed == SHOWCASE_SEED:
+        # A keystone: the top edge narrowed by the full reach at each end.
+        still = PerspectiveCorner(x=0.0, y=0.0)
+        corners = (
+            PerspectiveCorner(x=reach, y=0.0),
+            PerspectiveCorner(x=-reach, y=0.0),
+            still,
+            still,
+        )
+        return PerspectiveDraw(version=step.version, corners=corners, fill=fill)
+    stream = step_stream(seed, step)
+    moved: list[PerspectiveCorner] = []
+    for index in range(4):
+        x = stream.uniform(2 * index, -reach, reach)
+        y = stream.uniform(2 * index + 1, -reach, reach)
+        length = sqrt(x * x + y * y)
+        # An offset drawn in the square's corners is pulled in onto the disc's edge.
+        if length > reach:
+            x, y = x * reach / length, y * reach / length
+        moved.append(PerspectiveCorner(x=x, y=y))
+    return PerspectiveDraw(
+        version=step.version, corners=(moved[0], moved[1], moved[2], moved[3]), fill=fill
+    )
+
+
 def _random_crop(step: AugmentStep, seed: bytes) -> RandomCropDraw:
     smallest = _parameter(step, MIN_SIZE)
     if seed == SHOWCASE_SEED:
@@ -1168,8 +1247,9 @@ SpatialDraw = (
     | RandomCropDraw
     | RandomResizedCropDraw
     | ObjectSafeCropDraw
+    | PerspectiveDraw
 )
-"""The draws whose pixels and labels move through one affine map onto a canvas."""
+"""The draws whose pixels and labels move through one affine or projective map onto a canvas."""
 
 
 @dataclass(frozen=True)
@@ -1186,7 +1266,7 @@ class SpatialMap:
     an exact copy. ``fill`` is the grey the bare canvas is filled with.
     """
 
-    transform: Affine
+    transform: PlaneMap
     width: int
     height: int
     similarity: tuple[float, float] | None
@@ -1217,6 +1297,18 @@ def spatial_map(draw: SpatialDraw, width: int, height: int) -> SpatialMap:
                 scaling(width / (right - left), height / (bottom - top))
             )
             return SpatialMap(cut, width, height, None, False)
+        case PerspectiveDraw():
+            short = float(min(width, height))
+            top_left, top_right, bottom_right, bottom_left = (
+                (x + corner.x * short, y + corner.y * short)
+                for (x, y), corner in zip(
+                    ((0.0, 0.0), (width, 0.0), (width, height), (0.0, height)),
+                    draw.corners,
+                    strict=True,
+                )
+            )
+            warp = quad_warp(width, height, (top_left, top_right, bottom_right, bottom_left))
+            return SpatialMap(warp, width, height, None, False, draw.fill)
         case _:
             assert_never(draw)
 
@@ -1330,6 +1422,8 @@ def sample_step(
             if seed != SHOWCASE_SEED:
                 density = _open_below(step_stream(seed, step), 0, density)
             return FogDraw(version=step.version, density=density)
+        case AugmentOp.PERSPECTIVE:
+            return _perspective(step, seed)
         case _:
             assert_never(step.op)
 

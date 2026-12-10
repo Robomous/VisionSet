@@ -153,6 +153,18 @@ learns from its image. The consent reuses the per-variant `AugmentLoss` accounti
 fogged variant keeps is recorded as kept, so the report counts it and `allow_lossy` covers it as it
 covers every other loss.
 
+[#1683](https://github.com/Robomous/VisionSet/issues/1683) added `perspective`, version 1 and
+`lossy`, the first spatial op whose map is not affine. It extends the shared plan rather than
+adding a second one: `affine.py` gained a projective map beside the affine one, `spatial_map`
+returns either, the geometry transform and the mask resampler read either through the same two
+operations - a point's image and the inverse - and the Pillow driver hands the inverse to its
+perspective transform instead of its affine one. The four corner offsets come from one
+`StepStream`, each bounded to a quarter of the short side, which keeps the moved corners a convex
+quadrilateral whose horizon never crosses the canvas. As decided on
+[#1252](https://github.com/Robomous/VisionSet/issues/1252), an axis-aligned box and a rotated box
+are refused rather than refitted, so the op serves neither `detect` nor `obb`; an enclosing box
+under `allow_lossy` would need a decision of its own.
+
 ## Amendment: operations that read labels
 
 Accepted with [#1242](https://github.com/Robomous/VisionSet/issues/1242), which kept the

@@ -887,7 +887,8 @@ def test_an_assessment_of_a_large_release_at_the_variants_cap_is_measured(
                         augment_operations(),
                         key=lambda one: (not one.reads_labels, one.op is AugmentOp.COARSE_DROPOUT),
                     )
-                    if not operation.reads_donors
+                    # Every op that can carry the manifest's boxes; perspective refuses them.
+                    if not operation.reads_donors and GeometryType.BBOX in operation.geometries
                 ),
             ),
             variants_per_asset=8,

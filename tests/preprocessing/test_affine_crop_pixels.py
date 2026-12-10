@@ -14,8 +14,10 @@ import pytest
 from PIL import Image
 
 from visionset.kernel.domain import (
+    SHOWCASE_SEED,
     AugmentOp,
     AugmentStep,
+    PerspectiveDraw,
     TranslateDraw,
     sample_step,
     spatial_map,
@@ -52,6 +54,7 @@ def _open(data: bytes) -> Image.Image:
         AugmentOp.SHEAR,
         AugmentOp.RANDOM_CROP,
         AugmentOp.RANDOM_RESIZED_CROP,
+        AugmentOp.PERSPECTIVE,
     ],
 )
 @pytest.mark.parametrize("k", [1, 2, 3])
@@ -94,3 +97,21 @@ def test_a_crop_is_an_exact_copy_of_its_window() -> None:
             (int(left), int(top), int(left) + result.width, int(top) + result.height)
         )
         assert result.tobytes() == window.tobytes()
+
+
+def test_a_perspective_keystone_fills_the_corners_it_leaves_bare_and_repeats_exactly() -> None:
+    step = AugmentStep(op=AugmentOp.PERSPECTIVE, params={"max_distortion": 0.25, "fill": 77})
+    draw = sample_step(step, SHOWCASE_SEED)
+    assert isinstance(draw, PerspectiveDraw)
+    image = Image.new("L", SIZE, 200)
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    first = AUGMENT.apply(step, buffer.getvalue(), seed=SHOWCASE_SEED, variant=1, draw=draw)
+    again = AUGMENT.apply(step, buffer.getvalue(), seed=SHOWCASE_SEED, variant=1, draw=draw)
+    assert first == again
+    with _open(first) as result:
+        assert result.size == SIZE
+        assert result.getpixel((0, 0)) == 77
+        assert result.getpixel((SIZE[0] - 1, 0)) == 77
+        assert result.getpixel((SIZE[0] // 2, SIZE[1] // 2)) == 200
+        assert result.getpixel((0, SIZE[1] - 1)) == 200
