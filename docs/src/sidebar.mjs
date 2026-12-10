@@ -83,6 +83,7 @@ export const sidebar = [
           { slug: "architecture/decisions/weights-belong-to-the-user-not-the-workspace" },
           { slug: "architecture/decisions/a-bulk-confirmation-is-recorded-as-one" },
           { slug: "architecture/decisions/an-import-is-a-labeled-batch" },
+          { slug: "architecture/decisions/a-transcription-is-an-attribute-of-a-text-region" },
           { slug: "architecture/decisions/three-dimensional-labels-are-calibrated-image-labels" },
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },
           { slug: "architecture/decisions/a-sequence-split-cuts-contiguous-blocks" },
