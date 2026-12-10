@@ -24,7 +24,7 @@ import {
   type AnnotatorView,
   type PointCloudView,
 } from "@visionset/annotator/react";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRef, type JSX } from "react";
@@ -993,23 +993,27 @@ describe("what the panel offers when the document cannot be written", () => {
 });
 
 describe("selection is one state, reflected everywhere (#426 d)", () => {
-  it("scrolls the selected row into view when the selection arrives from outside", async () => {
-    // The canvas selects through `store.select`, never through this panel — so
-    // the row has to notice its own `selected` moving. jsdom has no layout, so
-    // what a unit test can hold is that the row *asks* to be scrolled; whether
-    // it then is visible is `annotate.spec.ts`'s, in chromium.
+  it("scrolls the selected row inside the list's scroller and never past it (#1693)", async () => {
+    // jsdom has no layout, so the geometry is stated. `main` stands for the shell:
+    // overflow hidden, so a scroll that reaches it cannot be undone by the person.
     const store = storeWith([
       annotation("a", "vehicle", "bbox"),
       annotation("b", "lane", "polygon"),
     ]);
-    const scrolled = vi.fn();
-    Element.prototype.scrollIntoView = scrolled;
     render(mount(store));
+    const row = await screen.findByTestId("object-row-1");
+    const scroller = row.parentElement as HTMLElement;
+    const shell = document.body;
+    scroller.style.overflowY = "auto";
+    shell.style.overflowY = "hidden";
+    scroller.getBoundingClientRect = () => ({ top: 0, bottom: 100 }) as DOMRect;
+    row.getBoundingClientRect = () => ({ top: 150, bottom: 178 }) as DOMRect;
 
+    store.select(selectOnly("a"));
     store.select(selectOnly("b"));
 
-    expect(await screen.findByTestId("object-row-1")).toHaveProperty("dataset.selected", "true");
-    expect(scrolled).toHaveBeenCalled();
+    await waitFor(() => expect(scroller.scrollTop).toBe(78));
+    expect(shell.scrollTop).toBe(0);
   });
 });
 

@@ -52,6 +52,7 @@ import { TracksIcon } from "./GeometryIcon";
 import { keepCanvasFocus } from "./keepCanvasFocus";
 import { NOT_RECORDED, marksOf, objectMenuGroups, recordLines, valueWords, type Mark, type RecordLine, type TrackMark } from "./objectRowModel";
 import type { ClassLock } from "./reassignChoices";
+import { revealInScroller } from "./revealInScroller";
 import { ValueChips } from "./ValueChips";
 
 function MarkGlyph({ kind }: { readonly kind: Mark["kind"] }): JSX.Element {
@@ -136,10 +137,11 @@ export function RowShell({
 }): JSX.Element {
   const row = useRef<HTMLLIElement | null>(null);
   // Selection is one state, reflected everywhere: a shape picked on the canvas brings
-  // its row into view. `nearest` keeps a visible row exactly where it is. DOM focus
-  // does not move — the canvas reads its chords off its own root.
+  // its row into view, within the list's own scroller and nowhere else; a visible
+  // row stays exactly where it is. DOM focus does not move — the canvas reads its
+  // chords off its own root.
   useEffect(() => {
-    if (selected) row.current?.scrollIntoView({ block: "nearest" });
+    if (selected && row.current !== null) revealInScroller(row.current);
   }, [selected]);
   return (
     <li

@@ -61,6 +61,25 @@ test("the panel lists what is drawn, and the selection round-trips", async ({ pa
   await expect(grips(page)).toHaveCount(8);
 });
 
+test("selecting a row far down a long list scrolls the list and nothing around it (#1693)", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const frame = await frameOf(page);
+  for (let index = 0; index < 14; index += 1) {
+    const x = 60 + (index % 7) * 130;
+    const y = 80 + Math.floor(index / 7) * 200;
+    await drawBbox(page, frame, { x, y }, { x: x + 100, y: y + 120 });
+  }
+  await expect(page.getByTestId("object-count")).toHaveText("14");
+
+  const scrolledOutside = await page.evaluate(() =>
+    [document.documentElement, ...document.querySelectorAll("*")]
+      .filter((element) => element.scrollTop !== 0 && element.getAttribute("data-testid") !== "objects-scroller")
+      .map((element) => `${element.tagName}.${element.getAttribute("class") ?? ""}`)
+      .filter((label) => !/overflow-y-auto|overflow-auto|vs-scroll/.test(label)),
+  );
+  expect(scrolledOutside).toEqual([]);
+});
+
 /**
  * The acceptance criterion, and both halves of it.
  *
