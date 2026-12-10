@@ -82,16 +82,24 @@ test("kernel source wakes Python, the dev image and the agent-plugin job, and ne
   // broke it with no `docker/` file touched — see the `docker` job's comment. The
   // agent-plugin job checks its skills against the tool listing a server built from
   // `src/` serves, so a kernel change can strand a skill too.
-  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), ["agent-plugins", "docker", "formats", "inference", "python"]);
+  assert.deepEqual(groupsFor("src/visionset/kernel/domain/batch.py"), [
+    "agent-plugins",
+    "agent-plugins-real",
+    "docker",
+    "formats",
+    "inference",
+    "python",
+  ]);
 });
 
 test("frontend source wakes only the frontend jobs", () => {
   assert.deepEqual(groupsFor("frontend/app/src/main.tsx"), ["dependencies", "frontend"]);
 });
 
-test("documentation wakes the docs site and the agent-plugin job, and nothing else", () => {
-  // The skills link to documentation pages and the agent-plugin job checks those
-  // links resolve; no Python, frontend or browser suite reads a page.
+test("documentation wakes the docs site and the fast agent-plugin job, and nothing else", () => {
+  // The skills link to documentation pages and the fast agent-plugin job checks those
+  // links resolve; no Python, frontend or browser suite, and no real-process
+  // agent-plugin test, reads a page.
   assert.deepEqual(groupsFor("docs/content/install.md"), ["agent-plugins", "dependencies", "docs", "docs-tests"]);
 });
 
@@ -108,6 +116,7 @@ test("these script tests wake the job that actually runs them", () => {
 test("a server file a script gate reads wakes the job that runs the gate", () => {
   assert.deepEqual(groupsFor("src/visionset/server/routes/video_imports.py"), [
     "agent-plugins",
+    "agent-plugins-real",
     "docker",
     "formats",
     "frontend",
@@ -116,11 +125,32 @@ test("a server file a script gate reads wakes the job that runs the gate", () =>
   ]);
 });
 
-test("the agent-plugin bundle wakes only its own job", () => {
+test("the agent-plugin bundle wakes only its own two jobs", () => {
   // The bundle never imports the distribution, so nothing under it can break a
-  // Python, frontend or docs check; its own job is the only one with work to do.
-  assert.deepEqual(groupsFor("agent-plugins/tools/bundle.py"), ["agent-plugins"]);
-  assert.deepEqual(groupsFor("agent-plugins/metadata.json"), ["agent-plugins"]);
+  // Python, frontend or docs check; its own jobs are the only ones with work to do.
+  assert.deepEqual(groupsFor("agent-plugins/tools/bundle.py"), ["agent-plugins", "agent-plugins-real"]);
+  assert.deepEqual(groupsFor("agent-plugins/metadata.json"), ["agent-plugins", "agent-plugins-real"]);
+});
+
+test("the maintainer skills wake only the fast agent-plugin job", () => {
+  assert.deepEqual(groupsFor(".agents/skills/dataset-lifecycle-safety/SKILL.md"), ["agent-plugins"]);
+});
+
+test("the sync action wakes both agent-plugin jobs, which install through it", () => {
+  // `test_bootstrap_real.py` also reads `runtime_closure.py` directly.
+  for (const file of [
+    ".github/actions/sync-without-runtime/action.yml",
+    ".github/actions/sync-without-runtime/runtime_closure.py",
+  ]) {
+    const hit = groupsFor(file);
+    assert.ok(hit.includes("agent-plugins") && hit.includes("agent-plugins-real"), `${file} woke ${hit}`);
+  }
+});
+
+test("what the repository wheel is built from wakes the real-process agent-plugin job", () => {
+  for (const file of ["pyproject.toml", "uv.lock", "VERSION", "LICENSE", "THIRD-PARTY-NOTICES.md"]) {
+    assert.ok(groupsFor(file).includes("agent-plugins-real"), `${file} should wake agent-plugins-real`);
+  }
 });
 
 test("what the skills are checked against wakes the agent-plugin job", () => {
@@ -148,6 +178,7 @@ test("the API contract wakes both sides of it", () => {
 
 const ALL_GATED = [
   "agent-plugins",
+  "agent-plugins-real",
   "dependencies",
   "docker",
   "docs",

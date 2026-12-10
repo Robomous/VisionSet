@@ -505,10 +505,13 @@ leg. Each runs on every pull request and fails when any part failed, was cancell
 ### Which checks a change wakes
 
 `.github/path-filters.yml` decides it, and `ci.yml`'s `changes` job publishes one boolean per
-group: `python`, `frontend`, `docker`, `docs`, `agent-plugins`, `docs-tests` (README.md and
+group: `python`, `frontend`, `docker`, `docs`, `agent-plugins`, `agent-plugins-real` (the
+real-process half, which reads no documentation), `docs-tests` (README.md and
 `docs/content/**`: only the documentation checks run), `inference`, `formats` and
 `dependencies`. A job whose group did not change is skipped by its own `if:`, which GitHub reports as a passing check, so a required job never goes unreported; matrix jobs skip their steps instead, because a skipped matrix job does not report its per-leg names. If the filter job itself fails, the work runs.
-Anything that is not a pull request runs every group. `repo-gates` runs on every change, because
+Anything that is not a pull request runs every group, and so does a pull request that changes
+`ci.yml` or `path-filters.yml`. To force a full run of a branch, `gh workflow run ci.yml --ref <branch>`;
+a manual run also starts `annotator bench (chromium, manual)`. `repo-gates` runs on every change, because
 its inputs are the whole repository. `.github/security-path-filters.yml` does the same for the
 dependency audits in `security-scans.yml`, which runs `exceptions` and `secrets` unconditionally.
 `React Doctor` filters on its own `paths:`, so it must never be made a required check.
