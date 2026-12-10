@@ -1,6 +1,8 @@
 import importlib
 import importlib.util
 import sys
+import weakref
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -8,6 +10,37 @@ from typing import Any
 import pytest
 
 pytest_plugins = ["tests.fixtures.runtime_profiles"]
+
+
+@pytest.fixture(autouse=True, scope="session")
+def typer_command_cache() -> Iterator[None]:
+    """Build each Typer app's Click tree once per process, not once per ``invoke``.
+
+    ``CliRunner.invoke`` rebuilds the whole tree on every call, which costs more
+    than the command it runs. The tree is safe to reuse: the CLI declares no
+    ``envvar=`` and no option default is resolved at build time, and Click keeps
+    all per-run state on the ``Context`` it makes in ``main``. The one variable
+    Typer reads while building, ``_TYPER_COMPLETE_TEST_DISABLE_SHELL_DETECTION``,
+    no test sets. Only ``CliRunner`` is cached; a direct
+    ``typer.main.get_command`` still builds afresh.
+    """
+    if importlib.util.find_spec("typer") is None:
+        yield
+        return
+    import typer.testing
+
+    build: Callable[[Any], Any] = typer.testing._get_command
+    built: weakref.WeakKeyDictionary[Any, Any] = weakref.WeakKeyDictionary()
+
+    def cached(app: Any) -> Any:
+        if app not in built:
+            built[app] = build(app)
+        return built[app]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(typer.testing, "_get_command", cached)
+        yield
+
 
 # The test-only `dummy` exporter's distribution. On `sys.path` rather than in
 # PYTHONPATH, so `spawn` workers inherit it and a subprocess running the real

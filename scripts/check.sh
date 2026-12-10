@@ -84,7 +84,8 @@ run_python() {
   # counter, and a second one stacks to `-qq` — dropping the count and summary
   # line that make a run auditable.
   #
-  # `-n auto` uses the machine's core count, as in CI's `python` job.
+  # `-n auto` uses the machine's core count, as in each of CI's three pytest shards.
+  # Locally the suite stays one run.
   step "python tests" uv run pytest -n auto
   step "ruff (lint)" uv run ruff check .
   step "ruff (format)" uv run ruff format --check .
@@ -222,8 +223,47 @@ agent_plugins_tests() {
   floor_python -I -S -m unittest discover -s agent-plugins/tests -t agent-plugins/tests
 }
 
+# One half of the contract tests: the `*_real` modules (real processes, timing-sensitive
+# under load) or everything else. CI runs the halves on two runners; each is the
+# complement of the other, so a new module always lands in one of them.
+agent_plugins_tests_half() {
+  floor_python -I -S - "$1" <<'PY'
+import sys
+import unittest
+
+real = sys.argv[1] == "real"
+suite = unittest.defaultTestLoader.discover("agent-plugins/tests", top_level_dir="agent-plugins/tests")
+
+
+def leaves(tests):
+    for test in tests:
+        if isinstance(test, unittest.TestSuite):
+            yield from leaves(test)
+        else:
+            yield test
+
+
+selected = [t for t in leaves(suite) if type(t).__module__.endswith("_real") == real]
+if not selected:
+    sys.exit(f"no {sys.argv[1]} agent-plugin tests were discovered")
+result = unittest.TextTestRunner().run(unittest.TestSuite(selected))
+sys.exit(0 if result.wasSuccessful() else 1)
+PY
+}
+
+# VISIONSET_AGENT_PLUGIN_TESTS=fast|real narrows the group for CI's two agent-plugin jobs:
+# `fast` is the non-real tests plus every other gate, `real` is the real modules alone.
 run_agent_plugins() {
-  step "agent-plugins contract tests (Python 3.11, stdlib only)" agent_plugins_tests
+  local half="${VISIONSET_AGENT_PLUGIN_TESTS:-all}"
+  case "$half" in
+    all) step "agent-plugins contract tests (Python 3.11, stdlib only)" agent_plugins_tests ;;
+    fast | real) step "agent-plugins contract tests, $half (Python 3.11, stdlib only)" agent_plugins_tests_half "$half" ;;
+    *)
+      echo "error: VISIONSET_AGENT_PLUGIN_TESTS='$half' (want: all, fast, real)" >&2
+      exit 2
+      ;;
+  esac
+  [[ $half == real ]] && return
   step "agent-plugins manifests current" floor_python agent-plugins/tools/render_manifests.py --check
   step "agent-plugins manifests valid" floor_python agent-plugins/tools/validate_manifests.py
   step "agent-plugins skills valid" floor_python agent-plugins/tools/validate_skills.py

@@ -168,11 +168,28 @@ jobs:
             "https://github.com/$GITHUB_REPOSITORY" "$BASE_SHA" "$HEAD_SHA"
           GIT_DIR="$commits" node scripts/check_attribution.mjs --body-env PR_BODY -- "$BASE_SHA..$HEAD_SHA"
 
+  # The suite in three shards by directory, each `-n auto` on its own runner. The third
+  # shard is the complement of the other two, built from the same two lists, so a test
+  # directory nobody listed still runs. Ruff, mypy, import contracts, the drift gates and
+  # the documentation tests run once, in shard 2. The required context is `python`, the
+  # job after this one, which passes only when every shard did.
   python:
+    name: python (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs['docs-tests'] == 'true') }}
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+          - shard: 2
+            gates: true
+          - shard: 3
+    env:
+      PYTEST_SHARD_1: tests/server tests/inference tests/security tests/jobs
+      PYTEST_SHARD_2: tests/cli tests/mcp
     steps:
       # `persist-credentials: false` on every checkout in this file, and the reason
       # is the step that comes after it rather than this one. By default the action
@@ -189,6 +206,7 @@ jobs:
           persist-credentials: false
 
       - name: Install uv
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || (matrix.gates && needs.changes.outputs['docs-tests'] == 'true')
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
@@ -201,10 +219,11 @@ jobs:
       # pyproject.toml, so an uncommitted lock is a named red step rather than a
       # silent re-lock that makes CI test a set no reviewer chose.
       - name: Sync environment
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || (matrix.gates && needs.changes.outputs['docs-tests'] == 'true')
         uses: ./.github/actions/sync-without-runtime
 
       - name: Ruff (lint + format)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: |
           uv run ruff check .
           uv run ruff format --check .
@@ -212,38 +231,47 @@ jobs:
       # One invocation: the kernel's strict flags are per-module config in
       # pyproject.toml, so `mypy src/visionset` already checks the kernel strictly.
       - name: Mypy (strict kernel, full src)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run mypy src/visionset
 
       - name: Import contracts (import-linter)
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run lint-imports
 
       - name: MCP tool reference drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_mcp_tools.py --check
 
       - name: Error code reference drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_error_codes.py --check
 
       - name: Export target catalog drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_target_catalog.py --check
 
       - name: Augmentation matrix drift gate
-        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_augmentation_matrix.py --check
 
       # `-n auto` resolves to the runner's core count.
       - name: Pytest
         if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true'
-        run: uv run pytest -n auto
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case "$SHARD" in
+            1) set -- $PYTEST_SHARD_1 ;;
+            2) set -- $PYTEST_SHARD_2 ;;
+            3) set -- tests; for dir in $PYTEST_SHARD_1 $PYTEST_SHARD_2; do set -- "$@" "--ignore=$dir"; done ;;
+            *) echo "::error::no pytest shard $SHARD"; exit 1 ;;
+          esac
+          uv run pytest -n auto "$@"
 
       # A change that only touches README.md or docs/content: the generated pages' drift
       # gates and the tests that execute or cross-check the documentation.
       - name: Documentation tests
-        if: needs.changes.result != 'success' || (needs.changes.outputs.python != 'true' && needs.changes.outputs['docs-tests'] == 'true')
+        if: matrix.gates && (needs.changes.result != 'success' || (needs.changes.outputs.python != 'true' && needs.changes.outputs['docs-tests'] == 'true'))
         run: |
           uv run python scripts/export_mcp_tools.py --check
           uv run python scripts/export_error_codes.py --check
@@ -251,6 +279,22 @@ jobs:
           uv run python scripts/export_augmentation_matrix.py --check
           uv run python scripts/export_format_matrix.py --check
           uv run pytest tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/surfaces/test_surface_coverage.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
+
+  # The required context for the Python suite: green only when every shard above passed.
+  # A shard skips its steps rather than the job when its group did not change, so a
+  # shard result other than success is always a real failure or a cancellation.
+  python-result:
+    name: python
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: python
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.python.result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::the Python shards ended '$RESULT'"; exit 1; }
 
   # The agent-plugin bundle under `agent-plugins/`. Its own job rather than steps in
   # `python`, because the bundle's contract is that it needs nothing the distribution
@@ -277,7 +321,33 @@ jobs:
         uses: ./.github/actions/sync-without-runtime
 
       - name: Agent-plugin gates
-        run: bash scripts/check.sh agent-plugins
+        run: VISIONSET_AGENT_PLUGIN_TESTS=fast bash scripts/check.sh agent-plugins
+
+  # The `*_real` contract-test modules — real processes, pip installs from a wheelhouse,
+  # signal and grace-period waits — on a runner of their own, sequential as before. Not
+  # beside the fast half on one runner: they are timing-sensitive under load.
+  agent-plugins-real:
+    name: agent plugins (real processes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: changes
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          enable-cache: true
+
+      - name: Sync environment
+        uses: ./.github/actions/sync-without-runtime
+
+      - name: Agent-plugin contract tests that drive real processes
+        run: VISIONSET_AGENT_PLUGIN_TESTS=real bash scripts/check.sh agent-plugins
 
   # M3's exit criterion: the same cycle — ingest, annotate, release — driven three
   # ways from outside the process. One job per surface rather than three steps in
@@ -327,6 +397,7 @@ jobs:
         run: ${{ matrix.run }}
 
   frontend:
+    name: frontend (build, lint)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
@@ -383,8 +454,75 @@ jobs:
       - name: Lint
         run: pnpm -r lint
 
-      - name: Test
-        run: pnpm test
+  # `pnpm test` split across two runners: `ui-core`'s vitest in two shards, and every other
+  # package plus the script tests in the first. The other packages are selected by
+  # excluding `ui-core`, so a new package lands in shard 1 without an edit here.
+  # `ui-core`'s worker cap stays as it is (#555, `frontend/ui-core/vitest.config.ts`):
+  # sharding buys the time without the contention that cap exists to prevent.
+  frontend-test:
+    name: frontend (test ${{ matrix.shard }}/2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: changes
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+
+      - uses: actions/setup-node@v7.2.0
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # The packages resolve one another through `dist/`; see the build step above.
+      - name: Build
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        run: pnpm -r build
+
+      - name: Test (shard 1 of 2)
+        if: matrix.shard == 1 && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
+        run: |
+          pnpm -r --filter '!@visionset/ui-core' test
+          pnpm --filter @visionset/ui-core test --shard=1/2
+          pnpm test:scripts
+
+      - name: Test (shard 2 of 2)
+        if: matrix.shard == 2 && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
+        run: pnpm --filter @visionset/ui-core test --shard=2/2
+
+  # The required `frontend` context: build and lint above, and both test shards.
+  frontend-result:
+    name: frontend
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, frontend, frontend-test]
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Build, lint and every test shard passed
+        env:
+          GATE: ${{ needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true' }}
+          RESULTS: ${{ needs.frontend.result }} ${{ needs['frontend-test'].result }}
+        run: |
+          for result in $RESULTS; do
+            case "$result" in
+              success) ;;
+              skipped) [ "$GATE" = false ] || { echo "::error::a part was skipped although the frontend group changed"; exit 1; } ;;
+              *) echo "::error::a part ended '$result'"; exit 1 ;;
+            esac
+          done
 
   # M4's behavioural contract: v1's Playwright specs, re-pointed at the annotator
   # demo. A job of its own rather than a step in `frontend`, because root
@@ -392,25 +530,35 @@ jobs:
   # ~100 MB download in front of every unit-test run. The `e2e` matrix above is the
   # precedent — a job that pays for its own setup — and the name says `annotator`
   # so a red X in the checks list names the surface rather than colliding with it.
+  #
+  # Two Playwright shards (`--shard=i/2`, split by test since the config is fully
+  # parallel); `annotator-e2e-result` reports them as the required context.
   annotator-e2e:
-    name: annotator e2e (chromium)
+    name: annotator e2e (chromium, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true') }}
+    if: ${{ !cancelled() }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
 
       - uses: actions/setup-node@v7.2.0
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         with:
           node-version-file: .nvmrc
           cache: pnpm
 
       - name: Install
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         run: pnpm install --frozen-lockfile
 
       # Keyed on the version the lockfile actually resolved, never on the range in
@@ -419,12 +567,14 @@ jobs:
       # refuses to run against one.
       - name: Resolve the Playwright version
         id: playwright
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         run: |
           version=$(node -p "require('./frontend/app/node_modules/@playwright/test/package.json').version")
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Cache browsers
         id: browsers
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
@@ -446,7 +596,7 @@ jobs:
       # below and says so. That is a loud failure at a named step, which is the kind
       # worth having; the alternative was a silent stall with no output at all.
       - name: Install chromium
-        if: steps.browsers.outputs.cache-hit != 'true'
+        if: steps.browsers.outputs.cache-hit != 'true' && (needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true')
         run: pnpm --filter @visionset/app exec playwright install chromium
 
       # `frontend/app` resolves `@visionset/annotator` and `@visionset/ui-core`
@@ -457,6 +607,7 @@ jobs:
       # step instead of inside a web-server log. Dependency order: `ui-core`
       # re-exports `classColor` from the annotator.
       - name: Build the workspace packages
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
         run: |
           pnpm --filter @visionset/annotator build
           pnpm --filter @visionset/media build
@@ -467,17 +618,32 @@ jobs:
       # headless chromium offers WebGL2 (SwiftShader), so the point-cloud spec
       # fails here rather than skipping if that ever stops being true.
       - name: Drive the demo
-        run: pnpm --filter @visionset/app e2e
+        if: needs.changes.result != 'success' || needs.changes.outputs.frontend == 'true'
+        run: pnpm --filter @visionset/app e2e --shard="$SHARD/2"
         env:
+          SHARD: ${{ matrix.shard }}
           VISIONSET_PW_WORKERS: "4"
           VISIONSET_REQUIRE_WEBGL: "1"
 
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: frontend/app/playwright-report/
           retention-days: 7
+
+  annotator-e2e-result:
+    name: annotator e2e (chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: annotator-e2e
+    if: ${{ !cancelled() }}
+    steps:
+      - name: Both shards passed
+        env:
+          RESULT: ${{ needs['annotator-e2e'].result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::the annotator e2e shards ended '$RESULT'"; exit 1; }
 
   # `@visionset/media`'s mediabunny adapter, in a real Chromium — jsdom has none of
   # `VideoDecoder`, `OffscreenCanvas` or a module worker, the three things this suite
@@ -674,16 +840,16 @@ jobs:
   # in it, the version metadata disagrees with VERSION, or something enormous came
   # along. Each installs cleanly, starts cleanly, and is wrong.
   #
-  # The wheel and sdist are uploaded from every build, so a main build always
-  # leaves something installable behind. VISIONSET_REQUIRE_WHEEL turns the local
-  # skip into an error here, the same require-not-skip pattern this file uses for
-  # every optional runtime.
-  wheel:
-    name: wheel (build, install, serve)
+  # The wheel and sdist are built once, here, and uploaded from every build, so a
+  # main build always leaves something installable behind. Every job that tests the
+  # distribution downloads this artifact — `wheel`, each `wheel across Python` leg and
+  # the 30-minute flow — so they test the bytes that are uploaded, not a rebuild.
+  # VISIONSET_REQUIRE_WHEEL in `wheel` turns the local skip into an error, the same
+  # require-not-skip pattern this file uses for every optional runtime.
+  wheel-build:
+    name: wheel build
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      VISIONSET_REQUIRE_WHEEL: "1"
+    timeout-minutes: 15
     needs: changes
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
@@ -712,6 +878,54 @@ jobs:
       # runs, so a build before `bundle:static` ships no app and says nothing.
       - name: Build the wheel and sdist
         run: bash scripts/build_dist.sh
+
+      - name: Upload the distribution
+        uses: actions/upload-artifact@v7
+        with:
+          name: visionset-dist
+          path: dist/*
+          if-no-files-found: error
+
+  # The jobs that consume `visionset-dist` fail rather than skip when `wheel build` did not
+  # produce it: `wheel build` is not a required context, so a skip here would turn a
+  # broken build into a green set of required checks.
+  wheel:
+    name: wheel (build, install, serve)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VISIONSET_REQUIRE_WHEEL: "1"
+      # Pinned rather than left to the runner image's default `python3`: this job is
+      # also the 3.14 leg of `wheel across Python` (see `wheel-python-3-14`).
+      UV_PYTHON: "3.14"
+    needs: [changes, wheel-build]
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: The distribution was built
+        env:
+          RESULT: ${{ needs['wheel-build'].result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::wheel build ended '$RESULT', so there is no distribution to test"; exit 1; }
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.12.3"
+          enable-cache: true
+
+      - name: Download the distribution
+        uses: actions/download-artifact@v8
+        with:
+          name: visionset-dist
+          path: dist
+
+      - name: Verify the distribution against its checksums
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
 
       # The dev environment and the clean venvs `tests/packaging` builds leave the
       # inference runtime out: they prove the wheel installs and serves, and the
@@ -745,13 +959,6 @@ jobs:
           print('runtime installed, none of it imported:', ', '.join(sorted(MODULES)))
           "
 
-      - name: Upload the distribution
-        uses: actions/upload-artifact@v7
-        with:
-          name: visionset-dist
-          path: dist/*
-          if-no-files-found: error
-
   # The wheel job above proves the artifact installs and serves on one Python,
   # on Linux. This repeats the same install-and-serve leg (`tests/packaging`,
   # never the full suite) across every Python version `requires-python`
@@ -772,12 +979,10 @@ jobs:
   wheel-python-versions:
     name: wheel across Python (${{ matrix.python-version }}, ${{ matrix.os }})
     # `!cancelled()` for the reason every job here carries it — a required check must
-    # report on every pull request. That makes `needs: wheel` an ordering
-    # relationship rather than a gate, so the steps below add
-    # `needs.wheel.result == 'success'` themselves: there is no `visionset-dist`
-    # artifact to download when that job did not build one, and a red `wheel` is
-    # already blocking the pull request on its own account.
-    needs: [wheel, changes]
+    # report on every pull request. That makes `needs: wheel-build` an ordering
+    # relationship rather than a gate, so the first gated step fails the leg when that
+    # job built nothing.
+    needs: [wheel-build, changes]
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -785,7 +990,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        # 3.14 is the `wheel` job's own interpreter; `wheel-python-3-14` reports it.
+        python-version: ["3.11", "3.12", "3.13", "3.15"]
     env:
       VISIONSET_REQUIRE_WHEEL: "1"
       # Read by both the outer `uv sync`/`uv run` below and by `tests/packaging`'s
@@ -797,32 +1003,61 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: The distribution was built
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
+        env:
+          RESULT: ${{ needs['wheel-build'].result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::wheel build ended '$RESULT', so there is no distribution to test"; exit 1; }
+
       - name: Install uv
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: astral-sh/setup-uv@v7
         with:
           version: "0.12.3"
           enable-cache: true
 
-      - name: Download the distribution the `wheel` job already built
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+      - name: Download the distribution `wheel build` built
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: actions/download-artifact@v8
         with:
           name: visionset-dist
           path: dist
 
       - name: Verify the distribution against its checksums
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
 
       - name: Sync a dev environment for this Python version
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         uses: ./.github/actions/sync-without-runtime
 
       - name: Install the wheel into a clean venv and serve the app
-        if: needs.wheel.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true')
+        if: needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true'
         run: uv run pytest tests/packaging -q
+
+  # `wheel across Python (3.14, ubuntu-latest)` is a required context. The `wheel` job runs
+  # that leg's exact command — the checksum check and `tests/packaging` on the same
+  # artifact, under CPython 3.14 — so this reports that job's answer under the leg's name
+  # instead of running it a second time.
+  wheel-python-3-14:
+    name: wheel across Python (3.14, ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [changes, wheel]
+    if: ${{ !cancelled() }}
+    steps:
+      - name: The wheel job passed on Python 3.14
+        env:
+          GATE: ${{ needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true' }}
+          RESULT: ${{ needs.wheel.result }}
+        run: |
+          case "$RESULT" in
+            success) ;;
+            skipped) [ "$GATE" = false ] || { echo "::error::wheel was skipped although its path groups changed"; exit 1; } ;;
+            *) echo "::error::wheel ended '$RESULT'"; exit 1 ;;
+          esac
 
   # #67: the vision document's success metric, automated — install → project →
   # video → 50 boxes → release → YOLO export → a trainer loads it. The gate the
@@ -848,19 +1083,18 @@ jobs:
       VISIONSET_REQUIRE_ULTRALYTICS: "1"
       YOLO_OFFLINE: "true"
       MPLBACKEND: Agg
-    needs: changes
+    needs: [changes, wheel-build]
     if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true' || needs.changes.outputs.frontend == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - uses: pnpm/action-setup@v6.1.1 # reads packageManager from package.json
-
-      - uses: actions/setup-node@v7.2.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
+      - name: The distribution was built
+        env:
+          RESULT: ${{ needs['wheel-build'].result }}
+        run: |
+          [ "$RESULT" = success ] || { echo "::error::wheel build ended '$RESULT', so there is no distribution to test"; exit 1; }
 
       - name: Install uv
         uses: astral-sh/setup-uv@v7
@@ -868,11 +1102,15 @@ jobs:
           version: "0.12.3"
           enable-cache: true
 
-      - name: Install
-        run: pnpm install --frozen-lockfile
+      - name: Download the distribution `wheel build` built
+        uses: actions/download-artifact@v8
+        with:
+          name: visionset-dist
+          path: dist
 
-      - name: Build the wheel
-        run: bash scripts/build_dist.sh
+      - name: Verify the distribution against its checksums
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
 
       # A venv with the wheel and the trainer in it, and **nothing else** — in
       # particular not the repository, which is what makes this a test of the
