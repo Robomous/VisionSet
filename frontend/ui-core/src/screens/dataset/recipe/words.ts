@@ -106,6 +106,11 @@ const OP_COPY: Partial<
     title: "Veils the picture in a light grey haze",
     body: "Image-level tags are kept, but a haze can make a tag such as clear or sunny untrue, so the export asks first.",
   },
+  chromatic_aberration: {
+    label: "Colour fringing",
+    title: "Pulls the red and blue channels slightly apart",
+    body: "Each variant moves them by up to its share of the width, never more than 2 pixels. 3D labels are refused.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {

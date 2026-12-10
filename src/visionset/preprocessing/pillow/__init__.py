@@ -38,6 +38,7 @@ from visionset.kernel.domain import (
     AutocontrastDraw,
     BrightnessContrastDraw,
     ChannelShiftDraw,
+    ChromaticAberrationDraw,
     CoarseDropoutDraw,
     DownscaleDraw,
     FogDraw,
@@ -68,6 +69,7 @@ from visionset.kernel.domain import (
     VflipDraw,
     VignetteDraw,
     ZoomDraw,
+    aberration_offset,
     canvas_fit,
     dropout_rects,
     rotation_about_centre,
@@ -307,6 +309,7 @@ class PillowAugmentDriver:
             AugmentOp.MOSAIC,
             AugmentOp.FOG,
             AugmentOp.PERSPECTIVE,
+            AugmentOp.CHROMATIC_ABERRATION,
         )
     )
 
@@ -445,6 +448,9 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return _on_bands(source, lambda one: _vignetted(one, strength), whole=True)
         case FogDraw(density=density):
             return _on_bands(source, lambda one: _hazed(one, density), whole=True)
+        case ChromaticAberrationDraw() as aberration:
+            dx, dy = aberration_offset(aberration, source.width)
+            return _on_colour(source, lambda rgb: _fringed(rgb, dx, dy))
         case MosaicDraw():
             raise AssertionError("a mosaic draw is applied with its donors before this")
         case (
@@ -614,6 +620,36 @@ _HAZE: Final = 200
 def _hazed(colour: Image.Image, density: float) -> Image.Image:
     haze = Image.new(colour.mode, colour.size, (_HAZE,) * len(colour.getbands()))
     return Image.blend(colour, haze, density)
+
+
+def _fringed(rgb: Image.Image, dx: float, dy: float) -> Image.Image:
+    """``rgb`` with red moved by ``(dx, dy)`` pixels and blue by the negation; green stays."""
+    red, green, blue = rgb.split()
+    return Image.merge("RGB", (_moved(red, dx, dy), green, _moved(blue, -dx, -dy)))
+
+
+def _moved(band: Image.Image, dx: float, dy: float) -> Image.Image:
+    """``band`` moved by ``(dx, dy)`` pixels, its edge rows and columns repeated into the gap.
+
+    The edge is repeated rather than filled, so a moved channel never brings a
+    coloured stripe in at the border.
+    """
+    pad = math.ceil(max(abs(dx), abs(dy))) + 1
+    width, height = band.size
+    padded = Image.new(band.mode, (width + 2 * pad, height + 2 * pad))
+    padded.paste(band, (pad, pad))
+    for column, at in ((0, 0), (width - 1, width + pad)):
+        edge = band.crop((column, 0, column + 1, height))
+        padded.paste(edge.resize((pad, height), Image.Resampling.NEAREST), (at, pad))
+    for row, at in ((pad, 0), (pad + height - 1, pad + height)):
+        edge = padded.crop((0, row, width + 2 * pad, row + 1))
+        padded.paste(edge.resize((width + 2 * pad, pad), Image.Resampling.NEAREST), (0, at))
+    return padded.transform(
+        band.size,
+        Image.Transform.AFFINE,
+        (1.0, 0.0, pad - dx, 0.0, 1.0, pad - dy),
+        resample=Image.Resampling.BILINEAR,
+    )
 
 
 def _shadowed(colour: Image.Image, strength: float, degrees: float) -> Image.Image:

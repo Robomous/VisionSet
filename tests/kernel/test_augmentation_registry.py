@@ -260,6 +260,19 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
             ("fill", "int", 0, 0, 255, False, False),
         ),
     },
+    ("chromatic_aberration", 1): {
+        "family": "photometric",
+        "semantics": "preserves",
+        "loss": "lossless",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (
+            INERT_AMOUNT,
+            ("max_shift", "float", 0.002, 0.0005, 0.005, False, False),
+        ),
+    },
 }
 for _entry in EXPECTED.values():
     _entry.setdefault("reads_labels", False)

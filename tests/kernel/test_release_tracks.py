@@ -468,7 +468,11 @@ def test_a_crop_that_drops_an_observed_annotation_drops_its_observation() -> Non
     assert Manifest.model_validate_json(canonical_bytes(handed)) == handed
 
 
-@pytest.mark.parametrize("op", [AugmentOp.HFLIP, AugmentOp.FOG, AugmentOp.PERSPECTIVE], ids=str)
+@pytest.mark.parametrize(
+    "op",
+    [AugmentOp.HFLIP, AugmentOp.FOG, AugmentOp.PERSPECTIVE, AugmentOp.CHROMATIC_ABERRATION],
+    ids=str,
+)
 def test_an_augmented_variant_never_observes_a_track(op: AugmentOp) -> None:
     asset, kept, _ = _cropped_asset()
     if op is AugmentOp.PERSPECTIVE:

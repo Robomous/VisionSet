@@ -137,6 +137,7 @@ const FILTERS: Partial<Record<AugmentOp, string>> = {
   jpeg: "contrast(0.9) saturate(0.8)",
   downscale: "blur(0.8px)",
   fog: "contrast(0.55) brightness(1.3) saturate(0.6)",
+  chromatic_aberration: "saturate(1.5) blur(0.4px)",
 };
 
 /**

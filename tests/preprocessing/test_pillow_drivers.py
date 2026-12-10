@@ -14,7 +14,7 @@ from PIL import Image
 from tests.fixtures.augmentation_goldens import source_image
 
 from visionset.kernel.domain import (
-    PIXEL_VALUE_OPS,
+    LABEL_KEEPING_OPS,
     SHOWCASE_SEED,
     AugmentOp,
     AugmentStep,
@@ -517,7 +517,7 @@ def test_the_showcase_seed_changes_the_source_and_is_deterministic(op: AugmentOp
     step = AugmentStep(op=op, amount=0.3)
     if op is AugmentOp.BRIGHTNESS_CONTRAST:
         source = _png((16, 16), 100, "L")
-    elif op in PIXEL_VALUE_OPS or op is AugmentOp.COARSE_DROPOUT:
+    elif op in LABEL_KEEPING_OPS or op is AugmentOp.COARSE_DROPOUT:
         # A black picture with one white pixel has no colour or tone to change.
         source = source_image()
     else:

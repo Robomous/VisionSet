@@ -31,7 +31,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Sequence
 from dataclasses import dataclass, field
-from math import ceil, exp, floor, log, sqrt
+from math import ceil, cos, exp, floor, log, radians, sin, sqrt
 from typing import Annotated, Final, Literal, assert_never
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -44,6 +44,8 @@ from visionset.kernel.domain.affine import (
     translation,
 )
 from visionset.kernel.domain.preprocessing import (
+    ABERRATION_MAX_PIXELS,
+    ABERRATION_MAX_SHIFT,
     CUTOFF,
     FILL,
     HOLES,
@@ -327,6 +329,23 @@ class FogDraw(BaseModel):
     density: float = Field(gt=0.0, le=0.7, allow_inf_nan=False)
 
 
+class ChromaticAberrationDraw(BaseModel):
+    """How far apart a variant moves its red and blue channels, and in which direction.
+
+    ``shift`` is a share of the image's width; :func:`aberration_offset` caps it
+    at :data:`ABERRATION_MAX_PIXELS`. ``degrees`` is the red channel's
+    direction, counter-clockwise on screen from the positive x axis; the blue
+    channel moves the opposite way and green stays.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.CHROMATIC_ABERRATION] = AugmentOp.CHROMATIC_ABERRATION
+    version: int = Field(default=1, ge=1)
+    shift: float = Field(gt=0.0, le=0.005, allow_inf_nan=False)
+    degrees: float = Field(ge=0.0, lt=360.0, allow_inf_nan=False)
+
+
 class TranslateDraw(BaseModel):
     """How far one variant moves, as shares of the canvas's width and height, and its fill."""
 
@@ -555,7 +574,8 @@ StepDraw = Annotated[
     | ObjectSafeCropDraw
     | MosaicDraw
     | FogDraw
-    | PerspectiveDraw,
+    | PerspectiveDraw
+    | ChromaticAberrationDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -886,6 +906,30 @@ def _vignette(step: AugmentStep, seed: bytes) -> VignetteDraw:
     return VignetteDraw(
         version=step.version, strength=_open_below(step_stream(seed, step), 0, strength)
     )
+
+
+def _chromatic_aberration(step: AugmentStep, seed: bytes) -> ChromaticAberrationDraw:
+    bound = _parameter(step, ABERRATION_MAX_SHIFT)
+    if seed == SHOWCASE_SEED:
+        return ChromaticAberrationDraw(version=step.version, shift=bound, degrees=0.0)
+    stream = step_stream(seed, step)
+    return ChromaticAberrationDraw(
+        version=step.version,
+        shift=_open_below(stream, 0, bound),
+        degrees=360.0 * stream.word(1) / 2**32,
+    )
+
+
+def aberration_offset(draw: ChromaticAberrationDraw, width: int) -> tuple[float, float]:
+    """How far the red channel moves on a canvas ``width`` pixels wide, as ``(dx, dy)``.
+
+    ``shift · width`` pixels, never more than :data:`ABERRATION_MAX_PIXELS`,
+    along the draw's direction with y pointing down the screen; the blue
+    channel moves by the negation.
+    """
+    length = min(draw.shift * width, ABERRATION_MAX_PIXELS)
+    angle = radians(draw.degrees)
+    return length * cos(angle), -length * sin(angle)
 
 
 def _translate(step: AugmentStep, seed: bytes) -> TranslateDraw:
@@ -1424,6 +1468,8 @@ def sample_step(
             return FogDraw(version=step.version, density=density)
         case AugmentOp.PERSPECTIVE:
             return _perspective(step, seed)
+        case AugmentOp.CHROMATIC_ABERRATION:
+            return _chromatic_aberration(step, seed)
         case _:
             assert_never(step.op)
 

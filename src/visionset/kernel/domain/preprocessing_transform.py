@@ -59,6 +59,7 @@ from visionset.kernel.domain.preprocessing_plan import (
     AutocontrastDraw,
     BrightnessContrastDraw,
     ChannelShiftDraw,
+    ChromaticAberrationDraw,
     CoarseDropoutDraw,
     DownscaleDraw,
     FogDraw,
@@ -821,6 +822,7 @@ def _variant_file(
                 | DownscaleDraw()
                 | ShadowDraw()
                 | VignetteDraw()
+                | ChromaticAberrationDraw()
             ):
                 pass
             case FogDraw():

@@ -165,6 +165,15 @@ quadrilateral whose horizon never crosses the canvas. As decided on
 are refused rather than refitted, so the op serves neither `detect` nor `obb`; an enclosing box
 under `allow_lossy` would need a decision of its own.
 
+[#1682](https://github.com/Robomous/VisionSet/issues/1682) registered `chromatic_aberration` v1,
+the first op that moves pixels without moving a label: the red and blue channels move apart by a
+share of the width drawn from its own stream, capped at 2 pixels, and no coordinate changes. It
+needed no new mechanism. Its `geometries` row leaves out the 3D geometries, so the transform's
+existing refusal says a calibrated label no longer matches channels that moved; it is not one of
+the pixel-value ops, whose rule is that every pixel stays. The recipe's ordering rules read one
+set of label-keeping ops, the pixel-value ops and this one, so it may precede `object_safe_crop`
+and follow `mosaic` as they may. Augmented variants still carry no track observation.
+
 ## Amendment: operations that read labels
 
 Accepted with [#1242](https://github.com/Robomous/VisionSet/issues/1242), which kept the

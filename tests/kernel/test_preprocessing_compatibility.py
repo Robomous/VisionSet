@@ -116,7 +116,10 @@ SPATIAL: dict[AugmentOp, frozenset[LabelKind]] = {
     AugmentOp.PERSPECTIVE: frozenset({LabelKind.BBOX, LabelKind.OBB}),
 }
 
-OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT, *SPATIAL)
+#: Moves colour channels and no coordinate: every 2D label, and no 3D one.
+CHANNEL_MOVING = (AugmentOp.CHROMATIC_ABERRATION,)
+
+OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT, *SPATIAL, *CHANNEL_MOVING)
 
 #: coarse_dropout without a target: only what a hole can be judged against runs.
 COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
@@ -137,6 +140,12 @@ COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
 def _without_a_target(kind: LabelKind, op: AugmentOp) -> tuple[ReasonCode, ...]:
     if op is AugmentOp.COARSE_DROPOUT:
         return COARSE_DROPOUT[kind]
+    if op in CHANNEL_MOVING:
+        if kind in GATED:
+            return (U,)
+        if kind is LabelKind.SCAN:
+            return (M, G)
+        return (G,) if kind is LabelKind.IMAGE_3D else ()
     if op in SPATIAL:
         if kind in GATED:
             return (U,)
@@ -165,6 +174,7 @@ REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
     AugmentOp.OBJECT_SAFE_CROP: frozenset({Task.CLASSIFY, Task.DEPTH}),
     AugmentOp.MOSAIC: frozenset(Task) - {Task.DETECT},
     AugmentOp.PERSPECTIVE: frozenset({Task.DETECT, Task.OBB, Task.DEPTH}),
+    AugmentOp.CHROMATIC_ABERRATION: frozenset({Task.DEPTH}),
 }
 
 #: The kinds a lossy op can cut down or away, which run conditional on consent.

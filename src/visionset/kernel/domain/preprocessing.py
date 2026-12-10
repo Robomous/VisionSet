@@ -177,6 +177,7 @@ class AugmentOp(StrEnum):
     MOSAIC = "mosaic"
     FOG = "fog"
     PERSPECTIVE = "perspective"
+    CHROMATIC_ABERRATION = "chromatic_aberration"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -199,6 +200,15 @@ PIXEL_VALUE_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.FOG,
     }
 )
+
+#: The ops that move no label coordinate, so a step that reads labels where the
+#: resize left them, or composes them, can share a recipe with them. Beside the
+#: pixel-value ops, ``chromatic_aberration`` moves two colour channels by at most
+#: :data:`ABERRATION_MAX_PIXELS` and every label stays where it was.
+LABEL_KEEPING_OPS: Final[frozenset[AugmentOp]] = PIXEL_VALUE_OPS | {AugmentOp.CHROMATIC_ABERRATION}
+
+ABERRATION_MAX_PIXELS: Final = 2.0
+"""The most pixels ``chromatic_aberration`` moves a channel by, whatever the image's width."""
 
 #: What a hole punched in the pixels can be judged against: a label whose
 #: hidden share is measurable and whose kept form makes no claim about which
@@ -245,6 +255,9 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # A homography has no faithful box or rotated-rectangle image: an axis-aligned
     # box and a rotated box are both refused rather than refitted.
     AugmentOp.PERSPECTIVE: PIXEL_GEOMETRIES - {GeometryType.BBOX, GeometryType.OBB},
+    # Moving channels apart means not every pixel of a calibrated image stays
+    # where its projection put it, so a 3D label is refused.
+    AugmentOp.CHROMATIC_ABERRATION: PIXEL_GEOMETRIES,
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
@@ -689,6 +702,16 @@ VIGNETTE_STRENGTH: Final = _float(
     "Each variant darkens the frame toward its edges by a share drawn from (0, max_strength], "
     "leaving the centre as it was.",
 )
+ABERRATION_MAX_SHIFT: Final = _float(
+    "max_shift",
+    0.002,
+    0.0005,
+    0.005,
+    "Each variant moves the red channel one way and the blue the other by a share of the "
+    "image's width drawn from (0, max_shift], never more than 2 pixels, in a direction drawn "
+    "from a full turn; green stays.",
+)
+"""``chromatic_aberration``'s bound on how far apart it moves the colour channels."""
 
 
 OBJECT_MIN_SIZE: Final = _float(
@@ -911,6 +934,14 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             parameters=(MAX_DISTORTION, PAD_FILL),
             loss=LossPolicy.LOSSY,
         ),
+        _operation(
+            AugmentOp.CHROMATIC_ABERRATION,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            tasks=_COORDINATE_FREE_TASKS,
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(ABERRATION_MAX_SHIFT,),
+        ),
     )
 }
 """Every registered version of every augmentation, keyed ``(op, version)``.
@@ -1131,7 +1162,7 @@ class RecipeSpec(BaseModel):
             # The window is chosen from the labels where the resize left them,
             # so no step may move them before it draws.
             for op in ops[: ops.index(AugmentOp.OBJECT_SAFE_CROP)]:
-                if op not in PIXEL_VALUE_OPS:
+                if op not in LABEL_KEEPING_OPS:
                     raise ValueError(
                         f"object_safe_crop comes before {op.value} in a recipe holding both: "
                         "it chooses its window from the labels where the resize left them"
@@ -1143,10 +1174,10 @@ class RecipeSpec(BaseModel):
                     "the images where the resize left them, and only a resize may precede it"
                 )
             for op in ops[1:]:
-                if op not in PIXEL_VALUE_OPS and op is not AugmentOp.COARSE_DROPOUT:
+                if op not in LABEL_KEEPING_OPS and op is not AugmentOp.COARSE_DROPOUT:
                     raise ValueError(
                         f"mosaic and {op.value} cannot share a recipe: after a mosaic only steps "
-                        "that change pixel values, or coarse_dropout, may run"
+                        "that move no label, or coarse_dropout, may run"
                     )
             if self.balance is not None:
                 raise ValueError(
