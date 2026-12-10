@@ -88,6 +88,7 @@ from visionset.kernel.domain import (
     AnnotationSummary,
     Asset,
     AssetCalibration,
+    AssetDepth,
     AssetProgress,
     Attribute,
     AugmentOperation,
@@ -108,6 +109,7 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetStats,
+    DepthAttachment,
     DownloadSize,
     DraftAttribute,
     DraftKeypointSpec,
@@ -540,6 +542,34 @@ def asset_calibration(value: AssetCalibration) -> shapes.AssetCalibration:
         "override": None if value.override is None else calibration(value.override),
         "effective": None if value.effective is None else calibration(value.effective),
     }
+
+
+def asset_depth(value: AssetDepth) -> shapes.AssetDepth:
+    """The descriptor of an asset's depth map; the samples are read separately."""
+    return {
+        "asset_id": str(value.asset_id),
+        "content_hash": value.content_hash,
+        "width": value.width,
+        "height": value.height,
+        "valid_pixel_count": value.valid_pixel_count,
+        "min_depth_m": value.min_depth_m,
+        "max_depth_m": value.max_depth_m,
+        "source": value.source,
+        "created_at": _moment(value.created_at),
+    }
+
+
+def depth_attachment(value: DepthAttachment) -> shapes.DepthAttachment:
+    """What an attach stored, and every conversion it made on the way in."""
+    return {
+        "depth": asset_depth(value.depth),
+        "losses": [{"kind": loss.kind.value, "reason": loss.reason} for loss in value.losses],
+    }
+
+
+def depth_removal(asset_id: UUID, removed: bool) -> shapes.DepthRemoval:
+    """Whether a depth map was removed; ``False`` when the asset carried none."""
+    return {"asset_id": str(asset_id), "removed": removed}
 
 
 def ingest_failure(value: IngestFailure) -> shapes.IngestFailure:

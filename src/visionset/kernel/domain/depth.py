@@ -21,15 +21,17 @@ from __future__ import annotations
 import struct
 import sys
 from array import array
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from math import isfinite, nan
-from typing import Final, Self
+from enum import StrEnum
+from math import isfinite, nan, sqrt
+from typing import BinaryIO, Final, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from visionset.kernel.domain.calibration import Calibration, PlumbBobDistortion
 from visionset.kernel.errors import DepthMapInvalid
 
 DEPTH_MAGIC: Final = b"VSDEPTH1"
@@ -43,6 +45,49 @@ _SAMPLE_SIZE: Final = 4
 MAX_DEPTH_SOURCE_LENGTH: Final = 200
 
 _BIG_ENDIAN: Final = sys.byteorder == "big"
+
+#: The most fixed-point steps that undo a lens distortion before a ray is taken
+#: as found; each step stops early once it moves less than ``_UNDISTORT_TOLERANCE``.
+_UNDISTORT_STEPS: Final = 20
+
+_UNDISTORT_TOLERANCE: Final = 1e-12
+
+
+class DepthConvention(StrEnum):
+    """What a supplied distance measures: along the camera's forward axis, or along the ray."""
+
+    Z = "z"
+    RAY = "ray"
+
+
+class DepthLossKind(StrEnum):
+    """A conversion made on the way in, so the stored map is not the supplied bytes."""
+
+    RAY_TO_Z = "ray_to_z"
+    INTEGER_COUNTS = "integer_counts"
+
+
+class DepthLoss(BaseModel):
+    """One conversion an attach made, with what it did in words."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: DepthLossKind
+    reason: str
+
+
+@dataclass(frozen=True, eq=False)
+class DepthImage:
+    """The samples of a decoded image file, before they are read as metres.
+
+    ``integer`` says the samples are counts that need a scale; otherwise they
+    are already floating-point metres.
+    """
+
+    width: int
+    height: int
+    samples: Sequence[float]
+    integer: bool
 
 
 @dataclass(frozen=True, eq=False)
@@ -148,6 +193,140 @@ def decode_depth(data: bytes) -> DepthRaster:
         )
     samples = array("f")
     samples.frombytes(data[DEPTH_HEADER_SIZE:])
+    if _BIG_ENDIAN:
+        samples.byteswap()
+    return DepthRaster(width=width, height=height, values=samples)
+
+
+def depth_from_image(
+    image: DepthImage, *, scale: float | None, invalid_value: int | None
+) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
+    """The raster an image file holds, and the conversion that took when its samples are counts.
+
+    A floating-point image is metres already and takes neither ``scale`` nor
+    ``invalid_value``. An integer image is counts: each is ``count * scale``
+    metres, and a count equal to ``invalid_value`` is a pixel with no
+    measurement. Both are required for one, since guessing either would invent
+    a unit or a measurement.
+
+    Raises:
+        DepthMapInvalid: ``scale`` or ``invalid_value`` is missing for an
+            integer image or given for a floating-point one, ``scale`` is not a
+            positive finite number, or a sample is not a positive distance.
+    """
+    if not image.integer:
+        if scale is not None or invalid_value is not None:
+            raise DepthMapInvalid(
+                "a floating-point depth image is in metres already; scale and invalid_value "
+                "apply only to an integer one"
+            )
+        return DepthRaster.of(image.width, image.height, image.samples), ()
+    if scale is None or invalid_value is None:
+        raise DepthMapInvalid(
+            "an integer depth image is counts, not metres: give scale (metres per count) and "
+            "invalid_value (the count that means no measurement, often 0)"
+        )
+    if isinstance(scale, bool) or not isfinite(scale) or scale <= 0.0:
+        raise DepthMapInvalid(f"scale is a positive number of metres per count, not {scale!r}")
+    metres = [nan if count == invalid_value else count * scale for count in image.samples]
+    raster = DepthRaster.of(image.width, image.height, metres)
+    loss = DepthLoss(
+        kind=DepthLossKind.INTEGER_COUNTS,
+        reason=(
+            f"integer counts were read as {scale!r} m each and stored as float32 metres; "
+            f"a count of {invalid_value} was stored as no measurement"
+        ),
+    )
+    return raster, (loss,)
+
+
+def ray_to_z(raster: DepthRaster, calibration: Calibration) -> DepthRaster:
+    """The z-depth of a raster that holds distance along each pixel's ray.
+
+    The ray of pixel ``(x, y)`` passes its centre, ``(x + 0.5, y + 0.5)`` in the
+    pixel-edge frame the calibration projects into, after any lens distortion
+    is undone. A distance ``r`` along a ray with normalised direction
+    ``(a, b, 1)`` is ``z = r / sqrt(1 + a^2 + b^2)``. Invalid pixels stay invalid.
+    """
+    intrinsics = calibration.intrinsics
+    distortion = calibration.distortion
+    fx, fy, cx, cy, skew = (
+        intrinsics.fx,
+        intrinsics.fy,
+        intrinsics.cx,
+        intrinsics.cy,
+        intrinsics.skew,
+    )
+    width = raster.width
+    out = array("f", raster.values)
+    for y in range(raster.height):
+        b0 = (y + 0.5 - cy) / fy
+        row = y * width
+        for x in range(width):
+            distance = out[row + x]
+            if not isfinite(distance):
+                continue
+            a0 = (x + 0.5 - cx - skew * b0) / fx
+            a, b = a0, b0
+            if distortion is not None:
+                a, b = _undistorted(a0, b0, distortion)
+            out[row + x] = distance / sqrt(1.0 + a * a + b * b)
+    return DepthRaster(width=raster.width, height=raster.height, values=out)
+
+
+def ray_to_z_loss() -> DepthLoss:
+    return DepthLoss(
+        kind=DepthLossKind.RAY_TO_Z,
+        reason=(
+            "distances along each pixel's ray were converted to z-depth with the asset's "
+            "calibration; the stored map is no longer the supplied values"
+        ),
+    )
+
+
+def _undistorted(a0: float, b0: float, distortion: PlumbBobDistortion) -> tuple[float, float]:
+    k1, k2, k3, p1, p2 = distortion.k1, distortion.k2, distortion.k3, distortion.p1, distortion.p2
+    a, b = a0, b0
+    for _ in range(_UNDISTORT_STEPS):
+        r2 = a * a + b * b
+        radial = 1.0 + ((k3 * r2 + k2) * r2 + k1) * r2
+        da = 2.0 * p1 * a * b + p2 * (r2 + 2.0 * a * a)
+        db = p1 * (r2 + 2.0 * b * b) + 2.0 * p2 * a * b
+        na, nb = (a0 - da) / radial, (b0 - db) / radial
+        moved = abs(na - a) + abs(nb - b)
+        a, b = na, nb
+        if moved < _UNDISTORT_TOLERANCE:
+            break
+    return a, b
+
+
+def read_depth(stream: BinaryIO) -> DepthRaster:
+    """The raster an open VSDEPTH1 stream holds, read without a second copy of the bytes.
+
+    Raises:
+        DepthMapInvalid: as :func:`decode_depth`.
+    """
+    header = stream.read(DEPTH_HEADER_SIZE)
+    if len(header) < DEPTH_HEADER_SIZE:
+        raise DepthMapInvalid(
+            f"a depth map starts with a {DEPTH_HEADER_SIZE}-byte header; got {len(header)} byte(s)"
+        )
+    magic, width, height = _HEADER.unpack(header)
+    if magic != DEPTH_MAGIC:
+        raise DepthMapInvalid(f"a depth map starts with {DEPTH_MAGIC!r}, not {magic!r}")
+    samples = array("f")
+    try:
+        samples.fromfile(stream, width * height)
+    except EOFError as exc:
+        raise DepthMapInvalid(
+            f"a {width}x{height} depth map holds {width * height * _SAMPLE_SIZE} bytes of "
+            f"samples, and the stream ends before them"
+        ) from exc
+    if stream.read(1):
+        raise DepthMapInvalid(
+            f"a {width}x{height} depth map holds {width * height * _SAMPLE_SIZE} bytes of "
+            f"samples, and the stream runs past them"
+        )
     if _BIG_ENDIAN:
         samples.byteswap()
     return DepthRaster(width=width, height=height, values=samples)
@@ -269,3 +448,15 @@ class ManifestDepth(BaseModel):
             max_depth_m=depth.max_depth_m,
             source=depth.source,
         )
+
+
+class DepthAttachment(BaseModel):
+    """What an attach stored, and every conversion it made on the way in.
+
+    ``losses`` is empty exactly when the stored map holds the supplied values.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    depth: AssetDepth
+    losses: tuple[DepthLoss, ...] = ()

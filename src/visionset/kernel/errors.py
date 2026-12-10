@@ -692,12 +692,13 @@ class CalibrationInUse(VisionSetError):
 
 
 class CalibrationMissing(VisionSetError):
-    """A 3D label was written or published for an asset with nothing to read it against.
+    """A 3D label or a ray depth map was offered for an asset with nothing to read it against.
 
     On an image that is a calibration: the asset's own override, else its
     source's, and the remedy is to set one on either, then resubmit the
-    identical request. On a point cloud it is the scan frame its source
-    declares, and the remedy is to ingest the scan from a source that declares one.
+    identical request. A depth map measured along the ray needs one to become
+    z-depth. On a point cloud it is the scan frame its source declares, and the
+    remedy is to ingest the scan from a source that declares one.
     """
 
 
@@ -714,10 +715,12 @@ class DepthMapInvalid(VisionSetError):
     """A depth map is not a metric depth raster this build can store.
 
     Its bytes do not decode as one - a wrong magic, a header naming another size
-    than the samples hold - or a pixel holds zero or a negative distance. A pixel
-    without a measurement is non-finite (NaN or an infinity), never zero. The
-    remedy is to write invalid pixels as NaN and every other one in metres, then
-    resubmit.
+    than the samples hold, an image that is not single-channel float or 16-bit
+    integer - an integer image came without its scale and invalid value, or a
+    pixel holds zero or a negative distance. A pixel without a measurement is
+    non-finite (NaN or an infinity), never zero. The remedy is to write invalid
+    pixels as NaN and every other one in metres, or to state the scale and the
+    invalid count of an integer image, then resubmit.
     """
 
 

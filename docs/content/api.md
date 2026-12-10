@@ -78,6 +78,10 @@ GET    /projects/{project_id}/assets/{asset_id}/points    a scan thinned for a v
 GET    /projects/{project_id}/assets/{asset_id}/calibration  its override, and the one in effect
 PUT    /projects/{project_id}/assets/{asset_id}/calibration  the override, replaced whole; 409 CALIBRATION_IN_USE
 DELETE /projects/{project_id}/assets/{asset_id}/calibration  204; falls back to the source's, if it fits; 409 CALIBRATION_IN_USE
+GET    /projects/{project_id}/assets/{asset_id}/depth        its depth map's descriptor; 404 DEPTH_NOT_FOUND
+PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + convention, scale, invalid_value, source; replaces
+GET    /projects/{project_id}/assets/{asset_id}/depth/data   VSDEPTH1 bytes
+DELETE /projects/{project_id}/assets/{asset_id}/depth        204, none too
 POST   /projects/{project_id}/thumbnail-backfill-jobs     launch; renders missing previews
 GET    /projects/{project_id}/assets/{asset_id}/batches    which batches carry it
 GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in every source it sits in

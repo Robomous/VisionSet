@@ -19,20 +19,35 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from io import BytesIO
+from typing import BinaryIO
 from uuid import UUID
 
+from visionset.kernel.adapters.pillow_depth_reader import read_depth_image
 from visionset.kernel.domain import (
+    DEPTH_MAGIC,
     MAX_DEPTH_SOURCE_LENGTH,
     Asset,
     AssetDepth,
+    Calibration,
+    DepthAttachment,
+    DepthConvention,
+    DepthLoss,
     DepthRaster,
     decode_depth,
+    depth_from_image,
     describe_depth,
+    effective_calibration,
     encode_depth,
+    ray_to_z,
+    ray_to_z_loss,
+    read_depth,
     sha256_hex,
 )
 from visionset.kernel.errors import (
     AssetNotFound,
+    CalibrationMissing,
+    CalibrationResolutionMismatch,
+    DepthMapInvalid,
     DepthNotApplicable,
     DepthNotFound,
     DepthResolutionMismatch,
@@ -54,36 +69,63 @@ class DepthService:
         self,
         project_id: UUID,
         asset_id: UUID,
-        depth: bytes | DepthRaster,
+        depth: bytes | BinaryIO | DepthRaster,
         *,
         source: str | None = None,
-    ) -> AssetDepth:
+        convention: DepthConvention = DepthConvention.Z,
+        scale: float | None = None,
+        invalid_value: int | None = None,
+    ) -> DepthAttachment:
         """Store ``depth`` as the asset's depth map, replacing any it carried.
 
         ``depth`` is the stored encoding (see ``visionset.kernel.domain.depth``)
-        or a raster already in memory; either way the blob written is the
-        canonical encoding, so equal maps share one blob.
+        or an image file, as bytes or an open seekable stream, or a raster
+        already in memory. An image is 32-bit float in metres, or integer (a
+        16-bit PNG) counts, which need ``scale`` in metres per count and the
+        ``invalid_value`` count that means no measurement. ``convention`` says
+        whether the values are z-depth or distance along each pixel's ray; a ray
+        map is converted to z-depth with the asset's calibration. Every
+        conversion is reported in ``losses``. The blob written is the canonical
+        encoding, so equal maps share one blob.
 
         Raises:
             ProjectNotFound: no such project in this workspace.
             AssetNotFound: no such asset in that project.
-            DepthMapInvalid: the bytes do not decode as a depth map, or a pixel
-                is zero or negative.
+            DepthMapInvalid: the bytes are neither a depth map nor a single-channel
+                float or integer image, ``scale`` or ``invalid_value`` is missing
+                for counts or given for metres, or a pixel is zero or negative.
             DepthNotApplicable: the asset is not an image with a pixel size.
             DepthResolutionMismatch: the map is not the asset's pixel size.
+            CalibrationMissing: a ray map, and the asset has no calibration of
+                its own and its source has none.
+            CalibrationResolutionMismatch: a ray map, and the calibration that
+                applies was measured at a size other than the asset's.
             InvalidName: ``source`` is longer than ``MAX_DEPTH_SOURCE_LENGTH``.
         """
         if source is not None and len(source.strip()) > MAX_DEPTH_SOURCE_LENGTH:
             raise InvalidName(
                 f"a depth map's source is at most {MAX_DEPTH_SOURCE_LENGTH} characters"
             )
-        raster = decode_depth(depth) if isinstance(depth, bytes) else depth
+        convention = DepthConvention(convention)
+        raster, losses = _supplied(depth, scale=scale, invalid_value=invalid_value)
+        if convention is DepthConvention.RAY:
+            with self._workspace.unit_of_work() as uow:
+                asset = self._require_asset(uow, project_id, asset_id)
+                _require_fits(asset, raster)
+                calibration = _ray_calibration(uow, asset)
+            converted = ray_to_z(raster, calibration)
+            losses = (*losses, ray_to_z_loss())
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()
             asset = self._require_asset(uow, project_id, asset_id)
             _require_fits(asset, raster)
+            if convention is DepthConvention.RAY:
+                held = _ray_calibration(uow, asset)
+                if held != calibration:
+                    converted = ray_to_z(raster, held)
+                raster = converted
             content_hash = self._workspace.blob_store.put(BytesIO(encode_depth(raster)))
-            return uow.asset_depths.put(
+            stored = uow.asset_depths.put(
                 describe_depth(
                     asset.id,
                     raster,
@@ -92,6 +134,7 @@ class DepthService:
                     created_at=datetime.now(UTC),
                 )
             )
+            return DepthAttachment(depth=stored, losses=losses)
 
     def get(self, project_id: UUID, asset_id: UUID) -> AssetDepth:
         """The descriptor of the asset's depth map.
@@ -163,6 +206,49 @@ class DepthService:
         if asset is None or asset.project_id != project.id:
             raise AssetNotFound(f"no asset {asset_id} in project {project.name!r}")
         return asset
+
+
+def _supplied(
+    depth: bytes | BinaryIO | DepthRaster, *, scale: float | None, invalid_value: int | None
+) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
+    if isinstance(depth, DepthRaster):
+        stored: DepthRaster | None = depth
+    else:
+        stream = BytesIO(depth) if isinstance(depth, bytes) else depth
+        stream.seek(0)
+        stored = None
+        if stream.read(len(DEPTH_MAGIC)) == DEPTH_MAGIC:
+            stream.seek(0)
+            stored = read_depth(stream)
+        else:
+            stream.seek(0)
+    if stored is not None:
+        if scale is not None or invalid_value is not None:
+            raise DepthMapInvalid(
+                "a VSDEPTH1 depth map is in metres already; scale and invalid_value apply "
+                "only to an integer image"
+            )
+        return stored, ()
+    return depth_from_image(read_depth_image(stream), scale=scale, invalid_value=invalid_value)
+
+
+def _ray_calibration(uow: UnitOfWork, asset: Asset) -> Calibration:
+    source = None if asset.source_id is None else uow.sources.get(asset.source_id)
+    calibration = effective_calibration(asset, source)
+    if calibration is None:
+        raise CalibrationMissing(
+            f"asset {asset.id} has no calibration of its own and "
+            + ("no source" if source is None else f"its source {source.id} has none")
+            + "; a depth map measured along the ray is converted to z-depth with one, so set "
+            "it on the asset or its source first, or supply z-depth"
+        )
+    if not calibration.fits(asset.width, asset.height):
+        intrinsics = calibration.intrinsics
+        raise CalibrationResolutionMismatch(
+            f"asset {asset.id} is {asset.width}x{asset.height} and the calibration that "
+            f"applies to it was measured at {intrinsics.width}x{intrinsics.height}"
+        )
+    return calibration
 
 
 def _require_fits(asset: Asset, raster: DepthRaster) -> None:

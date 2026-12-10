@@ -93,6 +93,9 @@ export const checkCalibrationOut: Check<Schemas["CalibrationOut"]> =
 export const checkAssetCalibrationOut: Check<Schemas["AssetCalibrationOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "effective": [true, either([checkCalibrationOut, isNull] as const)], "override": [true, either([checkCalibrationOut, isNull] as const)] } as const);
 
+export const checkAssetDepthOut: Check<Schemas["AssetDepthOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "height": [true, isInteger], "max_depth_m": [true, either([isNumber, isNull] as const)], "min_depth_m": [true, either([isNumber, isNull] as const)], "source": [true, either([isString, isNull] as const)], "valid_pixel_count": [true, isInteger], "width": [true, isInteger] } as const);
+
 export const checkImageFormat: Check<Schemas["ImageFormat"]> =
   /*#__PURE__*/ oneOf(["jpeg", "png"] as const);
 
@@ -272,6 +275,15 @@ export const checkClassCountOut: Check<Schemas["ClassCountOut"]> =
 
 export const checkDatasetStatsOut: Check<Schemas["DatasetStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString] } as const);
+
+export const checkDepthLossKind: Check<Schemas["DepthLossKind"]> =
+  /*#__PURE__*/ oneOf(["ray_to_z", "integer_counts"] as const);
+
+export const checkDepthLossOut: Check<Schemas["DepthLossOut"]> =
+  /*#__PURE__*/ object({ "kind": [true, checkDepthLossKind], "reason": [true, isString] } as const);
+
+export const checkDepthAttachmentOut: Check<Schemas["DepthAttachmentOut"]> =
+  /*#__PURE__*/ object({ "depth": [true, checkAssetDepthOut], "losses": [true, arrayOf(checkDepthLossOut)] } as const);
 
 export const checkBboxGeometry: Check<Schemas["BboxGeometry"]> =
   /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
@@ -773,6 +785,7 @@ export const checkCancelBackgroundJob = checkBackgroundJobOut;
 export const checkCheckConnectionIntegrity = checkBackgroundJobOut;
 export const checkCheckExport = checkExportCompatibilityOut;
 export const checkClearAssetCalibration = checkNoContent;
+export const checkClearAssetDepth = checkNoContent;
 export const checkClearSourceCalibration = checkNoContent;
 export const checkCommitVideoImport = checkBatchOut;
 export const checkCompareSchemaVersions = checkSchemaDiffOut;
@@ -804,6 +817,8 @@ export const checkGetActiveSchema = checkSchemaVersionOut;
 export const checkGetAsset = checkAssetOut;
 export const checkGetAssetCalibration = checkAssetCalibrationOut;
 export const checkGetAssetContent = checkBlob;
+export const checkGetAssetDepth = checkAssetDepthOut;
+export const checkGetAssetDepthData = checkBlob;
 export const checkGetAssetPoints = checkBlob;
 export const checkGetAssetThumbnail = checkBlob;
 export const checkGetBackgroundJob = checkBackgroundJobOut;
@@ -887,6 +902,7 @@ export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
+export const checkSetAssetDepth = checkDepthAttachmentOut;
 export const checkSetAssetProgress = checkAssetProgressOut;
 export const checkSetSourceCalibration = checkSourceCalibrationOut;
 export const checkSetTrackClass = checkTrackOut;

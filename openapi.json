@@ -625,6 +625,83 @@
         "title": "AssetClassCountOut",
         "type": "object"
       },
+      "AssetDepthOut": {
+        "description": "The descriptor of an asset's depth map: z-depth in metres on the asset's pixel grid.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "max_depth_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Depth M"
+          },
+          "min_depth_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Depth M"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
+          },
+          "valid_pixel_count": {
+            "title": "Valid Pixel Count",
+            "type": "integer"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "asset_id",
+          "content_hash",
+          "width",
+          "height",
+          "valid_pixel_count",
+          "min_depth_m",
+          "max_depth_m",
+          "source",
+          "created_at"
+        ],
+        "title": "AssetDepthOut",
+        "type": "object"
+      },
       "AssetOut": {
         "description": "One ingested item: a still image, or a single point-cloud scan.\n\nAn image carries ``width``, ``height`` and ``format``; a point cloud carries\n``point_cloud`` and null in all three.",
         "properties": {
@@ -2361,6 +2438,63 @@
         "title": "Body_register_point_cloud_source",
         "type": "object"
       },
+      "Body_set_asset_depth": {
+        "properties": {
+          "convention": {
+            "$ref": "#/components/schemas/DepthConvention",
+            "default": "z",
+            "description": "`z` (default) or `ray`: distance along the ray."
+          },
+          "file": {
+            "contentMediaType": "application/octet-stream",
+            "description": "VSDEPTH1 bytes, a 32-bit float image, or a 16-bit integer image.",
+            "format": "binary",
+            "title": "File",
+            "type": "string"
+          },
+          "invalid_value": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The count meaning no measurement; integer image only.",
+            "title": "Invalid Value"
+          },
+          "scale": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Metres per count; required for an integer image.",
+            "title": "Scale"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The sensor or model it came from.",
+            "title": "Source"
+          }
+        },
+        "required": [
+          "file"
+        ],
+        "title": "Body_set_asset_depth",
+        "type": "object"
+      },
       "Body_start_video_ingest": {
         "properties": {
           "batch_name": {
@@ -3907,6 +4041,63 @@
           "classes"
         ],
         "title": "DatasetStatsOut",
+        "type": "object"
+      },
+      "DepthAttachmentOut": {
+        "description": "The depth map an attach stored; `losses` is empty when it holds the supplied values.",
+        "properties": {
+          "depth": {
+            "$ref": "#/components/schemas/AssetDepthOut"
+          },
+          "losses": {
+            "items": {
+              "$ref": "#/components/schemas/DepthLossOut"
+            },
+            "title": "Losses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "depth",
+          "losses"
+        ],
+        "title": "DepthAttachmentOut",
+        "type": "object"
+      },
+      "DepthConvention": {
+        "description": "What a supplied distance measures: along the camera's forward axis, or along the ray.",
+        "enum": [
+          "z",
+          "ray"
+        ],
+        "title": "DepthConvention",
+        "type": "string"
+      },
+      "DepthLossKind": {
+        "description": "A conversion made on the way in, so the stored map is not the supplied bytes.",
+        "enum": [
+          "ray_to_z",
+          "integer_counts"
+        ],
+        "title": "DepthLossKind",
+        "type": "string"
+      },
+      "DepthLossOut": {
+        "description": "One conversion an attach made, so the stored map is not the supplied values.",
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DepthLossKind"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "reason"
+        ],
+        "title": "DepthLossOut",
         "type": "object"
       },
       "DetectRequest": {
@@ -21453,6 +21644,419 @@
           }
         ],
         "summary": "Get Asset Content",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/projects/{project_id}/assets/{asset_id}/depth": {
+      "delete": {
+        "description": "Remove the asset's depth map. None is a 204 too; a release keeps the copy it froze.",
+        "operationId": "clear_asset_depth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Clear Asset Depth",
+        "tags": [
+          "assets"
+        ]
+      },
+      "get": {
+        "description": "The descriptor of the asset's depth map.\n\nNone is 404 `DEPTH_NOT_FOUND`; an unknown project 404 `PROJECT_NOT_FOUND`, an\nunknown asset 404 `ASSET_NOT_FOUND`.",
+        "operationId": "get_asset_depth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetDepthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Asset Depth",
+        "tags": [
+          "assets"
+        ]
+      },
+      "put": {
+        "description": "Attach the asset's depth map, replacing any it carried.\n\nNon-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,\nanother size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409\n`DEPTH_NOT_APPLICABLE`, a `source` over 200 characters 422 `INVALID_NAME`. A\n`ray` map is converted to z-depth with the asset's calibration: 409\n`CALIBRATION_MISSING` without one, 422 `CALIBRATION_RESOLUTION_MISMATCH` when\nit was measured at another size. Each conversion is listed in `losses`.",
+        "operationId": "set_asset_depth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_set_asset_depth"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepthAttachmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The upload is over the size a request may hold"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Set Asset Depth",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/projects/{project_id}/assets/{asset_id}/depth/data": {
+      "get": {
+        "description": "The depth map's samples as VSDEPTH1: magic, u32 width and height, f32 metres row-major.\n\nThe `ETag` is the content hash; a matching `If-None-Match` is 304.",
+        "operationId": "get_asset_depth_data",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {}
+              }
+            },
+            "description": "The VSDEPTH1 bytes."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Asset Depth Data",
         "tags": [
           "assets"
         ]

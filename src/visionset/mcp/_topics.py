@@ -492,6 +492,16 @@ A scan needs no calibration, and `set_calibration` on one is refused with
 `keypoints` and `mask` on one are refused with `INVALID_ANNOTATION`;
 `classification_tag` is accepted.
 
+## A depth map is not an annotation
+
+An image asset may carry one depth map: a per-pixel raster of z-depth in metres on the
+asset's own pixel grid, with non-finite pixels meaning no measurement. It is no geometry
+and no class, so it never goes through `add_annotations`: `get_depth`, `set_depth` and
+`clear_depth` hold it. `set_depth` reads a file on this machine. A 16-bit integer image
+needs `scale` (metres per count) and `invalid_value`; a map measured along the ray needs
+`convention="ray"` and a calibration (`get_calibration`), and is converted to z-depth.
+Each conversion comes back in `losses`.
+
 ## Vertex visibility
 
 A polyline, a `polyline_3d` or a `keypoints` may carry `visibility`, one state per point and

@@ -80,6 +80,7 @@ from visionset.kernel.domain import (
     Asset,
     AssetAction,
     AssetCalibration,
+    AssetDepth,
     AssetProgress,
     AssetSort,
     AssociationParameters,
@@ -115,6 +116,8 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetStats,
+    DepthAttachment,
+    DepthLossKind,
     DraftAttribute,
     DraftKeypointIndex,
     DraftKeypointSpec,
@@ -1359,6 +1362,53 @@ class AssetCalibrationOut(BaseModel):
             asset_id=value.asset_id,
             override=None if value.override is None else CalibrationOut.of(value.override),
             effective=None if value.effective is None else CalibrationOut.of(value.effective),
+        )
+
+
+# --- depth --------------------------------------------------------------------
+
+
+class AssetDepthOut(BaseModel):
+    """The descriptor of an asset's depth map: z-depth in metres on the asset's pixel grid."""
+
+    asset_id: UUID
+    #: Names the stored VSDEPTH1 bytes; the `depth/data` route serves them.
+    content_hash: str
+    width: int
+    height: int
+    #: Pixels holding a measurement; the rest are NaN.
+    valid_pixel_count: int
+    #: The nearest valid pixel, in metres; null when none is valid.
+    min_depth_m: float | None
+    #: The farthest valid pixel, in metres; null when none is valid.
+    max_depth_m: float | None
+    #: The sensor or model the map came from, if one was named.
+    source: str | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, value: AssetDepth) -> Self:
+        return cls.model_validate(value.model_dump())
+
+
+class DepthLossOut(BaseModel):
+    """One conversion an attach made, so the stored map is not the supplied values."""
+
+    kind: DepthLossKind
+    reason: str
+
+
+class DepthAttachmentOut(BaseModel):
+    """The depth map an attach stored; `losses` is empty when it holds the supplied values."""
+
+    depth: AssetDepthOut
+    losses: list[DepthLossOut]
+
+    @classmethod
+    def of(cls, value: DepthAttachment) -> Self:
+        return cls(
+            depth=AssetDepthOut.of(value.depth),
+            losses=[DepthLossOut(kind=loss.kind, reason=loss.reason) for loss in value.losses],
         )
 
 

@@ -48,6 +48,9 @@ visionset ingest DIRECTORY --project P [--batch-name NAME | --batch-id ID] [--so
 visionset import FORMAT PATH --project P [--consent-lossy KIND]... [--dry-run]
 visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
+visionset depth show|clear --project P --asset ASSET_ID
+visionset depth set FILE --project P --asset ASSET_ID [--convention z|ray] [--scale M --invalid-value N] [--source TEXT]
+visionset depth export OUTPUT --project P --asset ASSET_ID
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
@@ -593,6 +596,22 @@ it - is refused with `CALIBRATION_RESOLUTION_MISMATCH`, and clearing
 one that 3D labels still resolve to, or replacing it with a different one, with
 `CALIBRATION_IN_USE` - for an asset, the one in effect, so a first override other than the
 source calibration it inherits is refused too, as is `clear --asset` onto a different one.
+
+### `visionset depth`
+
+The one depth map an image asset carries: z-depth in metres on the asset's own pixel grid, with
+non-finite pixels meaning no measurement (see
+[the decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)).
+`set FILE` reads VSDEPTH1 bytes (what `export` writes), a 32-bit float image such as a float TIFF
+in metres, or a 16-bit integer image such as a PNG of counts, which needs `--scale` (metres per
+count) and `--invalid-value` (the count meaning no measurement); either flag on metres is refused.
+`--convention ray` says the values are distances along each pixel's ray, converted to z-depth
+with the asset's calibration, its own or its source's, and refused with `CALIBRATION_MISSING`
+without one. Each conversion is printed, and listed under `losses` with `--json`. Zero or a
+negative distance is `DEPTH_MAP_INVALID`, a map of another size than the asset
+`DEPTH_RESOLUTION_MISMATCH`, a scan `DEPTH_NOT_APPLICABLE`. `set` replaces any map the asset
+carried; `clear` removes it, and clearing none is not an error. `export OUTPUT` never overwrites
+a file. A published release keeps the map it froze either way.
 
 ### `visionset source` and `visionset asset`
 

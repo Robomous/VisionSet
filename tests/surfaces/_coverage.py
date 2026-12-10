@@ -199,6 +199,11 @@ LIMITS: Final[dict[str, Limit]] = {
         "Browser-side video import",
         "the browser decodes and streams frames; a clip on the machine is `ingest`",
     ),
+    "mcp-depth-samples": Limit(
+        "mcp.md",
+        "`GET /projects/{id}/assets/{asset_id}/depth/data`",
+        "a dense float raster is not something a model reads; `get_depth` describes it",
+    ),
     "mcp-home": Limit("mcp.md", "`GET /home`", "the landing-page summary for the UI"),
     "mcp-operator-abandon": Limit(
         "mcp.md",
@@ -349,6 +354,12 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "get_asset_points": Operation(
         _o("asset points"), _o("get_asset_points", "mcp-points-bounded"), _v("asset_points")
+    ),
+    "get_asset_depth": Operation(_o("depth show"), _o("get_depth"), _v("depth_get")),
+    "set_asset_depth": Operation(_o("depth set"), _o("set_depth"), _v("depth_set")),
+    "clear_asset_depth": Operation(_o("depth clear"), _o("clear_depth"), _v("depth_clear")),
+    "get_asset_depth_data": Operation(
+        _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")
     ),
     "launch_thumbnail_backfill": Operation(
         _o("backfill-thumbnails"), _o("backfill_thumbnails"), _v("thumbnail_backfill")

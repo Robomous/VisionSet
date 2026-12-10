@@ -46,7 +46,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `BATCH_NOT_IN_ANNOTATION` | 409 | Work was attempted on a job whose batch is not open for annotation. |  |  |
 | `BROKEN_RUNTIME_DEPENDENCY` | 500 | The inference runtime is installed but broken: a package is missing beside the others, reports a version that cannot be read, or fails to import. |  |  |
 | `CALIBRATION_IN_USE` | 409 | A calibration or scan frame that labels are read against cannot change this way. |  |  |
-| `CALIBRATION_MISSING` | 409 | A 3D label was written or published for an asset with nothing to read it against. |  |  |
+| `CALIBRATION_MISSING` | 409 | A 3D label or a ray depth map was offered for an asset with nothing to read it against. |  |  |
 | `CALIBRATION_NOT_APPLICABLE` | 409 | A camera calibration was stated for something that has no camera intrinsics. |  |  |
 | `CALIBRATION_RESOLUTION_MISMATCH` | 422 | A calibration was measured at a resolution the asset it would apply to does not have. |  |  |
 | `CONFIRMATION_REQUIRED` | 409 | A destructive operation was called without ``confirm=True``. |  | `confirm` |

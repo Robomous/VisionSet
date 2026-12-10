@@ -148,12 +148,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         lookup="assets promoted_asset_ids",
     ),
     "DepthService": _service(
-        only={
-            member: (
-                "depth storage lands in the kernel first (#1714); no surface serves it until "
-                "the change that adds its REST, CLI and MCP operations"
-            )
-            for member in ("attach", "get", "read", "remove")
+        {
+            "attach": "set_asset_depth",
+            "get": "get_asset_depth",
+            "read": "get_asset_depth_data",
+            "remove": "clear_asset_depth",
         }
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),

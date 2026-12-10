@@ -305,7 +305,7 @@ def rig(tmp_path: Path) -> object:
 def test_attaching_stores_the_canonical_blob_and_the_descriptor(rig: Rig) -> None:
     data = _encoded(4, 3, [inf, *([2.0] * 10), 7.5])
 
-    stored = rig.depths.attach(rig.project.id, rig.image.id, data, source=" stereo ")
+    stored = rig.depths.attach(rig.project.id, rig.image.id, data, source=" stereo ").depth
 
     assert stored.content_hash == sha256_hex(encode_depth(decode_depth(data)))
     assert rig.workspace.blob_store.exists(stored.content_hash)
@@ -319,7 +319,9 @@ def test_attaching_stores_the_canonical_blob_and_the_descriptor(rig: Rig) -> Non
 
 def test_attaching_again_replaces_the_one_map(rig: Rig) -> None:
     rig.depths.attach(rig.project.id, rig.image.id, _raster(fill=2.0))
-    second = rig.depths.attach(rig.project.id, rig.image.id, _raster(fill=3.0), source="lidar")
+    second = rig.depths.attach(
+        rig.project.id, rig.image.id, _raster(fill=3.0), source="lidar"
+    ).depth
 
     assert rig.depths.get(rig.project.id, rig.image.id) == second
     with rig.workspace.unit_of_work() as uow:
@@ -348,7 +350,7 @@ def test_invalid_bytes_are_refused_before_anything_is_stored(rig: Rig) -> None:
 def test_an_overlong_source_is_refused_as_a_name(rig: Rig) -> None:
     with pytest.raises(InvalidName):
         rig.depths.attach(rig.project.id, rig.image.id, _raster(), source="x" * 201)
-    assert rig.depths.attach(rig.project.id, rig.image.id, _raster(), source="x" * 200).source
+    assert rig.depths.attach(rig.project.id, rig.image.id, _raster(), source="x" * 200).depth.source
 
 
 def test_an_asset_is_addressed_through_its_own_project(rig: Rig) -> None:
@@ -360,7 +362,7 @@ def test_an_asset_is_addressed_through_its_own_project(rig: Rig) -> None:
 
 
 def test_removing_deletes_the_row_and_keeps_the_blob(rig: Rig) -> None:
-    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster())
+    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster()).depth
 
     assert rig.depths.remove(rig.project.id, rig.image.id) is True
     assert rig.depths.remove(rig.project.id, rig.image.id) is False
@@ -387,7 +389,7 @@ def test_a_descriptor_for_an_asset_that_is_not_stored_is_a_constraint(rig: Rig) 
 
 
 def test_reading_a_tampered_blob_reports_the_workspace_corrupt(rig: Rig) -> None:
-    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster())
+    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster()).depth
     path = rig.blob_path(stored.content_hash)
     path.chmod(0o644)
     path.write_bytes(encode_depth(_raster(fill=9.0)))
@@ -400,7 +402,7 @@ def test_reading_a_tampered_blob_reports_the_workspace_corrupt(rig: Rig) -> None
 
 
 def test_workspace_verify_and_backup_see_the_depth_blob(rig: Rig, tmp_path: Path) -> None:
-    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster(), source="lidar")
+    stored = rig.depths.attach(rig.project.id, rig.image.id, _raster(), source="lidar").depth
     rig.close()
     db = rig.root / "visionset.db"
     assert stored.content_hash in SqliteDatabaseArchive().referenced_blobs(db)
@@ -426,8 +428,10 @@ def test_workspace_verify_and_backup_see_the_depth_blob(rig: Rig, tmp_path: Path
 def _published_with_depth(fixture: Fixture) -> tuple[UUID, UUID, AssetDepth]:
     dataset_id = fixture.ready()
     asset_id = fixture.asset_ids[0]
-    depth = DepthService(fixture.workspace).attach(
-        fixture.project.id, asset_id, _raster(640, 480, 4.0), source="lidar"
+    depth = (
+        DepthService(fixture.workspace)
+        .attach(fixture.project.id, asset_id, _raster(640, 480, 4.0), source="lidar")
+        .depth
     )
     return fixture.releases.publish(dataset_id, "v1").id, asset_id, depth
 

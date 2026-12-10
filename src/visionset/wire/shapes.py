@@ -294,6 +294,37 @@ class AssetCalibration(TypedDict):
 
 
 @closed
+class AssetDepth(TypedDict):
+    asset_id: str
+    content_hash: str
+    width: int
+    height: int
+    valid_pixel_count: int
+    min_depth_m: float | None
+    max_depth_m: float | None
+    source: str | None
+    created_at: str
+
+
+@closed
+class DepthLoss(TypedDict):
+    kind: str
+    reason: str
+
+
+@closed
+class DepthAttachment(TypedDict):
+    depth: AssetDepth
+    losses: list[DepthLoss]
+
+
+@closed
+class DepthRemoval(TypedDict):
+    asset_id: str
+    removed: bool
+
+
+@closed
 class IngestFailure(TypedDict):
     name: str
     kind: str
