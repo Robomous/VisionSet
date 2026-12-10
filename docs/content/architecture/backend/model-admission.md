@@ -628,6 +628,26 @@ verdict is `admitted`. Admission covers a checkpoint on a runtime path. The vide
 parity evidence, so it is refused with `TRACKING_MODE_UNSUPPORTED` rather than offered.
 [`inference.md`](inference.md#video) lists the blockers.
 
+### Depth candidates
+
+The depth checkpoints reviewed for [#1714](https://github.com/Robomous/VisionSet/issues/1714),
+read on 2026-12-10 at the revisions named. **None is admitted, none is curated and no depth driver
+ships.** The mechanism is in place: a `depth` offer reaches a connection only for a curated entry
+whose `CuratedModel.depth` declares the output `metric` on evidence read at its revision, and whose
+every licence axis is permitted; `relative` and `inverse` are denied outright
+([the decision](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
+A depth entry is otherwise held to the rules above, an integrity manifest included.
+
+| Checkpoint, revision | Output, as read | Weights licence, as read | Verdict |
+| --- | --- | --- | --- |
+| `depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf` `8078d68a9c75a972131914f6afd0c1723be0da7f` | metric: `config.json` declares `depth_estimation_type: "metric"`, `max_depth: 20`; fine-tuned on Hypersim | none: the card has no licence metadata and the repository no licence file | pending: the Apache-2.0 the GitHub README states for "Depth-Anything-V2-Small" and the `apache-2.0` of the `.pth` repository `Depth-Anything-V2-Metric-Hypersim-Small` (`3bc65d4e14a6786a61acec16453c50e12bf5f338`) are another artifact's, read at another revision |
+| `depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf` `fd2c22027eaf20374204f14099b8341e1925ad39` | metric: `max_depth: 80`; fine-tuned on Virtual KITTI 2 | none, as the indoor entry | not admissible: as the indoor entry, and Virtual KITTI 2 is under CC BY-NC-SA 3.0, "non-commercial purposes only" |
+| `Intel/zoedepth-nyu` `52ae69caf7896c927909b3ceab4249c235e16dc1` | metric: `config.json` bins from 0.001 to 10 m; the card says it estimates "actual metric values"; fine-tuned on NYU Depth V2 | MIT, the card's metadata | pending a maintainer's ruling: its relative pre-training is MiDaS's mix of up to 12 datasets, which the MiDaS README (`isl-org/MiDaS@454597711a62eabcbf7d1e89f3fb9f569051ac9b`) lists as including "Movies", ApolloScape and KITTI. Film frames are under copyright rather than dataset terms silent about models, so [the rule above](#the-publishers-weights-licence-settles-silent-data-terms) does not settle it as written. The weights are 1.38 GB (`model.safetensors`, sha256 `b616e347efc30e64822be28d2464c2fcd0b665b5fdbc9a135d53d168c31c77ab`) |
+
+No checkpoint was run: an output is only worth measuring once a checkpoint can be admitted. The
+first admission needs a driver that answers on the asset's own grid, a backend manifest, a
+recorded run on a real picture, and a REST, CLI and MCP command over `estimate_depth`.
+
 ## The artifact manifest
 
 `ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of

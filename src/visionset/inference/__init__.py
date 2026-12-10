@@ -57,6 +57,7 @@ from visionset.inference.cache import (
     DEFAULT_PROVIDER_CAPACITY,
     BoundedCache,
 )
+from visionset.inference.depth import depth_admission_of, estimate_depth, offers_for
 from visionset.inference.detections import (
     MAXIMUM_CANDIDATES,
     Detection,
@@ -314,6 +315,9 @@ __all__ = [
     "hub_cache_dir",
     "legacy_capability",
     "offers_of",
+    "offers_for",
+    "depth_admission_of",
+    "estimate_depth",
     "WORDS",
     "produces_of",
     "Digest",

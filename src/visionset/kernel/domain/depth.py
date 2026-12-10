@@ -471,3 +471,17 @@ class DepthAttachment(BaseModel):
 
     depth: AssetDepth
     losses: tuple[DepthLoss, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class AssetDepthEstimate:
+    """What a depth estimator answered for one image: metres on the image's own grid.
+
+    ``model_ref`` is on the answer for ``AssetSegmentation``'s reason. ``depth``
+    is a validated raster, so an estimate that exists is one that may be
+    stored; whether it fits the asset is checked when it is attached.
+    """
+
+    asset_id: UUID
+    model_ref: str
+    depth: DepthRaster

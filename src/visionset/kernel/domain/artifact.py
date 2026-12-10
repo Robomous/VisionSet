@@ -134,7 +134,11 @@ class VerifiedOffer(BaseModel):
     @classmethod
     def _is_not_a_design_gate(cls, value: Task) -> Task:
         if value is Task.DEPTH:
-            raise ValueError("depth is a design gate and is never offered")
+            raise ValueError(
+                "a converted artifact is never verified for depth: depth is admitted per "
+                "curated checkpoint on evidence that it is metric, and no converted runtime "
+                "attaches a depth map"
+            )
         return value
 
 

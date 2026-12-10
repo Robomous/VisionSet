@@ -250,7 +250,9 @@ is a gap a flag closes.
 - **SAM 3 as an offered model.** The checkpoint is denied admission (weights under the SAM License)
   and is listed disabled with its reason; a connection somebody already made keeps working
   ([verdicts](architecture/backend/model-admission.md#verdicts-recorded-today)).
-- **Depth.** `Task.DEPTH` is rejected as a model offer and no export target lists it. The
+- **Depth.** `Task.DEPTH` is offered only for a curated checkpoint admitted as metric, no
+  checkpoint is ([depth candidates](architecture/backend/model-admission.md#depth-candidates)),
+  and no export target lists it. The
   [decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) settles
   a depth map as one metric raster per asset, stored beside the asset and not as an annotation;
   storage, formats, trainer targets and augmentation rules each wait for their own issue.

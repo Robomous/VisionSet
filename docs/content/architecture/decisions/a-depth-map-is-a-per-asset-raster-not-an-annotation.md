@@ -2,10 +2,10 @@
 
 Status: **accepted** ([#1700](https://github.com/Robomous/VisionSet/issues/1700), under the
 design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). This is a
-decision, not a feature: nothing here makes depth supported. `Task.DEPTH` stays rejected as a
-model offer in [`offers.py`](../../../../src/visionset/kernel/domain/offers.py) and
-[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py), no export target lists it,
-and the support pages keep saying so.
+decision, not a feature: nothing here makes depth supported. `Task.DEPTH` is offered only for a
+curated checkpoint admitted as metric ([below](#inference-admission-decided-in-1714)), no
+checkpoint is, [`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses
+it on a converted artifact, no export target lists it, and the support pages keep saying so.
 
 ## The rule
 
@@ -43,9 +43,9 @@ inside an annotation.** Four consequences hold together:
 - an exporter that quantises a depth map (for example to a 16-bit image with a scale factor)
   without reporting it. Quantisation is lossy and goes through the existing consent check
   (`ExportCompatibility`, `LossyExportNotConsented`);
-- lifting the offer gate, or letting an augmentation treat a depth map as an ordinary image,
-  before a registered operation says how it keeps one. Today the gate reads "unknown is
-  unsupported", and it stays.
+- lifting the offer gate for a checkpoint nobody has shown to be metric, or letting an
+  augmentation treat a depth map as an ordinary image, before a registered operation says how it
+  keeps one. The gate reads "unknown is unsupported", and it stays.
 
 ## Why
 
@@ -127,11 +127,54 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   since one was dropped, so declaring the rules turned a reported loss into a transform without
   changing any written picture or label, as #1246 did for masks.
 
+## Inference admission (decided in #1714)
+
+- **A `depth` offer is a raster, asked nothing.** `RASTER_TASKS` holds `depth` beside
+  `TASK_GEOMETRIES`: its offer produces no shape and its prompt is `unprompted`, and anything else
+  is refused when the offer is built. Declaring one is not admission.
+- **What makes a checkpoint metric is evidence about that checkpoint.** One architecture ships
+  metric and relative checkpoints (Depth Anything's config says which in
+  `depth_estimation_type`), so it is never read from the family. A curated entry states it in
+  `CuratedModel.depth`: a `DepthSemantics` (`metric`, `relative` or `inverse`) and the `Evidence`
+  it was read from. `depth_admission` admits only `metric`, read `permitted` at the revision the
+  weights come from; `relative` and `inverse` are **denied** whatever else is recorded, because
+  they are never a label; a missing, unknown or stale statement leaves the entry pending. An
+  entry's `admission` is the strictest of that and its licence axes, so the catalog's existing
+  `admission` field carries it and no wire shape changed.
+- **The gate is per connection.** `offers_for` drops the `depth` offer unless the connection is
+  `local` and its exact model, revision and family are a curated entry admitted for depth.
+  Integrity is the entry's own `integrity` axis: an admitted entry has a backend manifest pinning
+  its files. A typed-in model id still runs every other offer, as admission never gates running,
+  and is not offered depth. An `http` endpoint is never offered depth: its own account of its
+  output is not evidence, and the endpoint contract has no depth answer.
+- **Relative and inverse depth stay unavailable** rather than offered as an informational
+  preview. The rule above lets such a model inform a person, but nothing needs one yet, and an
+  unavailable model cannot be mistaken for a measurement.
+- **The answer is a depth map, never an annotation.** `DepthEstimator` is the fourth model port:
+  `estimate_depth(PredictionRequest)` with `NoPrompt`, one `AssetDepthEstimate` per target.
+  `visionset.inference.estimate_depth` refuses a connection not offered depth with
+  `UNSUPPORTED_TASK` before any model is built, then attaches the answer through `DepthService`
+  with source `<model_id>@<revision>`, so the live map, and any release that freezes it, names the
+  model and revision.
+- **The asset's grid, or refused.** A raster of any other size is refused with
+  `DEPTH_RESOLUTION_MISMATCH`, never resampled on attach. A network that answers at its own input
+  size resamples inside its adapter, whose version names that conversion; a dense prediction has no
+  invalid pixel to blend, but the conversion is still the adapter's to state.
+- **Pre-labeling never asks for depth.** A run naming `depth` is refused with
+  `UNSUPPORTED_TASK`, and a run naming no task sets the `depth` offer aside, so a model answering
+  only depth cannot pre-label at all. Batch, job and progress rules are untouched: a depth map is
+  not judged in a batch.
+- **No checkpoint is admitted.** The candidates read for this slice, and why each is not, are in
+  [model admission](../backend/model-admission.md#depth-candidates). No shipped driver declares
+  `depth`, so no surface offers it yet, and `estimate_depth` has no REST, CLI or MCP command: those
+  arrive with the first admitted checkpoint.
+
 ## Open questions this page does not settle
 
 - The trainer targets for the `depth` task.
 - A recipe preview that shows a depth map without misleading.
-- Checkpoint admission for any depth model, and what makes one metric.
+- Which checkpoint is admitted first, and whether a map a model estimated needs a person's review
+  before a release freezes it as measured.
 
 Each is implementation work that needs its own issue after this decision; none is started by
 this page. The companion decision for text is

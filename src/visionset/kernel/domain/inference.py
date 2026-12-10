@@ -45,7 +45,10 @@ from visionset.kernel.domain.admission import (
     AdmissionEvidence,
     AdmissionState,
     AdmissionVerdict,
+    DepthDeclaration,
     admission_verdict,
+    depth_admission,
+    strictest,
 )
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.job import BackgroundJob, BackgroundJobState, Liveness
@@ -820,16 +823,34 @@ class CuratedModel(BaseModel):
     #: from. ``model_revision`` is then the conversion's content revision, and the
     #: weights evidence is read at this commit, where the weights were published.
     source_revision: str | None = None
+    #: For a checkpoint whose family answers ``depth``: what its output measures.
+    #: Required for one to be offered for depth, and folded into :attr:`admission`
+    #: when given, so a relative-depth entry is never admitted.
+    depth: DepthDeclaration | None = None
 
     @property
     def admission(self) -> AdmissionVerdict:
+        return self._licensed if self.depth is None else self.depth_admission
+
+    @property
+    def depth_admission(self) -> AdmissionVerdict:
+        """Whether this checkpoint may be offered for ``depth``: admitted on every
+        licence axis, and declared metric on evidence read at its revision."""
+        return strictest(
+            self._licensed, depth_admission(self.depth, revision=self._weights_revision)
+        )
+
+    @property
+    def _licensed(self) -> AdmissionVerdict:
         if self.evidence is None:
             return AdmissionVerdict(
                 state=AdmissionState.UNREVIEWED, reason="no admission evidence is recorded"
             )
-        return admission_verdict(
-            self.evidence, revision=self.source_revision or self.model_revision
-        )
+        return admission_verdict(self.evidence, revision=self._weights_revision)
+
+    @property
+    def _weights_revision(self) -> str:
+        return self.source_revision or self.model_revision
 
     @field_validator("model_id", "family", "hint")
     @classmethod

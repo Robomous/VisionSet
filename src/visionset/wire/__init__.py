@@ -73,10 +73,8 @@ from visionset.inference import (
     ConnectionReading,
     PreLabelPlan,
     ProposalSet,
-    capabilities_of,
     legacy_capability,
-    offers_of,
-    produces_of,
+    offers_for,
 )
 from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
@@ -208,6 +206,7 @@ from visionset.kernel.domain import (
     draw_values,
     job_actions,
     loss_kinds,
+    shapes_of,
 )
 from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, depth_writing_of, supported_modalities_of
@@ -2395,6 +2394,7 @@ def connection(
     caller with no view of the queue passes nothing and the keys are null, which is
     also what a connection nobody has ever downloaded or checked publishes.
     """
+    offered = offers_for(value)
     return {
         "id": str(value.id),
         "name": value.name,
@@ -2418,9 +2418,9 @@ def connection(
         # What its model answers, where its actions are what may be done *to* it.
         # Empty until something has read the model's own config — see
         # ``InferenceConnection.model_family``.
-        "capabilities": [c.value for c in capabilities_of(value.model_family)],
-        "produces": sorted(shape.value for shape in produces_of(value.model_family)),
-        "offers": offers(offers_of(value.model_family)),
+        "capabilities": [c.value for c in dict.fromkeys(offer.prompt for offer in offered)],
+        "produces": sorted(shape.value for shape in shapes_of(offered)),
+        "offers": offers(offered),
         "download": None if download is None else weight_download(download),
         "integrity_check": None if check is None else integrity_check(check),
         # Read from the shared cache by the caller, like the two runs: null where

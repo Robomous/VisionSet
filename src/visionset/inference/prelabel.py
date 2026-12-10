@@ -43,6 +43,7 @@ from visionset.inference.providers import ProviderPool, resident
 from visionset.kernel.domain import (
     OPEN_JOB_STATES,
     PRE_LABELABLE_STATES,
+    RASTER_TASKS,
     TASK_GEOMETRIES,
     Annotation,
     AnnotationJob,
@@ -705,6 +706,19 @@ def resolve_offers(
             produce, or no shape at all.
     """
     task = selection.task
+    if task in RASTER_TASKS:
+        raise UnsupportedTask(
+            f"{task.value} is answered with a depth map attached to each image, never with "
+            "annotations, so a pre-label run does not ask for it"
+        )
+    labelling = tuple(offer for offer in declared.offers if offer.task not in RASTER_TASKS)
+    if not labelling:
+        raise UnsupportedTask(
+            f"connection {connection_name!r} runs a model that answers only "
+            f"{', '.join(sorted({offer.task.value for offer in declared.offers}))}, which is "
+            "attached as a depth map and never pre-labeled as annotations"
+        )
+    declared = ServedFamily(offers=labelling)
     if selection.prompt is not None and selection.prompt not in SCHEMA_PROMPTS:
         raise UnsupportedPrompt(
             f"a schema-prompted run asks with text_detect, class_list or unprompted, not "

@@ -27,7 +27,7 @@ ServedCapability = (task, prompt, produces, modality)
 
 | Axis | Vocabulary | Meaning |
 | --- | --- | --- |
-| `task` | `Task` (existing, open) | What the answer is for: `detect`, `segment`, `classify`, `pose`, `obb`, `semantic`. `depth` is a design gate and is never declared. |
+| `task` | `Task` (existing, open) | What the answer is for: `detect`, `segment`, `classify`, `pose`, `obb`, `semantic`. `depth` is declared only as a raster offer with no shape, and offered only for a checkpoint admitted as metric ([#1714](a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)). |
 | `prompt` | `ModelCapability` (existing, open) widened by the prompt kinds the request contract gains | What the request carries: `point_suggest` (points), `text_detect` (phrases), and as consumers land, a closed class list or nothing. |
 | `produces` | `GeometryType` | The shapes this tuple answers in. Belongs to the tuple, never to the family. |
 | `modality` | `image` today | Input kind. `sequence` and calibrated inputs are named gaps (below), not declared values. |
@@ -278,8 +278,9 @@ flowchart LR
   sequence, whose prompt is a track, not points or words; no consumer exists, so none is declared.
 - **Calibrated 3D inputs** (point cloud + calibration) likewise. Current 3D behaviour is
   preserved untouched and the `modality` axis is where it would attach.
-- **Depth and OCR** are design gates. `Task.DEPTH` exists for export targets and is rejected as an
-  offer.
+- **Depth and OCR** are design gates. `Task.DEPTH` is offered only for a curated checkpoint
+  admitted as metric, and none is
+  ([#1714](a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
 
 ## What this forbids
 

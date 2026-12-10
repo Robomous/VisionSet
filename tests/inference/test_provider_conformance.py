@@ -79,6 +79,7 @@ from visionset.kernel.errors import (
     UnsupportedPrompt,
 )
 from visionset.kernel.ports import (
+    DepthEstimator,
     KeypointEstimator,
     ModelProvider,
     PointSegmenter,
@@ -148,9 +149,12 @@ request in the wrong vocabulary — a confident sentence about some other model.
 
 
 def port_of(offer: ServedCapability) -> type:
-    """The runner port one offer implies: a box asked for ``pose`` is a keypoint estimator."""
+    """The runner port one offer implies: a box asked for ``pose`` is a keypoint estimator,
+    and ``depth`` a depth estimator."""
     if offer.task is Task.POSE:
         return KeypointEstimator
+    if offer.task is Task.DEPTH:
+        return DepthEstimator
     return PORT_FOR[offer.prompt]
 
 
