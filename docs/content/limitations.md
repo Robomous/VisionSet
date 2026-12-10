@@ -59,10 +59,16 @@ evidence ids and no `target` report.
   edge is lit only where that edge is the polygon's left or top side, so a flip can move the tie
   to the other side: only such pixels differ, no segment empties, and two polygons sharing the
   edge still split it. A mask holding that pixel then overlaps, and the export refuses.
-- **Depth is not implemented.** The `depth` task is a word of the target vocabulary that no shipped
-  target lists. [The
-  decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) keeps a
-  depth map as a per-asset raster, not an annotation, and starts none of it.
+- **A depth map is measured, stored and moved, never estimated or drawn.** An image asset carries
+  one metric z-depth map, and attaching another replaces it; more than one layer per asset is not
+  supported. No depth model is admitted, so nothing estimates a map and no REST, CLI or MCP
+  command runs one. The browser views a map, on a linear ramp over the full range of its valid
+  pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit or
+  attach one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview
+  shows no depth map, and no trainer target lists `depth`. Depth maps are handled in pure Python,
+  without an array library, so attaching, converting, resampling and exporting a large map is slow,
+  and no timing is claimed. See [the
+  decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md).
 - **OCR is not implemented.** No geometry carries a transcription and no format writes one. [The
   decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) makes a
   transcription a string attribute of a `bbox`, `obb` or `polygon` region, and the schema field that
@@ -121,6 +127,12 @@ evidence ids and no `target` report.
   writes outside the annotation undo stack. Tracking availability follows the page's per-frame
   viewing rule because the wire declares no tracking capability. Real-model evidence is D-FINE
   on CPU and CUDA, run on demand and never in CI.
+- **Depth maps read and write z-depth in metres only.** `depth-tiff` is exact; `kitti-depth`
+  quantises to within 1/512 m, writes a distance its 16-bit counts cannot hold as no measurement,
+  and asks consent. An import refuses a map measured along the ray, because an asset the import
+  creates has no calibration to convert it with; attach such a map to a calibrated asset instead.
+  Each format's reader is test-local, and no KITTI tool has read an export. See
+  [releases](releases.md#the-depth-formats).
 - **Every export format that loses something says so before it writes.** Run
   `visionset export --check`, or call `check_export`, to read what would be dropped or degraded.
   Writing then needs a deliberate `--allow-lossy` or `allow_lossy`. See

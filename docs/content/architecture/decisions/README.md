@@ -77,7 +77,7 @@ browser runs. They were written together, and they are easiest to read in this o
 
 | Page | The rule |
 | --- | --- |
-| [A depth map is a per-asset raster, not an annotation](a-depth-map-is-a-per-asset-raster-not-an-annotation.md) | Depth is one dense metric raster per image asset, in metres along the sensor's forward axis, with non-finite pixels as the invalid value; it is never an annotation, a geometry kind or a modality. Depth stays unsupported, and a quantising export is lossy. |
+| [A depth map is a per-asset raster, not an annotation](a-depth-map-is-a-per-asset-raster-not-an-annotation.md) | Depth is one dense metric raster per image asset, in metres along the sensor's forward axis, with non-finite pixels as the invalid value; it is never an annotation, a geometry kind or a modality. It is stored, shown, imported, exported and augmented nearest-neighbour; a quantising export asks consent, and only a checkpoint shown to be metric may estimate one. |
 
 ## Tracking across frames
 

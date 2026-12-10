@@ -30,7 +30,8 @@ annotate, release or export.
    `list_batch_assets(batch_id)` lists what is in it, and `get_job(job_id)` reads one job.
 4. `list_project_assets(project)` for every asset of the project.
    `get_asset_image(project, asset_id)` shows one, and `list_asset_annotations(job_id, asset_id)`
-   lists the labels on it.
+   lists the labels on it. `get_depth(project, asset_id)` describes the depth map an image
+   carries, if any: its size, valid pixels and range in metres.
 5. `dataset_stats(project)` for what the dataset holds: annotations and the assets carrying them, per
    class. A class the schema declares that nobody used is absent here, not zero.
 6. `list_releases(project)` for what has been published, and `verify_release(project, tag)` to

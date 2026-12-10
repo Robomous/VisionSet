@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from visionset.formats.matrix import format_matrix
+
 ROOT = Path(__file__).resolve().parents[2]
 DESCRIPTOR = ROOT / "src" / "visionset" / "formats" / "verification.json"
 PAGE = ROOT / "docs" / "content" / "support-matrix.md"
@@ -43,6 +45,9 @@ TASKS: dict[str, tuple[set[str], str]] = {
     "Calibrated image 3D cuboids": ({"cuboid_3d"}, "image"),
     "Depth": (set(), "image"),
 }
+# Tasks stored as a per-asset raster rather than a geometry: a format carries one by
+# declaring that it reads or writes that raster.
+RASTER_TASKS: dict[str, str] = {"Depth": "depth"}
 
 
 def _tables(text: str) -> list[list[dict[str, str]]]:
@@ -141,34 +146,70 @@ def test_the_two_task_tables_list_the_same_tasks(
     assert [row["Task"] for row in what] == [row["Task"] for row in evidence] == list(TASKS)
 
 
+@pytest.fixture(scope="module")
+def rasters() -> dict[str, set[tuple[str, str]]]:
+    """Per raster kind, the (format, direction) pairs whose plugin reads or writes it."""
+    carried: dict[str, set[tuple[str, str]]] = {kind: set() for kind in RASTER_TASKS.values()}
+    for row in format_matrix().rows:
+        if row.depth is not None:
+            carried["depth"].add((row.format, row.direction))
+    return carried
+
+
+def _carries(
+    task: str,
+    name: str,
+    direction: str,
+    entry: dict[str, object],
+    rasters: dict[str, set[tuple[str, str]]],
+) -> bool:
+    geometries, _ = TASKS[task]
+    if task in RASTER_TASKS:
+        return (name, direction) in rasters[RASTER_TASKS[task]]
+    return bool(_geometries(entry) & geometries)
+
+
 def test_every_format_cell_names_a_format_that_carries_the_task(
-    what: list[dict[str, str]], formats: dict[str, dict[str, dict[str, object] | None]]
+    what: list[dict[str, str]],
+    formats: dict[str, dict[str, dict[str, object] | None]],
+    rasters: dict[str, set[tuple[str, str]]],
 ) -> None:
     wrong = []
     for row in what:
-        geometries, modality = TASKS[row["Task"]]
         for direction, column in (("import", "Import"), ("export", "Export")):
             for name in _cited(row[column]):
                 entry = formats.get(name, {}).get(direction)
-                if entry is None or not _geometries(entry) & geometries:
+                if entry is None or not _carries(row["Task"], name, direction, entry, rasters):
                     wrong.append(f"{row['Task']}: {name} ({direction})")
     assert wrong == []
 
 
 def test_a_none_cell_is_not_beside_a_format_that_carries_the_task(
-    what: list[dict[str, str]], formats: dict[str, dict[str, dict[str, object] | None]]
+    what: list[dict[str, str]],
+    formats: dict[str, dict[str, dict[str, object] | None]],
+    rasters: dict[str, set[tuple[str, str]]],
 ) -> None:
     contradicted = []
     for row in what:
-        geometries, modality = TASKS[row["Task"]]
+        _, modality = TASKS[row["Task"]]
         for direction, column in (("import", "Import"), ("export", "Export")):
             if _cited(row[column]):
                 continue
             for name, entry in formats.items():
                 one = entry[direction]
-                if one and modality in one["modalities"] and _geometries(one) & geometries:  # type: ignore[operator]
+                if (
+                    one
+                    and modality in one["modalities"]  # type: ignore[operator]
+                    and _carries(row["Task"], name, direction, one, rasters)
+                ):
                     contradicted.append(f"{row['Task']}: {name} ({direction})")
     assert contradicted == []
+
+
+def test_every_raster_task_is_carried_by_some_installed_format(
+    rasters: dict[str, set[tuple[str, str]]],
+) -> None:
+    assert all(rasters[kind] for kind in RASTER_TASKS.values())
 
 
 def test_every_task_has_a_known_status_and_an_owner(

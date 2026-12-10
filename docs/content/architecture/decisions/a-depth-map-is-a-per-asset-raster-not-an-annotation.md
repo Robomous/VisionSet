@@ -1,11 +1,14 @@
 # A depth map is a per-asset raster, not an annotation
 
 Status: **accepted** ([#1700](https://github.com/Robomous/VisionSet/issues/1700), under the
-design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). This is a
-decision, not a feature: nothing here makes depth supported. `Task.DEPTH` is offered only for a
-curated checkpoint admitted as metric ([below](#inference-admission-decided-in-1714)), no
-checkpoint is, [`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses
-it on a converted artifact, no export target lists it, and the support pages keep saying so.
+design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). Implemented and in
+force by [#1714](https://github.com/Robomous/VisionSet/issues/1714): an image asset stores, serves,
+shows, exports, imports and augments a measured depth map as the sections below decide, and the
+[support matrix](../../support-matrix.md#what-each-task-does) rates depth Conditional. What is not
+built is named there: `Task.DEPTH` is offered only for a curated checkpoint admitted as metric
+([below](#inference-admission-decided-in-1714)), no checkpoint is, so nothing estimates a map;
+[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses it on a
+converted artifact, and no trainer target lists it.
 
 ## The rule
 
@@ -171,11 +174,13 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
 
 ## Open questions this page does not settle
 
+- More than one depth layer per asset, such as a sensor's map beside a model's.
 - The trainer targets for the `depth` task.
 - A recipe preview that shows a depth map without misleading.
-- Which checkpoint is admitted first, and whether a map a model estimated needs a person's review
-  before a release freezes it as measured.
+- Which checkpoint is admitted first, including the ruling on ZoeDepth's lineage through MiDaS's
+  pre-training mix ([depth candidates](../backend/model-admission.md#depth-candidates)), and
+  whether a map a model estimated needs a person's review before a release freezes it as measured.
 
-Each is implementation work that needs its own issue after this decision; none is started by
-this page. The companion decision for text is
+Each is implementation work that needs its own issue; none is started by this page.
+The companion decision for text is
 [A transcription is an attribute of a text region](a-transcription-is-an-attribute-of-a-text-region.md).
