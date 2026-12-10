@@ -65,6 +65,11 @@ const OP_COPY: Partial<
     body: "Boxes more than half hidden are dropped from the variant, so the export asks first.",
   },
   shadow: { label: "Shadow", title: "Casts a soft shadow across the picture" },
+  vignette: {
+    label: "Vignette",
+    title: "Darkens the picture toward its edges",
+    body: "Each variant darkens by up to its strength, leaving the centre as it was.",
+  },
   translate: {
     label: "Move",
     title: "Slides the picture sideways or up and down",
@@ -105,6 +110,11 @@ const OP_COPY: Partial<
     label: "Fog",
     title: "Veils the picture in a light grey haze",
     body: "Image-level tags are kept, but a haze can make a tag such as clear or sunny untrue, so the export asks first.",
+  },
+  perspective: {
+    label: "Perspective",
+    title: "Warps the picture as if seen from another angle",
+    body: "Each variant moves every corner by up to its share of the short side. Labels the warp cuts are trimmed or dropped, so the export asks first. Boxes and rotated boxes are refused.",
   },
   chromatic_aberration: {
     label: "Colour fringing",

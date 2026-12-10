@@ -19,7 +19,7 @@
  * it, so no row is held empty waiting for one.
  */
 
-import { Aperture, Blend, CloudFog, Contrast, Crop, ZoomIn, Eclipse, FlipHorizontal2, FlipVertical2, Grid2x2, Grip, ImageDown, Move, MoveDiagonal, Palette, Proportions, Rainbow, RotateCcw, RotateCw, Scaling, ScanEye, ScanSearch, Shrink, SquareDashed, SunDim, SunMedium, Waves, Wind, type LucideIcon } from "lucide-react";
+import { Aperture, Blend, Box, CloudFog, Contrast, Crop, ZoomIn, Eclipse, Focus, FlipHorizontal2, FlipVertical2, Grid2x2, Grip, ImageDown, Move, MoveDiagonal, Palette, Proportions, Rainbow, RotateCcw, RotateCw, Scaling, ScanEye, ScanSearch, Shrink, SquareDashed, SunDim, SunMedium, Waves, Wind, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -52,7 +52,7 @@ export const STATUS_ID = "recipe-status";
 
 const DIM = "transition-opacity duration-150 ease-out";
 
-const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
+export const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
   hflip: FlipHorizontal2,
   brightness_contrast: Contrast,
   rot90: RotateCw,
@@ -70,6 +70,7 @@ const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
   downscale: Shrink,
   coarse_dropout: SquareDashed,
   shadow: Waves,
+  vignette: Focus,
   translate: MoveDiagonal,
   zoom: ZoomIn,
   shear: Proportions,
@@ -78,6 +79,7 @@ const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
   object_safe_crop: ScanSearch,
   mosaic: Grid2x2,
   fog: CloudFog,
+  perspective: Box,
   chromatic_aberration: Rainbow,
 };
 

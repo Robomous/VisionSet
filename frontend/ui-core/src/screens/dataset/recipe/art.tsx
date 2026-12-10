@@ -119,6 +119,7 @@ function result(op: AugmentOp): string {
   if (op === "translate") return "translate(8px, 4px)";
   if (op === "zoom") return "scale(1.25)";
   if (op === "shear") return "skewX(-15deg)";
+  if (op === "perspective") return "perspective(90px) rotateY(25deg)";
   if (op === "random_crop") return "scale(1.2)";
   if (op === "random_resized_crop") return "scale(1.35)";
   if (op === "object_safe_crop") return "scale(1.2)";
@@ -136,6 +137,7 @@ const FILTERS: Partial<Record<AugmentOp, string>> = {
   noise: "contrast(1.2) saturate(0.7)",
   jpeg: "contrast(0.9) saturate(0.8)",
   downscale: "blur(0.8px)",
+  vignette: "brightness(0.7) contrast(1.15)",
   fog: "contrast(0.55) brightness(1.3) saturate(0.6)",
   chromatic_aberration: "saturate(1.5) blur(0.4px)",
 };

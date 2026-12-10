@@ -375,6 +375,7 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   downscale: "downscale",
   coarse_dropout: "dropout",
   shadow: "shadow",
+  vignette: "vignette",
   translate: "translate",
   zoom: "zoom",
   shear: "shear",
@@ -383,6 +384,7 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   object_safe_crop: "object-safe crop",
   mosaic: "mosaic",
   fog: "fog",
+  perspective: "perspective",
   chromatic_aberration: "chromatic aberration",
 };
 
