@@ -88,8 +88,9 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
             )
             or (
                 # coarse_dropout declares only detect, obb and pose, mosaic only
-                # detect, and a crop serves no classifier, so a target training
-                # a task they leave out refuses them by task.
+                # detect, a crop serves no classifier and perspective neither
+                # detect nor obb, so a target training a task they leave out
+                # refuses them by task.
                 operation.op
                 in {
                     AugmentOp.COARSE_DROPOUT,
@@ -97,6 +98,7 @@ def test_a_shipped_target_adds_no_refusal_to_any_registered_op(
                     AugmentOp.RANDOM_RESIZED_CROP,
                     AugmentOp.OBJECT_SAFE_CROP,
                     AugmentOp.MOSAIC,
+                    AugmentOp.PERSPECTIVE,
                 }
                 and ReasonCode.TASK_UNSUPPORTED in one.reasons
                 and not target.tasks <= set(operation.tasks)

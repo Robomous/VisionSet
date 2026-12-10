@@ -176,6 +176,7 @@ class AugmentOp(StrEnum):
     OBJECT_SAFE_CROP = "object_safe_crop"
     MOSAIC = "mosaic"
     FOG = "fog"
+    PERSPECTIVE = "perspective"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -241,10 +242,13 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     # Four pictures share one canvas: only an axis-aligned box keeps its meaning
     # through the cover-fit scale and the cut at its tile's edge.
     AugmentOp.MOSAIC: frozenset({GeometryType.BBOX}),
+    # A homography has no faithful box or rotated-rectangle image: an axis-aligned
+    # box and a rotated box are both refused rather than refitted.
+    AugmentOp.PERSPECTIVE: PIXEL_GEOMETRIES - {GeometryType.BBOX, GeometryType.OBB},
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
 
-#: The ops that move pixels by an affine map that can carry part of the
+#: The ops that move pixels by an affine or projective map that can carry part of the
 #: picture off the canvas, so a label can be cut down or away.
 CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
     {
@@ -256,6 +260,7 @@ CUTTING_SPATIAL_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.RANDOM_RESIZED_CROP,
         AugmentOp.OBJECT_SAFE_CROP,
         AugmentOp.MOSAIC,
+        AugmentOp.PERSPECTIVE,
     }
 )
 
@@ -634,6 +639,14 @@ MAX_SHEAR: Final = _float(
     "Each variant is sheared along one axis, horizontal or vertical, by an angle drawn from "
     "[-max_shear, max_shear] degrees, never 0, about its centre.",
 )
+MAX_DISTORTION: Final = _float(
+    "max_distortion",
+    0.08,
+    0.01,
+    0.25,
+    "Each variant moves each of the image's four corners by an offset no longer than this "
+    "share of its short side, drawn per corner, and warps the picture onto them.",
+)
 MIN_SIZE: Final = _float(
     "min_size",
     0.6,
@@ -886,6 +899,17 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             tasks=_COORDINATE_FREE_TASKS,
             semantics=SemanticEffect.OBSCURES,
             parameters=(MAX_DENSITY,),
+        ),
+        _operation(
+            AugmentOp.PERSPECTIVE,
+            family=AugmentFamily.SPATIAL,
+            amount=_INERT_AMOUNT,
+            # Neither mirrors nor re-axes the frame, so a keypoint keeps its
+            # identity; a box or a rotated box is refused, so neither task is served.
+            tasks=_COORDINATE_FREE_TASKS - {Task.DETECT, Task.OBB},
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(MAX_DISTORTION, PAD_FILL),
+            loss=LossPolicy.LOSSY,
         ),
     )
 }

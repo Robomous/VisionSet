@@ -22,7 +22,7 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from visionset.kernel.domain.affine import Affine, rotation_about_centre
+from visionset.kernel.domain.affine import Affine, PlaneMap, rotation_about_centre
 from visionset.kernel.domain.annotation import Provenance
 from visionset.kernel.domain.calibration import geometry_needs_calibration
 from visionset.kernel.domain.export_target import ResizeStrategy
@@ -76,6 +76,7 @@ from visionset.kernel.domain.preprocessing_plan import (
     ObjectBox,
     ObjectSafeCropDraw,
     ObjectSnapshot,
+    PerspectiveDraw,
     RandomCropDraw,
     RandomResizedCropDraw,
     Rot90Draw,
@@ -777,6 +778,7 @@ def _variant_file(
                 | RandomCropDraw()
                 | RandomResizedCropDraw()
                 | ObjectSafeCropDraw()
+                | PerspectiveDraw()
             ) as spatial:
                 if moves or (width is not None and height is not None):
                     width, height = _known_size(width, height, asset, step.name)
@@ -1602,11 +1604,12 @@ def _flipped_vertically(geometry: Geometry, height: float) -> Geometry:
 
 
 def _carried(geometry: Geometry, mapped: SpatialMap) -> tuple[Geometry | None, bool]:
-    """One label through an affine map of the canvas, and whether the map cut it.
+    """One label through an affine or projective map of the canvas, and whether the map cut it.
 
     ``None`` means the map cut the label away. Every spatial step after the
-    quarter turn and the flips - a turn, a move, a zoom, a shear, a crop - is
-    one :class:`SpatialMap`, and the rules are the same for each, per geometry:
+    quarter turn and the flips - a turn, a move, a zoom, a shear, a crop, a
+    perspective warp - is one :class:`SpatialMap`, and the rules are the same
+    for each, per geometry (a perspective warp declares no box of either kind):
 
     - a **box** maps its four corners and is refitted to the axis-aligned box
       holding them — exact for a move, a zoom and a crop, looser than the
@@ -1619,7 +1622,8 @@ def _carried(geometry: Geometry, mapped: SpatialMap) -> tuple[Geometry | None, b
       rectangle cut by the canvas edge is no longer a rectangle, so one with a
       corner off the canvas is dropped. A map that is not a similarity never
       reaches one: its step does not declare the geometry;
-    - a **polygon** maps its vertices and is clipped to the canvas as a crop
+    - a **polygon** maps its vertices, exact under a projective map too, which
+      keeps every edge straight, and is clipped to the canvas as a crop
       clips one: of several pieces the largest is kept, and it is dropped when
       that piece is less than :data:`CROP_KEEP_FRACTION` of the mapped polygon;
     - **keypoints** and a **polyline** map exactly, in their own order, and are
@@ -1691,7 +1695,7 @@ def _carried(geometry: Geometry, mapped: SpatialMap) -> tuple[Geometry | None, b
 
 
 def _mask_carried(
-    geometry: MaskGeometry, transform: Affine, width: int, height: int
+    geometry: MaskGeometry, transform: PlaneMap, width: int, height: int
 ) -> tuple[MaskGeometry | None, bool, bool]:
     """The mask through ``transform``, whether it was cut, and whether it is its carried centres."""
     before = mask_area(geometry)
@@ -1705,7 +1709,7 @@ def _mask_carried(
 
 
 def _turned_box(
-    box: BboxGeometry, turn: Affine, width: float, height: float
+    box: BboxGeometry, turn: PlaneMap, width: float, height: float
 ) -> tuple[BboxGeometry | None, bool]:
     corners = [
         turn(corner)

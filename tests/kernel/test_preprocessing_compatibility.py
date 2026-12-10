@@ -113,6 +113,7 @@ SPATIAL: dict[AugmentOp, frozenset[LabelKind]] = {
     AugmentOp.RANDOM_RESIZED_CROP: frozenset({LabelKind.CLASSIFICATION, LabelKind.OBB}),
     AugmentOp.OBJECT_SAFE_CROP: frozenset({LabelKind.CLASSIFICATION}),
     AugmentOp.MOSAIC: frozenset(LabelKind) - {LabelKind.BBOX},
+    AugmentOp.PERSPECTIVE: frozenset({LabelKind.BBOX, LabelKind.OBB}),
 }
 
 OPS = (*LEGACY_OPS, *PIXEL_VALUE, AugmentOp.COARSE_DROPOUT, *SPATIAL)
@@ -163,6 +164,7 @@ REFUSED_TASKS: dict[AugmentOp, frozenset[Task]] = {
     AugmentOp.RANDOM_RESIZED_CROP: frozenset({Task.CLASSIFY, Task.DEPTH}),
     AugmentOp.OBJECT_SAFE_CROP: frozenset({Task.CLASSIFY, Task.DEPTH}),
     AugmentOp.MOSAIC: frozenset(Task) - {Task.DETECT},
+    AugmentOp.PERSPECTIVE: frozenset({Task.DETECT, Task.OBB, Task.DEPTH}),
 }
 
 #: The kinds a lossy op can cut down or away, which run conditional on consent.

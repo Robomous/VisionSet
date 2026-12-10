@@ -33,7 +33,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from math import ceil, floor, isfinite
 
-from visionset.kernel.domain.affine import Affine
+from visionset.kernel.domain.affine import PlaneMap
 from visionset.kernel.domain.geometry import MaskGeometry, PolygonGeometry, mask_runs
 from visionset.kernel.domain.rle import (
     MaskEncodingError,
@@ -412,7 +412,7 @@ def mask_flipped_vertically(geometry: MaskGeometry) -> MaskGeometry:
 
 def mask_transformed(
     geometry: MaskGeometry,
-    transform: Affine,
+    transform: PlaneMap,
     *,
     height: int | None = None,
     width: int | None = None,
@@ -460,7 +460,7 @@ def mask_transformed(
 
 def mask_centres_carried(
     geometry: MaskGeometry,
-    transform: Affine,
+    transform: PlaneMap,
     *,
     height: int | None = None,
     width: int | None = None,

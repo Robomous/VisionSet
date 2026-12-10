@@ -45,6 +45,7 @@ from visionset.kernel.domain import (
     GaussianBlurDraw,
     GrayscaleDraw,
     HflipDraw,
+    Homography,
     HueSaturationDraw,
     JpegDraw,
     MosaicDraw,
@@ -52,6 +53,7 @@ from visionset.kernel.domain import (
     MotionBlurDraw,
     NoiseDraw,
     ObjectSafeCropDraw,
+    PerspectiveDraw,
     RandomCropDraw,
     RandomResizedCropDraw,
     ResizeStep,
@@ -255,12 +257,14 @@ class PillowAugmentDriver:
     ``rotate`` resamples bilinearly through the inverse of the kernel's own
     :func:`rotation_about_centre` map — the map the labels moved by — on a
     canvas of the source's size, the uncovered corners :data:`ROTATE_FILL`.
-    ``translate``, ``zoom``, ``shear``, ``random_crop`` and
-    ``random_resized_crop`` resample through the inverse of the kernel's
-    :func:`spatial_map` onto the canvas it names, the bare canvas the draw's
-    fill: nearest for a map that moves whole pixels, which is then an exact
-    copy, and bilinear otherwise. ``mosaic`` takes the three donor images as
-    ``donors``, already through the recipe's resize, and pastes each source's
+    ``translate``, ``zoom``, ``shear``, ``random_crop``,
+    ``random_resized_crop`` and ``perspective`` resample through the inverse of
+    the kernel's :func:`spatial_map` onto the canvas it names - Pillow's
+    perspective transform for ``perspective``'s projective map, its affine one
+    otherwise - the bare canvas the draw's fill: nearest for a map that moves
+    whole pixels, which is then an exact copy, and bilinear otherwise.
+    ``mosaic`` takes the three donor images as ``donors``, already through the
+    recipe's resize, and pastes each source's
     tile of its draw: the source resized to the tile's scaled size as a resize
     step resizes, then cut at the tile's crop offset. A donor is converted to
     the base's mode, and the result is encoded in the base's format.
@@ -302,6 +306,7 @@ class PillowAugmentDriver:
             AugmentOp.OBJECT_SAFE_CROP,
             AugmentOp.MOSAIC,
             AugmentOp.FOG,
+            AugmentOp.PERSPECTIVE,
         )
     )
 
@@ -449,11 +454,13 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             | RandomCropDraw()
             | RandomResizedCropDraw()
             | ObjectSafeCropDraw()
+            | PerspectiveDraw()
         ):
             mapped = spatial_map(draw, source.width, source.height)
+            projective = isinstance(mapped.transform, Homography)
             return source.transform(
                 (mapped.width, mapped.height),
-                Image.Transform.AFFINE,
+                Image.Transform.PERSPECTIVE if projective else Image.Transform.AFFINE,
                 mapped.transform.inverse().coefficients(),
                 resample=(
                     Image.Resampling.NEAREST if mapped.whole_pixels else Image.Resampling.BILINEAR

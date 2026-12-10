@@ -4013,6 +4013,177 @@
    },
    "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"mosaic\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 3}"
   },
+  "perspective": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"perspective\",\"params\":{\"fill\":114,\"max_distortion\":0.2}}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "perspective",
+      "params": {
+       "fill": 114,
+       "max_distortion": 0.2
+      }
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "corners": [
+        {
+         "x": 0.15495756276765782,
+         "y": -0.0626738850638908
+        },
+        {
+         "x": 0.18661605566428419,
+         "y": 0.047694149112257694
+        },
+        {
+         "x": -0.020703597697593168,
+         "y": 0.14296897396980063
+        },
+        {
+         "x": -0.03227717108844713,
+         "y": 0.055337675254637786
+        }
+       ],
+       "fill": 114,
+       "op": "perspective",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "bf691c009bb6680fb58b40e5791a2a7cab84d2e2af2b4f453a07c531891c2270"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "corners": [
+        {
+         "x": 0.025315387320079707,
+         "y": -0.07394577802017932
+        },
+        {
+         "x": -0.053820192872970435,
+         "y": 0.09909346306209765
+        },
+        {
+         "x": -0.14218695702625975,
+         "y": -0.14065158815887066
+        },
+        {
+         "x": -0.06902049991046555,
+         "y": 0.04172352641861035
+        }
+       ],
+       "fill": 114,
+       "op": "perspective",
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "7ce6fc7a50495ea916777d0a45d587a963d3b4f9a87ed27ee318f292931daf9e"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "corners": [
+        {
+         "x": 0.14890577652233322,
+         "y": -0.01568076997429152
+        },
+        {
+         "x": 0.13686215445395428,
+         "y": -0.14583809748560886
+        },
+        {
+         "x": -0.1486544519543309,
+         "y": -0.12366855207916083
+        },
+        {
+         "x": -0.1386449118526159,
+         "y": 0.1441443318947379
+        }
+       ],
+       "fill": 114,
+       "op": "perspective",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "ca39d34434d675db3e3b18e07672e7b664c0dbb2c1166c361bf73559288993d2"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "corners": [
+        {
+         "x": 0.09989622065329373,
+         "y": 0.027331654687256485
+        },
+        {
+         "x": -0.18331244757105014,
+         "y": -0.07997841312198556
+        },
+        {
+         "x": 0.15882089732926574,
+         "y": 0.12155625270436253
+        },
+        {
+         "x": -0.13412445290340733,
+         "y": -0.14835980295673648
+        }
+       ],
+       "fill": 114,
+       "op": "perspective",
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "2428cf9e6445182f7f8ab317a7af3735a31cbe2799aa8bb5da1c8f711058b8f9"
+    }
+   ],
+   "geometry": {
+    "bbox": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a bbox (asset 00000000-0000-0000-0000-00000000b000 carries one). Remove the step, or export a release without bbox labels",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "0e5b0d933d57340f32597c780d373eacecf1067064fe008e2f19bc37c9913b31",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "3496b86558c7296414271b3663aec0fbe64946de8a0a8ac0a56dee58f0037f5d",
+    "polyline": "4ad73dd8236b34458e6fcd5e4d1273d20363284cd59001204352011e4d3f1d87",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "geometry_showcase": {
+    "bbox": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a bbox (asset 00000000-0000-0000-0000-00000000b000 carries one). Remove the step, or export a release without bbox labels",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a cuboid_3d (asset 00000000-0000-0000-0000-00000000b006 carries one). Remove the step, or export a release without cuboid_3d labels",
+    "mask": "6c76ed3c9d9f8ac37d607f761e739827a1cbd63d16b778970cb16de07d243357",
+    "obb": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a obb (asset 00000000-0000-0000-0000-00000000b001 carries one). Remove the step, or export a release without obb labels",
+    "polygon": "50ef37a9a65d3c28bcc9739ae99457ad54a988a1ef08d0f439c1b3a0e794cf02",
+    "polyline": "e959b09169c2af0095c6891c765139e43f5264703ba2f5ff4cbb33a6f6a8e952",
+    "polyline_3d": "refused PreprocessingStepUnsupportedGeometry: the 'perspective' step cannot transform a polyline_3d (asset 00000000-0000-0000-0000-00000000b007 carries one). Remove the step, or export a release without polyline_3d labels"
+   },
+   "hash": "c48e0d23210bb519c59331baccb47a70976d84513c401e9c5c87ff69bdc830f8",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:19c393ca457f3c442accd9a04c9855e59fe43004167e99053a5866f2da6525a9",
+    "2": "PNG:RGB:37x23:a9ed2216718dec85a657126c91435c8cc51a30e0780674d340f43b522db4fdd3",
+    "showcase": "PNG:RGB:37x23:4bb848d9f2d21071ce3d38e565a3cd9a55c1eac815815c3730f93a2620e3103d"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"perspective\", \"params\": {\"fill\": 114, \"max_distortion\": 0.2}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
   "random_crop": {
    "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"random_crop\"}],\"target\":null,\"variants_per_asset\":2}",
    "document": {
