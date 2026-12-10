@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { ICONS } from "./fields";
+import { ICONS } from "./icons";
 import { opWords } from "./words";
 import type { AugmentOp } from "../../recipeDraft";
 

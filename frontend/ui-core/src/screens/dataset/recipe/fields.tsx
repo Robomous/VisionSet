@@ -19,7 +19,7 @@
  * it, so no row is held empty waiting for one.
  */
 
-import { Aperture, Blend, Box, CloudFog, Contrast, Crop, ZoomIn, Eclipse, Focus, FlipHorizontal2, FlipVertical2, Grid2x2, Grip, ImageDown, Move, MoveDiagonal, Palette, Proportions, Rainbow, RotateCcw, RotateCw, Scaling, ScanEye, ScanSearch, Shrink, SquareDashed, SunDim, SunMedium, Waves, Wind, type LucideIcon } from "lucide-react";
+import { Move, SunMedium, type LucideIcon } from "lucide-react";
 import { useState, type JSX, type ReactNode } from "react";
 
 import {
@@ -45,43 +45,13 @@ import { AMOUNT, latestOperations, operationOf, paramLabel, paramValue, VARIANTS
 import { FitArt, OpArt, VariantsArt } from "./art";
 import type { OpVerdict } from "./assessment";
 import type { RecipeFlow } from "./flow";
+import { ICONS } from "./icons";
 import { FITS, hintLine, opFacts, opWords, reasonLines, type OpWords, PRESS, SIZES, sizeProblem, SPLIT_NOTE, targetLine, wholePx } from "./words";
 
 /** The line beside the save, which says the problem a field is pointed at. */
 export const STATUS_ID = "recipe-status";
 
 const DIM = "transition-opacity duration-150 ease-out";
-
-export const ICONS: Partial<Record<AugmentOp, LucideIcon>> = {
-  hflip: FlipHorizontal2,
-  brightness_contrast: Contrast,
-  rot90: RotateCw,
-  vflip: FlipVertical2,
-  rotate: RotateCcw,
-  hue_saturation: Palette,
-  gamma: SunDim,
-  grayscale: Eclipse,
-  channel_shift: Blend,
-  autocontrast: Aperture,
-  gaussian_blur: ScanEye,
-  motion_blur: Wind,
-  noise: Grip,
-  jpeg: ImageDown,
-  downscale: Shrink,
-  coarse_dropout: SquareDashed,
-  shadow: Waves,
-  vignette: Focus,
-  translate: MoveDiagonal,
-  zoom: ZoomIn,
-  shear: Proportions,
-  random_crop: Crop,
-  random_resized_crop: Scaling,
-  object_safe_crop: ScanSearch,
-  mosaic: Grid2x2,
-  fog: CloudFog,
-  perspective: Box,
-  chromatic_aberration: Rainbow,
-};
 
 const VARIANT_CHOICES = Array.from({ length: VARIANTS_MAX }, (_, index) => String(index + 1));
 
