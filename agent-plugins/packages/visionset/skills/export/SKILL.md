@@ -55,8 +55,8 @@ recipe answers what it would cut before anything is written.
 
 A release whose images carry depth maps is written with them by `depth-tiff` (exact metres) or
 `kitti-depth` (16-bit counts, within 1/512 m). Neither writes a label, and any other format
-leaves the maps out; `check_export` names either loss in `uncarried` as `depth` or
-`depth_precision`, and both need the person's consent.
+leaves the maps out; `check_export` names either loss, the maps left out or the precision
+`kitti-depth` loses, in `uncarried`, and both need the person's consent.
 
 The rules behind these steps are owned by the MCP server guide and the releases guide:
 https://github.com/Robomous/VisionSet/blob/main/docs/content/mcp.md#the-three-gate-words

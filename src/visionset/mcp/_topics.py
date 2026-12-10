@@ -331,10 +331,10 @@ Call `check_export` for the numbers, or read the report off the refusal.
 ## Depth maps
 
 A release holding an image's depth map reports `depth` in `uncarried` when the format
-writes no depth map or a `recipe` step drops it, and `depth_precision` when it quantises one (`kitti-depth`, to
-within 1/512 m); both ask for `allow_lossy` whatever the format's `lossy`. `depth-tiff`
-writes the metres exactly. Neither depth format writes a label, so a labelled release
-reports its classes `dropped`.
+writes no depth map or a `recipe` step drops it, and `depth_precision` when it
+quantises one (`kitti-depth`, to within 1/512 m); both ask for `allow_lossy` whatever
+the format's `lossy`. `depth-tiff` writes the metres exactly. Neither depth format
+writes a label, so a labelled release reports its classes `dropped`.
 
 ## Report file
 
