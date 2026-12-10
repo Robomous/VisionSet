@@ -3635,7 +3635,13 @@ def _augmented_rows(
 
 
 def _augment_reason(op: str, status: ClassExportStatus, count: int) -> str:
-    if augment_operation(AugmentOp(op)).semantics is SemanticEffect.OCCLUDES:
+    semantics = augment_operation(AugmentOp(op)).semantics
+    if semantics is SemanticEffect.OBSCURES:
+        return (
+            f"the {op} augmentation hazes {count} variant copies of these, which a class "
+            "naming the weather or visibility may not survive"
+        )
+    if semantics is SemanticEffect.OCCLUDES:
         hidden = "too much of" if status is ClassExportStatus.DROPPED else "part of"
         return f"the {op} augmentation hides {hidden} {count} variant copies of these"
     cut = (

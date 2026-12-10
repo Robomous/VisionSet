@@ -15,6 +15,7 @@ from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
     CoarseDropoutDraw,
+    FogDraw,
     JpegDraw,
     NoiseDraw,
     ShadowDraw,
@@ -193,3 +194,26 @@ def test_a_vignette_is_byte_identical_across_runs() -> None:
         hashlib.sha256(_open(first).tobytes()).hexdigest()
         == "587572c220817495f851065cfaa24cfb64bf69c38df8aedeec5dbc9e21a15120"
     )
+
+
+@pytest.mark.parametrize("mode", ["RGB", "L"])
+def test_fog_blends_every_pixel_toward_the_grey_haze_by_its_density(mode: str) -> None:
+    levels = (0, 100, 255)
+    source = Image.new(mode, (3, 1))
+    for x, level in enumerate(levels):
+        source.putpixel((x, 0), (level,) * len(source.getbands()) if mode == "RGB" else level)
+    step = AugmentStep(op=AugmentOp.FOG)
+
+    def fogged() -> bytes:
+        return AUGMENT.apply(
+            step, _encoded(source, "PNG"), seed=b"\0" * 32, variant=1, draw=FogDraw(density=0.5)
+        )
+
+    first = fogged()
+    out = _open(first)
+    assert out.mode == mode
+    for x, level in enumerate(levels):
+        expected = round(level * 0.5 + 200 * 0.5)
+        pixel = out.getpixel((x, 0))
+        assert (pixel if mode == "L" else pixel[0]) == pytest.approx(expected, abs=1)
+    assert fogged() == first

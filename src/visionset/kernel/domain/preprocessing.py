@@ -175,6 +175,7 @@ class AugmentOp(StrEnum):
     RANDOM_RESIZED_CROP = "random_resized_crop"
     OBJECT_SAFE_CROP = "object_safe_crop"
     MOSAIC = "mosaic"
+    FOG = "fog"
 
 
 #: The ops that change pixel values and never a coordinate, so they keep every
@@ -194,6 +195,7 @@ PIXEL_VALUE_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.DOWNSCALE,
         AugmentOp.SHADOW,
         AugmentOp.VIGNETTE,
+        AugmentOp.FOG,
     }
 )
 
@@ -347,8 +349,10 @@ class SemanticEffect(StrEnum):
     ``recolors`` changes hue, saturation or colour balance, so a class defined
     by its colour — a traffic light's state, a ripe fruit — may not survive it.
     ``occludes`` hides part of the picture, so what a label covers may no
-    longer be visible. A compatibility check reads this; the operation never
-    renames anything.
+    longer be visible. ``obscures`` lowers the whole picture's visibility, so
+    an image-level class of weather or visibility - a clear day, light haze -
+    may no longer be true of it. A compatibility check reads this; the
+    operation never renames anything.
     """
 
     PRESERVES = "preserves"
@@ -356,6 +360,7 @@ class SemanticEffect(StrEnum):
     REORIENTS = "reorients"
     RECOLORS = "recolors"
     OCCLUDES = "occludes"
+    OBSCURES = "obscures"
 
 
 class LossPolicy(StrEnum):
@@ -699,6 +704,15 @@ MIN_VISIBLE: Final = AugmentParameter(
 )
 """``mosaic``'s share of a box's area its tile must keep for the box to be kept."""
 
+MAX_DENSITY: Final = _float(
+    "max_density",
+    0.3,
+    0.01,
+    0.7,
+    "Each variant blends every pixel toward a uniform light grey haze (200 of 255) by a "
+    "share drawn from (0, max_density].",
+)
+
 
 def _operation(
     op: AugmentOp,
@@ -864,6 +878,14 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             parameters=(MIN_VISIBLE,),
             loss=LossPolicy.LOSSY,
             reads_donors=True,
+        ),
+        _operation(
+            AugmentOp.FOG,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            tasks=_COORDINATE_FREE_TASKS,
+            semantics=SemanticEffect.OBSCURES,
+            parameters=(MAX_DENSITY,),
         ),
     )
 }

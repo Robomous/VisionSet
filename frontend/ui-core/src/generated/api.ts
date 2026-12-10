@@ -5064,7 +5064,7 @@ export interface components {
          * @description An augmentation a recipe can apply when generating variants.
          * @enum {string}
          */
-        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "vignette" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop" | "object_safe_crop" | "mosaic";
+        AugmentOp: "hflip" | "brightness_contrast" | "rot90" | "vflip" | "rotate" | "hue_saturation" | "gamma" | "grayscale" | "channel_shift" | "autocontrast" | "gaussian_blur" | "motion_blur" | "noise" | "jpeg" | "downscale" | "coarse_dropout" | "shadow" | "vignette" | "translate" | "zoom" | "shear" | "random_crop" | "random_resized_crop" | "object_safe_crop" | "mosaic" | "fog";
         /**
          * AugmentOperationOut
          * @description One registered version of one augmentation, as the registry declares it.
@@ -8168,10 +8168,11 @@ export interface components {
         };
         /**
          * PreviewLossOut
-         * @description A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.
+         * @description A label a step cut away (`dropped`), or cut down, hid or hazed and kept, on the shown image.
          *
          *     `step` is `resize` for a cropping resize, which every image of the asset
-         *     loses alike, or the augmentation's `op`, which cut the shown variant alone.
+         *     loses alike, or the augmentation's `op`, which affected the shown variant
+         *     alone; `fog` keeps an image-level tag whole under a haze.
          */
         PreviewLossOut: {
             /**
@@ -8765,7 +8766,7 @@ export interface components {
          *     `train_images`, `val_images` and `test_images` count each fold's files, a
          *     train image's variants included, and are null for a release published
          *     without a split. `augment_dropped_labels` and `augment_clipped_labels`
-         *     count the variant copies a lossy augmentation cuts away or down.
+         *     count the variant copies an augmentation cuts away, or cuts down or hazes.
          *     `estimated_bytes` is an estimate, not a count: the recorded sizes of the
          *     source blobs summed over the files written, null when one is missing.
          */
@@ -9349,11 +9350,13 @@ export interface components {
          *     ``recolors`` changes hue, saturation or colour balance, so a class defined
          *     by its colour — a traffic light's state, a ripe fruit — may not survive it.
          *     ``occludes`` hides part of the picture, so what a label covers may no
-         *     longer be visible. A compatibility check reads this; the operation never
-         *     renames anything.
+         *     longer be visible. ``obscures`` lowers the whole picture's visibility, so
+         *     an image-level class of weather or visibility - a clear day, light haze -
+         *     may no longer be true of it. A compatibility check reads this; the
+         *     operation never renames anything.
          * @enum {string}
          */
-        SemanticEffect: "preserves" | "mirrors" | "reorients" | "recolors" | "occludes";
+        SemanticEffect: "preserves" | "mirrors" | "reorients" | "recolors" | "occludes" | "obscures";
         /**
          * SensorExtrinsicsBody
          * @description Sensor to rig: a row-major 3x3 rotation and a translation in metres.

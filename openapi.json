@@ -1092,7 +1092,8 @@
           "random_crop",
           "random_resized_crop",
           "object_safe_crop",
-          "mosaic"
+          "mosaic",
+          "fog"
         ],
         "title": "AugmentOp",
         "type": "string"
@@ -7739,7 +7740,7 @@
         "type": "object"
       },
       "PreviewLossOut": {
-        "description": "A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.\n\n`step` is `resize` for a cropping resize, which every image of the asset\nloses alike, or the augmentation's `op`, which cut the shown variant alone.",
+        "description": "A label a step cut away (`dropped`), or cut down, hid or hazed and kept, on the shown image.\n\n`step` is `resize` for a cropping resize, which every image of the asset\nloses alike, or the augmentation's `op`, which affected the shown variant\nalone; `fog` keeps an image-level tag whole under a haze.",
         "properties": {
           "annotation_id": {
             "format": "uuid",
@@ -9214,7 +9215,7 @@
         "type": "object"
       },
       "RecipeCountsOut": {
-        "description": "The files an export of the recipe writes, and the labels a cropping resize costs.\n\n`train_images`, `val_images` and `test_images` count each fold's files, a\ntrain image's variants included, and are null for a release published\nwithout a split. `augment_dropped_labels` and `augment_clipped_labels`\ncount the variant copies a lossy augmentation cuts away or down.\n`estimated_bytes` is an estimate, not a count: the recorded sizes of the\nsource blobs summed over the files written, null when one is missing.",
+        "description": "The files an export of the recipe writes, and the labels a cropping resize costs.\n\n`train_images`, `val_images` and `test_images` count each fold's files, a\ntrain image's variants included, and are null for a release published\nwithout a split. `augment_dropped_labels` and `augment_clipped_labels`\ncount the variant copies an augmentation cuts away, or cuts down or hazes.\n`estimated_bytes` is an estimate, not a count: the recorded sizes of the\nsource blobs summed over the files written, null when one is missing.",
         "properties": {
           "augment_clipped_labels": {
             "title": "Augment Clipped Labels",
@@ -10387,13 +10388,14 @@
         "type": "object"
       },
       "SemanticEffect": {
-        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\n``recolors`` changes hue, saturation or colour balance, so a class defined\nby its colour \u2014 a traffic light's state, a ripe fruit \u2014 may not survive it.\n``occludes`` hides part of the picture, so what a label covers may no\nlonger be visible. A compatibility check reads this; the operation never\nrenames anything.",
+        "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\n``recolors`` changes hue, saturation or colour balance, so a class defined\nby its colour \u2014 a traffic light's state, a ripe fruit \u2014 may not survive it.\n``occludes`` hides part of the picture, so what a label covers may no\nlonger be visible. ``obscures`` lowers the whole picture's visibility, so\nan image-level class of weather or visibility - a clear day, light haze -\nmay no longer be true of it. A compatibility check reads this; the\noperation never renames anything.",
         "enum": [
           "preserves",
           "mirrors",
           "reorients",
           "recolors",
-          "occludes"
+          "occludes",
+          "obscures"
         ],
         "title": "SemanticEffect",
         "type": "string"

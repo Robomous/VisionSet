@@ -145,6 +145,14 @@ function of the manifest the export hands its format, the folds and the spec; th
 The transform, the export budget and the assessment read one function for those counts, and the
 export report, at version 3, records them per source so a replay bounds each plan by its own.
 
+[#1681](https://github.com/Robomous/VisionSet/issues/1681) added `fog`, version 1 and `lossless`,
+a uniform blend toward a fixed grey haze. A third semantic effect came with it rather than a new
+mechanism: `obscures`, which the resolver reads as `conditional` over an image-level tag, because
+a class naming the weather or visibility is not marked in any schema and a tag is all a classifier
+learns from its image. The consent reuses the per-variant `AugmentLoss` accounting: each tag a
+fogged variant keeps is recorded as kept, so the report counts it and `allow_lossy` covers it as it
+covers every other loss.
+
 ## Amendment: operations that read labels
 
 Accepted with [#1242](https://github.com/Robomous/VisionSet/issues/1242), which kept the

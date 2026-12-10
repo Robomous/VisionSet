@@ -382,6 +382,25 @@ def test_assess_counts_a_draft_recipe_and_saves_nothing(root: Path, tmp_path: Pa
     ]
 
 
+def test_assess_says_fog_hazes_tags_rather_than_cutting_them(root: Path, tmp_path: Path) -> None:
+    name, _ = _labeled_release(root, tmp_path, tagged=True)
+    ok(root, "release", "publish", "--tag", "split", "--project", name, "--split", "0.6,0.2,0.2")
+    argv = ("-p", name, "--release", "split", "-f", "classification-dir")
+    flags = ("--augment", "fog", "--variants", "1")
+
+    assessed = payload(root, "recipe", "assess", *argv, *flags)
+    human = run(root, "recipe", "assess", *argv, *flags)
+
+    assert human.exit_code == 0, human.output
+    hazed = assessed["counts"]["augment_clipped_labels"]
+    assert hazed > 0 and assessed["counts"]["augment_dropped_labels"] == 0
+    assert (
+        f"The augmentations cut 0 variant label(s) away and cut down, hide or haze {hazed}; "
+        "the export needs --allow-lossy."
+    ) in " ".join(plain(human.output).split())
+    assert "lossy augmentation" not in plain(human.output)
+
+
 def _saved(root: Path, project_name: str, flags: tuple[str, ...]) -> str:
     ok(root, "recipe", "create", "saved", "-p", project_name, *flags)
     return "saved"

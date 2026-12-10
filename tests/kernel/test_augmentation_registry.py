@@ -236,6 +236,16 @@ EXPECTED: dict[tuple[str, int], dict[str, Any]] = {
         "parameters": (INERT_AMOUNT, ("min_visible", "float", 0.25, 0.0, 1.0, True, False)),
         "reads_donors": True,
     },
+    ("fog", 1): {
+        "family": "photometric",
+        "semantics": "obscures",
+        "loss": "lossless",
+        "modalities": ("image",),
+        "tasks": ("detect", "segment", "classify", "pose", "obb", "semantic"),
+        "drivers": ("pillow",),
+        "preview": True,
+        "parameters": (INERT_AMOUNT, ("max_density", "float", 0.3, 0.01, 0.7, False, False)),
+    },
 }
 for _entry in EXPECTED.values():
     _entry.setdefault("reads_labels", False)

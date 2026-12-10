@@ -4828,7 +4828,7 @@ class RecipeCountsOut(BaseModel):
     `train_images`, `val_images` and `test_images` count each fold's files, a
     train image's variants included, and are null for a release published
     without a split. `augment_dropped_labels` and `augment_clipped_labels`
-    count the variant copies a lossy augmentation cuts away or down.
+    count the variant copies an augmentation cuts away, or cuts down or hazes.
     `estimated_bytes` is an estimate, not a count: the recorded sizes of the
     source blobs summed over the files written, null when one is missing.
     """
@@ -5198,10 +5198,11 @@ class SampledDrawOut(BaseModel):
 
 
 class PreviewLossOut(BaseModel):
-    """A label of the asset a step cut away (`dropped`) or cut down and kept, on the shown image.
+    """A label a step cut away (`dropped`), or cut down, hid or hazed and kept, on the shown image.
 
     `step` is `resize` for a cropping resize, which every image of the asset
-    loses alike, or the augmentation's `op`, which cut the shown variant alone.
+    loses alike, or the augmentation's `op`, which affected the shown variant
+    alone; `fog` keeps an image-level tag whole under a haze.
     """
 
     annotation_id: UUID

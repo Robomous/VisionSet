@@ -204,8 +204,9 @@ class ExportPreprocessing(BaseModel):
     labels a cropping resize — ``fill`` or ``center_crop`` — cut away, and cut
     down and kept; each variant of an image loses the same ones. Both are 0
     for every other recipe. ``augment_dropped_annotations`` and
-    ``augment_clipped_annotations`` count the variant copies a lossy
-    augmentation — ``rotate`` — cut away or cut down, over every variant written.
+    ``augment_clipped_annotations`` count the variant copies an augmentation —
+    ``rotate`` — cut away, or cut down or, as ``fog`` does an image-level tag,
+    hazed, over every variant written.
 
     The rest arrived with report version 2 and is empty in a version-1 report:
     ``plans`` is the :class:`ExportPlan` each written variant was transformed
