@@ -29,7 +29,7 @@ from tests.fixtures.annotation_conformance import (
 )
 from tests.fixtures.exporting import export_or_refused
 from tests.fixtures.media import write_image
-from tests.formats.test_report_agreement import COUNTERS, LANE_COUNTERS
+from tests.formats.test_report_agreement import COUNTERS, DEPTH_ONLY, LANE_COUNTERS
 
 from visionset.formats.coco import CocoExporter
 from visionset.formats.registry import exporters
@@ -909,7 +909,7 @@ _TRACK_ONLY = frozenset({"cvat-video", "mot"})
 #: Formats that write scans only, so an image asset reaches none of them.
 _SCAN_ONLY = frozenset({"kitti"})
 #: Formats that would write none of the mixed asset's labels, refused whatever the consent.
-_WRITING_NONE = frozenset({"cvat-video", "kitti", "mot"})
+_WRITING_NONE = frozenset({"cvat-video", "kitti", "mot"}) | DEPTH_ONLY
 #: Formats that refuse the mixed release outright, before writing, and the documented reason.
 _REFUSING = {
     "tusimple": "not sorted by ascending Y",
@@ -933,7 +933,7 @@ def _released_mixed(fixture: Fixture) -> UUID:
 def _documented_status(format_name: str, label_class: str) -> ClassExportStatus:
     plugin = exporters()[format_name]
     geometry = _GEOMETRY_OF_CLASS[label_class]
-    if format_name in _TRACK_ONLY | _SCAN_ONLY:
+    if format_name in _TRACK_ONLY | _SCAN_ONLY | DEPTH_ONLY:
         return ClassExportStatus.DROPPED
     if geometry in plugin.supported_geometries:
         return ClassExportStatus.SUPPORTED
@@ -947,13 +947,13 @@ def _written(format_name: str, dest: Path) -> dict[str, int]:
         return {}
     if format_name in LANE_COUNTERS:
         return {"centerline": LANE_COUNTERS[format_name](dest)}
-    if format_name in _SCAN_ONLY:
+    if format_name in _SCAN_ONLY | DEPTH_ONLY:
         return {}
     return dict(COUNTERS[format_name](dest))
 
 
 def test_every_shipped_exporter_is_classified_for_the_mixed_asset() -> None:
-    assert set(_SHIPPED) == (set(COUNTERS) | set(LANE_COUNTERS) | _SCAN_ONLY)
+    assert set(_SHIPPED) == (set(COUNTERS) | set(LANE_COUNTERS) | _SCAN_ONLY | DEPTH_ONLY)
     assert set(_REFUSING) <= set(_SHIPPED)
 
 

@@ -1095,6 +1095,7 @@ class ExportFormat(TypedDict):
     degraded_geometries: list[str]
     modalities: list[str]
     targets: list[str]
+    depth: str | None
 
 
 @closed
@@ -1124,6 +1125,7 @@ class FormatMatrixRow(TypedDict):
     status: str
     evidence: list[FormatEvidence]
     notes: str | None
+    depth: str | None
 
 
 @closed
@@ -1238,6 +1240,7 @@ class ExportTarget(TypedDict):
     tasks: list[str]
     geometries: list[str]
     hints: PreprocessingHints
+    depth: bool
 
 
 @closed
@@ -1659,6 +1662,8 @@ class ImportPlan(TypedDict):
     annotations_already_present: int
     sequences: int
     tracks: int
+    depth_maps: int
+    depth_conversions: list[DepthLoss]
 
 
 @closed
@@ -1674,6 +1679,8 @@ class ImportRun(TypedDict):
     losses: list[ImportLoss]
     source_ids: list[str]
     tracks_written: int
+    depth_maps_attached: int
+    depth_conversions: list[DepthLoss]
 
 
 @closed

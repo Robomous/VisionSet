@@ -853,6 +853,13 @@ the facets a format loses only for some releases are named only for those.
 A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
 format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
+An image's depth map is reported whatever the format's `lossy` says. A release holding one names
+`depth` in `uncarried` for a format that writes no depth map, `coco` included, and for any export
+through a pre-processing recipe, since no registered operation carries a depth map through one;
+it names `depth_precision` for a format that quantises the map, as `kitti-depth` does. Both ask
+consent. A release holding no depth map reports, and exports, exactly as it did before depth
+existed. See [the depth formats](#the-depth-formats).
+
 The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
 non-empty, or a lossy format without `loses`, computed once where the report is built, and
 `export` gates on the field and on nothing else, so `check_export` and the refusal cannot
@@ -1058,8 +1065,10 @@ The catalog this build ships, generated from the declarations by
 | `curvelanes` | curvelanes | `other` | `curvelanes` | — | polyline | — | — |
 | `cvat-images` | cvat-images | `other` | `cvat-images` | — | bbox, classification_tag, obb, polygon, polyline | — | — |
 | `cvat-video` | cvat-video | `other` | `cvat-video` | — | bbox, obb, polygon, polyline | — | — |
+| `depth-tiff` | depth-tiff | `other` | `depth-tiff` | — | depth map | — | — |
 | `dota` | dota | `other` | `dota` | — | obb | — | — |
 | `kitti` | kitti | `other` | `kitti` | — | cuboid_3d | — | — |
+| `kitti-depth` | kitti-depth | `other` | `kitti-depth` | — | depth map | — | — |
 | `labelme` | labelme | `other` | `labelme` | — | bbox, polygon | — | — |
 | `mot` | mot | `other` | `mot` | — | bbox | — | — |
 | `open-images` | open-images | `other` | `open-images` | — | bbox | — | — |
@@ -1478,6 +1487,30 @@ id. Each picture where classes contested pixels is listed under `visionset.overl
 contested pixel count and the classes involved, the one that kept them included. Attributes, confidence and provenance have nowhere to go, so `lossy` is
 true. COCO panoptic segment maps are [`coco-panoptic`](#the-coco-panoptic-format)'s, and RGB
 colour-encoded masks are not written.
+
+### The depth formats
+
+`depth-tiff` and `kitti-depth` write an image's
+[depth map](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) beside
+its picture: `images/<fold>/<hash>.<ext>`, `depth/<fold>/<hash>.tiff` or `.png` for each picture
+carrying one, a `<fold>.txt` split list naming each picture and its depth map, and `depth.json` at
+the top stating the unit (`m`), the axis (`z`) and the encoding, which the
+[importers](import.md#formats) read back. Neither writes a label: a release's labels are reported
+dropped and ask consent, and a release holding a depth map is not refused as writing none. Their
+target declares `carries_depth` instead of a geometry, and `GET /formats`, `GET /formats/matrix`
+and `GET /export-targets` carry the same fact as `depth`.
+
+- `depth-tiff` writes each map as a single-channel 32-bit float TIFF of the stored metres, NaN where
+  nothing was measured. It is exact: a re-import stores the same bytes.
+- `kitti-depth` writes KITTI depth completion's 16-bit PNG, the count `round(metres * 256)` and `0`
+  for no measurement, so a value comes back within 1/512 m and exact float values are lost. A
+  distance beyond `65535 / 256` m, or of 1/512 m or less, has no count but `0`, so it is written as
+  no measurement; `depth.json` counts those pixels per map under `visionset.unrepresentable_pixels`
+  and `format_notes` names how many maps hold one. The report names `depth_precision` in
+  `uncarried`, so an export needs consent.
+
+A pre-processing recipe moves pixels and no registered operation carries a depth map through it, so
+an export through one writes no depth map and reports `depth`.
 
 ### The coco-panoptic format
 

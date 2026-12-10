@@ -248,7 +248,7 @@ from visionset.kernel.domain import (
     require_one_batch_target,
 )
 from visionset.kernel.error_codes import ERROR_CODES
-from visionset.kernel.ports import Exporter, supported_modalities_of
+from visionset.kernel.ports import Exporter, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.server.page import Page, T
 
@@ -4490,6 +4490,11 @@ class SplitReportOut(BaseModel):
 # Discoverable rather than documented, because what is installed is a property of
 # this deployment: a distribution registering into the ``visionset.formats``
 # entry-point group adds a row here and no line to any contract.
+def _depth_writing(exporter: Exporter) -> str | None:
+    writing = depth_writing_of(exporter)
+    return None if writing is None else writing.value
+
+
 class FormatOut(BaseModel):
     """An installed export format, and what it can express."""
 
@@ -4509,6 +4514,9 @@ class FormatOut(BaseModel):
     # The names of the targets this format writes for. `GET /export-targets`
     # carries each one in full.
     targets: list[str] = []
+    # How the format writes an image's depth map, `exact` or `quantised`; null
+    # when it writes none and an export reports the map as `depth` uncarried.
+    depth: str | None = None
 
     @classmethod
     def of(cls, exporter: Exporter) -> Self:
@@ -4519,6 +4527,7 @@ class FormatOut(BaseModel):
             degraded_geometries=sorted(one.value for one in exporter.degraded_geometries),
             modalities=sorted(supported_modalities_of(exporter)),
             targets=sorted(one.name for one in exporter.targets),
+            depth=_depth_writing(exporter),
         )
 
 
@@ -4562,7 +4571,8 @@ class FormatMatrixRowOut(BaseModel):
     """One installed format plugin in one direction, and what is known about it.
 
     `direction` is `export` or `import`; `availability` is `both`, `export_only`
-    or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+    or `import_only`. `depth` is how a depth map is written or read, `exact` or
+    `quantised`, and null for none. For an exporter, the geometries, `lossy` and `targets` are
     the plugin's own declarations; an importer declares none, so its geometries
     are the verification descriptor's record and `lossy` is null — an import
     reports what it drops per run. `status` is `validated` (a test CI runs backs
@@ -4585,6 +4595,7 @@ class FormatMatrixRowOut(BaseModel):
     status: str
     evidence: list[FormatEvidenceOut]
     notes: str | None
+    depth: str | None = None
 
     @classmethod
     def of(cls, value: MatrixRow) -> Self:
@@ -4604,6 +4615,7 @@ class FormatMatrixRowOut(BaseModel):
             status=value.status,
             evidence=[FormatEvidenceOut.of(one) for one in value.evidence],
             notes=value.notes,
+            depth=value.depth,
         )
 
 
@@ -4669,7 +4681,8 @@ class ExportTargetOut(BaseModel):
     `name` is what `POST /releases/{release_id}/export?target=` takes; `format`
     is the format it resolves to, one of `GET /formats`. `tasks` is the trainer's
     own vocabulary and may name tasks no geometry here can feed; `geometries` is
-    what an export addressed to this target carries.
+    what an export addressed to this target carries; `depth` says it carries
+    images' depth maps.
     """
 
     name: str
@@ -4679,6 +4692,7 @@ class ExportTargetOut(BaseModel):
     tasks: list[Task] = []
     geometries: list[str] = []
     hints: PreprocessingHintsOut
+    depth: bool = False
 
     @classmethod
     def of(cls, target: ExportTarget, exporter: Exporter) -> Self:
@@ -4690,6 +4704,7 @@ class ExportTargetOut(BaseModel):
             tasks=sorted(target.tasks),
             geometries=sorted(one.value for one in target.supported_geometries),
             hints=PreprocessingHintsOut.of(target.hints),
+            depth=target.carries_depth,
         )
 
 

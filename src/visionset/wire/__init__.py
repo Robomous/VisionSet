@@ -110,6 +110,7 @@ from visionset.kernel.domain import (
     DatasetChange,
     DatasetStats,
     DepthAttachment,
+    DepthLoss,
     DownloadSize,
     DraftAttribute,
     DraftKeypointSpec,
@@ -208,7 +209,7 @@ from visionset.kernel.domain import (
     loss_kinds,
 )
 from visionset.kernel.error_codes import ERROR_CODES
-from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
+from visionset.kernel.ports import Exporter, Provider, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.wire import shapes
 
@@ -563,8 +564,13 @@ def depth_attachment(value: DepthAttachment) -> shapes.DepthAttachment:
     """What an attach stored, and every conversion it made on the way in."""
     return {
         "depth": asset_depth(value.depth),
-        "losses": [{"kind": loss.kind.value, "reason": loss.reason} for loss in value.losses],
+        "losses": [depth_loss(loss) for loss in value.losses],
     }
+
+
+def depth_loss(value: DepthLoss) -> shapes.DepthLoss:
+    """One conversion reading a depth map took, so the stored map is not the supplied bytes."""
+    return {"kind": value.kind.value, "reason": value.reason}
 
 
 def depth_removal(asset_id: UUID, removed: bool) -> shapes.DepthRemoval:
@@ -1604,6 +1610,7 @@ def export_format(value: Exporter) -> shapes.ExportFormat:
         "degraded_geometries": sorted(one.value for one in value.degraded_geometries),
         "modalities": sorted(supported_modalities_of(value)),
         "targets": sorted(one.name for one in value.targets),
+        "depth": None if (writing := depth_writing_of(value)) is None else writing.value,
     }
 
 
@@ -1637,6 +1644,7 @@ def format_matrix_row(value: MatrixRow) -> shapes.FormatMatrixRow:
         "status": value.status,
         "evidence": [format_evidence(one) for one in value.evidence],
         "notes": value.notes,
+        "depth": value.depth,
     }
 
 
@@ -1791,6 +1799,7 @@ def export_target(value: ExportTarget, exporter: Exporter) -> shapes.ExportTarge
         "tasks": sorted(one.value for one in value.tasks),
         "geometries": sorted(one.value for one in value.supported_geometries),
         "hints": preprocessing_hints(value.hints),
+        "depth": value.carries_depth,
     }
 
 
@@ -2278,6 +2287,8 @@ def import_plan(value: ImportPlan) -> shapes.ImportPlan:
         "annotations_already_present": value.annotations_already_present,
         "sequences": value.sequences,
         "tracks": value.tracks,
+        "depth_maps": value.depth_maps,
+        "depth_conversions": [depth_loss(one) for one in value.depth_conversions],
     }
 
 
@@ -2295,6 +2306,8 @@ def import_run(value: ImportRun) -> shapes.ImportRun:
         "losses": [import_loss(one) for one in value.losses],
         "source_ids": [str(one) for one in value.source_ids],
         "tracks_written": value.tracks_written,
+        "depth_maps_attached": value.depth_maps_attached,
+        "depth_conversions": [depth_loss(one) for one in value.depth_conversions],
     }
 
 

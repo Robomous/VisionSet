@@ -107,7 +107,7 @@ class DepthService:
                 f"a depth map's source is at most {MAX_DEPTH_SOURCE_LENGTH} characters"
             )
         convention = DepthConvention(convention)
-        raster, losses = _supplied(depth, scale=scale, invalid_value=invalid_value)
+        raster, losses = supplied_depth(depth, scale=scale, invalid_value=invalid_value)
         if convention is DepthConvention.RAY:
             with self._workspace.unit_of_work() as uow:
                 asset = self._require_asset(uow, project_id, asset_id)
@@ -208,7 +208,7 @@ class DepthService:
         return asset
 
 
-def _supplied(
+def supplied_depth(
     depth: bytes | BinaryIO | DepthRaster, *, scale: float | None, invalid_value: int | None
 ) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
     if isinstance(depth, DepthRaster):

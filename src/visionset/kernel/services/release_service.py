@@ -86,6 +86,7 @@ from visionset.kernel.domain import (
     ClassSelection,
     ClassSelectionAccounting,
     Dataset,
+    DepthWriting,
     ExportBudget,
     ExportCompatibility,
     ExportDriver,
@@ -206,6 +207,7 @@ from visionset.kernel.ports import (
     UnitOfWork,
     accepts_donors,
     accepts_draw,
+    depth_writing_of,
     driver_for,
     driver_name,
     driver_version,
@@ -745,7 +747,13 @@ class ReleaseService:
                 update={"consent_required": False, "refusal": str(incompatible)}
             )
         return _judged(
-            release, manifest, exporter, target, chosen, cropping=_cropping_of(recipe, view)
+            release,
+            manifest,
+            exporter,
+            target,
+            chosen,
+            cropping=_cropping_of(recipe, view),
+            reshaped=True,
         )
 
     def recipe_compatibility(
@@ -1084,12 +1092,16 @@ class ReleaseService:
         read = (
             reader.read
             if checkpoint is None
-            else _checkpointed(reader.read, checkpoint, len(handed.assets))
+            else _checkpointed(reader.read, checkpoint, len(handed.assets), reader.depths)
         )
         self._require_destination(
             dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
         )
-        _require_intact_blobs(self._workspace.blob_store, addressed)
+        _require_intact_blobs(
+            self._workspace.blob_store,
+            addressed,
+            depth=depth_writing_of(exporter) is not None and handed is addressed,
+        )
         created, reservation = _reserve_destination(dest, owned_by_workspace)
         with reservation:
             existing = _claimed(dest, refuse_occupied=not (allow_non_empty or owned_by_workspace))
@@ -1347,28 +1359,34 @@ class ReleaseService:
             return uow.releases.list(dataset.id)
 
 
-def _require_intact_blobs(blobs: BlobStore, manifest: Manifest) -> None:
+def _require_intact_blobs(blobs: BlobStore, manifest: Manifest, *, depth: bool = False) -> None:
     """Refuse a release whose image blobs are missing or no longer match their hashes.
 
-    A check before the copy, not of it: a blob rewritten between the two is not caught.
+    With ``depth``, the depth maps the format will read are checked too. A check
+    before the copy, not of it: a blob rewritten between the two is not caught.
     """
-    for asset in manifest.assets:
+    named = [(asset.content_hash, _asset_subject(asset)) for asset in manifest.assets]
+    if depth:
+        named += [
+            (asset.depth.content_hash, f"the depth map of {_asset_subject(asset)}")
+            for asset in manifest.assets
+            if asset.depth is not None
+        ]
+    for content_hash, subject in named:
         try:
-            with blobs.get(asset.content_hash) as stream:
+            with blobs.get(content_hash) as stream:
                 digest = sha256_hex_of_stream(stream)
         except FileNotFoundError as exc:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} is not in the blob store; "
-                f"verify the release and restore it"
+                f"{subject} is not in the blob store; verify the release and restore it"
             ) from exc
         except OSError as exc:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} cannot be read: {exc.strerror or exc}"
+                f"{subject} cannot be read: {exc.strerror or exc}"
             ) from exc
-        if digest != asset.content_hash:
+        if digest != content_hash:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} no longer matches its content hash; "
-                f"verify the release and restore it"
+                f"{subject} no longer matches its content hash; verify the release and restore it"
             )
 
 
@@ -1845,12 +1863,21 @@ def _judged(
     chosen: _Chosen | None,
     *,
     cropping: _Cropping | None = None,
+    reshaped: bool = False,
 ) -> ExportCompatibility:
     """:func:`_compatibility` of the narrowed ``manifest``, carrying the selection's record."""
     if chosen is None:
-        return _compatibility(release, manifest, exporter, target, cropping=cropping)
+        return _compatibility(
+            release, manifest, exporter, target, cropping=cropping, reshaped=reshaped
+        )
     return _compatibility(
-        release, manifest, exporter, target, cropping=cropping, excused=chosen.cleared
+        release,
+        manifest,
+        exporter,
+        target,
+        cropping=cropping,
+        excused=chosen.cleared,
+        reshaped=reshaped,
     ).model_copy(update={"class_selection": chosen.accounting})
 
 
@@ -1901,8 +1928,9 @@ def _consented(
         manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
     )
     cropping = _cropping_of(recipe, view)
-    if cropping is not None:
-        compatibility = _judged(release, manifest, exporter, target, chosen, cropping=cropping)
+    compatibility = _judged(
+        release, manifest, exporter, target, chosen, cropping=cropping, reshaped=True
+    )
     _require_consent(release, exporter, compatibility, allow_lossy, cropping)
     return compatibility, view
 
@@ -1939,8 +1967,10 @@ def _writing_no_label(
     :func:`_compatibility` reads each label, stopping at the first one written;
     only a refusal pays for the whole report its message names.
     """
-    if not any(asset.annotations for asset in manifest.assets) or _writes_a_label(
-        manifest, exporter, target
+    if (
+        not any(asset.annotations for asset in manifest.assets)
+        or _writes_a_label(manifest, exporter, target)
+        or _writes_depth(manifest, exporter)
     ):
         return None
     compatibility = _judged(release, manifest, exporter, target, chosen)
@@ -1974,6 +2004,15 @@ def _writing_no_label(
             ),
         }
     )
+
+
+def _writes_depth(manifest: Manifest, exporter: Exporter) -> bool:
+    """Whether the format writes a depth map the release holds: ground truth, not a negative."""
+    return depth_writing_of(exporter) is not None and _holds_depth(_openable(manifest, exporter))
+
+
+def _holds_depth(manifest: Manifest) -> bool:
+    return any(asset.depth is not None for asset in manifest.assets)
 
 
 def _writes_a_label(manifest: Manifest, exporter: Exporter, target: ExportTarget | None) -> bool:
@@ -2643,10 +2682,17 @@ class ExportInterrupted(Exception):
     """Raised by an export's checkpoint to stop it; the output is discarded."""
 
 
-def _checkpointed(read: ContentReader, checkpoint: ExportCheckpoint, total: int) -> ContentReader:
+def _checkpointed(
+    read: ContentReader,
+    checkpoint: ExportCheckpoint,
+    total: int,
+    uncounted: frozenset[str] = frozenset(),
+) -> ContentReader:
     seen: set[str] = set()
 
     def counted(key: str) -> BinaryIO:
+        if key in uncounted:
+            return read(key)
         checkpoint(len(seen), total)
         seen.add(key)
         return read(key)
@@ -2866,6 +2912,16 @@ class _RecordingReader:
 
     def __init__(self, manifest: Manifest, blobs: BlobStore) -> None:
         self._subjects = {asset.content_hash: _asset_subject(asset) for asset in manifest.assets}
+        self.depths = frozenset(
+            asset.depth.content_hash for asset in manifest.assets if asset.depth is not None
+        )
+        self._subjects.update(
+            {
+                asset.depth.content_hash: f"the depth map of {_asset_subject(asset)}"
+                for asset in manifest.assets
+                if asset.depth is not None
+            }
+        )
         self._asset_ids: dict[str, list[UUID]] = {}
         for asset in manifest.assets:
             self._asset_ids.setdefault(asset.content_hash, []).append(asset.asset_id)
@@ -2888,6 +2944,8 @@ class _RecordingReader:
         self._plans = {} if plans is None else plans
 
     def read(self, key: str) -> BinaryIO:
+        if key in self.depths:
+            return self._open(key)
         source_hash, variant = source_of_content_hash(key)
         if self._spec is None:
             self._produced[key] = _Produced(source_hash, variant, None)
@@ -3229,6 +3287,7 @@ def _compatibility(
     *,
     cropping: _Cropping | None = None,
     excused: frozenset[UUID] = frozenset(),
+    reshaped: bool = False,
 ) -> ExportCompatibility:
     """Judge one manifest against one format's declared capabilities.
 
@@ -3295,6 +3354,12 @@ def _compatibility(
     ``excused`` are the assets a class selection took a label from: one left
     with no tag by the selection alone is a request, not a loss, so it is not
     counted in ``untagged_assets``, though it is not written either.
+
+    **A depth map is a facet, whatever the format's ``lossy``.** A release
+    holding one reports ``depth`` uncarried when the format writes none, or
+    when ``reshaped`` says a pre-processing recipe runs, since no registered
+    operation carries a depth map through one; and ``depth_precision`` when
+    the format quantises it. Both ask consent.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -3520,6 +3585,11 @@ def _compatibility(
         if ExportFacet.VERTEX_VISIBILITY in lost:
             lost -= {ExportFacet.UNJUDGED_VERTICES}
         uncarried = tuple(sorted(lost))
+    depth_lost = _depth_uncarried(manifest, exporter, reshaped=reshaped)
+    if depth_lost:
+        uncarried = tuple(sorted({*uncarried, *depth_lost}))
+        if reshaped and depth_writing_of(exporter) is not None:
+            notes = (*notes, _RESHAPED_DEPTH)
     return ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
@@ -3544,6 +3614,25 @@ def _compatibility(
         uncarried=uncarried,
         format_notes=(*getattr(exporter, "export_notes", ()), *notes),
     )
+
+
+_RESHAPED_DEPTH: Final = (
+    "a pre-processing recipe moves pixels and no registered operation carries a depth map "
+    "through it, so no depth map is written"
+)
+
+
+def _depth_uncarried(
+    manifest: Manifest, exporter: Exporter, *, reshaped: bool
+) -> frozenset[ExportFacet]:
+    if not _holds_depth(manifest):
+        return frozenset()
+    writing = depth_writing_of(exporter)
+    if writing is None or reshaped:
+        return frozenset({ExportFacet.DEPTH})
+    if writing is DepthWriting.QUANTISED:
+        return frozenset({ExportFacet.DEPTH_PRECISION})
+    return frozenset()
 
 
 _LOSS_ORDER: Final = {

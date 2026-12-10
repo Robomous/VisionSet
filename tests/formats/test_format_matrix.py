@@ -44,7 +44,9 @@ BUILT_IN_IMPORTERS = {name: one for name, one in importers().items() if is_built
 
 ENTRY_KEYS = {"task", "dialects", "export", "import"}
 EXPORT_KEYS = {"lossy", "geometries", "degraded_geometries", "modalities", "evidence", "notes"}
-IMPORT_KEYS = {"geometries", "modalities", "evidence", "notes"}
+IMPORT_KEYS = {"geometries", "modalities", "evidence", "notes", "depth"}
+#: An import record names what it reads: a geometry, or depth maps as one of these.
+DEPTH_READS = {"exact", "quantised"}
 EVIDENCE_KEYS = {"kind", "test", "gate", "reader", "external", "requires"}
 MODALITIES = {"image", "point_cloud"}
 
@@ -94,7 +96,7 @@ def test_every_entry_uses_only_known_fields(name: str) -> None:
         assert EXPORT_KEYS - {"notes"} <= set(entry["export"]), name
     if entry["import"] is not None:
         assert set(entry["import"]) <= IMPORT_KEYS, name
-        assert IMPORT_KEYS - {"notes"} <= set(entry["import"]), name
+        assert IMPORT_KEYS - {"notes", "depth"} <= set(entry["import"]), name
 
 
 # --- the descriptor against the installed plugins ---------------------------------
@@ -137,7 +139,8 @@ def test_an_export_entry_says_what_the_plugin_declares(name: str) -> None:
 def test_an_import_entry_records_geometries_the_domain_can_hold(name: str) -> None:
     recorded = ENTRIES[name]["import"]
     implemented = {one.value for one in IMPLEMENTED_GEOMETRIES}
-    assert recorded["geometries"], name
+    assert recorded["geometries"] or recorded.get("depth") in DEPTH_READS, name
+    assert recorded.get("depth", "exact") in DEPTH_READS, name
     assert recorded["geometries"] == sorted(recorded["geometries"]), name
     assert set(recorded["geometries"]) <= implemented, name
     assert recorded["modalities"] and set(recorded["modalities"]) <= MODALITIES, name

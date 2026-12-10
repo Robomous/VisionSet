@@ -86,9 +86,27 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   and `verify` re-hashes those blobs as it does the images. A release holding none keeps the
   version and the bytes it had before.
 
+## Export and import (decided in #1714)
+
+- **Two file encodings.** `depth-tiff` writes the stored float32 metres as a 32-bit float TIFF, NaN
+  for no measurement, and is exact. `kitti-depth` writes KITTI depth completion's 16-bit PNG,
+  `round(metres * 256)` with `0` for no measurement: it quantises to within 1/512 m and writes a
+  distance no count holds as `0`, so the report names `depth_precision` uncarried and the export
+  asks consent. Both lay a `depth.json` descriptor stating unit, axis and encoding beside the
+  pictures, and both read their own output back.
+- **A depth map is a facet of the compatibility report**, not a geometry: `depth` when a release
+  holds one and the format writes none, or a pre-processing recipe runs; `depth_precision` when the
+  format quantises. Both ask consent whatever the format's `lossy`. A release with no depth map
+  reports and exports exactly as before.
+- **Import reads z-depth only.** A source stating ray distance is refused, because an asset the
+  import creates has no calibration to convert it with; counts are read at the stated scale, and
+  the conversion is reported.
+- No export target lists the `depth` task: these targets carry depth maps under `carries_depth`,
+  and no trainer reads them yet.
+
 ## Open questions this page does not settle
 
-- The trainer targets and file encodings for the `depth` task, and the format that reads one.
+- The trainer targets for the `depth` task.
 - The augmentation rules that keep a depth map valid, and a preview that does not mislead.
 - Checkpoint admission for any depth model, and what makes one metric.
 

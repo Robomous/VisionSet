@@ -111,8 +111,8 @@ def _finish_first(
     finished: list[dict[str, bytes]] = []
     started: list[bool] = []
 
-    def then_compete(*args: object) -> None:
-        checked(*args)  # type: ignore[arg-type]
+    def then_compete(*args: object, **kwargs: bool) -> None:
+        checked(*args, **kwargs)  # type: ignore[arg-type]
         if not started:
             started.append(True)
             result = run()

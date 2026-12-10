@@ -4932,8 +4932,13 @@
         "type": "object"
       },
       "ExportTargetOut": {
-        "description": "One model a person can train on, and the installed format that writes for it.\n\n`name` is what `POST /releases/{release_id}/export?target=` takes; `format`\nis the format it resolves to, one of `GET /formats`. `tasks` is the trainer's\nown vocabulary and may name tasks no geometry here can feed; `geometries` is\nwhat an export addressed to this target carries.",
+        "description": "One model a person can train on, and the installed format that writes for it.\n\n`name` is what `POST /releases/{release_id}/export?target=` takes; `format`\nis the format it resolves to, one of `GET /formats`. `tasks` is the trainer's\nown vocabulary and may name tasks no geometry here can feed; `geometries` is\nwhat an export addressed to this target carries; `depth` says it carries\nimages' depth maps.",
         "properties": {
+          "depth": {
+            "default": false,
+            "title": "Depth",
+            "type": "boolean"
+          },
           "family": {
             "title": "Family",
             "type": "string"
@@ -5090,7 +5095,7 @@
         "type": "object"
       },
       "FormatMatrixRowOut": {
-        "description": "One installed format plugin in one direction, and what is known about it.\n\n`direction` is `export` or `import`; `availability` is `both`, `export_only`\nor `import_only`. For an exporter, the geometries, `lossy` and `targets` are\nthe plugin's own declarations; an importer declares none, so its geometries\nare the verification descriptor's record and `lossy` is null \u2014 an import\nreports what it drops per run. `status` is `validated` (a test CI runs backs\nit), `implemented` (recorded, but no test CI runs) or `no_recorded_evidence`\n(a plugin the descriptor does not cover, such as a third-party one).",
+        "description": "One installed format plugin in one direction, and what is known about it.\n\n`direction` is `export` or `import`; `availability` is `both`, `export_only`\nor `import_only`. `depth` is how a depth map is written or read, `exact` or\n`quantised`, and null for none. For an exporter, the geometries, `lossy` and `targets` are\nthe plugin's own declarations; an importer declares none, so its geometries\nare the verification descriptor's record and `lossy` is null \u2014 an import\nreports what it drops per run. `status` is `validated` (a test CI runs backs\nit), `implemented` (recorded, but no test CI runs) or `no_recorded_evidence`\n(a plugin the descriptor does not cover, such as a third-party one).",
         "properties": {
           "aliases": {
             "items": {
@@ -5109,6 +5114,17 @@
             },
             "title": "Degraded Geometries",
             "type": "array"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           },
           "dialects": {
             "items": {
@@ -5228,6 +5244,17 @@
             },
             "title": "Degraded Geometries",
             "type": "array"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Depth"
           },
           "geometries": {
             "default": [],

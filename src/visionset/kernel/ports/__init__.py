@@ -11,6 +11,7 @@ from visionset.kernel.ports.event_bus import EventBus
 from visionset.kernel.ports.exporter import (
     ContentReader,
     Exporter,
+    depth_writing_of,
     resolve_target,
     supported_modalities_of,
     validate_installed,
@@ -100,6 +101,7 @@ __all__ = [
     "WeightsSource",
     "names_a_protocol",
     "resolve_target",
+    "depth_writing_of",
     "supported_modalities_of",
     "validate_targets",
     "validate_installed",

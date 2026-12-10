@@ -309,6 +309,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["bdd100k-lane"],
+                "depth": None,
             },
             {
                 # The one format whose content is tags: a box has a location it
@@ -320,6 +321,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["classification"],
+                "depth": None,
             },
             {
                 "name": "classification-dir",
@@ -328,6 +330,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["classification-dir"],
+                "depth": None,
             },
             {
                 # Lossless: boxes and polygons are native, and everything
@@ -338,6 +341,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["coco"],
+                "depth": None,
             },
             {
                 "name": "coco-panoptic",
@@ -346,6 +350,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["polygon"],
                 "modalities": ["image"],
                 "targets": ["coco-panoptic"],
+                "depth": None,
             },
             {
                 "name": "createml",
@@ -354,6 +359,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["createml"],
+                "depth": None,
             },
             {
                 "name": "culane",
@@ -362,6 +368,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["culane"],
+                "depth": None,
             },
             {
                 "name": "curvelanes",
@@ -370,6 +377,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["curvelanes"],
+                "depth": None,
             },
             {
                 "name": "cvat-images",
@@ -378,6 +386,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["cvat-images"],
+                "depth": None,
             },
             {
                 "name": "cvat-video",
@@ -386,6 +395,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["cvat-video"],
+                "depth": None,
             },
             {
                 "name": "darknet",
@@ -394,6 +404,16 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["yolov4"],
+                "depth": None,
+            },
+            {
+                "name": "depth-tiff",
+                "lossy": True,
+                "geometries": [],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["depth-tiff"],
+                "depth": "exact",
             },
             {
                 "name": "dota",
@@ -402,6 +422,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["dota"],
+                "depth": None,
             },
             {
                 "name": "dummy",
@@ -412,6 +433,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image", "point_cloud", "video"],
                 "targets": ["dummy"],
+                "depth": None,
             },
             {
                 # Scans only: a cuboid in the canonical calibration's camera frame.
@@ -421,6 +443,16 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["point_cloud"],
                 "targets": ["kitti"],
+                "depth": None,
+            },
+            {
+                "name": "kitti-depth",
+                "lossy": True,
+                "geometries": [],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["kitti-depth"],
+                "depth": "quantised",
             },
             {
                 "name": "labelme",
@@ -429,6 +461,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["labelme"],
+                "depth": None,
             },
             {
                 "name": "mot",
@@ -437,6 +470,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["mot"],
+                "depth": None,
             },
             {
                 "name": "open-images",
@@ -445,6 +479,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["open-images"],
+                "depth": None,
             },
             {
                 "name": "openlane-2d",
@@ -453,6 +488,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["openlane-2d"],
+                "depth": None,
             },
             {
                 "name": "segmentation-png",
@@ -461,6 +497,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["polygon"],
                 "modalities": ["image"],
                 "targets": ["segmentation-png"],
+                "depth": None,
             },
             {
                 "name": "tfrecord",
@@ -469,6 +506,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["tfrecord"],
+                "depth": None,
             },
             {
                 # The one lane format that does not write the vertices it
@@ -481,6 +519,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["polyline"],
                 "modalities": ["image"],
                 "targets": ["tusimple"],
+                "depth": None,
             },
             {
                 # Lossy because a label row is a class index and coordinates,
@@ -501,6 +540,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                     "yolov8",
                     "yolov9",
                 ],
+                "depth": None,
             },
             {
                 "name": "voc",
@@ -509,6 +549,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["voc"],
+                "depth": None,
             },
             {
                 "name": "yolo-obb",
@@ -517,6 +558,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["yolo-obb", "yolo11-obb", "yolo12-obb", "yolo26-obb", "yolov8-obb"],
+                "depth": None,
             },
             {
                 # Detection only, so a polygon is reduced to its box.
@@ -526,9 +568,10 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "degraded_geometries": ["obb", "polygon"],
                 "modalities": ["image"],
                 "targets": ["yolov7"],
+                "depth": None,
             },
         ],
-        "total": 25,
+        "total": 27,
     }
 
 
@@ -685,6 +728,7 @@ def test_the_catalog_is_the_one_the_other_surfaces_publish() -> None:
             "trainer_resizes": True,
             "augmentation_common": True,
         },
+        "depth": False,
     }
     assert rows["yolov7"]["format"] == "yolov5-yaml"
     # Every installed format is reachable through the catalog.

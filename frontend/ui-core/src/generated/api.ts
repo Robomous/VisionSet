@@ -6760,9 +6760,15 @@ export interface components {
          *     `name` is what `POST /releases/{release_id}/export?target=` takes; `format`
          *     is the format it resolves to, one of `GET /formats`. `tasks` is the trainer's
          *     own vocabulary and may name tasks no geometry here can feed; `geometries` is
-         *     what an export addressed to this target carries.
+         *     what an export addressed to this target carries; `depth` says it carries
+         *     images' depth maps.
          */
         ExportTargetOut: {
+            /**
+             * Depth
+             * @default false
+             */
+            depth: boolean;
             /** Family */
             family: string;
             /** Format */
@@ -6837,7 +6843,8 @@ export interface components {
          * @description One installed format plugin in one direction, and what is known about it.
          *
          *     `direction` is `export` or `import`; `availability` is `both`, `export_only`
-         *     or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+         *     or `import_only`. `depth` is how a depth map is written or read, `exact` or
+         *     `quantised`, and null for none. For an exporter, the geometries, `lossy` and `targets` are
          *     the plugin's own declarations; an importer declares none, so its geometries
          *     are the verification descriptor's record and `lossy` is null — an import
          *     reports what it drops per run. `status` is `validated` (a test CI runs backs
@@ -6851,6 +6858,8 @@ export interface components {
             availability: string;
             /** Degraded Geometries */
             degraded_geometries: string[];
+            /** Depth */
+            depth?: string | null;
             /** Dialects */
             dialects: string[];
             /** Direction */
@@ -6886,6 +6895,8 @@ export interface components {
              * @default []
              */
             degraded_geometries: string[];
+            /** Depth */
+            depth?: string | null;
             /**
              * Geometries
              * @default []

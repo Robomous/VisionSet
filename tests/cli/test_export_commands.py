@@ -895,6 +895,7 @@ def test_target_list_json_is_the_catalog_the_other_surfaces_publish() -> None:
             "trainer_resizes": True,
             "augmentation_common": True,
         },
+        "depth": False,
     }
     assert [row["name"] for row in document["items"]] == sorted(rows)
 

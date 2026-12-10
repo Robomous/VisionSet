@@ -349,7 +349,7 @@ export const checkPreprocessingHintsOut: Check<Schemas["PreprocessingHintsOut"]>
   /*#__PURE__*/ object({ "augmentation_common": [true, isBoolean], "recommended_size": [false, either([tuple([isInteger, isInteger] as const), isNull] as const)], "recommended_strategy": [false, either([isString, isNull] as const)], "trainer_resizes": [true, isBoolean] } as const);
 
 export const checkExportTargetOut: Check<Schemas["ExportTargetOut"]> =
-  /*#__PURE__*/ object({ "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
+  /*#__PURE__*/ object({ "depth": [true, isBoolean], "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
 
 export const checkExportTargetPage: Check<Schemas["ExportTargetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkExportTargetOut)], "total": [true, isInteger] } as const);
@@ -358,13 +358,13 @@ export const checkFormatEvidenceOut: Check<Schemas["FormatEvidenceOut"]> =
   /*#__PURE__*/ object({ "external": [true, either([isBoolean, isNull] as const)], "gate": [true, isString], "kind": [true, isString], "reader": [true, either([isString, isNull] as const)], "requires": [true, either([isString, isNull] as const)], "test": [true, isString] } as const);
 
 export const checkFormatMatrixRowOut: Check<Schemas["FormatMatrixRowOut"]> =
-  /*#__PURE__*/ object({ "aliases": [true, arrayOf(isString)], "availability": [true, isString], "degraded_geometries": [true, arrayOf(isString)], "dialects": [true, arrayOf(isString)], "direction": [true, isString], "evidence": [true, arrayOf(checkFormatEvidenceOut)], "format": [true, isString], "geometries": [true, arrayOf(isString)], "lossy": [true, either([isBoolean, isNull] as const)], "modalities": [true, arrayOf(isString)], "notes": [true, either([isString, isNull] as const)], "status": [true, isString], "targets": [true, arrayOf(isString)], "task": [true, either([isString, isNull] as const)], "unsupported_geometries": [true, arrayOf(isString)] } as const);
+  /*#__PURE__*/ object({ "aliases": [true, arrayOf(isString)], "availability": [true, isString], "degraded_geometries": [true, arrayOf(isString)], "depth": [false, either([isString, isNull] as const)], "dialects": [true, arrayOf(isString)], "direction": [true, isString], "evidence": [true, arrayOf(checkFormatEvidenceOut)], "format": [true, isString], "geometries": [true, arrayOf(isString)], "lossy": [true, either([isBoolean, isNull] as const)], "modalities": [true, arrayOf(isString)], "notes": [true, either([isString, isNull] as const)], "status": [true, isString], "targets": [true, arrayOf(isString)], "task": [true, either([isString, isNull] as const)], "unsupported_geometries": [true, arrayOf(isString)] } as const);
 
 export const checkFormatMatrixOut: Check<Schemas["FormatMatrixOut"]> =
   /*#__PURE__*/ object({ "descriptor_version": [true, isInteger], "items": [true, arrayOf(checkFormatMatrixRowOut)], "total": [true, isInteger] } as const);
 
 export const checkFormatOut: Check<Schemas["FormatOut"]> =
-  /*#__PURE__*/ object({ "degraded_geometries": [true, arrayOf(isString)], "geometries": [true, arrayOf(isString)], "lossy": [true, isBoolean], "modalities": [true, arrayOf(isString)], "name": [true, isString], "targets": [true, arrayOf(isString)] } as const);
+  /*#__PURE__*/ object({ "degraded_geometries": [true, arrayOf(isString)], "depth": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(isString)], "lossy": [true, isBoolean], "modalities": [true, arrayOf(isString)], "name": [true, isString], "targets": [true, arrayOf(isString)] } as const);
 
 export const checkFormatPage: Check<Schemas["FormatPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkFormatOut)], "total": [true, isInteger] } as const);

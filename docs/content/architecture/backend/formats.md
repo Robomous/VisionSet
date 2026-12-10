@@ -27,10 +27,11 @@ target - never through a dict, so a typo answers a `VisionSetError` rather than 
 
 ## What ships
 
-Forty-five plugins in [`pyproject.toml`](../../../../pyproject.toml)'s
-`[project.entry-points."visionset.formats"]`: the twenty-four exporters below and twenty-one importers,
+Forty-nine plugins in [`pyproject.toml`](../../../../pyproject.toml)'s
+`[project.entry-points."visionset.formats"]`: the twenty-six exporters below and twenty-three importers,
 `ultralytics-import`, `yolov5-yaml-import`, `darknet-import`, `yolo-obb-import`, `dota-import`,
-`coco-import`, `coco-panoptic-import`, `segmentation-png-import`, `voc-import`, `labelme-import`,
+`coco-import`, `coco-panoptic-import`, `segmentation-png-import`, `depth-tiff-import`,
+`kitti-depth-import`, `voc-import`, `labelme-import`,
 `createml-import`, `open-images-import`, `tfrecord-import`,
 `classification-import`, `classification-dir-import`, `openlane-2d-import`, `kitti-import`, `mot-import`, `cvat-images-import`,
 `cvat-video-import` and `nuscenes-import` (see [Importers](#importers)).
@@ -45,6 +46,7 @@ Forty-five plugins in [`pyproject.toml`](../../../../pyproject.toml)'s
 | `coco` | [`coco/`](../../../../src/visionset/formats/coco/) - boxes, polygons and masks as compressed RLE |
 | `coco-panoptic` | [`coco_panoptic/`](../../../../src/visionset/formats/coco_panoptic/) - `panoptic_<fold>.json` and one RGB segment PNG per picture; masks whole, polygons rasterized, overlaps refused over the whole release before anything is written; declares `judged_as` `{mask: panoptic, polygon: panoptic}`, so a recipe may only flip, quarter-turn and change brightness and contrast |
 | `segmentation-png` | [`segmentation_png/`](../../../../src/visionset/formats/segmentation_png/) - one class-index PNG per picture and the `segmentation.json` descriptor its importer requires; masks whole, polygons rasterized |
+| `depth-tiff`, `kitti-depth` | [`depth/`](../../../../src/visionset/formats/depth/) - pictures beside one depth image each and the `depth.json` descriptor its importers require, with per-fold split lists; no label. `depth-tiff` writes 32-bit float TIFF metres, NaN for no measurement; `kitti-depth` writes 16-bit PNG counts of 1/256 m, 0 for none. Both declare `writes_depth` (see [Depth maps](#depth-maps)) |
 | `voc` | [`voc/`](../../../../src/visionset/formats/voc/) |
 | `labelme` | [`labelme/`](../../../../src/visionset/formats/labelme/) - one LabelMe JSON document beside each picture, rectangles and polygons in pixels |
 | `createml` | [`createml/`](../../../../src/visionset/formats/createml/) - one Apple Create ML object-detection JSON array beside the pictures of each folder, boxes as centre and size in pixels |
@@ -90,6 +92,9 @@ reads corners through [`_obb.py`](../../../../src/visionset/formats/_obb.py);
 refuses a segment map that contradicts its `segments_info`,
 [`segmentation-png-import`](../../../../src/visionset/formats/segmentation_png/reader.py), which
 reads masks only as its descriptor states them,
+[`depth-tiff-import` and `kitti-depth-import`](../../../../src/visionset/formats/depth/reader.py),
+which name each picture's depth map and the scale its counts need, as the descriptor states them,
+and leave reading and checking the samples to the import,
 [`voc-import`](../../../../src/visionset/formats/voc/reader.py),
 [`labelme-import`](../../../../src/visionset/formats/labelme/reader.py), which resolves each
 `imagePath` inside the source and bounds and decodes embedded `imageData` before trusting it,
@@ -117,6 +122,28 @@ global boxes into the LIDAR_TOP frame through each keyframe's poses in
 [`nuscenes/poses.py`](../../../../src/visionset/formats/nuscenes/poses.py). The `yolo` alias
 resolves to `ultralytics` for importers too. What an import does with the dataset is
 [import.md](../../import.md).
+
+## Depth maps
+
+An image's depth map ([the decision](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md))
+is not a geometry, so no geometry list says whether a format writes one. An exporter says so with
+the optional `writes_depth`, `exact` or `quantised`, read through `depth_writing_of`; its targets
+then set `carries_depth`, and a target carries at least one geometry or depth maps. It reads each
+map's VSDEPTH1 bytes through `content` under the manifest's `depth.content_hash`; those reads are
+not counted as pictures. The compatibility report adds the `depth` facet to `uncarried` when a
+release holds a map and the format writes none, or a pre-processing recipe runs, and
+`depth_precision` when the format quantises, whatever the format's `lossy`; both ask consent. A
+format writing depth is not refused as writing no label when the release holds a map.
+
+Two formats ship, chosen because they are the two shapes depth ground truth is exchanged in: a
+lossless float raster, and KITTI depth completion's 16-bit PNG, the encoding most depth benchmarks
+and loaders read. `depth-tiff` round-trips the stored float32 metres bit for bit. `kitti-depth`
+writes `round(metres * 256)`, so a value comes back within 1/512 m; a distance beyond `65535 / 256`
+m or of 1/512 m or less has no count other than the 0 meaning no measurement, so it is written 0,
+counted per map in `depth.json` and named in the report's `format_notes`. Its importer reads
+1/256 m and 0 unless the descriptor states another scale and invalid count, and reports the
+conversion. Both importers read z-depth only and refuse a descriptor stating ray distance, because
+the assets an import creates have no calibration to convert it with.
 
 ## What a plugin declares
 
@@ -309,10 +336,14 @@ The table is generated by `scripts/export_format_matrix.py` and held current by 
 | `cvat-video` | import | tracking: detection, segmentation and polylines over a sequence: CVAT for video 1.1 XML, tracks of per-frame shapes over one task's frames | bbox, classification_tag, obb, polygon, polyline | — | — | validated | fixture; round trip |
 | `darknet` | export | object detection: Darknet obj.data, obj.names and train.txt/valid.txt image lists over YOLO class cx cy w h rows | bbox | obb, polygon | yes | validated | fixture; round trip |
 | `darknet` | import | object detection: Darknet obj.data, obj.names and train.txt/valid.txt image lists over YOLO class cx cy w h rows | bbox, polygon | — | — | validated | fixture; round trip |
+| `depth-tiff` | export | depth estimation: one single-channel 32-bit float TIFF of z-depth metres per picture, NaN for no measurement, with a depth.json descriptor and per-fold split lists | — | — | yes | validated | fixture; independent reader (test-local TIFF parser over struct, no Pillow); round trip |
+| `depth-tiff` | import | depth estimation: one single-channel 32-bit float TIFF of z-depth metres per picture, NaN for no measurement, with a depth.json descriptor and per-fold split lists | — | — | — | validated | fixture; round trip |
 | `dota` | export | oriented object detection: DOTA labelTxt: x1 y1 x2 y2 x3 y3 x4 y4 category difficult per rotated box, in pixels | obb | — | yes | validated | fixture; round trip; independent reader (ultralytics DOTA converter, `yolo` group) |
 | `dota` | import | oriented object detection: DOTA labelTxt: x1 y1 x2 y2 x3 y3 x4 y4 category difficult per rotated box, in pixels | obb | — | — | validated | fixture; round trip |
 | `kitti` | export | 3D object detection on lidar scans: KITTI object: velodyne .bin scans, label_2 fifteen-column rows and calib files, per split | cuboid_3d | — | yes | validated | fixture; independent reader (test-local parser of the written velodyne, label_2 and calib files, with expected values worked out by hand from the KITTI devkit conventions); round trip; opt-in: round trip |
 | `kitti` | import | 3D object detection on lidar scans: KITTI object: velodyne .bin scans, label_2 fifteen-column rows and calib files, per split | cuboid_3d | — | — | validated | fixture; independent reader (test-local projection written from the KITTI devkit conventions); round trip; opt-in: fixture |
+| `kitti-depth` | export | depth estimation: KITTI depth completion style 16-bit PNG per picture, count = round(metres * 256) and 0 for no measurement, with a depth.json descriptor and per-fold split lists | — | — | yes | validated | independent reader (test-local PNG decoder over zlib and the PNG filters, no Pillow); fixture; round trip |
+| `kitti-depth` | import | depth estimation: KITTI depth completion style 16-bit PNG per picture, count = round(metres * 256) and 0 for no measurement, with a depth.json descriptor and per-fold split lists | — | — | — | validated | fixture; round trip |
 | `labelme` | export | object detection, instance segmentation: LabelMe JSON: one document per picture beside it, rectangle and polygon shapes in pixels | bbox, polygon | — | yes | validated | fixture; round trip |
 | `labelme` | import | object detection, instance segmentation: LabelMe JSON: one document per picture beside it, rectangle and polygon shapes in pixels | bbox, polygon | — | — | validated | fixture; round trip |
 | `mot` | export | multi-object tracking: MOTChallenge (MOT16/17/20): seqinfo.ini, img1 frames and gt/gt.txt per sequence | bbox | — | yes | validated | fixture; independent reader (test-local configparser and csv reading of the MOTChallenge layout); independent reader (motmetrics, `mot` group); independent reader (motmetrics scorer, `mot` group); round trip |

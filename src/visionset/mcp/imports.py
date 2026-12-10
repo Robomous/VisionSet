@@ -77,7 +77,10 @@ def inspect_import(
     a commit would add; images already in the project are matched by content.
     `sequences` counts the image sequences a commit would write as sources, those
     holding an asset it creates or labels (such as OpenLane segments), and
-    `tracks` the tracks over the labels it would write.
+    `tracks` the tracks over the labels it would write. `depth_maps` counts the
+    depth maps a commit would attach, as `depth-tiff` or `kitti-depth` give them,
+    each read and checked against its image's size; `depth_conversions` names
+    each conversion reading them took, such as counts read as metres.
 
     Every image or scan is decoded, so expect it to take a while on a large dataset.
     """
@@ -113,7 +116,9 @@ def import_dataset(
     person reviews and promotes them as with any other batch. An existing schema
     is never changed by an import. Each image sequence holding an asset the run
     creates or labels becomes a new source, listed in `source_ids`, and its
-    tracks are written over it; `tracks_written` counts them.
+    tracks are written over it; `tracks_written` counts them. Each depth map the
+    source gives an image is attached to its asset, replacing any it carried;
+    `depth_maps_attached` counts them, even when no batch is written.
 
     Call `inspect_import` first: an import that would drop anything refuses
     with `IMPORT_NOT_CONSENTED` unless `consent_lossy` names each kind, and the

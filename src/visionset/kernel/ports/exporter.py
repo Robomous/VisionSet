@@ -3,6 +3,7 @@ from pathlib import Path
 from typing import BinaryIO, Final, Protocol, runtime_checkable
 
 from visionset.kernel.domain import (
+    DepthWriting,
     ExportTarget,
     GeometryType,
     Manifest,
@@ -186,6 +187,13 @@ class Exporter(Protocol):
     # asset whose modality is not in this set is reported dropped by
     # ``_compatibility`` in ``release_service.py`` and never handed to the plugin.
 
+    # Optional, read through :func:`depth_writing_of`: ``writes_depth: DepthWriting``
+    # says the format writes an image's depth map, exactly or quantised. It reads
+    # the map's VSDEPTH1 bytes through ``content`` under ``ManifestAsset.depth``'s
+    # hash. A format declaring none writes no depth map, and the compatibility
+    # report counts a release's maps as the ``depth`` facet uncarried; a quantising
+    # one is reported as ``depth_precision``. Both ask consent.
+
     #: Which models a person can train on this format's output.
     #:
     #: At least one, so every installed format is reachable through the one
@@ -225,6 +233,12 @@ def supported_modalities_of(exporter: Exporter) -> frozenset[str]:
     return declared
 
 
+def depth_writing_of(exporter: Exporter) -> DepthWriting | None:
+    """How ``exporter`` writes a depth map, or ``None`` when it writes none."""
+    declared: DepthWriting | None = getattr(exporter, "writes_depth", None)
+    return None if declared is None else DepthWriting(declared)
+
+
 def validate_targets(exporter: Exporter) -> None:
     """Check an exporter's target declarations against the exporter itself.
 
@@ -240,7 +254,7 @@ def validate_targets(exporter: Exporter) -> None:
 
     Raises:
         InvalidExportTarget: the exporter declares no target, or a target
-            claims a geometry the exporter does not write.
+            claims a geometry, or depth maps, the exporter does not write.
     """
     if not exporter.targets:
         raise InvalidExportTarget(
@@ -249,6 +263,11 @@ def validate_targets(exporter: Exporter) -> None:
         )
     written = exporter.supported_geometries | exporter.degraded_geometries
     for target in exporter.targets:
+        if target.carries_depth and depth_writing_of(exporter) is None:
+            raise InvalidExportTarget(
+                f"format {exporter.format_name!r} declares target {target.name!r} "
+                f"carrying depth maps, and writes none"
+            )
         undeliverable = target.supported_geometries - written
         if undeliverable:
             claimed = ", ".join(sorted(one.value for one in undeliverable))

@@ -67,6 +67,17 @@ class DepthLossKind(StrEnum):
     INTEGER_COUNTS = "integer_counts"
 
 
+class DepthWriting(StrEnum):
+    """How an export format writes a depth map: the stored float32 metres, or quantised.
+
+    An exporter declares it as the optional ``writes_depth``; one declaring none
+    writes no depth map, and a release holding one reports it uncarried.
+    """
+
+    EXACT = "exact"
+    QUANTISED = "quantised"
+
+
 class DepthLoss(BaseModel):
     """One conversion an attach made, with what it did in words."""
 

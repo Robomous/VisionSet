@@ -573,7 +573,7 @@ outside them is a usage error (exit 2).
 in, one **approved** batch out: the images (or scans) are ingested by content, the dataset's classes become
 schema version 1 when the project has none, and every label is written with `import` provenance.
 Nothing is completed or promoted. `FORMAT` is an importer's name (`ultralytics`, `yolov5-yaml`,
-`darknet`, `yolo-obb`, `dota`, `coco`, `coco-panoptic`, `segmentation-png`, `voc`, `labelme`, `createml`, `open-images`, `tfrecord`, `classification`, `classification-dir`, `openlane-2d`, `kitti`, `mot`, `cvat-images`, `cvat-video`, `nuscenes`); an unknown one is refused with the
+`darknet`, `yolo-obb`, `dota`, `coco`, `coco-panoptic`, `segmentation-png`, `depth-tiff`, `kitti-depth`, `voc`, `labelme`, `createml`, `open-images`, `tfrecord`, `classification`, `classification-dir`, `openlane-2d`, `kitti`, `mot`, `cvat-images`, `cvat-video`, `nuscenes`); an unknown one is refused with the
 importable formats listed. See [import.md](import.md).
 
 A commit that would drop anything is refused with `IMPORT_NOT_CONSENTED` unless each kind of loss
