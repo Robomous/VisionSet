@@ -121,7 +121,9 @@ gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 
 After the workflow succeeds, create the GitHub Release for the same tag. Its notes are the version's
 assembled section of [CHANGELOG.md](../../CHANGELOG.md), which `notes` prints with relative links made
-absolute to the tag. Include `--prerelease` for a beta, and leave it out of the command below for a stable version.
+absolute to the tag. The command below creates a stable release. Add `--prerelease` only when the
+version is a prerelease (`b`, `a`, `rc` or `dev` in `VERSION`); a stable version must never be marked
+one.
 
 Attach the Gemini archive from the publishing run. The two files are the same bytes under the
 `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
@@ -136,7 +138,7 @@ gh run download "$run_id" -n "gemini-extension-$release_tag" -D dist-gemini
 (cd dist-gemini && sha256sum --check --strict SHA256SUMS)
 npm_version="${release_tag#v}"
 node scripts/changelog.mjs notes > notes.md
-gh release create "$release_tag" --verify-tag --prerelease \
+gh release create "$release_tag" --verify-tag \
   --title "VisionSet $(cat VERSION)" --notes-file notes.md \
   "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \
   "dist-gemini/darwin.visionset-gemini-extension-$npm_version.tar.gz"
@@ -210,7 +212,10 @@ Testing a release and verifying a published one answer different questions, so t
 tarballs from that commit and run the installed-artifact tests against those files, not against the
 source tree. The candidate is bound to the tag derived from `VERSION`, and a change to the commit
 makes it a new candidate whose evidence starts over. The publish workflows dry-run by default so the
-build and the checks can be repeated without uploading.
+build and the checks can be repeated without uploading, but a dry run is bound to the tag as well: both
+workflows refuse any ref other than the tag derived from `VERSION`. Before the tag exists, rehearse with
+`scripts/build_dist.sh` and `agent-plugins/tools/build_archive.py`; the dry runs themselves follow the
+tag, which follows the go/no-go below.
 
 **After publication**, [step 6](#6-verify-it-from-outside) installs what the registries serve. It can
 only confirm what was published. It cannot undo it.
@@ -249,7 +254,7 @@ their results, the known limitations, and the pull request or decision record. T
 | Gate | Tracking issue | Evidence | Status |
 | --- | --- | --- | --- |
 | Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) version 2, ratified 2026-12-01 at `30140db9`; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
-| Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) rows reconciled with the 0.2.0 release-preparation change against base `431d71cc`; version 2 stays the ratified header until a maintainer ratifies version 3 and advances the pinned commit | In progress |
 | Security, privacy and dependency audit | [#1320](https://github.com/Robomous/VisionSet/issues/1320) | | Not yet recorded |
 | Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
 | External consumers and real-data workflows | [#1322](https://github.com/Robomous/VisionSet/issues/1322) | | Not yet recorded |
@@ -258,6 +263,7 @@ their results, the known limitations, and the pull request or decision record. T
 | README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
 | Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
 | Open-bug triage | | | Not yet recorded |
+| Release channel and maintainer go/no-go | [#1711](https://github.com/Robomous/VisionSet/issues/1711) | Proposed: stable 0.2.0, published to npm `latest`. Not approved | Not yet recorded |
 | P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269)) | | [Support matrix](support-matrix.md) version 2, approved future work 2026-12-01; [#1418](https://github.com/Robomous/VisionSet/pull/1418); [#1251's design gate](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste) | Recorded |
 
 ## Rollback, yank and deprecation

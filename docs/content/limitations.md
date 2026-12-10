@@ -281,12 +281,12 @@ evidence ids and no `target` report.
 ## Platforms
 
 CI runs on Linux and drives Chromium. macOS, Windows, Linux arm64, Firefox and Safari are unverified for the base product, and for the default-installed inference runtime: no installation was observed, and this is not a support claim. The agent plugin launcher is a separate, known limitation on Windows: it refuses to run there. Python
-3.11 to 3.14 are in the package classifiers, and 3.15 is built and installed by the wheel job
+3.11 to 3.15 are in the package classifiers, and 3.15 is built and installed by the wheel job
 only. See [platforms and runtimes](support-matrix.md#platforms-and-runtimes).
 
 ## Possible future work
 
-Outside the 0.1.0 scope, and not committed to any release:
+Outside the 0.2.0 scope, and not committed to any release:
 
 - ROS 2 and MCAP
 - synchronized multisensor data

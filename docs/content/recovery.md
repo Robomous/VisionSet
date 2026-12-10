@@ -93,7 +93,7 @@ automatically; delete one yourself once you no longer need to go back. Because i
 links, it shares the workspace's disk: for a copy elsewhere, run `visionset workspace backup` after
 installing the new version and before anything opens the workspace.
 
-Workspaces written by 0.0.1b1 to 0.0.1b5 are tested to upgrade; 0.0.1b6 and 0.1.0 are not yet in the upgrade matrix, so their path rests on the same migrations and the rehearsal. The stamp in a backup's name and
+Workspaces written by 0.0.1b1 to 0.0.1b6 and by 0.1.0 are tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). The stamp in a backup's name and
 manifest says which build wrote it:
 
 | Written by | `format_version` |
@@ -104,7 +104,7 @@ manifest says which build wrote it:
 | 0.0.1b5 | 26 |
 | 0.0.1b6 | 30 |
 | 0.1.0 | 31 |
-| This build, the next release | 35 |
+| 0.2.0 | 35 |
 
 ### From 0.1.0
 

@@ -11,8 +11,12 @@ against. [Limitations and possible future work](limitations.md) collects the lim
 | Decided on | 2026-12-01 |
 | Status | Ratified by the maintainer for 0.1.0 |
 
-A maintainer ratified this matrix on 2026-12-01; the [decisions](#maintainer-decisions) are
-recorded below. Nothing here changes what the software does. A cell that could not be checked
+A maintainer ratified version 2 of this matrix on 2026-12-01 for 0.1.0; the
+[decisions](#maintainer-decisions) are recorded below. The 0.2.0 release-preparation change
+reconciled the rows against `431d71cc`, the base of the candidate. The header stays at version 2
+until a maintainer ratifies version 3, because ratification is the maintainer's decision and the
+page's test requires a ratified status; the version and pinned commit advance with that decision,
+and again if the candidate changes. Nothing here changes what the software does. A cell that could not be checked
 against code or a test says `unverified` instead of guessing. Version 2 was reconciled against
 the pinned commit: a row whose evidence no longer holds changes its status or its limit.
 
@@ -20,8 +24,8 @@ the pinned commit: a row whose evidence no longer holds changes its status or it
 
 | Category | Used as a status | Meaning |
 | --- | --- | --- |
-| Stable | yes | Required for 0.1.0. The task has a complete path from data in to an export, an independent reader of that export runs in CI, and a test owns the row. A limit may be named in the row, but it does not remove the path. |
-| Conditional | yes | It works, but the path is incomplete or no independent reader has checked its output. It ships for 0.1.0, described by its limit. |
+| Stable | yes | Required for the release. The task has a complete path from data in to an export, an independent reader of that export runs in CI, and a test owns the row. A limit may be named in the row, but it does not remove the path. |
+| Conditional | yes | It works, but the path is incomplete or no independent reader has checked its output. It ships, described by its limit. |
 | Unsupported | yes | Nothing implements it. It is listed so that its absence reads as a decision rather than an omission. |
 | Unverified | yes | No test or CI job exercises it, so no claim is made either way. |
 | Approved future work | no | Unsupported today and accepted by a maintainer for a release after 0.1.0, and stated publicly in [Limitations](limitations.md#possible-future-work). The [deferrals](#approved-future-work) list them. |
@@ -178,16 +182,16 @@ every row.
 | Item | Status | Source |
 | --- | --- | --- |
 | Python, the interpreter the full test suite runs on | Stable | The `python` job in `.github/workflows/ci.yml` pins none: it runs the interpreter `uv` selects for the locked environment, and which one that is `unverified` |
-| Python 3.11 to 3.14, other interpreters | Conditional | `pyproject.toml`: `requires-python` is `>=3.11` and the classifiers list 3.11 to 3.14. These get the packaging tests only, plus the tracking smoke on 3.11 and 3.14. The server tests are not run on them: they crash on CPython 3.14 teardown, a note in `ci.yml` |
-| Python 3.15 | Conditional | Built and installed in CI's wheel matrix, but absent from the classifiers; the `mlflow` extra does not install on it yet. The README badges list it |
+| Python 3.11 to 3.14, other interpreters | Conditional | `pyproject.toml`: `requires-python` is `>=3.11` and the classifiers list 3.11 to 3.15. These get the packaging tests only, plus the tracking smoke on 3.11 and 3.14. The server tests are not run on them: they crash on CPython 3.14 teardown, a note in `ci.yml` |
+| Python 3.15 | Conditional | Declared in the classifiers and built and installed in CI's wheel matrix, with no other job on it; the `mlflow` extra does not install on it yet. The README badges list it |
 | Linux | Stable | Every CI job runs `ubuntu-latest` |
-| macOS and Windows, the base product | Unverified | The pure-Python wheel is not known to fail there, but no CI job runs on either (the wheel matrix lists `ubuntu-latest` only) and no installation was observed. A 0.1.0 limitation, not a support claim |
-| Linux arm64 and other non-x86_64 hardware | Unverified | Every observation was on Linux x86_64. A 0.1.0 limitation, not a support claim |
+| macOS and Windows, the base product | Unverified | The pure-Python wheel is not known to fail there, but no CI job runs on either (the wheel matrix lists `ubuntu-latest` only) and no installation was observed. A 0.2.0 limitation, not a support claim |
+| Linux arm64 and other non-x86_64 hardware | Unverified | Every observation was on Linux x86_64. A 0.2.0 limitation, not a support claim |
 | Local models on macOS Intel (x86_64) | Unsupported | The runtime is not installed there and a local model is refused with `UNSUPPORTED_PLATFORM`; a torch older than 2.10 is refused with `INFERENCE_SECURITY_RESTRICTED`. Use an HTTP connection to a model served elsewhere. See [local inference by platform](#local-inference-by-platform) |
 | Agent plugin launcher on Windows | Unsupported | A distinct, known limitation: the launcher refuses Windows by design (exit 2), so no plugin starts there whatever the state of the base product. macOS is unverified for the plugin, and cross-platform plugin conformance CI is not provided |
 | Claude Code, Codex CLI and Gemini CLI plugins | Conditional | Linux x86_64 only, installed and started through each client with a local stub model or an MCP client, never a real model; Gemini installs from the release archive and its published-release path is unrun. [Agent plugins](../../agent-plugins/README.md#install) |
 | Copilot CLI plugin | Unverified | Installs from the Claude Code marketplace file with its skills; whether the server starts and answers a tool call was not observed. [Agent plugins](../../agent-plugins/README.md#copilot-cli) |
-| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.1.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
+| Hashed install lock | Unsupported | The plugin launcher pins `visionset` only and leaves its dependency closure unhashed, by decision, and no hashed lock of the closure ships for 0.2.0; see [the agent plugin launcher](security.md#agent-plugin-launcher) |
 | Node 24 | Stable | `.nvmrc` and the CI frontend jobs |
 | Chromium | Stable | The only browser CI drives: the app, cycle, media and browser-inference suites run in Chromium |
 | Firefox and Safari | Unverified | No CI suite drives either. Video import needs WebCodecs, `OffscreenCanvas` and module workers, and refuses a browser without them ([ingest](ingest.md#in-the-browser)) |
@@ -288,7 +292,7 @@ beside the admitted verdict, not a block ([lineage](limitations.md#models), [adm
 
 ## Scope freezes and deferrals
 
-Outside the mandatory 0.1.0 scope, as set by epic #1310:
+Outside the mandatory scope of 0.1.0 and 0.2.0, as set by epic #1310 and carried forward by #1711:
 
 - ROS 2 and MCAP
 - synchronized multisensor data
@@ -303,12 +307,13 @@ and are not named there.
 
 ## Maintainer decisions
 
-Decided on 2026-12-01, for matrix version 2. Issue #1311 requires a documented maintainer decision
+Decided on 2026-12-01, for matrix version 2 and 0.1.0. The 0.2.0 candidate carries each decision forward
+unchanged; whether it stands is part of the maintainer's go/no-go. Issue #1311 requires a documented maintainer decision
 for any omission from the required baseline, and the evidence gap is what each decision weighed.
 
 ### Baseline tasks ratified as Conditional
 
-These four required baseline tasks ship in 0.1.0 as Conditional, not Stable. Their evidence gaps
+These four required baseline tasks ship as Conditional, not Stable. Their evidence gaps
 stay as the documented limitation in the [evidence table](#evidence-and-status). A new reader or
 a new tool changes the gap, and the status moves only by a later decision.
 
