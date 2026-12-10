@@ -49,6 +49,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [A model is offered as tuples, never as sets](a-model-is-offered-as-tuples-never-as-sets.md) | A checkpoint declares `(task, prompt, produces, modality)` tuples and never independent sets, so no cross-product is ever offered. One kernel relation yields compatibility, admission, runtime and weight verdicts as four separate answers, and every task list, plan and surface is a projection of it. Legacy single-capability declarations are adapted, not broken; unknown tuples fail closed. Amended (#1491): plan and run share one offer resolution, a proposal is stateless and checked on acceptance, and a model-made label records its checkpoint, revision, task, prompt kind and driver in one shared, content-addressed row. |
 
+## Text regions
+
+| Page | The rule |
+| --- | --- |
+| [A transcription is an attribute of a text region](a-transcription-is-an-attribute-of-a-text-region.md) | A text region is a `bbox`, `obb` or `polygon`, and its transcription is a per-annotation string attribute that the schema designates; text is never a geometry kind of its own. OCR stays unsupported, and an export that cannot carry a transcription is lossy for it. |
+
 ## Importing a dataset
 
 | Page | The rule |
