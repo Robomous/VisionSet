@@ -73,7 +73,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2880 to 2896 KiB for export class selection (#1659): the wheel measured 2950140
 #: bytes, 1020 bytes over the old ceiling, from the selection module, its filter and the
 #: CLI, MCP and REST options.
-MAX_WHEEL_BYTES = 2896 * 1024
+#: Raised from 2896 to 2912 KiB for the vignette augmentation (#1680): the wheel measured
+#: 2965643 bytes, 139 bytes over the old ceiling, from the operation, its driver and the
+#: regenerated wire shapes.
+MAX_WHEEL_BYTES = 2912 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
