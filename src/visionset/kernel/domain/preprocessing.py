@@ -1177,7 +1177,7 @@ class RecipeSpec(BaseModel):
                 if op not in LABEL_KEEPING_OPS and op is not AugmentOp.COARSE_DROPOUT:
                     raise ValueError(
                         f"mosaic and {op.value} cannot share a recipe: after a mosaic only steps "
-                        "that change pixel values, or coarse_dropout, may run"
+                        "that move no label, or coarse_dropout, may run"
                     )
             if self.balance is not None:
                 raise ValueError(

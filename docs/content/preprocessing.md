@@ -81,7 +81,7 @@ each `op` at most once; `coarse_dropout` after `rotate`, `translate`, `zoom`, `s
 hides is judged once and a later cut could cut away the part left showing; `object_safe_crop`
 before every step that moves a label - every op but the photometric ones - because it chooses its
 window from the labels where the resize left them; `mosaic` first among the `augment` steps, followed
-only by steps that change pixel values or by `coarse_dropout`, because it composes the images where
+only by steps that move no label or by `coarse_dropout`, because it composes the images where
 the resize left them, and a recipe holding it takes no `balance`; an `augment` step needs `variants_per_asset` of at least 1; and
 `variants_per_asset` (0 to 8) needs at least one `augment` step. `target` records which export
 target's hints the recipe was written from and is informational - nothing resolves it, and a
@@ -665,7 +665,7 @@ sequence or track identity. Every other geometry, task or format is refused, nev
   annotation it came from, one donor's label placed in two bases' variants is two labels, and the
   ids are the same on every export.
 - **Ordering.** `mosaic` is the first `augment` step, preceded only by the resize. After it only
-  steps that change pixel values and `coarse_dropout` may run; any other spatial step is refused
+  steps that move no label and `coarse_dropout` may run; any other spatial step is refused
   by the recipe, since it would move labels the mosaic has already placed. A recipe holding it
   takes no `balance`, which counts a variant as a copy of one image's labels, and a mosaic variant
   holds four images'.
