@@ -391,6 +391,7 @@ CLI_JSON: dict[str, Any] = {
     "inference accept": shapes.ProposalAcceptance,
     "inference check-integrity": mcp_inference.IntegrityCounts,
     "inference create": shapes.Connection,
+    "inference delete": mcp_inference.ConnectionDeleted,
     "inference download": shapes.Connection,
     "inference list": shapes.Page[shapes.Connection],
     "inference plan": shapes.PreLabelPlan,

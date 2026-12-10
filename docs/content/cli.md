@@ -1075,6 +1075,9 @@ It removes nothing from the shared cache; damaged files are replaced only by
 `download --repair` ([Repairing damaged files](inference.md#repairing-damaged-files)).
 Its `--json` is `{connection_id, files_checked, bytes_read}`, the same document the MCP tool
 answers and the REST background job records as its `result`.
+`delete --json` prints `{"deleted": <the connection as it was>}`, as `delete_inference_connection` does, and
+does not ask: without `--yes` it is refused with `CONFIRMATION_REQUIRED` and removes nothing, and an unknown
+connection carries `INFERENCE_CONNECTION_NOT_FOUND`.
 
 `test-endpoint` asks an `http` connection's endpoint what it answers — one request to the URL the
 connection names — and records what the endpoint declared on the row. It prints the recorded

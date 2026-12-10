@@ -893,3 +893,18 @@ def test_the_device_refusal_hint_is_a_command_that_works_on_an_fp16_connection(
     )
     argv = shlex.split(command.replace("<connection>", "local-gd"))[1:]
     assert run(root, *argv).exit_code == 0, run(root, *argv).output
+
+
+def test_delete_json_reports_the_removed_connection(root: Path) -> None:
+    ok(root, *LOCAL)
+    answer = payload(root, "inference", "delete", "local-gd", "--yes", "--json")
+    assert answer["deleted"]["name"] == "local-gd"
+    assert _stored(root) == []
+
+
+def test_delete_json_without_yes_refuses_and_removes_nothing(root: Path) -> None:
+    ok(root, *LOCAL)
+    result = run(root, "inference", "delete", "local-gd", "--json")
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "CONFIRMATION_REQUIRED"
+    assert _stored(root) == ["local-gd"]

@@ -47,6 +47,7 @@ from visionset.inference import (
 )
 from visionset.jobs import weights as weights_job
 from visionset.jobs.inline import Surface, tracked_run
+from visionset.kernel import ConfirmationRequired
 from visionset.kernel.domain import (
     ConnectionType,
     InferenceConnection,
@@ -553,11 +554,13 @@ def inference_test_endpoint(
 def inference_delete(
     connection: ConnectionArgument,
     yes: Annotated[bool, typer.Option("--yes", "-y", help="Do not ask.")] = False,
+    json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
     """Remove a connection. Annotations keep the model provenance they recorded.
 
-    Asks first unless --yes is given.
+    Asks first unless --yes is given; with --json it does not ask and, without
+    --yes, refuses with CONFIRMATION_REQUIRED and removes nothing.
     """
     # The prompt is this surface's courtesy rather than a domain rule: what is
     # destroyed is a configuration, not work, so the kernel takes no confirmation.
@@ -565,6 +568,11 @@ def inference_delete(
         connections = InferenceConnectionService(service)
         found = connections.resolve(connection)
         if not yes:
+            if json_out:
+                raise ConfirmationRequired(
+                    f"deleting connection {found.name!r} removes this configuration; "
+                    "annotations keep their model provenance; pass --yes to proceed"
+                )
             typer.confirm(
                 f"Delete connection {found.name!r}? Annotations keep their model "
                 "provenance; only this configuration is removed.",
@@ -572,6 +580,9 @@ def inference_delete(
             )
         connections.delete(found.id)
         removed = found.name
+    if json_out:
+        document({"deleted": wire.connection(found)})
+        return
     note(f"Deleted connection {removed!r}.")
 
 
