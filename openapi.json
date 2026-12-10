@@ -1094,7 +1094,8 @@
           "object_safe_crop",
           "mosaic",
           "fog",
-          "perspective"
+          "perspective",
+          "chromatic_aberration"
         ],
         "title": "AugmentOp",
         "type": "string"
