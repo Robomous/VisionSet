@@ -279,11 +279,11 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Import contracts | `uv run lint-imports` | `python` |
 | Kernel type-safety (strict) | `uv run mypy src/visionset/kernel` — the kernel and nothing else; the script runs `uv run mypy src/visionset`, well over twice as many files | `python` |
 | Lint/format | `uv run ruff check .` / `uv run ruff format .` | `python` |
-| Agent-plugin bundle | `bash scripts/check.sh agent-plugins` — the contract tests under `agent-plugins/tests/` on a bare Python 3.11 (`-I -S`, so a non-stdlib import in the runtime fails), the manifest drift and schema checks, and ruff and strict mypy over the tree. The rules they hold are in [An agent plugin wraps the installed CLI](docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md); CI runs it as `agent plugins` | `agent-plugins` |
+| Agent-plugin bundle | `bash scripts/check.sh agent-plugins` — the contract tests under `agent-plugins/tests/` on a bare Python 3.11 (`-I -S`, so a non-stdlib import in the runtime fails), the manifest drift and schema checks, and ruff and strict mypy over the tree. The rules they hold are in [An agent plugin wraps the installed CLI](docs/content/architecture/decisions/an-agent-plugin-wraps-the-installed-cli.md); CI runs it as `agent plugins` and, for the `*_real` modules, `agent plugins (real processes)` (`VISIONSET_AGENT_PLUGIN_TESTS=fast` or `real` selects a half) | `agent-plugins` |
 | Frontend build + tests | `pnpm -r build && pnpm test` — **no browser at all**; anything only chromium can see passes here | `frontend` |
 | Frontend lint | `pnpm -r lint` — **after** a build: `frontend/app` resolves the four libraries through their `dist/`, so its typecheck has no declarations until they are built | `frontend` |
 | Annotator headless boundary | `pnpm --filter @visionset/annotator lint` | part of `frontend` (`pnpm -r lint`) |
-| Published-package tarballs (Node ESM) | `bash scripts/verify_npm_packages.sh` — packs `@visionset/annotator` and `@visionset/ui-core`, installs the tarballs into a lone project outside the workspace (no `pnpm-workspace.yaml` above it), and imports them under Node's native ESM resolver and a `nodenext` TypeScript consumer. `pnpm -r build` alone never catches an unresolvable relative import, because `frontend/app` reaches both packages through a pnpm symlink into their `dist/`, not through package `exports` (#839) | — CI (part of `frontend` job) |
+| Published-package tarballs (Node ESM) | `bash scripts/verify_npm_packages.sh` — packs `@visionset/annotator` and `@visionset/ui-core`, installs the tarballs into a lone project outside the workspace (no `pnpm-workspace.yaml` above it), and imports them under Node's native ESM resolver and a `nodenext` TypeScript consumer. `pnpm -r build` alone never catches an unresolvable relative import, because `frontend/app` reaches both packages through a pnpm symlink into their `dist/`, not through package `exports` (#839) | — CI (part of the `frontend` check) |
 | Annotator end-to-end (chromium) | `pnpm --filter @visionset/app e2e` (needs `playwright install chromium` once) | `browser` |
 | Browser cycle (chromium) | `pnpm --filter @visionset/app cycle` — the whole product against a real `visionset server`; needs `uv sync` and `playwright install chromium`. Repeatable in one workspace: `--repeat-each=N` costs one build rather than N | `browser` |
 | Annotator benchmark (manual) | `pnpm --filter @visionset/app bench` — frame times, recorded not gated | — manual |
@@ -296,7 +296,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Inference smoke (the default runtime) | `uv sync` then `VISIONSET_REQUIRE_LOCAL_INFERENCE=1 uv run pytest tests/inference tests/architecture/test_optional_runtime.py tests/server/test_inference.py tests/server/test_suggest.py tests/cli/test_inference_commands.py tests/jobs/test_weights_job.py -rs`. The **with-runtime** half of the matrix — see [the two halves](#the-two-halves-of-the-inference-matrix) below. The runtime is a default dependency, so a plain `uv sync` already has it (roughly 3 GB of CUDA wheels on Linux x86_64); CI's `inference-smoke` job runs it | — CI |
 | Tracking smoke (mlflow extra) | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW=1 uv run pytest tests/tracking tests/jobs/test_job_tracking.py tests/jobs/test_job_tracking_spawn.py tests/architecture/test_optional_runtime.py tests/architecture/test_kernel_purity.py -rs`, and `uv sync` again afterwards. The tests that need the MLflow client skip on a base install; this runs them against a loopback server of their own. See [tracking.md](docs/content/tracking.md) | — CI |
 | Tracking against a real server | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW_SERVER=1 uv run pytest tests/tracking/test_tracking_real_server.py -rs`. Needs Docker: it starts the `mlflow` profile of `docker/compose.yaml` under a throwaway project name, on a free loopback port, and removes it and its volume afterwards. Covers run status, metrics and tags read back through MLflow's own client, and basic, bearer and client-certificate authentication over TLS through a proxy with a certificate generated for the run. Skips without the variable; with it, a missing Docker or client fails | — CI (`tracking-smoke`, one Python) |
-| Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it, then runs one workflow, REST auth, import consent and a queued-job cancel through the installed wheel. The build writes `dist/SHA256SUMS`, which the tests and `wheel-python-versions` verify. Opt-in locally (it costs about a minute); CI's `wheel` job runs it and uploads the artifact | — CI |
+| Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it, then runs one workflow, REST auth, import consent and a queued-job cancel through the installed wheel. The build writes `dist/SHA256SUMS`, which the tests and `wheel-python-versions` verify. Opt-in locally (it costs about a minute); CI's `wheel build` job builds and uploads the artifact, and `wheel` installs that artifact and runs the tests | — CI |
 | The 30-minute flow | `uv run python examples/thirty_minute_flow.py` — the vision document's success metric end to end. CI's `30-minute flow (wheel, end to end)` job runs it from the **installed wheel** in an empty venv, with `ultralytics` required there | — CI |
 | Version sync | `pnpm version:check` | `generated` |
 | OpenAPI contract | `uv run python scripts/export_openapi.py` (commit the diff) | `generated` |
@@ -316,8 +316,8 @@ configuration's, so a single test or a single module runs the ordinary way with 
 output.
 
 `auto` rather than a fixed worker count, because a number picked for a twenty-core desktop
-would make the gate *slower* on a four-core laptop. CI's `python` job passes `-n auto` too,
-which resolves to its runner's own core count for the same reason.
+would make the gate *slower* on a four-core laptop. CI's `python` check passes `-n auto` too, in
+each of its three shards, which resolves to the runner's own core count for the same reason.
 
 ## The two machine-enforced boundaries
 
@@ -459,13 +459,13 @@ lockfile out of step with `package.json` is fixed by a reviewed `pnpm install`, 
 foreign `node_modules` by `rm -rf node_modules` in this checkout and a rerun. The Python build
 backend is still resolved under the cool-down by `scripts/cooldown.sh`.
 
-CI's `wheel` job runs both and uploads `dist/*` from every build, so there is always
+CI's `wheel build` job runs it and uploads `dist/*` from every build, so there is always
 something installable to hand somebody.
 
 ### The release gate
 
-`30-minute flow (wheel, end to end)` is the check the beta cannot ship without: it builds the
-wheel, installs it into an empty environment, and drives video → 50 boxes → release → YOLO export
+`30-minute flow (wheel, end to end)` is the check the beta cannot ship without: it takes the
+wheel `wheel build` built, installs it into an empty environment, and drives video → 50 boxes → release → YOLO export
 → a trainer loading the result. It runs whenever the Python or frontend files it depends on change, and in full on every push to `main`.
 
 It is **already a required status**. Most `ci.yml` jobs are required; the ones that are not
@@ -495,6 +495,12 @@ updating the ruleset leaves every pull request blocked on a check that will neve
 CI, and a merge that simply never becomes available. And a job that does not report on every pull
 request must never be required at all, which is why `annotator bench (chromium, manual)` is absent:
 being `workflow_dispatch`-only, it never runs on a pull request, so a required context would never be reported by one.
+
+Four required contexts are aggregator jobs that keep a name while the work behind it is split: `python` (three pytest shards),
+`frontend` (build and lint, and two test shards), `annotator e2e (chromium)` (two Playwright shards) and
+`wheel across Python (3.14, ubuntu-latest)`, which reports the `wheel` job, already pinned to 3.14 and running the same
+leg. Each runs on every pull request and fails when any part failed, was cancelled, or skipped although its group changed.
+`tests/scripts/ci_path_filters.test.mjs` holds the required list and fails when a context is rendered by no job, or by two.
 
 ### Which checks a change wakes
 

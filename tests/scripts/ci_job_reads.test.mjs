@@ -94,6 +94,9 @@ function pnpmDirs(line) {
   return ["."];
 }
 
+/** What a vitest run loads: the test files and the helpers and fixtures they import. */
+const VITEST_FILES = /(\.test\.(ts|tsx|mjs)|\/testing\/.*\.tsx?|_fixture\.ts)$/;
+
 /** Tracked files a `run:` command executes or collects. */
 function filesOf(line, depth = 0) {
   const files = new Set();
@@ -110,7 +113,7 @@ function filesOf(line, depth = 0) {
       .filter((f) => /^tests\/scripts\/[^/]+\.test\.mjs$/.test(f) && !skip.some((k) => f.includes(k)))
       .forEach((f) => files.add(f));
   }
-  for (const m of line.matchAll(/\b(?:node|python3?|bash|sh)\s+(?:--test\s+)?(?:--\S+\s+)*((?:scripts|tests|examples)\/[^\s;&|)]+)/g)) {
+  for (const m of line.matchAll(/\b(?:node|python3?|bash|sh)\s+(?:--test\s+)?(?:--\S+\s+)*["']?((?:scripts|tests|examples)\/[^\s;&|)"']+)/g)) {
     const target = m[1];
     if (target.includes("*")) {
       const re = new RegExp("^" + target.replace(/[.]/g, "\\.").replace(/\*/g, "[^/]*") + "$");
@@ -118,10 +121,10 @@ function filesOf(line, depth = 0) {
     } else add(target, /\.(py|mjs|sh)$/);
   }
   if (/\bpnpm test$/.test(line)) {
-    add("frontend", /(\.test\.(ts|tsx|mjs)|\/testing\/.*\.tsx?|_fixture\.ts)$/);
+    add("frontend", VITEST_FILES);
     tracked.filter((f) => /^tests\/scripts\/.*\.test\.mjs$/.test(f)).forEach((f) => files.add(f));
   } else {
-    const pnpm = /\bpnpm\s+((?:(?:-r|--recursive|--filter\s+\S+|--dir\s+\S+|--if-present)\s+)*)(?:run\s+)?([A-Za-z][\w:-]*)\s*$/.exec(line);
+    const pnpm = /\bpnpm\s+((?:(?:-r|--recursive|--filter\s+\S+|--dir\s+\S+|--if-present)\s+)*)(?:run\s+)?([A-Za-z][\w:-]*)(?:\s+--[\w-]+(?:=\S+)?)*\s*$/.exec(line);
     if (pnpm && depth < 3 && !/^(install|exec|dlx|add|audit|sbom|store)$/.test(pnpm[2])) {
       for (const dir of pnpmDirs(pnpm[0])) {
         const script = packageJson(dir)?.scripts?.[pnpm[2]];
@@ -129,7 +132,7 @@ function filesOf(line, depth = 0) {
         for (const part of script.split(/&&|;/).map((c) => c.trim())) {
           filesOf(part, depth + 1).forEach((f) => files.add(f));
           const base = dir === "." ? "frontend" : dir;
-          if (/\bvitest\b/.test(part)) add(base, /\.test\.(ts|tsx|mjs)$/);
+          if (/\bvitest\b/.test(part)) add(base, VITEST_FILES);
           if (/\bplaywright\b/.test(part)) add(base, /\.spec\.(ts|tsx)$/);
         }
       }
@@ -270,4 +273,9 @@ test("matrix commands, pnpm scripts, imports and conftest files are all followed
   assert.ok(filesOfJob("e2e").size > 0, "the e2e matrix commands scan nothing");
   assert.ok(filesOfJob("annotator-e2e").size > 0, "pnpm e2e resolves to no spec files");
   assert.ok(filesOfJob("python").has("tests/conftest.py"), "conftest.py is not followed");
+  assert.ok(filesOfJob("frontend-test").has("tests/scripts/ci_job_reads.test.mjs"), "pnpm test:scripts resolves to no script tests");
+  assert.ok(
+    [...filesOfJob("frontend-test")].some((f) => /^frontend\/ui-core\/.*\.test\.tsx?$/.test(f)),
+    "the ui-core shards resolve to no test files",
+  );
 });

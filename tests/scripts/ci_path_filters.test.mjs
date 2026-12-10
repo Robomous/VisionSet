@@ -265,6 +265,81 @@ test("every gated step opens the gate when the changes job failed", () => {
   }
 });
 
+// The `main` ruleset's required status contexts (`gh api repos/:owner/:repo/rulesets/<id>`).
+// A context no job renders leaves every pull request waiting on a check that never reports;
+// two jobs rendering one context would let either answer for the other.
+const REQUIRED_CONTEXTS = [
+  "path groups",
+  "python",
+  "frontend",
+  "e2e (cli)",
+  "e2e (http)",
+  "e2e (mcp)",
+  "annotator e2e (chromium)",
+  "browser cycle (chromium)",
+  "OpenAPI contract drift gate",
+  "format smoke (ultralytics, pycocotools)",
+  "dev image (docker/api.Dockerfile)",
+  "wheel (build, install, serve)",
+  "30-minute flow (wheel, end to end)",
+  "docs site",
+  "inference smoke (transformers, torch on cpu)",
+  "dependency review",
+  "wheel across Python (3.11, ubuntu-latest)",
+  "wheel across Python (3.12, ubuntu-latest)",
+  "wheel across Python (3.13, ubuntu-latest)",
+  "wheel across Python (3.14, ubuntu-latest)",
+];
+
+/** The check names a job renders: its `name:`, with each `matrix.<key>` expanded from its strategy. */
+function rendered({ id, text }) {
+  const name = /^ {4}name: (.+)$/m.exec(text)?.[1] ?? id;
+  const strategy = text
+    .split("\n    steps:\n")[0]
+    .split("\n")
+    .filter((line) => !line.trimStart().startsWith("#"))
+    .join("\n");
+  const unquote = (value) => value.trim().replace(/^"(.*)"$/, "$1");
+  const values = (key) => {
+    const list = new RegExp(`^ {8}${key}: \\[(.+)\\]$`, "m").exec(strategy);
+    if (list) return list[1].split(",").map(unquote);
+    return [...strategy.matchAll(new RegExp(`^ {10}- ${key}: (.+)$`, "gm"))].map((m) => unquote(m[1]));
+  };
+  let names = [name];
+  for (const [placeholder, key] of name.matchAll(/\$\{\{ matrix\.([\w-]+) \}\}/g)) {
+    const options = values(key);
+    assert.ok(options.length > 0, `${id}: no matrix values for ${key}`);
+    names = names.flatMap((n) => options.map((v) => n.replace(placeholder, v)));
+  }
+  return names;
+}
+
+test("every required status context is rendered by exactly one job", () => {
+  const producers = new Map();
+  for (const job of jobs()) for (const name of rendered(job)) producers.set(name, [...(producers.get(name) ?? []), job.id]);
+  assert.deepEqual(rendered(jobs().find((j) => j.id === "e2e")), ["e2e (http)", "e2e (cli)", "e2e (mcp)"]);
+  for (const context of REQUIRED_CONTEXTS) {
+    assert.equal((producers.get(context) ?? []).length, 1, `'${context}' is rendered by: ${producers.get(context) ?? "no job"}`);
+  }
+});
+
+test("a job that reads the result of the jobs it needs reads every one of them", () => {
+  // An aggregator that stands in for a required context must judge all of its parts:
+  // one it forgot to read could fail and leave the context green.
+  for (const { id, text } of jobs()) {
+    if (!/needs(?:\.[a-z0-9-]+|\['[a-z0-9-]+'\])\.result/.test(text.replace(/needs\.changes\.result/g, ""))) continue;
+    const needs = /^ {4}needs: (?:\[(.+)\]|(\S+))$/m.exec(text);
+    const parts = (needs[1] ?? needs[2]).split(",").map((n) => n.trim()).filter((n) => n !== "changes");
+    for (const part of parts) {
+      assert.ok(
+        text.includes(`needs.${part}.result`) || text.includes(`needs['${part}'].result`),
+        `${id} reads some needed results but not ${part}'s`,
+      );
+    }
+    assert.match(text, /^ {4}if: \$\{\{ !cancelled\(\) \}\}$|^ {4}if: \$\{\{ !cancelled\(\) && /m, `${id} must run when a part failed`);
+  }
+});
+
 test("the coverage checker passes on the tree as committed", () => {
   execFileSync("node", ["scripts/check_ci_path_coverage.mjs"], { cwd: ROOT, stdio: "pipe" });
 });
