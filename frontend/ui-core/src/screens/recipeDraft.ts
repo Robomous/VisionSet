@@ -382,6 +382,7 @@ const OP_WORDS: Partial<Record<AugmentOp, string>> = {
   random_resized_crop: "resized crop",
   object_safe_crop: "object-safe crop",
   mosaic: "mosaic",
+  fog: "fog",
 };
 
 /** A spec in one line: `letterbox 640×640 · flip, brightness/contrast · 2 variants`. */

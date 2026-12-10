@@ -61,6 +61,7 @@ from visionset.kernel.domain.preprocessing_plan import (
     ChannelShiftDraw,
     CoarseDropoutDraw,
     DownscaleDraw,
+    FogDraw,
     GammaDraw,
     GaussianBlurDraw,
     GrayscaleDraw,
@@ -265,7 +266,9 @@ class AugmentLoss(BaseModel):
 
     ``annotation_id`` is the manifest annotation the variant's copy came from
     and ``op`` the step that cut it. A copy cut down by one step and cut away by
-    a later one is recorded once, as dropped by the later step.
+    a later one is recorded once, as dropped by the later step. An ``obscures``
+    op keeps an image-level tag whole and records it as kept, because its class
+    may name the visibility the op changed.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -818,6 +821,8 @@ def _variant_file(
                 | VignetteDraw()
             ):
                 pass
+            case FogDraw():
+                _obscured_tags(labels, step.op, losses=losses)
             case unreachable:
                 assert_never(unreachable)
     return TransformedFile(
@@ -1017,6 +1022,18 @@ def _occluded_labels(
             losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
         kept.append((annotation, geometry))
     return kept
+
+
+def _obscured_tags(
+    labels: list[tuple[ManifestAnnotation, Geometry]],
+    op: AugmentOp,
+    *,
+    losses: dict[UUID, AugmentLoss],
+) -> None:
+    """Record every image-level tag kept under a haze, whose class may name the weather it hid."""
+    for annotation, geometry in labels:
+        if isinstance(geometry, ClassificationGeometry) and annotation.id not in losses:
+            losses[annotation.id] = AugmentLoss(annotation_id=annotation.id, op=op, dropped=False)
 
 
 def _occluded(

@@ -4828,7 +4828,7 @@ class RecipeCountsOut(BaseModel):
     `train_images`, `val_images` and `test_images` count each fold's files, a
     train image's variants included, and are null for a release published
     without a split. `augment_dropped_labels` and `augment_clipped_labels`
-    count the variant copies a lossy augmentation cuts away or down.
+    count the variant copies an augmentation cuts away, or cuts down or hazes.
     `estimated_bytes` is an estimate, not a count: the recorded sizes of the
     source blobs summed over the files written, null when one is missing.
     """

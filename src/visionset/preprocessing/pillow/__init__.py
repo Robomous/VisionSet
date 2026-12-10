@@ -40,6 +40,7 @@ from visionset.kernel.domain import (
     ChannelShiftDraw,
     CoarseDropoutDraw,
     DownscaleDraw,
+    FogDraw,
     GammaDraw,
     GaussianBlurDraw,
     GrayscaleDraw,
@@ -300,6 +301,7 @@ class PillowAugmentDriver:
             AugmentOp.RANDOM_RESIZED_CROP,
             AugmentOp.OBJECT_SAFE_CROP,
             AugmentOp.MOSAIC,
+            AugmentOp.FOG,
         )
     )
 
@@ -436,6 +438,8 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
         case VignetteDraw(strength=strength):
             return _on_bands(source, lambda one: _vignetted(one, strength), whole=True)
+        case FogDraw(density=density):
+            return _on_bands(source, lambda one: _hazed(one, density), whole=True)
         case MosaicDraw():
             raise AssertionError("a mosaic draw is applied with its donors before this")
         case (
@@ -594,6 +598,15 @@ def _vignetted(colour: Image.Image, strength: float) -> Image.Image:
         )
     darker = ImageEnhance.Brightness(colour).enhance(1.0 - strength)
     return Image.composite(darker, colour, ramp)
+
+
+#: The grey level every band is blended toward under fog, a light neutral haze.
+_HAZE: Final = 200
+
+
+def _hazed(colour: Image.Image, density: float) -> Image.Image:
+    haze = Image.new(colour.mode, colour.size, (_HAZE,) * len(colour.getbands()))
+    return Image.blend(colour, haze, density)
 
 
 def _shadowed(colour: Image.Image, strength: float, degrees: float) -> Image.Image:

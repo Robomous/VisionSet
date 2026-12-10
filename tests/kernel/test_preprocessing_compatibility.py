@@ -101,6 +101,7 @@ PIXEL_VALUE = (
     AugmentOp.DOWNSCALE,
     AugmentOp.SHADOW,
     AugmentOp.VIGNETTE,
+    AugmentOp.FOG,
 )
 
 #: The affine ops after rotate: the kinds each one cannot carry, without a target.
@@ -184,6 +185,8 @@ CUTTABLE: dict[AugmentOp, frozenset[LabelKind]] = {
         - refused
         for op, refused in SPATIAL.items()
     },
+    # A haze can falsify an image-level class naming the weather or visibility.
+    AugmentOp.FOG: frozenset({LabelKind.CLASSIFICATION}),
 }
 
 TARGETS: tuple[Task | None, ...] = (

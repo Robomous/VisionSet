@@ -101,6 +101,11 @@ const OP_COPY: Partial<
     effect: "Its boxes move with the tile they land in.",
     body: "Each variant is four training images in a 2×2 grid, so it needs at least four, and runs before any step that moves a label. Boxes under the share kept, or cut by their tile, are dropped or trimmed, so the export asks first. Only boxes, written as YOLO, COCO or VOC. The preview shows the original only.",
   },
+  fog: {
+    label: "Fog",
+    title: "Veils the picture in a light grey haze",
+    body: "Image-level tags are kept, but a haze can make a tag such as clear or sunny untrue, so the export asks first.",
+  },
 };
 
 const FAMILY_WORDS: Record<AugmentFamily, string> = {
@@ -114,6 +119,7 @@ const SEMANTICS_WORDS: Record<SemanticEffect, string> = {
   reorients: "Its labels turn with it.",
   recolors: "Its labels stay where they are, but a class defined by its colour, such as a traffic light's state, may not survive.",
   occludes: "Its labels stay where they are, but parts of the picture are hidden.",
+  obscures: "Its labels stay where they are, but a class naming the weather or visibility may not survive.",
 };
 
 export interface OpWords {

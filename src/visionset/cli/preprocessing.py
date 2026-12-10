@@ -831,7 +831,8 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
     if counts.augment_dropped_labels or counts.augment_clipped_labels:
         note(
             f"A lossy augmentation cuts {counts.augment_dropped_labels} variant label(s) away "
-            f"and {counts.augment_clipped_labels} down; the export needs --allow-lossy."
+            f"and {counts.augment_clipped_labels} down or under a haze; the export needs "
+            "--allow-lossy."
         )
 
 

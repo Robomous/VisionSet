@@ -1267,6 +1267,60 @@ def test_coarse_dropout_counts_the_same_hidden_copies_before_and_after_writing(
     fixture.close()
 
 
+FOGGED = RecipeSpec(target=None, steps=(AugmentStep(op=AugmentOp.FOG),), variants_per_asset=2)
+
+
+def test_fog_asks_consent_for_every_hazed_tag_and_leaves_boxes_alone(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [SIGN, SCENE])
+    batch = fixture.batches.create(fixture.project.id, "hazed", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id, [_box(asset_id), _annotation(asset_id, "scene", ClassificationGeometry())]
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+    release = fixture.releases.publish(fixture.dataset_id, "v1", split=SPLIT)
+    dest = tmp_path / "out"
+
+    with pytest.raises(LossyExportNotConsented, match="fog augmentation") as caught:
+        fixture.releases.require_export_consent(
+            release.id, ImageWriter(), allow_lossy=False, recipe=FOGGED
+        )
+    assessed = fixture.releases.assess_recipe(release.id, ImageWriter(), FOGGED)
+    result = fixture.releases.export(
+        release.id,
+        ImageWriter(),
+        dest,
+        allow_lossy=True,
+        recipe=FOGGED,
+        drivers=drivers_of(MarkingDriver()),
+    )
+
+    assert caught.value.compatibility == result.compatibility
+    train = len(assign_split(SPLIT, fixture.releases.manifest(release.id).assets).train)
+    hazed = [
+        (one["label_class"], one["status"], one["annotations"], one["reason"])
+        for one in _report(dest)["classes"]
+        if one["augmented_by"] == "fog"
+    ]
+    assert [(name, status, count) for name, status, count, _ in hazed] == [
+        ("scene", "degraded", 2 * train)
+    ]
+    assert "hazes" in hazed[0][3]
+    assert assessed.counts is not None
+    assert (assessed.counts.augment_dropped_labels, assessed.counts.augment_clipped_labels) == (
+        0,
+        2 * train,
+    )
+    fixture.close()
+
+
 #: A move, a zoom and a crop, which between them cut the whole-canvas box on
 #: most variants and leave the centred one alone or cut it away.
 MOVED = RecipeSpec(

@@ -28,8 +28,8 @@ class RecipeCounts(BaseModel):
     ``None`` for a release published without a split. ``dropped_labels`` and
     ``clipped_labels`` count the release's own labels a cropping resize cuts
     away or cuts down. ``augment_dropped_labels`` and ``augment_clipped_labels``
-    count the variant copies a lossy augmentation cuts away or cuts down, over
-    every augmented variant.
+    count the variant copies an augmentation cuts away, or cuts down or hazes
+    (an image-level tag under ``fog``), over every augmented variant.
 
     ``estimated_bytes`` is an **estimate**, unlike every count above it: the
     sum, over the files the export writes, of the recorded byte size of the

@@ -91,7 +91,10 @@ ALLOWLIST: dict[str, int] = {
     # hashes, draws, label views and pixel digests must never change afterwards. The spatial and
     # crop operations (#1241, #1242) took it from 199.5 KB, already grouped to stay under the
     # default limit, to 214 KiB; splitting it would only move the same bytes into a second file.
-    "tests/fixtures/augmentation_goldens.json": 256 * 1024,
+    #
+    # Raised from 256 to 288 KiB for fog (#1681): its one recipe adds 3.7 KB, against 3.1 KB of
+    # headroom left after vignette (#1680).
+    "tests/fixtures/augmentation_goldens.json": 288 * 1024,
 }
 """Path -> its own ceiling. An entry here is a deliberate exception and owes a reason above it;
 an exemption raises the limit for one file, it never removes it."""

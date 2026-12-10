@@ -43,6 +43,7 @@ from visionset.kernel.domain.preprocessing import (
     HOLES,
     MAX_ASPECT,
     MAX_DEGREES,
+    MAX_DENSITY,
     MAX_GAMMA,
     MAX_HUE,
     MAX_LENGTH,
@@ -309,6 +310,16 @@ class VignetteDraw(BaseModel):
     strength: float = Field(gt=0.0, lt=1.0, allow_inf_nan=False)
 
 
+class FogDraw(BaseModel):
+    """The share each pixel is blended toward the haze by."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    op: Literal[AugmentOp.FOG] = AugmentOp.FOG
+    version: int = Field(default=1, ge=1)
+    density: float = Field(gt=0.0, le=0.7, allow_inf_nan=False)
+
+
 class TranslateDraw(BaseModel):
     """How far one variant moves, as shares of the canvas's width and height, and its fill."""
 
@@ -491,7 +502,8 @@ StepDraw = Annotated[
     | RandomCropDraw
     | RandomResizedCropDraw
     | ObjectSafeCropDraw
-    | MosaicDraw,
+    | MosaicDraw
+    | FogDraw,
     Field(discriminator="op"),
 ]
 """What one augmentation step drew for one variant, discriminated by ``op``."""
@@ -1313,6 +1325,11 @@ def sample_step(
                     "was given"
                 )
             return _mosaic(step, seed, mosaic)
+        case AugmentOp.FOG:
+            density = _parameter(step, MAX_DENSITY)
+            if seed != SHOWCASE_SEED:
+                density = _open_below(step_stream(seed, step), 0, density)
+            return FogDraw(version=step.version, density=density)
         case _:
             assert_never(step.op)
 

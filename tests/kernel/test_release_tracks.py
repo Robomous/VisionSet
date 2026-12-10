@@ -459,7 +459,8 @@ def test_a_crop_that_drops_an_observed_annotation_drops_its_observation() -> Non
     assert Manifest.model_validate_json(canonical_bytes(handed)) == handed
 
 
-def test_an_augmented_variant_never_observes_a_track() -> None:
+@pytest.mark.parametrize("op", [AugmentOp.HFLIP, AugmentOp.FOG], ids=str)
+def test_an_augmented_variant_never_observes_a_track(op: AugmentOp) -> None:
     asset, kept, _ = _cropped_asset()
     track = ManifestTrack(
         id=uuid4(),
@@ -474,7 +475,7 @@ def test_an_augmented_variant_never_observes_a_track() -> None:
     manifest = Manifest(schema_version=1, assets=(asset,), tracks=(track,))
     spec = RecipeSpec(
         target=None,
-        steps=(AugmentStep(op=AugmentOp.HFLIP),),
+        steps=(AugmentStep(op=op),),
         variants_per_asset=2,
     )
 

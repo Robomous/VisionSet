@@ -88,6 +88,7 @@ IN_RANGE: dict[AugmentOp, Callable[[StepDraw], bool]] = {
         0.0 < d.strength <= 0.5 and 0.0 <= d.degrees < 360.0  # type: ignore[union-attr]
     ),
     AugmentOp.VIGNETTE: lambda d: 0.0 < d.strength <= 0.4,  # type: ignore[union-attr]
+    AugmentOp.FOG: lambda d: 0.0 < d.density <= 0.3,  # type: ignore[union-attr]
     AugmentOp.COARSE_DROPOUT: lambda d: (
         len(d.holes) == 4  # type: ignore[union-attr]
         and d.fill == 0  # type: ignore[union-attr]
@@ -121,6 +122,7 @@ def test_a_showcase_draw_is_each_step_at_its_declared_strength() -> None:
     assert showcase(AugmentOp.DOWNSCALE, min_scale=0.25).scale == 0.25  # type: ignore[union-attr]
     assert showcase(AugmentOp.SHADOW, max_strength=0.7).strength == 0.7  # type: ignore[union-attr]
     assert showcase(AugmentOp.VIGNETTE, max_strength=0.7).strength == 0.7  # type: ignore[union-attr]
+    assert showcase(AugmentOp.FOG, max_density=0.6).density == 0.6  # type: ignore[union-attr]
     dropout = showcase(AugmentOp.COARSE_DROPOUT, holes=2, max_size=0.3)
     assert isinstance(dropout, CoarseDropoutDraw)
     assert [(hole.width, hole.height) for hole in dropout.holes] == [(0.3, 0.3)] * 2
@@ -184,13 +186,20 @@ def test_a_pixel_value_op_moves_no_label_and_keeps_every_geometry(op: AugmentOp)
     for manifest in (flat, three_d):
         view = transform_manifest(manifest, _spec(AugmentStep(op=op)), TRAIN)
         base, *variants = view.files
+        hazed_tags = [
+            (UUID(one.id), op, False)
+            for one in base.annotations
+            if op is AugmentOp.FOG and isinstance(one.geometry, ClassificationGeometry)
+        ]
         assert len(variants) == 3
         for variant in variants:
             assert [one.geometry for one in variant.annotations] == [
                 one.geometry for one in base.annotations
             ]
             assert (variant.width, variant.height) == (base.width, base.height)
-            assert variant.augment_losses == ()
+            assert [
+                (loss.annotation_id, loss.op, loss.dropped) for loss in variant.augment_losses
+            ] == hazed_tags
 
 
 def test_a_vignette_variant_carries_no_track_observation() -> None:

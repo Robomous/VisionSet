@@ -11,7 +11,8 @@ already written, not a fixture to refresh.
 An operation registered later adds recipes of its own when it lands (``vflip``
 and ``rotate`` with #1241, the photometric, camera-degradation and occlusion
 ops with #1243, #1244 and #1245, the moves, zoom, shear and crops with #1241 and
-#1242, and ``mosaic``, which composes donors of four other sizes), and only
+#1242, ``mosaic``, which composes donors of four other sizes, and ``fog`` with
+#1681), and only
 adds: every entry already in the file stays byte for byte what it was. The one
 kind of entry that may change is a refusal a later issue lifts, because no
 export was ever written under it: #1246 let a resize carry a mask,
@@ -234,6 +235,7 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
             ),
         }
     )
+    documents.update({"fog": _doc(_augment("fog"), variants=2)})
     # The two balance policies, grouped: a balance changes the hash and never a draw.
     documents.update(
         {

@@ -411,6 +411,17 @@ def _judge_augment(
             ReasonCode.LOSS_REQUIRES_CONSENT,
             f"{name} can {loses}, which the export report counts and consent must cover",
         )
+    if (
+        operation.semantics is SemanticEffect.OBSCURES
+        and geometry is GeometryType.CLASSIFICATION_TAG
+        and geometry in operation.geometries
+    ):
+        judged.condition(
+            ReasonCode.LOSS_REQUIRES_CONSENT,
+            f"{name} lowers the picture's visibility, which an image-level class naming the "
+            "weather or visibility may not survive; the export report counts it and consent "
+            "must cover it",
+        )
     return judged
 
 
