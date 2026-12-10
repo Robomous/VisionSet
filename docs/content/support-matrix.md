@@ -60,7 +60,6 @@ Pre-processing verdicts come from the
 | Point-cloud 3D polylines | `polyline_3d` on a scan | 3D view; a path drawn on the ground | None | None | Refused: modality not supported | Declared frame required | None |
 | Calibrated image 3D cuboids | `cuboid_3d` on an image, with a calibration | Drawn read-only through the calibration | None: an import cannot create the calibration a 3D label needs | None | Pixel-value ops only: brightness, colour, tone and the camera ops; `coarse_dropout` refuses it | Calibration must exist and match the asset's size | None |
 | Depth | None | None | None | None | Refused by every operation | None | None |
-| OCR (text regions) | None | None | None | None | `text` is a gated label kind that no geometry carries | None | None |
 
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
 kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
@@ -107,7 +106,6 @@ export option; a test holds every installed target to that.
 | Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
 | Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
 | Depth | no | No target lists `depth`; no geometry carries a depth map | none | Unsupported | none | Nothing implements it. [Decided](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) as a per-asset metric raster stored beside the asset, not an annotation; storage, formats and trainer targets are not started |
-| OCR (text regions) | no | No trainer task | none | Unsupported | none | Nothing implements it. [Decided](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) as a transcription stored as a string attribute of a `bbox`, `obb` or `polygon` region; the schema field that designates it does not exist yet |
 
 ### Minimum complete workflow for each Stable task
 
@@ -151,7 +149,7 @@ ones included, from generated media through review, curation, a grouped split an
 export that a reader other than VisionSet's importer consumes, and says which readers are
 third-party and which are the example's own.
 
-**Panoptic, calibrated image 3D, 3D lanes, MOTS, OCR, depth and full nuScenes fidelity** are claimed
+**Panoptic, calibrated image 3D, 3D lanes, MOTS, depth and full nuScenes fidelity** are claimed
 for no task above. Each needs task-specific evidence, not an inference from a geometry, a format
 or a model name.
 
