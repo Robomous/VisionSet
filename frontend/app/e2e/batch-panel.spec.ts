@@ -264,6 +264,7 @@ async function serveApi(page: Page, sent: Request[], options: Options = {}): Pro
             modality: "image",
             point_cloud: null,
             group_label: null,
+            has_depth: false,
             content_hash: `${at}`.padStart(8, "0") + "deadbeef",
             width: 1280,
             height: 720,

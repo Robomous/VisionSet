@@ -62,6 +62,7 @@ function asset(id: string, hash: string, progress: "unannotated" | "review_pendi
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: false,
     content_hash: hash.padEnd(64, "0"),
     width: 640,
     height: 480,

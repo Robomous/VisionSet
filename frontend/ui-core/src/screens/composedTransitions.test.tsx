@@ -123,6 +123,7 @@ describe("Complete, and maybe add to the dataset", () => {
       modality: "image",
       point_cloud: null,
       group_label: null,
+      has_depth: false,
       content_hash: `${at}`.padStart(8, "0") + "deadbeef",
       width: 1,
       height: 1,

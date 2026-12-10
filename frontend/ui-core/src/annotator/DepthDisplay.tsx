@@ -91,7 +91,12 @@ export interface DepthDisplay {
  */
 export function useDepthDisplay(
   projectId: string,
-  asset: { readonly id: string; readonly width?: number | null; readonly height?: number | null },
+  asset: {
+    readonly id: string;
+    readonly width?: number | null;
+    readonly height?: number | null;
+    readonly has_depth: boolean;
+  },
   enabled: boolean,
   view: DepthView,
   onView: (view: DepthView) => void,
@@ -100,7 +105,7 @@ export function useDepthDisplay(
   const setShown = useCallback((next: boolean) => onView({ ...view, shown: next }), [view, onView]);
   const setOpacity = useCallback((next: number) => onView({ ...view, opacity: next }), [view, onView]);
   const [channel] = useState(pointChannel);
-  const descriptor = useAssetDepth(projectId, asset.id, enabled);
+  const descriptor = useAssetDepth(projectId, asset.id, enabled && asset.has_depth);
   const depth = descriptor.data ?? null;
   const samples = useAssetDepthData(projectId, asset.id, enabled && shown && depth !== null);
   const min = depth?.min_depth_m;

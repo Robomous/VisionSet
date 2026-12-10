@@ -70,6 +70,7 @@ function assetRow(asset: { id: string; frame_index: number }): Wire["DatasetAsse
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: false,
     content_hash: `${asset.frame_index}`.padStart(64, "abcdef0123456789"),
     width: 640,
     height: 480,

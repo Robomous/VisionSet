@@ -689,6 +689,14 @@ def test_the_projection_matches_the_rest_contract(
     json.dumps(payload)
 
 
+@pytest.mark.parametrize("has_depth", [False, True])
+def test_an_asset_says_whether_it_carries_depth_as_the_wire_model_does(has_depth: bool) -> None:
+    value = ASSET.model_copy(update={"has_depth": has_depth})
+    projected = wire.asset(value)
+    assert projected["has_depth"] is has_depth
+    assert projected == models.AssetOut.of(value).model_dump(mode="json")
+
+
 @pytest.mark.parametrize("geometry", [POLYLINE, POLYLINE_WITH_VISIBILITY])
 def test_a_polyline_projects_exactly_as_the_wire_model_serializes_it(
     geometry: PolylineGeometry,

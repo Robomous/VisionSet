@@ -166,6 +166,7 @@ async function serveApi(page: Page): Promise<void> {
               modality: "image",
               point_cloud: null,
               group_label: null,
+              has_depth: false,
               content_hash: "abcdef01abcdef01",
               width: 640,
               height: 480,

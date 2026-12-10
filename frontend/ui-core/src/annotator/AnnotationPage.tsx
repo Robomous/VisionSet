@@ -1038,6 +1038,8 @@ interface WorkspaceProps {
     readonly thumbnail_hash: string | null;
     readonly point_cloud: BatchAsset["point_cloud"];
     readonly content_hash: string;
+    /** Whether a depth map is attached; the descriptor is asked for only when it is. */
+    readonly has_depth: boolean;
     readonly progress?: string | null;
     /** Settled by a batch-wide confirmation, not judged on its own. */
     readonly bulk_confirmed: boolean;

@@ -752,6 +752,10 @@
             ],
             "title": "Group Label"
           },
+          "has_depth": {
+            "title": "Has Depth",
+            "type": "boolean"
+          },
           "height": {
             "anyOf": [
               {
@@ -852,7 +856,8 @@
           "thumbnail_hash",
           "ingested_at",
           "point_cloud",
-          "group_label"
+          "group_label",
+          "has_depth"
         ],
         "title": "AssetOut",
         "type": "object"
@@ -1777,6 +1782,10 @@
             ],
             "title": "Group Label"
           },
+          "has_depth": {
+            "title": "Has Depth",
+            "type": "boolean"
+          },
           "height": {
             "anyOf": [
               {
@@ -1940,6 +1949,7 @@
           "ingested_at",
           "point_cloud",
           "group_label",
+          "has_depth",
           "job_id",
           "progress",
           "allowed_actions",
@@ -3725,6 +3735,10 @@
             ],
             "title": "Group Label"
           },
+          "has_depth": {
+            "title": "Has Depth",
+            "type": "boolean"
+          },
           "height": {
             "anyOf": [
               {
@@ -3864,6 +3878,7 @@
           "ingested_at",
           "point_cloud",
           "group_label",
+          "has_depth",
           "annotation_count",
           "label_classes",
           "class_counts",

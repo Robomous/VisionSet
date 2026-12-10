@@ -461,7 +461,7 @@ function Pane({
               onToggle={() => setFocus((f) => !f)}
               onClose={() => setClosedFor(selected.item.asset.id)}
             >
-              {selected.item.asset.modality === "image" && <DepthFacts projectId={projectId} assetId={selected.item.asset.id} />}
+              {selected.item.asset.modality === "image" && <DepthFacts projectId={projectId} assetId={selected.item.asset.id} hasDepth={selected.item.asset.has_depth} />}
             </ImageDetail>
           )}
         </DetailPane>

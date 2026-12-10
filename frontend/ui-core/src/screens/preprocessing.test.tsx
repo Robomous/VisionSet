@@ -177,6 +177,7 @@ function assetRow(id: string) {
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: false,
     content_hash: id.slice(-12).padStart(64, "0"),
     width: 640,
     height: 480,

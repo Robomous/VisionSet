@@ -117,7 +117,7 @@ describe("depth hooks", () => {
 
   it("resolves a missing depth map to null, not an error", async () => {
     descriptorStatus = 404;
-    const { result } = renderHook(() => useAssetDepth(PROJECT, ASSET), { wrapper });
+    const { result } = renderHook(() => useAssetDepth(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.data).toBeNull();
   });
@@ -129,13 +129,13 @@ describe("depth hooks", () => {
         headers: { "content-type": "application/json" },
       }),
     );
-    const { result } = renderHook(() => useAssetDepth(PROJECT, ASSET), { wrapper });
+    const { result } = renderHook(() => useAssetDepth(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect((result.current.error as ApiError).code).toBe("ASSET_NOT_FOUND");
   });
 
   it("reads the descriptor and decodes the samples", async () => {
-    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET), { wrapper });
+    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(descriptor.result.current.data?.valid_pixel_count).toBe(2));
     const data = renderHook(() => useAssetDepthData(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(data.result.current.isSuccess).toBe(true));
@@ -147,8 +147,8 @@ describe("depth hooks", () => {
     expect(requests).toHaveLength(0);
   });
 
-  it("sends the attach as multipart with its options and invalidates descriptor and data", async () => {
-    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET), { wrapper });
+  it("sends the attach as multipart with its options and keeps the answer as the descriptor", async () => {
+    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(descriptor.result.current.isSuccess).toBe(true));
     const reads = () => requests.filter((request) => request.method === "GET").length;
     const before = reads();
@@ -171,8 +171,8 @@ describe("depth hooks", () => {
     expect(form.get("invalid_value")).toBe("0");
     expect(form.get("source")).toBe("lidar");
     expect(form.get("file")).not.toBeNull();
-    await waitFor(() => expect(reads()).toBeGreaterThan(before));
-    expect(queryClient.getQueryState(depthKeys.descriptor(PROJECT, ASSET))?.isInvalidated).toBe(false);
+    expect(reads()).toBe(before);
+    expect(queryClient.getQueryData(depthKeys.descriptor(PROJECT, ASSET))).toEqual(DESCRIPTOR);
   });
 
   it("marks the data query stale after an attach", async () => {
@@ -187,17 +187,70 @@ describe("depth hooks", () => {
     expect(requests.length).toBeGreaterThan(before);
   });
 
-  it("refetches the descriptor after a clear", async () => {
-    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET), { wrapper });
+  it("asks for nothing while the asset says it carries no map", () => {
+    const { result } = renderHook(() => useAssetDepth(PROJECT, ASSET, false), { wrapper });
+    expect(result.current.fetchStatus).toBe("idle");
+    expect(requests).toHaveLength(0);
+  });
+
+  it("asks once the asset's flag turns true", async () => {
+    const { result, rerender } = renderHook(({ hasDepth }) => useAssetDepth(PROJECT, ASSET, hasDepth), {
+      wrapper,
+      initialProps: { hasDepth: false },
+    });
+    expect(requests).toHaveLength(0);
+    rerender({ hasDepth: true });
+    await waitFor(() => expect(result.current.data?.valid_pixel_count).toBe(2));
+    expect(requests.map((request) => new URL(request.url).pathname)).toEqual([`/projects/${PROJECT}/assets/${ASSET}/depth`]);
+  });
+
+  it("forgets the map after a clear without asking for it again, and refreshes the listings", async () => {
+    const descriptor = renderHook(() => useAssetDepth(PROJECT, ASSET, true), { wrapper });
     await waitFor(() => expect(descriptor.result.current.isSuccess).toBe(true));
+    const data = renderHook(() => useAssetDepthData(PROJECT, ASSET, true), { wrapper });
+    await waitFor(() => expect(data.result.current.isSuccess).toBe(true));
+    data.unmount();
+    seedListings();
+    const reads = requests.filter((request) => request.method === "GET").length;
     const clear = renderHook(() => useClearDepth(PROJECT, ASSET), { wrapper });
-    descriptorStatus = 404;
     await act(async () => {
       await expect(clear.result.current.mutateAsync()).resolves.toBeUndefined();
     });
     expect(requests.some((request) => request.method === "DELETE")).toBe(true);
-    await waitFor(() => expect(queryClient.getQueryData(depthKeys.descriptor(PROJECT, ASSET))).toBeNull());
+    expect(queryClient.getQueryData(depthKeys.descriptor(PROJECT, ASSET))).toBeNull();
+    expect(queryClient.getQueryState(depthKeys.data(PROJECT, ASSET))).toBeUndefined();
+    expect(requests.filter((request) => request.method === "GET")).toHaveLength(reads);
+    expectRefreshed();
   });
+
+  it("refreshes the listings after an attach, so their has_depth follows", async () => {
+    seedListings();
+    const attach = renderHook(() => useAttachDepth(PROJECT, ASSET), { wrapper });
+    await act(async () => {
+      await attach.result.current.mutateAsync({ file: new File(["x"], "d.png"), convention: "z" });
+    });
+    expect(queryClient.getQueryData(depthKeys.descriptor(PROJECT, ASSET))).toEqual(DESCRIPTOR);
+    expectRefreshed();
+  });
+
+  const LISTINGS = [
+    ["projects", PROJECT, "assets", "all", 0, "any"],
+    ["batches", "b1", "assets", "job", "j1"],
+    ["datasets", "d1", "assets", 0, "all"],
+  ] as const;
+  const UNRELATED = [
+    ["projects", "other", "assets", "all", 0, "any"],
+    ["batches", "b1", "jobs"],
+  ] as const;
+
+  function seedListings(): void {
+    for (const key of [...LISTINGS, ...UNRELATED]) queryClient.setQueryData(key, { items: [], total: 0 });
+  }
+
+  function expectRefreshed(): void {
+    for (const key of LISTINGS) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(true);
+    for (const key of UNRELATED) expect(queryClient.getQueryState(key)?.isInvalidated, key.join("/")).toBe(false);
+  }
 });
 
 describe("depth prose", () => {

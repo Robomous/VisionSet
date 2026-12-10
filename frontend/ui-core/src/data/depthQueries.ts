@@ -1,12 +1,20 @@
 /**
  * The depth map an image asset may carry: its descriptor, its samples, and the two writes.
  *
- * An asset with no depth map is an ordinary answer, so the descriptor query resolves to
- * `null` for `DEPTH_NOT_FOUND` rather than entering an error state. Every other refusal
- * still throws. Keys name only the project and asset, which no depth write can rename;
- * invalidating the `depth` prefix refreshes the descriptor and the samples together.
+ * Every asset on the wire says `has_depth`, so a caller asks for the descriptor only when
+ * that is true. `DEPTH_NOT_FOUND` still resolves to `null` rather than an error, as a
+ * fallback for a flag read before another client removed the map. Every other refusal
+ * still throws. A write answers the descriptor itself, then refreshes the asset listings
+ * so their `has_depth` follows — never the descriptor, which would ask for a map just removed.
  */
-import { useMutation, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type Query,
+  type QueryClient,
+  type UseQueryResult,
+} from "@tanstack/react-query";
 
 import {
   checkClearAssetDepth,
@@ -76,11 +84,11 @@ export function decodeDepth(buffer: ArrayBuffer): DepthSamples {
   return { width, height, values };
 }
 
-/** The asset's depth descriptor, or `null` when it carries no depth map. */
+/** The asset's depth descriptor, or `null` when it carries no depth map. Pass the asset's `has_depth` as `enabled`. */
 export function useAssetDepth(
   projectId: string,
   assetId: string,
-  enabled = true,
+  enabled: boolean,
 ): UseQueryResult<AssetDepth | null, Error> {
   const client = useApiClient();
   return useQuery({
@@ -124,6 +132,17 @@ export function useAssetDepthData(
   });
 }
 
+const listsAssets = (query: Query): boolean => query.queryKey[2] === "assets" && !query.queryKey.includes("depth");
+
+/** Refetch every cached listing that carries this project's assets, so `has_depth` follows a write. */
+function refreshAssetListings(queries: QueryClient, projectId: string): Promise<void> {
+  return Promise.all([
+    queries.invalidateQueries({ queryKey: ["projects", projectId, "assets"], predicate: listsAssets }),
+    queries.invalidateQueries({ queryKey: ["batches"], predicate: listsAssets }),
+    queries.invalidateQueries({ queryKey: ["datasets"], predicate: listsAssets }),
+  ]).then(() => undefined);
+}
+
 export interface DepthAttachInput {
   readonly file: File | Blob;
   readonly convention: DepthConvention;
@@ -152,7 +171,13 @@ export function useAttachDepth(projectId: string, assetId: string) {
         }),
         checkSetAssetDepth,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: depthKeys.all(projectId, assetId) }),
+    onSuccess: async (attached) => {
+      queries.setQueryData(depthKeys.descriptor(projectId, assetId), attached.depth);
+      await Promise.all([
+        queries.invalidateQueries({ queryKey: depthKeys.data(projectId, assetId) }),
+        refreshAssetListings(queries, projectId),
+      ]);
+    },
   });
 }
 
@@ -168,6 +193,10 @@ export function useClearDepth(projectId: string, assetId: string) {
         }),
         checkClearAssetDepth,
       ),
-    onSuccess: () => queries.invalidateQueries({ queryKey: depthKeys.all(projectId, assetId) }),
+    onSuccess: async () => {
+      queries.setQueryData(depthKeys.descriptor(projectId, assetId), null);
+      queries.removeQueries({ queryKey: depthKeys.data(projectId, assetId) });
+      await refreshAssetListings(queries, projectId);
+    },
   });
 }

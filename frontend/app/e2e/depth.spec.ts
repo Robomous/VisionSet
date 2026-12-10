@@ -49,7 +49,9 @@ const DESCRIPTOR = {
 
 async function openWithDepth(page: Page, descriptor: typeof DESCRIPTOR | Omit<typeof DESCRIPTOR, "min_depth_m" | "max_depth_m"> & { min_depth_m: null; max_depth_m: null } = DESCRIPTOR, bytes: Buffer = vsdepth()): Promise<Request[]> {
   const sent: Request[] = [];
-  await serveApi(page, sent);
+  // Every request the page makes, including those the routes below answer before the stub sees them.
+  page.on("request", (request) => sent.push(request));
+  await serveApi(page, [], undefined, undefined, undefined, undefined, undefined, undefined, undefined, ["asset-1"]);
   await page.route(`**/api/projects/${PROJECT}/assets/asset-1/depth`, (route) => route.fulfill({ json: descriptor }));
   await page.route(`**/api/projects/${PROJECT}/assets/asset-1/depth/data`, (route) =>
     route.fulfill({ contentType: "application/octet-stream", body: bytes }),
@@ -174,17 +176,22 @@ test("a map with no valid pixel says so and draws only the hatch", async ({ page
   }
 });
 
-test("a frame without a depth map offers no layer", async ({ page }) => {
-  await openWithDepth(page);
+test("a frame without a depth map offers no layer and never asks for one", async ({ page }) => {
+  const sent = await openWithDepth(page);
   await expect(page.getByTestId("depth-menu")).toBeVisible();
   await page.getByTestId("next-asset").click();
+  await expect(page).toHaveURL(/asset=asset-2/);
+  await expect(page.getByTestId("annotation-page")).toBeVisible();
   await expect(page.getByTestId("depth-menu")).toHaveCount(0);
   await expect(page.getByTestId("depth-legend")).toHaveCount(0);
+  const asked = sent.map((one) => new URL(one.url()).pathname).filter((path) => path.includes("/depth"));
+  expect(asked.some((path) => path.includes("/asset-1/depth"))).toBe(true);
+  expect(asked.filter((path) => path.includes("/asset-2/"))).toEqual([]);
 });
 
 test("the layer stays as it was set from one frame to the next", async ({ page }) => {
   const sent: Request[] = [];
-  await serveApi(page, sent);
+  await serveApi(page, sent, undefined, undefined, undefined, undefined, undefined, undefined, undefined, ["asset-1", "asset-2"]);
   for (const id of ["asset-1", "asset-2"]) {
     await page.route(`**/api/projects/${PROJECT}/assets/${id}/depth`, (route) => route.fulfill({ json: { ...DESCRIPTOR, asset_id: id } }));
     await page.route(`**/api/projects/${PROJECT}/assets/${id}/depth/data`, (route) =>

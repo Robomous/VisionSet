@@ -18,9 +18,20 @@ import { refusalProse } from "../../data/refusals";
 import { formatCount, formatMetres, formatShare } from "../../lib/format";
 import { DescriptionList, DescriptionRow } from "../../patterns/DataDisplay";
 
-export function DepthFacts({ projectId, assetId }: { readonly projectId: string; readonly assetId: string }): JSX.Element | null {
-  const descriptor = useAssetDepth(projectId, assetId);
+export function DepthFacts({
+  projectId,
+  assetId,
+  hasDepth,
+}: {
+  readonly projectId: string;
+  readonly assetId: string;
+  /** The asset's `has_depth`: without a map nothing is asked for and nothing is shown. */
+  readonly hasDepth: boolean;
+}): JSX.Element | null {
+  const descriptor = useAssetDepth(projectId, assetId, hasDepth);
   const clear = useClearDepth(projectId, assetId);
+
+  if (!hasDepth && descriptor.data == null) return null;
 
   if (descriptor.isPending) {
     return (

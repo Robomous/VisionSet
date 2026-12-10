@@ -185,6 +185,7 @@ const ASSET_ROW = {
   modality: "image",
   point_cloud: null,
   group_label: null,
+  has_depth: false,
   content_hash: "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
   width: 640,
   height: 480,

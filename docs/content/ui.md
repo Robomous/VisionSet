@@ -415,13 +415,15 @@ two columns never swap places, so the toggle that expanded is under the pointer 
 (*83.3% · 5 of 6*), the range in metres over valid pixels (*No pixel carries a measurement* when
 none is valid), the source (*Not recorded* when unnamed) and the size, headed *metres, along the
 camera's z axis*. The figures are the server's descriptor (`GET
-/projects/{id}/assets/{asset_id}/depth`); an image without a map shows nothing, and a refused
-read is a sentence in its place. **Remove depth map** under the list asks first, in a card from the
+/projects/{id}/assets/{asset_id}/depth`), asked only when the asset's `has_depth` is true; an
+image without a map shows nothing and asks for nothing, and a refused read is a sentence in its
+place. **Remove depth map** under the list asks first, in a card from the
 button — *Remove the depth map?*, that the image and its labels stay and that a release holding the
 map keeps its own copy, then Cancel (focused) and the destructive *Remove depth map*. It is
 offered whenever there is a map, because the live layer is not gated by batch, job or progress
 state ([the decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md));
-success is a toast and the list leaves, and a refusal is a toast carrying its prose.
+success is a toast and the list leaves without asking for the descriptor again, the asset
+listings refetch so their `has_depth` follows, and a refusal is a toast carrying its prose.
 
 *A point-cloud scan* takes the picture's place as its cached top-down thumbnail (`ScanPreview`),
 and fetches no points until **Open in 3D** asks for them; the live view then fades in over it, in
@@ -1510,9 +1512,10 @@ and raises no notice.
 
 #### A depth map is a layer to look through, not a tool
 
-An image whose descriptor answers (`GET /projects/{id}/assets/{asset_id}/depth`; a
-`DEPTH_NOT_FOUND` is no map, not an error) offers its depth map as a read-only layer from the
-frame dock; there is no depth tool, because a depth map is measured, never drawn by hand. The
+An image whose listing says `has_depth` has its descriptor read
+(`GET /projects/{id}/assets/{asset_id}/depth`; one without is never asked, and a
+`DEPTH_NOT_FOUND` from a flag gone stale is no map, not an error) and offers its depth map as a
+read-only layer from the frame dock; there is no depth tool, because a depth map is measured, never drawn by hand. The
 samples (`…/depth/data`, `VSDEPTH1`) are read only once the layer is switched on, and drawn on a
 canvas at the asset's own size inside the stage's one transform, so it moves with the zoom and
 pan, nearest-neighbour at every zoom. The ramp's ends are the descriptor's minimum and maximum over

@@ -166,3 +166,47 @@ def test_an_attach_without_a_file_is_422(rig: Rig) -> None:
     refused = rig.client.put(rig.path, data={"convention": "z"})
 
     assert (refused.status_code, refused.json()["code"]) == (422, "VALIDATION_ERROR")
+
+
+def test_every_asset_listing_says_which_images_carry_a_depth_map(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    with api_client(root) as client:
+        project = client.post("/projects", json={"name": "two"}).json()["id"]
+        files = [
+            ("files", (name, write_image(tmp_path / "made" / name, seed=seed).read_bytes()))
+            for seed, name in enumerate(("a.png", "b.png"))
+        ]
+        source = client.post(f"/projects/{project}/sources/images", files=files).json()["id"]
+        opened = WorkspaceService.open(root)
+        batch = IngestService(opened).ingest(UUID(source), batch_name="b").batch_id
+        opened.close()
+        listed = client.get(f"/projects/{project}/assets").json()["items"]
+        assert len(listed) == 2
+        carrier, other = listed[0]["id"], listed[1]["id"]
+        path = f"/projects/{project}/assets/{carrier}/depth"
+
+        def flags() -> dict[str, list[bool]]:
+            project_page = client.get(f"/projects/{project}/assets").json()["items"]
+            batch_page = client.get(f"/batches/{batch}/assets").json()["items"]
+            return {
+                one["id"]: [
+                    one["has_depth"],
+                    *(b["has_depth"] for b in batch_page if b["id"] == one["id"]),
+                ]
+                + [client.get(f"/projects/{project}/assets/{one['id']}").json()["has_depth"]]
+                for one in project_page
+            }
+
+        assert flags() == {carrier: [False] * 3, other: [False] * 3}
+
+        attached = client.put(
+            path,
+            files={
+                "file": ("d.bin", _encoded([3.0] * (WIDTH * HEIGHT)), "application/octet-stream")
+            },
+        )
+        assert attached.status_code == 200, attached.text
+        assert flags() == {carrier: [True] * 3, other: [False] * 3}
+
+        assert client.delete(path).status_code == 204
+        assert flags() == {carrier: [False] * 3, other: [False] * 3}

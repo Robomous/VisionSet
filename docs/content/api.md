@@ -78,7 +78,7 @@ GET    /projects/{project_id}/assets/{asset_id}/points    a scan thinned for a v
 GET    /projects/{project_id}/assets/{asset_id}/calibration  its override, and the one in effect
 PUT    /projects/{project_id}/assets/{asset_id}/calibration  the override, replaced whole; 409 CALIBRATION_IN_USE
 DELETE /projects/{project_id}/assets/{asset_id}/calibration  204; falls back to the source's, if it fits; 409 CALIBRATION_IN_USE
-GET    /projects/{project_id}/assets/{asset_id}/depth        its depth map's descriptor; 404 DEPTH_NOT_FOUND
+GET    /projects/{project_id}/assets/{asset_id}/depth        its depth map's descriptor; 404 DEPTH_NOT_FOUND; ask when has_depth
 PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + convention, scale, invalid_value, source; replaces
 GET    /projects/{project_id}/assets/{asset_id}/depth/data   VSDEPTH1 bytes
 DELETE /projects/{project_id}/assets/{asset_id}/depth        204, none too
@@ -236,6 +236,10 @@ crossed the boundary was the project-level aggregate, `ProjectStats.last_ingest_
 on `AssetOut`, and therefore on `BatchAssetOut`, which inherits it. A client deriving an age
 from it renders three states rather than two: a moment, and *unknown*, which is neither a
 moment nor zero. The batch view's header is the first caller.
+
+**`has_depth` is on every asset payload too**, read in the same query as the asset (an `EXISTS`
+over the depth table, never a query per asset). A client asks for an image's depth descriptor only
+when it is true, so a page of images without depth maps costs no `DEPTH_NOT_FOUND` round trips.
 
 **There are two stats endpoints, and they disagree on purpose.**
 `GET /projects/{id}/stats` counts every asset ingested into the project, whatever batch it

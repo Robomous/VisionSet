@@ -67,9 +67,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 let display: DepthDisplay | null = null;
 
-function Host({ width = 3, height = 2 }: { readonly width?: number; readonly height?: number }): JSX.Element {
+function Host({
+  width = 3,
+  height = 2,
+  hasDepth = true,
+}: {
+  readonly width?: number;
+  readonly height?: number;
+  readonly hasDepth?: boolean;
+}): JSX.Element {
   const [view, setView] = useState(DEFAULT_DEPTH_VIEW);
-  const depth = useDepthDisplay(PROJECT, { id: ASSET, width, height }, true, view, setView);
+  const depth = useDepthDisplay(PROJECT, { id: ASSET, width, height, has_depth: hasDepth }, true, view, setView);
   display = depth;
   return (
     <div>
@@ -91,7 +99,19 @@ function hover(point: readonly [number, number] | null): void {
 }
 
 describe("the depth layer on the stage", () => {
-  it("offers nothing for an image without a depth map", async () => {
+  it("asks nothing and offers nothing for an image whose listing says it has no depth map", async () => {
+    renderWithData(<Host hasDepth={false} />);
+    await waitFor(() => expect(display).not.toBeNull());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(world.requests).toEqual([]);
+    expect(display?.depth).toBeNull();
+    expect(screen.queryByTestId("depth-menu")).toBeNull();
+    expect(screen.queryByTestId("depth-legend")).toBeNull();
+  });
+
+  it("offers nothing when a flagged map turns out to be gone", async () => {
     world.descriptor = { status: 404, body: { code: "DEPTH_NOT_FOUND", message: "none" } };
     renderWithData(<Host />);
     await waitFor(() => expect(world.requests.some((path) => path.endsWith("/depth"))).toBe(true));

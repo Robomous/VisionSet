@@ -100,6 +100,7 @@ function assetOut(): Record<string, unknown> {
         }
       : null,
     group_label: null,
+    has_depth: false,
     content_hash: "abcdef00".padEnd(64, "0"),
     width: scan ? null : 640,
     height: scan ? null : 480,

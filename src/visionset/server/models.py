@@ -1756,6 +1756,9 @@ class AssetOut(BaseModel):
     # The capture group the asset arrived in — declared at ingest or read from
     # an imported dataset — written once and never rewritten. Null for none.
     group_label: str | None
+    #: Whether the image carries a depth map. Read in the same query as the asset,
+    #: so a client asks for the descriptor only when this is true.
+    has_depth: bool
 
     @classmethod
     def of(cls, asset: Asset) -> Self:
@@ -1776,6 +1779,7 @@ class AssetOut(BaseModel):
                 None if asset.point_cloud is None else PointCloudMetadataOut.of(asset.point_cloud)
             ),
             group_label=asset.group_label,
+            has_depth=asset.has_depth,
         )
 
 

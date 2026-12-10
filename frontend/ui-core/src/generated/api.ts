@@ -4995,6 +4995,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**
@@ -5409,6 +5411,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**
@@ -6242,6 +6246,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**

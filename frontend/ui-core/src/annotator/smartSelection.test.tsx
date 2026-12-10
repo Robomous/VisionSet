@@ -113,6 +113,7 @@ function assetRow(): Record<string, unknown> {
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: false,
     content_hash: "abcdef0".padEnd(64, "0"),
     width: 640,
     height: 480,

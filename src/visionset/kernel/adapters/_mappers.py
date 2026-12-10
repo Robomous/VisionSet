@@ -591,6 +591,7 @@ def _asset_to_domain(_: Session, row: Any) -> Asset:
             None if row.point_cloud is None else PointCloudMetadata.model_validate(row.point_cloud)
         ),
         group_label=row.group_label,
+        has_depth=bool(row.has_depth),
     )
 
 

@@ -724,6 +724,7 @@ def asset(value: Asset) -> shapes.Asset:
             None if value.point_cloud is None else point_cloud_metadata(value.point_cloud)
         ),
         "group_label": value.group_label,
+        "has_depth": value.has_depth,
     }
 
 

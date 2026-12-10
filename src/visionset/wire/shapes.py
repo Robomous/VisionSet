@@ -204,6 +204,7 @@ class Asset(TypedDict):
     ingested_at: str | None
     point_cloud: PointCloudMetadata | None
     group_label: str | None
+    has_depth: bool
 
 
 @closed
