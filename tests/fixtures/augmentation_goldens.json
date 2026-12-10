@@ -5641,6 +5641,101 @@
     "showcase": "PNG:RGB:37x23:ea5e4c9c7ee8e73f9241ec0e34c1e33e3ae618f980cd5c48bd00677d5a3b81e9"
    },
    "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vflip\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
+  },
+  "vignette": {
+   "canonical": "{\"steps\":[{\"amount\":0.2,\"kind\":\"augment\",\"op\":\"vignette\"}],\"target\":null,\"variants_per_asset\":2}",
+   "document": {
+    "steps": [
+     {
+      "kind": "augment",
+      "op": "vignette"
+     }
+    ],
+    "target": null,
+    "variants_per_asset": 2
+   },
+   "draws": [
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 1,
+     "plan": [
+      {
+       "op": "vignette",
+       "strength": 0.04697594149038196,
+       "version": 1
+      }
+     ],
+     "rot90": 2,
+     "seed": "87386a9a945bd7a84e1b5dc9323fdfb5f8189170ce7e0739b09dc7dea20af102"
+    },
+    {
+     "content_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+     "k": 2,
+     "plan": [
+      {
+       "op": "vignette",
+       "strength": 0.10599737763404847,
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "2dfcd07ff4a96352f71a234f0f2283c89e3e71d434df5796d7b4bef2a986512b"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 1,
+     "plan": [
+      {
+       "op": "vignette",
+       "strength": 0.1772528280504048,
+       "version": 1
+      }
+     ],
+     "rot90": 3,
+     "seed": "ab17487f18ac59ec69a24da10a442e9162eaceb3f693c7fc024361977398e64e"
+    },
+    {
+     "content_hash": "3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f3f",
+     "k": 2,
+     "plan": [
+      {
+       "op": "vignette",
+       "strength": 0.2437468571588397,
+       "version": 1
+      }
+     ],
+     "rot90": 1,
+     "seed": "fa30d8ce18eeb674cdb17bf17d47957ec7a24bbbbf28fdf2382e03ea24f0f0c9"
+    }
+   ],
+   "geometry": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "geometry_showcase": {
+    "bbox": "ac51381f57a3e325233d040981d8b7ac0d81c951a21fe0e1a3f7f742e5c6befa",
+    "classification_tag": "e12b46b1dc25e06ad0c6a4140c8ca1db1b4de9976d7a97afdc5b773e251b01f7",
+    "cuboid_3d": "112a1756b87de85b8cb134450f331fb8fc9ebad8a2acbff9ebf27e87b5fde54c",
+    "mask": "c644d37c6307be62fb832da215b8621f02a7457e1fa117b3949d3cf548b78400",
+    "obb": "ed4baad35a050c455f69ead5e7e37f6383abcd1ee35bcf286bf8681d51fde0c1",
+    "polygon": "de81b996e0e8287190f16dc06a22617b7f46d0dc95a2a6f49cde7a42fa3ad86f",
+    "polyline": "0c29a7fab68d4e617a2206990e8463ffa7ad26611cbbeb89e87ac1689ace6e68",
+    "polyline_3d": "a5c383a73804fb82e427b44227ed7d0bb66c25095ef54c9ecd6108de4c2567dd"
+   },
+   "hash": "0f6a010a6f218def0b3b62ac675f0918ced0aa9b5f67431ae9813f9467b40ffa",
+   "pixels": {
+    "0": "PNG:RGB:37x23:716a23fd20769b6edcd276d01efe233c563327ab82865717860eb08667ffddbf",
+    "1": "PNG:RGB:37x23:1f8c85bfa014e8431769ba5a643d5ef94bd94106e5a5809ebcc6cc827f9f3a14",
+    "2": "PNG:RGB:37x23:ffa5dc8c063a7b3d1d865d58be6a20dcfe9df657b5fa6cb04e6e1376ab3a6cf6",
+    "showcase": "PNG:RGB:37x23:4546cc60afed58122efd7e20e91a6fba2ca92dfacc7988b5f0ba212c141a87e9"
+   },
+   "wire": "{\"balance\": null, \"steps\": [{\"amount\": 0.2, \"kind\": \"augment\", \"op\": \"vignette\", \"params\": {}, \"version\": 1}], \"target\": null, \"variants_per_asset\": 2}"
   }
  },
  "showcase": {

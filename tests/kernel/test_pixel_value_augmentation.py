@@ -40,6 +40,8 @@ from visionset.kernel.domain import (
     Manifest,
     ManifestAnnotation,
     ManifestAsset,
+    ManifestObservation,
+    ManifestTrack,
     ObbGeometry,
     PolygonGeometry,
     RecipeSpec,
@@ -48,6 +50,7 @@ from visionset.kernel.domain import (
     StepDraw,
     VertexVisibility,
     dropout_rects,
+    plugin_manifest,
     read_export_report,
     recipe_hash,
     replay_export_report,
@@ -84,6 +87,7 @@ IN_RANGE: dict[AugmentOp, Callable[[StepDraw], bool]] = {
     AugmentOp.SHADOW: lambda d: (
         0.0 < d.strength <= 0.5 and 0.0 <= d.degrees < 360.0  # type: ignore[union-attr]
     ),
+    AugmentOp.VIGNETTE: lambda d: 0.0 < d.strength <= 0.4,  # type: ignore[union-attr]
     AugmentOp.COARSE_DROPOUT: lambda d: (
         len(d.holes) == 4  # type: ignore[union-attr]
         and d.fill == 0  # type: ignore[union-attr]
@@ -116,6 +120,7 @@ def test_a_showcase_draw_is_each_step_at_its_declared_strength() -> None:
     assert showcase(AugmentOp.JPEG, min_quality=10).quality == 10  # type: ignore[union-attr]
     assert showcase(AugmentOp.DOWNSCALE, min_scale=0.25).scale == 0.25  # type: ignore[union-attr]
     assert showcase(AugmentOp.SHADOW, max_strength=0.7).strength == 0.7  # type: ignore[union-attr]
+    assert showcase(AugmentOp.VIGNETTE, max_strength=0.7).strength == 0.7  # type: ignore[union-attr]
     dropout = showcase(AugmentOp.COARSE_DROPOUT, holes=2, max_size=0.3)
     assert isinstance(dropout, CoarseDropoutDraw)
     assert [(hole.width, hole.height) for hole in dropout.holes] == [(0.3, 0.3)] * 2
@@ -186,6 +191,38 @@ def test_a_pixel_value_op_moves_no_label_and_keeps_every_geometry(op: AugmentOp)
             ]
             assert (variant.width, variant.height) == (base.width, base.height)
             assert variant.augment_losses == ()
+
+
+def test_a_vignette_variant_carries_no_track_observation() -> None:
+    manifest = _manifest(geometry_samples()[GeometryType.BBOX])
+    base_annotation = manifest.assets[0].annotations[0].id
+    tracked = manifest.model_copy(
+        update={
+            "tracks": (
+                ManifestTrack(
+                    id=UUID(int=0x77),
+                    source_id=UUID(int=0x55),
+                    label_class="thing",
+                    observations=(
+                        ManifestObservation(
+                            position=0,
+                            timestamp=0.0,
+                            asset_id=manifest.assets[0].asset_id,
+                            annotation_id=base_annotation,
+                        ),
+                    ),
+                ),
+            )
+        }
+    )
+
+    view = transform_manifest(tracked, _spec(AugmentStep(op=AugmentOp.VIGNETTE)), TRAIN)
+    out = plugin_manifest(tracked, view)
+
+    assert len(out.assets) == 4
+    assert [one.annotation_id for track in out.tracks for one in track.observations] == [
+        base_annotation
+    ]
 
 
 # A single showcase hole of max_size 0.5 on the 40 x 30 canvas lands on the

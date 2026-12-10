@@ -100,6 +100,7 @@ PIXEL_VALUE = (
     AugmentOp.JPEG,
     AugmentOp.DOWNSCALE,
     AugmentOp.SHADOW,
+    AugmentOp.VIGNETTE,
 )
 
 #: The affine ops after rotate: the kinds each one cannot carry, without a target.

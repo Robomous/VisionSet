@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 
 import pytest
@@ -17,6 +18,7 @@ from visionset.kernel.domain import (
     JpegDraw,
     NoiseDraw,
     ShadowDraw,
+    VignetteDraw,
     dropout_rects,
     sample_step,
     variant_seed,
@@ -161,3 +163,33 @@ def test_a_shadow_darkens_the_side_it_names_and_leaves_the_other() -> None:
     left, right = out.getpixel((0, 16)), out.getpixel((63, 16))
     assert left[0] == pytest.approx(100, abs=4)
     assert right[0] == pytest.approx(200, abs=4)
+
+
+def test_a_vignette_darkens_the_edges_and_leaves_the_centre() -> None:
+    flat = _encoded(Image.new("RGB", (64, 64), (200, 200, 200)), "PNG")
+    out = _open(
+        AUGMENT.apply(
+            AugmentStep(op=AugmentOp.VIGNETTE),
+            flat,
+            seed=b"\0" * 32,
+            variant=1,
+            draw=VignetteDraw(strength=0.5),
+        )
+    )
+    assert out.getpixel((32, 32))[0] == pytest.approx(200, abs=4)
+    assert out.getpixel((0, 32))[0] == pytest.approx(100, abs=4)
+    assert out.getpixel((0, 0))[0] == pytest.approx(100, abs=4)
+
+
+def test_a_vignette_is_byte_identical_across_runs() -> None:
+    step = AugmentStep(op=AugmentOp.VIGNETTE)
+    seed = variant_seed("recipe", "content", 2)
+
+    first = AUGMENT.apply(step, source_image(), seed=seed, variant=2)
+    again = AUGMENT.apply(step, source_image(), seed=seed, variant=2)
+
+    assert first == again
+    assert (
+        hashlib.sha256(_open(first).tobytes()).hexdigest()
+        == "587572c220817495f851065cfaa24cfb64bf69c38df8aedeec5dbc9e21a15120"
+    )

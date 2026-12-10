@@ -63,6 +63,7 @@ from visionset.kernel.domain import (
     StepDraw,
     TranslateDraw,
     VflipDraw,
+    VignetteDraw,
     ZoomDraw,
     canvas_fit,
     dropout_rects,
@@ -291,6 +292,7 @@ class PillowAugmentDriver:
             AugmentOp.DOWNSCALE,
             AugmentOp.COARSE_DROPOUT,
             AugmentOp.SHADOW,
+            AugmentOp.VIGNETTE,
             AugmentOp.TRANSLATE,
             AugmentOp.ZOOM,
             AugmentOp.SHEAR,
@@ -432,6 +434,8 @@ def _augmented(source: Image.Image, draw: StepDraw) -> Image.Image:
             return filled
         case ShadowDraw(strength=strength, degrees=degrees):
             return _on_bands(source, lambda one: _shadowed(one, strength, degrees), whole=True)
+        case VignetteDraw(strength=strength):
+            return _on_bands(source, lambda one: _vignetted(one, strength), whole=True)
         case MosaicDraw():
             raise AssertionError("a mosaic draw is applied with its donors before this")
         case (
@@ -575,6 +579,21 @@ def _downscaled(source: Image.Image, scale: float) -> Image.Image:
     small = (max(1, round(source.width * scale)), max(1, round(source.height * scale)))
     with source.resize(small, Image.Resampling.BOX, reducing_gap=None) as shrunk:
         return shrunk.resize(source.size, Image.Resampling.BILINEAR, reducing_gap=None)
+
+
+def _vignetted(colour: Image.Image, strength: float) -> Image.Image:
+    """``colour`` darkened by up to ``strength`` toward its edges, untouched at the centre.
+
+    Pillow's radial gradient is stretched to the frame, reaches full strength
+    at the edge midpoints and is squared in integers, so the falloff is gentle
+    near the centre and no float noise enters the mask.
+    """
+    with Image.radial_gradient("L") as radial:
+        ramp = radial.resize(colour.size, Image.Resampling.BILINEAR).point(
+            [min(255, level * 181 // 128) ** 2 // 255 for level in range(256)]
+        )
+    darker = ImageEnhance.Brightness(colour).enhance(1.0 - strength)
+    return Image.composite(darker, colour, ramp)
 
 
 def _shadowed(colour: Image.Image, strength: float, degrees: float) -> Image.Image:

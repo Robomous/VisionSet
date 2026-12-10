@@ -105,6 +105,10 @@ at the crop's keep fraction, never reshaped or marked visible, and a geometry wh
 claim hidden pixels - a polygon or a mask - is refused. A draw whose pixels need randomness, such as
 `noise`, carries a key, so the driver derives its samples from the plan alone.
 
+[#1680](https://github.com/Robomous/VisionSet/issues/1680) added `vignette`, version 1 and
+`lossless`, to the same set: a radial darkening drawn as one strength from one `StepStream`, applied
+by the Pillow driver, moving no label and carrying no track observations.
+
 [#1241](https://github.com/Robomous/VisionSet/issues/1241) and
 [#1242](https://github.com/Robomous/VisionSet/issues/1242) added `translate`, `zoom`, `shear`,
 `random_crop` and `random_resized_crop`, each version 1 and `lossy`, as the affine maps the

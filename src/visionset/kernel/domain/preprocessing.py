@@ -167,6 +167,7 @@ class AugmentOp(StrEnum):
     DOWNSCALE = "downscale"
     COARSE_DROPOUT = "coarse_dropout"
     SHADOW = "shadow"
+    VIGNETTE = "vignette"
     TRANSLATE = "translate"
     ZOOM = "zoom"
     SHEAR = "shear"
@@ -192,6 +193,7 @@ PIXEL_VALUE_OPS: Final[frozenset[AugmentOp]] = frozenset(
         AugmentOp.JPEG,
         AugmentOp.DOWNSCALE,
         AugmentOp.SHADOW,
+        AugmentOp.VIGNETTE,
     }
 )
 
@@ -661,6 +663,14 @@ MAX_STRENGTH: Final = _float(
     "Each variant darkens one side of the frame by a share drawn from (0, max_strength], "
     "fading linearly to none on the opposite side, in a direction drawn from a full turn.",
 )
+VIGNETTE_STRENGTH: Final = _float(
+    "max_strength",
+    0.4,
+    0.01,
+    0.8,
+    "Each variant darkens the frame toward its edges by a share drawn from (0, max_strength], "
+    "leaving the centre as it was.",
+)
 
 
 OBJECT_MIN_SIZE: Final = _float(
@@ -802,6 +812,14 @@ AUGMENT_OPERATIONS: Final[Mapping[tuple[AugmentOp, int], AugmentOperation]] = {
             tasks=_COORDINATE_FREE_TASKS,
             semantics=SemanticEffect.PRESERVES,
             parameters=(MAX_STRENGTH,),
+        ),
+        _operation(
+            AugmentOp.VIGNETTE,
+            family=AugmentFamily.PHOTOMETRIC,
+            amount=_INERT_AMOUNT,
+            tasks=_COORDINATE_FREE_TASKS,
+            semantics=SemanticEffect.PRESERVES,
+            parameters=(VIGNETTE_STRENGTH,),
         ),
         *(
             _operation(

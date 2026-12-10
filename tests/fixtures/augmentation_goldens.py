@@ -196,6 +196,7 @@ def recipe_documents() -> dict[str, dict[str, Any]]:
                 variants=2,
             ),
             "shadow": _doc(_augment("shadow"), variants=2),
+            "vignette": _doc(_augment("vignette"), variants=2),
             "coarse_dropout": _doc(_augment("coarse_dropout"), variants=2),
         }
     )
