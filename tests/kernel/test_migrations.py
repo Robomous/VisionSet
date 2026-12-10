@@ -1969,3 +1969,45 @@ def test_migration_35_keeps_one_live_pre_label_run_per_job_and_then_refuses_a_se
         connection.execute(text("update job set state = 'succeeded' where id = 'q-other'"))
         _live_pre_label(connection, "after", "job-b", "queued", "2026-01-05T00:00:00+00:00")
     migrated.close()
+
+
+def _at_generation_thirty_five(path: Path) -> None:
+    """A file as it was before migration 36: no ``asset_depth`` table."""
+    store = SqliteMetadataStore(path)
+    store.initialize()
+    with store.engine.begin() as connection:
+        connection.execute(text("DROP TABLE asset_depth"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 35"))
+    store.close()
+
+
+def test_a_generation_35_file_gains_an_empty_depth_table_that_matches_a_fresh_one(
+    tmp_path: Path,
+) -> None:
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    _at_generation_thirty_five(old)
+    stale = SqliteMetadataStore(old)
+    with stale.engine.connect() as connection:
+        assert "asset_depth" not in set(inspect(connection).get_table_names())
+    stale.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[35].name == "asset_depth"
+    assert migrated.format_version == FORMAT_VERSION
+    assert _schema(migrated) == expected
+    with migrated.engine.connect() as connection:
+        assert connection.execute(text("select count(*) from asset_depth")).scalar_one() == 0
+    migrated.close()
+
+    with SqliteMetadataStore(old).engine.begin() as connection:
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 35"))
+    again = SqliteMetadataStore(old)
+    again.initialize()
+    assert _schema(again) == expected
+    again.close()

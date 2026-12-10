@@ -59,12 +59,35 @@ which is the failure the 3D decision exists to prevent.
 A depth map is produced by import, by a sensor, or by a model that is metric by construction.
 It is not drawn by hand, so the editor does not need a depth tool for this decision to hold.
 
+## Storage layout (decided in #1714)
+
+- **One depth layer per asset.** The descriptor row `asset_depth` is keyed by the asset id, so
+  attaching a second map replaces the first. A free-text `source` label on it names the sensor or
+  model, and is optional. More than one layer per asset is deferred: nothing needs two yet, and
+  allowing them later changes the row's key, which is a migration and not a change to any wire
+  shape or stored blob.
+- **The samples are a content-addressed blob that describes itself**: the 8-byte magic
+  `VSDEPTH1`, the width and the height as little-endian `uint32`, then `width * height`
+  little-endian `float32` metres in row-major order. Every invalid pixel is written as the one
+  quiet NaN, so two maps that measure the same distances are the same bytes and share a blob. A
+  finite value `float32` cannot hold is refused rather than stored as an infinity, which would
+  read as "no measurement".
+- **The descriptor** keeps the blob's `content_hash`, the width and height (equal to the asset's
+  pixel size, checked on write), the valid pixel count, the minimum and maximum over valid pixels
+  (`NULL` when none is valid), the `source` and `created_at`. It cascades from the asset, and the
+  blob is never deleted, so removing or replacing a map leaves a release that froze it intact.
+- **Only an image asset with a pixel size carries one.** A point cloud is refused with
+  `DEPTH_NOT_APPLICABLE`, a map of another size with `DEPTH_RESOLUTION_MISMATCH`, and bytes or
+  values that are not a metric raster with `DEPTH_MAP_INVALID`.
+- **The live layer is not gated by batch, job or progress state**, as an asset's own calibration
+  is not: a depth map is measured, not judged by a person in a batch. What may not move is a
+  published release, and it holds its own copy: a release holding any depth map is written as
+  manifest version 16, whose assets name their map's blob, valid pixel count, range and source,
+  and `verify` re-hashes those blobs as it does the images. A release holding none keeps the
+  version and the bytes it had before.
+
 ## Open questions this page does not settle
 
-- The storage layout: a content-addressed blob plus a descriptor row, and the manifest version
-  bump a release carrying it needs.
-- Whether an asset may carry more than one depth layer (for example two sensors), and how a
-  layer names its source.
 - The trainer targets and file encodings for the `depth` task, and the format that reads one.
 - The augmentation rules that keep a depth map valid, and a preview that does not mislead.
 - Checkpoint admission for any depth model, and what makes one metric.

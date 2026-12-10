@@ -710,6 +710,37 @@ class CalibrationNotApplicable(VisionSetError):
     """
 
 
+class DepthMapInvalid(VisionSetError):
+    """A depth map is not a metric depth raster this build can store.
+
+    Its bytes do not decode as one - a wrong magic, a header naming another size
+    than the samples hold - or a pixel holds zero or a negative distance. A pixel
+    without a measurement is non-finite (NaN or an infinity), never zero. The
+    remedy is to write invalid pixels as NaN and every other one in metres, then
+    resubmit.
+    """
+
+
+class DepthResolutionMismatch(VisionSetError):
+    """A depth map is not the pixel size of the asset it would be attached to.
+
+    A depth map sits on the asset's own pixel grid and is never resampled on
+    write. The remedy is a map measured at, or resampled to, the asset's size.
+    """
+
+
+class DepthNotApplicable(VisionSetError):
+    """A depth map was offered for an asset that has no pixel grid to carry one.
+
+    A point-cloud asset holds its own geometry, and depth is a layer on an
+    image. The remedy is to attach the map to the image asset it was measured for.
+    """
+
+
+class DepthNotFound(VisionSetError):
+    """The asset carries no depth map."""
+
+
 class IngestJobNotFound(VisionSetError):
     """No ingest job with that id lives in this workspace.
 

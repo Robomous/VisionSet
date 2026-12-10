@@ -69,6 +69,7 @@ from visionset.kernel.domain import (
     AnnotationSchema,
     AnnotationSummary,
     AnnotationTotals,
+    AssetDepth,
     AssetProgress,
     BackgroundJob,
     BackgroundJobOutcome,
@@ -524,6 +525,33 @@ class SqlRepository(Generic[T]):
         return True
 
 
+class SqlAssetDepthRepository:
+    """The ``asset_depth`` descriptors, keyed by the asset they belong to."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def get(self, asset_id: UUID) -> AssetDepth | None:
+        row = self._session.get(t.AssetDepthRow, asset_id)
+        return None if row is None else m.asset_depth_to_domain(row)
+
+    def put(self, depth: AssetDepth) -> AssetDepth:
+        self._session.merge(m.asset_depth_to_row(depth))
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            raise _constraint_violated(exc) from exc
+        return depth
+
+    def delete(self, asset_id: UUID) -> bool:
+        row = self._session.get(t.AssetDepthRow, asset_id)
+        if row is None:
+            return False
+        self._session.delete(row)
+        self._session.flush()
+        return True
+
+
 class SqlUnitOfWork:
     """The repositories of one transaction, all sharing a single session."""
 
@@ -541,6 +569,7 @@ class SqlUnitOfWork:
         self.tracks = SqlRepository(session, m.TRACKS)
         self.track_observations = SqlRepository(session, m.TRACK_OBSERVATIONS)
         self.assets = SqlRepository(session, m.ASSETS)
+        self.asset_depths = SqlAssetDepthRepository(session)
         self.batches = SqlRepository(session, m.BATCHES)
         self.task_groups = SqlRepository(session, m.TASK_GROUPS)
         self.annotation_jobs = SqlRepository(session, m.ANNOTATION_JOBS)

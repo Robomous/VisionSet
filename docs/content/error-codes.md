@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-170 codes, alphabetical.
+174 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -53,6 +53,10 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `CONSTRAINT_VIOLATED` | 500 | The store refused a write that broke one of its constraints. |  |  |
 | `CORRUPT_MEDIA` | 422 | An accepted format whose bytes will not decode. |  |  |
 | `DATASET_NOT_FOUND` | 404 | No dataset with that id lives in this workspace. |  |  |
+| `DEPTH_MAP_INVALID` | 422 | A depth map is not a metric depth raster this build can store. |  |  |
+| `DEPTH_NOT_APPLICABLE` | 409 | A depth map was offered for an asset that has no pixel grid to carry one. |  |  |
+| `DEPTH_NOT_FOUND` | 404 | The asset carries no depth map. |  |  |
+| `DEPTH_RESOLUTION_MISMATCH` | 422 | A depth map is not the pixel size of the asset it would be attached to. |  |  |
 | `DESTRUCTIVE_SCHEMA_CHANGE` | 409 | A proposed version narrows the contract and was not allowed to. | Re-run with --allow-destructive if narrowing the schema is what you meant. | `allow_destructive` |
 | `DISALLOWED_GEOMETRY` | 422 | The annotation's geometry is not one its class accepts. |  |  |
 | `DUPLICATE_CLASSIFICATION_TAG` | 422 | This asset already carries a tag of this class. |  |  |

@@ -26,6 +26,7 @@ from visionset.kernel.ports.job_queue import JobQueue
 from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
+    AssetDepthRepository,
     MetadataStore,
     Repository,
     UnitOfWork,
@@ -87,6 +88,7 @@ __all__ = [
     "driver_version",
     "ProgressReporter",
     "Provider",
+    "AssetDepthRepository",
     "Repository",
     "Runner",
     "UnitOfWork",

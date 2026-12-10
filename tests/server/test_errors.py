@@ -180,6 +180,10 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "CalibrationMissing": (409, "CALIBRATION_MISSING"),
     "CalibrationNotApplicable": (409, "CALIBRATION_NOT_APPLICABLE"),
     "CalibrationResolutionMismatch": (422, "CALIBRATION_RESOLUTION_MISMATCH"),
+    "DepthMapInvalid": (422, "DEPTH_MAP_INVALID"),
+    "DepthNotApplicable": (409, "DEPTH_NOT_APPLICABLE"),
+    "DepthNotFound": (404, "DEPTH_NOT_FOUND"),
+    "DepthResolutionMismatch": (422, "DEPTH_RESOLUTION_MISMATCH"),
     # 422 — the payload itself is wrong
     "AnnotationNotFromModel": (422, "ANNOTATION_NOT_FROM_MODEL"),
     "InvalidName": (422, "INVALID_NAME"),

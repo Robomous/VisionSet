@@ -151,6 +151,17 @@ from visionset.kernel.domain.dataset import (
     DatasetOperation,
     DatasetStats,
 )
+from visionset.kernel.domain.depth import (
+    DEPTH_HEADER_SIZE,
+    DEPTH_MAGIC,
+    MAX_DEPTH_SOURCE_LENGTH,
+    AssetDepth,
+    DepthRaster,
+    ManifestDepth,
+    decode_depth,
+    describe_depth,
+    encode_depth,
+)
 from visionset.kernel.domain.events import (
     AnnotationOperation,
     AnnotationsWritten,
@@ -615,6 +626,7 @@ from visionset.kernel.domain.recipe_assessment import (
 from visionset.kernel.domain.release import (
     CALIBRATED_MANIFEST_VERSION,
     CONSENT_MANIFEST_VERSION,
+    DEPTH_MANIFEST_VERSION,
     GROUPED_MANIFEST_VERSION,
     INFORMATIONAL_FACETS,
     KEYPOINTS_MANIFEST_VERSION,
@@ -958,6 +970,16 @@ __all__ = [
     "SCAN_SEQUENCE_MANIFEST_VERSION",
     "SPLIT_MANIFEST_VERSION",
     "CONSENT_MANIFEST_VERSION",
+    "DEPTH_MANIFEST_VERSION",
+    "DEPTH_HEADER_SIZE",
+    "DEPTH_MAGIC",
+    "MAX_DEPTH_SOURCE_LENGTH",
+    "AssetDepth",
+    "DepthRaster",
+    "ManifestDepth",
+    "decode_depth",
+    "describe_depth",
+    "encode_depth",
     "ModalityCompatibility",
     "INFORMATIONAL_FACETS",
     "held_facets",

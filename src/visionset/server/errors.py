@@ -77,6 +77,10 @@ from visionset.kernel import (
     ConstraintViolated,
     CorruptMedia,
     DatasetNotFound,
+    DepthMapInvalid,
+    DepthNotApplicable,
+    DepthNotFound,
+    DepthResolutionMismatch,
     DestructiveSchemaChange,
     DisallowedGeometry,
     DuplicateClassificationTag,
@@ -296,6 +300,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # --- 404: the caller named something that is not there ----------------
     ProjectNotFound: _Http(404),
     SchemaNotFound: _Http(404),
+    DepthNotFound: _Http(404),
     SchemaDraftNotFound: _Http(404),
     BatchNotFound: _Http(404),
     JobNotFound: _Http(404),
@@ -549,6 +554,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # its source and the identical write or publish succeeds.
     CalibrationMissing: _Http(409),
     CalibrationNotApplicable: _Http(409),
+    DepthNotApplicable: _Http(409),
     # --- 422: the payload itself is wrong ----------------------------------
     InvalidName: _Http(422),
     InferenceConnectionInvalid: _Http(422),
@@ -631,6 +637,8 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # The resolution is a field of the payload, and the asset's size is fixed by
     # its bytes, so no state change makes the same calibration fit.
     CalibrationResolutionMismatch: _Http(422),
+    DepthResolutionMismatch: _Http(422),
+    DepthMapInvalid: _Http(422),
     # A source's kind and an occurrence's asset are fixed, so no state change
     # makes the same track request fit.
     SourceNotSequence: _Http(422),

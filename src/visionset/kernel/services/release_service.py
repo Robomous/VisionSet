@@ -105,6 +105,7 @@ from visionset.kernel.domain import (
     ManifestAnnotation,
     ManifestAsset,
     ManifestClipFrame,
+    ManifestDepth,
     ManifestObservation,
     ManifestOccurrence,
     ManifestSource,
@@ -542,8 +543,9 @@ class ReleaseService:
         not an inventory worth trusting, and reporting assets "missing" on the
         strength of a tampered list would be worse than saying nothing.
 
-        Otherwise every asset is checked the same way — read the blob, hash what
-        was read, compare to the name it was stored under. ``exists`` is used only
+        Otherwise every asset, and every depth map an asset carries, is checked
+        the same way — read the blob, hash what was read, compare to the name it
+        was stored under. ``exists`` is used only
         to tell a *missing* blob from a *corrupt* one, never as evidence of
         anything: a content-addressed store does not verify itself, because
         nothing stops a file being rewritten under a name that no longer
@@ -573,20 +575,25 @@ class ReleaseService:
             )
 
         manifest = _parse_manifest(stored, _manifest_subject(release))
+        named = [(asset.content_hash, _asset_subject(asset)) for asset in manifest.assets]
+        named += [
+            (asset.depth.content_hash, f"the depth map of {_asset_subject(asset)}")
+            for asset in manifest.assets
+            if asset.depth is not None
+        ]
         missing: list[str] = []
         corrupt: list[str] = []
-        for asset in manifest.assets:
-            if not blobs.exists(asset.content_hash):
-                missing.append(asset.content_hash)
+        for content_hash, subject in named:
+            if not blobs.exists(content_hash):
+                missing.append(content_hash)
                 continue
-            bytes_now = _read_blob(blobs, asset.content_hash, _asset_subject(asset))
-            if sha256_hex(bytes_now) != asset.content_hash:
-                corrupt.append(asset.content_hash)
+            if sha256_hex(_read_blob(blobs, content_hash, subject)) != content_hash:
+                corrupt.append(content_hash)
         return ReleaseVerification(
             release_id=release.id,
             manifest_hash=release.manifest_hash,
             manifest_intact=True,
-            checked=len(manifest.assets),
+            checked=len(named),
             missing=tuple(missing),
             corrupt=tuple(corrupt),
             cache_mismatches=_cache_mismatches(release, manifest),
@@ -1397,6 +1404,9 @@ def frozen_assets(
     grouping by sequence reads; every other release keeps the bytes and the
     version it had before they existed.
 
+    An asset's depth map is copied as its descriptor, naming the blob; an asset
+    without one serializes as it did before depth existed.
+
     Raises:
         CalibrationMissing: an image with a 3D label has no calibration, or a
             scan has no source declaring its frame.
@@ -1417,6 +1427,7 @@ def frozen_assets(
             geometry_needs_scan_frame(a.geometry, modality=asset.modality) for a in annotations
         ):
             frame = require_scan_frame(asset, source)
+        depth = uow.asset_depths.get(asset.id)
         built.append(
             ManifestAsset(
                 asset_id=asset.id,
@@ -1431,6 +1442,7 @@ def frozen_assets(
                 frame=frame,
                 group_label=asset.group_label,
                 clip_frames=positions.get(asset.id, ()),
+                depth=None if depth is None else ManifestDepth.of(depth),
             )
         )
     return tuple(built)

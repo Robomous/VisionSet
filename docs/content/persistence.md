@@ -37,6 +37,9 @@ with store.unit_of_work() as uow:
   refuses exactly what `add` would refuse on each in turn - an id already stored, or one
   repeated within the sequence - but checks every id before writing any of them.
 - `delete` returns `False` rather than raising when there was nothing to remove.
+- `asset_depths` is the one repository that is not this shape. Its identity is the asset's own id,
+  because an asset carries at most one depth map, so it has `get`, `put` - which replaces - and
+  `delete`, and no listing.
 - `list(parent_id)` on `workspaces` - the one root entity - raises `ValueError`.
 - Ordering is insertion order (SQLite's implicit `rowid`).
 - Any write may raise `ConstraintViolated` - a missing parent, or a uniqueness rule the
@@ -105,7 +108,7 @@ a third:
 | --- | --- | --- |
 | Relations that get mutated element by element | Child table - `batch_asset`, `annotation_job_asset` | Membership and per-asset progress are edited one row at a time and queried from the asset side. `batch_asset.position` preserves order. |
 | Immutable nested values | JSON column - `annotation_schema.classes`, `schema_draft.classes`, `annotation.geometry`, `annotation.attributes`, `release.split` | A schema version must rehydrate byte-identical, and nothing queries a single `LabelClass` in SQL. Child tables would only add ordering columns. |
-| An immutable value too large for a row | The **blob store**, with the row keeping its hash - `release.manifest_hash`, `asset.thumbnail_hash` | A release manifest lists every asset and every label; megabytes of it in a column would have to be read just to list a dataset's releases. Content-addressed, so it is verifiable and two identical releases share one document (identical includes the split recipe, which the manifest carries from version 13; the row keeps a copy as a cache, so `release.split` is a column over a fact the document also holds). See [releases.md](releases.md). A thumbnail is the same storage decision for a different reason: it is a *cache*, so the row keeps a pointer that may be NULL and losing the bytes costs only the time to render them again. |
+| An immutable value too large for a row | The **blob store**, with the row keeping its hash - `release.manifest_hash`, `asset.thumbnail_hash`, `asset_depth.content_hash` | A release manifest lists every asset and every label; megabytes of it in a column would have to be read just to list a dataset's releases. Content-addressed, so it is verifiable and two identical releases share one document (identical includes the split recipe, which the manifest carries from version 13; the row keeps a copy as a cache, so `release.split` is a column over a fact the document also holds). See [releases.md](releases.md). A thumbnail is the same storage decision for a different reason: it is a *cache*, so the row keeps a pointer that may be NULL and losing the bytes costs only the time to render them again. A depth map is a third: its samples are an image's worth of `float32`, content-addressed so equal maps share one blob, and never deleted, so a release that froze one keeps it. |
 | Timestamps | TEXT holding ISO-8601 **with offset** | SQLite's `DATETIME` storage drops the timezone. Domain timestamps are timezone-aware UTC and a naive value is rejected at construction. |
 
 The store enables `PRAGMA foreign_keys = ON` on every connection. Most foreign keys cascade
@@ -215,11 +218,13 @@ MIGRATIONS: list[Migration] = [
     Migration(version=32, name="non_finite_values", upgrade=_drop_non_finite_values),
     Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
+    Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
+    Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 35
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 36
 ```
 
-**Generation 1 is the baseline, and the thirty-three entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-five entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -342,6 +347,11 @@ A file may already hold two live rows for one job, since an inline run never joi
 the oldest `running` row stands (else the oldest `queued` one) and each other live row is settled
 with a reason, a `queued` one `cancelled` and a `running` one `failed`. Nothing else is rewritten,
 and a second pass is a no-op.
+Migration 36 creates `asset_depth` whole and backfills nothing: no earlier generation stored a
+depth map. A row is the descriptor of an image asset's one depth map, keyed by the asset and
+cascading from it, and its `content_hash` names the samples in the blob store, so a workspace
+verify and a backup count that blob as referenced
+([the storage layout](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#storage-layout-decided-in-1714)).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

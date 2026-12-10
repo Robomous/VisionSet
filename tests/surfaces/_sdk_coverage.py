@@ -147,6 +147,15 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         guard="require_dataset",
         lookup="assets promoted_asset_ids",
     ),
+    "DepthService": _service(
+        only={
+            member: (
+                "depth storage lands in the kernel first (#1714); no surface serves it until "
+                "the change that adds its REST, CLI and MCP operations"
+            )
+            for member in ("attach", "get", "read", "remove")
+        }
+    ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(
         {

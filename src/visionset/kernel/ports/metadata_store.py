@@ -21,6 +21,7 @@ from visionset.kernel.domain import (
     AnnotationSummary,
     AnnotationTotals,
     Asset,
+    AssetDepth,
     AssetProgress,
     BackgroundJob,
     BackgroundJobOutcome,
@@ -116,6 +117,26 @@ class Repository(Protocol[T]):
         ...
 
 
+class AssetDepthRepository(Protocol):
+    """The one depth map descriptor an asset may carry, addressed by the asset.
+
+    Not a ``Repository``: the identity is the asset's own id, an asset carries
+    at most one map, and attaching another replaces it, so ``put`` is the write
+    and there is no separate id to add under. Any write may raise
+    ``ConstraintViolated`` when the asset is not stored.
+    """
+
+    def get(self, asset_id: UUID) -> AssetDepth | None: ...
+
+    def put(self, depth: AssetDepth) -> AssetDepth:
+        """Store the descriptor, replacing the one the asset carried, if any."""
+        ...
+
+    def delete(self, asset_id: UUID) -> bool:
+        """Remove the asset's descriptor; returns False if it carried none."""
+        ...
+
+
 @runtime_checkable
 class UnitOfWork(Protocol):
     """One transaction, with a repository per entity type.
@@ -193,6 +214,11 @@ class UnitOfWork(Protocol):
 
     @property
     def assets(self) -> Repository[Asset]: ...
+
+    @property
+    def asset_depths(self) -> AssetDepthRepository:
+        """Each image asset's depth map descriptor. Cascades from the asset."""
+        ...
 
     @property
     def batches(self) -> Repository[Batch]: ...

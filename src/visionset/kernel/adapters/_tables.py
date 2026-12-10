@@ -1105,3 +1105,25 @@ class TrackObservationRow(Base):
     annotation_id: Mapped[UUID] = mapped_column(
         SaUuid, ForeignKey("annotation.id", ondelete="CASCADE"), unique=True, nullable=False
     )
+
+
+class AssetDepthRow(Base):
+    """The descriptor of an asset's one depth map; the samples are the blob ``content_hash``.
+
+    Keyed by the asset, so a second map replaces the first rather than sitting
+    beside it, and cascading from it: a depth map means nothing without its image.
+    """
+
+    __tablename__ = "asset_depth"
+
+    asset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
+    )
+    content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    valid_pixel_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_depth_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_depth_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)

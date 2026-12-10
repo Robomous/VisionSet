@@ -100,6 +100,18 @@
     "DatasetNotFound": [
       "VisionSetError"
     ],
+    "DepthMapInvalid": [
+      "VisionSetError"
+    ],
+    "DepthNotApplicable": [
+      "VisionSetError"
+    ],
+    "DepthNotFound": [
+      "VisionSetError"
+    ],
+    "DepthResolutionMismatch": [
+      "VisionSetError"
+    ],
     "DestructiveSchemaChange": [
       "VisionSetError"
     ],
@@ -583,6 +595,10 @@
     "ConstraintViolated": "CONSTRAINT_VIOLATED",
     "CorruptMedia": "CORRUPT_MEDIA",
     "DatasetNotFound": "DATASET_NOT_FOUND",
+    "DepthMapInvalid": "DEPTH_MAP_INVALID",
+    "DepthNotApplicable": "DEPTH_NOT_APPLICABLE",
+    "DepthNotFound": "DEPTH_NOT_FOUND",
+    "DepthResolutionMismatch": "DEPTH_RESOLUTION_MISMATCH",
     "DestructiveSchemaChange": "DESTRUCTIVE_SCHEMA_CHANGE",
     "DisallowedGeometry": "DISALLOWED_GEOMETRY",
     "DuplicateClassificationTag": "DUPLICATE_CLASSIFICATION_TAG",
@@ -866,6 +882,21 @@
         "remove_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "actor"}], "returns": "bool"},
         "require_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "Dataset"},
         "stats": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "DatasetStats"}
+      }
+    },
+    "DepthService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "attach": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "bytes | DepthRaster", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "depth"}, {"annotation": "str | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "source"}], "returns": "AssetDepth"},
+        "get": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "AssetDepth"},
+        "read": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "DepthRaster"},
+        "remove": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "bool"}
       }
     },
     "FinishedBatch": {

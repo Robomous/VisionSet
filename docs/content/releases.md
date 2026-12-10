@@ -31,6 +31,7 @@ with WorkspaceService.open("./road-signs") as workspace:
 | The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
 | The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
 | The member assets consent covered, when a publish needed `allow_unreviewed` | `unreviewed_asset_count` - a read cache, 0 without consent |
+| An asset's depth map, by the content hash of its samples, when it carries one | - |
 
 A release takes the trunk as it is when `publish` runs. Publishing is refused with 409
 `RELEASE_HAS_UNREVIEWED_WORK` while an open batch has saved work on a member
@@ -94,8 +95,9 @@ holds a rotated box (`obb`), **9** for one that holds an asset of an image-seque
 an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
-published with a split recipe, **14** for one whose publish consented to unreviewed work, and
-**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart).
+published with a split recipe, **14** for one whose publish consented to unreviewed work,
+**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart),
+and **16** for one that holds an asset carrying a depth map.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -114,6 +116,7 @@ published with a split recipe, **14** for one whose publish consented to unrevie
 | 13 | #1315 | the release's `split` recipe |
 | 14 | #1326 | `unreviewed_consent`, the members consent to unreviewed work covered |
 | 15 | #1456 | a recipe's `group_by: "sequence"` and `block_size`, and under it each video frame's `clip_frames` |
+| 16 | #1714 | an image asset's `depth`: the blob of its depth map, its valid pixel count and range, and its `source` |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -284,6 +287,9 @@ report.checked  # how many were actually read
 is there, which proves nothing about what is in it - a content-addressed store does not verify
 itself, and that is the whole reason this method exists. `exists` is used only to tell a missing
 blob from a corrupt one.
+
+Every blob the manifest names is walked: each asset's own, and the depth map of each asset that
+carries one (manifest version 16), so `checked` counts blobs rather than assets.
 
 The manifest is settled first. If its own bytes no longer hash to `manifest_hash`, the report
 says `manifest_intact=False`, `checked=0`, and the walk stops: a document that has been altered
