@@ -92,6 +92,7 @@ jobs:
       docker: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docker }}
       docs: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.docs }}
       agent-plugins: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs['agent-plugins'] }}
+      agent-plugins-real: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs['agent-plugins-real'] }}
       docs-tests: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs['docs-tests'] }}
       inference: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.inference }}
       formats: ${{ github.event_name != 'pull_request' && 'true' || steps.filter.outputs.formats }}
@@ -278,7 +279,7 @@ jobs:
           uv run python scripts/export_target_catalog.py --check
           uv run python scripts/export_augmentation_matrix.py --check
           uv run python scripts/export_format_matrix.py --check
-          uv run pytest tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/surfaces/test_surface_coverage.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
+          uv run pytest -n auto tests/docs tests/kernel/test_augmentation_matrix_doc.py tests/mcp/test_annotation_tools.py tests/server/test_session.py tests/surfaces/test_public_surface_snapshots.py tests/surfaces/test_surface_coverage.py tests/test_versioning.py tests/server/test_errors.py tests/surfaces/test_cross_surface_parity.py tests/formats/test_format_matrix_doc.py tests/formats/test_support_matrix_doc.py tests/kernel/test_documented_resource_limits.py tests/inference/test_browser_registry_parity.py
 
   # The required context for the Python suite: green only when every shard above passed.
   # A shard skips its steps rather than the job when its group did not change, so a
@@ -325,13 +326,14 @@ jobs:
 
   # The `*_real` contract-test modules — real processes, pip installs from a wheelhouse,
   # signal and grace-period waits — on a runner of their own, sequential as before. Not
-  # beside the fast half on one runner: they are timing-sensitive under load.
+  # beside the fast half on one runner: they are timing-sensitive under load. Their own
+  # group, because they read no documentation page.
   agent-plugins-real:
     name: agent plugins (real processes)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs['agent-plugins'] == 'true') }}
+    if: ${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs['agent-plugins-real'] == 'true') }}
     steps:
       - uses: actions/checkout@v7
         with:

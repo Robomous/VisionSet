@@ -214,6 +214,27 @@ agent-plugins:
   - "frontend/app/package.json"
   - "scripts/setup_agents.sh"
   - "scripts/check.sh"
+  - ".github/actions/**"
+  - ".github/workflows/ci.yml"
+  - ".github/path-filters.yml"
+
+# `agent-plugins-real`: the `*_real` contract modules. They drive the launcher, a server
+# from the synced environment and a clean install of the repository wheel; they never
+# check a skill's documentation links or copy-checks, so documentation and the
+# maintainer skills stay with the fast half above. `test_bootstrap_real.py` reads
+# `runtime_closure.py`, and the wheel it builds carries the licence files.
+agent-plugins-real:
+  - "agent-plugins/**"
+  - ".claude-plugin/**"
+  - ".agents/plugins/**"
+  - "src/visionset/**"
+  - "VERSION"
+  - "pyproject.toml"
+  - "uv.lock"
+  - "LICENSE"
+  - "THIRD-PARTY-NOTICES.md"
+  - "scripts/check.sh"
+  - ".github/actions/**"
   - ".github/workflows/ci.yml"
   - ".github/path-filters.yml"
 
