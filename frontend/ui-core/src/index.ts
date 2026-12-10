@@ -391,6 +391,21 @@ export {
   type AssetProgress,
   type SavePlan,
 } from "./annotator/jobQueries.js";
+export {
+  DepthBufferError,
+  decodeDepth,
+  depthKeys,
+  depthLossProse,
+  useAssetDepth,
+  useAssetDepthData,
+  useAttachDepth,
+  useClearDepth,
+  type AssetDepth,
+  type DepthAttachInput,
+  type DepthAttachment,
+  type DepthConvention,
+  type DepthSamples,
+} from "./data/depthQueries.js";
 export { SuggestBar, type SuggestBarProps, type SuggestShapeChoice } from "./annotator/SuggestBar.js";
 export {
   inferenceKeys,

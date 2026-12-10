@@ -167,6 +167,12 @@ export const REFUSAL_PROSE: Record<string, string> = {
   // Ingest.
   INGEST_JOB_NOT_FOUND: "That run is no longer on record.",
   SOURCE_NOT_FOUND: "That source is no longer on record.",
+  DEPTH_NOT_FOUND: "This image has no depth map.",
+  DEPTH_MAP_INVALID:
+    "This file is not a depth map that can be stored. Pixels without a measurement must be NaN and every other pixel a distance in metres above zero. An integer image needs its scale, and the count that means no measurement.",
+  DEPTH_RESOLUTION_MISMATCH:
+    "This depth map is not the same size as the image. Export it at the image's pixel size, or resample it, then attach it again.",
+  DEPTH_NOT_APPLICABLE: "A depth map belongs to an image. Attach it to the image it was measured for, not to a point-cloud scan.",
   CALIBRATION_IN_USE:
     "Some of these scans already carry 3D labels drawn in their declared frame, so they cannot be registered again with another one. Register them with the frame they were declared in, or remove their 3D labels first.",
 
