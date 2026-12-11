@@ -276,6 +276,9 @@
     "KeyframeSourceMismatch": [
       "VisionSetError"
     ],
+    "KeyframesNotInterpolable": [
+      "VisionSetError"
+    ],
     "KeypointCountMismatch": [
       "InvalidAnnotation"
     ],
@@ -662,6 +665,7 @@
     "JobNotFound": "JOB_NOT_FOUND",
     "KeyframeClassMismatch": "KEYFRAME_CLASS_MISMATCH",
     "KeyframeSourceMismatch": "KEYFRAME_SOURCE_MISMATCH",
+    "KeyframesNotInterpolable": "KEYFRAMES_NOT_INTERPOLABLE",
     "KeypointCountMismatch": "KEYPOINT_COUNT_MISMATCH",
     "KeypointSkeletonMismatch": "KEYPOINT_SKELETON_MISMATCH",
     "LabelClassNotInSchema": "LABEL_CLASS_NOT_IN_SCHEMA",

@@ -2085,6 +2085,15 @@ class InvalidSequenceRange(VisionSetError):
     """
 
 
+class KeyframesNotInterpolable(VisionSetError):
+    """Two keyframes carry geometry that cannot be interpolated into each other.
+
+    Only an axis-aligned box into a box, or keypoints into keypoints of the same
+    count and visibility, is interpolated. A mask, a polygon or any other type, or
+    two keyframes of different types, is refused rather than approximated.
+    """
+
+
 class TrackProposalsNotReady(VisionSetError):
     """A tracking run was read for its proposals before it succeeded.
 
