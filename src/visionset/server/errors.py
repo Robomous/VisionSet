@@ -134,6 +134,7 @@ from visionset.kernel import (
     JobNotComplete,
     JobNotFound,
     KeyframeClassMismatch,
+    KeyframesNotInterpolable,
     KeyframeSourceMismatch,
     KeypointCountMismatch,
     KeypointSkeletonMismatch,
@@ -625,6 +626,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # What a proposal was made against moved. 409 beside STALE_WRITE: the request
     # was right for a state that no longer holds, and the remedy is to propose again.
     ProposalStale: _Http(409),
+    # Two keyframes whose stored geometry cannot be interpolated. 409 beside
+    # TRACK_GEOMETRY_MISMATCH: the labels, not the request, are what disagree.
+    KeyframesNotInterpolable: _Http(409),
     # A tracking mode named but not served. 422 beside UNSUPPORTED_TASK: the request
     # is what is wrong, and the remedy is the supported mode.
     TrackingModeUnsupported: _Http(422),

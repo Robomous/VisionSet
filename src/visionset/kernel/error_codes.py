@@ -166,6 +166,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.ProposalStale: "PROPOSAL_STALE",
     errors.TrackingModeUnsupported: "TRACKING_MODE_UNSUPPORTED",
     errors.InvalidSequenceRange: "INVALID_SEQUENCE_RANGE",
+    errors.KeyframesNotInterpolable: "KEYFRAMES_NOT_INTERPOLABLE",
     errors.TrackProposalsNotReady: "TRACK_PROPOSALS_NOT_READY",
     errors.ReleaseContentWouldViolateSchema: "RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA",
     errors.ReleaseHasDeletedLabels: "RELEASE_HAS_DELETED_LABELS",

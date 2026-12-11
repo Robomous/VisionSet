@@ -132,6 +132,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "InvalidTransition": (409, "INVALID_TRANSITION"),
     "StaleWrite": (409, "STALE_WRITE"),
     "ProposalStale": (409, "PROPOSAL_STALE"),
+    "KeyframesNotInterpolable": (409, "KEYFRAMES_NOT_INTERPOLABLE"),
     "TrackProposalsNotReady": (409, "TRACK_PROPOSALS_NOT_READY"),
     "BatchNotEditable": (409, "BATCH_NOT_EDITABLE"),
     "BatchNotInAnnotation": (409, "BATCH_NOT_IN_ANNOTATION"),

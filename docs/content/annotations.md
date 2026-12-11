@@ -771,6 +771,59 @@ releases only while the golden digests in `tests/kernel/test_keyframe_service.py
 anything that stores a revision later relies on those tests. Propagating a sequence from a
 keyframe is later work.
 
+### Interpolating between two keyframes
+
+`InterpolationService.propose(job_id, start, end)` (kernel only; no REST, CLI or MCP surface
+carries it yet) takes two keyframes as `KeyframeService` read them and proposes a geometry at
+every held occurrence strictly between them. It writes nothing, runs no model and so consults no
+runtime admission. It reads each keyframe again, from one snapshot with the job's progress, under
+every rule [above](#keyframes-a-judged-annotation-at-an-occurrence), and refuses one whose label
+changed since it was read (`PROPOSAL_STALE`; read it again).
+
+- **Box and keypoints only.** An axis-aligned box is interpolated into a box, and keypoints into
+  keypoints of the same count and the same `visibility`. Anything else - a rotated box, a polygon,
+  a polyline, a mask, a cuboid, or two keyframes of different types - is
+  `KEYFRAMES_NOT_INTERPOLABLE`. No mask is interpolated or approximated.
+- **The rule is linear and deterministic.** Each coordinate is `start + (end - start) * fraction`,
+  so the same keyframes and occurrences always give the same proposals, in occurrence position
+  order. The proposal carries the start keyframe's attributes, held unchanged up to the end keyframe.
+- **Time when every frame says it, position otherwise.** The `fraction` of an occurrence is read
+  from the occurrences' recorded timestamps when every occurrence from the start keyframe to the
+  end keyframe records one and they rise strictly with position, so a clip drawn at uneven
+  intervals is interpolated in time. Otherwise it is read from the positions. The origin's `timing`
+  (`timestamp` or `position`) says which was used.
+- **Gaps are absent, not invented.** A position the source does not hold gets no proposal; it only
+  widens the distance between the occurrences on either side.
+- **Occurrences, never assets.** One asset at two occurrences gets a proposal at each, two labels on
+  one asset once accepted, as a track needs. An occurrence decoded to a keyframe's own asset gets a
+  label beside the keyframe's; the keyframe's label is never edited.
+- **Only frames a person may still label.** An occurrence whose asset the job carries
+  `unannotated` or `annotated` gets a proposal. One that is `pre_labeled`, `review_pending`, `accepted`,
+  `skipped` or not in the job is listed in `skipped` with its progress, as a track would refuse to observe a label there.
+- **Refused before anything is proposed:** keyframes of two sources (`KEYFRAME_SOURCE_MISMATCH`)
+  or two classes (`KEYFRAME_CLASS_MISMATCH`); a start that is not at an earlier position than the
+  end, or a span of more than 300 occurrences (`INVALID_SEQUENCE_RANGE`). Adjacent keyframes
+  propose nothing.
+
+**A proposal is reviewed, then accepted or left.** As a model's proposal is, it is a value that
+carries its own proof: its `id` is derived from what it says and from the origin, which names the
+job, the source, the pinned schema version, the class, both keyframes (occurrence, annotation and
+revision), the timing and the algorithm (`linear_v1`). Leaving a proposal writes nothing.
+`InterpolationService.accept(job_id, origin, proposals)` stores the selected ones in one
+transaction, all or none. It refuses an edited proposal or another job's origin
+(`PROPOSAL_MISMATCH`), then derives the proposals again inside the transaction and refuses with
+`PROPOSAL_STALE` unless each selected one is exactly what the same keyframes give now: a keyframe
+edited, a pinned version changed, an occurrence gone, an asset's content changed or a frame's
+progress moved all make it stale. Each label is written through `add` under its proposal id, with
+the class, the pinned version, the proposal's geometry and attributes, so every rule of a person's
+write applies and its asset lands `annotated`. Accepting the same proposal again finds it stored
+and counts it in `already_accepted`. Nothing stored is replaced or deleted.
+
+**An accepted interpolation is a person's label.** It is written with `provenance="human"` and no
+`inference` record, because a person accepted it and no model made it. Nothing on the stored label
+says it was interpolated: `Provenance` has no such value, and adding one would change the wire
+contract. Linking the labels to a track is `TrackService.observe`, as for any label.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.
