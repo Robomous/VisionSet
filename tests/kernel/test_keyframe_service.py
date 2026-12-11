@@ -292,7 +292,7 @@ GEOMETRIES = {
     "polygon": PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (5.0, 5.0)]),
     "polyline": PolylineGeometry(points=[(1.0, 1.0), (2.0, 3.0), (4.0, 3.5)]),
     "pose": KeypointsGeometry(points=[(1.0, 1.0), (2.0, 2.0)], visibility=(2, 1)),
-    "keypoints_without_visibility": KeypointsGeometry(points=[(1.0, 1.0), (2.0, 2.0)]),
+    "pose_unseen": KeypointsGeometry(points=[(1.0, 1.0), (2.0, 2.0)]),
     "polyline_3d": Polyline3DGeometry(points=[(0.0, 0.0, 1.0), (1.0, 0.5, 2.0)], visibility=(2, 2)),
     "cuboid_3d": Cuboid3DGeometry(center=(1.0, 2.0, 3.0), size=(4.0, 1.5, 1.6), yaw=0.25),
     "mask": MaskGeometry(size=(2, 3), counts="131N"),
@@ -304,7 +304,7 @@ GOLDEN = {
     "classification_tag": "7185e43b140c97f21bad5a893d95787a1890dcb89220c32c64c72672a3133f8b",
     "cuboid_3d": "5a1b9ab0c4a61e5a8a265c7354159d1f116680134d75d595971f30d3deaefc61",
     "pose": "ee0dade935c657237a557ebd2b11adb8c5e5f789754522f48e5d131fc9c3de33",
-    "keypoints_without_visibility": "f523c09dbe7987d7b289053913628d6732ecd920895f037ec5322cc223e281a2",
+    "pose_unseen": "f523c09dbe7987d7b289053913628d6732ecd920895f037ec5322cc223e281a2",
     "mask": "1ee874be4be2ba3f8419093dbf3c048f7b8c52634cdee055ff29a2f44dc96ac7",
     "obb": "9e77954f7f817272c206354fb9952da02b4878c40bfe03e46478fa0cc613013e",
     "polygon": "698e1451fb10793f5e58b382243b85631592f129af60cbde8250be85ce1b0167",
@@ -518,6 +518,14 @@ def _foreign_clip(world: World) -> Clip:
     batch = world.imports.commit(session.id)
     source_id = world.imports.get(session.id).source_id
     return Clip(source_id, batch.id, SourceService(world.workspace).occurrences(source_id))
+
+
+def test_a_source_with_no_ordered_frames_lists_nothing(world: World, tmp_path: Path) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    (tmp_path / "stills").mkdir()
+    stills = SourceService(world.workspace).register_images(world.project.id, tmp_path / "stills")
+    assert world.keyframes.list(job.id, stills.id) == []
 
 
 def test_a_source_of_another_project_is_not_found(world: World) -> None:
