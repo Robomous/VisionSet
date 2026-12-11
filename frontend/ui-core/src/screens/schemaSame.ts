@@ -47,6 +47,10 @@ function canonical(classes: readonly LabelClassBody[]): string {
       // Names in order and edges as listed: both are authored, and a spec change
       // alone must still read as a change, or a save would drop it.
       declared.keypoints == null ? null : [declared.keypoints.names, declared.keypoints.skeleton ?? []],
+      // The designation is authored too: a change to it alone must not be skipped.
+      declared.text == null
+        ? null
+        : [declared.text.transcription, declared.text.legibility ?? null, declared.text.reading_order ?? null],
     ]),
   );
 }

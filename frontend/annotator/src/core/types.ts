@@ -482,7 +482,7 @@ export interface Attribute {
  *
  * `keypoints` is the class's keypoint spec, `null` when it declares none. Optional
  * on the type so a host building a class by hand need not name it; `parseLabelClass`
- * always sets it.
+ * always sets it. `text` is the class's text designation and follows the same rule.
  */
 export interface LabelClass {
   readonly name: string;
@@ -490,6 +490,17 @@ export interface LabelClass {
   readonly color: string | null;
   readonly attributes: readonly Attribute[];
   readonly keypoints?: KeypointSpec | null;
+  readonly text?: TextSpec | null;
+}
+
+/**
+ * Which attributes of a text class carry a region's transcription, legibility and
+ * reading order. Mirrors `TextSpecBody`; the editor reads none of it yet.
+ */
+export interface TextSpec {
+  readonly transcription: string;
+  readonly legibility?: string | null;
+  readonly reading_order?: string | null;
 }
 
 /**

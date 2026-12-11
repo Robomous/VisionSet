@@ -24,3 +24,22 @@ describe("same, for a keypoint spec", () => {
     expect(same([FACE], [{ ...FACE }])).toBe(true);
   });
 });
+
+describe("same, for a text designation", () => {
+  const WORD: LabelClassBody = {
+    name: "word",
+    geometries: ["obb"],
+    color: null,
+    attributes: [
+      { name: "text", kind: "string", required: false },
+      { name: "legible", kind: "boolean", required: false },
+    ],
+    text: { transcription: "text", legibility: "legible", reading_order: null },
+  };
+
+  it("calls a designation change alone a change, so a save cannot skip it", () => {
+    expect(same([WORD], [{ ...WORD, text: { transcription: "text", legibility: null, reading_order: null } }])).toBe(false);
+    expect(same([WORD], [{ ...WORD, text: null }])).toBe(false);
+    expect(same([WORD], [{ ...WORD }])).toBe(true);
+  });
+});
