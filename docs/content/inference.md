@@ -301,8 +301,7 @@ error, because quietly fetching something else would produce weights whose ident
 misdescribes.
 
 **Which checkpoints the curated lists offer.** Repository ids and pinned revisions are the curated
-lists in `src/visionset/inference/sam_provider.py`, `transformers_provider.py`,
-`rfdetr_provider.py`, `dfine_provider.py`, `siglip_provider.py`, `owl_provider.py`, `upernet_provider.py` and `rtmpose_provider.py`. Licence and
+lists in the drivers' `*_provider.py` modules under `src/visionset/inference/`. Licence and
 access are what each Hugging Face model page declared when this was written; the licence field is
 the publisher's declaration, not a legal review, and each model's own page is the authority.
 **Admission** is VisionSet's own verdict on whether a checkpoint may be offered, derived from
@@ -340,6 +339,7 @@ what may run: a connection to any of these keeps working whatever its verdict.
 | UperNet ConvNeXt tiny | `openmmlab/upernet-convnext-tiny` | `876ffc56` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
 | UperNet ConvNeXt base | `openmmlab/upernet-convnext-base` | `13a9c410` | OpenMMLab's Hub organisation; card and conversion by the Hugging Face team | mit | Open | Admitted |
 | RTMPose-m (COCO, 256 x 192) | `robomous/rtmpose-m-coco-256x192`, not on the Hub: an ONNX file fetched from `models.robomous.ai` | `1a921cb4` | OpenMMLab (`mmpose`); ONNX conversion by this project | apache-2.0 | Open | Admitted |
+| TIPSv2 B/14 DPT (depth) | `google/tipsv2-b14-dpt` | `da81b552` | Google | apache-2.0 | Open | Admitted |
 | SAM 3 | `facebook/sam3` | `3c879f39` | Meta | `other` (the SAM License, per the access note) | Gated: request access, then set `HF_TOKEN` | Denied: weights licence |
 
 Revisions are shortened to eight characters; the connection carries the full commit hash. A

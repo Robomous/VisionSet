@@ -4,10 +4,11 @@ Status: **accepted** ([#1700](https://github.com/Robomous/VisionSet/issues/1700)
 design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). Implemented and in
 force by [#1714](https://github.com/Robomous/VisionSet/issues/1714): an image asset stores, serves,
 shows, exports, imports and augments a measured depth map as the sections below decide, and the
-[support matrix](../../support-matrix.md#what-each-task-does) rates depth Conditional. What is not
-built is named there: `Task.DEPTH` is offered only for a curated checkpoint admitted as metric
-([below](#inference-admission-decided-in-1714)), no checkpoint is, so nothing estimates a map;
-[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses it on a
+[support matrix](../../support-matrix.md#what-each-task-does) rates depth Conditional. `Task.DEPTH`
+is offered only for a curated checkpoint admitted as metric
+([below](#inference-admission-decided-in-1714)); one is, `google/tipsv2-b14-dpt`, and REST, CLI
+and MCP estimate a map with it. What is not built is named there:
+[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses depth on a
 converted artifact, and no trainer target lists it.
 
 ## The rule
@@ -162,24 +163,43 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
 - **The asset's grid, or refused.** A raster of any other size is refused with
   `DEPTH_RESOLUTION_MISMATCH`, never resampled on attach. A network that answers at its own input
   size resamples inside its adapter, whose version names that conversion; a dense prediction has no
-  invalid pixel to blend, but the conversion is still the adapter's to state.
+  invalid pixel to blend, but the conversion is still the adapter's to state. It states it on every
+  answer: `AssetDepthEstimate.conversions`, reported first among the attach's `losses` as
+  `model_resampled`. The TIPSv2 adapter resamples bilinearly, as the library's own depth
+  post-processing does, so a pixel on an edge between near and far may hold a distance between
+  the two; the report says so.
 - **Pre-labeling never asks for depth.** A run naming `depth` is refused with
   `UNSUPPORTED_TASK`, and a run naming no task sets the `depth` offer aside, so a model answering
   only depth cannot pre-label at all. Batch, job and progress rules are untouched: a depth map is
   not judged in a batch.
-- **No checkpoint is admitted.** The candidates read for this slice, and why each is not, are in
-  [model admission](../backend/model-admission.md#depth-candidates). No shipped driver declares
-  `depth`, so no surface offers it yet, and `estimate_depth` has no REST, CLI or MCP command: those
-  arrive with the first admitted checkpoint.
+- **One checkpoint is admitted: `google/tipsv2-b14-dpt`** at
+  `da81b552538c453432e7a1efea39737c89580424`, Apache-2.0 in Google's own organisation, its head
+  declared in metres by its config and trained indoors on NYU Depth V2. The `tipsv2` driver runs it
+  with `transformers`' own classes, never the repository's remote code. The other candidates, and
+  why each is not admitted, are in
+  [model admission](../backend/model-admission.md#depth-candidates).
+- **Every surface estimates through the one function.** `POST .../assets/{asset_id}/depth/estimate`,
+  `visionset depth estimate` and the MCP `estimate_depth` tool call `estimate_depth` and answer
+  what an attach answers: the stored descriptor and its `losses`. The browser shows the map it
+  attaches and does not estimate one.
+- **An estimate is labelled, not reviewed.** A model's map is not measured ground truth, and it
+  is attached as the model's estimate: its `source` is `<model_id>@<revision>`, which the live
+  descriptor, a release's manifest (and `verify`), and the `depth.json` an export writes all carry,
+  and an import reads back. Nothing gates a release on it. A depth map is not judged in a batch, so
+  no review state exists to hold it in, and `source` is free text a person can also type, so a
+  release-time guard has no origin it could trust. A dataset that must hold only measured depth
+  reads `source`; telling the two apart in the store is an open question below.
 
 ## Open questions this page does not settle
 
 - More than one depth layer per asset, such as a sensor's map beside a model's.
 - The trainer targets for the `depth` task.
 - A recipe preview that shows a depth map without misleading.
-- Which checkpoint is admitted first, including the ruling on ZoeDepth's lineage through MiDaS's
-  pre-training mix ([depth candidates](../backend/model-admission.md#depth-candidates)), and
-  whether a map a model estimated needs a person's review before a release freezes it as measured.
+- The ruling on ZoeDepth's lineage through MiDaS's pre-training mix
+  ([depth candidates](../backend/model-admission.md#depth-candidates)), and any outdoor metric
+  checkpoint: the admitted one is trained indoors and answers within 10 m.
+- An origin the store records for a depth map (measured or estimated) that a release could gate
+  on, beyond the free-text `source`.
 
 Each is implementation work that needs its own issue; none is started by this page.
 The companion decision for text is

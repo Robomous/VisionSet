@@ -279,8 +279,9 @@ flowchart LR
 - **Calibrated 3D inputs** (point cloud + calibration) likewise. Current 3D behaviour is
   preserved untouched and the `modality` axis is where it would attach.
 - **Depth and OCR** are design gates for inference. `Task.DEPTH` is offered only for a curated
-  checkpoint admitted as metric, and none is
+  checkpoint admitted as metric, and one is, TIPSv2 B/14 DPT
   ([#1714](a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
+  OCR has no inference offer.
 
 ## What this forbids
 

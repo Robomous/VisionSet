@@ -59,12 +59,16 @@ evidence ids and no `target` report.
   edge is lit only where that edge is the polygon's left or top side, so a flip can move the tie
   to the other side: only such pixels differ, no segment empties, and two polygons sharing the
   edge still split it. A mask holding that pixel then overlaps, and the export refuses.
-- **A depth map is measured, stored and moved, never estimated or drawn.** An image asset carries
+- **A depth map is measured or estimated by one model, never drawn.** An image asset carries
   one metric z-depth map, and attaching another replaces it; more than one layer per asset is not
-  supported. No depth model is admitted, so nothing estimates a map and no REST, CLI or MCP
-  command runs one. The browser views a map, on a linear ramp over the full range of its valid
-  pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit or
-  attach one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview
+  supported. One depth model is admitted, TIPSv2 B/14 DPT: trained indoors on NYU Depth V2, it
+  answers within 0.001 to 10 m whatever the scene, so an outdoor picture's map is wrong, and its
+  answer is resampled bilinearly from 256 by 256 to the picture, which blends distances across an
+  edge (reported as `model_resampled`). Its map is the model's estimate, named by its source, not a
+  measurement, and nothing keeps it out of a release. It runs on the server through REST, the CLI
+  and MCP, never as a pre-label. The browser views a map, on a linear ramp over the full range of its valid
+  pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit,
+  attach or estimate one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview
   shows no depth map, and no trainer target lists `depth`. Depth maps are handled in pure Python,
   without an array library, so attaching, converting, resampling and exporting a large map is slow,
   and no timing is claimed. See [the
