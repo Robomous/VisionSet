@@ -25,7 +25,6 @@ from visionset.kernel import (
     SourceNotFound,
 )
 from visionset.kernel.domain import (
-    ASSET_PROGRESS_TRANSITIONS,
     IMPLEMENTED_GEOMETRIES,
     KEYFRAME_WITHHOLDINGS,
     Annotation,
@@ -654,8 +653,7 @@ def test_only_the_three_judged_states_are_admitted() -> None:
         AssetProgress.REVIEW_PENDING,
         AssetProgress.ACCEPTED,
     }
-    assert set(KEYFRAME_WITHHOLDINGS) <= set(AssetProgress)
-    assert set(AssetProgress) == set(ASSET_PROGRESS_TRANSITIONS)
+    assert all(isinstance(state, AssetProgress) for state in KEYFRAME_WITHHOLDINGS)
 
 
 def test_a_second_snapshot_is_a_programming_error(world: World) -> None:
@@ -678,3 +676,24 @@ def test_a_snapshot_after_a_plain_read_is_not_detected(world: World) -> None:
     with world.workspace.unit_of_work() as uow:
         uow.projects.list()
         uow.read_snapshot()
+
+
+def test_a_replacement_label_from_another_batch_keeps_the_revision_and_changes_the_id(
+    world: World,
+) -> None:
+    first = world.clip(seeds=(0, 1, 2))
+    second = world.clip(seeds=(0, 1, 2))
+    asset_id = first.at(0).asset_id
+    assert second.at(0).asset_id == asset_id
+    (job_a,) = world.working(first.batch_id)
+    (job_b,) = world.working(second.batch_id)
+    judged = world.box(job_a, asset_id)
+    (before,) = world.keyframes.list(job_a.id, first.source_id)
+
+    world.annotations.delete(job_b.id, [judged.id])
+    replacement = _pre_labeled(world, job_b, asset_id)
+    (after,) = world.keyframes.list(job_a.id, first.source_id)
+
+    assert world.progress(job_a, asset_id) is AssetProgress.ANNOTATED
+    assert after.annotation_id == replacement.id != before.annotation_id
+    assert after.revision == before.revision

@@ -281,11 +281,15 @@ that code, read from the same table. The list is empty wherever `annotate` is no
 the asset is read-only, and the batch, the job and the progress already say why.
 
 A **keyframe** is not an action: it is a read of an annotation on an asset whose progress in this
-job says a person judged its labels, so it is never declared on an asset. `KEYFRAME_WITHHOLDINGS`
+job records that a person judged its labels, so it is never declared on an asset. `KEYFRAME_WITHHOLDINGS`
 names the progress states that refuse it and the refusal: `unannotated` and `pre_labeled` are
 `ASSET_NOT_JUDGED`, `skipped` is `ASSET_NOT_WRITABLE`, and `annotated`, `review_pending` and
-`accepted` qualify. The progress is this job's: another open batch holding the same asset can
-still change its labels later, which a keyframe's `revision` lets a reader detect. See
+`accepted` qualify. The rule is about this job's progress at the time of the read: another open
+batch holding the same asset can still change its labels afterwards, and a fresh read through
+this job can then return a label nobody judged. A consumer detects that by comparing the
+annotation id and the `revision` it stored, since the revision alone does not cover a
+replacement with the same content; the comparison is a read, so it narrows the window and does
+not remove it. See
 [Keyframes](annotations.md#keyframes-a-judged-annotation-at-an-occurrence).
 
 `observe` is a right the batch, the job and the progress grant, **not a promise that the asset is a

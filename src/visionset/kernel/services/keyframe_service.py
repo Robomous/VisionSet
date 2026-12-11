@@ -2,9 +2,9 @@
 """Keyframes: the judged annotations a sequence can start from.
 
 A keyframe is read, never written: it names an existing annotation at a frame
-occurrence and the revision of the content judged. A person must have judged the
-label in this job (``KEYFRAME_WITHHOLDINGS``), which is ``annotated``,
-``review_pending`` or ``accepted``; unlike a track's observation the asset need
+occurrence and the revision of the content judged. The asset's progress in this
+job must record that a person judged its labels (``KEYFRAME_WITHHOLDINGS``):
+``annotated``, ``review_pending`` or ``accepted``; unlike a track's observation the asset need
 not be writable. A finished job or a batch not open for annotation offers none.
 Each call reads one snapshot of the store, so the job's progress and the
 annotations it judges are of the same moment. Nothing is stored, and no progress

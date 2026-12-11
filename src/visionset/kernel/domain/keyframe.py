@@ -41,7 +41,9 @@ def annotation_revision(annotation: Annotation) -> str:
 
 
 class Keyframe(BaseModel):
-    """A judged annotation at one occurrence of a sequence source.
+    """An annotation at one occurrence of a sequence source, on an asset a person judged.
+
+    "Judged" is what the asset's progress in the job said when the keyframe was read.
 
     Keyed by ``occurrence_id`` and ``annotation_id``: the same asset at two
     occurrences is two keyframes, each needing its own annotation.

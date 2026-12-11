@@ -69,7 +69,7 @@ def require_judged_at_occurrence(
 
 
 def require_keyframe_asset(job: AnnotationJob, asset_id: UUID) -> None:
-    """Refuse an asset whose labels a person has not judged in this job.
+    """Refuse an asset whose progress in this job does not record a person judging its labels.
 
     A read, so the asset need not be writable: ``review_pending`` and
     ``accepted`` assets qualify.

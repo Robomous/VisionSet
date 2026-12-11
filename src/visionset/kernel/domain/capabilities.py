@@ -383,7 +383,8 @@ KEYFRAME_WITHHOLDINGS: Final[Mapping[AssetProgress, Withholding]] = {
 }
 """What an asset still refuses as a keyframe, by progress, and the refusal.
 
-A keyframe is a read of a label a person judged in this job, so it is
+A keyframe is a read of a label on an asset whose progress in this job
+records that a person judged its labels, so it is
 available at ``annotated``, ``review_pending`` and ``accepted`` and withheld
 at the other three. It is not an ``AssetAction``: it is no write, so it is not
 ``annotate`` narrowed and is never declared on an asset. ``skipped`` raises
