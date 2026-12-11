@@ -32,7 +32,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionset.kernel.domain.calibration import Calibration, PlumbBobDistortion
-from visionset.kernel.errors import DepthMapInvalid
+from visionset.kernel.errors import DepthMapInvalid, DepthResolutionMismatch
 
 DEPTH_MAGIC: Final = b"VSDEPTH1"
 
@@ -51,6 +51,15 @@ _BIG_ENDIAN: Final = sys.byteorder == "big"
 _UNDISTORT_STEPS: Final = 20
 
 _UNDISTORT_TOLERANCE: Final = 1e-12
+
+#: How far a found ray may land from the pixel it was traced from once distorted
+#: again, in normalised image coordinates, before the lens is taken as not
+#: invertible there.
+_REDISTORT_TOLERANCE: Final = 1e-6
+
+#: Samples read from a stream per step, so a header naming a huge size cannot
+#: make one read allocate it.
+_READ_CHUNK_SAMPLES: Final = 1 << 18
 
 
 class DepthConvention(StrEnum):
@@ -258,6 +267,10 @@ def ray_to_z(raster: DepthRaster, calibration: Calibration) -> DepthRaster:
     pixel-edge frame the calibration projects into, after any lens distortion
     is undone. A distance ``r`` along a ray with normalised direction
     ``(a, b, 1)`` is ``z = r / sqrt(1 + a^2 + b^2)``. Invalid pixels stay invalid.
+
+    Raises:
+        DepthMapInvalid: the lens distortion cannot be undone at a measured
+            pixel, so its ray, and its z-depth, are unknown.
     """
     intrinsics = calibration.intrinsics
     distortion = calibration.distortion
@@ -280,7 +293,14 @@ def ray_to_z(raster: DepthRaster, calibration: Calibration) -> DepthRaster:
             a0 = (x + 0.5 - cx - skew * b0) / fx
             a, b = a0, b0
             if distortion is not None:
-                a, b = _undistorted(a0, b0, distortion)
+                found = _undistorted(a0, b0, distortion)
+                if found is None:
+                    raise DepthMapInvalid(
+                        f"the calibration's lens distortion cannot be undone at pixel ({x}, {y}), "
+                        f"so its ray is unknown and the map cannot become z-depth; correct the "
+                        f"distortion coefficients or supply z-depth"
+                    )
+                a, b = found
             out[row + x] = distance / sqrt(1.0 + a * a + b * b)
     return DepthRaster(width=raster.width, height=raster.height, values=out)
 
@@ -295,27 +315,44 @@ def ray_to_z_loss() -> DepthLoss:
     )
 
 
-def _undistorted(a0: float, b0: float, distortion: PlumbBobDistortion) -> tuple[float, float]:
+def _undistorted(
+    a0: float, b0: float, distortion: PlumbBobDistortion
+) -> tuple[float, float] | None:
     k1, k2, k3, p1, p2 = distortion.k1, distortion.k2, distortion.k3, distortion.p1, distortion.p2
     a, b = a0, b0
-    for _ in range(_UNDISTORT_STEPS):
+    try:
+        for _ in range(_UNDISTORT_STEPS):
+            r2 = a * a + b * b
+            radial = 1.0 + ((k3 * r2 + k2) * r2 + k1) * r2
+            if not radial > 0.0:
+                return None
+            da = 2.0 * p1 * a * b + p2 * (r2 + 2.0 * a * a)
+            db = p1 * (r2 + 2.0 * b * b) + 2.0 * p2 * a * b
+            na, nb = (a0 - da) / radial, (b0 - db) / radial
+            moved = abs(na - a) + abs(nb - b)
+            a, b = na, nb
+            if moved < _UNDISTORT_TOLERANCE:
+                break
         r2 = a * a + b * b
         radial = 1.0 + ((k3 * r2 + k2) * r2 + k1) * r2
-        da = 2.0 * p1 * a * b + p2 * (r2 + 2.0 * a * a)
-        db = p1 * (r2 + 2.0 * b * b) + 2.0 * p2 * a * b
-        na, nb = (a0 - da) / radial, (b0 - db) / radial
-        moved = abs(na - a) + abs(nb - b)
-        a, b = na, nb
-        if moved < _UNDISTORT_TOLERANCE:
-            break
+        xd = a * radial + 2.0 * p1 * a * b + p2 * (r2 + 2.0 * a * a)
+        yd = b * radial + p1 * (r2 + 2.0 * b * b) + 2.0 * p2 * a * b
+    except OverflowError:
+        return None
+    if not radial > 0.0 or not abs(xd - a0) + abs(yd - b0) <= _REDISTORT_TOLERANCE:
+        return None
     return a, b
 
 
-def read_depth(stream: BinaryIO) -> DepthRaster:
+def read_depth(stream: BinaryIO, *, size: tuple[int, int] | None = None) -> DepthRaster:
     """The raster an open VSDEPTH1 stream holds, read without a second copy of the bytes.
+
+    With ``size``, a header naming any other ``(width, height)`` is refused
+    before a sample is read.
 
     Raises:
         DepthMapInvalid: as :func:`decode_depth`.
+        DepthResolutionMismatch: the header names a size other than ``size``.
     """
     header = stream.read(DEPTH_HEADER_SIZE)
     if len(header) < DEPTH_HEADER_SIZE:
@@ -325,10 +362,18 @@ def read_depth(stream: BinaryIO) -> DepthRaster:
     magic, width, height = _HEADER.unpack(header)
     if magic != DEPTH_MAGIC:
         raise DepthMapInvalid(f"a depth map starts with {DEPTH_MAGIC!r}, not {magic!r}")
+    if size is not None and (width, height) != size:
+        raise DepthResolutionMismatch(
+            f"the picture is {size[0]}x{size[1]}; the depth map is {width}x{height}"
+        )
     samples = array("f")
+    remaining = width * height
     try:
-        samples.fromfile(stream, width * height)
-    except EOFError as exc:
+        while remaining:
+            step = min(remaining, _READ_CHUNK_SAMPLES)
+            samples.fromfile(stream, step)
+            remaining -= step
+    except (EOFError, ValueError, OverflowError, MemoryError) as exc:
         raise DepthMapInvalid(
             f"a {width}x{height} depth map holds {width * height * _SAMPLE_SIZE} bytes of "
             f"samples, and the stream ends before them"

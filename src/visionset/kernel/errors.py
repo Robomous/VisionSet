@@ -716,11 +716,14 @@ class DepthMapInvalid(VisionSetError):
 
     Its bytes do not decode as one - a wrong magic, a header naming another size
     than the samples hold, an image that is not single-channel float or 16-bit
-    integer - an integer image came without its scale and invalid value, or a
-    pixel holds zero or a negative distance. A pixel without a measurement is
+    integer - an integer image came without its scale and invalid value, a
+    pixel holds zero or a negative distance, or a map measured along the ray
+    has a calibration whose lens distortion cannot be undone at a measured
+    pixel, so that pixel's z-depth is unknown. A pixel without a measurement is
     non-finite (NaN or an infinity), never zero. The remedy is to write invalid
     pixels as NaN and every other one in metres, or to state the scale and the
-    invalid count of an integer image, then resubmit.
+    invalid count of an integer image, or to correct the distortion or supply
+    z-depth, then resubmit.
     """
 
 

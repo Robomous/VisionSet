@@ -907,7 +907,8 @@ class ImportService:
         """Each planned depth map read again and stored as a blob, refused if it changed."""
         staged: list[_StagedDepth] = []
         for path, probe in (planned.depths or {}).items():
-            raster, _ = _read_depth(planned.root, probe.depth)
+            image = planned.probes[path]
+            raster, _ = _read_depth(planned.root, probe.depth, (image.width, image.height))
             content_hash = self._workspace.blob_store.put(BytesIO(encode_depth(raster)))
             if content_hash != probe.content_hash:
                 raise ImportSourceUnreadable(
@@ -915,7 +916,7 @@ class ImportService:
                 )
             staged.append(
                 _StagedDepth(
-                    image_hash=planned.probes[path].content_hash,
+                    image_hash=image.content_hash,
                     content_hash=content_hash,
                     width=raster.width,
                     height=raster.height,
@@ -1025,7 +1026,9 @@ def _open(path: Path, name: str) -> BinaryIO:
         ) from None
 
 
-def _read_depth(root: Path, depth: ImportedDepth) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
+def _read_depth(
+    root: Path, depth: ImportedDepth, size: tuple[int, int]
+) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
     name = str(depth.path)
     resolved = (root / depth.path).resolve()
     if not resolved.is_relative_to(root):
@@ -1038,9 +1041,13 @@ def _read_depth(root: Path, depth: ImportedDepth) -> tuple[DepthRaster, tuple[De
         ) from None
     with handle:
         try:
-            return supplied_depth(handle, scale=depth.scale, invalid_value=depth.invalid_value)
+            return supplied_depth(
+                handle, size=size, scale=depth.scale, invalid_value=depth.invalid_value
+            )
         except DepthMapInvalid as exc:
             raise DepthMapInvalid(f"depth map {name!r}: {exc}") from None
+        except DepthResolutionMismatch as exc:
+            raise DepthResolutionMismatch(f"depth map {name!r}: {exc}") from None
 
 
 def _planned_depths(
@@ -1067,12 +1074,7 @@ def _planned_depths(
             if one.depth is None:
                 continue
             probe = probes[image.path]
-            raster, losses = _read_depth(root, one.depth)
-            if (raster.width, raster.height) != (probe.width, probe.height):
-                raise DepthResolutionMismatch(
-                    f"image {str(one.path)!r} is {probe.width}x{probe.height}; its depth map "
-                    f"{str(one.depth.path)!r} is {raster.width}x{raster.height}"
-                )
+            raster, losses = _read_depth(root, one.depth, (probe.width, probe.height))
             content_hash = sha256_hex(encode_depth(raster))
             earlier = found.get(image.path)
             if earlier is not None and earlier.content_hash != content_hash:

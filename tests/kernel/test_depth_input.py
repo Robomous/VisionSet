@@ -23,8 +23,12 @@ from visionset.kernel.domain import (
     CameraIntrinsics,
     DepthConvention,
     DepthLossKind,
+    DepthRaster,
     PlumbBobDistortion,
     SensorExtrinsics,
+    decode_depth,
+    ray_to_z,
+    read_depth,
 )
 from visionset.kernel.services import CalibrationService
 
@@ -263,9 +267,12 @@ def test_a_ray_map_undoes_the_lens_distortion_before_taking_the_ray(rig: Rig) ->
     distortion = PlumbBobDistortion(k1=-0.2, k2=0.05, p1=0.001, p2=-0.002, k3=0.01)
     a, b = 0.4, -0.3
     da, db = _distort(a, b, distortion)
-    # One focal length per pixel, with the principal point placed so that pixel
-    # (0, 0)'s centre is the distorted image of the ray (a, b, 1).
-    calibration = _calibration(fx=1.0, fy=1.0, cx=0.5 - da, cy=0.5 - db, distortion=distortion)
+    # Ten focal lengths per pixel, so every pixel stays inside the lens's
+    # invertible field, with the principal point placed so that pixel (0, 0)'s
+    # centre is the distorted image of the ray (a, b, 1).
+    calibration = _calibration(
+        fx=10.0, fy=10.0, cx=0.5 - 10.0 * da, cy=0.5 - 10.0 * db, distortion=distortion
+    )
     CalibrationService(rig.workspace).set_asset_calibration(
         rig.project.id, rig.image.id, calibration
     )
@@ -273,6 +280,64 @@ def test_a_ray_map_undoes_the_lens_distortion_before_taking_the_ray(rig: Rig) ->
     rig.depths.attach(rig.project.id, rig.image.id, _encoded(4, 3, [10.0] * 12), convention="ray")
 
     assert _values(rig)[0] == pytest.approx(10.0 / sqrt(1 + a * a + b * b), rel=1e-6)
+
+
+@pytest.mark.parametrize("k1", [-0.5, -1.0], ids=["no-solution", "zero-radial"])
+def test_a_lens_distortion_that_cannot_be_undone_refuses_the_ray_map(rig: Rig, k1: float) -> None:
+    # Pixel (3, 1)'s centre is the distorted point (1.0, 0.0), which no ray reaches
+    # under these lenses.
+    calibration = _calibration(
+        fx=1.5, fy=1.5, distortion=PlumbBobDistortion(k1=k1, k2=0.0, p1=0.0, p2=0.0, k3=0.0)
+    )
+    CalibrationService(rig.workspace).set_asset_calibration(
+        rig.project.id, rig.image.id, calibration
+    )
+
+    with pytest.raises(DepthMapInvalid, match="distortion cannot be undone"):
+        rig.depths.attach(
+            rig.project.id, rig.image.id, _encoded(4, 3, [10.0] * 12), convention="ray"
+        )
+    with pytest.raises(DepthNotFound):
+        rig.depths.get(rig.project.id, rig.image.id)
+
+
+@pytest.mark.parametrize(
+    ("k1", "k2"),
+    [(-1.0, 0.0), (-0.5, 0.0), (0.0, 1.0)],
+    ids=["zero-radial", "negative-radial", "no-fixed-point"],
+)
+def test_ray_to_z_refuses_a_pixel_whose_ray_the_lens_hides(k1: float, k2: float) -> None:
+    calibration = _calibration(
+        fx=1.0,
+        fy=1.0,
+        cx=-0.5,
+        cy=0.5,
+        width=1,
+        height=1,
+        distortion=PlumbBobDistortion(k1=k1, k2=k2, p1=0.0, p2=0.0, k3=0.0),
+    )
+    with pytest.raises(DepthMapInvalid, match=r"cannot be undone at pixel \(0, 0\)"):
+        ray_to_z(DepthRaster.of(1, 1, [10.0]), calibration)
+
+
+def test_a_strong_barrel_lens_still_converges_to_its_rays(rig: Rig) -> None:
+    distortion = PlumbBobDistortion(k1=-0.3, k2=0.1, p1=0.001, p2=0.001, k3=0.0)
+    rays = [((x - 1.5) * 0.3, (y - 1.0) * 0.3) for y in range(3) for x in range(4)]
+    distorted = [_distort(a, b, distortion) for a, b in rays]
+    corner = rays[0]
+    da, db = distorted[0]
+    calibration = _calibration(
+        fx=10.0, fy=10.0, cx=0.5 - 10.0 * da, cy=0.5 - 10.0 * db, distortion=distortion
+    )
+    CalibrationService(rig.workspace).set_asset_calibration(
+        rig.project.id, rig.image.id, calibration
+    )
+
+    rig.depths.attach(rig.project.id, rig.image.id, _encoded(4, 3, [10.0] * 12), convention="ray")
+
+    assert _values(rig)[0] == pytest.approx(
+        10.0 / sqrt(1 + corner[0] ** 2 + corner[1] ** 2), rel=1e-6
+    )
 
 
 def test_a_ray_map_from_16_bit_counts_reports_both_conversions(rig: Rig) -> None:
@@ -338,6 +403,55 @@ def test_a_stored_encoding_must_be_exactly_its_header_and_samples(
 ) -> None:
     with pytest.raises(DepthMapInvalid, match=match):
         rig.depths.attach(rig.project.id, rig.image.id, data)
+
+
+class _CountingStream(BytesIO):
+    def __init__(self, data: bytes) -> None:
+        super().__init__(data)
+        self.largest_read = 0
+
+    def read(self, size: int | None = -1, /) -> bytes:
+        self.largest_read = max(self.largest_read, -1 if size is None else size)
+        return super().read(size)
+
+
+_TRUNCATED = _encoded(4, 3, [1.0] * 12)[:-2]
+_HUGE = struct.pack("<8sII", b"VSDEPTH1", 0xFFFFFFFF, 0xFFFFFFFF) + b"\x00" * 8
+
+
+@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
+def test_a_map_cut_short_mid_sample_is_refused_as_invalid(rig: Rig, as_stream: bool) -> None:
+    data: bytes | BytesIO = BytesIO(_TRUNCATED) if as_stream else _TRUNCATED
+    with pytest.raises(DepthMapInvalid, match="ends before them"):
+        rig.depths.attach(rig.project.id, rig.image.id, data)
+
+
+@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
+def test_a_header_naming_a_huge_size_is_refused_before_a_sample_is_read(
+    rig: Rig, as_stream: bool
+) -> None:
+    stream = _CountingStream(_HUGE)
+    with pytest.raises(DepthResolutionMismatch, match="4x3; the depth map is 4294967295x"):
+        rig.depths.attach(rig.project.id, rig.image.id, stream if as_stream else _HUGE)
+    if as_stream:
+        assert stream.largest_read <= 16
+
+
+@pytest.mark.parametrize("data", [_HUGE, _TRUNCATED], ids=["huge", "truncated"])
+@pytest.mark.parametrize("as_stream", [False, True], ids=["bytes", "stream"])
+def test_reading_a_bad_stored_map_is_refused_as_invalid(data: bytes, as_stream: bool) -> None:
+    with pytest.raises(DepthMapInvalid):
+        if as_stream:
+            read_depth(BytesIO(data))
+        else:
+            decode_depth(data)
+
+
+def test_an_image_of_another_size_is_refused_before_its_pixels_are_decoded(rig: Rig) -> None:
+    whole = _png16(3, 4, [1000] * 12)
+    cut = whole[: whole.index(b"IDAT") + 6]
+    with pytest.raises(DepthResolutionMismatch, match="4x3; the depth map is 3x4"):
+        rig.depths.attach(rig.project.id, rig.image.id, cut, scale=0.001, invalid_value=0)
 
 
 def test_an_open_stream_is_read_from_its_start(rig: Rig) -> None:

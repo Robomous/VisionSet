@@ -155,6 +155,41 @@ def test_a_map_of_another_size_is_422(rig: Rig) -> None:
     assert (refused.status_code, refused.json()["code"]) == (422, "DEPTH_RESOLUTION_MISMATCH")
 
 
+@pytest.mark.parametrize(
+    ("data", "code"),
+    [
+        (_encoded([1.0] * (WIDTH * HEIGHT))[:-2], "DEPTH_MAP_INVALID"),
+        (
+            struct.pack("<8sII", DEPTH_MAGIC, 0xFFFFFFFF, 0xFFFFFFFF) + bytes(8),
+            "DEPTH_RESOLUTION_MISMATCH",
+        ),
+    ],
+    ids=["cut-mid-sample", "huge-header"],
+)
+def test_a_malformed_map_is_422_not_a_server_error(rig: Rig, data: bytes, code: str) -> None:
+    refused = rig.put(data)
+
+    assert (refused.status_code, refused.json()["code"]) == (422, code)
+    assert rig.client.get(rig.path).status_code == 404
+
+
+def test_a_ray_map_under_a_lens_that_cannot_be_undone_is_422(rig: Rig) -> None:
+    calibration = {
+        "intrinsics": {"fx": 16.0, "fy": 16.0, "cx": 16.0, "cy": 12.0, "width": 32, "height": 24},
+        "extrinsics": {
+            "rotation": [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            "translation": [0.0, 0.0, 0.0],
+        },
+        "distortion": {"k1": -1.0, "k2": 0.0, "p1": 0.0, "p2": 0.0, "k3": 0.0},
+    }
+    assert rig.client.put(f"{rig.path[:-6]}/calibration", json=calibration).status_code == 200
+
+    refused = rig.put(_encoded([10.0] * (WIDTH * HEIGHT)), convention="ray")
+
+    assert (refused.status_code, refused.json()["code"]) == (422, "DEPTH_MAP_INVALID")
+    assert rig.client.get(rig.path).status_code == 404
+
+
 def test_an_unknown_asset_is_404(rig: Rig) -> None:
     path = f"/projects/{rig.project}/assets/{uuid4()}/depth"
 

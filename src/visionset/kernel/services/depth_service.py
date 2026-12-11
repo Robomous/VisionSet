@@ -93,7 +93,8 @@ class DepthService:
             AssetNotFound: no such asset in that project.
             DepthMapInvalid: the bytes are neither a depth map nor a single-channel
                 float or integer image, ``scale`` or ``invalid_value`` is missing
-                for counts or given for metres, or a pixel is zero or negative.
+                for counts or given for metres, a pixel is zero or negative, or a
+                ray map's calibration has a lens distortion that cannot be undone.
             DepthNotApplicable: the asset is not an image with a pixel size.
             DepthResolutionMismatch: the map is not the asset's pixel size.
             CalibrationMissing: a ray map, and the asset has no calibration of
@@ -107,7 +108,9 @@ class DepthService:
                 f"a depth map's source is at most {MAX_DEPTH_SOURCE_LENGTH} characters"
             )
         convention = DepthConvention(convention)
-        raster, losses = supplied_depth(depth, scale=scale, invalid_value=invalid_value)
+        with self._workspace.unit_of_work() as uow:
+            size = _require_grid(self._require_asset(uow, project_id, asset_id))
+        raster, losses = supplied_depth(depth, size=size, scale=scale, invalid_value=invalid_value)
         if convention is DepthConvention.RAY:
             with self._workspace.unit_of_work() as uow:
                 asset = self._require_asset(uow, project_id, asset_id)
@@ -209,17 +212,31 @@ class DepthService:
 
 
 def supplied_depth(
-    depth: bytes | BinaryIO | DepthRaster, *, scale: float | None, invalid_value: int | None
+    depth: bytes | BinaryIO | DepthRaster,
+    *,
+    size: tuple[int, int],
+    scale: float | None,
+    invalid_value: int | None,
 ) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
+    """The raster ``depth`` holds, refused before decoding when its header is not ``size``.
+
+    Raises:
+        DepthMapInvalid: as :meth:`DepthService.attach`.
+        DepthResolutionMismatch: the map is not ``(width, height)`` ``size``.
+    """
     if isinstance(depth, DepthRaster):
         stored: DepthRaster | None = depth
+        if (depth.width, depth.height) != size:
+            raise DepthResolutionMismatch(
+                f"the picture is {size[0]}x{size[1]}; the depth map is {depth.width}x{depth.height}"
+            )
     else:
         stream = BytesIO(depth) if isinstance(depth, bytes) else depth
         stream.seek(0)
         stored = None
         if stream.read(len(DEPTH_MAGIC)) == DEPTH_MAGIC:
             stream.seek(0)
-            stored = read_depth(stream)
+            stored = read_depth(stream, size=size)
         else:
             stream.seek(0)
     if stored is not None:
@@ -229,7 +246,9 @@ def supplied_depth(
                 "only to an integer image"
             )
         return stored, ()
-    return depth_from_image(read_depth_image(stream), scale=scale, invalid_value=invalid_value)
+    return depth_from_image(
+        read_depth_image(stream, size=size), scale=scale, invalid_value=invalid_value
+    )
 
 
 def _ray_calibration(uow: UnitOfWork, asset: Asset) -> Calibration:
@@ -251,13 +270,17 @@ def _ray_calibration(uow: UnitOfWork, asset: Asset) -> Calibration:
     return calibration
 
 
-def _require_fits(asset: Asset, raster: DepthRaster) -> None:
+def _require_grid(asset: Asset) -> tuple[int, int]:
     if asset.modality != "image" or asset.width is None or asset.height is None:
         raise DepthNotApplicable(
             f"asset {asset.id} is a {asset.modality} with no pixel grid; a depth map is a "
             f"layer on an image"
         )
-    if (raster.width, raster.height) != (asset.width, asset.height):
+    return asset.width, asset.height
+
+
+def _require_fits(asset: Asset, raster: DepthRaster) -> None:
+    if (raster.width, raster.height) != _require_grid(asset):
         raise DepthResolutionMismatch(
             f"asset {asset.id} is {asset.width}x{asset.height}; the depth map is "
             f"{raster.width}x{raster.height}"
