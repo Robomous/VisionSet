@@ -4,29 +4,38 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
+from tests.kernel.test_release_service import Fixture
+from tests.kernel.test_release_tracks import _asset
 from tests.kernel.test_schema_service import _annotate, _services
 
 from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.domain import (
+    DEPTH_ORIGIN_MANIFEST_VERSION,
     MANIFEST_VERSION,
     TEXT_MANIFEST_VERSION,
+    Annotation,
+    AnnotationSchema,
     Attribute,
+    BboxGeometry,
     ChangeKind,
+    DepthOrigin,
     DraftAttribute,
     DraftLabelClass,
     DraftTextSpec,
     GeometryType,
     LabelClass,
     Manifest,
+    ManifestDepth,
     TextSpec,
     diff_classes,
     manifest_version_for,
+    validate_schema_annotation,
 )
-from visionset.kernel.errors import SchemaChangeWouldOrphan
 from visionset.kernel.services import SchemaService, WorkspaceService
 
 ATTRIBUTES = (
@@ -136,8 +145,21 @@ def test_a_text_class_is_never_drawn_as_anything_but_a_box_or_a_polygon(
         _word(geometries=geometries)
 
 
-def test_an_empty_transcription_stays_a_valid_value_of_the_attribute() -> None:
-    assert Attribute(name="text", kind="string", default="").rejects("") is None
+def test_an_empty_transcription_is_a_valid_value_and_legibility_marks_unreadable() -> None:
+    schema = AnnotationSchema(
+        project_id=uuid4(), version=1, classes=(_word(geometries=(GeometryType.BBOX,)),)
+    )
+    box = BboxGeometry(x=1.0, y=2.0, width=3.0, height=4.0)
+
+    validate_schema_annotation(
+        label_class="word",
+        geometry=box,
+        attributes={"text": "", "legible": False},
+        schema=schema,
+    )
+    assert _word().text is not None
+    assert _word().text.legibility == "legible"
+    assert _word().text.transcription == "text"
 
 
 def test_a_class_without_a_designation_serializes_as_it_always_did() -> None:
@@ -179,18 +201,15 @@ def test_an_unchanged_designation_is_no_change() -> None:
     assert not diff_classes([_word()], [_word()]).changes
 
 
-def test_dropping_the_designation_is_destructive_for_each_attribute_it_named() -> None:
+def test_dropping_the_designation_is_additive_and_guards_nothing() -> None:
     changes = diff_classes([_word()], [_word(None)]).changes
 
     assert {change.attribute for change in changes} == {"text", "legible", "order"}
-    assert all(change.kind is ChangeKind.DESTRUCTIVE for change in changes)
-    assert all(
-        change.orphans is not None and change.orphans.attribute == change.attribute
-        for change in changes
-    )
+    assert all(change.kind is ChangeKind.ADDITIVE for change in changes)
+    assert all(change.orphans is None for change in changes)
 
 
-def test_retargeting_a_role_is_destructive_for_the_attribute_it_left() -> None:
+def test_retargeting_a_role_is_additive() -> None:
     more = (*ATTRIBUTES, Attribute(name="reading", kind="string"))
     before = _word(attributes=more)
     after = _word(
@@ -200,8 +219,9 @@ def test_retargeting_a_role_is_destructive_for_the_attribute_it_left() -> None:
 
     (change,) = diff_classes([before], [after]).changes
 
-    assert change.kind is ChangeKind.DESTRUCTIVE
-    assert change.attribute == "text"
+    assert change.kind is ChangeKind.ADDITIVE
+    assert change.orphans is None
+    assert change.attribute == "reading"
     assert "moved from 'text' to 'reading'" in change.detail
 
 
@@ -211,18 +231,111 @@ def test_removing_a_designated_attribute_is_destructive_as_any_attribute_is() ->
 
     changes = diff_classes([before], [after]).changes
 
-    assert [c.kind for c in changes] == [ChangeKind.DESTRUCTIVE, ChangeKind.DESTRUCTIVE]
+    assert ChangeKind.DESTRUCTIVE in {c.kind for c in changes}
 
 
-def test_dropping_a_designation_over_annotations_carrying_it_is_refused(tmp_path: Path) -> None:
+def test_dropping_the_designation_over_annotations_succeeds_and_keeps_the_values(
+    tmp_path: Path,
+) -> None:
     workspace, projects, schemas = _services(tmp_path)
     project = projects.create("words")
     schemas.create_version(project.id, [_word()])
-    _annotate(workspace, project.id, "word", attributes={"text": "STOP"})
+    _annotate(workspace, project.id, "word", attributes={"text": "STOP", "legible": True})
+    _annotate(workspace, project.id, "word", attributes={"text": "", "legible": False})
 
-    with pytest.raises(SchemaChangeWouldOrphan, match="'word' \\(1\\)"):
-        schemas.create_version(project.id, [_word(None)], allow_destructive=True)
+    published = schemas.create_version(project.id, [_word(None)])
+
+    assert published.published.classes[0].text is None
+    assert published.published.classes[0].attributes == ATTRIBUTES
     workspace.close()
+
+
+def test_retargeting_the_transcription_over_annotations_succeeds(tmp_path: Path) -> None:
+    more = (*ATTRIBUTES, Attribute(name="reading", kind="string"))
+    workspace, projects, schemas = _services(tmp_path)
+    project = projects.create("words")
+    schemas.create_version(project.id, [_word(attributes=more)])
+    _annotate(workspace, project.id, "word", attributes={"text": ""})
+    retargeted = TextSpec(transcription="reading", legibility="legible", reading_order="order")
+
+    published = schemas.create_version(project.id, [_word(retargeted, attributes=more)])
+
+    assert published.published.classes[0].text == retargeted
+    workspace.close()
+
+
+def test_a_designation_change_advances_open_pins_like_any_additive_version(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [_word()])
+    batch = fixture.batches.create(fixture.project.id, "first", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+
+    published = fixture.schemas.create_version(fixture.project.id, [_word(None)])
+
+    assert fixture.batches.get(batch.id).schema_version == 2
+    assert batch.id in published.advanced_batches
+    fixture.close()
+
+
+@pytest.mark.parametrize(
+    ("attributes", "match"),
+    [
+        (tuple(a for a in ATTRIBUTES if a.name != "text"), "rename or delete that attribute"),
+        (
+            tuple(
+                Attribute(name="text", kind="number") if a.name == "text" else a for a in ATTRIBUTES
+            ),
+            "to retype it",
+        ),
+    ],
+)
+def test_a_refusal_for_a_designated_attribute_names_the_way_out(
+    attributes: tuple[Attribute, ...], match: str
+) -> None:
+    with pytest.raises(ValidationError, match=f"text designation in the same version.*{match}"):
+        _word(attributes=attributes)
+
+
+def test_a_refusal_for_a_stray_geometry_names_the_way_out() -> None:
+    with pytest.raises(ValidationError, match="text designation in the same version"):
+        _word(geometries=(GeometryType.OBB, GeometryType.MASK))
+
+
+def test_a_release_of_a_text_class_is_manifest_18_and_verifies(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path)
+    fixture.schemas.create_version(fixture.project.id, [_word(geometries=(GeometryType.BBOX,))])
+    batch = fixture.batches.create(fixture.project.id, "first", fixture.asset_ids)
+    fixture.batches.approve(batch.id)
+    (job,) = fixture.batches.jobs(batch.id)
+    fixture.batches.start(batch.id)
+    fixture.jobs.start(job.id)
+    for asset_id in fixture.asset_ids:
+        fixture.annotations.add(
+            job.id,
+            [
+                Annotation(
+                    asset_id=asset_id,
+                    label_class="word",
+                    schema_version=1,
+                    geometry=BboxGeometry(x=1.0, y=2.0, width=30.0, height=40.0),
+                    attributes={"text": "", "legible": False},
+                    provenance="human",
+                )
+            ],
+        )
+    fixture.jobs.complete(job.id)
+    fixture.batches.complete(batch.id)
+    fixture.datasets.promote(batch.id)
+
+    release = fixture.releases.publish(fixture.dataset_id, "v1")
+    manifest = fixture.releases.manifest(release.id)
+
+    assert manifest.manifest_version == TEXT_MANIFEST_VERSION == 18
+    assert manifest.classes[0].text == SPEC
+    assert fixture.releases.verify(release.id).ok
+    fixture.close()
 
 
 def test_a_designation_is_pinned_with_the_version_that_published_it(tmp_path: Path) -> None:
@@ -318,6 +431,20 @@ def test_only_a_release_designating_text_needs_the_new_manifest_version() -> Non
     assert TEXT_MANIFEST_VERSION == MANIFEST_VERSION == 18
     assert manifest_version_for([], classes=[_word(None)]) == 3
     assert manifest_version_for([], classes=[_word()]) == TEXT_MANIFEST_VERSION
+
+
+def test_text_outranks_a_stated_depth_origin() -> None:
+    depth = ManifestDepth(
+        content_hash="e" * 64,
+        valid_pixel_count=3,
+        min_depth_m=1.0,
+        max_depth_m=2.0,
+        origin=DepthOrigin.MEASURED,
+    )
+    stated = _asset(1, 0).model_copy(update={"depth": depth})
+
+    assert manifest_version_for((stated,)) == DEPTH_ORIGIN_MANIFEST_VERSION
+    assert manifest_version_for((stated,), classes=[_word()]) == 18
 
 
 def test_an_earlier_manifest_version_cannot_carry_a_designation() -> None:

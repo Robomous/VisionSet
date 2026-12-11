@@ -416,9 +416,9 @@ keypoints annotations, and refused outright while any exist. Removing the spec, 
 changing only its `skeleton`, is additive.
 
 A text designation (`text`: the attributes holding a region's transcription, optional
-legibility and reading order) counts too. Adding one is additive. Removing a role, or
-moving it to another attribute, is destructive for annotations carrying the attribute it
-named. Nothing reads the designation yet.
+legibility and reading order) is additive however it changes: adding, removing or moving
+a role strands no annotation. Deleting or retyping a designated attribute is refused
+unless the designation changes in the same version. Nothing reads the designation yet.
 
 ## `is_refused` is the answer no flag changes
 

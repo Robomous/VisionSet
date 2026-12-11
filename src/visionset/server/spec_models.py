@@ -25,7 +25,7 @@ from visionset.kernel.domain import (
 KeypointIndexBody = Annotated[int, Field(strict=True, ge=0)]
 
 
-# Request and response, for the reason above ``AttributeBody``.
+# Request and response: one model, so the two cannot drift.
 class KeypointSpecBody(BaseModel):
     """The named points of a keypoints class, in order, and the edges joining them.
 
@@ -44,7 +44,7 @@ class KeypointSpecBody(BaseModel):
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
-        # Parsing-time construction, for the reason in ``AttributeBody``.
+        # Parsing-time construction, as ``AttributeBody._the_domain_accepts_it`` does.
         self.to_domain()
         return self
 
@@ -56,7 +56,7 @@ class KeypointSpecBody(BaseModel):
         return cls(names=spec.names, skeleton=spec.skeleton)
 
 
-# Request and response, for the reason above ``AttributeBody``.
+# Request and response: one model, so the two cannot drift.
 class TextSpecBody(BaseModel):
     """Which attributes of a text class are its transcription, legibility and reading order.
 

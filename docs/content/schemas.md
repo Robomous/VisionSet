@@ -340,10 +340,11 @@ offer consults it, `text` remains a gated label kind for preprocessing, and Visi
 support OCR. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
-**Evolution.** Gaining a designation, or a new role in one, is additive. Removing a role, or
-moving it to another attribute, changes what the attribute it named means to every annotation
-carrying it, so it is destructive and guarded by the same orphan check as removing that attribute.
-Deleting or retyping a designated attribute needs the designation changed in the same version.
+**Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a
+role or moving it to another attribute. The attributes keep their values and nothing stored is
+orphaned, so no guard applies and batches pinned to the earlier version advance as they do for any
+additive change. Deleting or retyping a designated attribute is refused unless the designation is
+changed or removed in the same version.
 
 ### The categories a picker groups them by
 

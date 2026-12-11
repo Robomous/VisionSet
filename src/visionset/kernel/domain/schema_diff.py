@@ -370,9 +370,9 @@ def _keypoint_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[Sc
 
 
 def _text_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[SchemaChange]:
-    # A designation is read, never validated against stored values, so gaining
-    # one strands nothing. Dropping or retargeting a role changes what the
-    # attribute it named means to every annotation carrying it.
+    # A designation is read, never validated against stored values, so changing
+    # one strands nothing: the attributes keep their values and every annotation
+    # stays valid. Deleting or retyping the attribute is judged as any attribute.
     old, new = before.text, after.text
     if old == new:
         return
@@ -383,23 +383,16 @@ def _text_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[Schema
         if was == now:
             continue
         if was is None:
-            yield SchemaChange(
-                kind=ChangeKind.ADDITIVE,
-                label_class=after.name,
-                attribute=now,
-                detail=f"attribute {now!r} designated as the {role} of class {after.name!r}",
-            )
-            continue
+            detail = f"attribute {now!r} designated as the {role} of class {after.name!r}"
+        elif now is None:
+            detail = f"attribute {was!r} is no longer the {role} of class {after.name!r}"
+        else:
+            detail = f"the {role} of class {after.name!r} moved from {was!r} to {now!r}"
         yield SchemaChange(
-            kind=ChangeKind.DESTRUCTIVE,
+            kind=ChangeKind.ADDITIVE,
             label_class=after.name,
-            attribute=was,
-            orphans=OrphanGuard(label_class=after.name, attribute=was),
-            detail=(
-                f"attribute {was!r} is no longer the {role} of class {after.name!r}"
-                if now is None
-                else f"the {role} of class {after.name!r} moved from {was!r} to {now!r}"
-            ),
+            attribute=was if now is None else now,
+            detail=detail,
         )
 
 

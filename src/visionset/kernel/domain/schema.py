@@ -362,7 +362,8 @@ class LabelClass(BaseModel):
         if stray:
             raise ValueError(
                 f"class {self.name!r} designates text but accepts {', '.join(stray)}; a text "
-                f"class is drawn as bbox, obb or polygon only"
+                f"class is drawn as bbox, obb or polygon only. Change or remove the class's "
+                f"text designation in the same version to keep those geometries"
             )
         by_name = {attribute.name: attribute for attribute in self.attributes}
         for role, name, allowed in (
@@ -376,12 +377,14 @@ class LabelClass(BaseModel):
             if declared is None:
                 raise ValueError(
                     f"class {self.name!r} names {name!r} as its {role} attribute, and the class "
-                    f"declares no such attribute"
+                    f"declares no such attribute. Change or remove the class's text designation in "
+                    f"the same version to rename or delete that attribute"
                 )
             if declared.kind not in allowed:
                 raise ValueError(
                     f"class {self.name!r} names {name!r} as its {role} attribute, which must be "
-                    f"{' or '.join(sorted(allowed))} and is a {declared.kind}"
+                    f"{' or '.join(sorted(allowed))} and is a {declared.kind}. Change or remove "
+                    f"the class's text designation in the same version to retype it"
                 )
         return self
 
