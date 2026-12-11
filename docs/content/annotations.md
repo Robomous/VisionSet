@@ -722,6 +722,55 @@ assets the batch does not hold; `settled` is true when the batch holds every obs
 sits on an asset in `SETTLED_PROGRESS`.
 Settling one asset says nothing about another in the same track, and no progress state was added.
 
+### Keyframes: a judged annotation at an occurrence
+
+A keyframe is a reference, not a second annotation store: an existing annotation read at one
+frame occurrence of a sequence source, with the revision of what was judged. It is derived on
+every read and nothing is persisted, so it lives and dies with the annotation, and reading one
+never modifies the annotation, moves a progress state or stamps `touched_at`.
+
+`KeyframeService.resolve` and `list` (kernel only; no REST, CLI or MCP surface carries them yet)
+name the job acting. Each reads the job, its progress and the annotations from one snapshot of
+the store, so a label a concurrent pre-label run or edit writes cannot be paired with progress
+read before it. The asset's progress in this job records whether a person judged its labels, so a
+keyframe is admitted at exactly three progress states, `annotated`, `review_pending` and
+`accepted` (`KEYFRAME_WITHHOLDINGS`), and the asset need not be writable: a frame already
+submitted or accepted can seed a sequence, which a track's observation, a write, cannot. The rule
+is about that progress at the time of the read. Another open batch holding the same asset can
+still change its labels afterwards, for instance by deleting its labels and running a pre-label
+pass, without moving this job's progress, and a fresh read through this job can then return a
+label nobody judged. A consumer that stored a keyframe detects a changed or replaced label by
+comparing the annotation id and the `revision` it stored with what it reads now: the revision
+alone does not cover a replacement carrying the same content. The comparison is itself a read, so
+it narrows that window and does not remove it. An annotation is refused when:
+
+- the job's batch is not open for annotation (`BATCH_NOT_IN_ANNOTATION`) or the job is finished
+  (`JOB_FINISHED`);
+- the occurrence is not in the job's project (`FRAME_OCCURRENCE_NOT_FOUND`), or belongs to another
+  source than the one named (`KEYFRAME_SOURCE_MISMATCH`);
+- the annotation sits on another asset than the occurrence decoded to
+  (`ANNOTATION_NOT_AT_OCCURRENCE`);
+- the job does not carry the asset (`ASSET_NOT_IN_JOB`);
+- the asset is `unannotated` or `pre_labeled` in this job (`ASSET_NOT_JUDGED`): nobody has judged
+  its labels here, whatever another batch wrote on the same asset. Editing or confirming a
+  `pre_labeled` asset lifts this;
+- the asset is `skipped` (`ASSET_NOT_WRITABLE`), the refusal a skipped asset already gets;
+- a class was named and the annotation is another (`KEYFRAME_CLASS_MISMATCH`).
+
+`list` returns the keyframes of one source in occurrence position order, skipping assets the
+job could not resolve rather than refusing them, so a source with no ordered frames, an image
+directory for one, lists nothing. A keyframe is keyed by its occurrence and its annotation: an
+asset shown at two occurrences yields two keyframes, and each needs its own annotation to be an
+observation of a track.
+
+`revision` is a sha256 hex digest of the label's class, schema version, geometry and attributes.
+It leaves out the ids, the asset, provenance, model reference, confidence, the inference record
+and the job, so it changes exactly when what a reviewer judged changes, and is the same in every
+process. It tells `0.0` from `-0.0`. It is a content digest that stays comparable across
+releases only while the golden digests in `tests/kernel/test_keyframe_service.py` stand, so
+anything that stores a revision later relies on those tests. Propagating a sequence from a
+keyframe is later work.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.

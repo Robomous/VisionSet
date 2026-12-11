@@ -119,6 +119,7 @@ from visionset.kernel.domain.capabilities import (
     ENDPOINT_TYPES,
     JOB_GATES,
     JOB_MOVES,
+    KEYFRAME_WITHHOLDINGS,
     UNNAMED_EDGES,
     AssetAction,
     BatchAction,
@@ -376,6 +377,7 @@ from visionset.kernel.domain.job import (
     Liveness,
     RunFence,
 )
+from visionset.kernel.domain.keyframe import Keyframe, annotation_revision
 from visionset.kernel.domain.media import (
     MEDIA_TYPES,
     OCTET_STREAM,
@@ -908,6 +910,7 @@ __all__ = [
     "asset_actions",
     "asset_withheld",
     "ASSET_WITHHOLDINGS",
+    "KEYFRAME_WITHHOLDINGS",
     "Withholding",
     "connection_actions",
     "Move",
@@ -1301,6 +1304,8 @@ __all__ = [
     "Fold",
     "FrameOccurrence",
     "ObservedFrame",
+    "Keyframe",
+    "annotation_revision",
     "Track",
     "TrackDetail",
     "track_geometry_kind",

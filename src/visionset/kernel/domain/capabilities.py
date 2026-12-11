@@ -68,7 +68,7 @@ from visionset.kernel.domain.task import (
     progress_after_annotating,
 )
 from visionset.kernel.domain.vocabulary import OpenVocabulary
-from visionset.kernel.errors import AssetNotJudged, VisionSetError
+from visionset.kernel.errors import AssetNotJudged, AssetNotWritable, VisionSetError
 
 
 # A declaration is a promise: under the `ui-capabilities` contract a conforming
@@ -362,6 +362,34 @@ asking, and an observation of one would go with it.
 
 The service refuses by reading this row, and :func:`asset_withheld` publishes it,
 so the declared reason and the raised refusal are one entry.
+"""
+
+
+KEYFRAME_WITHHOLDINGS: Final[Mapping[AssetProgress, Withholding]] = {
+    AssetProgress.UNANNOTATED: Withholding(
+        AssetNotJudged,
+        "nobody has labeled it in this job, so any label on it was written elsewhere and "
+        "judged by no one here",
+    ),
+    AssetProgress.PRE_LABELED: Withholding(
+        AssetNotJudged,
+        "nobody has judged its labels, and a replacing pre-label run would delete them; "
+        "edit or confirm the asset first",
+    ),
+    AssetProgress.SKIPPED: Withholding(
+        AssetNotWritable,
+        "it was skipped, so it carries no label a person judged",
+    ),
+}
+"""What an asset still refuses as a keyframe, by progress, and the refusal.
+
+A keyframe is a read of a label on an asset whose progress in this job
+records that a person judged its labels, so it is
+available at ``annotated``, ``review_pending`` and ``accepted`` and withheld
+at the other three. It is not an ``AssetAction``: it is no write, so it is not
+``annotate`` narrowed and is never declared on an asset. ``skipped`` raises
+what ``require_writable`` raises for it, so a client's handling of a skipped
+asset is the same.
 """
 
 

@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-175 codes, alphabetical.
+177 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -109,6 +109,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |
 | `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list what is left with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. |  |
 | `JOB_NOT_FOUND` | 404 | No annotation job with that id lives in this workspace. |  |  |
+| `KEYFRAME_CLASS_MISMATCH` | 409 | A keyframe was asked for one class and the annotation at the occurrence is another. |  |  |
+| `KEYFRAME_SOURCE_MISMATCH` | 422 | A keyframe was asked of an occurrence that belongs to another source than the one named. |  |  |
 | `KEYPOINT_COUNT_MISMATCH` | 422 | A keypoints annotation does not carry one point per keypoint its class names. |  |  |
 | `KEYPOINT_SKELETON_MISMATCH` | 409 | No keypoints class of the pinned schema names the joints a pose model answers. |  |  |
 | `LABEL_CLASS_NOT_IN_SCHEMA` | 422 | The annotation names a class the pinned version does not declare. |  |  |

@@ -472,6 +472,19 @@ class UnitOfWork(Protocol):
         """
         ...
 
+    def read_snapshot(self) -> None:
+        """Fix what every later read of this unit of work sees to one moment.
+
+        For a read that joins several rows a writer may change between reads.
+        Called before the unit of work's first read, and it takes no write lock,
+        so it neither waits for nor holds off a writer.
+
+        Raises ``RuntimeError`` on a second call, or after a write, because a
+        transaction is already open. A call after a plain read is not detected:
+        a read opens no transaction, so the snapshot then starts late.
+        """
+        ...
+
     def hold_writes(self) -> None:
         """Take the store's write lock now, and keep it until this unit of work ends.
 

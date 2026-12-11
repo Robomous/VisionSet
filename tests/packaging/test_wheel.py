@@ -79,7 +79,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2912 to 2960 KiB for depth maps (#1714): the wheel measured 3019960 bytes,
 #: 38072 bytes over the old ceiling, from the depth domain, service, formats, estimator,
 #: routes, the viewer and the regenerated wire shapes.
-MAX_WHEEL_BYTES = 2960 * 1024
+#: Raised from 2960 to 2976 KiB for sequence keyframes (#1727): the wheel measured 3031497
+#: bytes, 457 bytes over the old ceiling, from the keyframe module, the shared occurrence
+#: judgment and the snapshot read.
+MAX_WHEEL_BYTES = 2976 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

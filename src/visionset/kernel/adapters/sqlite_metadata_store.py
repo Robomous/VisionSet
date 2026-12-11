@@ -855,6 +855,24 @@ class SqlUnitOfWork:
             raise EntityNotFound(f"job {job_id} does not carry asset {asset_id}")
         return AssetProgress(stored)
 
+    def read_snapshot(self) -> None:
+        """Open SQLite's read transaction and read once, which is what fixes the snapshot.
+
+        pysqlite opens a transaction only before DML, so without this each
+        ``SELECT`` of a read-only unit of work would see the latest commit. A
+        plain ``SELECT`` opens none, so a read made before this call goes
+        undetected; a repeat call or one after a write raises ``RuntimeError``.
+        """
+        connection = self._session.connection()
+        driver = cast(sqlite3.Connection, connection.connection.dbapi_connection)
+        if driver.in_transaction:
+            raise RuntimeError(
+                "read_snapshot must be the first call in the unit of work: a transaction "
+                "is already open, from an earlier read_snapshot or a write"
+            )
+        connection.exec_driver_sql("BEGIN")
+        connection.exec_driver_sql("SELECT count(*) FROM sqlite_master").all()
+
     def hold_writes(self) -> None:
         """A no-op ``UPDATE`` of the one workspace row: SQLite's write lock, taken now."""
         self._session.execute(update(t.WorkspaceRow).values(name=t.WorkspaceRow.name))

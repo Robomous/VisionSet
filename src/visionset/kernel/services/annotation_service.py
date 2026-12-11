@@ -170,7 +170,7 @@ class AnnotationService:
         """
         with self._workspace.unit_of_work() as uow:
             job = self._jobs.require_job(uow, job_id)
-            _require_asset_in_job(job, asset_id)
+            require_asset_in_job(job, asset_id)
             return uow.annotations.list(asset_id)
 
     # --- writing: every one of them all-or-nothing -------------------------
@@ -867,7 +867,7 @@ def _blaming(index: int) -> Iterator[None]:
         raise
 
 
-def _require_asset_in_job(job: AnnotationJob, asset_id: UUID) -> None:
+def require_asset_in_job(job: AnnotationJob, asset_id: UUID) -> None:
     """Refuse an asset this job does not carry, in ``JobService``'s vocabulary."""
     if asset_id not in job.progress:
         raise AssetNotInJob(
@@ -893,11 +893,11 @@ def require_writable(job: AnnotationJob, asset_id: UUID) -> None:
     has its own, narrower checks, ``_require_untouched`` and
     ``_require_unjudged`` below, because ``unannotated`` is legal here but is
     the *only* thing legal there.
-    :meth:`AnnotationService.for_asset` reads through ``_require_asset_in_job``
+    :meth:`AnnotationService.for_asset` reads through ``require_asset_in_job``
     alone, because reading back what a reviewer accepted is exactly what a
     reviewer does.
     """
-    _require_asset_in_job(job, asset_id)
+    require_asset_in_job(job, asset_id)
     progress = job.progress[asset_id]
     if progress not in WRITABLE_PROGRESS:
         legal = ", ".join(sorted(state.value for state in WRITABLE_PROGRESS))
@@ -1139,7 +1139,7 @@ def _require_untouched(uow: UnitOfWork, job: AnnotationJob, asset_id: UUID) -> N
     labels are refused from landing beside a person's rather than only from
     landing on a progress value that lied about it.
     """
-    _require_asset_in_job(job, asset_id)
+    require_asset_in_job(job, asset_id)
     progress = job.progress[asset_id]
     if progress is not AssetProgress.UNANNOTATED:
         raise AssetNotWritable(
@@ -1161,7 +1161,7 @@ def _require_unjudged(job: AnnotationJob, asset_id: UUID) -> None:
     person has touched the frame; a confirmed, edited or skipped frame records
     a decision, and a re-run must not undo one.
     """
-    _require_asset_in_job(job, asset_id)
+    require_asset_in_job(job, asset_id)
     progress = job.progress[asset_id]
     if progress is not AssetProgress.PRE_LABELED:
         raise AssetNotWritable(

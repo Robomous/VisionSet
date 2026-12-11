@@ -30,7 +30,6 @@ from uuid import UUID
 
 from visionset.kernel.adapters.process_owner import describe_owner, is_gone
 from visionset.kernel.domain import (
-    ASSET_WITHHOLDINGS,
     SEQUENCE_KINDS,
     TRACK_PROPOSAL_JOB_TYPE,
     TRACK_PROPOSALS_RESULT_KEY,
@@ -38,7 +37,6 @@ from visionset.kernel.domain import (
     AnnotationJob,
     AnnotationOperation,
     AnnotationSchema,
-    AssetAction,
     AssetProgress,
     BackgroundJobState,
     Batch,
@@ -86,6 +84,10 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.services._occurrence_judgment import (
+    require_judged_asset,
+    require_judged_at_occurrence,
+)
 from visionset.kernel.services.annotation_service import (
     AnnotationService,
     require_track_geometry,
@@ -426,18 +428,7 @@ class TrackService:
         occurrence: FrameOccurrence,
         annotation: Annotation,
     ) -> None:
-        if annotation.asset_id != occurrence.asset_id:
-            raise AnnotationNotAtOccurrence(
-                f"annotation {annotation.id} is on asset {annotation.asset_id}, and "
-                f"occurrence {occurrence.id} decoded to asset {occurrence.asset_id}"
-            )
-        require_writable(job, occurrence.asset_id)
-        progress = job.progress[occurrence.asset_id]
-        withheld = ASSET_WITHHOLDINGS[AssetAction.OBSERVE].get(progress)
-        if withheld is not None:
-            raise withheld.refusal(
-                f"asset {occurrence.asset_id} in job {job.id} is {progress.value!r}: {withheld.why}"
-            )
+        require_judged_at_occurrence(job, occurrence, annotation)
         if annotation.label_class != track.label_class:
             raise TrackClassMismatch(
                 f"annotation {annotation.id} is {annotation.label_class!r} and track "
@@ -838,13 +829,7 @@ class TrackService:
                 f"asset {frame.asset_id} is not the image this track was proposed over any "
                 "more; propose again"
             )
-        require_writable(job, frame.asset_id)
-        progress = job.progress[frame.asset_id]
-        withheld = ASSET_WITHHOLDINGS[AssetAction.OBSERVE].get(progress)
-        if withheld is not None:
-            raise withheld.refusal(
-                f"asset {frame.asset_id} in job {job.id} is {progress.value!r}: {withheld.why}"
-            )
+        require_judged_asset(job, frame.asset_id)
 
     # --- lookups -----------------------------------------------------------
 
