@@ -384,6 +384,7 @@ CLI_JSON: dict[str, Any] = {
     "dataset show": shapes.Dataset,
     "dataset stats": shapes.DatasetStats,
     "depth clear": shapes.DepthRemoval,
+    "depth estimate": shapes.DepthAttachment,
     "depth export": shapes.AssetDepth,
     "depth set": shapes.DepthAttachment,
     "depth show": shapes.AssetDepth,

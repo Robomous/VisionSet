@@ -82,14 +82,15 @@ export function capabilityProse(capability: string): string {
 
 // --- task and offer: what one question the model answers reads as -----------------
 
-/** Every task this build can name, in the order a filter lists them. `depth` is never offered. */
-const TASK_LABELS: Record<Exclude<KnownMembers["Task"], "depth">, string> = {
+/** Every task this build can name, in the order a filter lists them. */
+const TASK_LABELS: Record<KnownMembers["Task"], string> = {
   detect: "Detect",
   segment: "Segment",
   classify: "Classify",
   pose: "Pose",
   obb: "Rotated boxes",
   semantic: "Semantic",
+  depth: "Depth",
 };
 
 /** A task as a person names it; a task a newer server declares reads as itself. */

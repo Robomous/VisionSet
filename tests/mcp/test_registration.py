@@ -100,6 +100,7 @@ SHIPPED = {
     "clear_calibration",
     "get_depth",
     "set_depth",
+    "estimate_depth",
     "clear_depth",
     "dataset_stats",
     "list_dataset_changes",

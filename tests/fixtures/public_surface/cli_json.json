@@ -259,6 +259,7 @@
     "dataset show": {"result": {"$ref": "#/$defs/Dataset"}},
     "dataset stats": {"result": {"$ref": "#/$defs/DatasetStats"}},
     "depth clear": {"result": {"$ref": "#/$defs/DepthRemoval"}},
+    "depth estimate": {"result": {"$ref": "#/$defs/DepthAttachment"}},
     "depth export": {"result": {"$ref": "#/$defs/AssetDepth"}},
     "depth set": {"result": {"$ref": "#/$defs/DepthAttachment"}},
     "depth show": {"result": {"$ref": "#/$defs/AssetDepth"}},

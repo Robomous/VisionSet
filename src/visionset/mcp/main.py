@@ -146,6 +146,7 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (calibration.clear_calibration, WRITES),
     (depth.get_depth, READS),
     (depth.set_depth, WRITES),
+    (depth.estimate_depth, WRITES),
     # WRITES, not DESTROYS, on `delete_annotations`' terms: the map is measured
     # data the caller supplied, and a release keeps the copy it froze.
     (depth.clear_depth, WRITES),

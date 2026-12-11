@@ -13,8 +13,13 @@ import {
   capabilityProse,
   familyLabel,
   kindLabel,
+  offerLabel,
   originLabel,
 } from "./modelCopy";
+
+it("reads a depth offer as a task asked nothing", () => {
+  expect(offerLabel({ task: "depth", prompt: "unprompted", produces: [] })).toBe("Depth with no prompt");
+});
 
 it("names every origin in the publisher's own spelling", () => {
   expect(originLabel("huggingface")).toBe("Hugging Face");

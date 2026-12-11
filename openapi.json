@@ -4092,11 +4092,28 @@
         "title": "DepthConvention",
         "type": "string"
       },
+      "DepthEstimateRequest": {
+        "additionalProperties": false,
+        "description": "Which connection estimates the asset's depth.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id"
+        ],
+        "title": "DepthEstimateRequest",
+        "type": "object"
+      },
       "DepthLossKind": {
         "description": "A conversion made on the way in, so the stored map is not the supplied bytes.",
         "enum": [
           "ray_to_z",
-          "integer_counts"
+          "integer_counts",
+          "model_resampled"
         ],
         "title": "DepthLossKind",
         "type": "string"
@@ -22159,6 +22176,125 @@
           }
         ],
         "summary": "Get Asset Depth Data",
+        "tags": [
+          "assets"
+        ]
+      }
+    },
+    "/projects/{project_id}/assets/{asset_id}/depth/estimate": {
+      "post": {
+        "description": "Attach the depth a model estimates for the asset, replacing any it carried.\n\nThe connection must be offered `depth`. The map's\n`source` is `<model_id>@<revision>`: an estimate, not a measurement.",
+        "operationId": "estimate_asset_depth",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepthEstimateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepthAttachmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Estimate Asset Depth",
         "tags": [
           "assets"
         ]

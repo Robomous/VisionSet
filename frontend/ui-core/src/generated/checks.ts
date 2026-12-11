@@ -280,7 +280,7 @@ export const checkDatasetStatsOut: Check<Schemas["DatasetStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString] } as const);
 
 export const checkDepthLossKind: Check<Schemas["DepthLossKind"]> =
-  /*#__PURE__*/ oneOf(["ray_to_z", "integer_counts"] as const);
+  /*#__PURE__*/ oneOf(["ray_to_z", "integer_counts", "model_resampled"] as const);
 
 export const checkDepthLossOut: Check<Schemas["DepthLossOut"]> =
   /*#__PURE__*/ object({ "kind": [true, checkDepthLossKind], "reason": [true, isString] } as const);
@@ -816,6 +816,7 @@ export const checkDeleteTrack = checkNoContent;
 export const checkDetectInstances = checkDetectionOut;
 export const checkDiscardSchemaDraft = checkNoContent;
 export const checkDownloadConnectionWeights = checkBackgroundJobOut;
+export const checkEstimateAssetDepth = checkDepthAttachmentOut;
 export const checkExportRelease = checkBackgroundJobOut;
 export const checkFinishBatch = checkBatchFinishedOut;
 export const checkFormatMatrix = checkFormatMatrixOut;

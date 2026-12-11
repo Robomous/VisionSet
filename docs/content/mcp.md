@@ -196,6 +196,7 @@ wants the steps apart.
 | `clear_calibration` | Remove a source's calibration or an asset's override. Refused while 3D labels would be left without one or would fall back to a different one, or when an asset would fall back to a source calibration of another size. |
 | `get_depth` | The descriptor of an image asset's depth map: size, valid pixel count, range in metres and source, never the samples. `DEPTH_NOT_FOUND` when it carries none. |
 | `set_depth` | Attach an image asset's depth map from a file on this machine, replacing any it carried. A 16-bit image needs `scale` and `invalid_value`; `convention="ray"` needs a calibration. Each conversion comes back in `losses`. |
+| `estimate_depth` | Attach the depth a model estimates for an image asset, replacing any it carried. The connection must be offered `depth` (a local connection to a curated checkpoint admitted as metric), else `UNSUPPORTED_TASK`. The map's source is `<model_id>@<revision>`: the model's estimate, not a measurement. |
 | `clear_depth` | Remove an image asset's depth map; a release that froze it keeps its copy. None is not an error. |
 | `list_asset_annotations` | What is already on an asset, with ids for editing. |
 | `add_annotations` | Write labels. All or none. |

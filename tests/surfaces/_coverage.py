@@ -357,6 +357,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
     ),
     "get_asset_depth": Operation(_o("depth show"), _o("get_depth"), _v("depth_get")),
     "set_asset_depth": Operation(_o("depth set"), _o("set_depth"), _v("depth_set")),
+    "estimate_asset_depth": Operation(
+        _o("depth estimate"), _o("estimate_depth"), _v("depth_estimate"), sdk=_OUTSIDE
+    ),
     "clear_asset_depth": Operation(_o("depth clear"), _o("clear_depth"), _v("depth_clear")),
     "get_asset_depth_data": Operation(
         _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")

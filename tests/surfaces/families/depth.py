@@ -15,14 +15,33 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
+import pytest
 from PIL import Image
-from tests.surfaces._scenario import ALL, NO_MCP, Scenario
+from tests.inference.test_depth_estimation import (
+    FAMILY,
+    MODEL,
+    REVISION,
+    DepthDriver,
+    Estimator,
+    Pool,
+    declaration,
+)
+from tests.surfaces._scenario import ALL, NO_MCP, NO_SDK, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, ok, plain
 from tests.surfaces._world import World
 from tests.surfaces.families.sources import ref, with_calibration, with_scans
 
 from visionset import wire
-from visionset.kernel.domain import DEPTH_MAGIC, DepthConvention, encode_depth
+from visionset.inference import registry
+from visionset.inference.registry import Discovery
+from visionset.kernel.domain import (
+    DEPTH_MAGIC,
+    ConnectionSetupState,
+    ConnectionType,
+    DepthConvention,
+    InferenceConnection,
+    encode_depth,
+)
 from visionset.kernel.services import DepthService, WorkspaceService
 
 WIDTH, HEIGHT = 32, 24
@@ -63,6 +82,35 @@ def with_depth(world: World) -> None:
     _, data = depth_file("vsdepth")
     with WorkspaceService.open(world.root) as workspace:
         DepthService(workspace).attach(world.project_id, world.assets[0], data, source="stereo")
+
+
+def with_depth_connections(world: World) -> None:
+    """A connection the curated checkpoint admits for depth, and one pinned to another revision."""
+    with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
+        for key, revision in (("depth", REVISION), ("not-offered", "0" * 40)):
+            world.named[key] = uow.inference_connections.add(
+                InferenceConnection(
+                    name=key,
+                    connection_type=ConnectionType.LOCAL,
+                    model_id=MODEL,
+                    model_revision=revision,
+                    model_family=FAMILY,
+                    setup_state=ConnectionSetupState.READY,
+                    device="cpu",
+                    precision="fp32",
+                )
+            ).id
+
+
+def serve_depth_estimator(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stand in for the registered drivers and the resident pool with a metric depth model."""
+    monkeypatch.setattr(
+        registry,
+        "_REGISTERED",
+        [Discovery(providers={"test-depth": DepthDriver(declaration())}, skipped=())],
+    )
+    pool = Pool(Estimator(WIDTH, HEIGHT))
+    monkeypatch.setattr("visionset.inference.depth.resident", lambda: pool)
 
 
 def _descriptor(value: dict[str, Any]) -> dict[str, Any]:
@@ -183,6 +231,13 @@ class RestVerbs:
         )
         return self._fold(self._answer(response, 200), lambda value: _attached(self, value))
 
+    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+        response = self.client.post(
+            f"{self._depth_url(ref(self.world, asset))}/estimate",
+            json={"connection_id": str(self.world.named[connection])},
+        )
+        return self._fold(self._answer(response, 200), lambda value: _attached(self, value))
+
     def depth_clear(self: Any, asset: int | str = 0) -> Outcome:
         answer = self._answer(self.client.delete(self._depth_url(ref(self.world, asset))), 204)
         return _cleared(self, self._fold(answer, lambda _: ok()), asset)
@@ -235,6 +290,18 @@ class CliVerbs:
         )
         return self._fold(code, body, lambda value: _attached(self, value))
 
+    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+        code, body = self._run(
+            "depth",
+            "estimate",
+            str(self.world.named[connection]),
+            "--project",
+            PROJECT,
+            "--asset",
+            str(ref(self.world, asset)),
+        )
+        return self._fold(code, body, lambda value: _attached(self, value))
+
     def depth_clear(self: Any, asset: int | str = 0) -> Outcome:
         code, body = self._run(
             "depth", "clear", "--project", PROJECT, "--asset", str(ref(self.world, asset))
@@ -278,6 +345,15 @@ class McpVerbs:
             asset_id=str(ref(self.world, asset)),
             path=str(path),
             **_Options.options(convention, scale, invalid_value, source),
+        )
+
+    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+        return self._fold(
+            "estimate_depth",
+            lambda value: _attached(self, value),
+            project=PROJECT,
+            asset_id=str(ref(self.world, asset)),
+            connection=str(self.world.named[connection]),
         )
 
     def depth_clear(self: Any, asset: int | str = 0) -> Outcome:
@@ -379,6 +455,29 @@ SCENARIOS: tuple[Scenario, ...] = (
         ALL,
         prepare=with_scans,
         refusal="DEPTH_NOT_APPLICABLE",
+    ),
+    Scenario(
+        "depth-estimate",
+        "open",
+        "depth_estimate",
+        {},
+        NO_SDK,
+        prepare=with_depth_connections,
+        expected={
+            "losses": [],
+            "depth.source": f"{MODEL}@{REVISION}",
+            "depth.width": WIDTH,
+            "depth.height": HEIGHT,
+        },
+    ),
+    Scenario(
+        "depth-estimate-connection-not-offered-depth",
+        "open",
+        "depth_estimate",
+        {"connection": "not-offered"},
+        NO_SDK,
+        prepare=with_depth_connections,
+        refusal="UNSUPPORTED_TASK",
     ),
     Scenario(
         "depth-clear",

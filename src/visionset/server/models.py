@@ -1399,6 +1399,14 @@ class DepthLossOut(BaseModel):
     reason: str
 
 
+class DepthEstimateRequest(BaseModel):
+    """Which connection estimates the asset's depth."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+
+
 class DepthAttachmentOut(BaseModel):
     """The depth map an attach stored; `losses` is empty when it holds the supplied values."""
 

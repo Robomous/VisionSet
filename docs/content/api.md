@@ -80,6 +80,7 @@ PUT    /projects/{project_id}/assets/{asset_id}/calibration  the override, repla
 DELETE /projects/{project_id}/assets/{asset_id}/calibration  204; falls back to the source's, if it fits; 409 CALIBRATION_IN_USE
 GET    /projects/{project_id}/assets/{asset_id}/depth        its depth map's descriptor; 404 DEPTH_NOT_FOUND; ask when has_depth
 PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + convention, scale, invalid_value, source; replaces
+POST   /projects/{project_id}/assets/{asset_id}/depth/estimate  {connection_id}; a connection offered depth estimates it; source <model_id>@<revision>; UNSUPPORTED_TASK
 GET    /projects/{project_id}/assets/{asset_id}/depth/data   VSDEPTH1 bytes
 DELETE /projects/{project_id}/assets/{asset_id}/depth        204, none too
 POST   /projects/{project_id}/thumbnail-backfill-jobs     launch; renders missing previews

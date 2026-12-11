@@ -250,6 +250,7 @@
     "delete_project": {"registered_by_default": false, "result": {"anyOf": [{"$ref": "#/$defs/ProjectDeleted"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "delete_track": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/Refusal"}, {"$ref": "#/$defs/TrackDeletion"}], "type": "object"}},
     "download_connection_weights": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/Connection"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
+    "estimate_depth": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/DepthAttachment"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "export_release": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/ExportResult"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "finish_batch": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/BatchFinished"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},
     "format_matrix": {"registered_by_default": true, "result": {"anyOf": [{"$ref": "#/$defs/FormatMatrix"}, {"$ref": "#/$defs/Refusal"}], "type": "object"}},

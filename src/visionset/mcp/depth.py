@@ -1,5 +1,5 @@
 # usage: from visionset.mcp import depth
-"""Depth tools: read, attach and clear the one depth map an image asset carries.
+"""Depth tools: read, attach, estimate and clear the one depth map an image asset carries.
 
 ``set_depth`` reads a file on this machine, as ``ingest`` reads a directory: the
 samples are never passed inline. The stored samples are not served here; the
@@ -15,11 +15,12 @@ from typing import Annotated
 from pydantic import Field
 
 from visionset import wire
+from visionset.inference import estimate_depth as run_depth_estimate
 from visionset.kernel.domain import DepthConvention
 from visionset.kernel.ports import names_a_protocol
-from visionset.kernel.services import DepthService, ProjectService
+from visionset.kernel.services import DepthService, InferenceConnectionService, ProjectService
 from visionset.mcp._errors import Refusal, refused
-from visionset.mcp._resolve import ProjectRef, identifier
+from visionset.mcp._resolve import ConnectionRef, ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
 
@@ -107,6 +108,28 @@ def set_depth(
                 convention=convention,
                 scale=scale,
                 invalid_value=invalid_value,
+            )
+        )
+
+
+def estimate_depth(
+    project: ProjectRef, asset_id: AssetIdRef, connection: ConnectionRef
+) -> shapes.DepthAttachment | Refusal:
+    """Attach the depth a model estimates for an image asset, replacing any it carried.
+
+    The connection must be offered `depth`: a local connection to a curated
+    checkpoint admitted as metric; anything else is refused with `UNSUPPORTED_TASK`.
+    The result is the model's estimate, not a measurement: the map's `source` is
+    `<model_id>@<revision>`. `losses` lists what was changed on the way in, such as
+    the model's answer resampled to the asset's grid (`model_resampled`).
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        aid = identifier(asset_id, what="asset_id")
+        connection_id = InferenceConnectionService(workspace).resolve(connection).id
+        return wire.depth_attachment(
+            run_depth_estimate(
+                workspace, project_id=resolved.id, asset_id=aid, connection_id=connection_id
             )
         )
 

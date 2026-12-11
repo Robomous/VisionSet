@@ -50,6 +50,7 @@ visionset calibration show|clear --project P --source SOURCE_ID|--asset ASSET_ID
 visionset calibration set FILE --project P --source SOURCE_ID|--asset ASSET_ID
 visionset depth show|clear --project P --asset ASSET_ID
 visionset depth set FILE --project P --asset ASSET_ID [--convention z|ray] [--scale M --invalid-value N] [--source TEXT]
+visionset depth estimate CONNECTION --project P --asset ASSET_ID
 visionset depth export OUTPUT --project P --asset ASSET_ID
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...

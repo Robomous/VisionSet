@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-113 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+114 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -62,6 +62,7 @@ error envelope, and the three gate words.
 | `clear_calibration` | `project`, `source_id`?, `asset_id`? | Remove the calibration of a source, or one asset's override. None is not an error. |
 | `get_depth` | `project`, `asset_id` | Read the descriptor of an image asset's depth map. |
 | `set_depth` | `project`, `asset_id`, `path`, `convention`?, `scale`?, `invalid_value`?, `source`? | Attach the depth map of an image asset, replacing any it carried. |
+| `estimate_depth` | `project`, `asset_id`, `connection` | Attach the depth a model estimates for an image asset, replacing any it carried. |
 | `clear_depth` | `project`, `asset_id` | Remove an image asset's depth map. None is not an error: `removed` is false. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |

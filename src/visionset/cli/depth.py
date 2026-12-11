@@ -20,11 +20,13 @@ from visionset import wire
 from visionset.cli._output import JsonOption, document, note
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.cli.inference import ConnectionArgument
+from visionset.inference import estimate_depth
 from visionset.kernel.domain import AssetDepth, DepthConvention, encode_depth
-from visionset.kernel.services import DepthService, ProjectService
+from visionset.kernel.services import DepthService, InferenceConnectionService, ProjectService
 
 depth_app = typer.Typer(
-    help="Read, set, clear and export the depth map of an image asset.",
+    help="Read, set, estimate, clear and export the depth map of an image asset.",
     no_args_is_help=True,
 )
 
@@ -108,6 +110,34 @@ def depth_set(
             convention=convention,
             scale=scale,
             invalid_value=invalid_value,
+        )
+    if json_out:
+        document(wire.depth_attachment(attached))
+        return
+    typer.echo(_summary(attached.depth))
+    for loss in attached.losses:
+        note(f"Converted ({loss.kind.value}): {loss.reason}.")
+
+
+@depth_app.command("estimate")
+def depth_estimate(
+    connection: ConnectionArgument,
+    project: ProjectOption,
+    asset: AssetOption,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Attach the depth a model estimates for the asset, replacing any it carried.
+
+    The connection must be offered `depth`: a local connection to a curated
+    checkpoint admitted as metric. The map's source is `<model_id>@<revision>`;
+    it is the model's estimate, not a measurement.
+    """
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        connection_id = InferenceConnectionService(service).resolve(connection).id
+        attached = estimate_depth(
+            service, project_id=resolved.id, asset_id=asset, connection_id=connection_id
         )
     if json_out:
         document(wire.depth_attachment(attached))

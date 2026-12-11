@@ -13,11 +13,12 @@ from uuid import UUID
 
 from fastapi import File, Form, Request, Response, UploadFile, status
 
+from visionset.inference import estimate_depth
 from visionset.kernel.domain import OCTET_STREAM, DepthConvention, encode_depth, sha256_hex
 from visionset.kernel.services import DepthService
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented
-from visionset.server.models import AssetDepthOut, DepthAttachmentOut
+from visionset.server.models import AssetDepthOut, DepthAttachmentOut, DepthEstimateRequest
 from visionset.server.uploads import CappedUploadRoute
 
 router = protected_router(
@@ -77,6 +78,22 @@ def set_asset_depth(
             convention=convention,
             scale=scale,
             invalid_value=invalid_value,
+        )
+    )
+
+
+@router.post("/{asset_id}/depth/estimate", responses=documented(404, 409))
+def estimate_asset_depth(
+    workspace: WorkspaceDep, project_id: UUID, asset_id: UUID, body: DepthEstimateRequest
+) -> DepthAttachmentOut:
+    """Attach the depth a model estimates for the asset, replacing any it carried.
+
+    The connection must be offered `depth`. The map's
+    `source` is `<model_id>@<revision>`: an estimate, not a measurement.
+    """
+    return DepthAttachmentOut.of(
+        estimate_depth(
+            workspace, project_id=project_id, asset_id=asset_id, connection_id=body.connection_id
         )
     )
 
