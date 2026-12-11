@@ -82,7 +82,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2960 to 2976 KiB for sequence keyframes (#1727): the wheel measured 3031497
 #: bytes, 457 bytes over the old ceiling, from the keyframe module, the shared occurrence
 #: judgment and the snapshot read.
-MAX_WHEEL_BYTES = 2976 * 1024
+#: Raised from 2976 to 2992 KiB for OCR text regions (#1713): the wheel measured 3058610
+#: bytes, 11186 bytes over the old ceiling, from the ICDAR 2015 format, the text-region
+#: judgment, the recognition task and the editor control.
+MAX_WHEEL_BYTES = 2992 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
