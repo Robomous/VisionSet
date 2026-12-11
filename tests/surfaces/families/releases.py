@@ -75,6 +75,7 @@ _RELEASE = {
     "annotation_count": 3,
     "split": None,
     "unreviewed_asset_count": 0,
+    "excluded_estimated_depth_count": 0,
 }
 
 

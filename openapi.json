@@ -668,6 +668,9 @@
             ],
             "title": "Min Depth M"
           },
+          "origin": {
+            "$ref": "#/components/schemas/DepthOrigin"
+          },
           "source": {
             "anyOf": [
               {
@@ -697,6 +700,7 @@
           "min_depth_m",
           "max_depth_m",
           "source",
+          "origin",
           "created_at"
         ],
         "title": "AssetDepthOut",
@@ -2478,6 +2482,12 @@
             "description": "The count meaning no measurement; integer image only.",
             "title": "Invalid Value"
           },
+          "measured": {
+            "default": false,
+            "description": "Declare the map a measurement; otherwise it is `imported`.",
+            "title": "Measured",
+            "type": "boolean"
+          },
           "scale": {
             "anyOf": [
               {
@@ -4100,6 +4110,11 @@
             "format": "uuid",
             "title": "Connection Id",
             "type": "string"
+          },
+          "replace_supplied": {
+            "default": false,
+            "title": "Replace Supplied",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4135,6 +4150,16 @@
         ],
         "title": "DepthLossOut",
         "type": "object"
+      },
+      "DepthOrigin": {
+        "description": "Where a stored depth map came from, recorded by the service that wrote it.\n\n``measured`` is a supplied map its supplier declared a measurement, such as a\nsensor's; ``imported`` is a supplied map nobody declared measured;\n``estimated`` is a model's answer, written only by depth estimation. No\nsurface that takes a supplied file can record ``estimated``, and ``source``\nstays a free label beside it.",
+        "enum": [
+          "measured",
+          "imported",
+          "estimated"
+        ],
+        "title": "DepthOrigin",
+        "type": "string"
       },
       "DepthRule": {
         "description": "What a recipe step does to an image's depth map, declared rather than inferred.\n\n``unchanged``: the step moves no pixel, so every pixel keeps its distance.\n``resampled``: the step moves pixels by an affine map, and the depth map\nfollows through the same map nearest-neighbour, so each output pixel holds\none source pixel's distance or none, never a blend, and a pixel the map\nleaves bare holds none. An affine map of the image plane keeps its third\nrow, so the camera's forward axis stays where it was and every carried\ndistance is still the z-depth of the point it measures; the intrinsics\nchange, and no variant carries a calibration. ``dropped``: the step's\nvariants are written without a depth map, because no such map exists for\nit - a projective warp is a different view, whose z-depths differ, and a\nmosaic holds four cameras in one picture.",
@@ -9805,6 +9830,11 @@
             "title": "Allow Unreviewed",
             "type": "boolean"
           },
+          "exclude_estimated_depth": {
+            "default": false,
+            "title": "Exclude Estimated Depth",
+            "type": "boolean"
+          },
           "split": {
             "anyOf": [
               {
@@ -9872,6 +9902,11 @@
             "title": "Dataset Id",
             "type": "string"
           },
+          "excluded_estimated_depth_count": {
+            "description": "Estimated depth maps `exclude_estimated_depth` left out; 0 if none.",
+            "title": "Excluded Estimated Depth Count",
+            "type": "integer"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -9919,6 +9954,7 @@
           "annotation_count",
           "split",
           "unreviewed_asset_count",
+          "excluded_estimated_depth_count",
           "created_at",
           "visionset_version"
         ],
@@ -15709,7 +15745,7 @@
         ]
       },
       "post": {
-        "description": "Freeze the trunk as it stands into an immutable, named snapshot.\n\nWhat is frozen is the content: every member asset, every annotation on it as\nit was, and the schema version those labels were judged against. Deleting an\nannotation afterwards cannot reach backwards into a published release.\n\nPublishing twice from an unchanged dataset produces byte-identical manifests,\nso the same `manifest_hash`: nothing time-, machine- or identity-specific goes\ninside the document. The tag, the timestamp and the build live on the row.\n\n`split` is stored as a recipe, not materialized; `GET\n/releases/{release_id}/assignment` cuts the folds on demand, deterministically\nand from the frozen asset set. Fractions must sum to 1.0.\n\nTags are unique per dataset and **case-sensitive**, like a git tag: reusing\none is 409 `RELEASE_TAG_TAKEN`, and a blank tag is 422 `INVALID_NAME`. A\ndataset with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine. A\nsequence split that cannot fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A\nproject with no schema is 404 `SCHEMA_NOT_FOUND`, and an unknown dataset 404\n`DATASET_NOT_FOUND`.\n\nAn annotation carrying a coordinate canonical JSON cannot express, a NaN or\nan infinity, is 409 `UNSERIALIZABLE_MANIFEST`, and the message names it.\nNothing is published, since `null` would lose the value silently and `NaN`\nno other tool reads; correct the annotation and publish again.\n\nAn open batch (any batch of the project not `completed`) with saved work on an asset the\ndataset holds (an edit, confirmation, skip, deletion, track change or model\nproposal) is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,\neach with at most 20 asset ids) and the exact `batch_total` and `asset_total`\nin `detail`. Finish and promote the batch, or send `allow_unreviewed: true` to\nsnapshot that work as it stands. Draft, approved, untouched and completed\nbatches never block, and finishing a batch lifts the guard even when a model\nproposal was skipped first; those labels stay in the trunk as they stand.\n\nWhatever `allow_unreviewed` says, such a batch is 409\n`RELEASE_HAS_DELETED_LABELS`, with the same `detail`, when a member carried a\nlabel when its job began and carries none now: the release would ship it as\na negative nobody reviewed. Finish the batch to confirm the deletion, label\nthe asset again, or remove it from the dataset. An asset that began with no\nlabels is never refused this way.\n\nThe active schema must also describe every annotation the release would\nfreeze, or publishing is 409 `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with\nper-class blockers in `detail`. Reconcile those annotations or restore a\ncompatible active schema.\n\nEvery asset carrying a 3D label must have a calibration, its own or else its\nsource's, which the release embeds. Without one publishing is 409\n`CALIBRATION_MISSING`, and with one measured at another size than the asset\n422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D label embeds no\ncalibration and is manifest version 3.\n\nA track observing an annotation the release copies is listed with those\nobservations only, in source position order, and makes the release a\nmanifest version 7. A release no track observes omits `tracks`.\n\nA release holding an asset of an image-sequence source lists that source\nwith every occurrence whose asset it holds, as `sources`, and is a manifest\nversion 9; so is one whose observed timing is unknown (`null`, not `0`).\nA point-cloud sequence is listed the same way with `kind`\n`point_cloud_sequence`, and makes the release a manifest version 11, as a\ntrack on a scan does. A release holding no sequenced asset omits `sources`.",
+        "description": "Freeze the trunk as it stands into an immutable, named snapshot.\n\nWhat is frozen is the content: every member asset, every annotation on it as\nit was, and the schema version those labels were judged against. Deleting an\nannotation afterwards cannot reach backwards into a published release.\n\nPublishing twice from an unchanged dataset produces byte-identical manifests,\nso the same `manifest_hash`: nothing time-, machine- or identity-specific goes\ninside the document. The tag, the timestamp and the build live on the row.\n\n`split` is stored as a recipe, not materialized; `GET\n/releases/{release_id}/assignment` cuts the folds on demand, deterministically\nand from the frozen asset set. Fractions must sum to 1.0.\n\nTags are unique per dataset and **case-sensitive**, like a git tag: reusing\none is 409 `RELEASE_TAG_TAKEN`, and a blank tag is 422 `INVALID_NAME`. A\ndataset with no assets is 409 `EMPTY_RELEASE`; zero *annotations* is fine. A\nsequence split that cannot fill its folds is 409 `SEQUENCE_SPLIT_REFUSED`. A\nproject with no schema is 404 `SCHEMA_NOT_FOUND`, and an unknown dataset 404\n`DATASET_NOT_FOUND`.\n\nAn annotation carrying a coordinate canonical JSON cannot express, a NaN or\nan infinity, is 409 `UNSERIALIZABLE_MANIFEST`, and the message names it.\nNothing is published, since `null` would lose the value silently and `NaN`\nno other tool reads; correct the annotation and publish again.\n\nAn open batch (any batch of the project not `completed`) with saved work on an asset the\ndataset holds (an edit, confirmation, skip, deletion, track change or model\nproposal) is 409 `RELEASE_HAS_UNREVIEWED_WORK`, with the batches (at most 20,\neach with at most 20 asset ids) and the exact `batch_total` and `asset_total`\nin `detail`. Finish and promote the batch, or send `allow_unreviewed: true` to\nsnapshot that work as it stands. Draft, approved, untouched and completed\nbatches never block, and finishing a batch lifts the guard even when a model\nproposal was skipped first; those labels stay in the trunk as they stand.\n\nWhatever `allow_unreviewed` says, such a batch is 409\n`RELEASE_HAS_DELETED_LABELS`, with the same `detail`, when a member carried a\nlabel when its job began and carries none now: the release would ship it as\na negative nobody reviewed. Finish the batch to confirm the deletion, label\nthe asset again, or remove it from the dataset. An asset that began with no\nlabels is never refused this way.\n\nThe active schema must also describe every annotation the release would\nfreeze, or publishing is 409 `RELEASE_CONTENT_WOULD_VIOLATE_SCHEMA`, with\nper-class blockers in `detail`. Reconcile those annotations or restore a\ncompatible active schema.\n\nEvery asset carrying a 3D label must have a calibration, its own or else its\nsource's, which the release embeds. Without one publishing is 409\n`CALIBRATION_MISSING`, and with one measured at another size than the asset\n422 `CALIBRATION_RESOLUTION_MISMATCH`. A release with no 3D label embeds no\ncalibration and is manifest version 3.\n\nA track observing an annotation the release copies is listed with those\nobservations only, in source position order, and makes the release a\nmanifest version 7. A release no track observes omits `tracks`.\n\nA release holding an asset of an image-sequence source lists that source\nwith every occurrence whose asset it holds, as `sources`, and is a manifest\nversion 9; so is one whose observed timing is unknown (`null`, not `0`).\nA point-cloud sequence is listed the same way with `kind`\n`point_cloud_sequence`, and makes the release a manifest version 11, as a\ntrack on a scan does. A release holding no sequenced asset omits `sources`.\n\nA depth map is frozen with its `origin`, as manifest version 17.\n`exclude_estimated_depth: true` leaves estimated maps out, keeping the\nassets; `excluded_estimated_depth_count` says how many.",
         "operationId": "publish_release",
         "parameters": [
           {
@@ -21957,7 +21993,7 @@
         ]
       },
       "put": {
-        "description": "Attach the asset's depth map, replacing any it carried.\n\nNon-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,\nanother size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409\n`DEPTH_NOT_APPLICABLE`, a `source` over 200 characters 422 `INVALID_NAME`. A\n`ray` map is converted to z-depth with the asset's calibration: 409\n`CALIBRATION_MISSING` without one, 422 `CALIBRATION_RESOLUTION_MISMATCH` when\nit was measured at another size. Each conversion is listed in `losses`.",
+        "description": "Attach the asset's depth map, replacing any it carried.\n\nIts `origin` is `measured` when `measured` is true, else `imported`; a\nsupplied map is never recorded as `estimated`.\n\nNon-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,\nanother size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409\n`DEPTH_NOT_APPLICABLE`, a `source` over 200 characters 422 `INVALID_NAME`. A\n`ray` map is converted to z-depth with the asset's calibration: 409\n`CALIBRATION_MISSING` without one, 422 `CALIBRATION_RESOLUTION_MISMATCH` when\nit was measured at another size. Each conversion is listed in `losses`.",
         "operationId": "set_asset_depth",
         "parameters": [
           {
@@ -22183,7 +22219,7 @@
     },
     "/projects/{project_id}/assets/{asset_id}/depth/estimate": {
       "post": {
-        "description": "Attach the depth a model estimates for the asset, replacing any it carried.\n\nThe connection must be offered `depth`. The map's\n`source` is `<model_id>@<revision>`: an estimate, not a measurement.",
+        "description": "Attach the depth a model estimates for the asset, recorded with `origin` `estimated`.\n\nThe connection must be offered `depth`. The map's\n`source` is `<model_id>@<revision>`: an estimate, not a measurement. It\nreplaces an estimate; over a measured or imported map it is 409\n`DEPTH_WOULD_REPLACE_SUPPLIED` unless `replace_supplied` is true. An image with\nno pixel size is 409 `DEPTH_NOT_APPLICABLE`, a connection without its weights 409\n`INFERENCE_CONNECTION_NOT_SET_UP`.",
         "operationId": "estimate_asset_depth",
         "parameters": [
           {

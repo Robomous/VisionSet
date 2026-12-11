@@ -1,6 +1,7 @@
 /**
  * An image's depth map, under its own facts in the Assets detail: how much of the
- * picture it measures, the range in metres, where it came from, and its removal.
+ * picture it measures, the range in metres, its origin, where it came from, and
+ * its removal.
  *
  * The live layer is not gated by batch, job or progress state — a depth map is
  * measured, not judged in a batch — so removing it is offered whenever there is
@@ -16,7 +17,14 @@ import { Button, Popover, PopoverContent, PopoverTrigger } from "@robomous/ui-co
 import { useAssetDepth, useClearDepth } from "../../data/depthQueries";
 import { refusalProse } from "../../data/refusals";
 import { formatCount, formatMetres, formatShare } from "../../lib/format";
+import type { components } from "../../generated/api";
 import { DescriptionList, DescriptionRow } from "../../patterns/DataDisplay";
+
+const ORIGIN: Record<components["schemas"]["DepthOrigin"], string> = {
+  measured: "Measured",
+  imported: "Imported, not declared measured",
+  estimated: "Estimated by a model",
+};
 
 export function DepthFacts({
   projectId,
@@ -69,6 +77,9 @@ export function DepthFacts({
           {depth.min_depth_m === null || depth.max_depth_m === null
             ? "No pixel carries a measurement"
             : `${formatMetres(depth.min_depth_m)} – ${formatMetres(depth.max_depth_m)}`}
+        </DescriptionRow>
+        <DescriptionRow term="Origin" data-testid="depth-facts-origin">
+          {ORIGIN[depth.origin]}
         </DescriptionRow>
         <DescriptionRow term="Source" data-testid="depth-facts-source">
           {depth.source ?? <span className="text-muted-foreground">Not recorded</span>}

@@ -118,6 +118,7 @@ from visionset.kernel.domain import (
     DatasetStats,
     DepthAttachment,
     DepthLossKind,
+    DepthOrigin,
     DepthRule,
     DraftAttribute,
     DraftKeypointIndex,
@@ -1385,6 +1386,8 @@ class AssetDepthOut(BaseModel):
     max_depth_m: float | None
     #: The sensor or model the map came from, if one was named.
     source: str | None
+    #: `estimated` by a model, `measured` when declared so, else `imported`.
+    origin: DepthOrigin
     created_at: datetime
 
     @classmethod
@@ -1405,6 +1408,8 @@ class DepthEstimateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     connection_id: UUID
+    #: Let the estimate replace a measured or imported map.
+    replace_supplied: bool = False
 
 
 class DepthAttachmentOut(BaseModel):
@@ -4072,6 +4077,8 @@ class ReleaseCreate(BaseModel):
     tag: str
     split: SplitRecipeBody | None = None
     allow_unreviewed: bool = False
+    #: Leave estimated depth maps out; the assets stay.
+    exclude_estimated_depth: bool = False
 
 
 # ``manifest_hash`` is published rather than hidden: it is how a client knows two
@@ -4095,6 +4102,9 @@ class ReleaseOut(BaseModel):
             "published over with `allow_unreviewed`; 0 when no consent was needed. The "
             "manifest's `unreviewed_consent.asset_ids` names them."
         )
+    )
+    excluded_estimated_depth_count: int = Field(
+        description="Estimated depth maps `exclude_estimated_depth` left out; 0 if none."
     )
     created_at: datetime
     visionset_version: str
@@ -4120,6 +4130,7 @@ class ReleaseOut(BaseModel):
                 block_size=release.split.block_size,
             ),
             unreviewed_asset_count=release.unreviewed_asset_count,
+            excluded_estimated_depth_count=release.excluded_estimated_depth_count,
             created_at=release.created_at,
             visionset_version=release.visionset_version,
         )

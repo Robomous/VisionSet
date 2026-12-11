@@ -15,6 +15,9 @@ encoding, so the importers read an export back with nothing guessed.
   m or of 1/512 m or less, is written ``0``; the descriptor counts those pixels per
   map. The compatibility report names the loss as ``depth_precision``.
 
+The descriptor names each map's ``sources`` and ``origins`` (``measured``,
+``imported`` or ``estimated``) by its path, as the release states them.
+
 A depth map is z-depth in metres along the camera's forward axis. Neither format
 writes a label, so a release's labels are reported dropped, and a picture with
 no depth map is written without one.
@@ -119,6 +122,7 @@ class _DepthExporter:
         folds = folds_of(manifest, assignment)
         lists: dict[str, list[str]] = {}
         sources: dict[str, str] = {}
+        origins: dict[str, str] = {}
         unrepresentable: dict[str, int] = {}
         for asset in manifest.assets:
             fold = folds[asset.asset_id]
@@ -131,6 +135,8 @@ class _DepthExporter:
                     unrepresentable[where] = lost
                 if asset.depth.source is not None:
                     sources[where] = asset.depth.source
+                if asset.depth.origin is not None:
+                    origins[where] = asset.depth.origin.value
                 line = f"{line} {where}"
             lists.setdefault(fold, []).append(line)
         for fold, lines in lists.items():
@@ -146,6 +152,7 @@ class _DepthExporter:
             "depth": DEPTH_DIRNAME,
             "splits": [fold for fold in FOLDS if fold in lists],
             "sources": sources,
+            "origins": origins,
             "visionset": {
                 "release_id": str(release.id),
                 "release_tag": release.tag,

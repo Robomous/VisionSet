@@ -57,6 +57,7 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    DepthOrigin,
     FrameOccurrence,
     Geometry,
     ImageFormat,
@@ -685,6 +686,7 @@ def _release_to_row(entity: Release) -> t.Base:
         created_at=entity.created_at.isoformat(),
         visionset_version=entity.visionset_version,
         unreviewed_asset_count=entity.unreviewed_asset_count,
+        excluded_estimated_depth_count=entity.excluded_estimated_depth_count,
     )
 
 
@@ -714,6 +716,7 @@ def _release_to_domain(_: Session, row: Any) -> Release:
         annotation_count=row.annotation_count,
         split=None if row.split is None else SplitRecipe.model_validate(row.split),
         unreviewed_asset_count=row.unreviewed_asset_count or 0,
+        excluded_estimated_depth_count=row.excluded_estimated_depth_count or 0,
         created_at=datetime.fromisoformat(row.created_at),
         visionset_version=row.visionset_version,
     )
@@ -870,6 +873,7 @@ def asset_depth_to_row(depth: AssetDepth) -> t.AssetDepthRow:
         min_depth_m=depth.min_depth_m,
         max_depth_m=depth.max_depth_m,
         source=depth.source,
+        origin=depth.origin.value,
         created_at=depth.created_at.isoformat(),
     )
 
@@ -884,6 +888,7 @@ def asset_depth_to_domain(row: Any) -> AssetDepth:
         min_depth_m=row.min_depth_m,
         max_depth_m=row.max_depth_m,
         source=row.source,
+        origin=DepthOrigin(row.origin),
         created_at=datetime.fromisoformat(row.created_at),
     )
 

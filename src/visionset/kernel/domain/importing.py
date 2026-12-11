@@ -23,7 +23,7 @@ from visionset.kernel.domain.calibration import (
     geometry_fits_modality,
     geometry_reference,
 )
-from visionset.kernel.domain.depth import MAX_DEPTH_SOURCE_LENGTH, DepthLoss
+from visionset.kernel.domain.depth import MAX_DEPTH_SOURCE_LENGTH, DepthLoss, DepthOrigin
 from visionset.kernel.domain.geometry import Geometry, KeypointsGeometry
 from visionset.kernel.domain.names import normalize_name
 from visionset.kernel.domain.schema import Attribute, AttributeValue, GeometryType, KeypointSpec
@@ -148,7 +148,9 @@ class ImportedDepth(BaseModel):
     ``invalid_value``; one of integer samples is counts, read as ``count *
     scale`` metres, with ``invalid_value`` the count meaning no measurement.
     An importer whose source measures along the ray refuses it, since an asset
-    the import creates has no calibration to convert it with.
+    the import creates has no calibration to convert it with. ``origin`` is what
+    the source states about the map, ``imported`` when it states nothing, so an
+    exported estimate read back is still an estimate.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -157,6 +159,7 @@ class ImportedDepth(BaseModel):
     scale: float | None = Field(default=None, gt=0)
     invalid_value: int | None = None
     source: str | None = Field(default=None, max_length=MAX_DEPTH_SOURCE_LENGTH)
+    origin: DepthOrigin = DepthOrigin.IMPORTED
 
     @field_validator("path", mode="before")
     @classmethod

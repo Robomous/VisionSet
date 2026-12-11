@@ -41,7 +41,9 @@ from visionset.kernel.domain import (
     DepthConvention,
     DepthLoss,
     DepthLossKind,
+    DepthOrigin,
     InferenceConnection,
+    decode_depth,
     encode_depth,
 )
 from visionset.kernel.services import DepthService, WorkspaceService
@@ -84,6 +86,27 @@ def with_depth(world: World) -> None:
     _, data = depth_file("vsdepth")
     with WorkspaceService.open(world.root) as workspace:
         DepthService(workspace).attach(world.project_id, world.assets[0], data, source="stereo")
+
+
+def with_measured_depth(world: World) -> None:
+    with_depth_connections(world)
+    _, data = depth_file("vsdepth")
+    with WorkspaceService.open(world.root) as workspace:
+        DepthService(workspace).attach(
+            world.project_id, world.assets[0], data, source="lidar", origin=DepthOrigin.MEASURED
+        )
+
+
+def with_estimated_and_measured_depth(world: World) -> None:
+    """The first asset holds a model's estimate, the second a sensor's measurement."""
+    _, data = depth_file("vsdepth")
+    raster = decode_depth(data)
+    with WorkspaceService.open(world.root) as workspace:
+        depths = DepthService(workspace)
+        depths.attach_estimate(
+            world.project_id, world.assets[0], raster, source=f"{MODEL}@{REVISION}"
+        )
+        depths.attach(world.project_id, world.assets[1], data, origin=DepthOrigin.MEASURED)
 
 
 def with_depth_connections(world: World) -> None:
@@ -171,6 +194,7 @@ class SdkVerbs:
         scale: float | None = None,
         invalid_value: int | None = None,
         source: str | None = None,
+        measured: bool = False,
     ) -> Outcome:
         _, data = depth_file(file)
 
@@ -183,6 +207,7 @@ class SdkVerbs:
                 scale=scale,
                 invalid_value=invalid_value,
                 source=source,
+                origin=DepthOrigin.MEASURED if measured else DepthOrigin.IMPORTED,
             )
             return _attached(self, plain(wire.depth_attachment(attached)))
 
@@ -220,6 +245,7 @@ class RestVerbs:
         scale: float | None = None,
         invalid_value: int | None = None,
         source: str | None = None,
+        measured: bool = False,
     ) -> Outcome:
         name, data = depth_file(file)
         form = {
@@ -227,6 +253,8 @@ class RestVerbs:
             for key, value in _Options.options(convention, scale, invalid_value, source).items()
             if value is not None
         }
+        if measured:
+            form["measured"] = "true"
         response = self.client.put(
             self._depth_url(ref(self.world, asset)),
             files={"file": (name, data, "application/octet-stream")},
@@ -234,10 +262,14 @@ class RestVerbs:
         )
         return self._fold(self._answer(response, 200), lambda value: _attached(self, value))
 
-    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+    def depth_estimate(
+        self: Any, connection: str = "depth", asset: int | str = 0, replace_supplied: bool = False
+    ) -> Outcome:
+        body: dict[str, Any] = {"connection_id": str(self.world.named[connection])}
+        if replace_supplied:
+            body["replace_supplied"] = True
         response = self.client.post(
-            f"{self._depth_url(ref(self.world, asset))}/estimate",
-            json={"connection_id": str(self.world.named[connection])},
+            f"{self._depth_url(ref(self.world, asset))}/estimate", json=body
         )
         return self._fold(self._answer(response, 200), lambda value: _attached(self, value))
 
@@ -270,6 +302,7 @@ class CliVerbs:
         scale: float | None = None,
         invalid_value: int | None = None,
         source: str | None = None,
+        measured: bool = False,
     ) -> Outcome:
         name, data = depth_file(file)
         path = Path(self.scratch) / name
@@ -281,6 +314,8 @@ class CliVerbs:
             flags += ["--invalid-value", str(invalid_value)]
         if source is not None:
             flags += ["--source", source]
+        if measured:
+            flags.append("--measured")
         code, body = self._run(
             "depth",
             "set",
@@ -293,7 +328,9 @@ class CliVerbs:
         )
         return self._fold(code, body, lambda value: _attached(self, value))
 
-    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+    def depth_estimate(
+        self: Any, connection: str = "depth", asset: int | str = 0, replace_supplied: bool = False
+    ) -> Outcome:
         code, body = self._run(
             "depth",
             "estimate",
@@ -302,6 +339,7 @@ class CliVerbs:
             PROJECT,
             "--asset",
             str(ref(self.world, asset)),
+            *(["--replace-supplied"] if replace_supplied else []),
         )
         return self._fold(code, body, lambda value: _attached(self, value))
 
@@ -337,6 +375,7 @@ class McpVerbs:
         scale: float | None = None,
         invalid_value: int | None = None,
         source: str | None = None,
+        measured: bool = False,
     ) -> Outcome:
         name, data = depth_file(file)
         path = Path(self.scratch) / name
@@ -347,16 +386,20 @@ class McpVerbs:
             project=PROJECT,
             asset_id=str(ref(self.world, asset)),
             path=str(path),
+            measured=measured,
             **_Options.options(convention, scale, invalid_value, source),
         )
 
-    def depth_estimate(self: Any, connection: str = "depth", asset: int | str = 0) -> Outcome:
+    def depth_estimate(
+        self: Any, connection: str = "depth", asset: int | str = 0, replace_supplied: bool = False
+    ) -> Outcome:
         return self._fold(
             "estimate_depth",
             lambda value: _attached(self, value),
             project=PROJECT,
             asset_id=str(ref(self.world, asset)),
             connection=str(self.world.named[connection]),
+            replace_supplied=replace_supplied,
         )
 
     def depth_clear(self: Any, asset: int | str = 0) -> Outcome:
@@ -375,7 +418,11 @@ SCENARIOS: tuple[Scenario, ...] = (
         {},
         ALL,
         prepare=with_depth,
-        expected={"depth.valid_pixel_count": WIDTH * HEIGHT - 1, "depth.source": "stereo"},
+        expected={
+            "depth.valid_pixel_count": WIDTH * HEIGHT - 1,
+            "depth.source": "stereo",
+            "depth.origin": "imported",
+        },
     ),
     Scenario(
         "depth-get-unknown-asset",
@@ -391,7 +438,20 @@ SCENARIOS: tuple[Scenario, ...] = (
         "depth_set",
         {"file": "vsdepth", "source": "stereo"},
         ALL,
-        expected={"losses": [], "depth.min_depth_m": 1.0, "depth.max_depth_m": 5.0},
+        expected={
+            "losses": [],
+            "depth.min_depth_m": 1.0,
+            "depth.max_depth_m": 5.0,
+            "depth.origin": "imported",
+        },
+    ),
+    Scenario(
+        "depth-set-declared-measured",
+        "open",
+        "depth_set",
+        {"file": "tiff", "measured": True},
+        ALL,
+        expected={"losses": [], "depth.origin": "measured"},
     ),
     Scenario(
         "depth-set-float-tiff",
@@ -469,9 +529,46 @@ SCENARIOS: tuple[Scenario, ...] = (
         expected={
             "losses": ["model_resampled"],
             "depth.source": f"{MODEL}@{REVISION}",
+            "depth.origin": "estimated",
             "depth.width": WIDTH,
             "depth.height": HEIGHT,
         },
+    ),
+    Scenario(
+        "depth-estimate-over-a-measured-map",
+        "open",
+        "depth_estimate",
+        {},
+        NO_SDK,
+        prepare=with_measured_depth,
+        refusal="DEPTH_WOULD_REPLACE_SUPPLIED",
+    ),
+    Scenario(
+        "depth-estimate-replacing-a-measured-map",
+        "open",
+        "depth_estimate",
+        {"replace_supplied": True},
+        NO_SDK,
+        prepare=with_measured_depth,
+        expected={"depth.origin": "estimated", "depth.source": f"{MODEL}@{REVISION}"},
+    ),
+    Scenario(
+        "depth-publish-excluding-estimates",
+        "promoted",
+        "release_publish",
+        {"tag": "measured-only", "exclude_estimated_depth": True},
+        ALL,
+        prepare=with_estimated_and_measured_depth,
+        expected={"asset_count": 3, "excluded_estimated_depth_count": 1},
+    ),
+    Scenario(
+        "depth-publish-keeping-estimates",
+        "promoted",
+        "release_publish",
+        {"tag": "with-estimates"},
+        ALL,
+        prepare=with_estimated_and_measured_depth,
+        expected={"excluded_estimated_depth_count": 0},
     ),
     Scenario(
         "depth-estimate-connection-not-offered-depth",

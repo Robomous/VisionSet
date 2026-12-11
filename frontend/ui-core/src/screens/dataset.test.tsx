@@ -168,6 +168,7 @@ const RELEASE_ROW = {
   created_at: "2026-07-31T10:00:00.000000Z",
   visionset_version: "0.0.1.dev0",
   unreviewed_asset_count: 0,
+  excluded_estimated_depth_count: 0,
 };
 
 const ASSET = "55555555-5555-4555-8555-555555555555";
@@ -576,6 +577,7 @@ describe("publishing", () => {
     expect(JSON.parse(bodies.get(sent.find((r) => r.method === "POST") as Request) ?? "{}")).toEqual({
       tag: "v2",
       allow_unreviewed: false,
+      exclude_estimated_depth: false,
     });
   });
 
@@ -665,13 +667,13 @@ describe("publishing", () => {
     expect(screen.getByTestId("publish-consent-batches").textContent).toContain("night run: 3 assets");
     expect(screen.getByTestId("publish-submit").textContent).toContain("Publish anyway");
     expect(screen.getByTestId("publish-submit")).toHaveProperty("disabled", true);
-    expect(publishedBodies()).toEqual([{ tag: "v2", allow_unreviewed: false }]);
+    expect(publishedBodies()).toEqual([{ tag: "v2", allow_unreviewed: false, exclude_estimated_depth: false }]);
 
     await userEvent.click(screen.getByTestId("publish-consent-checkbox"));
     await userEvent.click(screen.getByTestId("publish-submit"));
 
     await waitFor(() => expect(publishedBodies()).toHaveLength(2));
-    expect(publishedBodies()[1]).toEqual({ tag: "v2", allow_unreviewed: true });
+    expect(publishedBodies()[1]).toEqual({ tag: "v2", allow_unreviewed: true, exclude_estimated_depth: false });
     await waitFor(() => expect(screen.queryByTestId("publish-dialog")).toBeNull());
   });
 

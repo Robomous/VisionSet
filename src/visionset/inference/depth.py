@@ -96,10 +96,13 @@ def estimate_depth(
     asset_id: UUID,
     connection_id: UUID,
     pool: ProviderPool | None = None,
+    replace_supplied: bool = False,
 ) -> DepthAttachment:
     """Ask the connection's model for the asset's depth, and attach it as its depth map.
 
-    Replaces any depth map the asset carried, as ``DepthService.attach`` does.
+    The map is recorded as ``estimated``, whatever the caller says. It replaces an
+    estimate the asset carried; a measured or imported map is replaced only with
+    ``replace_supplied``, and without it the refusal comes before any model runs.
     The result's ``losses`` start with the conversions the adapter reported,
     such as resampling its answer onto the asset's grid.
 
@@ -115,6 +118,8 @@ def estimate_depth(
         UnsupportedMedia: the asset is a point cloud.
         DepthNotApplicable: the asset has no pixel size.
         DepthResolutionMismatch: the model answered off the asset's pixel grid.
+        DepthWouldReplaceSupplied: the asset carries a measured or imported map
+            and ``replace_supplied`` is not set.
     """
     connection = InferenceConnectionService(workspace).get(connection_id)
     if not any(offer.task is Task.DEPTH for offer in offers_for(connection)):
@@ -128,6 +133,8 @@ def estimate_depth(
             f"connection {connection.name!r} is not offered depth: {why}; a relative or "
             "inverse depth is never attached as a depth map"
         )
+    depths = DepthService(workspace)
+    depths.require_estimate_may_replace(project_id, asset_id, replace_supplied=replace_supplied)
     runner = (pool if pool is not None else resident()).get(
         connection, workspace_root=workspace.root
     )
@@ -154,11 +161,12 @@ def estimate_depth(
         raise UnsupportedTask(
             f"connection {connection.name!r} answered no depth for asset {asset.id}"
         )
-    attached = DepthService(workspace).attach(
+    attached = depths.attach_estimate(
         project_id,
         asset.id,
         answer.depth,
         source=f"{connection.model_id}@{connection.model_revision}",
+        replace_supplied=replace_supplied,
     )
     return DepthAttachment(depth=attached.depth, losses=answer.conversions + attached.losses)
 

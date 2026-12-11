@@ -44,6 +44,7 @@ const DESCRIPTOR = {
   min_depth_m: 1,
   max_depth_m: 10,
   source: "stereo rig",
+  origin: "measured",
   created_at: "2026-12-10T00:00:00.000000Z",
 };
 

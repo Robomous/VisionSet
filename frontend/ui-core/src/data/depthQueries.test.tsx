@@ -80,6 +80,7 @@ describe("depth hooks", () => {
     max_depth_m: 4,
     min_depth_m: 3,
     source: null,
+    origin: "imported",
     valid_pixel_count: 2,
   };
 
@@ -161,6 +162,7 @@ describe("depth hooks", () => {
         scale: 0.001,
         invalidValue: 0,
         source: "lidar",
+        measured: true,
       });
     });
     expect(answer?.losses[0]?.kind).toBe("ray_to_z");
@@ -170,6 +172,7 @@ describe("depth hooks", () => {
     expect(form.get("scale")).toBe("0.001");
     expect(form.get("invalid_value")).toBe("0");
     expect(form.get("source")).toBe("lidar");
+    expect(form.get("measured")).toBe("true");
     expect(form.get("file")).not.toBeNull();
     expect(reads()).toBe(before);
     expect(queryClient.getQueryData(depthKeys.descriptor(PROJECT, ASSET))).toEqual(DESCRIPTOR);

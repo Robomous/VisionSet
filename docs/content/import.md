@@ -477,7 +477,9 @@ one:
 take no `scale`, or `uint16` for `kitti-depth`, whose count is `count * scale` metres with the
 `invalid` count meaning no measurement. A picture's depth map has its relative path under
 `<depth>/<split>/` with the encoding's suffix (`.tiff` or `.tif`, `.png`); a picture with none is
-imported without one. `sources` optionally names the sensor or model of a map, by its path. An
+imported without one. `sources` optionally names the sensor or model of a map, by its path, and
+`origins` its origin, `measured`, `imported` or `estimated`, as an export writes them; a map with
+none stated is imported as `imported`, so a model's map exported and read back stays `estimated`. An
 `axis` of `ray` is refused: converting distance along the ray needs the camera's calibration, and an
 asset the import creates has none, so convert first, or import the pictures, calibrate them and
 attach each map with `convention` `ray`.

@@ -66,6 +66,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -81,6 +82,7 @@ from visionset.kernel.domain import (
     PRE_LABEL_JOB_TYPE,
     BackgroundJobState,
     ConnectionType,
+    DepthOrigin,
     default_origin,
 )
 from visionset.kernel.errors import WorkspaceCorrupt, WorkspaceSchemaMismatch
@@ -845,6 +847,42 @@ def _add_asset_depth(connection: Connection) -> None:
     Base.metadata.tables["asset_depth"].create(connection, checkfirst=True)
 
 
+#: A source a model's estimate was attached with: ``<model_id>@<revision>``, the
+#: revision a 40-character commit hash. Every estimate written before origins
+#: were recorded carried one, and nothing else wrote one by itself.
+_ESTIMATE_SOURCE: Final = re.compile(r"^.+@[0-9a-f]{40}$")
+
+
+def _add_depth_origin(connection: Connection) -> None:
+    """``asset_depth.origin`` and ``release.excluded_estimated_depth_count``.
+
+    **The origin is backfilled from ``source``**, the only evidence a row has: a
+    source shaped ``<model_id>@<40 hex digits>`` is what depth estimation wrote,
+    so that row is ``estimated``; every other row was supplied and is
+    ``imported``, since nobody declared it measured. A person who typed such a
+    source on a supplied map gets ``estimated``, the cautious reading. The
+    release count needs no backfill: no publish could exclude depth before it,
+    so NULL, read as 0, is the truth for every existing row. Idempotent: a pass
+    that finds the origin column already there backfills nothing, so it never
+    reads a recorded origin over.
+    """
+    _add_column(connection, "release", "excluded_estimated_depth_count")
+    if "origin" in {found["name"] for found in inspect(connection).get_columns("asset_depth")}:
+        return
+    _add_column(connection, "asset_depth", "origin")
+    rows = connection.execute(text("SELECT asset_id, source FROM asset_depth")).all()
+    for asset_id, source in rows:
+        origin = (
+            DepthOrigin.ESTIMATED
+            if source is not None and _ESTIMATE_SOURCE.match(source)
+            else DepthOrigin.IMPORTED
+        )
+        connection.execute(
+            text("UPDATE asset_depth SET origin = :origin WHERE asset_id = :asset_id"),
+            {"origin": origin.value, "asset_id": asset_id},
+        )
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="baseline_schema", upgrade=_create_baseline_schema),
     Migration(version=2, name="batch_lineage", upgrade=_add_batch_lineage),
@@ -888,6 +926,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
     Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
+    Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

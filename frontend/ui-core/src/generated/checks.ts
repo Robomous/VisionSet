@@ -93,8 +93,11 @@ export const checkCalibrationOut: Check<Schemas["CalibrationOut"]> =
 export const checkAssetCalibrationOut: Check<Schemas["AssetCalibrationOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "effective": [true, either([checkCalibrationOut, isNull] as const)], "override": [true, either([checkCalibrationOut, isNull] as const)] } as const);
 
+export const checkDepthOrigin: Check<Schemas["DepthOrigin"]> =
+  /*#__PURE__*/ oneOf(["measured", "imported", "estimated"] as const);
+
 export const checkAssetDepthOut: Check<Schemas["AssetDepthOut"]> =
-  /*#__PURE__*/ object({ "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "height": [true, isInteger], "max_depth_m": [true, either([isNumber, isNull] as const)], "min_depth_m": [true, either([isNumber, isNull] as const)], "source": [true, either([isString, isNull] as const)], "valid_pixel_count": [true, isInteger], "width": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "height": [true, isInteger], "max_depth_m": [true, either([isNumber, isNull] as const)], "min_depth_m": [true, either([isNumber, isNull] as const)], "origin": [true, checkDepthOrigin], "source": [true, either([isString, isNull] as const)], "valid_pixel_count": [true, isInteger], "width": [true, isInteger] } as const);
 
 export const checkImageFormat: Check<Schemas["ImageFormat"]> =
   /*#__PURE__*/ oneOf(["jpeg", "png"] as const);
@@ -619,7 +622,7 @@ export const checkSplitRecipeBody: Check<Schemas["SplitRecipeBody"]> =
   /*#__PURE__*/ object({ "block_size": [false, either([isInteger, isNull] as const)], "group_by": [false, either([checkSplitGrouping, isNull] as const)], "seed": [true, isInteger], "test": [true, isNumber], "train": [true, isNumber], "val": [true, isNumber] } as const);
 
 export const checkReleaseOut: Check<Schemas["ReleaseOut"]> =
-  /*#__PURE__*/ object({ "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "created_at": [true, isString], "dataset_id": [true, isString], "id": [true, isString], "manifest_hash": [true, isString], "schema_version": [true, isInteger], "split": [true, either([checkSplitRecipeBody, isNull] as const)], "tag": [true, isString], "unreviewed_asset_count": [true, isInteger], "visionset_version": [true, isString] } as const);
+  /*#__PURE__*/ object({ "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "created_at": [true, isString], "dataset_id": [true, isString], "excluded_estimated_depth_count": [true, isInteger], "id": [true, isString], "manifest_hash": [true, isString], "schema_version": [true, isInteger], "split": [true, either([checkSplitRecipeBody, isNull] as const)], "tag": [true, isString], "unreviewed_asset_count": [true, isInteger], "visionset_version": [true, isString] } as const);
 
 export const checkReleasePage: Check<Schemas["ReleasePage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkReleaseOut)], "total": [true, isInteger] } as const);

@@ -31,7 +31,14 @@ with WorkspaceService.open("./road-signs") as workspace:
 | The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
 | The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
 | The member assets consent covered, when a publish needed `allow_unreviewed` | `unreviewed_asset_count` - a read cache, 0 without consent |
-| An asset's depth map, by the content hash of its samples, when it carries one | - |
+| An asset's depth map, by the content hash of its samples, with its `origin`, when it carries one | - |
+| The assets whose estimated depth map `exclude_estimated_depth` left out | `excluded_estimated_depth_count` - a read cache, 0 when none was left out |
+
+A release holding depth states each map's `origin`. Publishing with `exclude_estimated_depth`
+(CLI `--exclude-estimated-depth`) keeps every asset but leaves each estimated map out, so a dataset
+that must hold only measured depth can be published and exported so; the release says how many it
+left out in `excluded_estimated_depth_count`, and an export writes no map the release does not hold.
+It is a publish option, not an export consent: the release is what is exported.
 
 A release takes the trunk as it is when `publish` runs. Publishing is refused with 409
 `RELEASE_HAS_UNREVIEWED_WORK` while an open batch has saved work on a member
@@ -97,7 +104,8 @@ that holds an asset of a point-cloud sequence or a track observing a scan, and *
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
 published with a split recipe, **14** for one whose publish consented to unreviewed work,
 **15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart),
-and **16** for one that holds an asset carrying a depth map.
+**16** for one that held an asset carrying a depth map before origins were recorded, and **17**
+for one that holds a depth map now, or left an estimated one out.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -117,6 +125,7 @@ and **16** for one that holds an asset carrying a depth map.
 | 14 | #1326 | `unreviewed_consent`, the members consent to unreviewed work covered |
 | 15 | #1456 | a recipe's `group_by: "sequence"` and `block_size`, and under it each video frame's `clip_frames` |
 | 16 | #1714 | an image asset's `depth`: the blob of its depth map, its valid pixel count and range, and its `source` |
+| 17 | #1792 | a depth map's `origin` (`measured`, `imported` or `estimated`), and `excluded_estimated_depth`, the assets whose estimated map the publish left out |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -289,15 +298,16 @@ itself, and that is the whole reason this method exists. `exists` is used only t
 blob from a corrupt one.
 
 Every blob the manifest names is walked: each asset's own, and the depth map of each asset that
-carries one (manifest version 16), so `checked` counts blobs rather than assets.
+carries one (manifest version 16 or 17), so `checked` counts blobs rather than assets.
 
 The manifest is settled first. If its own bytes no longer hash to `manifest_hash`, the report
 says `manifest_intact=False`, `checked=0`, and the walk stops: a document that has been altered
 is not an inventory worth trusting, and reporting assets missing on the strength of a tampered
 list would be worse than saying nothing.
 
-The row's cached `schema_version`, its two counts, its `unreviewed_asset_count` and, for a manifest
-of version 13 or later, its split recipe are checked against the parsed document as well.
+The row's cached `schema_version`, its two counts, its `unreviewed_asset_count`, its
+`excluded_estimated_depth_count` and, for a manifest of version 13 or later, its split recipe are
+checked against the parsed document as well.
 Anything in `cache_mismatches` is a bug in the build that wrote the row, not damage to the
 workspace - a cache nobody checks is a fact nobody can trust.
 
@@ -1495,7 +1505,8 @@ colour-encoded masks are not written.
 [depth map](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) beside
 its picture: `images/<fold>/<hash>.<ext>`, `depth/<fold>/<hash>.tiff` or `.png` for each picture
 carrying one, a `<fold>.txt` split list naming each picture and its depth map, and `depth.json` at
-the top stating the unit (`m`), the axis (`z`) and the encoding, which the
+the top stating the unit (`m`), the axis (`z`), the encoding, and each map's `sources` and
+`origins` (`measured`, `imported` or `estimated`) by its path, which the
 [importers](import.md#formats) read back. Neither writes a label: a release's labels are reported
 dropped and ask consent, and a release holding a depth map is not refused as writing none. Their
 target declares `carries_depth` instead of a geometry, and `GET /formats`, `GET /formats/matrix`

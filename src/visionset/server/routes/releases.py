@@ -242,12 +242,17 @@ def publish_release(workspace: WorkspaceDep, dataset_id: UUID, body: ReleaseCrea
     A point-cloud sequence is listed the same way with `kind`
     `point_cloud_sequence`, and makes the release a manifest version 11, as a
     track on a scan does. A release holding no sequenced asset omits `sources`.
+
+    A depth map is frozen with its `origin`, as manifest version 17.
+    `exclude_estimated_depth: true` leaves estimated maps out, keeping the
+    assets; `excluded_estimated_depth_count` says how many.
     """
     release = ReleaseService(workspace).publish(
         dataset_id,
         body.tag,
         split=None if body.split is None else body.split.to_domain(),
         allow_unreviewed=body.allow_unreviewed,
+        exclude_estimated_depth=body.exclude_estimated_depth,
     )
     return ReleaseOut.of(release)
 

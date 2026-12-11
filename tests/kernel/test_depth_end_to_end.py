@@ -12,7 +12,7 @@ from tests.formats.test_depth_formats import _tiff_floats
 
 from visionset.formats.depth import DESCRIPTOR_FILENAME, DepthTiffExporter
 from visionset.kernel.domain import (
-    DEPTH_MANIFEST_VERSION,
+    DEPTH_ORIGIN_MANIFEST_VERSION,
     Annotation,
     BboxGeometry,
     BySize,
@@ -105,7 +105,7 @@ def test_a_depth_map_survives_publish_export_backup_and_restore(tmp_path: Path) 
         release = releases.publish(dataset_id, "v1")
         manifest = releases.manifest(release.id)
         (carrying,) = [asset for asset in manifest.assets if asset.depth is not None]
-        assert manifest.manifest_version == DEPTH_MANIFEST_VERSION
+        assert manifest.manifest_version == DEPTH_ORIGIN_MANIFEST_VERSION
         assert carrying.asset_id == carrier.id
         assert carrying.depth == ManifestDepth.of(stored)
         assert releases.verify(release.id).ok

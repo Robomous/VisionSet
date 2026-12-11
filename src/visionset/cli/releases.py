@@ -169,6 +169,16 @@ def release_publish(
             ),
         ),
     ] = False,
+    exclude_estimated_depth: Annotated[
+        bool,
+        typer.Option(
+            "--exclude-estimated-depth",
+            help=(
+                "Leave every estimated depth map out of the release, keeping the assets "
+                "and their measured and imported maps."
+            ),
+        ),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -192,6 +202,9 @@ def release_publish(
     Refused when an open batch has saved work on assets the dataset holds; finish and
     promote the batch, or pass --allow-unreviewed. Refused whatever the flag when an
     asset that had labels when an open batch began has none now.
+
+    With ``--exclude-estimated-depth``, the release holds no model's depth map;
+    how many it left out is said here and in ``excluded_estimated_depth_count``.
     """
     recipe = _split_of(split, seed, group_by, block_size)
     with opened_workspace(workspace) as service:
@@ -199,7 +212,11 @@ def release_publish(
         dataset = ProjectService(service).get_dataset(resolved.id)
         releases = ReleaseService(service)
         published = releases.publish(
-            dataset.id, tag, split=recipe, allow_unreviewed=allow_unreviewed
+            dataset.id,
+            tag,
+            split=recipe,
+            allow_unreviewed=allow_unreviewed,
+            exclude_estimated_depth=exclude_estimated_depth,
         )
         warnings, unchecked = (
             _split_warnings(releases, published.id) if recipe is not None else ((), None)
@@ -222,6 +239,11 @@ def release_publish(
         note(
             f"Consented to unreviewed work on {published.unreviewed_asset_count} asset(s); "
             f"the manifest records them."
+        )
+    if published.excluded_estimated_depth_count:
+        note(
+            f"Left out the estimated depth map of "
+            f"{published.excluded_estimated_depth_count} asset(s); the manifest names them."
         )
     for warning in warnings:
         note(f"Warning: {warning.message} [{warning.code}]")

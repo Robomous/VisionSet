@@ -40,6 +40,7 @@ from pydantic import ValidationError
 from visionset.cli._output import document, json_requested
 from visionset.cli._shapes import Refusal
 from visionset.kernel import (
+    DepthWouldReplaceSupplied,
     DestructiveSchemaChange,
     ExportBudgetExceeded,
     ExportDestinationNotEmpty,
@@ -107,6 +108,9 @@ _HINTS: Final[dict[type[BaseException], str]] = {
     ReleaseHasDeletedLabels: (
         "There is no flag for this one. Finish the open batch (`visionset batch finish`) "
         "to confirm the deletion, label the asset again, or remove it from the dataset."
+    ),
+    DepthWouldReplaceSupplied: (
+        "Keep the supplied map, or re-run with --replace-supplied to replace it with the estimate."
     ),
     ImportNotConsented: (
         "Re-run with --dry-run to see exactly what would be dropped, then add "
@@ -193,6 +197,7 @@ def validation_summary(exc: ValidationError, *, prefix: str = "") -> str:
 
 _TERMINAL_WORDING: Final[tuple[tuple[type[BaseException], str, str], ...]] = (
     (LossyExportNotConsented, "re-run with allow_lossy", "re-run with --allow-lossy"),
+    (DepthWouldReplaceSupplied, "pass replace_supplied", "pass --replace-supplied"),
 )
 
 

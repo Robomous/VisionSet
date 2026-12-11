@@ -23,6 +23,7 @@ function release(tag: string, createdAt: string, images: number, annotations: nu
     created_at: createdAt,
     visionset_version: "0.0.1.dev0",
     unreviewed_asset_count: 0,
+    excluded_estimated_depth_count: 0,
   };
 }
 

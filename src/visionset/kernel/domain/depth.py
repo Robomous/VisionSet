@@ -79,6 +79,21 @@ class DepthLossKind(StrEnum):
     MODEL_RESAMPLED = "model_resampled"
 
 
+class DepthOrigin(StrEnum):
+    """Where a stored depth map came from, recorded by the service that wrote it.
+
+    ``measured`` is a supplied map its supplier declared a measurement, such as a
+    sensor's; ``imported`` is a supplied map nobody declared measured;
+    ``estimated`` is a model's answer, written only by depth estimation. No
+    surface that takes a supplied file can record ``estimated``, and ``source``
+    stays a free label beside it.
+    """
+
+    MEASURED = "measured"
+    IMPORTED = "imported"
+    ESTIMATED = "estimated"
+
+
 class DepthWriting(StrEnum):
     """How an export format writes a depth map: the stored float32 metres, or quantised.
 
@@ -416,7 +431,8 @@ class AssetDepth(BaseModel):
     attaching another replaces it. ``content_hash`` names the encoded bytes in
     the blob store. ``min_depth_m`` and ``max_depth_m`` are over valid pixels
     and are ``None`` when none is valid. ``source`` is a free label naming the
-    sensor or model the map came from.
+    sensor or model the map came from; ``origin`` is what the writing service
+    recorded about it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -429,6 +445,7 @@ class AssetDepth(BaseModel):
     min_depth_m: float | None = Field(default=None, gt=0)
     max_depth_m: float | None = Field(default=None, gt=0)
     source: str | None = Field(default=None, max_length=MAX_DEPTH_SOURCE_LENGTH)
+    origin: DepthOrigin
     created_at: datetime
 
     @field_validator("source", mode="before")
@@ -453,6 +470,7 @@ def describe_depth(
     content_hash: str,
     *,
     source: str | None,
+    origin: DepthOrigin,
     created_at: datetime,
 ) -> AssetDepth:
     """The descriptor row of ``raster`` stored under ``content_hash``."""
@@ -465,6 +483,7 @@ def describe_depth(
         min_depth_m=raster.min_depth_m,
         max_depth_m=raster.max_depth_m,
         source=source,
+        origin=origin,
         created_at=created_at,
     )
 
@@ -473,7 +492,9 @@ class ManifestDepth(BaseModel):
     """An asset's depth map as a release froze it: the blob and what it measured.
 
     The size is the asset's own and the blob states it again, so it is not
-    repeated. ``source`` is **omitted** when the map names none.
+    repeated. ``source`` is **omitted** when the map names none. ``origin`` is
+    **omitted** only in a document written before origins were recorded
+    (manifest version 16); every later one states it.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
@@ -487,6 +508,7 @@ class ManifestDepth(BaseModel):
         max_length=MAX_DEPTH_SOURCE_LENGTH,
         exclude_if=lambda value: value is None,
     )
+    origin: DepthOrigin | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("source", mode="before")
     @classmethod
@@ -506,6 +528,7 @@ class ManifestDepth(BaseModel):
             min_depth_m=depth.min_depth_m,
             max_depth_m=depth.max_depth_m,
             source=depth.source,
+            origin=depth.origin,
         )
 
 

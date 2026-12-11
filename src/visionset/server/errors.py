@@ -81,6 +81,7 @@ from visionset.kernel import (
     DepthNotApplicable,
     DepthNotFound,
     DepthResolutionMismatch,
+    DepthWouldReplaceSupplied,
     DestructiveSchemaChange,
     DisallowedGeometry,
     DuplicateClassificationTag,
@@ -555,6 +556,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     CalibrationMissing: _Http(409),
     CalibrationNotApplicable: _Http(409),
     DepthNotApplicable: _Http(409),
+    # Retryable with `replace_supplied`, like ALLOW_UNREVIEWED's refusal: the
+    # request is well formed, and what refuses is an estimate over a supplied map
+    # the caller has not said may go.
+    DepthWouldReplaceSupplied: _Http(409),
     # --- 422: the payload itself is wrong ----------------------------------
     InvalidName: _Http(422),
     InferenceConnectionInvalid: _Http(422),

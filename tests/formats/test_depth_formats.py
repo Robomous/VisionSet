@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     AugmentOp,
     AugmentStep,
     DepthLossKind,
+    DepthOrigin,
     DepthRaster,
     ExportFacet,
     ExportTarget,
@@ -109,9 +110,16 @@ class Released:
         self.maps: dict[str, DepthRaster] = {}
         for index, asset in enumerate(assets[:2]):
             raster = _raster(index, extremes=extremes)
-            depth.attach(
-                self.fixture.project.id, asset.id, raster, source="lidar" if index else None
-            )
+            if index:
+                depth.attach(
+                    self.fixture.project.id,
+                    asset.id,
+                    raster,
+                    source="lidar",
+                    origin=DepthOrigin.MEASURED,
+                )
+            else:
+                depth.attach_estimate(self.fixture.project.id, asset.id, raster, source="model")
             self.maps[asset.content_hash] = raster
         self.plain = assets[2].content_hash
         self.release_id = self.fixture.publish(split=split)
@@ -230,7 +238,11 @@ def test_depth_tiff_writes_pictures_depth_maps_split_lists_and_a_descriptor(
     assert sorted(depth for _, depth in with_depth) == sorted(
         f"depth/train/{content_hash}.tiff" for content_hash in released.maps
     )
-    assert list(descriptor["sources"].values()) == ["lidar"]
+    assert sorted(descriptor["sources"].values()) == ["lidar", "model"]
+    assert descriptor["origins"] == {
+        f"depth/train/{content_hash}.tiff": origin
+        for content_hash, origin in zip(released.maps, ("estimated", "measured"), strict=True)
+    }
 
 
 def test_an_independent_tiff_reader_sees_the_stored_metres_bit_for_bit(
@@ -676,7 +688,24 @@ def test_depth_tiff_round_trips_exactly(tmp_path: Path, released: Released) -> N
         depth.get(target.project.id, by_hash[content_hash].id).source
         for content_hash in released.maps
     }
-    assert sources == {None, "lidar"}
+    assert sources == {"model", "lidar"}
+    origins = [
+        depth.get(target.project.id, by_hash[content_hash].id).origin
+        for content_hash in released.maps
+    ]
+    assert origins == [DepthOrigin.ESTIMATED, DepthOrigin.MEASURED]
+    target.close()
+
+
+def test_a_map_whose_descriptor_states_no_origin_is_imported(tmp_path: Path) -> None:
+    src = _depth_source(tmp_path, {"unit": "m", "axis": "z", "encoding": "float32"}, _ones())
+    target = _target_project(tmp_path)
+
+    target.imports.commit(target.project.id, DepthTiffImporter(), src)
+
+    (asset,) = target.assets().values()
+    stored = target.depth_or_none(asset)
+    assert stored is not None and stored.origin is DepthOrigin.IMPORTED
     target.close()
 
 

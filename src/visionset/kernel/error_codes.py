@@ -81,6 +81,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.DepthNotApplicable: "DEPTH_NOT_APPLICABLE",
     errors.DepthNotFound: "DEPTH_NOT_FOUND",
     errors.DepthResolutionMismatch: "DEPTH_RESOLUTION_MISMATCH",
+    errors.DepthWouldReplaceSupplied: "DEPTH_WOULD_REPLACE_SUPPLIED",
     errors.DestructiveSchemaChange: "DESTRUCTIVE_SCHEMA_CHANGE",
     errors.DisallowedGeometry: "DISALLOWED_GEOMETRY",
     errors.DuplicateClassificationTag: "DUPLICATE_CLASSIFICATION_TAG",

@@ -101,6 +101,16 @@ def publish_release(
             )
         ),
     ] = False,
+    exclude_estimated_depth: Annotated[
+        bool,
+        Field(
+            description=(
+                "Leave every estimated depth map out of the release, so it holds only "
+                "measured and imported ones. The assets stay; "
+                "`excluded_estimated_depth_count` says how many maps were left out."
+            )
+        ),
+    ] = False,
 ) -> shapes.Release:
     """Freeze the project's dataset as an immutable, tagged release.
 
@@ -131,7 +141,11 @@ def publish_release(
         resolved = ProjectService(workspace).resolve(project)
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         published = ReleaseService(workspace).publish(
-            dataset.id, tag, split=split, allow_unreviewed=allow_unreviewed
+            dataset.id,
+            tag,
+            split=split,
+            allow_unreviewed=allow_unreviewed,
+            exclude_estimated_depth=exclude_estimated_depth,
         )
     return wire.release(published)
 
