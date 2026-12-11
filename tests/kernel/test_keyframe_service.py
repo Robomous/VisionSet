@@ -25,16 +25,26 @@ from visionset.kernel import (
     SourceNotFound,
 )
 from visionset.kernel.domain import (
+    IMPLEMENTED_GEOMETRIES,
     Annotation,
     AnnotationJob,
     AssetProgress,
     BboxGeometry,
     BySize,
+    ClassificationGeometry,
+    Cuboid3DGeometry,
     FrameOccurrence,
     GeometryType,
     IncomingFrame,
+    InferenceProvenance,
     Keyframe,
+    KeypointsGeometry,
     LabelClass,
+    MaskGeometry,
+    ObbGeometry,
+    PolygonGeometry,
+    Polyline3DGeometry,
+    PolylineGeometry,
     TimeRange,
     VideoMetadata,
     annotation_revision,
@@ -48,6 +58,7 @@ from visionset.kernel.services import (
     SourceService,
     VideoImportService,
     WorkspaceService,
+    keyframe_service,
 )
 from visionset.kernel.services.keyframe_service import KeyframeService
 
@@ -260,9 +271,58 @@ def test_a_revision_ignores_identity_and_provenance() -> None:
             "model_ref": "acme/detector@abc123",
             "confidence": 0.4,
             "job_id": uuid4(),
+            "inference": InferenceProvenance(model_id="acme/detector", model_revision="abc123"),
         }
     )
+    assert other.inference is not None
     assert annotation_revision(other) == annotation_revision(label)
+
+
+def test_a_revision_tells_zero_from_negative_zero() -> None:
+    box = BboxGeometry(x=0.0, y=1.0, width=5.0, height=5.0)
+    negative = BboxGeometry(x=-0.0, y=1.0, width=5.0, height=5.0)
+    assert annotation_revision(_label(geometry=box)) != annotation_revision(
+        _label(geometry=negative)
+    )
+
+
+GEOMETRIES = {
+    "bbox": BboxGeometry(x=1.0, y=2.0, width=3.0, height=4.0),
+    "obb": ObbGeometry(cx=5.0, cy=6.0, width=3.0, height=2.0, angle=0.5),
+    "polygon": PolygonGeometry(points=[(1.0, 1.0), (5.0, 1.0), (5.0, 5.0)]),
+    "polyline": PolylineGeometry(points=[(1.0, 1.0), (2.0, 3.0), (4.0, 3.5)]),
+    "pose": KeypointsGeometry(points=[(1.0, 1.0), (2.0, 2.0)], visibility=(2, 1)),
+    "keypoints_without_visibility": KeypointsGeometry(points=[(1.0, 1.0), (2.0, 2.0)]),
+    "polyline_3d": Polyline3DGeometry(points=[(0.0, 0.0, 1.0), (1.0, 0.5, 2.0)], visibility=(2, 2)),
+    "cuboid_3d": Cuboid3DGeometry(center=(1.0, 2.0, 3.0), size=(4.0, 1.5, 1.6), yaw=0.25),
+    "mask": MaskGeometry(size=(2, 3), counts="131N"),
+    "classification_tag": ClassificationGeometry(),
+}
+
+GOLDEN = {
+    "bbox": "fb2b3c4d0b6ed651d11fe79382175b5680b059931ab1217462ebbea62d4837d5",
+    "classification_tag": "7185e43b140c97f21bad5a893d95787a1890dcb89220c32c64c72672a3133f8b",
+    "cuboid_3d": "5a1b9ab0c4a61e5a8a265c7354159d1f116680134d75d595971f30d3deaefc61",
+    "pose": "ee0dade935c657237a557ebd2b11adb8c5e5f789754522f48e5d131fc9c3de33",
+    "keypoints_without_visibility": "f523c09dbe7987d7b289053913628d6732ecd920895f037ec5322cc223e281a2",
+    "mask": "1ee874be4be2ba3f8419093dbf3c048f7b8c52634cdee055ff29a2f44dc96ac7",
+    "obb": "9e77954f7f817272c206354fb9952da02b4878c40bfe03e46478fa0cc613013e",
+    "polygon": "698e1451fb10793f5e58b382243b85631592f129af60cbde8250be85ce1b0167",
+    "polyline": "b6fed2cac0a3242710af6f8b1855d5cafaa1f8789ef47f27f0e5c3e22e530e6e",
+    "polyline_3d": "f4d48004db37ce77af0587f0a1bc343d56450ddf9d9ba779d903f6078078c26d",
+}
+
+
+def test_every_geometry_type_is_pinned() -> None:
+    pinned = {geometry.type for geometry in GEOMETRIES.values()}
+    assert pinned == set(IMPLEMENTED_GEOMETRIES)
+    assert set(GEOMETRIES) == set(GOLDEN)
+
+
+@pytest.mark.parametrize("name", sorted(GEOMETRIES))
+def test_a_revision_is_pinned_for_every_geometry(name: str) -> None:
+    """A new defaulted geometry field would change these digests, and so every stored one."""
+    assert annotation_revision(_label(geometry=GEOMETRIES[name], attributes={})) == GOLDEN[name]
 
 
 # --- resolving ---------------------------------------------------------------
@@ -365,15 +425,53 @@ def test_an_asset_the_job_does_not_carry_is_refused(world: World) -> None:
     assert world.keyframes.list(second.id, clip.source_id) == []
 
 
-def test_an_asset_whose_labeling_is_over_is_refused(world: World) -> None:
+def _settle(world: World, job: AnnotationJob, asset_id: UUID, state: AssetProgress) -> None:
+    if state is AssetProgress.SKIPPED:
+        world.jobs.mark(job.id, asset_id, AssetProgress.SKIPPED)
+        return
+    world.jobs.mark(job.id, asset_id, AssetProgress.REVIEW_PENDING)
+    if state is AssetProgress.ACCEPTED:
+        world.jobs.mark(job.id, asset_id, AssetProgress.ACCEPTED)
+
+
+@pytest.mark.parametrize("state", [AssetProgress.REVIEW_PENDING, AssetProgress.ACCEPTED])
+def test_an_asset_awaiting_or_past_review_still_seeds_a_keyframe(
+    world: World, state: AssetProgress
+) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
     box = world.box(job, clip.at(0).asset_id)
-    world.jobs.mark(job.id, clip.at(0).asset_id, AssetProgress.REVIEW_PENDING)
-    world.jobs.mark(job.id, clip.at(0).asset_id, AssetProgress.ACCEPTED)
+    _settle(world, job, clip.at(0).asset_id, state)
+
+    keyframe = world.keyframes.resolve(job.id, clip.at(0).id, box.id)
+    assert keyframe.annotation_id == box.id
+    assert [k.annotation_id for k in world.keyframes.list(job.id, clip.source_id)] == [box.id]
+
+
+def test_a_skipped_asset_is_no_keyframe(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    box = world.box(job, clip.at(0).asset_id)
+    _settle(world, job, clip.at(0).asset_id, AssetProgress.SKIPPED)
     with pytest.raises(AssetNotWritable):
         world.keyframes.resolve(job.id, clip.at(0).id, box.id)
     assert world.keyframes.list(job.id, clip.source_id) == []
+
+
+def test_an_asset_unannotated_here_is_no_keyframe_whatever_another_batch_wrote(
+    world: World,
+) -> None:
+    first = world.clip(seeds=(0, 1, 2))
+    second = world.clip(seeds=(0, 1, 2))
+    assert first.at(0).asset_id == second.at(0).asset_id
+    (job_a,) = world.working(first.batch_id)
+    (job_b,) = world.working(second.batch_id)
+    model_box = _pre_labeled(world, job_b, second.at(0).asset_id)
+    assert world.progress(job_a, first.at(0).asset_id) is AssetProgress.UNANNOTATED
+
+    with pytest.raises(AssetNotJudged):
+        world.keyframes.resolve(job_a.id, first.at(0).id, model_box.id)
+    assert world.keyframes.list(job_a.id, first.source_id) == []
 
 
 def test_a_finished_job_or_a_settled_batch_offers_no_keyframe(world: World) -> None:
@@ -403,23 +501,40 @@ def test_an_unknown_job_or_source_is_not_found(world: World) -> None:
         world.keyframes.list(job.id, uuid4())
 
 
-def test_a_source_of_another_project_is_not_found(world: World) -> None:
-    clip = world.clip()
-    (job,) = world.working(clip.batch_id)
+def _foreign_clip(world: World) -> Clip:
     other = ProjectService(world.workspace).create("other")
     SchemaService(world.workspace).create_version(other.id, [CAR])
-    foreign = world.imports.start(
+    session = world.imports.start(
         other.id,
         display_name="foreign.webm",
         metadata=VideoMetadata(
-            width=SIZE[0], height=SIZE[1], fps=30.0, duration_seconds=1.0, codec="vp9"
+            width=SIZE[0], height=SIZE[1], fps=30.0, duration_seconds=3.0, codec="vp9"
         ),
         extraction_fps=1.0,
         materializer="mediabunny/1.56.1",
         batch_name="foreign",
     )
+    world.imports.append_frames(session.id, [_frame(i, 20 + i) for i in range(3)])
+    batch = world.imports.commit(session.id)
+    source_id = world.imports.get(session.id).source_id
+    return Clip(source_id, batch.id, SourceService(world.workspace).occurrences(source_id))
+
+
+def test_a_source_of_another_project_is_not_found(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    foreign = _foreign_clip(world)
     with pytest.raises(SourceNotFound):
-        world.keyframes.list(job.id, world.imports.get(foreign.id).source_id)
+        world.keyframes.list(job.id, foreign.source_id)
+
+
+def test_an_occurrence_of_another_project_is_not_found(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    box = world.box(job, clip.at(0).asset_id)
+    foreign = _foreign_clip(world)
+    with pytest.raises(FrameOccurrenceNotFound):
+        world.keyframes.resolve(job.id, foreign.at(0).id, box.id)
 
 
 # --- identity ----------------------------------------------------------------
@@ -478,3 +593,32 @@ def test_a_job_lists_only_the_assets_it_carries(world: World) -> None:
         listed = world.keyframes.list(job.id, clip.source_id)
         assert {k.asset_id for k in listed} == set(job.progress)
         assert [k.position for k in listed] == sorted(k.position for k in listed)
+
+
+# --- one snapshot ------------------------------------------------------------
+
+
+def test_a_list_reads_progress_and_annotations_of_one_moment(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    asset_id = clip.at(0).asset_id
+    box = world.box(job, asset_id)
+    real = keyframe_service.require_keyframe_asset
+    raced: list[Annotation] = []
+
+    def race(seen: AnnotationJob, asset: UUID) -> None:
+        real(seen, asset)
+        if not raced:
+            world.annotations.delete(job.id, [box.id])
+            raced.append(_pre_labeled(world, job, asset))
+
+    monkeypatch.setattr(keyframe_service, "require_keyframe_asset", race)
+
+    listed = world.keyframes.list(job.id, clip.source_id)
+
+    assert raced
+    assert [k.annotation_id for k in listed] == [box.id]
+    monkeypatch.undo()
+    assert world.keyframes.list(job.id, clip.source_id) == []

@@ -2,11 +2,13 @@
 """Keyframes: the judged annotations a sequence can start from.
 
 A keyframe is read, never written: it names an existing annotation at a frame
-occurrence and the revision of the content judged. The admission is the one a
-track's observation passes (``require_judged_at_occurrence``), so an annotation
-nobody has judged, on an asset the job does not carry or whose labeling is
-over, is no keyframe, and a finished job or a batch not open for annotation
-offers none. Nothing is stored, and no progress or ``touched_at`` moves.
+occurrence and the revision of the content judged. A person must have judged the
+label in this job (``KEYFRAME_WITHHOLDINGS``), which is ``annotated``,
+``review_pending`` or ``accepted``; unlike a track's observation the asset need
+not be writable. A finished job or a batch not open for annotation offers none.
+Each call reads one snapshot of the store, so the job's progress and the
+annotations it judges are of the same moment. Nothing is stored, and no progress
+or ``touched_at`` moves.
 
 Composition follows ``TrackService``: an open ``WorkspaceService`` and nothing
 else.
@@ -34,8 +36,8 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services._occurrence_judgment import (
-    require_judged_asset,
-    require_judged_at_occurrence,
+    require_keyframe_asset,
+    require_keyframe_at_occurrence,
 )
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.job_service import JobService
@@ -75,9 +77,9 @@ class KeyframeService:
             AnnotationNotFound: no such annotation in this workspace.
             AnnotationNotAtOccurrence: the annotation sits on another asset.
             AssetNotInJob: the job does not carry the occurrence's asset.
-            AssetNotWritable: that asset's progress says its labeling is over.
-            AssetNotJudged: ``ASSET_WITHHOLDINGS`` withholds ``observe`` at that asset's
-                progress - today ``pre_labeled``, whose labels nobody has judged.
+            AssetNotJudged: ``KEYFRAME_WITHHOLDINGS`` withholds the asset at its progress:
+                ``unannotated`` or ``pre_labeled``, whose labels nobody has judged here.
+            AssetNotWritable: the asset was skipped.
             KeyframeClassMismatch: ``label_class`` is given and the annotation is another class.
             WorkspaceCorrupt: the job's task group is gone.
         """
@@ -95,7 +97,7 @@ class KeyframeService:
                     f"not source {source_id}"
                 )
             annotation = self._annotations.require_annotation(uow, annotation_id)
-            require_judged_at_occurrence(job, occurrence, annotation)
+            require_keyframe_at_occurrence(job, occurrence, annotation)
             if label_class is not None and annotation.label_class != label_class:
                 raise KeyframeClassMismatch(
                     f"annotation {annotation.id} is {annotation.label_class!r}, not {label_class!r}"
@@ -135,6 +137,7 @@ class KeyframeService:
             return keyframes
 
     def _open(self, uow: UnitOfWork, job_id: UUID) -> tuple[AnnotationJob, UUID]:
+        uow.read_snapshot()
         job = self._jobs.require_job(uow, job_id)
         batch = self._jobs.require_open_batch(uow, job)
         self._jobs.require_open_job(job)
@@ -147,7 +150,7 @@ def _position(occurrence: FrameOccurrence) -> int:
 
 def _judged(job: AnnotationJob, occurrence: FrameOccurrence) -> bool:
     try:
-        require_judged_asset(job, occurrence.asset_id)
+        require_keyframe_asset(job, occurrence.asset_id)
     except (AssetNotInJob, AssetNotWritable, AssetNotJudged):
         return False
     return True
