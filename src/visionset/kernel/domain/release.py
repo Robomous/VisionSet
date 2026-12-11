@@ -185,7 +185,13 @@ from visionset.kernel.errors import InvalidClassSelection, UnserializableManifes
 #: assets whose map it left out as ``excluded_estimated_depth``. A release holding
 #: no depth keeps the version, the bytes and the hash it had before; a version-16
 #: document, whose maps state no origin, still loads and verifies unchanged.
-MANIFEST_VERSION: int = 17
+#:
+#: **18** since #1713: an optional ``text`` designation on a class, naming the
+#: attributes that carry a text region's transcription, legibility and reading
+#: order. The key is omitted on a class without one, so a release whose classes
+#: designate no text keeps the version, the bytes and the hash it had before, and
+#: only one with a designation is one a version-17 build refuses.
+MANIFEST_VERSION: int = 18
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -228,6 +234,9 @@ DEPTH_MANIFEST_VERSION: int = 16
 
 DEPTH_ORIGIN_MANIFEST_VERSION: int = 17
 """The first manifest version that can state a depth map's origin, or exclude estimated ones."""
+
+TEXT_MANIFEST_VERSION: int = 18
+"""The first manifest version that can carry a class's text designation."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -858,6 +867,11 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest states no depth origin and "
                 f"excludes no depth; they need version {DEPTH_ORIGIN_MANIFEST_VERSION}"
             )
+        if self.manifest_version < TEXT_MANIFEST_VERSION and _designates_text(self.classes):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no text designation; a "
+                f"class's text designation needs version {TEXT_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -885,6 +899,8 @@ def manifest_version_for(
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if _designates_text(classes):
+        return TEXT_MANIFEST_VERSION
     if _states_depth_origin(assets) or excluded_estimated_depth is not None:
         return DEPTH_ORIGIN_MANIFEST_VERSION
     if _holds_depth(assets):
@@ -934,6 +950,10 @@ def _uses_keypoints(assets: Sequence[ManifestAsset], classes: Sequence[LabelClas
     return _holds(assets, GeometryType.KEYPOINTS) or any(
         label_class.keypoints is not None for label_class in classes
     )
+
+
+def _designates_text(classes: Sequence[LabelClass]) -> bool:
+    return any(label_class.text is not None for label_class in classes)
 
 
 def _holds_depth(assets: Sequence[ManifestAsset]) -> bool:

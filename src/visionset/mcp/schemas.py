@@ -187,7 +187,9 @@ def get_schema(
     Read this before writing any annotation: `add_annotations` judges every label
     against the version its batch pinned, and a class name or geometry the schema
     does not declare is refused. A class's `keypoints`, when not null, fixes how
-    many points each of its keypoints annotations carries and what each one is.
+    many points each of its keypoints annotations carries and what each one is. A
+    class's `text`, when not null, names which of its attributes hold a text region's
+    transcription, legibility and reading order.
     `available_versions` lists every version ever created, oldest first;
     `active_version` is the highest, which is what the next `approve_batch` will
     pin.
@@ -364,6 +366,8 @@ def create_schema_version(
 
     A keypoints class may carry a `keypoints` spec (`names` in point order,
     `skeleton` as index pairs); its annotations then carry one point per name.
+    A bbox, obb or polygon class may carry `text`, naming its `transcription`
+    string attribute and optionally `legibility` and `reading_order` ones.
 
     Three refusals to expect. A class naming a geometry VisionSet has not
     implemented is rejected outright. A narrowing change is rejected until you

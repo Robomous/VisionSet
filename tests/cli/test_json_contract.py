@@ -43,6 +43,7 @@ from tests.fixtures.samples import (
     DATASET,
     DATASET_STATS,
     DRAFT_KEYPOINT_CLASS,
+    DRAFT_TEXT_CLASS,
     EXPORT_COMPATIBILITY,
     EXPORT_COMPATIBILITY_SELECTED,
     EXPORT_PREPROCESSING,
@@ -76,6 +77,8 @@ from tests.fixtures.samples import (
     SOURCE,
     SPLIT,
     SPLIT_REPORT,
+    TEXT_CLASS,
+    TEXT_SPEC,
     THUMBNAIL_BACKFILL,
     VERIFICATION,
 )
@@ -407,6 +410,8 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ("label_class", wire.label_class(SCHEMA_VERSION.classes[0]), models.LabelClassBody),
     # The sample class above carries no spec, so this one proves the populated half.
     ("label_class_keypoints", wire.label_class(KEYPOINT_CLASS), models.LabelClassBody),
+    ("label_class_text", wire.label_class(TEXT_CLASS), models.LabelClassBody),
+    ("text_spec", wire.text_spec(TEXT_SPEC), models.TextSpecBody),
     ("keypoint_spec", wire.keypoint_spec(KEYPOINT_SPEC), models.KeypointSpecBody),
     (
         "attribute",
@@ -433,6 +438,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     (
         "draft_label_class",
         wire.draft_label_class(SCHEMA_DRAFT.classes[0]),
+        models.DraftLabelClassBody,
+    ),
+    (
+        "draft_label_class_text",
+        wire.draft_label_class(DRAFT_TEXT_CLASS),
         models.DraftLabelClassBody,
     ),
     (
@@ -736,7 +746,9 @@ def test_a_batch_asset_projects_its_withheld_actions_as_the_wire_model_does(
 
 
 @pytest.mark.parametrize(
-    "label_class", [SCHEMA_VERSION.classes[0], KEYPOINT_CLASS], ids=["no-spec", "spec"]
+    "label_class",
+    [SCHEMA_VERSION.classes[0], KEYPOINT_CLASS, TEXT_CLASS],
+    ids=["no-spec", "spec", "text"],
 )
 def test_a_label_class_projects_exactly_as_the_wire_model_serializes_it(
     label_class: LabelClass,
@@ -747,7 +759,9 @@ def test_a_label_class_projects_exactly_as_the_wire_model_serializes_it(
 
 
 @pytest.mark.parametrize(
-    "declared", [SCHEMA_DRAFT.classes[0], DRAFT_KEYPOINT_CLASS], ids=["no-spec", "spec"]
+    "declared",
+    [SCHEMA_DRAFT.classes[0], DRAFT_KEYPOINT_CLASS, DRAFT_TEXT_CLASS],
+    ids=["no-spec", "spec", "text"],
 )
 def test_a_draft_label_class_projects_exactly_as_the_wire_model_serializes_it(
     declared: DraftLabelClass,
@@ -1039,6 +1053,8 @@ SHAPES: dict[str, Any] = {
     "label_class": shapes.LabelClass,
     "label_class_keypoints": shapes.LabelClass,
     "keypoint_spec": shapes.KeypointSpec,
+    "label_class_text": shapes.LabelClass,
+    "text_spec": shapes.TextSpec,
     "attribute": shapes.Attribute,
     "schema_draft": shapes.SchemaDraft,
     "preprocessing_recipe": shapes.PreprocessingRecipe,
@@ -1047,6 +1063,7 @@ SHAPES: dict[str, Any] = {
     "preprocessing_preview": shapes.PreprocessingPreview,
     "draft_label_class": shapes.DraftLabelClass,
     "draft_label_class_keypoints": shapes.DraftLabelClass,
+    "draft_label_class_text": shapes.DraftLabelClass,
     "draft_attribute": shapes.DraftAttribute,
     "source": shapes.Source,
     "video_provenance": shapes.VideoProvenance,

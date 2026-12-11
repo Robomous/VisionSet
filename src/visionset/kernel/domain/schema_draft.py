@@ -36,6 +36,7 @@ from visionset.kernel.domain.schema import (
     KeypointSpec,
     LabelClass,
     SchemaProvenance,
+    TextSpec,
 )
 
 
@@ -95,6 +96,28 @@ class DraftKeypointSpec(BaseModel):
         return KeypointSpec(names=self.names, skeleton=self.skeleton)
 
 
+class DraftTextSpec(BaseModel):
+    """A text designation being written: the transcription may be unnamed yet."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    transcription: str = ""
+    legibility: str | None = None
+    reading_order: str | None = None
+
+    def to_text_spec(self) -> TextSpec:
+        """This designation as the published contract would have it.
+
+        Raises:
+            ValueError: a blank name, or two roles sharing an attribute.
+        """
+        return TextSpec(
+            transcription=self.transcription,
+            legibility=self.legibility,
+            reading_order=self.reading_order,
+        )
+
+
 class DraftLabelClass(BaseModel):
     """One class being written: a name that may be blank, shapes that may be none."""
 
@@ -107,6 +130,7 @@ class DraftLabelClass(BaseModel):
     keypoints: DraftKeypointSpec | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    text: DraftTextSpec | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def to_label_class(self) -> LabelClass:
         """This class as the published contract would have it.
@@ -114,7 +138,8 @@ class DraftLabelClass(BaseModel):
         Raises:
             ValueError: a blank name, no geometry, any attribute that will
                 not convert, or a keypoint spec that will not convert or sits on
-                a class not accepting keypoints.
+                a class not accepting keypoints, or a text designation that will
+                not convert or names an attribute the class lacks.
         """
         return LabelClass(
             name=self.name,
@@ -122,6 +147,7 @@ class DraftLabelClass(BaseModel):
             color=self.color,
             attributes=tuple(attribute.to_attribute() for attribute in self.attributes),
             keypoints=None if self.keypoints is None else self.keypoints.to_keypoint_spec(),
+            text=None if self.text is None else self.text.to_text_spec(),
         )
 
 

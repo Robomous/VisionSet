@@ -415,6 +415,11 @@ renaming, adding, removing or reordering its `names`, is destructive for that cl
 keypoints annotations, and refused outright while any exist. Removing the spec, or
 changing only its `skeleton`, is additive.
 
+A text designation (`text`: the attributes holding a region's transcription, optional
+legibility and reading order) counts too. Adding one is additive. Removing a role, or
+moving it to another attribute, is destructive for annotations carrying the attribute it
+named. Nothing reads the designation yet.
+
 ## `is_refused` is the answer no flag changes
 
 True means annotations already exist under a class the proposal drops, so

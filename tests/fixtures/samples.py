@@ -49,6 +49,7 @@ from visionset.kernel.domain import (
     DraftAttribute,
     DraftKeypointSpec,
     DraftLabelClass,
+    DraftTextSpec,
     ExcludedClass,
     ExportCompatibility,
     ExportDriver,
@@ -106,6 +107,7 @@ from visionset.kernel.domain import (
     SplitWarning,
     StepCompatibility,
     StepSkipReason,
+    TextSpec,
     ThumbnailBackfill,
     TimeRange,
     TransformedAnnotation,
@@ -176,6 +178,23 @@ DRAFT_KEYPOINT_CLASS = DraftLabelClass(
     name="face",
     geometries=(GeometryType.KEYPOINTS,),
     keypoints=DraftKeypointSpec(names=("left_eye", ""), skeleton=((0, 5),)),
+)
+
+TEXT_SPEC = TextSpec(transcription="text", legibility="legible", reading_order="order")
+TEXT_CLASS = LabelClass(
+    name="word",
+    geometries=(GeometryType.OBB,),
+    attributes=(
+        Attribute(name="text", kind="string"),
+        Attribute(name="legible", kind="boolean"),
+        Attribute(name="order", kind="number"),
+    ),
+    text=TEXT_SPEC,
+)
+DRAFT_TEXT_CLASS = DraftLabelClass(
+    name="word",
+    geometries=(GeometryType.OBB,),
+    text=DraftTextSpec(transcription="", legibility="legible"),
 )
 
 #: ``based_on`` and the attribute's ``options``/``default`` are non-null on purpose, for the

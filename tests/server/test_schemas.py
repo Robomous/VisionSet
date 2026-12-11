@@ -297,6 +297,7 @@ def test_attributes_and_colors_survive_the_round_trip(client: TestClient, projec
             "color": "#ff0000",
             "attributes": [attribute],
             "keypoints": None,
+            "text": None,
         }
     ]
 

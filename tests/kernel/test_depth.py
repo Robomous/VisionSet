@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     DEPTH_ORIGIN_MANIFEST_VERSION,
     MANIFEST_VERSION,
     SEQUENCE_SPLIT_MANIFEST_VERSION,
+    TEXT_MANIFEST_VERSION,
     Annotation,
     Asset,
     AssetDepth,
@@ -231,7 +232,8 @@ def test_a_release_holding_depth_is_version_16_and_one_without_keeps_its_version
     with_depth = _with_depth().assets[0]
 
     assert DEPTH_MANIFEST_VERSION == SEQUENCE_SPLIT_MANIFEST_VERSION + 1 == 16
-    assert MANIFEST_VERSION == DEPTH_ORIGIN_MANIFEST_VERSION == DEPTH_MANIFEST_VERSION + 1
+    assert DEPTH_ORIGIN_MANIFEST_VERSION == DEPTH_MANIFEST_VERSION + 1
+    assert MANIFEST_VERSION == TEXT_MANIFEST_VERSION == DEPTH_ORIGIN_MANIFEST_VERSION + 1
     assert manifest_version_for((plain,)) == 3
     assert manifest_version_for((plain, with_depth)) == DEPTH_MANIFEST_VERSION
 

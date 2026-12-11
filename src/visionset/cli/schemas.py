@@ -19,6 +19,15 @@ in order and joining them with skeleton edges given as index pairs::
 
 Every keypoints annotation of that class then carries exactly one point per name.
 
+A class drawn only as ``bbox``, ``obb`` or ``polygon`` may designate which of its own
+attributes is a text region's transcription, and optionally its legibility and reading
+order. Nothing reads the designation yet::
+
+    {"name": "word", "geometries": ["obb"],
+     "attributes": [{"name": "text", "kind": "string"},
+                    {"name": "legible", "kind": "boolean"}],
+     "text": {"transcription": "text", "legibility": "legible"}}
+
 ``geometries`` is a set: a class labeled as a box on some frames and as a polygon
 on others is one class. A document written before that was plural may still spell
 it ``"geometry": "bbox"``, and ``LabelClass`` reads one — so an old schema file
@@ -101,8 +110,8 @@ def _parse_inline_class(spec: str) -> LabelClass:
     The geometry list starts after the **last** colon, so a name is anything up
     to it and a name containing ``:`` needs the file form. With no colon the
     class is a ``bbox``. Whitespace around the name and each geometry is
-    ignored; whitespace inside a name is kept. Colors, attributes and keypoint
-    specs are not expressible here and are left unset rather than invented.
+    ignored; whitespace inside a name is kept. Colors, attributes, keypoint
+    specs and text designations are not expressible here and are left unset rather than invented.
     """
     name, separator, listed = spec.rpartition(":")
     if not separator:
@@ -396,13 +405,15 @@ def schema_apply(
 
     Inline: `--class car --class "traffic light:bbox,polygon"`. A class with no
     geometry is a bbox; names are matched case-insensitively and must be unique.
-    Colors are left to the schema's own defaults, and attributes or keypoint
-    specs need the file. A file and --class cannot be combined.
+    Colors are left to the schema's own defaults, and attributes, keypoint
+    specs or text designations need the file. A file and --class cannot be combined.
 
     The smallest file is {"classes": [{"name": "sign", "geometries": ["bbox"]}]}.
     It is the same document REST takes as the body of a new schema version, so a
     keypoints class may carry "keypoints": {"names": [...], "skeleton": [[0, 1]]}
-    to fix how many points each of its annotations has and how they connect.
+    to fix how many points each of its annotations has and how they connect, and a
+    bbox, obb or polygon class may carry "text": {"transcription": "<string attribute>"}
+    to designate which of its attributes is the transcription.
 
     Versions are 1..N and none of them ever changes, so this *adds* one — there
     is no edit and no rollback. Applying the document already in force adds

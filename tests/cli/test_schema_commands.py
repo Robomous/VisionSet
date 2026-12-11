@@ -270,6 +270,80 @@ def test_a_draft_keeps_an_unfinished_keypoint_spec(root: Path, tmp_path: Path) -
     assert draft["classes"][0]["keypoints"] == unfinished
 
 
+_WORD = {
+    "name": "word",
+    "geometries": ["obb"],
+    "attributes": [
+        {"name": "text", "kind": "string"},
+        {"name": "legible", "kind": "boolean"},
+        {"name": "order", "kind": "number"},
+    ],
+    "text": {"transcription": "text", "legibility": "legible", "reading_order": "order"},
+}
+
+
+def test_a_text_designation_applies_and_lists_back_verbatim(root: Path, tmp_path: Path) -> None:
+    path = _document(tmp_path, [{"name": "sign", "geometries": ["bbox"]}, _WORD])
+    ok(root, "schema", "apply", str(path), "-p", "road-signs")
+
+    (version,) = payload(root, "schema", "list", "-p", "road-signs")["items"]
+    classes = {one["name"]: one for one in version["classes"]}
+
+    assert classes["word"]["text"] == _WORD["text"]
+    assert classes["sign"]["text"] is None
+
+
+def test_a_listed_text_class_applies_back_unchanged(root: Path, tmp_path: Path) -> None:
+    ok(root, "schema", "apply", str(_document(tmp_path, [_WORD])), "-p", "road-signs")
+    (version,) = payload(root, "schema", "list", "-p", "road-signs")["items"]
+    again = tmp_path / "again.json"
+    again.write_text(json.dumps({"classes": version["classes"]}), encoding="utf-8")
+
+    assert ok(root, "schema", "apply", str(again), "-p", "road-signs") == "1"
+
+
+def test_a_designation_naming_a_missing_attribute_exits_two_and_says_why(
+    root: Path, tmp_path: Path
+) -> None:
+    broken = {**_WORD, "text": {"transcription": "reading"}}
+    result = run(root, "schema", "apply", str(_document(tmp_path, [broken])), "-p", "road-signs")
+    assert result.exit_code == 2, result.output
+    assert "declares no such attribute" in usage_error(result)
+
+
+def test_a_text_class_may_not_be_a_mask(root: Path, tmp_path: Path) -> None:
+    broken = {**_WORD, "geometries": ["mask"]}
+    result = run(root, "schema", "apply", str(_document(tmp_path, [broken])), "-p", "road-signs")
+    assert result.exit_code == 2, result.output
+    assert "bbox, obb or polygon only" in usage_error(result)
+
+
+def test_a_draft_keeps_an_unfinished_text_designation(root: Path, tmp_path: Path) -> None:
+    unfinished = {"transcription": "", "legibility": "legible"}
+    path = _document(tmp_path, [{**_WORD, "text": unfinished}])
+    ok(root, "schema", "draft", "set", str(path), "-p", "road-signs")
+
+    draft = payload(root, "schema", "draft", "show", "-p", "road-signs")
+
+    assert draft["classes"][0]["text"] == {**unfinished, "reading_order": None}
+
+
+def test_dropping_a_designation_exits_one_until_the_flag(root: Path, tmp_path: Path) -> None:
+    ok(root, "schema", "apply", str(_document(tmp_path, [_WORD])), "-p", "road-signs")
+    bare = _document(tmp_path, [{**_WORD, "text": None}])
+
+    refused = run(root, "schema", "apply", str(bare), "-p", "road-signs")
+
+    assert refused.exit_code == 1, refused.output
+    assert ok(root, "schema", "apply", str(bare), "-p", "road-signs", "--allow-destructive")
+
+
+def test_inline_classes_carry_no_invented_designation(root: Path) -> None:
+    ok(root, "schema", "apply", "-p", "road-signs", *_inline("word:obb"))
+    (word,) = _classes(root)
+    assert word["text"] is None
+
+
 # --- refusing a narrowing change: exit 1, retryable with a flag ---------------
 
 

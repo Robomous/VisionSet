@@ -219,12 +219,66 @@ class KeypointSpec(BaseModel):
         return self
 
 
+_TEXT_GEOMETRIES: Final[frozenset[GeometryType]] = frozenset(
+    {GeometryType.BBOX, GeometryType.OBB, GeometryType.POLYGON}
+)
+_LEGIBILITY_KINDS: Final[frozenset[str]] = frozenset({"boolean", "select"})
+
+
+class TextSpec(BaseModel):
+    """Which attributes of a class are the text of a text region.
+
+    Each field names an attribute declared on the same class. ``transcription``
+    names the ``string`` attribute holding what the region reads; an empty string
+    is a valid reading. ``legibility`` names a ``boolean`` or ``select`` attribute
+    that says whether the region could be read, which is how an unreadable or
+    ignore-in-training region is expressed, never by an empty transcription.
+    ``reading_order`` names a ``number`` attribute. The three names are distinct.
+
+    The designation is pinned with the schema version. Nothing reads it yet.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    transcription: str
+    legibility: str | None = None
+    reading_order: str | None = None
+
+    @field_validator("transcription", "legibility", "reading_order")
+    @classmethod
+    def _named(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("a text designation must name an attribute, and a blank name is none")
+        return stripped
+
+    @model_validator(mode="after")
+    def _names_are_distinct(self) -> TextSpec:
+        names = [
+            name
+            for name in (self.transcription, self.legibility, self.reading_order)
+            if name is not None
+        ]
+        if len({name.casefold() for name in names}) != len(names):
+            raise ValueError(
+                "the transcription, legibility and reading order must be three different attributes"
+            )
+        return self
+
+
 class LabelClass(BaseModel):
     """One labelable class in a schema, and the geometries it may be drawn as.
 
     ``keypoints`` is optional and only on a class accepting the keypoints
     geometry: with it, every keypoints annotation of the class carries exactly
     its points in its order; without it, any count of at least one is accepted.
+
+    ``text`` is optional and designates which of the class's attributes carry a
+    text region's transcription, legibility and reading order. It is only on a
+    class drawn solely as ``bbox``, ``obb`` or ``polygon``, and every name in it
+    must be an attribute of the class of the kind it needs.
     """
 
     # ``geometries`` is a set in meaning and a sorted tuple in representation. A
@@ -242,6 +296,7 @@ class LabelClass(BaseModel):
     # Omitted rather than null, so a class without a spec keeps the bytes and
     # manifest hash it had before the field existed.
     keypoints: KeypointSpec | None = Field(default=None, exclude_if=lambda value: value is None)
+    text: TextSpec | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="before")
     @classmethod
@@ -296,6 +351,38 @@ class LabelClass(BaseModel):
                 f"class {self.name!r} declares a keypoint spec but does not accept the "
                 f"keypoints geometry"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _text_designation_is_consistent(self) -> LabelClass:
+        spec = self.text
+        if spec is None:
+            return self
+        stray = sorted(geometry.value for geometry in set(self.geometries) - _TEXT_GEOMETRIES)
+        if stray:
+            raise ValueError(
+                f"class {self.name!r} designates text but accepts {', '.join(stray)}; a text "
+                f"class is drawn as bbox, obb or polygon only"
+            )
+        by_name = {attribute.name: attribute for attribute in self.attributes}
+        for role, name, allowed in (
+            ("transcription", spec.transcription, {"string"}),
+            ("legibility", spec.legibility, _LEGIBILITY_KINDS),
+            ("reading order", spec.reading_order, {"number"}),
+        ):
+            if name is None:
+                continue
+            declared = by_name.get(name)
+            if declared is None:
+                raise ValueError(
+                    f"class {self.name!r} names {name!r} as its {role} attribute, and the class "
+                    f"declares no such attribute"
+                )
+            if declared.kind not in allowed:
+                raise ValueError(
+                    f"class {self.name!r} names {name!r} as its {role} attribute, which must be "
+                    f"{' or '.join(sorted(allowed))} and is a {declared.kind}"
+                )
         return self
 
 

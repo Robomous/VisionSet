@@ -303,6 +303,8 @@ def _class_changes(before: LabelClass, after: LabelClass) -> Iterator[SchemaChan
     if GeometryType.KEYPOINTS in old_geometries & new_geometries:
         yield from _keypoint_spec_changes(before, after)
 
+    yield from _text_spec_changes(before, after)
+
     old = {attribute.name: attribute for attribute in before.attributes}
     new = {attribute.name: attribute for attribute in after.attributes}
 
@@ -364,6 +366,40 @@ def _keypoint_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[Sc
             kind=ChangeKind.ADDITIVE,
             label_class=after.name,
             detail=f"keypoint skeleton changed on class {after.name!r}",
+        )
+
+
+def _text_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[SchemaChange]:
+    # A designation is read, never validated against stored values, so gaining
+    # one strands nothing. Dropping or retargeting a role changes what the
+    # attribute it named means to every annotation carrying it.
+    old, new = before.text, after.text
+    if old == new:
+        return
+    roles = ("transcription", "legibility", "reading_order")
+    for role in roles:
+        was = None if old is None else getattr(old, role)
+        now = None if new is None else getattr(new, role)
+        if was == now:
+            continue
+        if was is None:
+            yield SchemaChange(
+                kind=ChangeKind.ADDITIVE,
+                label_class=after.name,
+                attribute=now,
+                detail=f"attribute {now!r} designated as the {role} of class {after.name!r}",
+            )
+            continue
+        yield SchemaChange(
+            kind=ChangeKind.DESTRUCTIVE,
+            label_class=after.name,
+            attribute=was,
+            orphans=OrphanGuard(label_class=after.name, attribute=was),
+            detail=(
+                f"attribute {was!r} is no longer the {role} of class {after.name!r}"
+                if now is None
+                else f"the {role} of class {after.name!r} moved from {was!r} to {now!r}"
+            ),
         )
 
 

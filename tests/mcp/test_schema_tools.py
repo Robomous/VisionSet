@@ -417,3 +417,56 @@ def test_an_additive_change_blocks_on_no_frame(
         "items": [],
         "total": 0,
     }
+
+
+_WORD = {
+    "name": "word",
+    "geometries": ["obb"],
+    "attributes": [
+        {"name": "text", "kind": "string"},
+        {"name": "legible", "kind": "boolean"},
+    ],
+    "text": {"transcription": "text", "legibility": "legible"},
+}
+
+
+def test_the_schema_carries_the_text_designation_and_null_without_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = project(monkeypatch, tmp_path)
+    payload(call("create_schema_version", project=named, classes=[*SCHEMA_CLASSES, _WORD]))
+
+    classes = {
+        one["name"]: one for one in payload(call("get_schema", project=named))["schema"]["classes"]
+    }
+
+    assert classes["word"]["text"] == {
+        "transcription": "text",
+        "legibility": "legible",
+        "reading_order": None,
+    }
+    assert all(classes[one["name"]]["text"] is None for one in SCHEMA_CLASSES)
+
+
+def test_a_designation_naming_a_missing_attribute_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = project(monkeypatch, tmp_path)
+    broken = {**_WORD, "text": {"transcription": "reading"}}
+
+    result = call("create_schema_version", project=named, classes=[broken])
+
+    assert result.is_error
+    assert "declares no such attribute" in result.content[0].text
+
+
+def test_a_draft_holds_an_unfinished_designation(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    named = project(monkeypatch, tmp_path)
+    unfinished = {"transcription": "", "legibility": "legible"}
+
+    payload(call("set_schema_draft", project=named, classes=[{**_WORD, "text": unfinished}]))
+
+    draft = payload(call("get_schema_draft", project=named))
+    assert draft["classes"][0]["text"] == {**unfinished, "reading_order": None}
