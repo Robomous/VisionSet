@@ -281,7 +281,7 @@ class AnnotationService:
             with _blaming(index):
                 require_writable(job, annotation.asset_id)
                 _validate(annotation, schema)
-                _require_geometry_on_asset(uow, annotation, reads)
+                require_geometry_on_asset(uow, annotation, reads)
                 # Checked inside this transaction and against a set that grows
                 # as the loop goes, so a request carrying the same tag twice is
                 # refused at the *second* position rather than by the index at
@@ -430,7 +430,7 @@ class AnnotationService:
                 if annotation.asset_id not in superseded:
                     _require_untouched(uow, job, annotation.asset_id)
                 _validate(annotation, schema)
-                _require_geometry_on_asset(uow, annotation, reads)
+                require_geometry_on_asset(uow, annotation, reads)
                 _require_untagged(tagged, annotation)
 
         for old in outgoing:
@@ -512,7 +512,7 @@ class AnnotationService:
                 _require_imported(annotation)
                 _require_held_only_here(annotation.asset_id, batch, members, trunk, elsewhere)
                 _validate(annotation, schema)
-                _require_geometry_on_asset(uow, annotation, reads)
+                require_geometry_on_asset(uow, annotation, reads)
                 _require_untagged(tagged, annotation)
         return uow.annotations.add_many(proposed)
 
@@ -631,7 +631,7 @@ class AnnotationService:
                 )
                 _require_track_class(uow, current, replacement)
                 _validate(replacement, schema)
-                _require_geometry_on_asset(uow, replacement, reads)
+                require_geometry_on_asset(uow, replacement, reads)
             replacements.append(replacement)
 
         # After the loop, because an update may *move* a tag: the row being
@@ -932,7 +932,7 @@ class _AssetReads:
         return self._sources[source_id]
 
 
-def _require_geometry_on_asset(
+def require_geometry_on_asset(
     uow: UnitOfWork, annotation: Annotation, reads: _AssetReads | None = None
 ) -> None:
     """Refuse a spatial annotation wholly outside its measured asset, a 3D one

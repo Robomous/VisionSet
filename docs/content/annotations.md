@@ -824,6 +824,54 @@ and counts it in `already_accepted`. Nothing stored is replaced or deleted.
 says it was interpolated: `Provenance` has no such value, and adding one would change the wire
 contract. Linking the labels to a track is `TrackService.observe`, as for any label.
 
+### Positive and negative examples
+
+`ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel
+only; no REST, CLI or MCP surface carries it yet) returns the examples of one class in one
+sequence source as an `ExampleSet`. Each example carries its polarity, class, geometry, source,
+occurrence, position, asset, schema version and `revision`. The call reads the job, its
+progress, the occurrences, the annotations and the pinned version from one snapshot and
+writes nothing: no label, progress or `touched_at` moves.
+
+- **A positive is a keyframe of the class.** With `positives=None` the set is exhaustive: every
+  annotation of the class at an occurrence the job judged, by the
+  [keyframe rules](#keyframes-a-judged-annotation-at-an-occurrence); frames the job cannot offer
+  are skipped. Named positives (`PositiveExampleRef(occurrence_id, annotation_id)`) are refused
+  instead of skipped, with the keyframe refusals, and `KEYFRAME_CLASS_MISMATCH` for another class.
+  Its revision is the annotation's.
+- **A negative is stated, never inferred.** A frame with no label of the class, a reviewed-empty
+  frame included, is not a negative. Only a `NegativeExample(occurrence_id, geometry)` the caller
+  names is one: a region the class's object is not in, or the whole frame when `geometry` is
+  `None`. It must be on a frame the job judged (`ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+  `ASSET_NOT_IN_JOB`), of the source named (`KEYFRAME_SOURCE_MISMATCH`), with a geometry the
+  class declares (`DISALLOWED_GEOMETRY`; a classification tag is `INVALID_ANNOTATION`) that
+  overlaps its asset (`ANNOTATION_GEOMETRY_OUT_OF_BOUNDS`). A whole-frame negative on an asset
+  carrying a label of the class, or a region equal to such a label's geometry, is
+  `NEGATIVE_EXAMPLE_CONTRADICTED`; a region that only overlaps a label is not judged. Its
+  revision is a sha256 of the polarity, class, pinned version and geometry, so it never equals
+  a positive's.
+- **Deterministic.** Positives and negatives each come in position order, then by occurrence and
+  key (the annotation id for a positive, the revision for a negative). A repeated example counts
+  once and the order the caller named them in does not matter, so the same evidence always gives
+  the same set and the same set `revision`. A class the pinned version does not declare is
+  `LABEL_CLASS_NOT_IN_SCHEMA`.
+
+**Edits and deletions are detected, not followed.** `ExampleService.verify(examples)` reads the
+held set's evidence again from one snapshot and returns an `ExampleCheck` whose `changes` list,
+in position order, every example that moved; `current` is true when there are none:
+
+| Kind | Meaning |
+| --- | --- |
+| `edited` | A positive's annotation now has another revision, a class change included; a negative's revision changed with the pinned version. |
+| `deleted` | A positive's annotation, or the occurrence of either kind, is gone. |
+| `withdrawn` | The frame is no longer judged in the job, or the pinned version no longer admits the class or the negative's geometry. |
+| `contradicted` | A label of the class now covers a negative as `select` would refuse it. |
+| `added` | A judged annotation of the class an exhaustive set did not hold. A set of named positives reports none. |
+
+A label deleted and drawn again with the same content is `deleted` plus, for an exhaustive set,
+`added`: the annotation id is part of a positive's identity. `verify` reports and changes
+nothing; refusing or recomputing what was built from a stale set is the caller's.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.

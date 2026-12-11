@@ -984,6 +984,14 @@ class KeyframeClassMismatch(VisionSetError):
     """A keyframe was asked for one class and the annotation at the occurrence is another."""
 
 
+class NegativeExampleContradicted(VisionSetError):
+    """A negative example names a frame, or a region of it, that a label of its class covers.
+
+    A whole-frame negative is refused while the asset carries a label of the
+    class, and a region negative whose geometry equals such a label's.
+    """
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 

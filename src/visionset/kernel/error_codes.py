@@ -62,6 +62,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.TrackClassMismatch: "TRACK_CLASS_MISMATCH",
     errors.KeyframeSourceMismatch: "KEYFRAME_SOURCE_MISMATCH",
     errors.KeyframeClassMismatch: "KEYFRAME_CLASS_MISMATCH",
+    errors.NegativeExampleContradicted: "NEGATIVE_EXAMPLE_CONTRADICTED",
     errors.TrackGeometryMismatch: "TRACK_GEOMETRY_MISMATCH",
     errors.OccurrenceAlreadyObserved: "OCCURRENCE_ALREADY_OBSERVED",
     errors.AnnotationAlreadyObserved: "ANNOTATION_ALREADY_OBSERVED",

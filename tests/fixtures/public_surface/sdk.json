@@ -304,6 +304,9 @@
     "ModelNotFound": [
       "VisionSetError"
     ],
+    "NegativeExampleContradicted": [
+      "VisionSetError"
+    ],
     "NoSplitRecipe": [
       "VisionSetError"
     ],
@@ -674,6 +677,7 @@
     "MediaError": "MEDIA_ERROR",
     "MissingRequiredAttribute": "MISSING_REQUIRED_ATTRIBUTE",
     "ModelNotFound": "MODEL_NOT_FOUND",
+    "NegativeExampleContradicted": "NEGATIVE_EXAMPLE_CONTRADICTED",
     "NoSplitRecipe": "NO_SPLIT_RECIPE",
     "NotAWorkspace": "NOT_A_WORKSPACE",
     "ObservationNotFound": "OBSERVATION_NOT_FOUND",
