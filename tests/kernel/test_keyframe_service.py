@@ -25,7 +25,9 @@ from visionset.kernel import (
     SourceNotFound,
 )
 from visionset.kernel.domain import (
+    ASSET_PROGRESS_TRANSITIONS,
     IMPLEMENTED_GEOMETRIES,
+    KEYFRAME_WITHHOLDINGS,
     Annotation,
     AnnotationJob,
     AssetProgress,
@@ -520,7 +522,17 @@ def _foreign_clip(world: World) -> Clip:
     return Clip(source_id, batch.id, SourceService(world.workspace).occurrences(source_id))
 
 
-def test_a_source_with_no_ordered_frames_lists_nothing(world: World, tmp_path: Path) -> None:
+def test_a_class_matching_nothing_lists_nothing_from_a_source_with_frames(world: World) -> None:
+    clip = world.clip()
+    (job,) = world.working(clip.batch_id)
+    world.box(job, clip.at(0).asset_id)
+    assert world.keyframes.list(job.id, clip.source_id, label_class="van") == []
+    assert len(world.keyframes.list(job.id, clip.source_id, label_class="car")) == 1
+
+
+def test_a_source_with_no_ordered_frames_lists_nothing_characterization(
+    world: World, tmp_path: Path
+) -> None:
     clip = world.clip()
     (job,) = world.working(clip.batch_id)
     (tmp_path / "stills").mkdir()
@@ -630,3 +642,39 @@ def test_a_list_reads_progress_and_annotations_of_one_moment(
     assert [k.annotation_id for k in listed] == [box.id]
     monkeypatch.undo()
     assert world.keyframes.list(job.id, clip.source_id) == []
+
+
+# --- the table and the snapshot ---------------------------------------------
+
+
+def test_only_the_three_judged_states_are_admitted() -> None:
+    """The table is fail-open, so a new progress state must be decided here."""
+    assert set(AssetProgress) - set(KEYFRAME_WITHHOLDINGS) == {
+        AssetProgress.ANNOTATED,
+        AssetProgress.REVIEW_PENDING,
+        AssetProgress.ACCEPTED,
+    }
+    assert set(KEYFRAME_WITHHOLDINGS) <= set(AssetProgress)
+    assert set(AssetProgress) == set(ASSET_PROGRESS_TRANSITIONS)
+
+
+def test_a_second_snapshot_is_a_programming_error(world: World) -> None:
+    with world.workspace.unit_of_work() as uow:
+        uow.read_snapshot()
+        with pytest.raises(RuntimeError, match="first call in the unit of work"):
+            uow.read_snapshot()
+
+
+def test_a_snapshot_after_a_write_is_a_programming_error(world: World) -> None:
+    with world.workspace.unit_of_work() as uow:
+        uow.hold_writes()
+        with pytest.raises(RuntimeError, match="first call in the unit of work"):
+            uow.read_snapshot()
+
+
+def test_a_snapshot_after_a_plain_read_is_not_detected(world: World) -> None:
+    """A SELECT opens no transaction, so a late snapshot cannot be told from a first one."""
+    world.clip()
+    with world.workspace.unit_of_work() as uow:
+        uow.projects.list()
+        uow.read_snapshot()

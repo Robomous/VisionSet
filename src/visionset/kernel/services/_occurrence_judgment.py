@@ -18,7 +18,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.errors import AnnotationNotAtOccurrence
 from visionset.kernel.services.annotation_service import (
-    _require_asset_in_job,
+    require_asset_in_job,
     require_writable,
 )
 
@@ -79,7 +79,7 @@ def require_keyframe_asset(job: AnnotationJob, asset_id: UUID) -> None:
         AssetNotJudged: ``KEYFRAME_WITHHOLDINGS`` withholds it at the asset's progress.
         AssetNotWritable: the asset was skipped.
     """
-    _require_asset_in_job(job, asset_id)
+    require_asset_in_job(job, asset_id)
     progress = job.progress[asset_id]
     withheld = KEYFRAME_WITHHOLDINGS.get(progress)
     if withheld is not None:

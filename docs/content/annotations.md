@@ -732,11 +732,14 @@ never modifies the annotation, moves a progress state or stamps `touched_at`.
 `KeyframeService.resolve` and `list` (kernel only; no REST, CLI or MCP surface carries them yet)
 name the job acting. Each reads the job, its progress and the annotations from one snapshot of
 the store, so a label a concurrent pre-label run or edit writes cannot be paired with progress
-read before it. A keyframe is a read of a label **a person judged in this job**, so it is
-admitted at exactly three progress states, `annotated`, `review_pending` and `accepted`
-(`KEYFRAME_WITHHOLDINGS`), and the asset need not be writable: a frame already submitted or
-accepted can seed a sequence, which a track's observation, a write, cannot. An annotation is
-refused when:
+read before it. The asset's progress in this job says whether a person has judged its labels, so a
+keyframe is admitted at exactly three progress states, `annotated`, `review_pending` and
+`accepted` (`KEYFRAME_WITHHOLDINGS`), and the asset need not be writable: a frame already
+submitted or accepted can seed a sequence, which a track's observation, a write, cannot. That
+is a guarantee about the moment of the read only. Another open batch that holds the same asset
+can still change its labels afterwards, for instance by deleting a box and running a pre-label
+pass, without moving this job's progress. A caller that needs certainty compares the `revision`
+it stored with the one it reads now. An annotation is refused when:
 
 - the job's batch is not open for annotation (`BATCH_NOT_IN_ANNOTATION`) or the job is finished
   (`JOB_FINISHED`);
