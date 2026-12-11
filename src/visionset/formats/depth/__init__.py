@@ -1,9 +1,10 @@
-# usage: from visionset.formats.depth import DepthTiffExporter, KittiDepthExporter
+# usage: from visionset.formats.depth import DepthTiffExporter, YoloDepthExporter
 """Depth maps as per-picture depth images, beside the pictures and a descriptor.
 
-Two formats share one layout: ``images/<fold>/<content hash>.<ext>``, the
+Three formats share one layout: ``images/<fold>/<content hash>.<ext>``, the
 picture's depth map at ``depth/<fold>/<content hash>.<suffix>``, one
-``<fold>.txt`` split list per fold naming each picture and its depth map, and
+``<fold>.txt`` split list per fold naming each picture and its depth map
+(``yolo-depth`` excepted), and
 :data:`DESCRIPTOR_FILENAME` at the top stating the unit, the axis and the
 encoding, so the importers read an export back with nothing guessed.
 
@@ -14,6 +15,11 @@ encoding, so the importers read an export back with nothing guessed.
   kept within 1/512 m, and a distance no count can hold, beyond ``65535 / 256``
   m or of 1/512 m or less, is written ``0``; the descriptor counts those pixels per
   map. The compatibility report names the loss as ``depth_precision``.
+- ``yolo-depth`` is lossless and is the layout Ultralytics' depth trainer
+  reads: each map a 2D little-endian ``float32`` NPY of the stored metres, NaN
+  where nothing was measured, which the trainer reads as its own ``0``, no
+  measurement. A ``data.yaml`` names the folds and no split list is written,
+  because Ultralytics reads a ``.txt`` split as a list of pictures only.
 
 The descriptor names each map's ``sources`` and ``origins`` (``measured``,
 ``imported`` or ``estimated``) by its path, as the release states them.
@@ -33,7 +39,8 @@ from pathlib import Path
 from typing import Any, Final
 
 from visionset.formats._layout import FOLDS, IMAGES_DIRNAME, folds_of, write_image
-from visionset.formats._targets import depth_target
+from visionset.formats._targets import depth_target, self_target, ultralytics_target
+from visionset.formats._yolo_writer import DATA_FILENAME
 from visionset.formats.depth.reader import (
     DEPTH_DIRNAME,
     DEPTH_TIFF,
@@ -54,6 +61,7 @@ from visionset.kernel.domain import (
     ManifestAsset,
     Release,
     SplitAssignment,
+    Task,
     read_depth,
 )
 from visionset.kernel.errors import DepthMapInvalid, ExportSourceUnreadable
@@ -67,6 +75,17 @@ KITTI_MIN_DEPTH_M: Final = KITTI_SCALE / 2
 
 _LOSES: Final = frozenset(ExportFacet) - {ExportFacet.DEPTH, ExportFacet.DEPTH_PRECISION}
 
+YOLO_DEPTH: Final = "yolo-depth"
+
+#: The distance at or under which Ultralytics' depth loss and metrics count a
+#: pixel as no measurement.
+ULTRALYTICS_MIN_DEPTH_M: Final = 0.001
+
+#: The same bound as the ``float32`` the trainer compares a stored distance to.
+_ULTRALYTICS_MIN_F32: Final = array("f", [ULTRALYTICS_MIN_DEPTH_M])[0]
+
+_NPY_MAGIC: Final = b"\x93NUMPY\x01\x00"
+
 __all__ = [
     "DEPTH_DIRNAME",
     "DESCRIPTOR_FILENAME",
@@ -77,6 +96,9 @@ __all__ = [
     "DepthTiffImporter",
     "KittiDepthExporter",
     "KittiDepthImporter",
+    "ULTRALYTICS_MIN_DEPTH_M",
+    "YOLO_DEPTH",
+    "YoloDepthExporter",
     "quantised",
     "read_descriptor",
 ]
@@ -103,6 +125,7 @@ class _DepthExporter:
     writes_depth: DepthWriting
     suffix: str
     encoding: str
+    split_lists = True
 
     lossy = True
     loses = _LOSES
@@ -139,8 +162,10 @@ class _DepthExporter:
                     origins[where] = asset.depth.origin.value
                 line = f"{line} {where}"
             lists.setdefault(fold, []).append(line)
-        for fold, lines in lists.items():
-            (dest / f"{fold}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        if self.split_lists:
+            for fold, lines in lists.items():
+                (dest / f"{fold}.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        self._finish(dest, set(lists))
         descriptor: dict[str, Any] = {
             "format": self.format_name,
             "version": DESCRIPTOR_VERSION,
@@ -166,6 +191,9 @@ class _DepthExporter:
 
     def _encoding(self) -> dict[str, Any]:
         raise NotImplementedError
+
+    def _finish(self, dest: Path, folds: set[str]) -> None:
+        return None
 
     def _report(self, unrepresentable: dict[str, int]) -> dict[str, Any]:
         return {}
@@ -265,3 +293,78 @@ class KittiDepthExporter(_DepthExporter):
             target, format="PNG"
         )
         return lost
+
+
+class YoloDepthExporter(_DepthExporter):
+    """Writes each picture's depth map as Ultralytics' depth layout: a float32 NPY of metres."""
+
+    format_name = YOLO_DEPTH
+    writes_depth = DepthWriting.EXACT
+    suffix = ".npy"
+    encoding = "float32"
+    split_lists = False
+    targets = self_target(YOLO_DEPTH, frozenset(), carries_depth=True) | frozenset(
+        {
+            ultralytics_target(
+                "yolo26-depth", "YOLO26-Depth", frozenset({Task.DEPTH}), frozenset(), depth=True
+            )
+        }
+    )
+
+    def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
+        held = [asset.depth for asset in manifest.assets if asset.depth is not None]
+        if not held:
+            return ()
+        notes = []
+        bare = len(manifest.assets) - len(held)
+        if bare:
+            notes.append(
+                f"{bare} picture(s) carry no depth map; they are written, and Ultralytics' "
+                f"depth trainer skips a picture with no map"
+            )
+        near = sum(
+            1
+            for depth in held
+            if depth.min_depth_m is not None and depth.min_depth_m <= _ULTRALYTICS_MIN_F32
+        )
+        if near:
+            notes.append(
+                f"{near} depth map(s) hold a distance of {ULTRALYTICS_MIN_DEPTH_M:g} m or less, "
+                f"which is written exactly and which Ultralytics' depth loss and metrics count "
+                f"as no measurement"
+            )
+        return tuple(notes)
+
+    def _encoding(self) -> dict[str, Any]:
+        return {"invalid": "nan"}
+
+    def _finish(self, dest: Path, folds: set[str]) -> None:
+        if not folds:
+            return
+        train = f"{IMAGES_DIRNAME}/train" if "train" in folds else f"{IMAGES_DIRNAME}/{min(folds)}"
+        lines = [
+            "# Written by VisionSet. Depth maps are float32 metres in depth/, NaN for none.",
+            f"train: {train}",
+            f"val: {IMAGES_DIRNAME}/val" if "val" in folds else f"val: {train}",
+        ]
+        if "test" in folds:
+            lines.append(f"test: {IMAGES_DIRNAME}/test")
+        lines += ["names:", "  0: depth"]
+        (dest / DATA_FILENAME).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _write(self, raster: DepthRaster, target: Path) -> int:
+        values = array("f", raster.values)
+        if sys.byteorder == "big":
+            values.byteswap()
+        shape = f"({raster.height}, {raster.width})"
+        header = f"{{'descr': '<f4', 'fortran_order': False, 'shape': {shape}, }}"
+        padding = -(len(_NPY_MAGIC) + 2 + len(header) + 1) % 64
+        header = header + " " * padding + "\n"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(
+            _NPY_MAGIC
+            + len(header).to_bytes(2, "little")
+            + header.encode("latin1")
+            + values.tobytes()
+        )
+        return 0

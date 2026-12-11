@@ -9,7 +9,8 @@ is offered only for a curated checkpoint admitted as metric
 ([below](#inference-admission-decided-in-1714)); one is, `google/tipsv2-b14-dpt`, and REST, CLI
 and MCP estimate a map with it. What is not built is named there:
 [`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses depth on a
-converted artifact, and no trainer target lists it.
+converted artifact. One trainer target lists it, `yolo26-depth`
+([below](#trainer-targets-decided-in-1793)).
 [#1792](https://github.com/Robomous/VisionSet/issues/1792) records each map's origin
 ([below](#origin-decided-in-1792)).
 
@@ -108,8 +109,8 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
 - **Import reads z-depth only.** A source stating ray distance is refused, because an asset the
   import creates has no calibration to convert it with; counts are read at the stated scale, and
   the conversion is reported.
-- No export target lists the `depth` task: these targets carry depth maps under `carries_depth`,
-  and no trainer reads them yet.
+- Neither format's target lists the `depth` task: each is a target of its own format and carries
+  depth maps under `carries_depth`. The trainer target is below.
 
 ## Augmentation (decided in #1714)
 
@@ -224,10 +225,29 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   `imported` when a descriptor states none, so an estimate exported and imported again stays an
   estimate.
 
+## Trainer targets (decided in #1793)
+
+- **A target lists `depth` only for a trainer whose own loader was run on the export.** One
+  qualifies: Ultralytics' depth task, whose `DepthDataset` pairs `images/<fold>/<stem>` with
+  `depth/<fold>/<stem>.npy` (float metres) or `.png` (16-bit counts at the `data.yaml`'s
+  `depth_scale`), reads `0` and non-finite as no measurement, and ships one model for it, YOLO26.
+  The `yolo-depth` format writes that layout for the target `yolo26-depth`, family
+  `ultralytics-yolo`, task `depth`, carrying depth maps and no geometry.
+- **The NPY encoding, so the target is exact.** Each map is the stored `float32` metres, NaN where
+  nothing was measured; nothing is quantised, so the export asks consent only for the labels it
+  drops. The 16-bit PNG Ultralytics also reads would quantise and cap the range, and is not written.
+- **What the trainer does with the bytes is named, not changed.** Its loss and metrics count 0.001
+  m or less as no measurement and its validator scores distances under 100 m unless `max_depth` is
+  set; the export writes no `max_depth`, a picture with no map is written and skipped, and the
+  report's `format_notes` count the pictures and maps this touches.
+- **Evidence is the consumer itself**, in CI's format-smoke job: `DepthDataset` reads every map
+  back bit for bit, and the trainer trains a yaml-built YOLO26 depth model one epoch on the export.
+  No other dependency of this repository trains depth from a stated file layout (`transformers`
+  has depth models but no dataset loader), so no other target is listed.
+
 ## Open questions this page does not settle
 
 - More than one depth layer per asset, such as a sensor's map beside a model's.
-- The trainer targets for the `depth` task.
 - A recipe preview that shows a depth map without misleading.
 - The ruling on ZoeDepth's lineage through MiDaS's pre-training mix
   ([depth candidates](../backend/model-admission.md#depth-candidates)), and any outdoor metric

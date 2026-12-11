@@ -3,7 +3,7 @@
 ``test_ultralytics_roundtrip.py`` proves ultralytics *loads* each export. Loading
 stops short of the claim a user acts on: a dataset that parses can still fail in
 the first batch, in the loss, or in validation. So this trains one epoch on every
-ultralytics-consumable export — detect, segment, pose, OBB and the class tree —
+ultralytics-consumable export — detect, segment, pose, OBB, depth and the class tree —
 on CPU, at a tiny image size, from a model built from its yaml config, and
 asserts the run finished with finite losses and the class map the export wrote.
 
@@ -32,12 +32,15 @@ import pytest
 from PIL import Image
 
 from visionset.formats.classification_dir import ClassificationDirExporter
+from visionset.formats.depth import YoloDepthExporter
 from visionset.formats.ultralytics import DATA_FILENAME, UltralyticsExporter
 from visionset.formats.yolo_obb import YoloObbExporter
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     ClassificationGeometry,
+    DepthOrigin,
+    DepthRaster,
     GeometryType,
     KeypointsGeometry,
     KeypointSpec,
@@ -51,6 +54,7 @@ from visionset.kernel.services import (
     AnnotationService,
     BatchService,
     DatasetService,
+    DepthService,
     IngestService,
     JobService,
     ProjectService,
@@ -112,7 +116,12 @@ def _annotation(asset_id: UUID, label_class: str, geometry: object) -> Annotatio
 
 
 def _export(
-    tmp_path: Path, exporter: Any, classes: tuple[LabelClass, ...], drawing: Drawing
+    tmp_path: Path,
+    exporter: Any,
+    classes: tuple[LabelClass, ...],
+    drawing: Drawing,
+    *,
+    depth: bool = False,
 ) -> Path:
     root = tmp_path / "ws"
     workspace = WorkspaceService.init(root)
@@ -144,6 +153,11 @@ def _export(
         jobs.complete(job.id)
         batches.complete(batch_id)
         DatasetService(workspace).promote(batch_id)
+        if depth:
+            for position, asset in enumerate(batches.assets(batch_id)):
+                DepthService(workspace).attach(
+                    project.id, asset.id, _depth_map(position), origin=DepthOrigin.MEASURED
+                )
 
         releases = ReleaseService(workspace)
         release = releases.publish(
@@ -156,6 +170,16 @@ def _export(
         return out
     finally:
         workspace.close()
+
+
+def _depth_map(position: int) -> DepthRaster:
+    values = [
+        1.0 + position * 0.25 + (x + y) / IMAGE_SIZE
+        for y in range(IMAGE_SIZE)
+        for x in range(IMAGE_SIZE)
+    ]
+    values[0] = float("nan")
+    return DepthRaster.of(IMAGE_SIZE, IMAGE_SIZE, values)
 
 
 def _boxes(position: int, asset_id: UUID) -> list[Annotation]:
@@ -320,3 +344,17 @@ def test_ultralytics_trains_one_epoch_on_the_class_directory_export(tmp_path: Pa
     assert trainer.data["nc"] == len(TAG_CLASSES)
     assert sorted(trainer.data["names"].values()) == sorted(c.name for c in TAG_CLASSES)
     _assert_finite_losses(trainer, {"loss"})
+
+
+def test_ultralytics_trains_one_epoch_on_the_depth_export(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    exported = _export(tmp_path, YoloDepthExporter(), TAG_CLASSES, _tags, depth=True)
+    monkeypatch.chdir(exported)
+
+    model = _train(tmp_path, "yolo26n-depth.yaml", str(exported / DATA_FILENAME))
+
+    trainer = model.trainer
+    assert trainer.args.task == "depth"
+    assert trainer.data["names"] == {0: "depth"}
+    _assert_finite_losses(trainer, {"dlog_loss", "dgrad_loss"})

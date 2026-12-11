@@ -607,7 +607,7 @@ missing library from a skip into a failure, so a green run means the readers ran
 
 | Reader | Pinned version (`uv.lock`) | What it checks | Test file |
 | --- | --- | --- | --- |
-| `ultralytics` | 8.4.220 | Loads the YOLO exports; trains one CPU epoch on detect, segment, pose, `yolo-obb` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
+| `ultralytics` | 8.4.226 | Loads the YOLO exports; reads every `yolo-depth` map back as the stored metres through its `DepthDataset`; trains one CPU epoch on detect, segment, pose, `yolo-obb`, `yolo-depth` and `classification-dir` output and finds the loss finite; converts the `dota` export with its own DOTA reader and finds the release's rectangles | `test_ultralytics_roundtrip.py`, `test_ultralytics_train_smoke.py` |
 | `pycocotools` | 2.0.11 | Loads the COCO export | `test_coco_smoke.py` |
 | `motmetrics` | 1.4.0 | Loads the `mot` export as MOT15 2D and scores it against its source: MOTA and IDF1 1.0, and two switches when two identities are swapped. The IoU distances are computed in the test, because `motmetrics`' own `iou_matrix` calls `np.asfarray`, which NumPy 2 removed. Also loads a `mot` export of boxes drawn untracked and linked into tracks through the CLI, and scores it against those boxes: MOTA and IDF1 1.0, no switch | `test_mot_motmetrics.py`, `test_mot_from_existing_boxes.py` |
 

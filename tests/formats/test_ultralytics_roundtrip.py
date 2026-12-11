@@ -9,8 +9,9 @@ directory tree — contracts nothing in this codebase can restate without
 eventually being wrong about one of them.
 
 So this exports one fixture release per derived task — detect, segment,
-classify, pose — loads each with the real library, and asserts the class map and the
-label counts it found are the manifest's. No weights, no training.
+classify, pose, depth — loads each with the real library, and asserts the class map and the
+label counts it found are the manifest's, or for depth the metres it reads. No weights, no
+training.
 
 **Skips locally, fails in CI**, the rule every optional-binary check here follows:
 a silently skipped round trip looks exactly like a passing one. CI installs the
@@ -37,6 +38,7 @@ below therefore passes an absolute yaml path from an unrelated working directory
 from __future__ import annotations
 
 import os
+from array import array
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
@@ -45,12 +47,15 @@ from uuid import UUID
 import pytest
 from PIL import Image
 
+from visionset.formats.depth import YoloDepthExporter
 from visionset.formats.dota import DotaExporter
 from visionset.formats.ultralytics import DATA_FILENAME, UltralyticsExporter
 from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     ClassificationGeometry,
+    DepthOrigin,
+    DepthRaster,
     GeometryType,
     KeypointsGeometry,
     KeypointSpec,
@@ -67,6 +72,7 @@ from visionset.kernel.services import (
     AnnotationService,
     BatchService,
     DatasetService,
+    DepthService,
     IngestService,
     JobService,
     ProjectService,
@@ -109,6 +115,7 @@ POSE_CLASSES = (
 IMAGE_SIZE = (64, 48)
 
 Drawing = Callable[[int, UUID], list[Annotation]]
+Depths = Callable[[int, str], DepthRaster | None]
 
 
 def require_ultralytics() -> None:
@@ -139,6 +146,7 @@ def _export(
     drawing: Drawing,
     classes: tuple[LabelClass, ...] = CLASSES,
     exporter: Exporter | None = None,
+    depths: Depths | None = None,
 ) -> tuple[Path, Manifest]:
     """A four-image release with a split, labelled by ``drawing``, written out.
 
@@ -176,6 +184,19 @@ def _export(
         jobs.complete(job.id)
         batches.complete(batch_id)
         DatasetService(workspace).promote(batch_id)
+        if depths is not None:
+            for position, asset in enumerate(batches.assets(batch_id)):
+                raster = depths(position, asset.content_hash)
+                if raster is None:
+                    continue
+                if position % 2:
+                    DepthService(workspace).attach_estimate(
+                        project.id, asset.id, raster, source="model"
+                    )
+                else:
+                    DepthService(workspace).attach(
+                        project.id, asset.id, raster, origin=DepthOrigin.MEASURED
+                    )
 
         releases = ReleaseService(workspace)
         release = releases.publish(
@@ -472,3 +493,76 @@ def test_ultralytics_converts_the_dota_export_into_the_rotated_boxes_it_was_buil
         assert [v for _, ring in rows for point in ring for v in point] == pytest.approx(
             [v for _, ring in expected[stem] for point in ring for v in point], abs=1e-5
         ), stem
+
+
+# --- depth ---------------------------------------------------------------------
+
+
+def _depth(position: int) -> DepthRaster | None:
+    """Three maps, the last picture bare; a NaN pixel and a far one in each."""
+    if position == 3:
+        return None
+    width, height = IMAGE_SIZE
+    values = [
+        0.5 + position + 0.001 * ((x * 31 + y * 17) % 1000)
+        for y in range(height)
+        for x in range(width)
+    ]
+    values[5] = float("nan")
+    values[7] = 123.456789
+    return DepthRaster.of(width, height, values)
+
+
+def test_ultralytics_reads_the_depth_export_as_the_stored_metres(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``DepthDataset`` is what the YOLO26 depth trainer loads its targets through.
+
+    It pairs ``images/<fold>/<stem>`` with ``depth/<fold>/<stem>.npy`` by path
+    substitution and reads the NPY as float metres, NaN as its own ``0``. Each map
+    it loads must be the stored ``float32`` metres bit for bit, the bare picture
+    must be skipped as one with no map, and the dataset yaml must resolve from an
+    unrelated working directory.
+    """
+    stored: dict[str, DepthRaster | None] = {}
+
+    def depths(position: int, content_hash: str) -> DepthRaster | None:
+        stored[content_hash] = _depth(position)
+        return stored[content_hash]
+
+    exported, _ = _export(tmp_path, _tags, exporter=YoloDepthExporter(), depths=depths)
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    monkeypatch.chdir(elsewhere)
+
+    from ultralytics.cfg import get_cfg
+    from ultralytics.data.build import build_yolo_dataset
+    from ultralytics.data.dataset import DepthDataset
+
+    loaded = check_det_dataset(str(exported / DATA_FILENAME), autodownload=False)
+    assert (loaded["nc"], loaded["names"]) == (1, {0: "depth"})
+
+    cfg = get_cfg(overrides={"task": "depth", "imgsz": 64, "cache": False})
+    read: dict[str, array[float]] = {}
+    bare: list[str] = []
+    for fold in ("train", "val", "test"):
+        dataset = build_yolo_dataset(cfg, str(loaded[fold]), 1, loaded, mode="val")
+        assert isinstance(dataset, DepthDataset)
+        bare += [
+            Path(image).stem
+            for image in dataset.depth_files_by_image
+            if image not in dataset.im_files
+        ]
+        for index, image in enumerate(dataset.im_files):
+            depth = dataset._load_depth(index, full=True)
+            assert depth.shape == (IMAGE_SIZE[1], IMAGE_SIZE[0])
+            read[Path(image).stem] = array("f", depth.astype("<f4").ravel().tobytes())
+
+    expected = {key: raster for key, raster in stored.items() if raster is not None}
+    assert set(read) == set(expected)
+    assert bare == [key for key, raster in stored.items() if raster is None]
+    for key, raster in expected.items():
+        assert (
+            read[key].tobytes()
+            == array("f", [0.0 if value != value else value for value in raster.values]).tobytes()
+        ), key

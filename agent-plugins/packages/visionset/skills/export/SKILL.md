@@ -53,9 +53,10 @@ shown and agreed before anything is written.
 A recipe (`recipe`) resizes and augments images for a model; `check_export` with the same
 recipe answers what it would cut before anything is written.
 
-A release whose images carry depth maps is written with them by `depth-tiff` (exact metres) or
-`kitti-depth` (16-bit counts, within 1/512 m). Neither writes a label, and any other format
-leaves the maps out; `check_export` names either loss, the maps left out or the precision
+A release whose images carry depth maps is written with them by `depth-tiff` (exact metres),
+`kitti-depth` (16-bit counts, within 1/512 m) or, to train Ultralytics YOLO26 depth, the
+`yolo26-depth` target (exact metres). None writes a label, and any other format leaves the maps
+out; `check_export` names either loss, the maps left out or the precision
 `kitti-depth` loses, in `uncarried`, and both need the person's consent.
 
 The rules behind these steps are owned by the MCP server guide and the releases guide:

@@ -1,15 +1,16 @@
-"""``depth-tiff`` and ``kitti-depth``: depth maps out of a release and back in.
+"""``depth-tiff``, ``kitti-depth`` and ``yolo-depth``: depth maps out of a release and back in.
 
 The independent readers here share nothing with the exporters: the TIFF is
 walked with :mod:`struct` and the PNG inflated with :mod:`zlib` and unfiltered
-by hand, so a value the exporter wrote wrong cannot be read back as right by
-the same code. The 16-bit scale is cross-checked without numpy, as plain
-integer arithmetic: a count ``c`` is ``c / 256`` metres, so a stored distance
-``d`` must satisfy ``|c - 256 * d| <= 1/2``.
+by hand, and the NPY is read as its header and raw bytes, so a value the
+exporter wrote wrong cannot be read back as right by the same code. The 16-bit
+scale is cross-checked without numpy, as plain integer arithmetic: a count
+``c`` is ``c / 256`` metres, so a stored distance ``d`` must satisfy ``|c - 256 * d| <= 1/2``.
 """
 
 from __future__ import annotations
 
+import ast
 import json
 import struct
 import zlib
@@ -27,6 +28,7 @@ from visionset.formats.depth import (
     DepthTiffImporter,
     KittiDepthExporter,
     KittiDepthImporter,
+    YoloDepthExporter,
 )
 from visionset.formats.matrix import format_matrix
 from visionset.formats.registry import exporters
@@ -52,6 +54,7 @@ from visionset.kernel.domain import (
     ResizeStrategy,
     SplitRecipe,
     TargetFamily,
+    Task,
 )
 from visionset.kernel.errors import (
     DepthMapInvalid,
@@ -977,3 +980,114 @@ def test_kitti_depth_says_nothing_of_depth_for_a_release_without_one(tmp_path: P
     fixture.close()
 
     assert report.format_notes == () and report.uncarried == ()
+
+
+# --- yolo-depth -----------------------------------------------------------------
+
+
+def _npy_floats(path: Path) -> tuple[tuple[int, int], bytes]:
+    data = path.read_bytes()
+    assert data[:8] == b"\x93NUMPY\x01\x00"
+    (length,) = struct.unpack("<H", data[8:10])
+    assert (10 + length) % 64 == 0
+    header = ast.literal_eval(data[10 : 10 + length].decode("latin1"))
+    assert (header["descr"], header["fortran_order"]) == ("<f4", False)
+    return header["shape"], data[10 + length :]
+
+
+def test_yolo_depth_writes_the_ultralytics_depth_layout(tmp_path: Path, released: Released) -> None:
+    dest = _export(released, YoloDepthExporter(), tmp_path / "out")
+    released.close()
+
+    assert sorted(path.name for path in (dest / "depth" / "train").iterdir()) == sorted(
+        f"{content_hash}.npy" for content_hash in released.maps
+    )
+    assert len(list((dest / "images" / "train").iterdir())) == 3
+    assert not list(dest.glob("*.txt"))
+    yaml_lines = (dest / "data.yaml").read_text().splitlines()
+    assert yaml_lines[1:] == [
+        "train: images/train",
+        "val: images/train",
+        "names:",
+        "  0: depth",
+    ]
+    descriptor = json.loads((dest / DESCRIPTOR_FILENAME).read_text())
+    assert (descriptor["format"], descriptor["encoding"], descriptor["invalid"]) == (
+        "yolo-depth",
+        "float32",
+        "nan",
+    )
+    assert sorted(descriptor["origins"].values()) == ["estimated", "measured"]
+
+
+def test_an_independent_npy_reader_sees_the_stored_metres_bit_for_bit(
+    tmp_path: Path, released: Released
+) -> None:
+    dest = _export(released, YoloDepthExporter(), tmp_path / "out")
+    released.close()
+
+    for content_hash, source in released.maps.items():
+        shape, samples = _npy_floats(dest / "depth" / "train" / f"{content_hash}.npy")
+        assert shape == (HEIGHT, WIDTH)
+        expected = array("f", source.values)
+        if expected.itemsize == 4 and struct.pack("=f", 1.0) != struct.pack("<f", 1.0):
+            expected.byteswap()
+        assert samples == expected.tobytes()
+
+
+def test_yolo_depth_names_each_fold_it_wrote_in_the_dataset_yaml(tmp_path: Path) -> None:
+    released = Released(tmp_path, split=SplitRecipe(train=0.34, val=0.33, test=0.33, seed=1))
+    dest = _export(released, YoloDepthExporter(), tmp_path / "out")
+    released.close()
+
+    folds = {path.name for path in (dest / "images").iterdir()}
+    lines = (dest / "data.yaml").read_text().splitlines()
+    for fold in ("train", "val", "test"):
+        if fold in folds:
+            assert f"{fold}: images/{fold}" in lines
+    assert any(line.startswith("val: images/") for line in lines)
+
+
+def test_yolo_depth_carries_a_depth_release_whole_and_asks_nothing(released: Released) -> None:
+    report = released.fixture.releases.check_export(released.release_id, YoloDepthExporter())
+    released.close()
+
+    assert report.uncarried == ()
+    assert report.compatible and not report.consent_required
+    assert report.format_notes == (
+        "1 picture(s) carry no depth map; they are written, and Ultralytics' depth trainer "
+        "skips a picture with no map",
+    )
+
+
+def test_yolo_depth_names_a_map_ultralytics_counts_as_no_measurement(tmp_path: Path) -> None:
+    released = Released(tmp_path, extremes=True)
+    report = released.fixture.releases.check_export(released.release_id, YoloDepthExporter())
+    released.close()
+
+    assert not report.consent_required
+    assert any(
+        note.startswith("2 depth map(s) hold a distance of 0.001 m or less")
+        for note in report.format_notes
+    )
+
+
+def test_the_yolo26_depth_target_is_the_one_trainer_that_lists_depth() -> None:
+    targets = {target.name: target for target in YoloDepthExporter.targets}
+    assert set(targets) == {"yolo-depth", "yolo26-depth"}
+    assert (targets["yolo-depth"].family, targets["yolo-depth"].tasks) == (
+        TargetFamily.OTHER,
+        frozenset(),
+    )
+    trainer = targets["yolo26-depth"]
+    assert (trainer.family, trainer.tasks) == (TargetFamily.ULTRALYTICS_YOLO, {Task.DEPTH})
+    assert all(one.carries_depth and not one.supported_geometries for one in targets.values())
+    validate_targets(YoloDepthExporter())
+    assert export_format(YoloDepthExporter())["depth"] == "exact"
+    listing = {
+        target.name
+        for plugin in exporters().values()
+        for target in plugin.targets
+        if Task.DEPTH in target.tasks
+    }
+    assert listing == {"yolo26-depth"}

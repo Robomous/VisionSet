@@ -177,6 +177,7 @@ depth-tiff = "visionset.formats.depth:DepthTiffExporter"
 depth-tiff-import = "visionset.formats.depth:DepthTiffImporter"
 kitti-depth = "visionset.formats.depth:KittiDepthExporter"
 kitti-depth-import = "visionset.formats.depth:KittiDepthImporter"
+yolo-depth = "visionset.formats.depth:YoloDepthExporter"
 # LabelMe JSON: one document per picture, rectangles and polygons in pixels.
 labelme = "visionset.formats.labelme:LabelmeExporter"
 labelme-import = "visionset.formats.labelme:LabelmeImporter"
