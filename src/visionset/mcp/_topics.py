@@ -328,6 +328,16 @@ would suffer: a class or asset the format cannot carry, or something its labels 
 a lossy format does not write. A recipe the export refuses is refused before consent.
 Call `check_export` for the numbers, or read the report off the refusal.
 
+## Text regions
+
+A release whose written labels include one of a class that designates a transcription
+(`text` on the schema class) reports `transcription` in `uncarried` for every format that
+does not write it, and asks for `allow_lossy` whatever the format's `lossy`. `icdar2015` is the
+one format that carries it: a region's four whole-pixel corners and its transcription, with
+`###` for a region whose boolean legibility attribute is false. It refuses a region still
+awaiting a transcription, one reading `###` and one holding a line break, and writes only a
+class that designates text.
+
 ## Depth maps
 
 A release holding an image's depth map reports `depth` in `uncarried` when the format
@@ -418,7 +428,8 @@ changing only its `skeleton`, is additive.
 A text designation (`text`: the attributes holding a region's transcription, optional
 legibility and reading order) is additive however it changes: adding, removing or moving
 a role strands no annotation. Deleting or retyping a designated attribute is refused
-unless the designation changes in the same version. The legibility attribute must be a boolean: true is legible, false is unreadable.
+unless the designation changes in the same version. The legibility attribute must be a
+boolean: true is legible, false is unreadable.
 
 ## `is_refused` is the answer no flag changes
 

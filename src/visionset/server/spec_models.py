@@ -65,8 +65,7 @@ class TextSpecBody(BaseModel):
     reading. `legibility` names a `boolean` attribute, true for a legible region
     and false for an unreadable or ignore-in-training one, never an empty
     transcription. `reading_order` names a
-    `number` attribute. The three names are different attributes. Nothing reads
-    this designation yet.
+    `number` attribute. The three names are different attributes.
     """
 
     model_config = ConfigDict(extra="forbid")

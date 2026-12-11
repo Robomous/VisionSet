@@ -20,8 +20,8 @@ in order and joining them with skeleton edges given as index pairs::
 Every keypoints annotation of that class then carries exactly one point per name.
 
 A class drawn only as ``bbox``, ``obb`` or ``polygon`` may designate which of its own
-attributes is a text region's transcription, and optionally its legibility and reading
-order. Nothing reads the designation yet::
+attributes is a text region's transcription, and optionally its boolean legibility (false
+is unreadable) and reading order::
 
     {"name": "word", "geometries": ["obb"],
      "attributes": [{"name": "text", "kind": "string"},

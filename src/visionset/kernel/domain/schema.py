@@ -234,7 +234,7 @@ class TextSpec(BaseModel):
     never expressed by an empty transcription.
     ``reading_order`` names a ``number`` attribute. The three names are distinct.
 
-    The designation is pinned with the schema version. Nothing reads it yet.
+    The designation is pinned with the schema version.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
