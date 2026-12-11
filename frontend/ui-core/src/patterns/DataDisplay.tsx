@@ -554,7 +554,7 @@ export interface DescriptionRowProps {
   readonly "data-testid"?: string;
 }
 
-/** One term and its value. The value cell is `min-w-0`, so a wrapping value stays in its column. */
+/** One term and its value. The value cell is `min-w-0` and `break-words`, so a long unbroken value (a revision hash) wraps in its column. */
 export function DescriptionRow({
   term,
   children,
@@ -563,7 +563,7 @@ export function DescriptionRow({
   return (
     <>
       <dt className="text-muted-foreground">{term}</dt>
-      <dd className="min-w-0 tabular-nums" data-testid={testId}>
+      <dd className="min-w-0 break-words tabular-nums" data-testid={testId}>
         {children}
       </dd>
     </>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "./errors.js";
-import { consentTitle, describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
+import { consentTitle, describeLostDetails, describeTargetDrops, lostAssets, refusalProse, type ClassCompatibility, type ModalityCompatibility } from "./refusals.js";
 
 describe("refusalProse — browser target refusals", () => {
   it("explains that this device is positive-point only, without inventing a server-error sentence", () => {
@@ -100,6 +100,9 @@ describe("describeTargetDrops — a lossy augmentation", () => {
     expect(consentTitle([row("degraded", 6, "fog", "classification_tag"), row("dropped", 1, "rotate")], none, [], false)).toBe("Some shapes cannot be exported");
     expect(consentTitle([row("degraded", 6, "fog", "classification_tag")], { untagged: 1, modalities: [] }, [], false)).toBe("Some shapes cannot be exported");
     expect(consentTitle([], none, ["x"], true)).toBe("Some label details cannot be exported");
+    expect(consentTitle([], none, ["depth_precision"], true)).toBe("Some details cannot be exported");
+    expect(consentTitle([], none, ["depth", "depth_precision"], true)).toBe("Some details cannot be exported");
+    expect(consentTitle([], none, ["attributes", "depth_precision"], true)).toBe("Some label details cannot be exported");
   });
 
   it("keeps the target's losses, the crop's and the augmentation's apart", () => {
@@ -175,5 +178,17 @@ describe("refusalProse — the shared weights cache", () => {
     const prose = refusalProse(new ApiError({ code, message: "run its download_weights action" }));
     expect(prose).toMatch(expected);
     expect(prose).not.toMatch(/download_weights/);
+  });
+});
+
+describe("describeLostDetails", () => {
+  it("keeps the label sentence for label facets", () => {
+    expect(describeLostDetails("YOLO11", ["attributes", "confidence"])).toBe("YOLO11 does not write the attributes and confidence these labels hold.");
+  });
+
+  it("does not call a depth map a label", () => {
+    expect(describeLostDetails("KITTI depth", ["depth_precision"])).toBe("KITTI depth rounds depth maps to a 256th of a metre.");
+    expect(describeLostDetails("COCO", ["depth"])).toBe("COCO does not write depth maps.");
+    expect(describeLostDetails("COCO", ["attributes", "depth"])).toBe("COCO does not write the attributes these labels hold. COCO does not write depth maps.");
   });
 });

@@ -519,6 +519,37 @@ test("the Images section lists every image of the project, with the total stated
   expect(await page.evaluate(() => document.documentElement.scrollHeight - window.innerHeight)).toBeLessThanOrEqual(0);
 });
 
+test("a depth map's long unbroken source wraps in the Images detail panel instead of scrolling it sideways", async ({ page }) => {
+  const source = "google/tipsv2-b14-dpt@da81b552538c453432e7a1efea39737c89580424";
+  await serveApi(page);
+  await page.route(/\/api\/projects\/[^/]+\/assets(\?.*)?$/, (route) =>
+    route.fulfill({ json: { items: [{ ...PROJECT_ASSET, has_depth: true }], total: 1 } satisfies Wire["AssetPage"] }),
+  );
+  await page.route(/\/api\/projects\/[^/]+\/assets\/asset-1\/depth(\?.*)?$/, (route) =>
+    route.fulfill({
+      json: {
+        asset_id: "asset-1",
+        content_hash: "d".repeat(64),
+        width: 640,
+        height: 480,
+        valid_pixel_count: 300000,
+        min_depth_m: 1,
+        max_depth_m: 10,
+        source,
+        created_at: "2026-12-10T00:00:00.000000Z",
+      },
+    }),
+  );
+  await page.goto(`/projects/${PROJECT}/images`);
+  await page.getByTestId("token-input").fill("a-token");
+  await page.getByTestId("token-submit").click();
+  const value = page.getByTestId("depth-facts-source");
+  await expect(value).toHaveText(source);
+  const facts = page.getByTestId("image-detail-facts");
+  const [scrollWidth, clientWidth] = await facts.evaluate((el) => [el.scrollWidth, el.clientWidth]);
+  expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+});
+
 test("the Images section narrowed by ?batch= shows that batch's images under a chip, and removing it replaces the address", async ({ page }) => {
   await openCold(page, `/projects/${PROJECT}/images?batch=${BATCH}`);
 

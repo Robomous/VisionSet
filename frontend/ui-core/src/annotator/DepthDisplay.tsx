@@ -194,8 +194,8 @@ export function DepthLegend({ display }: { readonly display: DepthDisplay }): JS
       <div className="flex items-center gap-1">
         <h2 className="text-xs font-medium">Depth</h2>
         <InfoTip label="About the depth map" title="Metric depth, in metres" size="sm" testId="depth-units-tip">
-          Distance along the camera&rsquo;s forward (z) axis, not along each pixel&rsquo;s ray. Measured values: not relative,
-          not inverse, not a colour image.
+          Metric depth in metres along the camera&rsquo;s forward (z) axis, not along each pixel&rsquo;s ray. Not relative, not
+          inverse, not a colour image.
         </InfoTip>
         {depth.source !== null && (
           <span className="ml-auto truncate text-muted-foreground" data-testid="depth-source">

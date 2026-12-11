@@ -464,9 +464,24 @@ export function lostDetails(detail: Record<string, unknown> | null): readonly st
   return Array.isArray(uncarried) ? uncarried.filter((one): one is string => typeof one === "string") : [];
 }
 
-/** `"YOLO11 does not write the attributes and confidence these labels hold."` */
+function isDepthFacet(facet: string): boolean {
+  return facet === "depth" || facet === "depth_precision";
+}
+
+/**
+ * `"YOLO11 does not write the attributes and confidence these labels hold."` A depth map is not a
+ * label, so its two facets read on their own: `depth` is not written at all, `depth_precision` is
+ * written rounded to a 256th of a metre.
+ */
 export function describeLostDetails(label: string, details: readonly string[]): string {
-  return `${label} does not write the ${listed(details.map((one) => one.replaceAll("_", " ")))} these labels hold.`;
+  const sentences: string[] = [];
+  const labelFacets = details.filter((one) => !isDepthFacet(one));
+  if (labelFacets.length > 0) {
+    sentences.push(`${label} does not write the ${listed(labelFacets.map((one) => one.replaceAll("_", " ")))} these labels hold.`);
+  }
+  if (details.includes("depth")) sentences.push(`${label} does not write depth maps.`);
+  else if (details.includes("depth_precision")) sentences.push(`${label} rounds depth maps to a 256th of a metre.`);
+  return sentences.join(" ");
 }
 
 function isModalityCompatibility(value: unknown): value is ModalityCompatibility {
@@ -503,7 +518,7 @@ function describeLostAssets(lost: LostAssets): string[] {
 
 /** The lossy consent's title: what kind of loss it asks about. Fog keeps every shape and only hazes tags. */
 export function consentTitle(lost: readonly ClassCompatibility[] | null, assets: LostAssets, details: readonly string[], detailsOnly: boolean): string {
-  if (detailsOnly) return "Some label details cannot be exported";
+  if (detailsOnly) return details.length > 0 && details.every(isDepthFacet) ? "Some details cannot be exported" : "Some label details cannot be exported";
   const hazedOnly =
     lost !== null && lost.length > 0 && lost.every((one) => one.augmented_by === "fog") && assets.untagged === 0 && assets.modalities.length === 0 && details.length === 0;
   return hazedOnly ? "Some tags may not survive the recipe's fog" : "Some shapes cannot be exported";

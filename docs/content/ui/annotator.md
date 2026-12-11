@@ -1408,7 +1408,7 @@ surface.
   same table as the layer with its two ends in metres (*1.50 m*, *12.3 m*), the mapping
   (*Linear · full range of valid pixels*), the hatch swatch named *No measurement*, the source
   when the map names one, and an info glyph that says the unit and the axis: metres along the
-  camera's forward (z) axis, not along each pixel's ray, and measured — not relative, not
+  camera's forward (z) axis, not along each pixel's ray; not relative, not
   inverse, not a colour image. A map with no valid pixel says *No pixel in this map carries a
   measurement.* in the ramp's place and draws only the hatch.
 - **The readout** is the legend's last line: the asset pixel under the pointer and its depth —

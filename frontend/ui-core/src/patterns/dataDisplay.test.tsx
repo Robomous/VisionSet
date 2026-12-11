@@ -328,6 +328,19 @@ describe("ThumbnailGrid", () => {
 });
 
 describe("DescriptionList", () => {
+  it("lets a long unbroken value break inside its column", () => {
+    render(
+      <DescriptionList title="General">
+        <DescriptionRow term="Source" data-testid="source">
+          {`google/tipsv2-b14-dpt@${"a".repeat(40)}`}
+        </DescriptionRow>
+      </DescriptionList>,
+    );
+    const value = screen.getByTestId("source");
+    expect(value.className).toContain("min-w-0");
+    expect(value.className).toContain("break-words");
+  });
+
   it("is a titled, real description list whose rows pair a term with a value", () => {
     render(
       <DescriptionList title="General" aside="2 rows" data-testid="general">
