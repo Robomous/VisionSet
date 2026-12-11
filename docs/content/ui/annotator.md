@@ -390,8 +390,8 @@ absent key reads *Not judged*. It never writes or clears the transcription. A ro
 unread and not unreadable carries a *Needs a transcription* mark in its status and *Not read
 yet* in the form's head, which is how a region proposed by a model without a reading waits for a
 person: correcting it is the same field, with the same undo step. The mark is information only,
-like a required value. This is an editor surface for a designated attribute; nothing here makes
-OCR supported.
+like a required value. The browser enters and corrects the designated attribute; it cannot designate one or remove
+a designation, which a schema file does through REST, the CLI, MCP or the SDK.
 
 **Required is information.** The dot in a row's status and beside an attribute's name (*Needs a
 value* on hover — on the row it names the attributes — and as its accessible name) says a required attribute is empty. Nothing is

@@ -1,25 +1,10 @@
 # A transcription is an attribute of a text region
 
 Status: **accepted** ([#1699](https://github.com/Robomous/VisionSet/issues/1699), under the
-design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). This is a
-decision, not a feature: nothing here makes OCR supported. `LabelKind.TEXT` in
-[`kernel/domain/preprocessing_compatibility.py`](../../../../src/visionset/kernel/domain/preprocessing_compatibility.py)
-stays a gated kind that no geometry carries, and the support pages keep saying so.
-
-Status note: the schema field now exists as `LabelClass.text`
-([#1713](https://github.com/Robomous/VisionSet/issues/1713), see
-[Text regions](../../schemas.md#text-regions)), which settles its name and shape. Nothing else in
-this record changes.
-
-Status note: the augmentation gate is lifted for the operations that cannot falsify a
-transcription ([#1713](https://github.com/Robomous/VisionSet/issues/1713)); a mirror, a
-reorienting transform, an occlusion and any operation that can cut a region are still refused
-over a text class.
-
-Status note: the recognition task and prompt kind exist
-([#1713](https://github.com/Robomous/VisionSet/issues/1713), see
-[model admission](../backend/model-admission.md#text-recognition-candidates)); no checkpoint is
-admitted for it, so no connection is offered it.
+design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)) and
+**implemented** in [#1713](https://github.com/Robomous/VisionSet/issues/1713); see
+[Implementation](#implementation-1713) for what was built. Labeling text regions is supported.
+No recognition checkpoint is admitted, so model-assisted transcription is defined and unavailable.
 
 ## The rule
 
@@ -37,7 +22,7 @@ string attribute. Text is not a geometry kind of its own.** Three consequences h
   happens to be called `text` is a convention, and a convention cannot be read by an exporter,
   a model offer or the augmentation gate. The designation belongs to the schema, so it is
   pinned with the schema version and visible to every surface. The schema field that carries it
-  does not exist yet; it is part of the implementation this decision leaves for later.
+  is `LabelClass.text`.
 
 Reading order, language and legibility are further attributes of the same region (a `select`
 or `boolean`, not a sentinel string). An unreadable or ignore-in-training region is a region
@@ -60,7 +45,7 @@ reading and the two must not be confusable.
   regions named by words; it returns regions of a schema class and never reads a string;
 - lifting the `TEXT` gate in the augmentation resolver while a mirror, a reorienting
   transform or an occlusion would still be applied to a region whose transcription they
-  falsify.
+  falsify. The gate is lifted only for operations that cannot.
 
 ## Why
 
@@ -77,13 +62,35 @@ A model that would produce such a label is offered as a tuple like any other
 its output is a region plus a transcription, so it needs a task and a prompt kind that say so
 before it is listed. Checkpoint admission is separate and unchanged.
 
-## Open questions this page does not settle
+## Implementation (#1713)
 
-- The name and shape of the schema designation, and whether one class may carry more than one
-  transcription (for example a printed and a handwritten reading).
-- The trainer task and export targets for recognition, and which formats can carry a string.
-- The editor control for entering and correcting a transcription.
-- The checkpoint admission of any recognition model.
+Recorded 2026-12-11. The open questions the decision left are settled as follows.
 
-Each is implementation work that needs its own issue after this decision is accepted; none is
-started by this page.
+- **The designation is `LabelClass.text`**, a `TextSpec` naming the class's transcription
+  attribute (a `string`), an optional legibility attribute and an optional reading-order attribute
+  (a `number`). It is pinned with the schema version, serializes only when set, and a release whose
+  classes designate text is manifest version 18. A class carrying `text` may accept only `bbox`,
+  `obb` and `polygon`. One class designates one transcription: a printed and a handwritten reading
+  are two classes.
+- **Legibility is a boolean attribute**, `false` for an unreadable or ignore-in-training region. A
+  `select` is refused, because it cannot say which option means unreadable. The kernel's
+  `read_text_region` is the single reading: unread (`None`), read as empty (`""`) and unreadable are
+  three different states.
+- **`icdar2015` is the first format that carries a transcription.** It reads and writes ICDAR 2015
+  incidental-scene-text ground truth in whole pixels with `###` for an unreadable region. It is
+  lossy and asks consent; a transcription of exactly `###` and one holding a line break are
+  refused. Every other exporter reports `transcription` as uncarried and asks consent before
+  dropping one.
+- **Augmentation lifts the gate only for operations that cannot falsify a reading.** A mirror, a
+  reorienting transform, an occlusion and any operation that can cut a region are refused over a
+  text class with `semantics_unrepresentable`, and `allow_lossy` does not lift it.
+- **The editor** has a transcription field, an *unreadable* switch and a *Needs a transcription*
+  mark for a region lacking a reading. REST, the CLI and MCP read and write the same attributes
+  with no operation of their own.
+- **Recognition is a task with no admitted checkpoint.** `text_recognize` and its prompt kind are
+  defined, distinct from `text_detect`, and a recognition run writes into the designated
+  attribute; no checkpoint is admitted, so no connection is offered it.
+
+Still not built: a trainer task and export target for recognition, a run of the ICDAR evaluation
+scripts against an export, and an editor control to designate or remove a designation (a schema
+file does both).

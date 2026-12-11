@@ -350,8 +350,8 @@ other format reports `transcription` uncarried and asks consent whenever a label
 of such a class ([releases](releases.md#the-icdar-2015-format)); `icdar2015` is the one that does,
 and it reads one back. Augmentation refuses the operations that would falsify a transcription
 ([preprocessing](preprocessing.md)), and a text-recognition run writes into the designated
-attribute ([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)), though no checkpoint is admitted for one;
-VisionSet does not support OCR. See
+attribute ([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)), though no checkpoint is admitted for one, so no model suggests a
+transcription. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
 **Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a

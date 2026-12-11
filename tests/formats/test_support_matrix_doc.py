@@ -44,6 +44,7 @@ TASKS: dict[str, tuple[set[str], str]] = {
     "Point-cloud 3D polylines": ({"polyline_3d"}, "point_cloud"),
     "Calibrated image 3D cuboids": ({"cuboid_3d"}, "image"),
     "Depth": (set(), "image"),
+    "Text regions (OCR labeling)": ({"bbox", "obb", "polygon"}, "image"),
 }
 # Tasks stored as a per-asset raster rather than a geometry: a format carries one by
 # declaring that it reads or writes that raster.
