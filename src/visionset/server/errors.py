@@ -133,6 +133,8 @@ from visionset.kernel import (
     JobFinished,
     JobNotComplete,
     JobNotFound,
+    KeyframeClassMismatch,
+    KeyframeSourceMismatch,
     KeypointCountMismatch,
     KeypointSkeletonMismatch,
     LabelClassNotInSchema,
@@ -546,6 +548,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # annotation's class, and the identical request succeeds.
     TrackExternalIdTaken: _Http(409),
     TrackClassMismatch: _Http(409),
+    KeyframeClassMismatch: _Http(409),
     TrackGeometryMismatch: _Http(409),
     OccurrenceAlreadyObserved: _Http(409),
     AnnotationAlreadyObserved: _Http(409),
@@ -648,6 +651,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     # makes the same track request fit.
     SourceNotSequence: _Http(422),
     TrackSourceMismatch: _Http(422),
+    KeyframeSourceMismatch: _Http(422),
     AnnotationNotAtOccurrence: _Http(422),
     TrackMergeWithItself: _Http(422),
     # --- 413: the request is larger than this server will read -------------

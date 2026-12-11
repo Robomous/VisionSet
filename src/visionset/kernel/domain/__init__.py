@@ -376,6 +376,7 @@ from visionset.kernel.domain.job import (
     Liveness,
     RunFence,
 )
+from visionset.kernel.domain.keyframe import Keyframe, annotation_revision
 from visionset.kernel.domain.media import (
     MEDIA_TYPES,
     OCTET_STREAM,
@@ -1301,6 +1302,8 @@ __all__ = [
     "Fold",
     "FrameOccurrence",
     "ObservedFrame",
+    "Keyframe",
+    "annotation_revision",
     "Track",
     "TrackDetail",
     "track_geometry_kind",

@@ -976,6 +976,14 @@ class TrackSourceMismatch(VisionSetError):
     """
 
 
+class KeyframeSourceMismatch(VisionSetError):
+    """A keyframe was asked of an occurrence that belongs to another source than the one named."""
+
+
+class KeyframeClassMismatch(VisionSetError):
+    """A keyframe was asked for one class and the annotation at the occurrence is another."""
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 
