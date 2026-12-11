@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import hashlib
+import sys
 from pathlib import Path
 
 import pytest
-from tests.packaging._wheel import _checked, verify_checksum
+from tests.packaging._wheel import _checked, run_checked, verify_checksum
 
 NAME = "visionset-0.0.0-py3-none-any.whl"
 
@@ -47,3 +48,13 @@ def test_a_missing_sums_file_is_an_error_only_when_required(tmp_path: Path) -> N
     assert _checked(wheel, required=False) == wheel
     with pytest.raises(RuntimeError, match="SHA256SUMS is missing"):
         _checked(wheel, required=True)
+
+
+def test_a_failing_command_reports_its_stderr_and_stdout() -> None:
+    script = "import sys; print('out-marker'); print('err-marker', file=sys.stderr); sys.exit(3)"
+    with pytest.raises(AssertionError) as failure:
+        run_checked([sys.executable, "-c", script])
+    message = str(failure.value)
+    assert "exited 3" in message
+    assert "err-marker" in message
+    assert "out-marker" in message
