@@ -62,10 +62,12 @@ evidence ids and no `target` report.
 - **A depth map is measured or estimated by one model, never drawn.** An image asset carries
   one metric z-depth map, and attaching another replaces it; more than one layer per asset is not
   supported. One depth model is admitted, TIPSv2 B/14 DPT: trained indoors on NYU Depth V2, it
-  answers within 0.001 to 10 m whatever the scene, so an outdoor picture's map is wrong, and its
+  answers within 0.001 to 10 m whatever the scene, so an outdoor picture's map is wrong; it
+  assumes the Kinect's field of view, so a camera with another focal length is mis-scaled; its
   answer is resampled bilinearly from 256 by 256 to the picture, which blends distances across an
   edge (reported as `model_resampled`). Its map is the model's estimate, named by its source, not a
-  measurement, and nothing keeps it out of a release. It runs on the server through REST, the CLI
+  measurement, and nothing keeps it out of a release. Estimating replaces any map the asset holds,
+  a measured one included, as attaching does. It runs on the server through REST, the CLI
   and MCP, never as a pre-label. The browser views a map, on a linear ramp over the full range of its valid
   pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit,
   attach or estimate one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview

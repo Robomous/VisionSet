@@ -180,8 +180,8 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   [model admission](../backend/model-admission.md#depth-candidates).
 - **Every surface estimates through the one function.** `POST .../assets/{asset_id}/depth/estimate`,
   `visionset depth estimate` and the MCP `estimate_depth` tool call `estimate_depth` and answer
-  what an attach answers: the stored descriptor and its `losses`. The browser shows the map it
-  attaches and does not estimate one.
+  what an attach answers: the stored descriptor and its `losses`. Like an attach, an estimate
+  replaces any map the asset holds, a measured one included. The browser shows the map it attaches and does not estimate one.
 - **An estimate is labelled, not reviewed.** A model's map is not measured ground truth, and it
   is attached as the model's estimate: its `source` is `<model_id>@<revision>`, which the live
   descriptor, a release's manifest (and `verify`), and the `depth.json` an export writes all carry,
@@ -199,7 +199,7 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   ([depth candidates](../backend/model-admission.md#depth-candidates)), and any outdoor metric
   checkpoint: the admitted one is trained indoors and answers within 10 m.
 - An origin the store records for a depth map (measured or estimated) that a release could gate
-  on, beyond the free-text `source`.
+  on, beyond the free-text `source`, and that could refuse an estimate over a measured map.
 
 Each is implementation work that needs its own issue; none is started by this page.
 The companion decision for text is
