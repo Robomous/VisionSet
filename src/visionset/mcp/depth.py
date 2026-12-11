@@ -8,6 +8,7 @@ descriptor says what they measure.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from pydantic import Field
 
 from visionset import wire
 from visionset.kernel.domain import DepthConvention
+from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import DepthService, ProjectService
 from visionset.mcp._errors import Refusal, refused
 from visionset.mcp._resolve import ProjectRef, identifier
@@ -80,10 +82,19 @@ def set_depth(
     `set_calibration` first. Every conversion made on the way in is listed in
     `losses`; empty means the stored map holds the supplied values.
     """
-    file = Path(path).expanduser()
+    if names_a_protocol(path):
+        return refused(f"{path!r} is a URL or protocol, not a path to a file on this machine")
+    file = Path(path).expanduser().resolve()
+    if not file.exists():
+        return refused(f"no such path: {file}")
     if not file.is_file():
-        return refused(f"{path} is not a file on this machine")
-    data = file.read_bytes()
+        return refused(f"{file} is not a file on this machine")
+    if not os.access(file, os.R_OK):
+        return refused("permission denied: this process cannot read that file")
+    try:
+        data = file.read_bytes()
+    except OSError as exc:
+        return refused(f"{file} could not be read: {exc.strerror or exc.__class__.__name__}")
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
         aid = identifier(asset_id, what="asset_id")

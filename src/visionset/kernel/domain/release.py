@@ -1927,7 +1927,8 @@ class ExportFacet(StrEnum):
     #: dropping ``VERTEX_VISIBILITY`` whole is reported for that alone.
     UNJUDGED_VERTICES = "unjudged_vertices"
     #: An image's depth map, which a format declaring no ``writes_depth`` drops,
-    #: as does any export through a pre-processing recipe.
+    #: as does an export through a pre-processing recipe with a step that
+    #: cannot carry one; a recipe that carries every map is only noted.
     DEPTH = "depth"
     #: A depth map's exact float32 metres, which a format quantising depth rounds.
     DEPTH_PRECISION = "depth_precision"

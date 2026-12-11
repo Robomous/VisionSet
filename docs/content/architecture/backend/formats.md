@@ -131,8 +131,8 @@ the optional `writes_depth`, `exact` or `quantised`, read through `depth_writing
 then set `carries_depth`, and a target carries at least one geometry or depth maps. It reads each
 map's VSDEPTH1 bytes through `content` under the manifest's `depth.content_hash`; those reads are
 not counted as pictures. The compatibility report adds the `depth` facet to `uncarried` when a
-release holds a map and the format writes none, or a pre-processing recipe runs, and
-`depth_precision` when the format quantises, whatever the format's `lossy`; both ask consent. A
+release holds a map and the format writes none, or a pre-processing recipe has a step that drops
+it (a recipe carrying every map only adds a note), and `depth_precision` when the format quantises, whatever the format's `lossy`; both ask consent. A
 format writing depth is not refused as writing no label when the release holds a map.
 
 Two formats ship, chosen because they are the two shapes depth ground truth is exchanged in: a

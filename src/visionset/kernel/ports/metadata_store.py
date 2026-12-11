@@ -128,6 +128,10 @@ class AssetDepthRepository(Protocol):
 
     def get(self, asset_id: UUID) -> AssetDepth | None: ...
 
+    def get_many(self, asset_ids: Sequence[UUID]) -> dict[UUID, AssetDepth]:
+        """The descriptors of those assets that carry one, keyed by asset id, in one read."""
+        ...
+
     def put(self, depth: AssetDepth) -> AssetDepth:
         """Store the descriptor, replacing the one the asset carried, if any."""
         ...

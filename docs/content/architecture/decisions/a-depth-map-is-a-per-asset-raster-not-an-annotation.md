@@ -98,8 +98,8 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   asks consent. Both lay a `depth.json` descriptor stating unit, axis and encoding beside the
   pictures, and both read their own output back.
 - **A depth map is a facet of the compatibility report**, not a geometry: `depth` when a release
-  holds one and the format writes none, or a pre-processing recipe runs; `depth_precision` when the
-  format quantises. Both ask consent whatever the format's `lossy`. A release with no depth map
+  holds one and the format writes none, or a pre-processing recipe has a step that drops it (a
+  recipe that carries every map only adds a note); `depth_precision` when the format quantises. Both ask consent whatever the format's `lossy`. A release with no depth map
   reports and exports exactly as before.
 - **Import reads z-depth only.** A source stating ray distance is refused, because an asset the
   import creates has no calibration to convert it with; counts are read at the stated scale, and

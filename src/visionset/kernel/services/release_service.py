@@ -1436,6 +1436,7 @@ def frozen_assets(
         CalibrationResolutionMismatch: its calibration was measured at another size.
     """
     positions = _clip_frames(uow, {asset.project_id for asset in assets}) if clip_frames else {}
+    depths = uow.asset_depths.get_many([asset.id for asset in assets])
     built = []
     for asset in assets:
         annotations = uow.annotations.list(asset.id)
@@ -1450,7 +1451,7 @@ def frozen_assets(
             geometry_needs_scan_frame(a.geometry, modality=asset.modality) for a in annotations
         ):
             frame = require_scan_frame(asset, source)
-        depth = uow.asset_depths.get(asset.id)
+        depth = depths.get(asset.id)
         built.append(
             ManifestAsset(
                 asset_id=asset.id,

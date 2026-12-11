@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import text
+from tests.fixtures.store_reads import executed_statements
 from tests.kernel.test_point_cloud_modality import SCAN
 from tests.kernel.test_release_service import Fixture
 from tests.kernel.test_release_tracks import _asset
@@ -34,9 +35,12 @@ from visionset.kernel.domain import (
     DEPTH_MANIFEST_VERSION,
     MANIFEST_VERSION,
     SEQUENCE_SPLIT_MANIFEST_VERSION,
+    Annotation,
     Asset,
     AssetDepth,
+    BboxGeometry,
     DepthRaster,
+    LabelClass,
     Manifest,
     ManifestAsset,
     ManifestDepth,
@@ -46,7 +50,17 @@ from visionset.kernel.domain import (
     manifest_version_for,
     sha256_hex,
 )
-from visionset.kernel.services import DepthService, ProjectService, WorkspaceService
+from visionset.kernel.services import (
+    AnnotationService,
+    BatchService,
+    DatasetService,
+    DepthService,
+    JobService,
+    ProjectService,
+    ReleaseService,
+    SchemaService,
+    WorkspaceService,
+)
 
 
 def _raster(width: int = 4, height: int = 3, fill: float = 2.5) -> DepthRaster:
@@ -451,6 +465,23 @@ def test_a_release_freezes_the_depth_an_asset_carries(tmp_path: Path) -> None:
     fixture.close()
 
 
+def test_publishing_reads_every_depth_descriptor_in_one_statement(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, assets=3)
+    dataset_id = fixture.ready()
+    DepthService(fixture.workspace).attach(
+        fixture.project.id, fixture.asset_ids[1], _raster(640, 480, 4.0)
+    )
+
+    with executed_statements() as statements:
+        release = fixture.releases.publish(dataset_id, "v1")
+
+    depth_reads = [one for one in statements if one.lstrip().startswith("SELECT asset_depth.")]
+    assert len(depth_reads) == 1
+    carrying = [a.asset_id for a in fixture.releases.manifest(release.id).assets if a.depth]
+    assert carrying == [fixture.asset_ids[1]]
+    fixture.close()
+
+
 def test_a_release_without_depth_is_the_document_it_always_was(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, assets=2)
     dataset_id = fixture.ready()
@@ -465,6 +496,64 @@ def test_a_release_without_depth_is_the_document_it_always_was(tmp_path: Path) -
     assert fixture.releases.manifest(before.id).manifest_version == 3
     assert b"depth" not in fixture.blob_path(before.manifest_hash).read_bytes()
     fixture.close()
+
+
+DEPTH_FREE_RELEASE_HASH = "498aed55079ede47f4c84dcfa91f596fff3e6b203206e5524bdacbd676ee9a07"
+
+
+def test_a_depth_free_release_publishes_the_bytes_it_did_before_depth_existed(
+    tmp_path: Path,
+) -> None:
+    """Golden, published by the build before #1714 from the same fixed workspace."""
+    workspace = WorkspaceService.init(tmp_path / "ws")
+    project = ProjectService(workspace).create("golden")
+    SchemaService(workspace).create_version(
+        project.id, [LabelClass(name="sign", geometries=["bbox"])]
+    )
+    ids = []
+    for index in range(3):
+        content_hash = workspace.blob_store.put(BytesIO(f"golden-{index}".encode()))
+        with workspace.unit_of_work() as uow:
+            asset = Asset(
+                id=UUID(int=index + 1),
+                project_id=project.id,
+                content_hash=content_hash,
+                uri=f"/in/{index}.png",
+                width=640,
+                height=480,
+            )
+            ids.append(uow.assets.add(asset).id)
+    batches = BatchService(workspace)
+    batch = batches.create(project.id, "b", ids)
+    batches.approve(batch.id)
+    (job,) = batches.jobs(batch.id)
+    batches.start(batch.id)
+    JobService(workspace).start(job.id)
+    for index, asset_id in enumerate(ids):
+        box = BboxGeometry(x=1.0 + index, y=2.0, width=30.0, height=40.0)
+        AnnotationService(workspace).add(
+            job.id,
+            [
+                Annotation(
+                    id=UUID(int=100 + index),
+                    asset_id=asset_id,
+                    label_class="sign",
+                    schema_version=1,
+                    geometry=box,
+                    provenance="human",
+                )
+            ],
+        )
+    JobService(workspace).complete(job.id)
+    batches.complete(batch.id)
+    DatasetService(workspace).promote(batch.id)
+    releases = ReleaseService(workspace)
+
+    release = releases.publish(ProjectService(workspace).get_dataset(project.id).id, "v1")
+
+    assert release.manifest_hash == DEPTH_FREE_RELEASE_HASH
+    assert releases.manifest(release.id).manifest_version == 3
+    workspace.close()
 
 
 def test_changing_the_live_depth_leaves_a_published_release_alone(tmp_path: Path) -> None:

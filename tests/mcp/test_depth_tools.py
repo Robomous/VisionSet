@@ -83,17 +83,52 @@ def test_a_ray_map_is_converted_once_a_calibration_is_set(
     )
 
 
+@pytest.mark.parametrize(
+    ("given", "message"),
+    [
+        ("missing", "no such path: "),
+        (".", "is not a file"),
+        ("https://example.com/depth.png", "URL or protocol"),
+    ],
+    ids=["missing", "directory", "url"],
+)
 def test_a_path_that_is_no_file_is_refused_before_the_workspace_is_read(
-    rig: tuple[str, str], tmp_path: Path
+    rig: tuple[str, str], tmp_path: Path, given: str, message: str
 ) -> None:
     named, asset_id = rig
+    path = given if "://" in given else str(tmp_path / given)
 
-    refused = error(
-        call("set_depth", project=named, asset_id=asset_id, path=str(tmp_path / "missing"))
-    )
+    refused = error(call("set_depth", project=named, asset_id=asset_id, path=path))
 
     assert refused["code"] == "VALIDATION_ERROR"
-    assert "not a file" in refused["message"]
+    assert message in refused["message"]
+
+
+def test_a_relative_path_is_named_resolved_in_a_refusal(
+    rig: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named, asset_id = rig
+    monkeypatch.chdir(tmp_path)
+
+    refused = error(call("set_depth", project=named, asset_id=asset_id, path="missing"))
+
+    assert refused["message"] == f"no such path: {tmp_path.resolve() / 'missing'}"
+
+
+def test_a_file_that_fails_to_read_is_a_typed_refusal(
+    rig: tuple[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named, asset_id = rig
+    path = _vsdepth(tmp_path)
+
+    def unreadable(self: Path) -> bytes:
+        raise OSError(5, "Input/output error")
+
+    monkeypatch.setattr(Path, "read_bytes", unreadable)
+    refused = error(call("set_depth", project=named, asset_id=asset_id, path=path))
+
+    assert refused["code"] == "VALIDATION_ERROR"
+    assert "could not be read: Input/output error" in refused["message"]
 
 
 def test_a_scale_for_metres_is_refused(rig: tuple[str, str], tmp_path: Path) -> None:

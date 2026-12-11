@@ -318,13 +318,14 @@ class AssetRow(Base):
     uri: Mapped[str] = mapped_column(String, nullable=False)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # ``asset`` is the table a migration can only ever *alter*: five tables carry
+    # ``asset`` is the table a migration can only ever *alter*: six tables carry
     # ``ON DELETE CASCADE`` keys into it (``batch_asset``, ``annotation``,
-    # ``dataset_member``, ``annotation_job_asset``, ``frame_occurrence``), and
-    # under ``PRAGMA foreign_keys = ON`` a ``DROP TABLE`` runs an implicit
-    # ``DELETE`` that takes all five silently. So a column added here arrives by ``ALTER``,
-    # goes last, and cannot carry a foreign key — the seven below are in that
-    # position already, and ``source_id`` says what the last part costs.
+    # ``dataset_member``, ``annotation_job_asset``, ``frame_occurrence``,
+    # ``asset_depth``), and under ``PRAGMA foreign_keys = ON`` a ``DROP TABLE``
+    # runs an implicit ``DELETE`` that takes all six silently. So a column added
+    # here arrives by ``ALTER``, goes last, and cannot carry a foreign key — the
+    # seven below are in that position already, and ``source_id`` says what the
+    # last part costs.
     #: The decoded format, never the filename's suffix.
     format: Mapped[str | None] = mapped_column(String, nullable=True)
     #: The source these bytes were *first* seen in.

@@ -535,6 +535,18 @@ class SqlAssetDepthRepository:
         row = self._session.get(t.AssetDepthRow, asset_id)
         return None if row is None else m.asset_depth_to_domain(row)
 
+    def get_many(self, asset_ids: Sequence[UUID]) -> dict[UUID, AssetDepth]:
+        wanted = list(dict.fromkeys(asset_ids))
+        found: dict[UUID, AssetDepth] = {}
+        for start in range(0, len(wanted), _IN_CLAUSE_LIMIT):
+            rows = self._session.scalars(
+                select(t.AssetDepthRow).where(
+                    t.AssetDepthRow.asset_id.in_(wanted[start : start + _IN_CLAUSE_LIMIT])
+                )
+            )
+            found.update((row.asset_id, m.asset_depth_to_domain(row)) for row in rows)
+        return found
+
     def put(self, depth: AssetDepth) -> AssetDepth:
         self._session.merge(m.asset_depth_to_row(depth))
         try:
