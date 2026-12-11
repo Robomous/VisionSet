@@ -7,6 +7,11 @@ the keyframes whose asset the job carries at a progress a track may observe
 (``unannotated`` or ``annotated``) gets one proposal; the rest are reported as
 skipped. The keyframes themselves are never proposed, edited or moved.
 
+``review`` reads the status of proposals already made, from one snapshot, and
+writes nothing: a stored label is ``accepted``, a proposal the keyframes no
+longer give is ``stale``, one the caller holds as rejected is ``rejected``, and
+the rest are ``pending``.
+
 ``accept`` derives the proposals again inside its own transaction and stores
 the selected ones only if each is still exactly what interpolating the same
 keyframes gives now, through ``add``, so the pinned schema, writable progress
@@ -22,7 +27,7 @@ else.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -35,6 +40,8 @@ from visionset.kernel.domain import (
     InterpolationProposal,
     InterpolationProposalSet,
     Keyframe,
+    ProposalStatus,
+    ProposalVerdict,
     SequenceRange,
     SkippedOccurrence,
     annotation_revision,
@@ -77,7 +84,7 @@ class InterpolationAcceptance:
 
 
 class InterpolationService:
-    """Propose and accept geometry interpolated between two keyframes of one sequence."""
+    """Propose, review and accept geometry interpolated between two keyframes of one sequence."""
 
     def __init__(self, workspace: WorkspaceService) -> None:
         self._workspace = workspace
@@ -161,7 +168,9 @@ class InterpolationService:
             InvalidAnnotation: a proposal does not satisfy the pinned version.
             StaleWrite: an asset moved between this call's read and its write.
         """
-        selected = list({proposal.id: proposal for proposal in proposals}.values())
+        selected = _distinct(proposals)
+        if not selected:
+            raise ProposalMismatch("no proposal was selected; select at least one to accept")
         _require_recognised(job_id, origin, selected)
 
         with self._workspace.unit_of_work() as uow:
@@ -193,11 +202,7 @@ class InterpolationService:
                         "it is gone, its asset's content changed, or its progress no longer "
                         "takes a label; propose again"
                     )
-            stored = {
-                annotation.id
-                for asset_id in {proposal.asset_id for proposal in selected}
-                for annotation in uow.annotations.list(asset_id)
-            }
+            stored = _stored_ids(uow, selected)
             fresh = [_annotation(origin, one) for one in selected if one.id not in stored]
             written = self._annotations.add_in(uow, job, batch, fresh) if fresh else []
 
@@ -206,6 +211,99 @@ class InterpolationService:
         return InterpolationAcceptance(
             written=tuple(written), already_accepted=len(selected) - len(fresh)
         )
+
+    def review(
+        self,
+        job_id: UUID,
+        origin: InterpolationOrigin,
+        proposals: Sequence[InterpolationProposal],
+        rejected: Collection[UUID] = (),
+    ) -> tuple[ProposalVerdict, ...]:
+        """Where each distinct proposal stands, in input order; nothing is written or stored.
+
+        ``accepted`` when a label is already stored under the proposal's id, which
+        wins over every other status and is never undone here. Otherwise ``stale``
+        when interpolating the same keyframes now gives another origin or does not
+        give the proposal, ``rejected`` when its id is in ``rejected``, else
+        ``pending``. A rejection is the caller's: ``rejected`` is never stored, so
+        a proposal left unselected by a partial acceptance is ``pending`` again.
+
+        Raises:
+            ProposalMismatch: ``origin`` names another job, or a proposal is not,
+                unchanged, one proposed against it.
+            JobNotFound: no such job in this workspace.
+            WorkspaceCorrupt: the job's task group is gone, or the open batch has
+                no pinned schema version.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            FrameOccurrenceNotFound: a keyframe's occurrence is gone.
+            KeyframeSourceMismatch: the keyframes are occurrences of two sources.
+            InvalidSequenceRange: the origin's keyframes are not in order, or the
+                span covers more occurrences than one run may.
+            AnnotationNotFound: a keyframe's annotation is gone.
+            AnnotationNotAtOccurrence: a keyframe's annotation sits on another asset.
+            AssetNotInJob: the job does not carry a keyframe's asset.
+            AssetNotJudged: a keyframe's asset is ``unannotated`` or ``pre_labeled``.
+            AssetNotWritable: a keyframe's asset was skipped.
+            KeyframeClassMismatch: a keyframe's label changed class.
+            KeyframesNotInterpolable: a keyframe's geometry changed type.
+        """
+        distinct = _distinct(proposals)
+        _require_recognised(job_id, origin, distinct)
+        held = set(rejected)
+
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            job = self._jobs.require_job(uow, job_id)
+            batch = self._jobs.require_open_batch(uow, job)
+            self._jobs.require_open_job(job)
+            if batch.schema_version is None:
+                raise WorkspaceCorrupt(f"open batch {batch.id} has no pinned schema version")
+            stored = _stored_ids(uow, distinct)
+            try:
+                current = _derive(
+                    uow,
+                    self._annotations,
+                    job,
+                    batch.project_id,
+                    batch.schema_version,
+                    origin.start,
+                    origin.end,
+                )
+            except ProposalStale:
+                derivable: set[UUID] = set()
+            else:
+                derivable = (
+                    {one.id for one in current.proposals} if current.origin == origin else set()
+                )
+
+        return tuple(
+            ProposalVerdict(one.id, _status(one.id, stored, derivable, held)) for one in distinct
+        )
+
+
+def _distinct(proposals: Sequence[InterpolationProposal]) -> list[InterpolationProposal]:
+    return list({proposal.id: proposal for proposal in proposals}.values())
+
+
+def _stored_ids(uow: UnitOfWork, proposals: Sequence[InterpolationProposal]) -> set[UUID]:
+    return {
+        annotation.id
+        for asset_id in {proposal.asset_id for proposal in proposals}
+        for annotation in uow.annotations.list(asset_id)
+    }
+
+
+def _status(
+    proposal_id: UUID, stored: set[UUID], derivable: set[UUID], rejected: set[UUID]
+) -> ProposalStatus:
+    if proposal_id in stored:
+        return ProposalStatus.ACCEPTED
+    if proposal_id not in derivable:
+        return ProposalStatus.STALE
+    if proposal_id in rejected:
+        return ProposalStatus.REJECTED
+    return ProposalStatus.PENDING
 
 
 def _span(
@@ -352,8 +450,6 @@ def _keyframe(occurrence: FrameOccurrence, annotation: Annotation) -> Keyframe:
 def _require_recognised(
     job_id: UUID, origin: InterpolationOrigin, proposals: list[InterpolationProposal]
 ) -> None:
-    if not proposals:
-        raise ProposalMismatch("no proposal was selected; select at least one to accept")
     if origin.job_id != job_id:
         raise ProposalMismatch(
             f"these proposals were made for job {origin.job_id}, not job {job_id}; "

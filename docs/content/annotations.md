@@ -819,6 +819,15 @@ the class, the pinned version, the proposal's geometry and attributes, so every 
 write applies and its asset lands `annotated`. Accepting the same proposal again finds it stored
 and counts it in `already_accepted`. Nothing stored is replaced or deleted.
 
+`InterpolationService.review(job_id, origin, proposals, rejected=())` (kernel only, like `propose`)
+reads, from one snapshot and without writing, where each distinct proposal stands, in input order:
+`accepted` when a label is stored under its id (this wins over every other status, even a
+rejection, and is never undone), `stale` when deriving the same keyframes now gives another origin
+or not that proposal, `rejected` when its id is in the `rejected` the caller passes, otherwise
+`pending`. A rejection is the caller's and is not persisted, so the unselected remainder of a
+partial acceptance is `pending` again unless the caller still holds it as rejected. It refuses an
+edited proposal or another job's origin as `accept` does (`PROPOSAL_MISMATCH`).
+
 **An accepted interpolation is a person's label.** It is written with `provenance="human"` and no
 `inference` record, because a person accepted it and no model made it. Nothing on the stored label
 says it was interpolated: `Provenance` has no such value, and adding one would change the wire
