@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 import pytest
 
 from visionset.kernel.domain import (
@@ -14,14 +16,16 @@ from visionset.kernel.domain import (
 
 
 def _word(
-    legibility: str | None = "legible", kind: str = "boolean", order: str | None = "order"
+    legibility: str | None = "legible",
+    kind: Literal["boolean", "select"] = "boolean",
+    order: str | None = "order",
 ) -> LabelClass:
     attributes = [Attribute(name="text", kind="string")]
     if legibility is not None:
         attributes.append(
             Attribute(
                 name=legibility, kind=kind, options=("yes", "no") if kind == "select" else None
-            )  # type: ignore[arg-type]
+            )
         )
     if order is not None:
         attributes.append(Attribute(name=order, kind="number"))
