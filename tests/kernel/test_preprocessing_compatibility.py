@@ -212,7 +212,7 @@ TARGETS: tuple[Task | None, ...] = (
 
 GATED = {LabelKind.PANOPTIC}
 
-#: The ops that leave a text region valid and its transcription false, by hand.
+#: The ops that mirror, turn or hide part of the frame; one that can cut a box falsifies too.
 FALSIFYING = {
     AugmentOp.HFLIP,
     AugmentOp.VFLIP,
@@ -235,7 +235,7 @@ def _expected(
         return _expected(LabelKind.MASK, op, task)
     if kind is LabelKind.TEXT:
         reasons, verdict = _expected(LabelKind.BBOX, op, task)
-        if op not in FALSIFYING:
+        if op not in FALSIFYING and LabelKind.BBOX not in CUTTABLE.get(op, frozenset()):
             return reasons, verdict
         refusing = tuple(reason for reason in reasons if reason is not L)
         return (*refusing, S, *(reason for reason in reasons if reason is L)), Verdict.REFUSED

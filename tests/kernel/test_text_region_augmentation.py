@@ -25,6 +25,8 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     ReasonCode,
     RecipeSpec,
+    ResizeStep,
+    ResizeStrategy,
     SplitAssignment,
     TextSpec,
     Verdict,
@@ -52,13 +54,21 @@ FALSIFYING = (
     AugmentOp.ROTATE,
     AugmentOp.COARSE_DROPOUT,
 )
+CUTTING = (
+    AugmentOp.TRANSLATE,
+    AugmentOp.ZOOM,
+    AugmentOp.SHEAR,
+    AugmentOp.RANDOM_CROP,
+    AugmentOp.RANDOM_RESIZED_CROP,
+    AugmentOp.OBJECT_SAFE_CROP,
+    AugmentOp.MOSAIC,
+)
 HARMLESS = (
     AugmentOp.BRIGHTNESS_CONTRAST,
     AugmentOp.GAUSSIAN_BLUR,
     AugmentOp.NOISE,
     AugmentOp.JPEG,
-    AugmentOp.TRANSLATE,
-    AugmentOp.ZOOM,
+    AugmentOp.DOWNSCALE,
 )
 
 
@@ -123,17 +133,56 @@ def test_a_recipe_mixing_both_is_refused_for_the_text_class_alone() -> None:
     assert [(one.step, one.label_class) for one in resolution.refusals()] == [("hflip", "word")]
 
 
-def test_a_cutting_operation_over_text_asks_for_consent_like_any_region() -> None:
-    resolution = _resolve(AugmentOp.TRANSLATE, carried=_carried(("word", GeometryType.OBB, True)))
+@pytest.mark.parametrize("op", CUTTING)
+def test_an_operation_that_can_cut_a_region_is_refused_over_a_text_class(op: AugmentOp) -> None:
+    resolution = _resolve(op, carried=_carried(("word", GeometryType.BBOX, True)))
 
-    (entry,) = resolution.entries
-    assert entry.verdict is Verdict.CONDITIONAL
+    (entry,) = [one for one in resolution.entries if one.label_class == "word"]
+    assert entry.verdict is Verdict.REFUSED
+    assert ReasonCode.SEMANTICS_UNREPRESENTABLE in entry.reasons
+    assert "falsify" in entry.message
+
+
+@pytest.mark.parametrize("op", CUTTING)
+def test_a_cutting_operation_over_a_plain_box_still_only_asks_consent(op: AugmentOp) -> None:
+    resolution = _resolve(op, carried=_carried(("sign", GeometryType.BBOX, False)))
+
+    assert ReasonCode.SEMANTICS_UNREPRESENTABLE not in resolution.reasons()
+
+
+@pytest.mark.parametrize("strategy", [ResizeStrategy.FILL, ResizeStrategy.CENTER_CROP])
+def test_a_cropping_resize_is_refused_over_a_text_class(strategy: ResizeStrategy) -> None:
+    recipe = RecipeSpec(target=None, steps=(ResizeStep(width=64, height=64, strategy=strategy),))
+    resolution = resolve_augmentation(recipe, _carried(("word", GeometryType.BBOX, True)))
+
+    (entry,) = [one for one in resolution.entries if one.label_class == "word"]
+    assert entry.verdict is Verdict.REFUSED
+    assert ReasonCode.SEMANTICS_UNREPRESENTABLE in entry.reasons
+
+
+def test_a_resize_that_keeps_the_whole_frame_runs_over_a_text_class() -> None:
+    recipe = RecipeSpec(
+        target=None,
+        steps=(ResizeStep(width=64, height=64, strategy=ResizeStrategy.STRETCH),),
+    )
+    resolution = resolve_augmentation(recipe, _carried(("word", GeometryType.BBOX, True)))
+
+    assert not resolution.refusals()
+
+
+def test_perspective_is_refused_over_a_text_class_by_its_geometry() -> None:
+    resolution = _resolve(
+        AugmentOp.PERSPECTIVE, carried=_carried(("word", GeometryType.BBOX, True))
+    )
+
+    assert ReasonCode.GEOMETRY_UNSUPPORTED in resolution.reasons()
+    assert resolution.refusals()
 
 
 def test_the_published_text_row_is_the_box_row_with_falsifying_operations_refused() -> None:
     cells = {(one.kind, one.op): one for one in augmentation_matrix()}
 
-    for op in FALSIFYING:
+    for op in (*FALSIFYING, *CUTTING):
         cell = cells[LabelKind.TEXT, op.value]
         assert cell.verdict is Verdict.REFUSED
         assert ReasonCode.SEMANTICS_UNREPRESENTABLE in cell.reasons

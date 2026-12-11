@@ -29,7 +29,8 @@ a kind no geometry carries yet; it is a row of the table, refused for every
 operation but the few :data:`PLAIN_OPERATIONS` lists, so a reader sees it gated
 rather than absent. A text label is carried by a class that designates a transcription, as
 the box, rotated box or polygon it is drawn as, and is refused the operations that mirror,
-reorient or occlude, because each leaves the region valid and its transcription false.
+reorient, occlude or can cut a region, because each leaves the region valid and its
+transcription false.
 An export whose format writes a geometry *as* a gated kind - a mask written as a panoptic
 segment - says so with ``judged_as``, and its labels are then judged as the published row
 says, before anything is written.
@@ -151,6 +152,9 @@ _FALSIFYING_SEMANTICS: Final[Mapping[LabelKind, frozenset[SemanticEffect]]] = {
     ),
 }
 """The effects that make a carried label's attribute false while the label stays valid."""
+
+_CLIP_FALSIFIED: Final[frozenset[LabelKind]] = frozenset({LabelKind.TEXT})
+"""Kinds whose attribute is false once a region is cut, so any operation that may cut is refused."""
 
 PLAIN_OPERATIONS: Final[Mapping[LabelKind, frozenset[AugmentOp]]] = {
     LabelKind.PANOPTIC: frozenset(
@@ -375,7 +379,18 @@ def _refuse_falsifying(judged: _Judged, operation: AugmentOperation, kind: Label
             f"{operation.op.value} {operation.semantics.value} the picture, which would "
             f"falsify the transcription of a {kind.value} label",
         )
+    elif kind in _CLIP_FALSIFIED and any(
+        reason is ReasonCode.LOSS_REQUIRES_CONSENT for reason, _ in judged.conditional
+    ):
+        judged.refuse(ReasonCode.SEMANTICS_UNREPRESENTABLE, _clip_clause(operation.op.value, kind))
     return judged
+
+
+def _clip_clause(name: str, kind: LabelKind) -> str:
+    return (
+        f"{name} can cut a {kind.value} region while its box keeps the full transcription, "
+        "which would falsify it, and consent cannot make it true"
+    )
 
 
 def _judge_over_gated(
@@ -593,6 +608,11 @@ def _resolve_resize(
             if gated is None
             else _judge_gated(f"a {step.strategy.value} resize", None, gated)
         )
+        if label.text and step.strategy in CROPPING_STRATEGIES:
+            judged.refuse(
+                ReasonCode.SEMANTICS_UNREPRESENTABLE,
+                _clip_clause(f"a {step.strategy.value} resize", LabelKind.TEXT),
+            )
         entries.append(_label_entry(step, None, label, label.annotations, judged))
     return entries
 
@@ -712,7 +732,7 @@ def augmentation_matrix(
     :data:`PLAIN_OPERATIONS`, which are judged as the plain label, and ``semantics_unrepresentable``
     besides where the operation's semantic effect would change what it means. ``text`` is
     judged as the box it is carried by, and refused ``semantics_unrepresentable`` for an
-    operation that mirrors, reorients or occludes.
+    operation that mirrors, reorients, occludes or can cut a region (a lossy one).
     """
     cells: list[MatrixCell] = []
     reasons: tuple[ReasonCode, ...]
