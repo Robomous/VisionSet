@@ -1238,6 +1238,7 @@ def _derived_classes(dataset: ImportedDataset) -> list[LabelClass]:
             geometries=imported.geometries,
             attributes=imported.attributes,
             keypoints=imported.keypoints,
+            text=imported.text,
         )
         for imported in dataset.classes
     ]

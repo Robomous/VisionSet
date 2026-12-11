@@ -162,6 +162,10 @@ class Exporter(Protocol):
     # writes a label only as an observation of a released track, as a MOT
     # sequence does. The compatibility report counts every other label dropped.
 
+    # Optional, read with ``getattr``: ``text_only: bool`` says the format writes a
+    # label only when its class designates a transcription. The compatibility
+    # report counts every other label dropped.
+
     # Optional, read with ``getattr``: ``single_tag: bool`` says the format
     # writes one classification tag per asset, the one the domain's
     # ``single_tag`` keeps, and leaves an asset with none out. The compatibility
@@ -193,6 +197,12 @@ class Exporter(Protocol):
     # hash. A format declaring none writes no depth map, and the compatibility
     # report counts a release's maps as the ``depth`` facet uncarried; a quantising
     # one is reported as ``depth_precision``. Both ask consent.
+
+    # Optional, read with ``getattr``: ``writes_text: bool`` says the format writes
+    # a text region's transcription and its unreadable mark. A format declaring
+    # none is reported as not carrying the ``transcription`` facet whenever a
+    # written label is of a class that designates text, and that asks consent
+    # whatever the format's ``lossy`` or ``loses``.
 
     #: Which models a person can train on this format's output.
     #:

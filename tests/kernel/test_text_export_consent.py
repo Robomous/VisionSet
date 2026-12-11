@@ -1,0 +1,111 @@
+"""A transcription is written by a format that says so, and asked about by every other."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from tests.fixtures.exporting import writes_no_label
+from tests.formats.test_icdar import SIGN, WORD
+from tests.formats.test_ultralytics import Fixture
+from tests.formats.test_yolo_obb import annotation
+
+from visionset.formats.registry import exporters
+from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
+from visionset.kernel.domain import (
+    BboxGeometry,
+    ExportFacet,
+    ObbGeometry,
+    PolygonGeometry,
+)
+
+CARRIERS = {"icdar2015"}
+
+
+def _release(tmp_path: Path, *, text: bool = True) -> tuple[Fixture, UUID]:
+    fixture = Fixture(tmp_path, images=1, classes=(WORD, SIGN))
+    attributes = {"text": "STOP"} if text else {}
+    fixture.label(
+        {
+            0: [
+                annotation("word", BboxGeometry(x=2, y=3, width=20, height=10), **attributes),
+                annotation(
+                    "word", ObbGeometry(cx=30, cy=20, width=20, height=10, angle=0.0), **attributes
+                ),
+                annotation(
+                    "word",
+                    PolygonGeometry(points=[(4.0, 6.0), (20.0, 2.0), (36.0, 6.0), (30.0, 20.0)]),
+                    **attributes,
+                ),
+                annotation("sign", BboxGeometry(x=1, y=1, width=8, height=8)),
+            ]
+        }
+    )
+    return fixture, fixture.publish()
+
+
+def test_the_formats_that_write_a_transcription_are_exactly_the_declared_ones() -> None:
+    assert {
+        name for name, plugin in exporters().items() if getattr(plugin, "writes_text", False)
+    } == CARRIERS
+
+
+@pytest.mark.parametrize("format_name", sorted(exporters()))
+def test_every_format_either_carries_the_transcription_or_asks_before_dropping_it(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture, release_id = _release(tmp_path)
+    plugin = exporters()[format_name]
+    report = fixture.releases.check_export(release_id, plugin)
+    dest = tmp_path / "refused"
+
+    if format_name in CARRIERS:
+        assert ExportFacet.TRANSCRIPTION not in report.uncarried
+        fixture.close()
+        return
+    if writes_no_label(report):
+        assert report.refusal is not None
+        with pytest.raises(ExportSourceUnreadable):
+            fixture.releases.export(release_id, plugin, dest, allow_lossy=True)
+    else:
+        assert ExportFacet.TRANSCRIPTION in report.uncarried
+        assert report.consent_required
+        with pytest.raises(LossyExportNotConsented) as refusal:
+            fixture.releases.export(release_id, plugin, dest)
+        assert "transcription" in str(refusal.value)
+        assert refusal.value.compatibility == report
+        assert not dest.exists() or not any(dest.iterdir())
+    fixture.close()
+
+
+@pytest.mark.parametrize("format_name", sorted(set(exporters()) - CARRIERS))
+def test_a_release_without_a_text_class_never_reports_the_transcription(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=(SIGN,))
+    fixture.label({0: [annotation("sign", BboxGeometry(x=1, y=1, width=8, height=8))]})
+    report = fixture.releases.check_export(fixture.publish(), exporters()[format_name])
+    fixture.close()
+
+    assert ExportFacet.TRANSCRIPTION not in report.uncarried
+
+
+def test_a_text_label_dropped_by_geometry_is_not_also_a_lost_transcription(
+    tmp_path: Path,
+) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
+    fixture.label({0: [annotation("word", BboxGeometry(x=2, y=3, width=20, height=10), text="a")]})
+    report = fixture.releases.check_export(fixture.publish(), exporters()["dota"])
+    fixture.close()
+
+    assert ExportFacet.TRANSCRIPTION not in report.uncarried
+    assert report.excluded_annotations == 1
+
+
+def test_a_consented_export_of_a_text_release_still_writes(tmp_path: Path) -> None:
+    fixture, release_id = _release(tmp_path)
+    fixture.releases.export(release_id, exporters()["coco"], tmp_path / "coco", allow_lossy=True)
+    fixture.close()
+
+    assert any((tmp_path / "coco").iterdir())

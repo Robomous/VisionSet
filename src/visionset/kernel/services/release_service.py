@@ -153,6 +153,7 @@ from visionset.kernel.domain import (
     geometry_needs_calibration,
     geometry_needs_scan_frame,
     held_facets,
+    holds_text,
     incompatible,
     manifest_version_for,
     manifest_within,
@@ -2039,12 +2040,19 @@ def _writing_no_label(
             f"{release.tag!r} holds"
         )
     untracked = len(_untracked(_openable(manifest, exporter), exporter))
+    textless = len(_textless(_openable(manifest, exporter), exporter))
     remedy = (
         f"it writes a label only where a track observes it, and no released track observes "
         f"{untracked} of them, so observe them in tracks and publish again, or "
         if untracked
         else ""
     )
+    if textless:
+        remedy += (
+            f"it writes a label only of a class that designates a transcription, and "
+            f"{textless} of them are of a class that designates none, so designate one in "
+            "the schema and publish again, or "
+        )
     return compatibility.model_copy(
         update={
             "consent_required": False,
@@ -2075,11 +2083,13 @@ def _writes_a_label(manifest: Manifest, exporter: Exporter, target: ExportTarget
     """
     openable = _openable(manifest, exporter)
     untracked = _untracked(openable, exporter)
+    textless = _textless(openable, exporter)
     surplus, _ = _single_tagged(openable, exporter, target)
     return any(
         _status_of(GeometryType(annotation.geometry.type), exporter, target)
         is not ClassExportStatus.DROPPED
         and annotation.id not in untracked
+        and annotation.id not in textless
         and annotation.id not in surplus
         for asset in openable.assets
         for annotation in asset.annotations
@@ -3482,6 +3492,10 @@ def _compatibility(
     variants; and ``depth_precision`` when the format quantises it. Both ask
     consent. A recipe that carries every map, nearest-neighbour, says so in a
     note and asks nothing, as no distance it writes was not measured.
+
+    **A transcription is a facet too, whatever the format's ``lossy`` or ``loses``.**
+    A written label of a class that designates text reports ``transcription``
+    uncarried unless the exporter declares ``writes_text``, and that asks consent.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -3513,6 +3527,8 @@ def _compatibility(
 
     untracked = _untracked(manifest, exporter)
     untracked_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
+    textless = _textless(manifest, exporter)
+    textless_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     surplus, untagged = _single_tagged(manifest, exporter, target)
     surplus_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     solitary: frozenset[GeometryType] = getattr(exporter, "solitary_geometries", frozenset())
@@ -3522,6 +3538,7 @@ def _compatibility(
         is not ClassExportStatus.DROPPED
         and _crop_status(cropping, annotation.id) is not ClassExportStatus.DROPPED
         and annotation.id not in untracked
+        and annotation.id not in textless
         and annotation.id not in surplus
         for asset in manifest.assets
         for annotation in asset.annotations
@@ -3569,6 +3586,16 @@ def _compatibility(
                 key = (annotation.label_class, geometry)
                 count, assets = untracked_rows.get(key, (0, set()))
                 untracked_rows[key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault(key, (0, set()))
+            elif (
+                annotation.id in textless
+                and status is not ClassExportStatus.DROPPED
+                and crop is not ClassExportStatus.DROPPED
+            ):
+                status = ClassExportStatus.DROPPED
+                key = (annotation.label_class, geometry)
+                count, assets = textless_rows.get(key, (0, set()))
+                textless_rows[key] = (count + 1, assets | {asset.asset_id})
                 per_shape.setdefault(key, (0, set()))
             elif crop is not None and _LOSS_ORDER[crop] > _LOSS_ORDER[status]:
                 status = crop
@@ -3643,6 +3670,22 @@ def _compatibility(
                     ),
                 ),
             )
+        textless_count, textless_assets = textless_rows.get((name, geometry), (0, set()))
+        if textless_count:
+            crop_rows.insert(
+                0,
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=ClassExportStatus.DROPPED,
+                    annotations=textless_count,
+                    assets=len(textless_assets),
+                    reason=(
+                        f"{exporter.format_name} writes a region only with a transcription, "
+                        f"and class {name!r} designates none, so it drops these {textless_count}"
+                    ),
+                ),
+            )
         surplus_count, surplus_assets = surplus_rows.get((name, geometry), (0, set()))
         if surplus_count:
             crop_rows.insert(
@@ -3710,6 +3753,8 @@ def _compatibility(
     depth_lost = _depth_uncarried(manifest, exporter, recipe)
     if depth_lost:
         uncarried = tuple(sorted({*uncarried, *depth_lost}))
+    if not getattr(exporter, "writes_text", False) and holds_text(manifest, written):
+        uncarried = tuple(sorted({*uncarried, ExportFacet.TRANSCRIPTION}))
     notes = (*notes, *_depth_notes(manifest, exporter, recipe))
     return ExportCompatibility(
         release_id=release.id,
@@ -3795,6 +3840,19 @@ def _untracked(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
         for asset in manifest.assets
         for annotation in asset.annotations
         if annotation.id not in observed
+    )
+
+
+def _textless(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
+    """The labels of a class designating no transcription, when the format writes only text."""
+    if not getattr(exporter, "text_only", False):
+        return frozenset()
+    designating = {one.name for one in manifest.classes if one.text is not None}
+    return frozenset(
+        annotation.id
+        for asset in manifest.assets
+        for annotation in asset.annotations
+        if annotation.label_class not in designating
     )
 
 
