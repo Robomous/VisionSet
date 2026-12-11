@@ -2,7 +2,7 @@
  * Browser-local point suggestion, end to end: EfficientSAM-Ti runs in a real Chromium
  * against the real editor, using the Phase C hermetic fixture (never models.robomous.ai —
  * the real CDN is proved separately, once, by hand — see Task 16). Skipped whole-file when
- * the fixture is absent; VISIONSET_REQUIRE_BROWSER_MODELS=1 turns that into a hard failure,
+ * the fixture is absent or does not match the pinned hashes; VISIONSET_REQUIRE_BROWSER_MODELS=1 turns that into a hard failure,
  * the same bargain frontend/browser-inference/browser/efficientSam.spec.ts strikes.
  *
  * Where it runs is a select in the suggest tool's bar (`SuggestBar.tsx`,
@@ -34,6 +34,7 @@
  * rather than changing `_wireApiStub.ts`'s shared default, which those ~150 other
  * tests may depend on for load speed.
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -45,18 +46,30 @@ const ARTIFACTS_DIR = path.resolve(
 );
 const ENCODER_PATH = path.join(ARTIFACTS_DIR, "encoder.onnx");
 const DECODER_PATH = path.join(ARTIFACTS_DIR, "decoder.onnx");
-const HAS_ARTIFACTS = existsSync(ENCODER_PATH) && existsSync(DECODER_PATH);
 const REQUIRE_ENV = "VISIONSET_REQUIRE_BROWSER_MODELS";
-const MISSING_MESSAGE =
-  "model-artifacts/efficientsam-ti/{encoder.onnx,decoder.onnx} are not on disk — see " +
-  "frontend/browser-inference/browser/efficientSam.spec.ts for how to build them.";
-
-if (process.env[REQUIRE_ENV] === "1" && !HAS_ARTIFACTS) {
-  throw new Error(`${MISSING_MESSAGE}\n\n${REQUIRE_ENV}=1 is set, so this is an error rather than a skip.`);
+function loadArtifacts(): { encoder: Buffer; decoder: Buffer } | { problem: string } {
+  if (!existsSync(ENCODER_PATH) || !existsSync(DECODER_PATH)) {
+    return {
+      problem:
+        "model-artifacts/efficientsam-ti/{encoder.onnx,decoder.onnx} are not on disk — see " +
+        "frontend/browser-inference/browser/efficientSam.spec.ts for how to build them.",
+    };
+  }
+  const encoder = readFileSync(ENCODER_PATH);
+  const decoder = readFileSync(DECODER_PATH);
+  const mismatched = (
+    [["encoder", encoder], ["decoder", decoder]] as const
+  ).filter(([name, bytes]) => createHash("sha256").update(bytes).digest("hex") !== MANIFEST.artifacts[name].sha256);
+  if (mismatched.length > 0) {
+    return {
+      problem:
+        `local ${mismatched.map(([name]) => name).join(" and ")} artifact(s) in model-artifacts/efficientsam-ti/ ` +
+        "do not match the sha256 pinned by the app's build admission record, so the app refuses them; " +
+        "only the published artifacts can run here.",
+    };
+  }
+  return { encoder, decoder };
 }
-
-const ENCODER_BYTES = HAS_ARTIFACTS ? readFileSync(ENCODER_PATH) : Buffer.alloc(0);
-const DECODER_BYTES = HAS_ARTIFACTS ? readFileSync(DECODER_PATH) : Buffer.alloc(0);
 
 /**
  * The real encoder's byte length, from `manifest.ts`'s `EFFICIENT_SAM_TI_EXPECTED.
@@ -91,6 +104,17 @@ const MANIFEST = {
     decoder: { path: "decoder.onnx", bytes: 16_501_901, sha256: "843761ca46f4aa00b09fdcf0c94271321f76eece092a744296c742d682a86172", content_type: "application/octet-stream" },
   },
 };
+
+const ARTIFACTS = loadArtifacts();
+const MISSING_MESSAGE = "problem" in ARTIFACTS ? ARTIFACTS.problem : "";
+const HAS_ARTIFACTS = !("problem" in ARTIFACTS);
+
+if (process.env[REQUIRE_ENV] === "1" && !HAS_ARTIFACTS) {
+  throw new Error(`${MISSING_MESSAGE}\n\n${REQUIRE_ENV}=1 is set, so this is an error rather than a skip.`);
+}
+
+const ENCODER_BYTES = "problem" in ARTIFACTS ? Buffer.alloc(0) : ARTIFACTS.encoder;
+const DECODER_BYTES = "problem" in ARTIFACTS ? Buffer.alloc(0) : ARTIFACTS.decoder;
 
 /** Routes the CDN manifest + artifacts to the local fixture — no network call ever leaves the page. */
 async function mockCdn(page: Page, encoderBytes = ENCODER_BYTES, decoderBytes = DECODER_BYTES): Promise<void> {
