@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -60,6 +62,17 @@ def _checked(wheel: Path, *, required: bool) -> Path:
             f"and {WHEEL_REQUIRED_ENV}=1 refuses an unchecked wheel."
         )
     return wheel
+
+
+def run_checked(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    """Run ``argv`` and fail with its stderr and stdout tail, which ``check=True`` drops."""
+    result = subprocess.run(argv, capture_output=True, text=True, check=False, **kwargs)
+    if result.returncode != 0:
+        raise AssertionError(
+            f"{' '.join(argv)} exited {result.returncode}\n"
+            f"stderr:\n{result.stderr}\nstdout (tail):\n{result.stdout[-2000:]}"
+        )
+    return result
 
 
 def wheel_path() -> Path:

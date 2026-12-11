@@ -80,6 +80,8 @@ uv run python examples/thirty_minute_flow.py
 bash scripts/verify_npm_packages.sh
 ```
 
+The packaging tests install the full local-inference runtime with `--no-cache`, so the temp directory needs that much free space; point `TMPDIR` at another filesystem if it is short. A failing `uv` call now prints its own stderr.
+
 `build_dist.sh` first runs `pnpm install --frozen-lockfile` non-interactively, so a clean checkout needs no separate install step; a failed install stops the build before anything is compiled. It also writes `dist/SHA256SUMS` for the wheel and sdist. The packaging tests refuse a wheel that does not match it, and CI checks it again before testing each Python version.
 
 `tests/packaging` installs the wheel under `uv.lock`'s pins, which protects the test from a dependency release nobody has vetted yet and so says nothing about what `pip install visionset` resolves today. Run the other half on the candidate wheel:

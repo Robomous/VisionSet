@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from tests.packaging._wheel import REPO_ROOT, clean_env, console_script, wheel_path
+from tests.packaging._wheel import REPO_ROOT, clean_env, console_script, run_checked, wheel_path
 
 
 @pytest.fixture(scope="session")
@@ -15,7 +15,7 @@ def locked_constraints(tmp_path_factory: pytest.TempPathFactory) -> Path:
     past the cool-down that admitted the lock's versions. Constraints only pin: they add
     no package, so a dependency the wheel fails to declare still fails the install.
     """
-    exported = subprocess.run(
+    exported = run_checked(
         [
             "uv",
             "export",
@@ -27,9 +27,6 @@ def locked_constraints(tmp_path_factory: pytest.TempPathFactory) -> Path:
             "--no-annotate",
         ],
         cwd=REPO_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
     )
     path = tmp_path_factory.mktemp("constraints") / "constraints.txt"
     path.write_text(exported.stdout, encoding="utf-8")
@@ -51,8 +48,8 @@ def installed(tmp_path_factory: pytest.TempPathFactory, locked_constraints: Path
     """
     root = tmp_path_factory.mktemp("clean-venv")
     venv = root / "venv"
-    subprocess.run(["uv", "venv", str(venv)], check=True, capture_output=True)
-    subprocess.run(
+    run_checked(["uv", "venv", str(venv)])
+    run_checked(
         [
             "uv",
             "pip",
@@ -63,9 +60,7 @@ def installed(tmp_path_factory: pytest.TempPathFactory, locked_constraints: Path
             "--python",
             str(venv),
             str(wheel_path()),
-        ],
-        check=True,
-        capture_output=True,
+        ]
     )
     return venv
 

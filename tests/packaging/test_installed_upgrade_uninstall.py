@@ -6,13 +6,13 @@ import hashlib
 import subprocess
 from pathlib import Path
 
-from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_path
+from tests.packaging._wheel import VERSION, clean_env, console_script, run_checked, wheel_path
 
 WHEEL = wheel_path()
 
 
 def _uv(*args: str) -> None:
-    subprocess.run(["uv", *args], check=True, capture_output=True)
+    run_checked(["uv", *args])
 
 
 def _version(venv: Path, cwd: Path) -> str:
