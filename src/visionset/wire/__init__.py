@@ -556,6 +556,7 @@ def asset_depth(value: AssetDepth) -> shapes.AssetDepth:
         "min_depth_m": value.min_depth_m,
         "max_depth_m": value.max_depth_m,
         "source": value.source,
+        "origin": value.origin.value,
         "created_at": _moment(value.created_at),
     }
 
@@ -1489,6 +1490,7 @@ def release(value: Release) -> shapes.Release:
         "annotation_count": value.annotation_count,
         "split": None if value.split is None else split_recipe(value.split),
         "unreviewed_asset_count": value.unreviewed_asset_count,
+        "excluded_estimated_depth_count": value.excluded_estimated_depth_count,
         "created_at": _moment(value.created_at),
         "visionset_version": value.visionset_version,
     }

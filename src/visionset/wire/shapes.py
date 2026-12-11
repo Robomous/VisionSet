@@ -304,6 +304,7 @@ class AssetDepth(TypedDict):
     min_depth_m: float | None
     max_depth_m: float | None
     source: str | None
+    origin: str
     created_at: str
 
 
@@ -982,6 +983,7 @@ class Release(TypedDict):
     annotation_count: int
     split: SplitRecipe | None
     unreviewed_asset_count: int
+    excluded_estimated_depth_count: int
     created_at: str
     visionset_version: str | None
 

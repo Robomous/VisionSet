@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-174 codes, alphabetical.
+175 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -57,6 +57,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `DEPTH_NOT_APPLICABLE` | 409 | A depth map was offered for an asset that has no pixel grid to carry one. |  |  |
 | `DEPTH_NOT_FOUND` | 404 | The asset carries no depth map. |  |  |
 | `DEPTH_RESOLUTION_MISMATCH` | 422 | A depth map is not the pixel size of the asset it would be attached to. |  |  |
+| `DEPTH_WOULD_REPLACE_SUPPLIED` | 409 | A model's estimate would replace a depth map that was supplied, measured or imported. | The asset carries a depth map that was supplied, not estimated, and an estimate would replace it. `replace_supplied=true` discards the supplied map: it is the human's decision, so ask them before passing it. | `replace_supplied` |
 | `DESTRUCTIVE_SCHEMA_CHANGE` | 409 | A proposed version narrows the contract and was not allowed to. | Re-run with --allow-destructive if narrowing the schema is what you meant. | `allow_destructive` |
 | `DISALLOWED_GEOMETRY` | 422 | The annotation's geometry is not one its class accepts. |  |  |
 | `DUPLICATE_CLASSIFICATION_TAG` | 422 | This asset already carries a tag of this class. |  |  |

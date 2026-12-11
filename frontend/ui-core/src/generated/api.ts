@@ -944,6 +944,10 @@ export interface paths {
          *     A point-cloud sequence is listed the same way with `kind`
          *     `point_cloud_sequence`, and makes the release a manifest version 11, as a
          *     track on a scan does. A release holding no sequenced asset omits `sources`.
+         *
+         *     A depth map is frozen with its `origin`, as manifest version 17.
+         *     `exclude_estimated_depth: true` leaves estimated maps out, keeping the
+         *     assets; `excluded_estimated_depth_count` says how many.
          */
         post: operations["publish_release"];
         delete?: never;
@@ -2892,6 +2896,9 @@ export interface paths {
          * Set Asset Depth
          * @description Attach the asset's depth map, replacing any it carried.
          *
+         *     Its `origin` is `measured` when `measured` is true, else `imported`; a
+         *     supplied map is never recorded as `estimated`.
+         *
          *     Non-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,
          *     another size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409
          *     `DEPTH_NOT_APPLICABLE`, a `source` over 200 characters 422 `INVALID_NAME`. A
@@ -2944,10 +2951,14 @@ export interface paths {
         put?: never;
         /**
          * Estimate Asset Depth
-         * @description Attach the depth a model estimates for the asset, replacing any it carried.
+         * @description Attach the depth a model estimates for the asset, recorded with `origin` `estimated`.
          *
          *     The connection must be offered `depth`. The map's
-         *     `source` is `<model_id>@<revision>`: an estimate, not a measurement.
+         *     `source` is `<model_id>@<revision>`: an estimate, not a measurement. It
+         *     replaces an estimate; over a measured or imported map it is 409
+         *     `DEPTH_WOULD_REPLACE_SUPPLIED` unless `replace_supplied` is true. An image with
+         *     no pixel size is 409 `DEPTH_NOT_APPLICABLE`, a connection without its weights 409
+         *     `INFERENCE_CONNECTION_NOT_SET_UP`.
          */
         post: operations["estimate_asset_depth"];
         delete?: never;
@@ -4994,6 +5005,7 @@ export interface components {
             max_depth_m: number | null;
             /** Min Depth M */
             min_depth_m: number | null;
+            origin: components["schemas"]["DepthOrigin"];
             /** Source */
             source: string | null;
             /** Valid Pixel Count */
@@ -5713,6 +5725,12 @@ export interface components {
              */
             invalid_value?: number | null;
             /**
+             * Measured
+             * @description Declare the map a measurement; otherwise it is `imported`.
+             * @default false
+             */
+            measured: boolean;
+            /**
              * Scale
              * @description Metres per count; required for an integer image.
              */
@@ -6417,6 +6435,11 @@ export interface components {
              * Format: uuid
              */
             connection_id: string;
+            /**
+             * Replace Supplied
+             * @default false
+             */
+            replace_supplied: boolean;
         };
         /**
          * DepthLossKind
@@ -6433,6 +6456,18 @@ export interface components {
             /** Reason */
             reason: string;
         };
+        /**
+         * DepthOrigin
+         * @description Where a stored depth map came from, recorded by the service that wrote it.
+         *
+         *     ``measured`` is a supplied map its supplier declared a measurement, such as a
+         *     sensor's; ``imported`` is a supplied map nobody declared measured;
+         *     ``estimated`` is a model's answer, written only by depth estimation. No
+         *     surface that takes a supplied file can record ``estimated``, and ``source``
+         *     stays a free label beside it.
+         * @enum {string}
+         */
+        DepthOrigin: "measured" | "imported" | "estimated";
         /**
          * DepthRule
          * @description What a recipe step does to an image's depth map, declared rather than inferred.
@@ -9134,6 +9169,11 @@ export interface components {
              * @default false
              */
             allow_unreviewed: boolean;
+            /**
+             * Exclude Estimated Depth
+             * @default false
+             */
+            exclude_estimated_depth: boolean;
             split?: components["schemas"]["SplitRecipeBody"] | null;
             /** Tag */
             tag: string;
@@ -9175,6 +9215,11 @@ export interface components {
              * Format: uuid
              */
             dataset_id: string;
+            /**
+             * Excluded Estimated Depth Count
+             * @description Estimated depth maps `exclude_estimated_depth` left out; 0 if none.
+             */
+            excluded_estimated_depth_count: number;
             /**
              * Id
              * Format: uuid

@@ -16,7 +16,7 @@ from pydantic import Field
 
 from visionset import wire
 from visionset.inference import estimate_depth as run_depth_estimate
-from visionset.kernel.domain import DepthConvention
+from visionset.kernel.domain import DepthConvention, DepthOrigin
 from visionset.kernel.ports import names_a_protocol
 from visionset.kernel.services import DepthService, InferenceConnectionService, ProjectService
 from visionset.mcp._errors import Refusal, refused
@@ -32,7 +32,8 @@ def get_depth(project: ProjectRef, asset_id: AssetIdRef) -> shapes.AssetDepth | 
 
     Values are z-depth in metres. `valid_pixel_count` counts pixels holding a
     measurement; `min_depth_m` and `max_depth_m` are over those, null when none
-    is valid. An asset with no depth map is refused with `DEPTH_NOT_FOUND`.
+    is valid. `origin` is `measured`, `imported` or `estimated` (a model's).
+    An asset with no depth map is refused with `DEPTH_NOT_FOUND`.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
@@ -73,6 +74,15 @@ def set_depth(
     source: Annotated[
         str | None, Field(description="The sensor or model the map came from.")
     ] = None,
+    measured: Annotated[
+        bool,
+        Field(
+            description=(
+                "True only when the person says the map is a measurement, such as a sensor's; "
+                "otherwise it is recorded `imported`."
+            )
+        ),
+    ] = False,
 ) -> shapes.DepthAttachment | Refusal:
     """Attach the depth map of an image asset, replacing any it carried.
 
@@ -81,7 +91,8 @@ def set_depth(
     `DEPTH_RESOLUTION_MISMATCH`, a scan with `DEPTH_NOT_APPLICABLE`. A `ray` map
     without a calibration on the asset or its source is `CALIBRATION_MISSING`:
     `set_calibration` first. Every conversion made on the way in is listed in
-    `losses`; empty means the stored map holds the supplied values.
+    `losses`; empty means the stored map holds the supplied values. The map's
+    `origin` is `measured` with `measured=true`, else `imported`.
     """
     if names_a_protocol(path):
         return refused(f"{path!r} is a URL or protocol, not a path to a file on this machine")
@@ -108,20 +119,34 @@ def set_depth(
                 convention=convention,
                 scale=scale,
                 invalid_value=invalid_value,
+                origin=DepthOrigin.MEASURED if measured else DepthOrigin.IMPORTED,
             )
         )
 
 
 def estimate_depth(
-    project: ProjectRef, asset_id: AssetIdRef, connection: ConnectionRef
+    project: ProjectRef,
+    asset_id: AssetIdRef,
+    connection: ConnectionRef,
+    replace_supplied: Annotated[
+        bool,
+        Field(
+            description=(
+                "Replace a measured or imported map with the estimate. Only with the "
+                "person's consent: the supplied map is discarded."
+            )
+        ),
+    ] = False,
 ) -> shapes.DepthAttachment | Refusal:
-    """Attach the depth a model estimates for an image asset, replacing any it carried.
+    """Attach the depth a model estimates for an image asset, recorded as `estimated`.
 
     The connection must be offered `depth`: a local connection to a curated
     checkpoint admitted as metric; anything else is refused with `UNSUPPORTED_TASK`.
     The result is the model's estimate, not a measurement: the map's `source` is
     `<model_id>@<revision>`. `losses` lists what was changed on the way in, such as
-    the model's answer resampled to the asset's grid (`model_resampled`).
+    the model's answer resampled to the asset's grid (`model_resampled`). It
+    replaces an estimate; a measured or imported map is kept and the call refused
+    with `DEPTH_WOULD_REPLACE_SUPPLIED` unless `replace_supplied` is true.
     """
     with opened_workspace() as workspace:
         resolved = ProjectService(workspace).resolve(project)
@@ -129,7 +154,11 @@ def estimate_depth(
         connection_id = InferenceConnectionService(workspace).resolve(connection).id
         return wire.depth_attachment(
             run_depth_estimate(
-                workspace, project_id=resolved.id, asset_id=aid, connection_id=connection_id
+                workspace,
+                project_id=resolved.id,
+                asset_id=aid,
+                connection_id=connection_id,
+                replace_supplied=replace_supplied,
             )
         )
 

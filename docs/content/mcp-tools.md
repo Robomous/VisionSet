@@ -61,8 +61,8 @@ error envelope, and the three gate words.
 | `set_calibration` | `project`, `calibration`, `source_id`?, `asset_id`? | State the camera calibration of a source, or override it for one asset. |
 | `clear_calibration` | `project`, `source_id`?, `asset_id`? | Remove the calibration of a source, or one asset's override. None is not an error. |
 | `get_depth` | `project`, `asset_id` | Read the descriptor of an image asset's depth map. |
-| `set_depth` | `project`, `asset_id`, `path`, `convention`?, `scale`?, `invalid_value`?, `source`? | Attach the depth map of an image asset, replacing any it carried. |
-| `estimate_depth` | `project`, `asset_id`, `connection` | Attach the depth a model estimates for an image asset, replacing any it carried. |
+| `set_depth` | `project`, `asset_id`, `path`, `convention`?, `scale`?, `invalid_value`?, `source`?, `measured`? | Attach the depth map of an image asset, replacing any it carried. |
+| `estimate_depth` | `project`, `asset_id`, `connection`, `replace_supplied`? | Attach the depth a model estimates for an image asset, recorded as `estimated`. |
 | `clear_depth` | `project`, `asset_id` | Remove an image asset's depth map. None is not an error: `removed` is false. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
@@ -94,7 +94,7 @@ error envelope, and the three gate words.
 | `create_correction_batch` | `batch_id`, `name`, `asset_ids`? | Start a draft batch that corrects a completed one. |
 | `dataset_stats` | `project` | Count what is in a project's dataset, class by class. |
 | `list_dataset_changes` | `project`, `limit`?, `offset`? | Read a project's dataset change log, oldest entry first. Writes nothing. |
-| `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`? | Freeze the project's dataset as an immutable, tagged release. |
+| `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | List the assets a release froze, a page at a time, without its annotations. |
 | `list_asset_releases` | `project`, `asset_id` | List the releases that froze this asset, oldest first. |

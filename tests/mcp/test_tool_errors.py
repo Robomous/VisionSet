@@ -34,6 +34,7 @@ from tests.mcp._flow import (
 
 from visionset.kernel import (
     ConfirmationRequired,
+    DepthWouldReplaceSupplied,
     DestructiveSchemaChange,
     ExportDestinationNotEmpty,
     ImportNotConsented,
@@ -244,8 +245,9 @@ def test_the_retry_words_are_distinct_and_are_never_merged() -> None:
     # `confirm` guards destroying data, `allow_destructive` guards narrowing a
     # contract, `allow_lossy` guards emitting an incomplete copy of something that
     # stays intact, `allow_non_empty` guards mixing two exports in one directory,
-    # `consent_lossy` names what an import may drop. Different words, different
-    # errors, never one `except`.
+    # `consent_lossy` names what an import may drop, `replace_supplied` lets an
+    # estimate discard a supplied depth map. Different words, different errors,
+    # never one `except`.
     expected = {
         ConfirmationRequired: "confirm",
         DestructiveSchemaChange: "allow_destructive",
@@ -253,6 +255,7 @@ def test_the_retry_words_are_distinct_and_are_never_merged() -> None:
         ImportNotConsented: "consent_lossy",
         ExportDestinationNotEmpty: "allow_non_empty",
         ReleaseHasUnreviewedWork: "allow_unreviewed",
+        DepthWouldReplaceSupplied: "replace_supplied",
     }
     assert expected == RETRY_WITH
     assert len(set(RETRY_WITH.values())) == len(RETRY_WITH)

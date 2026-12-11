@@ -14,7 +14,13 @@ from uuid import UUID
 from fastapi import File, Form, Request, Response, UploadFile, status
 
 from visionset.inference import estimate_depth
-from visionset.kernel.domain import OCTET_STREAM, DepthConvention, encode_depth, sha256_hex
+from visionset.kernel.domain import (
+    OCTET_STREAM,
+    DepthConvention,
+    DepthOrigin,
+    encode_depth,
+    sha256_hex,
+)
 from visionset.kernel.services import DepthService
 from visionset.server.dependencies import WorkspaceDep, protected_router
 from visionset.server.errors import documented
@@ -59,8 +65,14 @@ def set_asset_depth(
         int | None, Form(description="The count meaning no measurement; integer image only.")
     ] = None,
     source: Annotated[str | None, Form(description="The sensor or model it came from.")] = None,
+    measured: Annotated[
+        bool, Form(description="Declare the map a measurement; otherwise it is `imported`.")
+    ] = False,
 ) -> DepthAttachmentOut:
     """Attach the asset's depth map, replacing any it carried.
+
+    Its `origin` is `measured` when `measured` is true, else `imported`; a
+    supplied map is never recorded as `estimated`.
 
     Non-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,
     another size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409
@@ -78,6 +90,7 @@ def set_asset_depth(
             convention=convention,
             scale=scale,
             invalid_value=invalid_value,
+            origin=DepthOrigin.MEASURED if measured else DepthOrigin.IMPORTED,
         )
     )
 
@@ -86,14 +99,22 @@ def set_asset_depth(
 def estimate_asset_depth(
     workspace: WorkspaceDep, project_id: UUID, asset_id: UUID, body: DepthEstimateRequest
 ) -> DepthAttachmentOut:
-    """Attach the depth a model estimates for the asset, replacing any it carried.
+    """Attach the depth a model estimates for the asset, recorded with `origin` `estimated`.
 
     The connection must be offered `depth`. The map's
-    `source` is `<model_id>@<revision>`: an estimate, not a measurement.
+    `source` is `<model_id>@<revision>`: an estimate, not a measurement. It
+    replaces an estimate; over a measured or imported map it is 409
+    `DEPTH_WOULD_REPLACE_SUPPLIED` unless `replace_supplied` is true. An image with
+    no pixel size is 409 `DEPTH_NOT_APPLICABLE`, a connection without its weights 409
+    `INFERENCE_CONNECTION_NOT_SET_UP`.
     """
     return DepthAttachmentOut.of(
         estimate_depth(
-            workspace, project_id=project_id, asset_id=asset_id, connection_id=body.connection_id
+            workspace,
+            project_id=project_id,
+            asset_id=asset_id,
+            connection_id=body.connection_id,
+            replace_supplied=body.replace_supplied,
         )
     )
 

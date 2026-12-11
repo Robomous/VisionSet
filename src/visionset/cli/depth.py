@@ -22,7 +22,7 @@ from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.cli.inference import ConnectionArgument
 from visionset.inference import estimate_depth
-from visionset.kernel.domain import AssetDepth, DepthConvention, encode_depth
+from visionset.kernel.domain import AssetDepth, DepthConvention, DepthOrigin, encode_depth
 from visionset.kernel.services import DepthService, InferenceConnectionService, ProjectService
 
 depth_app = typer.Typer(
@@ -41,7 +41,7 @@ def _summary(depth: AssetDepth) -> str:
     )
     named = "" if depth.source is None else f", source {depth.source!r}"
     return (
-        f"asset {depth.asset_id}: {depth.width}x{depth.height} depth map, "
+        f"asset {depth.asset_id}: {depth.width}x{depth.height} {depth.origin.value} depth map, "
         f"{depth.valid_pixel_count} valid pixel(s), {measured}{named}"
     )
 
@@ -53,7 +53,7 @@ def depth_show(
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Print the asset's depth map descriptor: size, valid pixels and range in metres."""
+    """Print the asset's depth map descriptor: origin, size, valid pixels and range in metres."""
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         found = DepthService(service).get(resolved.id, asset)
@@ -90,6 +90,10 @@ def depth_set(
     source: Annotated[
         str | None, typer.Option("--source", help="The sensor or model it came from.")
     ] = None,
+    measured: Annotated[
+        bool,
+        typer.Option("--measured", help="Declare the map a measurement; otherwise imported."),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -97,7 +101,8 @@ def depth_set(
 
     Non-finite pixels are invalid; zero or a negative distance is refused, and
     so is a map of another size than the asset. A `ray` map needs the asset's
-    calibration, its own or its source's.
+    calibration, its own or its source's. The map is recorded `imported`, or
+    `measured` with --measured; never `estimated`.
     """
     data = file.read_bytes()
     with opened_workspace(workspace) as service:
@@ -110,6 +115,7 @@ def depth_set(
             convention=convention,
             scale=scale,
             invalid_value=invalid_value,
+            origin=DepthOrigin.MEASURED if measured else DepthOrigin.IMPORTED,
         )
     if json_out:
         document(wire.depth_attachment(attached))
@@ -124,20 +130,33 @@ def depth_estimate(
     connection: ConnectionArgument,
     project: ProjectOption,
     asset: AssetOption,
+    replace_supplied: Annotated[
+        bool,
+        typer.Option(
+            "--replace-supplied",
+            help="Replace a measured or imported map with the estimate, discarding it.",
+        ),
+    ] = False,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
-    """Attach the depth a model estimates for the asset, replacing any it carried.
+    """Attach the depth a model estimates for the asset, recorded as estimated.
 
     The connection must be offered `depth`: a local connection to a curated
     checkpoint admitted as metric. The map's source is `<model_id>@<revision>`;
-    it is the model's estimate, not a measurement.
+    it is the model's estimate, not a measurement. It replaces an estimate; a
+    measured or imported map is kept and the estimate refused unless
+    --replace-supplied is passed.
     """
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
         connection_id = InferenceConnectionService(service).resolve(connection).id
         attached = estimate_depth(
-            service, project_id=resolved.id, asset_id=asset, connection_id=connection_id
+            service,
+            project_id=resolved.id,
+            asset_id=asset,
+            connection_id=connection_id,
+            replace_supplied=replace_supplied,
         )
     if json_out:
         document(wire.depth_attachment(attached))

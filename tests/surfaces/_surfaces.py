@@ -369,6 +369,7 @@ def _release_fields(document: dict[str, Any]) -> Outcome:
         annotation_count=document["annotation_count"],
         manifest_hash_is_sha256=bool(re.fullmatch(r"[0-9a-f]{64}", document["manifest_hash"])),
         split=document["split"],
+        excluded_estimated_depth_count=document["excluded_estimated_depth_count"],
     )
 
 
@@ -535,9 +536,11 @@ class Sdk(Surface):
 
         return self._try(act)
 
-    def release_publish(self, tag: str) -> Outcome:
+    def release_publish(self, tag: str, exclude_estimated_depth: bool = False) -> Outcome:
         def act(ws: WorkspaceService) -> Outcome:
-            release = ReleaseService(ws).publish(self.world.dataset_id, tag)
+            release = ReleaseService(ws).publish(
+                self.world.dataset_id, tag, exclude_estimated_depth=exclude_estimated_depth
+            )
             return _release_fields(plain(wire.release(release)))
 
         return self._try(act)
@@ -792,10 +795,11 @@ class Rest(Surface):
             self._answer(response, 200), lambda body: _confirmation_fields(body, self.names)
         )
 
-    def release_publish(self, tag: str) -> Outcome:
-        response = self.client.post(
-            f"/datasets/{self.world.dataset_id}/releases", json={"tag": tag}
-        )
+    def release_publish(self, tag: str, exclude_estimated_depth: bool = False) -> Outcome:
+        body: dict[str, Any] = {"tag": tag}
+        if exclude_estimated_depth:
+            body["exclude_estimated_depth"] = True
+        response = self.client.post(f"/datasets/{self.world.dataset_id}/releases", json=body)
         return self._fold(self._answer(response, 201), _release_fields)
 
     def export_check(
@@ -1045,8 +1049,16 @@ class Cli(Surface):
         code, body = self._run("annotation", "add", str(self.world.job_id), str(document))
         return self._fold(code, body, lambda found: _annotation_fields(found["items"], self.names))
 
-    def release_publish(self, tag: str) -> Outcome:
-        code, body = self._run("release", "publish", "--tag", tag, "--project", PROJECT)
+    def release_publish(self, tag: str, exclude_estimated_depth: bool = False) -> Outcome:
+        code, body = self._run(
+            "release",
+            "publish",
+            "--tag",
+            tag,
+            "--project",
+            PROJECT,
+            *(["--exclude-estimated-depth"] if exclude_estimated_depth else []),
+        )
         return self._fold(code, body, _release_fields)
 
     def export_check(
@@ -1262,8 +1274,14 @@ class Mcp(Surface):
             min_confidence=min_confidence,
         )
 
-    def release_publish(self, tag: str) -> Outcome:
-        return self._fold("publish_release", _release_fields, project=PROJECT, tag=tag)
+    def release_publish(self, tag: str, exclude_estimated_depth: bool = False) -> Outcome:
+        return self._fold(
+            "publish_release",
+            _release_fields,
+            project=PROJECT,
+            tag=tag,
+            exclude_estimated_depth=exclude_estimated_depth,
+        )
 
     def export_check(
         self, format_name: str, *, include: Sequence[str] = (), exclude: Sequence[str] = ()

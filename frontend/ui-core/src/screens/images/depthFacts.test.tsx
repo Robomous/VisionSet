@@ -21,6 +21,7 @@ const DESCRIPTOR = {
   min_depth_m: 0.5,
   max_depth_m: 40,
   source: "lidar",
+  origin: "measured",
 };
 
 let descriptor: { status: number; body: unknown };
@@ -62,7 +63,18 @@ describe("an image's depth facts", () => {
     expect(within(facts).getByTestId("depth-facts-valid").textContent).toBe("83.3% · 5 of 6");
     expect(within(facts).getByTestId("depth-facts-range").textContent).toBe("0.50 m – 40.0 m");
     expect(within(facts).getByTestId("depth-facts-source").textContent).toBe("lidar");
+    expect(within(facts).getByTestId("depth-facts-origin").textContent).toBe("Measured");
     expect(within(facts).getByText("metres, along the camera's z axis")).toBeTruthy();
+  });
+
+  it.each([
+    ["imported", "Imported, not declared measured"],
+    ["estimated", "Estimated by a model"],
+  ])("says a map %s as %s", async (origin, said) => {
+    descriptor = { status: 200, body: { ...DESCRIPTOR, origin } };
+    renderWithData(<DepthFacts projectId="p1" assetId="a1" hasDepth />);
+    const facts = await screen.findByTestId("depth-facts");
+    expect(within(facts).getByTestId("depth-facts-origin").textContent).toBe(said);
   });
 
   it("says a map with no valid pixel has no range, and an unnamed source is not recorded", async () => {

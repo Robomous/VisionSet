@@ -100,6 +100,7 @@ const RELEASE: Wire["ReleaseOut"] = {
   schema_version: 1,
   split: null,
   unreviewed_asset_count: 0,
+  excluded_estimated_depth_count: 0,
   visionset_version: "0.0.1",
 };
 

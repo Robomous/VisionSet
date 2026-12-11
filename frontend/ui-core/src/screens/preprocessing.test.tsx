@@ -515,6 +515,7 @@ const RELEASE_ROW = {
   created_at: "2026-07-31T10:00:00.000000Z",
   visionset_version: "0.0.1.dev0",
   unreviewed_asset_count: 0,
+  excluded_estimated_depth_count: 0,
 };
 
 /** Every read the page makes, with the project holding four assets and one release, `v1`. */

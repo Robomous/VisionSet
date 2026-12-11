@@ -536,6 +536,7 @@ test("a depth map's long unbroken source wraps in the Images detail panel instea
         min_depth_m: 1,
         max_depth_m: 10,
         source,
+        origin: "imported",
         created_at: "2026-12-10T00:00:00.000000Z",
       },
     }),

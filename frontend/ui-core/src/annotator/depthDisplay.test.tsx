@@ -31,6 +31,7 @@ const DESCRIPTOR = {
   min_depth_m: 1.5,
   max_depth_m: 12.25,
   source: "stereo rig",
+  origin: "measured",
 };
 
 interface World {
@@ -153,6 +154,15 @@ describe("the depth layer on the stage", () => {
     expect(within(legend).getByText("No measurement")).toBeTruthy();
     expect(within(legend).getByTestId("depth-source").textContent).toBe("stereo rig");
     expect(within(legend).getByRole("img", { name: "About the depth map" })).toBeTruthy();
+    expect(within(legend).queryByTestId("depth-estimated")).toBeNull();
+  });
+
+  it("says in the legend that a model's map is an estimate", async () => {
+    world.descriptor = { status: 200, body: { ...DESCRIPTOR, origin: "estimated" } };
+    renderWithData(<Host />);
+    await showLayer();
+    const legend = await screen.findByTestId("depth-legend");
+    expect(within(legend).getByTestId("depth-estimated").textContent).toBe("Estimated by a model, not measured.");
   });
 
   it("reads the sample of the asset pixel under the pointer, or says there is none", async () => {

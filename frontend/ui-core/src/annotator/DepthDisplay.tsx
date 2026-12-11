@@ -203,6 +203,11 @@ export function DepthLegend({ display }: { readonly display: DepthDisplay }): JS
           </span>
         )}
       </div>
+      {depth.origin === "estimated" && (
+        <p className="text-pretty text-muted-foreground" data-testid="depth-estimated">
+          Estimated by a model, not measured.
+        </p>
+      )}
       {empty ? (
         <p className="text-pretty text-muted-foreground" data-testid="depth-empty">
           No pixel in this map carries a measurement.

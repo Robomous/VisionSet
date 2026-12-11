@@ -153,7 +153,9 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "get": "get_asset_depth",
             "read": "get_asset_depth_data",
             "remove": "clear_asset_depth",
-        }
+        },
+        guard="require_estimate_may_replace",
+        orchestration="attach_estimate",
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(

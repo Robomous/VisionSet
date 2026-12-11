@@ -151,6 +151,8 @@ export interface DepthAttachInput {
   readonly scale?: number;
   readonly invalidValue?: number;
   readonly source?: string;
+  /** Its supplier declares it a measurement; otherwise it is recorded `imported`. */
+  readonly measured?: boolean;
 }
 
 /** Attach or replace the depth map. The answer's `losses` say what the conversion gave up. */
@@ -168,6 +170,7 @@ export function useAttachDepth(projectId: string, assetId: string) {
             scale: input.scale,
             invalid_value: input.invalidValue,
             source: input.source,
+            measured: input.measured === true,
           },
           encode: "multipart",
         }),

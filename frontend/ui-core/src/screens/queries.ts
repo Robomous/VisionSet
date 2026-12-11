@@ -2424,13 +2424,19 @@ export function usePublishRelease(datasetId: string) {
   const client = useApiClient();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: async (input: { tag: string; split?: SplitRecipe; allowUnreviewed?: boolean }) =>
+    mutationFn: async (input: {
+      tag: string;
+      split?: SplitRecipe;
+      allowUnreviewed?: boolean;
+      excludeEstimatedDepth?: boolean;
+    }) =>
       unwrap(
         await client.POST("/datasets/{dataset_id}/releases", {
           params: { path: { dataset_id: datasetId } },
           body: {
             tag: input.tag,
             allow_unreviewed: input.allowUnreviewed === true,
+            exclude_estimated_depth: input.excludeEstimatedDepth === true,
             ...(input.split === undefined ? {} : { split: input.split }),
           },
         }),

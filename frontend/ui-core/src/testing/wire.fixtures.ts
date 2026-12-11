@@ -159,6 +159,7 @@ export function releaseOf(
     manifest_hash: "a".repeat(64),
     split: null,
     unreviewed_asset_count: 0,
+    excluded_estimated_depth_count: 0,
     created_at: "2026-08-01T09:00:00Z",
     visionset_version: "0.0.1-beta.2",
     ...overrides,
