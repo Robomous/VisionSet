@@ -67,6 +67,7 @@ const CAPABILITY_COPY: Record<KnownMembers["ModelCapability"], CapabilityCopy> =
   class_list: { prose: "Finds the classes it knows", option: "Class lists" },
   unprompted: { prose: "Answers without a prompt", option: "No prompt" },
   box_suggest: { prose: "Outlines what is in a box", option: "Box prompts" },
+  text_recognize: { prose: "Reads the text in an image", option: "Text recognition" },
 };
 
 function knownCapability(capability: string): CapabilityCopy | undefined {
@@ -91,6 +92,7 @@ const TASK_LABELS: Record<KnownMembers["Task"], string> = {
   obb: "Rotated boxes",
   semantic: "Semantic",
   depth: "Depth",
+  text_recognize: "Text recognition",
 };
 
 /** A task as a person names it; a task a newer server declares reads as itself. */
@@ -105,6 +107,7 @@ const PROMPT_PHRASE: Record<KnownMembers["ModelCapability"], string> = {
   class_list: "from its own classes",
   unprompted: "with no prompt",
   box_suggest: "from a box",
+  text_recognize: "with no prompt",
 };
 
 /** What a model was asked with, as a recorded fact rather than an offer. */
@@ -114,6 +117,7 @@ const PROMPT_LABELS: Record<KnownMembers["ModelCapability"], string> = {
   class_list: "Its own class list",
   unprompted: "No prompt",
   box_suggest: "Box prompt",
+  text_recognize: "Text recognition",
 };
 
 /** A prompt kind as a person names it; a kind a newer server records reads as itself. */

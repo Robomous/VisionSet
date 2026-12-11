@@ -7580,7 +7580,7 @@ export interface components {
          * @description What a connection's model can be asked for: the kind of prompt it takes.
          * @enum {string}
          */
-        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | (string & {});
+        ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize" | (string & {});
         /**
          * ModelOrigin
          * @description Where a connection's weights come from — who published them, not who runs them.
@@ -8053,7 +8053,7 @@ export interface components {
          *     names is visibly left out whether or not that client can word the reason.
          * @enum {string}
          */
-        PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton" | (string & {});
+        PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton" | "not_a_text_class" | (string & {});
         /**
          * PreLabelFanOutItemOut
          * @description One job's row in a launch that fanned out over several.
@@ -10067,7 +10067,7 @@ export interface components {
          *     older client the whole catalog.
          * @enum {string}
          */
-        Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | (string & {});
+        Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | "text_recognize" | (string & {});
         /**
          * TextSpecBody
          * @description Which attributes of a text class are its transcription, legibility and reading order.
@@ -21692,9 +21692,9 @@ export interface KnownMembers {
   ConnectionAction: "download_weights" | "check_integrity" | "test_endpoint" | "update" | "update_model" | "delete";
   JobAction: "start" | "pre_label" | "complete";
   LabelKind: "classification" | "bbox" | "obb" | "polygon" | "mask" | "lane" | "keypoints" | "image_3d" | "scan" | "text" | "panoptic";
-  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest";
-  PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton";
+  ModelCapability: "point_suggest" | "text_detect" | "class_list" | "unprompted" | "box_suggest" | "text_recognize";
+  PreLabelExclusionReason: "no_producible_geometry" | "required_attribute" | "name_collision" | "incompatible_skeleton" | "not_a_text_class";
   ReasonCode: "modality_unsupported" | "geometry_unsupported" | "task_unsupported" | "semantics_unrepresentable" | "driver_unavailable" | "loss_requires_consent" | "requires_split" | "unknown_combination" | "format_unsupported";
   SuggestParameter: "tolerance";
-  Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth";
+  Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | "text_recognize";
 }

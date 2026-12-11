@@ -6503,7 +6503,8 @@
           "text_detect",
           "class_list",
           "unprompted",
-          "box_suggest"
+          "box_suggest",
+          "text_recognize"
         ],
         "title": "ModelCapability",
         "type": "string",
@@ -7209,7 +7210,8 @@
           "no_producible_geometry",
           "required_attribute",
           "name_collision",
-          "incompatible_skeleton"
+          "incompatible_skeleton",
+          "not_a_text_class"
         ],
         "title": "PreLabelExclusionReason",
         "type": "string",
@@ -11656,7 +11658,8 @@
           "pose",
           "obb",
           "semantic",
-          "depth"
+          "depth",
+          "text_recognize"
         ],
         "title": "Task",
         "type": "string",

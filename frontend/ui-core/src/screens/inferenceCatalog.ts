@@ -122,6 +122,7 @@ const PROMPT_HEADING: Record<KnownMembers["ModelCapability"], PromptHeading> = {
   class_list: { task: "detect", label: "Detect — from the model's own classes" },
   unprompted: { label: "Answer — no prompt needed" },
   box_suggest: { task: "segment", label: "Segment — outline a box" },
+  text_recognize: { task: "text_recognize", label: "Read — the text in the image" },
 };
 
 /**

@@ -148,7 +148,7 @@ export const checkSemanticEffect: Check<Schemas["SemanticEffect"]> =
   /*#__PURE__*/ oneOf(["preserves", "mirrors", "reorients", "recolors", "occludes", "obscures"] as const);
 
 export const checkTask: Check<Schemas["Task"]> =
-  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
+  /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth", "text_recognize"] as const);
 
 export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
   /*#__PURE__*/ object({ "depth": [true, checkDepthRule], "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
@@ -232,7 +232,7 @@ export const checkIntegrityCheckOut: Check<Schemas["IntegrityCheckOut"]> =
   /*#__PURE__*/ object({ "error": [true, either([isString, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "files_read": [true, isInteger], "files_total": [true, either([isInteger, isNull] as const)], "job_id": [true, isString], "state": [true, checkBackgroundJobState] } as const);
 
 export const checkModelCapability: Check<Schemas["ModelCapability"]> =
-  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted", "box_suggest"] as const);
+  /*#__PURE__*/ openOneOf(["point_suggest", "text_detect", "class_list", "unprompted", "box_suggest", "text_recognize"] as const);
 
 export const checkModelOrigin: Check<Schemas["ModelOrigin"]> =
   /*#__PURE__*/ oneOf(["huggingface", "custom", "robomous"] as const);
@@ -454,7 +454,7 @@ export const checkPreLabelClassGeometryOut: Check<Schemas["PreLabelClassGeometry
   /*#__PURE__*/ object({ "geometries": [true, arrayOf(checkGeometryType)], "name": [true, isString] } as const);
 
 export const checkPreLabelExclusionReason: Check<Schemas["PreLabelExclusionReason"]> =
-  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute", "name_collision", "incompatible_skeleton"] as const);
+  /*#__PURE__*/ openOneOf(["no_producible_geometry", "required_attribute", "name_collision", "incompatible_skeleton", "not_a_text_class"] as const);
 
 export const checkPreLabelExclusionOut: Check<Schemas["PreLabelExclusionOut"]> =
   /*#__PURE__*/ object({ "conflicts_with": [true, arrayOf(isString)], "name": [true, isString], "reasons": [true, arrayOf(checkPreLabelExclusionReason)] } as const);
