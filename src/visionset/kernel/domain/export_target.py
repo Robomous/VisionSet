@@ -18,7 +18,7 @@ import re
 from enum import StrEnum
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.domain.vocabulary import OpenVocabulary
@@ -111,6 +111,8 @@ class ExportTarget(BaseModel):
     family ``other``, where there is no trainer to accept anything.
     ``supported_geometries`` is what an export addressed to this target
     carries, never wider than what the declaring exporter can write.
+    ``carries_depth`` says it carries images' depth maps, which are not a
+    geometry; a target carries at least one geometry or depth maps.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -119,8 +121,15 @@ class ExportTarget(BaseModel):
     label: str
     family: TargetFamily
     tasks: frozenset[Task]
-    supported_geometries: frozenset[GeometryType] = Field(min_length=1)
+    supported_geometries: frozenset[GeometryType]
     hints: PreprocessingHints
+    carries_depth: bool = False
+
+    @model_validator(mode="after")
+    def _carries_something(self) -> ExportTarget:
+        if not self.supported_geometries and not self.carries_depth:
+            raise ValueError(f"target {self.name!r} carries no geometry and no depth map")
+        return self
 
     @field_validator("name")
     @classmethod

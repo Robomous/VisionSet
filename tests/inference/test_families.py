@@ -34,6 +34,7 @@ from visionset.inference.stub_provider import (
     STUB_MULTI_FAMILY,
     STUB_TEXT_FAMILY,
 )
+from visionset.inference.tipsv2_provider import TIPSV2_FAMILIES
 from visionset.inference.transformers_provider import DINO_FAMILIES
 from visionset.inference.upernet_provider import UPERNET_FAMILIES, UPERNET_FAMILY
 from visionset.kernel.domain import ConnectionType, GeometryType, ModelCapability
@@ -69,6 +70,7 @@ CLOSED_SET_FAMILIES = (
 )
 CLASSIFIER_FAMILIES = frozenset(SIGLIP_FAMILIES)
 POSE_FAMILIES = frozenset(RTMPOSE_FAMILIES)
+DEPTH_FAMILIES = frozenset(TIPSV2_FAMILIES)
 SUPPORTED_FAMILIES = families_served(INSTALLED)
 """The installed drivers' declarations, read back from what is installed.
 
@@ -189,6 +191,17 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
         )
         & POSE_FAMILIES
     )
+    assert (
+        not (
+            SEGMENTER_FAMILIES
+            | DETECTOR_FAMILIES
+            | MULTI_TASK_FAMILIES
+            | CLOSED_SET_FAMILIES
+            | CLASSIFIER_FAMILIES
+            | POSE_FAMILIES
+        )
+        & DEPTH_FAMILIES
+    )
     assert SUPPORTED_FAMILIES == (
         SEGMENTER_FAMILIES
         | DETECTOR_FAMILIES
@@ -196,6 +209,7 @@ def test_the_two_families_are_disjoint_and_are_the_whole_of_what_is_supported() 
         | CLOSED_SET_FAMILIES
         | CLASSIFIER_FAMILIES
         | POSE_FAMILIES
+        | DEPTH_FAMILIES
     )
 
 

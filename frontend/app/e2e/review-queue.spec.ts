@@ -60,6 +60,7 @@ function batchAsset(index: number, progress: Wire["AssetProgress"]): Wire["Batch
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: false,
     content_hash: `${index}`.repeat(8) + "abcdef",
     width: 640,
     height: 480,

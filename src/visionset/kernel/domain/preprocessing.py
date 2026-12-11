@@ -146,6 +146,11 @@ class ResizeStep(BaseModel):
         """What this strategy can transform, read from :data:`RESIZE_GEOMETRIES`."""
         return RESIZE_GEOMETRIES[self.strategy]
 
+    @property
+    def depth(self) -> DepthRule:
+        """What this step does to a depth map: :data:`RESIZE_DEPTH`, whatever the strategy."""
+        return RESIZE_DEPTH
+
 
 class AugmentOp(StrEnum):
     """An augmentation a recipe can apply when generating variants."""
@@ -260,6 +265,59 @@ AUGMENT_GEOMETRIES: Final[Mapping[AugmentOp, frozenset[GeometryType]]] = {
     AugmentOp.CHROMATIC_ABERRATION: PIXEL_GEOMETRIES,
 }
 """Which geometries each augmentation can transform, per :class:`AugmentOp`."""
+
+
+class DepthRule(StrEnum):
+    """What a recipe step does to an image's depth map, declared rather than inferred.
+
+    ``unchanged``: the step moves no pixel, so every pixel keeps its distance.
+    ``resampled``: the step moves pixels by an affine map, and the depth map
+    follows through the same map nearest-neighbour, so each output pixel holds
+    one source pixel's distance or none, never a blend, and a pixel the map
+    leaves bare holds none. An affine map of the image plane keeps its third
+    row, so the camera's forward axis stays where it was and every carried
+    distance is still the z-depth of the point it measures; the intrinsics
+    change, and no variant carries a calibration. ``dropped``: the step's
+    variants are written without a depth map, because no such map exists for
+    it - a projective warp is a different view, whose z-depths differ, and a
+    mosaic holds four cameras in one picture.
+    """
+
+    UNCHANGED = "unchanged"
+    RESAMPLED = "resampled"
+    DROPPED = "dropped"
+
+
+AUGMENT_DEPTH: Final[Mapping[AugmentOp, DepthRule]] = {
+    **{op: DepthRule.UNCHANGED for op in LABEL_KEEPING_OPS},
+    # A hole hides the picture, not the scene: the distance under it is still measured.
+    AugmentOp.COARSE_DROPOUT: DepthRule.UNCHANGED,
+    **{
+        op: DepthRule.RESAMPLED
+        for op in (
+            AugmentOp.HFLIP,
+            AugmentOp.VFLIP,
+            AugmentOp.ROT90,
+            AugmentOp.ROTATE,
+            AugmentOp.TRANSLATE,
+            AugmentOp.ZOOM,
+            AugmentOp.SHEAR,
+            AugmentOp.RANDOM_CROP,
+            AugmentOp.RANDOM_RESIZED_CROP,
+            AugmentOp.OBJECT_SAFE_CROP,
+        )
+    },
+    AugmentOp.PERSPECTIVE: DepthRule.DROPPED,
+    AugmentOp.MOSAIC: DepthRule.DROPPED,
+}
+"""What each augmentation does to an image's depth map, per :class:`AugmentOp`.
+
+An op this table does not name drops the map: unknown is unsupported.
+"""
+
+RESIZE_DEPTH: Final = DepthRule.RESAMPLED
+"""What every resize strategy does to a depth map: scale and place it nearest-neighbour."""
+
 
 #: The ops that move pixels by an affine or projective map that can carry part of the
 #: picture off the canvas, so a label can be cut down or away.
@@ -410,7 +468,8 @@ class AugmentOperation(BaseModel):
     step's ``supported_geometries`` and the geometry transform's refusal
     already read, so the registry restates nothing. ``modalities`` and
     ``tasks`` are what the operation can serve; a modality or task not listed
-    is unsupported, never assumed. ``drivers`` names the built-in drivers that
+    is unsupported, never assumed. ``depth`` is what it does to an image's
+    depth map, read from :data:`AUGMENT_DEPTH`. ``drivers`` names the built-in drivers that
     apply it, and ``preview`` says whether a preview's ``showcase`` can show it
     at its declared strength. ``reads_labels`` says its draw is chosen from the
     labels as well as the seed, so a variant's identity carries the digest of
@@ -433,6 +492,7 @@ class AugmentOperation(BaseModel):
     tasks: tuple[Task, ...]
     semantics: SemanticEffect
     loss: LossPolicy
+    depth: DepthRule
     drivers: tuple[str, ...]
     preview: bool
     reads_labels: bool = False
@@ -484,8 +544,8 @@ _INERT_AMOUNT: Final = AMOUNT.model_copy(
 )
 
 #: Every trainer task a step that moves no label coordinate can serve. ``depth``
-#: is absent: no label the system carries is a depth map, so whether an
-#: augmentation keeps one is unknown, and unknown is unsupported.
+#: is absent: no label the system carries is a depth map, and no target trains
+#: the task yet. What a step does to an image's depth map is its ``depth`` rule.
 _COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH}
 
 #: A step that moves pixels cannot serve ``pose`` until keypoints declare which
@@ -772,6 +832,7 @@ def _operation(
         tasks=_in_declaration_order(tasks, Task),
         semantics=semantics,
         loss=loss,
+        depth=AUGMENT_DEPTH.get(op, DepthRule.DROPPED),
         drivers=("pillow",),
         # A preview shows one asset, and a step composing others has none beside it.
         preview=not reads_donors,
@@ -1053,6 +1114,11 @@ class AugmentStep(BaseModel):
         """What this augmentation can transform, read from :data:`AUGMENT_GEOMETRIES`."""
         return AUGMENT_GEOMETRIES[self.op]
 
+    @property
+    def depth(self) -> DepthRule:
+        """What this augmentation does to a depth map, as its registered operation declares."""
+        return self.operation.depth
+
 
 Step = Annotated[ResizeStep | AugmentStep, Field(discriminator="kind")]
 """Every step a recipe can hold, discriminated the way ``Geometry`` is."""
@@ -1245,6 +1311,20 @@ def variant_seed(recipe_hash: str, content_hash: str, k: int, objects: str | Non
 def recipe_reads_labels(spec: RecipeSpec) -> bool:
     """Whether a step of ``spec`` chooses its draw from the labels as well as the seed."""
     return any(step.operation.reads_labels for step in spec.steps if isinstance(step, AugmentStep))
+
+
+def depth_dropped_by(spec: RecipeSpec) -> tuple[str, ...]:
+    """The steps of ``spec`` whose variants are written without a depth map, in recipe order.
+
+    Only augmentations can drop one, and they run over variants alone, so the
+    base images keep theirs whatever this holds.
+    """
+    return tuple(step.name for step in spec.steps if step.depth is DepthRule.DROPPED)
+
+
+def depth_resampled_by(spec: RecipeSpec) -> tuple[str, ...]:
+    """The steps of ``spec`` that move a depth map's pixels nearest-neighbour, in recipe order."""
+    return tuple(step.name for step in spec.steps if step.depth is DepthRule.RESAMPLED)
 
 
 def recipe_reads_donors(spec: RecipeSpec) -> bool:

@@ -40,6 +40,11 @@ of that image's asset, and its labels land there: each tracked one as an
 annotation of its own, an untracked one only if the asset does not already
 carry it. See
 ``docs/content/architecture/decisions/a-track-observes-frame-occurrences.md``.
+
+An image the source gives a depth map has it read and checked against the
+image's size while planning, and attached to the image's asset by the commit,
+replacing any it carried, as ``DepthService.attach`` does. Every conversion the
+reading took is reported. A run writing no batch still attaches the maps.
 """
 
 from __future__ import annotations
@@ -60,13 +65,17 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationSchema,
     Asset,
+    AssetDepth,
     Attribute,
     AttributeValue,
     Batch,
     DecodedStill,
+    DepthLoss,
+    DepthRaster,
     ImageFormat,
     ImportConsent,
     ImportedDataset,
+    ImportedDepth,
     ImportedFrame,
     ImportedImage,
     ImportedLabel,
@@ -83,6 +92,7 @@ from visionset.kernel.domain import (
     Source,
     Track,
     TrackObservation,
+    encode_depth,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
     require_calibration,
@@ -97,6 +107,8 @@ from visionset.kernel.errors import (
     CalibrationInUse,
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    DepthMapInvalid,
+    DepthResolutionMismatch,
     ImportNotConsented,
     ImportSourceUnreadable,
     InvalidAnnotation,
@@ -110,6 +122,7 @@ from visionset.kernel.ports.point_cloud_processor import MAX_POINT_CLOUD_BYTES
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.batch_service import BatchService
 from visionset.kernel.services.dataset_service import member_asset_ids_of
+from visionset.kernel.services.depth_service import supplied_depth
 from visionset.kernel.services.ingest_service import store_assets
 from visionset.kernel.services.project_service import ProjectService
 from visionset.kernel.services.schema_service import SchemaService
@@ -140,6 +153,24 @@ class _ScanProbe:
     metadata: PointCloudMetadata
 
 
+@dataclass(frozen=True)
+class _DepthProbe:
+    depth: ImportedDepth
+    content_hash: str
+
+
+@dataclass(frozen=True)
+class _StagedDepth:
+    image_hash: str
+    content_hash: str
+    width: int
+    height: int
+    valid_pixel_count: int
+    min_depth_m: float | None
+    max_depth_m: float | None
+    source: str | None
+
+
 @dataclass
 class _Planned:
     plan: ImportPlan
@@ -154,6 +185,7 @@ class _Planned:
     repeats: dict[PurePosixPath, list[ImportedImage]] | None = None
     opener: Callable[[PurePosixPath], BinaryIO] | None = None
     opened: frozenset[PurePosixPath] = frozenset()
+    depths: dict[PurePosixPath, _DepthProbe] | None = None
 
     @property
     def content_of(self) -> dict[PurePosixPath, str]:
@@ -189,6 +221,10 @@ class ImportService:
                 whose decoded size disagrees with the annotation file.
             MediaError: a listed image is not a supported, decodable still, or a
                 listed scan does not decode as a point cloud.
+            DepthMapInvalid: an image's depth map is not a single-channel float
+                or integer image, lacks the scale its counts need, or holds a
+                zero or negative distance.
+            DepthResolutionMismatch: an image's depth map is not its image's size.
         """
         return self._planned(project_id, importer, src).plan
 
@@ -219,6 +255,10 @@ class ImportService:
                 disagrees with the annotation file, or it changed during the run.
             MediaError: a listed image is not a supported, decodable still, or a
                 listed scan does not decode as a point cloud.
+            DepthMapInvalid: an image's depth map is not a single-channel float
+                or integer image, lacks the scale its counts need, or holds a
+                zero or negative distance.
+            DepthResolutionMismatch: an image's depth map is not its image's size.
             ImportNotConsented: the import would drop a kind of thing that
                 ``consent`` does not name.
             InvalidAnnotation: a label does not fit the project's active schema;
@@ -255,6 +295,12 @@ class ImportService:
         if planned.refusals:
             raise planned.refusals[0]
         if not planned.members:
+            attached = self._staged_depths(planned)
+            if attached:
+                with self._workspace.unit_of_work() as uow:
+                    self._require_project(uow, project_id)
+                    known = {asset.content_hash: asset for asset in uow.assets.list(project_id)}
+                    _attach_depths(uow, known, attached)
             return ImportRun(
                 project_id=project_id,
                 format_name=importer.format_name,
@@ -265,17 +311,21 @@ class ImportService:
                 annotations_written=0,
                 annotations_already_present=plan.annotations_already_present,
                 losses=plan.losses,
+                depth_maps_attached=len(attached),
+                depth_conversions=plan.depth_conversions,
             )
 
         frame = plan.dataset.frame
         items: list[ImportedImage | ImportedScan]
         candidates: list[Asset] = []
+        staged: list[_StagedDepth] = []
         if frame is None:
             items = list(plan.images)
             for image in plan.images:
                 candidates.append(self._store(project_id, planned, image))
                 if on_progress is not None:
                     on_progress(len(candidates), len(plan.images))
+            staged = self._staged_depths(planned)
         else:
             items = list(plan.scans)
             scan_probes = planned.scan_probes or {}
@@ -324,6 +374,7 @@ class ImportService:
                 uow, project_id, candidates, stamped_at=datetime.now(UTC)
             )
             by_hash = {asset.content_hash: asset for asset in stored}
+            _attach_depths(uow, by_hash, staged)
             schema = self._schema_for(uow, project_id, plan.dataset)
 
             proposed: list[Annotation] = []
@@ -395,6 +446,8 @@ class ImportService:
             losses=plan.losses,
             source_ids=tuple(source.id for _, source in sequences),
             tracks_written=len(tracks),
+            depth_maps_attached=len(staged),
+            depth_conversions=plan.depth_conversions,
         )
 
     def _sequence_tracks(
@@ -506,6 +559,7 @@ class ImportService:
             ImportLoss(kind=ImportLossKind.LABEL, subject=name, count=count, reason=reason)
             for (name, reason), count in label_losses.items()
         )
+        depths, conversions = _planned_depths(root, kept, repeats, probes)
         with self._workspace.unit_of_work() as uow:
             active = self._schemas.active(uow, project_id)
         folded = [one for group in repeats.values() for one in group]
@@ -611,6 +665,8 @@ class ImportService:
             annotations_already_present=already,
             sequences=len(touched),
             tracks=tracks,
+            depth_maps=len(depths),
+            depth_conversions=conversions,
         )
         return _Planned(
             plan=plan,
@@ -624,6 +680,7 @@ class ImportService:
             repeats=repeats,
             opener=opener,
             opened=frozenset(opened),
+            depths=depths,
         )
 
     def _planned_scans(
@@ -846,6 +903,31 @@ class ImportService:
             thumbnail_hash=thumbnail_hash,
         )
 
+    def _staged_depths(self, planned: _Planned) -> list[_StagedDepth]:
+        """Each planned depth map read again and stored as a blob, refused if it changed."""
+        staged: list[_StagedDepth] = []
+        for path, probe in (planned.depths or {}).items():
+            image = planned.probes[path]
+            raster, _ = _read_depth(planned.root, probe.depth, (image.width, image.height))
+            content_hash = self._workspace.blob_store.put(BytesIO(encode_depth(raster)))
+            if content_hash != probe.content_hash:
+                raise ImportSourceUnreadable(
+                    f"depth map {str(probe.depth.path)!r} changed while it was being imported"
+                )
+            staged.append(
+                _StagedDepth(
+                    image_hash=image.content_hash,
+                    content_hash=content_hash,
+                    width=raster.width,
+                    height=raster.height,
+                    valid_pixel_count=raster.valid_pixel_count,
+                    min_depth_m=raster.min_depth_m,
+                    max_depth_m=raster.max_depth_m,
+                    source=probe.depth.source,
+                )
+            )
+        return staged
+
     def _store_scan(
         self, project_id: UUID, root: Path, scan: ImportedScan, probe: _ScanProbe, frame: ScanFrame
     ) -> Asset:
@@ -942,6 +1024,86 @@ def _open(path: Path, name: str) -> BinaryIO:
         raise ImportSourceUnreadable(
             f"image {name!r} could not be opened: {exc.strerror or exc.__class__.__name__}"
         ) from None
+
+
+def _read_depth(
+    root: Path, depth: ImportedDepth, size: tuple[int, int]
+) -> tuple[DepthRaster, tuple[DepthLoss, ...]]:
+    name = str(depth.path)
+    resolved = (root / depth.path).resolve()
+    if not resolved.is_relative_to(root):
+        raise ImportSourceUnreadable(f"depth map {name!r} resolves outside the source")
+    try:
+        handle = resolved.open("rb")
+    except OSError as exc:
+        raise ImportSourceUnreadable(
+            f"depth map {name!r} could not be opened: {exc.strerror or exc.__class__.__name__}"
+        ) from None
+    with handle:
+        try:
+            return supplied_depth(
+                handle, size=size, scale=depth.scale, invalid_value=depth.invalid_value
+            )
+        except DepthMapInvalid as exc:
+            raise DepthMapInvalid(f"depth map {name!r}: {exc}") from None
+        except DepthResolutionMismatch as exc:
+            raise DepthResolutionMismatch(f"depth map {name!r}: {exc}") from None
+
+
+def _planned_depths(
+    root: Path,
+    kept: Sequence[ImportedImage],
+    repeats: dict[PurePosixPath, list[ImportedImage]],
+    probes: dict[PurePosixPath, _Probe],
+) -> tuple[dict[PurePosixPath, _DepthProbe], tuple[DepthLoss, ...]]:
+    """The depth map each kept image's asset receives, read and checked, and the conversions.
+
+    An image repeating a kept one's bytes gives the same asset its map when the
+    kept one has none; two different maps for one asset refuse the source.
+
+    Raises:
+        ImportSourceUnreadable: a depth map is not in the source, or one asset
+            is given two different maps.
+        DepthMapInvalid: a depth map is not one.
+        DepthResolutionMismatch: a depth map is not its image's size.
+    """
+    found: dict[PurePosixPath, _DepthProbe] = {}
+    conversions: dict[DepthLoss, None] = {}
+    for image in kept:
+        for one in (image, *repeats.get(image.path, ())):
+            if one.depth is None:
+                continue
+            probe = probes[image.path]
+            raster, losses = _read_depth(root, one.depth, (probe.width, probe.height))
+            content_hash = sha256_hex(encode_depth(raster))
+            earlier = found.get(image.path)
+            if earlier is not None and earlier.content_hash != content_hash:
+                raise ImportSourceUnreadable(
+                    f"images {str(image.path)!r} and {str(one.path)!r} are one picture with "
+                    f"two different depth maps"
+                )
+            found.setdefault(image.path, _DepthProbe(depth=one.depth, content_hash=content_hash))
+            conversions.update(dict.fromkeys(losses))
+    return found, tuple(conversions)
+
+
+def _attach_depths(uow: UnitOfWork, assets: dict[str, Asset], staged: list[_StagedDepth]) -> None:
+    created_at = datetime.now(UTC)
+    for one in staged:
+        asset = assets[one.image_hash]
+        uow.asset_depths.put(
+            AssetDepth(
+                asset_id=asset.id,
+                content_hash=one.content_hash,
+                width=one.width,
+                height=one.height,
+                valid_pixel_count=one.valid_pixel_count,
+                min_depth_m=one.min_depth_m,
+                max_depth_m=one.max_depth_m,
+                source=one.source,
+                created_at=created_at,
+            )
+        )
 
 
 def _scan_as_pcd(path: Path, scan: ImportedScan) -> bytes:

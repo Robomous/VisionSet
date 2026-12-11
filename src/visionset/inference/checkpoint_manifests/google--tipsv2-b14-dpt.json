@@ -1,0 +1,39 @@
+{
+  "model_id": "google/tipsv2-b14-dpt",
+  "revision": "da81b552538c453432e7a1efea39737c89580424",
+  "kind": "checkpoint",
+  "source": {
+    "repository": "https://huggingface.co/google/tipsv2-b14-dpt",
+    "revision": "da81b552538c453432e7a1efea39737c89580424"
+  },
+  "files": [
+    {
+      "path": "config.json",
+      "size": 7622,
+      "sha256": "4727780d704da533f4caa36405d96af9fb8a602154ac248dcfe4afc8a8756883"
+    },
+    {
+      "path": "model.safetensors",
+      "size": 632066716,
+      "sha256": "718757c7c816630bbe2a9ac9bdce4ee3ec22f2e1ddbb32c838ff569dc15f88a9"
+    },
+    {
+      "path": "preprocessor_config.json",
+      "size": 261,
+      "sha256": "783a0628906c4f65d330022e42f61cd6cfd5ed32c9222b9e16cc79cff61107be"
+    }
+  ],
+  "adapter": {
+    "name": "tipsv2_dpt",
+    "version": 1
+  },
+  "offers": [
+    {
+      "task": "depth",
+      "prompt": "unprompted"
+    }
+  ],
+  "runtimes": [],
+  "constraints": {},
+  "curated": true
+}

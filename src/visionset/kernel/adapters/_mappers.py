@@ -46,6 +46,7 @@ from visionset.kernel.domain import (
     AnnotationJob,
     AnnotationSchema,
     Asset,
+    AssetDepth,
     AssetProgress,
     BackgroundJob,
     BackgroundJobState,
@@ -590,6 +591,7 @@ def _asset_to_domain(_: Session, row: Any) -> Asset:
             None if row.point_cloud is None else PointCloudMetadata.model_validate(row.point_cloud)
         ),
         group_label=row.group_label,
+        has_depth=bool(row.has_depth),
     )
 
 
@@ -854,6 +856,35 @@ def _job_write_children(session: Session, entity: AnnotationJob, *, inserting: b
             index_elements=["job_id", "asset_id"],
             set_={"position": statement.excluded.position},
         )
+    )
+
+
+def asset_depth_to_row(depth: AssetDepth) -> t.AssetDepthRow:
+    """Hand-written for ``created_at``, for the reason ``_schema_to_row`` gives."""
+    return t.AssetDepthRow(
+        asset_id=depth.asset_id,
+        content_hash=depth.content_hash,
+        width=depth.width,
+        height=depth.height,
+        valid_pixel_count=depth.valid_pixel_count,
+        min_depth_m=depth.min_depth_m,
+        max_depth_m=depth.max_depth_m,
+        source=depth.source,
+        created_at=depth.created_at.isoformat(),
+    )
+
+
+def asset_depth_to_domain(row: Any) -> AssetDepth:
+    return AssetDepth(
+        asset_id=row.asset_id,
+        content_hash=row.content_hash,
+        width=row.width,
+        height=row.height,
+        valid_pixel_count=row.valid_pixel_count,
+        min_depth_m=row.min_depth_m,
+        max_depth_m=row.max_depth_m,
+        source=row.source,
+        created_at=datetime.fromisoformat(row.created_at),
     )
 
 

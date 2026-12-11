@@ -167,6 +167,12 @@ export const REFUSAL_PROSE: Record<string, string> = {
   // Ingest.
   INGEST_JOB_NOT_FOUND: "That run is no longer on record.",
   SOURCE_NOT_FOUND: "That source is no longer on record.",
+  DEPTH_NOT_FOUND: "This image has no depth map.",
+  DEPTH_MAP_INVALID:
+    "This file is not a depth map that can be stored. Pixels without a measurement must be NaN and every other pixel a distance in metres above zero. An integer image needs its scale, and the count that means no measurement.",
+  DEPTH_RESOLUTION_MISMATCH:
+    "This depth map is not the same size as the image. Export it at the image's pixel size, or resample it, then attach it again.",
+  DEPTH_NOT_APPLICABLE: "A depth map belongs to an image. Attach it to the image it was measured for, not to a point-cloud scan.",
   CALIBRATION_IN_USE:
     "Some of these scans already carry 3D labels drawn in their declared frame, so they cannot be registered again with another one. Register them with the frame they were declared in, or remove their 3D labels first.",
 
@@ -458,9 +464,24 @@ export function lostDetails(detail: Record<string, unknown> | null): readonly st
   return Array.isArray(uncarried) ? uncarried.filter((one): one is string => typeof one === "string") : [];
 }
 
-/** `"YOLO11 does not write the attributes and confidence these labels hold."` */
+function isDepthFacet(facet: string): boolean {
+  return facet === "depth" || facet === "depth_precision";
+}
+
+/**
+ * `"YOLO11 does not write the attributes and confidence these labels hold."` A depth map is not a
+ * label, so its two facets read on their own: `depth` is not written at all, `depth_precision` is
+ * written rounded to a 256th of a metre.
+ */
 export function describeLostDetails(label: string, details: readonly string[]): string {
-  return `${label} does not write the ${listed(details.map((one) => one.replaceAll("_", " ")))} these labels hold.`;
+  const sentences: string[] = [];
+  const labelFacets = details.filter((one) => !isDepthFacet(one));
+  if (labelFacets.length > 0) {
+    sentences.push(`${label} does not write the ${listed(labelFacets.map((one) => one.replaceAll("_", " ")))} these labels hold.`);
+  }
+  if (details.includes("depth")) sentences.push(`${label} does not write depth maps.`);
+  else if (details.includes("depth_precision")) sentences.push(`${label} rounds depth maps to a 256th of a metre.`);
+  return sentences.join(" ");
 }
 
 function isModalityCompatibility(value: unknown): value is ModalityCompatibility {
@@ -497,7 +518,7 @@ function describeLostAssets(lost: LostAssets): string[] {
 
 /** The lossy consent's title: what kind of loss it asks about. Fog keeps every shape and only hazes tags. */
 export function consentTitle(lost: readonly ClassCompatibility[] | null, assets: LostAssets, details: readonly string[], detailsOnly: boolean): string {
-  if (detailsOnly) return "Some label details cannot be exported";
+  if (detailsOnly) return details.length > 0 && details.every(isDepthFacet) ? "Some details cannot be exported" : "Some label details cannot be exported";
   const hazedOnly =
     lost !== null && lost.length > 0 && lost.every((one) => one.augmented_by === "fog") && assets.untagged === 0 && assets.modalities.length === 0 && details.length === 0;
   return hazedOnly ? "Some tags may not survive the recipe's fog" : "Some shapes cannot be exported";

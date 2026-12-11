@@ -58,6 +58,16 @@ export function formatShare(fraction: number): string {
 }
 
 /**
+ * A depth in metres, with its unit: `0.42 m`, `3.18 m`, `12.4 m`, `148 m`. Two
+ * decimals under 10, one under 100, none from there up.
+ */
+export function formatMetres(metres: number): string {
+  if (!Number.isFinite(metres)) return "—";
+  const digits = Math.abs(metres) < 10 ? 2 : Math.abs(metres) < 100 ? 1 : 0;
+  return `${metres.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits })} m`;
+}
+
+/**
  * A byte count at human scale: `648 B`, `1.5 KB`, `12.4 MB`.
  *
  * Binary units (1024) because that is what the file managers a user will

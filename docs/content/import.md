@@ -107,7 +107,7 @@ computed from the content, and a commit that would drop something is refused wit
 | --- | --- |
 | `class` | A class the project's schema does not declare and no label uses; a CVAT label that names no geometry the domain holds. |
 | `geometry` | The box (and any COCO segmentation) of a COCO keypoints row or an `ultralytics` pose row, whose keypoints are kept; part of a shape the kernel has no type for, or that no importer reads yet, such as `yolov5-yaml` keypoints, keypoints on a COCO category naming none, VOC parts, 3D lane points or an unusable per-vertex visibility, while the shape itself is kept; a `yolo-obb` or `dota` row whose corners are only near a rectangle, kept as the nearest rectangle; or a COCO polygon of several rings, kept as one mask rasterized at pixel centres; or a Create ML `coordinates` key other than `x`, `y`, `width` and `height`, the box kept; or Open Images extreme-click points (`XClick1X` ... `YClick4Y`), the box kept; or a TFRecord box's instance mask or keypoints, the box kept. |
-| `label` | A whole label: a COCO RLE mask that is malformed or not its image's size, a `segmentation-png` mask with no picture or not the size of its picture, the pixels a `segmentation-png` ignore id marks, a COCO panoptic picture's void pixels, a panoptic segment map not the size of its picture or a segment naming no declared category, a label outside its image, a label lacking an attribute its class requires, a MOT row whose `conf` marks it ignored, a CVAT shape the domain has no geometry for (points, ellipse, cuboid, mask, skeleton) or a CVAT box whose `rotation` is not a finite number, a LabelMe shape other than a rectangle or a polygon, or one with the wrong number of points, a Create ML annotation with no label, an Open Images box on an `ImageID` the source holds no picture for, a TFRecord box on an example with no `image/encoded` picture, a `yolo-obb` or `dota` row whose four corners are not near a rectangle, or enclose no area. |
+| `label` | A whole label: a COCO RLE mask that is malformed or not its image's size, a `segmentation-png` mask with no picture or not the size of its picture, a `depth-tiff` or `kitti-depth` depth map with no picture, the pixels a `segmentation-png` ignore id marks, a COCO panoptic picture's void pixels, a panoptic segment map not the size of its picture or a segment naming no declared category, a label outside its image, a label lacking an attribute its class requires, a MOT row whose `conf` marks it ignored, a CVAT shape the domain has no geometry for (points, ellipse, cuboid, mask, skeleton) or a CVAT box whose `rotation` is not a finite number, a LabelMe shape other than a rectangle or a polygon, or one with the wrong number of points, a Create ML annotation with no label, an Open Images box on an `ImageID` the source holds no picture for, a TFRecord box on an example with no `image/encoded` picture, a `yolo-obb` or `dota` row whose four corners are not near a rectangle, or enclose no area. |
 | `image` | An image the source names but does not hold, or one outside any sequence whose bytes repeat an earlier image; its labels go with it. A sequence frame that repeats one keeps its labels on that image's asset. A nuScenes camera frame, which is not read. A `segmentation-png` picture with no mask file, which is not imported. A LabelMe picture held only as embedded `imageData`. An Open Images `ImageID` with no picture under its split's directory, counted per box file. A TFRecord example with no `image/encoded` picture, counted per record file. |
 | `scan` | A scan whose points repeat an earlier scan's, or one gone from the source; its labels go with it. A nuScenes sweep or radar frame, which is not read. |
 | `attribute` | An attribute value its class does not declare or does not accept, or one a label already on its asset holds otherwise, and extras the importer does not carry, such as a COCO attribute value that is not a string, a boolean or a number, COCO's `iscrowd` flag (the region is kept as an ordinary label), an `ultralytics` pose dataset's `flip_idx`, VOC difficult or pose flags, a DOTA `difficult` flag other than `0` or `1`, an OpenLane camera calibration, a track id outside a sequence or one a track cannot hold, a MOT box's visibility ratio or the absence of an identity (an `id` that is not positive), a CVAT attribute definition the domain has no kind for or a number's range, `occluded`, `z_order`, `group_id`, a `subset` and the interpolation CVAT would expand, a LabelMe `group_id`, picture flags, a shape flag that is not a boolean and keys LabelMe does not define, keys a Create ML entry or annotation does not define, an Open Images `LabelName` (MID) other than its `DisplayName`, a non-blank `Source` and columns the box file's documented set does not hold, a TFRecord `image/object/area`, any feature outside the Object Detection schema, an `image/source_id` other than the filename's stem and a label-map `display_name` other than its `name`, a COCO panoptic segment's `iscrowd` `1`, a category's `isthing` `0`, a `supercategory` other than its name, its `color` and any other panoptic field the schema has no place for, KITTI truncation, occlusion, alpha and calibration, nuScenes attributes, visibility, point counts, poses and a scene's fields other than its name, and the instance tokens of a scene that cannot be ordered or whose name cannot name a source. |
@@ -144,6 +144,7 @@ naming the kinds to accept. See [mcp-tools.md](mcp-tools.md).
 | --- | --- | --- |
 | `coco` | `annotations/instances_*.json` with images under `images/<fold>/` or `images/`, the layout the COCO exporter writes, or `person_keypoints_*.json` when no instances file is present; boxes, single-ring polygons, and RLE `segmentation` objects (compressed string or uncompressed list `counts`, `size` `[height, width]`) as masks; a category's `keypoints` names and 1-based `skeleton` as its keypoint spec, and each of its rows carrying a `keypoints` array as one keypoints label of `(x, y, v)` triplets (a row of it without one keeps its shape) | `iscrowd` (the region is kept), a polygon of several rings (kept as one rasterized mask), an RLE mask that is malformed or not its image's size, a keypoints row's box and segmentation (`geometry`), a keypoints array that is not one triplet per name or whose `v` is not `0`, `1` or `2` (`label`), keypoints on a category naming none, captions and other non-instances files (a `person_keypoints_*` file beside an instances file repeats its objects), an attribute value that is not a string, a boolean or a number. A malformed keypoint spec, or one category given two specs, refuses the source. Panoptic files are not read |
 | `coco-panoptic` | `panoptic_*.json` under `annotations/` or at the top, each picture's RGB segment PNG in the directory named after the JSON (beside it or at the top), pictures under `images/<split>/`, `images/`, `<split>/` or the top; each segment as one mask of its category | Void pixels, a PNG not the size of its picture, a segment of an undeclared category (`label`); `iscrowd` 1, `isthing` 0, `supercategory`, `color` and other fields (`attribute`) |
+| `depth-tiff`, `kitti-depth` | Pictures and their name-matched depth maps as a `depth.json` descriptor at the top states: `images/` + `depth/`, with split directories when it names them; a 32-bit float TIFF of metres (`depth-tiff`) or a 16-bit PNG of counts (`kitti-depth`, 1/256 m and `0` for no measurement unless the descriptor states others). No label | A depth map with no picture (`label`). No descriptor, a unit other than metres, ray distance, or a scale on float samples refuses the source; a map not its picture's size or holding a zero or negative distance refuses the import |
 | `segmentation-png` | Pictures and name-matched class-index PNG masks laid out as a `segmentation.json` descriptor at the top states: `images/` + `masks/`, with split directories when it names them, or Pascal VOC's `JPEGImages/` + `SegmentationClass/`; one mask per class present in each picture | Ignored pixels, a picture with no mask (not imported), a mask with no picture or not the size of its picture. No descriptor, a PNG mode the encoding does not read, an id the descriptor does not declare or a colour outside its palette refuses the source |
 | `openlane-2d` | `labels/**/*.json`, one document per image naming it in `file_path`, the layout the OpenLane 2D exporter writes; lanes as polylines in upstream's `uv` layout or the old exporter's points, with their per-vertex `visibility`; each `segment-*` directory as an image sequence and its lanes' `track_id` as tracks | 3D points (`xyz`), a camera calibration, a track id outside a `segment-*` sequence, a lane `attribute` other than `0` to `4` or the old exporter's echo, a `visibility` that is not one `0` or `1` per point (the lane is kept without it), malformed lanes |
 | `ultralytics` | `data.yaml` with `names` and pictures under any `images/` directory, labels at the matching `labels/` path, the layout the exporter writes; boxes (four values) and polygons (six or more, an even count); with `kpt_shape: [N, 2 or 3]`, every row as `class cx cy w h` and `N` points of `x y` or `x y v`, one keypoints label per row, every class a keypoints class whose spec names `kp1` to `kpN` with no skeleton; or a class tree (`train`/`val`/`test` directories of class directories) as tags | Malformed rows, an unknown class index, a zero-area or wholly outside box, a label file with no picture, the labels of a picture whose size cannot be read; in a pose dataset each row's box (`geometry`), `flip_idx` (`attribute`), and a row that is not `kpt_shape`'s length or whose `v` is not `0`, `1` or `2` (`label`). A `kpt_shape` naming no keypoint, or one most label rows are not the length of, refuses the source |
@@ -449,6 +450,45 @@ and a `palette` listing VOC's colours - VOC's masks are indexed PNGs, and its vo
 or of another size than its picture, is a `label` loss, and the second's picture is imported
 unlabelled. Colour-encoded masks without an explicit palette are not read, and COCO panoptic
 segment maps are read by `coco-panoptic`, never as class-index masks.
+
+**Depth maps** (`depth-tiff`, `kitti-depth`). A depth map is z-depth in metres along the camera's
+forward axis ([the decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md)),
+and nothing about one is guessed: the source holds `depth.json` at its top stating the unit, the
+axis and the encoding, and an import without one is refused with an example. The exporters write
+one:
+
+```json
+{
+  "format": "kitti-depth",
+  "version": 1,
+  "unit": "m",
+  "axis": "z",
+  "encoding": "uint16",
+  "scale": 0.00390625,
+  "invalid": 0,
+  "images": "images",
+  "depth": "depth",
+  "splits": ["train"],
+  "sources": {"depth/train/<hash>.png": "lidar"}
+}
+```
+
+`encoding` is `float32` for `depth-tiff`, whose samples are metres with NaN for no measurement and
+take no `scale`, or `uint16` for `kitti-depth`, whose count is `count * scale` metres with the
+`invalid` count meaning no measurement. A picture's depth map has its relative path under
+`<depth>/<split>/` with the encoding's suffix (`.tiff` or `.tif`, `.png`); a picture with none is
+imported without one. `sources` optionally names the sensor or model of a map, by its path. An
+`axis` of `ray` is refused: converting distance along the ray needs the camera's calibration, and an
+asset the import creates has none, so convert first, or import the pictures, calibrate them and
+attach each map with `convention` `ray`.
+
+The plan reads every depth map, refuses one that is not a single-channel float or integer image,
+holds a zero or negative distance, or is not its picture's size, and reports `depth_maps` and each
+conversion reading took in `depth_conversions` (counts read as metres). The commit attaches each map
+to its picture's asset, replacing any it carried, as attaching one does, and reports
+`depth_maps_attached`, even when the run writes no batch. Two listings of one picture with different
+maps refuse the source. Labels are written in the project's schema as any import's are, so a
+project with no schema needs one first: a source with no class cannot form one.
 
 **YOLO family** (`ultralytics`, `yolov5-yaml`, `darknet`). A picture is any file under an `images/`
 directory; its label is at the same path with the last `images` segment swapped for `labels` and

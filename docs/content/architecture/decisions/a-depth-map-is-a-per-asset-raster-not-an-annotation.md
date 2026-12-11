@@ -1,11 +1,15 @@
 # A depth map is a per-asset raster, not an annotation
 
 Status: **accepted** ([#1700](https://github.com/Robomous/VisionSet/issues/1700), under the
-design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). This is a
-decision, not a feature: nothing here makes depth supported. `Task.DEPTH` stays rejected as a
-model offer in [`offers.py`](../../../../src/visionset/kernel/domain/offers.py) and
-[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py), no export target lists it,
-and the support pages keep saying so.
+design-gate tracker [#1487](https://github.com/Robomous/VisionSet/issues/1487)). Implemented and in
+force by [#1714](https://github.com/Robomous/VisionSet/issues/1714): an image asset stores, serves,
+shows, exports, imports and augments a measured depth map as the sections below decide, and the
+[support matrix](../../support-matrix.md#what-each-task-does) rates depth Conditional. `Task.DEPTH`
+is offered only for a curated checkpoint admitted as metric
+([below](#inference-admission-decided-in-1714)); one is, `google/tipsv2-b14-dpt`, and REST, CLI
+and MCP estimate a map with it. What is not built is named there:
+[`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses depth on a
+converted artifact, and no trainer target lists it.
 
 ## The rule
 
@@ -43,9 +47,9 @@ inside an annotation.** Four consequences hold together:
 - an exporter that quantises a depth map (for example to a 16-bit image with a scale factor)
   without reporting it. Quantisation is lossy and goes through the existing consent check
   (`ExportCompatibility`, `LossyExportNotConsented`);
-- lifting the offer gate, or letting an augmentation treat a depth map as an ordinary image,
-  before a registered operation says how it keeps one. Today the gate reads "unknown is
-  unsupported", and it stays.
+- lifting the offer gate for a checkpoint nobody has shown to be metric, or letting an
+  augmentation treat a depth map as an ordinary image, before a registered operation says how it
+  keeps one. The gate reads "unknown is unsupported", and it stays.
 
 ## Why
 
@@ -59,16 +63,144 @@ which is the failure the 3D decision exists to prevent.
 A depth map is produced by import, by a sensor, or by a model that is metric by construction.
 It is not drawn by hand, so the editor does not need a depth tool for this decision to hold.
 
+## Storage layout (decided in #1714)
+
+- **One depth layer per asset.** The descriptor row `asset_depth` is keyed by the asset id, so
+  attaching a second map replaces the first. A free-text `source` label on it names the sensor or
+  model, and is optional. More than one layer per asset is deferred: nothing needs two yet, and
+  allowing them later changes the row's key, which is a migration and not a change to any wire
+  shape or stored blob.
+- **The samples are a content-addressed blob that describes itself**: the 8-byte magic
+  `VSDEPTH1`, the width and the height as little-endian `uint32`, then `width * height`
+  little-endian `float32` metres in row-major order. Every invalid pixel is written as the one
+  quiet NaN, so two maps that measure the same distances are the same bytes and share a blob. A
+  finite value `float32` cannot hold is refused rather than stored as an infinity, which would
+  read as "no measurement".
+- **The descriptor** keeps the blob's `content_hash`, the width and height (equal to the asset's
+  pixel size, checked on write), the valid pixel count, the minimum and maximum over valid pixels
+  (`NULL` when none is valid), the `source` and `created_at`. It cascades from the asset, and the
+  blob is never deleted, so removing or replacing a map leaves a release that froze it intact.
+- **Only an image asset with a pixel size carries one.** A point cloud is refused with
+  `DEPTH_NOT_APPLICABLE`, a map of another size with `DEPTH_RESOLUTION_MISMATCH`, and bytes or
+  values that are not a metric raster with `DEPTH_MAP_INVALID`.
+- **The live layer is not gated by batch, job or progress state**, as an asset's own calibration
+  is not: a depth map is measured, not judged by a person in a batch. What may not move is a
+  published release, and it holds its own copy: a release holding any depth map is written as
+  manifest version 16, whose assets name their map's blob, valid pixel count, range and source,
+  and `verify` re-hashes those blobs as it does the images. A release holding none keeps the
+  version and the bytes it had before.
+
+## Export and import (decided in #1714)
+
+- **Two file encodings.** `depth-tiff` writes the stored float32 metres as a 32-bit float TIFF, NaN
+  for no measurement, and is exact. `kitti-depth` writes KITTI depth completion's 16-bit PNG,
+  `round(metres * 256)` with `0` for no measurement: it quantises to within 1/512 m and writes a
+  distance no count holds as `0`, so the report names `depth_precision` uncarried and the export
+  asks consent. Both lay a `depth.json` descriptor stating unit, axis and encoding beside the
+  pictures, and both read their own output back.
+- **A depth map is a facet of the compatibility report**, not a geometry: `depth` when a release
+  holds one and the format writes none, or a pre-processing recipe has a step that drops it (a
+  recipe that carries every map only adds a note); `depth_precision` when the format quantises. Both ask consent whatever the format's `lossy`. A release with no depth map
+  reports and exports exactly as before.
+- **Import reads z-depth only.** A source stating ray distance is refused, because an asset the
+  import creates has no calibration to convert it with; counts are read at the stated scale, and
+  the conversion is reported.
+- No export target lists the `depth` task: these targets carry depth maps under `carries_depth`,
+  and no trainer reads them yet.
+
+## Augmentation (decided in #1714)
+
+- **Each step declares what it does to a depth map.** `DepthRule` is a field of every registered
+  augmentation, read from one table, `AUGMENT_DEPTH`, and every resize strategy is `resampled`: a
+  step that moves no pixel leaves the map `unchanged`; one that moves pixels by an affine map has
+  it `resampled` nearest-neighbour through the same map the labels move by; one with no faithful
+  map has it `dropped` from its variants. An op no rule names drops the map, so "unknown is
+  unsupported" holds in code, and a depth map is never treated as an ordinary image.
+- **Nearest-neighbour only, never a blend.** Each output pixel copies the one source sample under its
+  centre's pre-image, or holds NaN where that is off the source; padding and bare canvas hold no
+  measurement. No value is interpolated, so no measured distance is mixed with an invalid one.
+- **An affine step keeps the metres; a projective one does not.** An affine map of the image plane
+  keeps the camera's forward axis, so every carried value is still the z-depth of the point it
+  measures, and only the intrinsics change - which no variant carries. `perspective` is a different
+  view, with other z-depths, and `mosaic` holds four cameras in one picture: both are `dropped`.
+- **Variants carry their own map**, named by the sha256 of its stored bytes, worked out again from
+  the source map and the variant's plan when the format reads it, so it is deterministic and the
+  release manifest is unchanged. A recipe holding a `dropped` step reports `depth` uncarried and
+  asks consent; the base images keep their maps either way.
+- Registered versions did not change: no export was ever written with a depth map through a recipe,
+  since one was dropped, so declaring the rules turned a reported loss into a transform without
+  changing any written picture or label, as #1246 did for masks.
+
+## Inference admission (decided in #1714)
+
+- **A `depth` offer is a raster, asked nothing.** `RASTER_TASKS` holds `depth` beside
+  `TASK_GEOMETRIES`: its offer produces no shape and its prompt is `unprompted`, and anything else
+  is refused when the offer is built. Declaring one is not admission.
+- **What makes a checkpoint metric is evidence about that checkpoint.** One architecture ships
+  metric and relative checkpoints (Depth Anything's config says which in
+  `depth_estimation_type`), so it is never read from the family. A curated entry states it in
+  `CuratedModel.depth`: a `DepthSemantics` (`metric`, `relative` or `inverse`) and the `Evidence`
+  it was read from. `depth_admission` admits only `metric`, read `permitted` at the revision the
+  weights come from; `relative` and `inverse` are **denied** whatever else is recorded, because
+  they are never a label; a missing, unknown or stale statement leaves the entry pending. An
+  entry's `admission` is the strictest of that and its licence axes, so the catalog's existing
+  `admission` field carries it and no wire shape changed.
+- **The gate is per connection.** `offers_for` drops the `depth` offer unless the connection is
+  `local` and its exact model, revision and family are a curated entry admitted for depth.
+  Integrity is the entry's own `integrity` axis: an admitted entry has a backend manifest pinning
+  its files. A typed-in model id still runs every other offer, as admission never gates running,
+  and is not offered depth. An `http` endpoint is never offered depth: its own account of its
+  output is not evidence, and the endpoint contract has no depth answer.
+- **Relative and inverse depth stay unavailable** rather than offered as an informational
+  preview. The rule above lets such a model inform a person, but nothing needs one yet, and an
+  unavailable model cannot be mistaken for a measurement.
+- **The answer is a depth map, never an annotation.** `DepthEstimator` is the fourth model port:
+  `estimate_depth(PredictionRequest)` with `NoPrompt`, one `AssetDepthEstimate` per target.
+  `visionset.inference.estimate_depth` refuses a connection not offered depth with
+  `UNSUPPORTED_TASK` before any model is built, then attaches the answer through `DepthService`
+  with source `<model_id>@<revision>`, so the live map, and any release that freezes it, names the
+  model and revision.
+- **The asset's grid, or refused.** A raster of any other size is refused with
+  `DEPTH_RESOLUTION_MISMATCH`, never resampled on attach. A network that answers at its own input
+  size resamples inside its adapter, whose version names that conversion; a dense prediction has no
+  invalid pixel to blend, but the conversion is still the adapter's to state. It states it on every
+  answer: `AssetDepthEstimate.conversions`, reported first among the attach's `losses` as
+  `model_resampled`. The TIPSv2 adapter resamples bilinearly, as the library's own depth
+  post-processing does, so a pixel on an edge between near and far may hold a distance between
+  the two; the report says so.
+- **Pre-labeling never asks for depth.** A run naming `depth` is refused with
+  `UNSUPPORTED_TASK`, and a run naming no task sets the `depth` offer aside, so a model answering
+  only depth cannot pre-label at all. Batch, job and progress rules are untouched: a depth map is
+  not judged in a batch.
+- **One checkpoint is admitted: `google/tipsv2-b14-dpt`** at
+  `da81b552538c453432e7a1efea39737c89580424`, Apache-2.0 in Google's own organisation, its head
+  declared in metres by its config and trained indoors on NYU Depth V2. The `tipsv2` driver runs it
+  with `transformers`' own classes, never the repository's remote code. The other candidates, and
+  why each is not admitted, are in
+  [model admission](../backend/model-admission.md#depth-candidates).
+- **Every surface estimates through the one function.** `POST .../assets/{asset_id}/depth/estimate`,
+  `visionset depth estimate` and the MCP `estimate_depth` tool call `estimate_depth` and answer
+  what an attach answers: the stored descriptor and its `losses`. Like an attach, an estimate
+  replaces any map the asset holds, a measured one included. The browser shows the map it attaches and does not estimate one.
+- **An estimate is labelled, not reviewed.** A model's map is not measured ground truth, and it
+  is attached as the model's estimate: its `source` is `<model_id>@<revision>`, which the live
+  descriptor, a release's manifest (and `verify`), and the `depth.json` an export writes all carry,
+  and an import reads back. Nothing gates a release on it. A depth map is not judged in a batch, so
+  no review state exists to hold it in, and `source` is free text a person can also type, so a
+  release-time guard has no origin it could trust. A dataset that must hold only measured depth
+  reads `source`; telling the two apart in the store is an open question below.
+
 ## Open questions this page does not settle
 
-- The storage layout: a content-addressed blob plus a descriptor row, and the manifest version
-  bump a release carrying it needs.
-- Whether an asset may carry more than one depth layer (for example two sensors), and how a
-  layer names its source.
-- The trainer targets and file encodings for the `depth` task, and the format that reads one.
-- The augmentation rules that keep a depth map valid, and a preview that does not mislead.
-- Checkpoint admission for any depth model, and what makes one metric.
+- More than one depth layer per asset, such as a sensor's map beside a model's.
+- The trainer targets for the `depth` task.
+- A recipe preview that shows a depth map without misleading.
+- The ruling on ZoeDepth's lineage through MiDaS's pre-training mix
+  ([depth candidates](../backend/model-admission.md#depth-candidates)), and any outdoor metric
+  checkpoint: the admitted one is trained indoors and answers within 10 m.
+- An origin the store records for a depth map (measured or estimated) that a release could gate
+  on, beyond the free-text `source`, and that could refuse an estimate over a measured map.
 
-Each is implementation work that needs its own issue after this decision; none is started by
-this page. The companion decision for text is
+Each is implementation work that needs its own issue; none is started by this page.
+The companion decision for text is
 [A transcription is an attribute of a text region](a-transcription-is-an-attribute-of-a-text-region.md).

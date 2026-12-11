@@ -34,17 +34,19 @@ from visionset.kernel.domain import (
     InferenceConnection,
     ServedFamily,
 )
+from visionset.kernel.ports.depth_estimator import DepthEstimator
 from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.model_provider import ModelProvider
 from visionset.kernel.ports.point_segmenter import PointSegmenter
 
-Runner: TypeAlias = ModelProvider | PointSegmenter | KeypointEstimator
+Runner: TypeAlias = ModelProvider | PointSegmenter | KeypointEstimator | DepthEstimator
 """Any kind of thing a connection can resolve to.
 
 A union rather than one widened port: a detector is asked what it sees and answers
 in boxes, a segmenter is asked what is under a point and answers in pixels, and a
-pose estimator is told where a person is and answers in joints. Only the return
-type has to admit all three; the caller narrows with ``isinstance``.
+pose estimator is told where a person is and answers in joints, and a depth
+estimator is asked nothing and answers in metres. Only the return type has to
+admit all four; the caller narrows with ``isinstance``.
 """
 
 
@@ -98,7 +100,8 @@ class Provider(Protocol):
         implies — ``families[family].prompts`` — so ``point_suggest`` builds a
         ``PointSegmenter``, ``text_detect`` a ``ModelProvider``, and
         ``box_suggest`` a ``PointSegmenter`` for ``segment`` or a
-        ``KeypointEstimator`` for ``pose``, and a family
+        ``KeypointEstimator`` for ``pose``, ``unprompted`` a ``DepthEstimator``
+        for ``depth``, and a family
         offering both builds one runner satisfying both. The conformance suite
         holds a driver to that, and to answering each prompt only in the shapes
         the offers asked with it name (``families[family].offers``).

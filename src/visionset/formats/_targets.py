@@ -1,4 +1,4 @@
-# usage: from visionset.formats._targets import self_target, ultralytics_target
+# usage: from visionset.formats._targets import depth_target, self_target, ultralytics_target
 """The one-target declaration every non-YOLO exporter shares, and the Ultralytics one.
 
 An exporter that is not a trainer's format still declares exactly one target,
@@ -48,7 +48,9 @@ def ultralytics_target(
     )
 
 
-def self_target(format_name: str, geometries: frozenset[GeometryType]) -> frozenset[ExportTarget]:
+def self_target(
+    format_name: str, geometries: frozenset[GeometryType], *, carries_depth: bool = False
+) -> frozenset[ExportTarget]:
     """The whole ``targets`` declaration for a format that is its own target."""
     return frozenset(
         {
@@ -58,6 +60,7 @@ def self_target(format_name: str, geometries: frozenset[GeometryType]) -> frozen
                 family=TargetFamily.OTHER,
                 tasks=frozenset(),
                 supported_geometries=geometries,
+                carries_depth=carries_depth,
                 hints=PreprocessingHints(
                     recommended_size=None,
                     recommended_strategy=None,
@@ -67,3 +70,8 @@ def self_target(format_name: str, geometries: frozenset[GeometryType]) -> frozen
             )
         }
     )
+
+
+def depth_target(format_name: str) -> frozenset[ExportTarget]:
+    """The ``targets`` of a format writing depth maps and no geometry."""
+    return self_target(format_name, frozenset(), carries_depth=True)

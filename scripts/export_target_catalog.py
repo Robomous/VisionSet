@@ -59,7 +59,7 @@ def render() -> str:
                     f"`{row['family']}`",
                     f"`{row['format']}`",
                     ", ".join(row["tasks"]) or "—",
-                    ", ".join(row["geometries"]),
+                    ", ".join([*row["geometries"], *(["depth map"] if row["depth"] else [])]),
                     "—" if size is None else f"{size[0]}×{size[1]}",
                     "—"
                     if hints["recommended_strategy"] is None

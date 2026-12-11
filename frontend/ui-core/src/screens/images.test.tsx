@@ -32,6 +32,7 @@ const ASSET_REST = {
   modality: "image",
   point_cloud: null,
   group_label: null,
+  has_depth: false,
   content_hash: "abcdef0123456789".repeat(4),
   width: 640,
   height: 480,

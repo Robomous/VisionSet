@@ -2873,6 +2873,89 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/assets/{asset_id}/depth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Asset Depth
+         * @description The descriptor of the asset's depth map.
+         *
+         *     None is 404 `DEPTH_NOT_FOUND`; an unknown project 404 `PROJECT_NOT_FOUND`, an
+         *     unknown asset 404 `ASSET_NOT_FOUND`.
+         */
+        get: operations["get_asset_depth"];
+        /**
+         * Set Asset Depth
+         * @description Attach the asset's depth map, replacing any it carried.
+         *
+         *     Non-finite pixels are invalid; zero or negative is 422 `DEPTH_MAP_INVALID`,
+         *     another size 422 `DEPTH_RESOLUTION_MISMATCH`, a scan 409
+         *     `DEPTH_NOT_APPLICABLE`, a `source` over 200 characters 422 `INVALID_NAME`. A
+         *     `ray` map is converted to z-depth with the asset's calibration: 409
+         *     `CALIBRATION_MISSING` without one, 422 `CALIBRATION_RESOLUTION_MISMATCH` when
+         *     it was measured at another size. Each conversion is listed in `losses`.
+         */
+        put: operations["set_asset_depth"];
+        post?: never;
+        /**
+         * Clear Asset Depth
+         * @description Remove the asset's depth map. None is a 204 too; a release keeps the copy it froze.
+         */
+        delete: operations["clear_asset_depth"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/assets/{asset_id}/depth/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Asset Depth Data
+         * @description The depth map's samples as VSDEPTH1: magic, u32 width and height, f32 metres row-major.
+         *
+         *     The `ETag` is the content hash; a matching `If-None-Match` is 304.
+         */
+        get: operations["get_asset_depth_data"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/assets/{asset_id}/depth/estimate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Estimate Asset Depth
+         * @description Attach the depth a model estimates for the asset, replacing any it carried.
+         *
+         *     The connection must be offered `depth`. The map's
+         *     `source` is `<model_id>@<revision>`: an estimate, not a measurement.
+         */
+        post: operations["estimate_asset_depth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/assets/{asset_id}/occurrences": {
         parameters: {
             query?: never;
@@ -4889,6 +4972,36 @@ export interface components {
             label_class: string;
         };
         /**
+         * AssetDepthOut
+         * @description The descriptor of an asset's depth map: z-depth in metres on the asset's pixel grid.
+         */
+        AssetDepthOut: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Height */
+            height: number;
+            /** Max Depth M */
+            max_depth_m: number | null;
+            /** Min Depth M */
+            min_depth_m: number | null;
+            /** Source */
+            source: string | null;
+            /** Valid Pixel Count */
+            valid_pixel_count: number;
+            /** Width */
+            width: number;
+        };
+        /**
          * AssetOut
          * @description One ingested item: a still image, or a single point-cloud scan.
          *
@@ -4905,6 +5018,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**
@@ -5074,9 +5189,12 @@ export interface components {
          *     `drivers` names the built-in drivers that apply it, and `preview` whether a
          *     preview's `showcase` can show it at its declared strength. `reads_labels`
          *     says it chooses its draw from the image's labels too, `reads_donors` from
-         *     other train images.
+         *     other train images. `depth` is what it does to an image's depth map:
+         *     `unchanged`, `resampled` nearest-neighbour with the picture, or `dropped`
+         *     from its variants.
          */
         AugmentOperationOut: {
+            depth: components["schemas"]["DepthRule"];
             /** Drivers */
             drivers: string[];
             family: components["schemas"]["AugmentFamily"];
@@ -5316,6 +5434,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**
@@ -5573,6 +5693,35 @@ export interface components {
              * @description What to call the source; without one it is named by its staged directory's content digest. A new name for the same files renames the existing source.
              */
             name?: string | null;
+        };
+        /** Body_set_asset_depth */
+        Body_set_asset_depth: {
+            /**
+             * @description `z` (default) or `ray`: distance along the ray.
+             * @default z
+             */
+            convention: components["schemas"]["DepthConvention"];
+            /**
+             * File
+             * Format: binary
+             * @description VSDEPTH1 bytes, a 32-bit float image, or a 16-bit integer image.
+             */
+            file: string;
+            /**
+             * Invalid Value
+             * @description The count meaning no measurement; integer image only.
+             */
+            invalid_value?: number | null;
+            /**
+             * Scale
+             * @description Metres per count; required for an integer image.
+             */
+            scale?: number | null;
+            /**
+             * Source
+             * @description The sensor or model it came from.
+             */
+            source?: string | null;
         };
         /** Body_start_video_ingest */
         Body_start_video_ingest: {
@@ -6120,6 +6269,8 @@ export interface components {
             frame_timestamp: number | null;
             /** Group Label */
             group_label: string | null;
+            /** Has Depth */
+            has_depth: boolean;
             /** Height */
             height: number | null;
             /**
@@ -6241,6 +6392,65 @@ export interface components {
              */
             dataset_id: string;
         };
+        /**
+         * DepthAttachmentOut
+         * @description The depth map an attach or estimate stored, and each conversion it made, if any.
+         */
+        DepthAttachmentOut: {
+            depth: components["schemas"]["AssetDepthOut"];
+            /** Losses */
+            losses: components["schemas"]["DepthLossOut"][];
+        };
+        /**
+         * DepthConvention
+         * @description What a supplied distance measures: along the camera's forward axis, or along the ray.
+         * @enum {string}
+         */
+        DepthConvention: "z" | "ray";
+        /**
+         * DepthEstimateRequest
+         * @description Which connection estimates the asset's depth.
+         */
+        DepthEstimateRequest: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+        };
+        /**
+         * DepthLossKind
+         * @description A conversion made on the way in, so the stored map is not the supplied bytes.
+         * @enum {string}
+         */
+        DepthLossKind: "ray_to_z" | "integer_counts" | "model_resampled";
+        /**
+         * DepthLossOut
+         * @description One conversion an attach made, so the stored map is not the supplied values.
+         */
+        DepthLossOut: {
+            kind: components["schemas"]["DepthLossKind"];
+            /** Reason */
+            reason: string;
+        };
+        /**
+         * DepthRule
+         * @description What a recipe step does to an image's depth map, declared rather than inferred.
+         *
+         *     ``unchanged``: the step moves no pixel, so every pixel keeps its distance.
+         *     ``resampled``: the step moves pixels by an affine map, and the depth map
+         *     follows through the same map nearest-neighbour, so each output pixel holds
+         *     one source pixel's distance or none, never a blend, and a pixel the map
+         *     leaves bare holds none. An affine map of the image plane keeps its third
+         *     row, so the camera's forward axis stays where it was and every carried
+         *     distance is still the z-depth of the point it measures; the intrinsics
+         *     change, and no variant carries a calibration. ``dropped``: the step's
+         *     variants are written without a depth map, because no such map exists for
+         *     it - a projective warp is a different view, whose z-depths differ, and a
+         *     mosaic holds four cameras in one picture.
+         * @enum {string}
+         */
+        DepthRule: "unchanged" | "resampled" | "dropped";
         /**
          * DetectRequest
          * @description Find every instance of one class on one image, through which connection.
@@ -6611,9 +6821,15 @@ export interface components {
          *     `name` is what `POST /releases/{release_id}/export?target=` takes; `format`
          *     is the format it resolves to, one of `GET /formats`. `tasks` is the trainer's
          *     own vocabulary and may name tasks no geometry here can feed; `geometries` is
-         *     what an export addressed to this target carries.
+         *     what an export addressed to this target carries; `depth` says it carries
+         *     images' depth maps.
          */
         ExportTargetOut: {
+            /**
+             * Depth
+             * @default false
+             */
+            depth: boolean;
             /** Family */
             family: string;
             /** Format */
@@ -6688,7 +6904,8 @@ export interface components {
          * @description One installed format plugin in one direction, and what is known about it.
          *
          *     `direction` is `export` or `import`; `availability` is `both`, `export_only`
-         *     or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+         *     or `import_only`. `depth` is how a depth map is written or read, `exact` or
+         *     `quantised`, and null for none. For an exporter, the geometries, `lossy` and `targets` are
          *     the plugin's own declarations; an importer declares none, so its geometries
          *     are the verification descriptor's record and `lossy` is null — an import
          *     reports what it drops per run. `status` is `validated` (a test CI runs backs
@@ -6702,6 +6919,8 @@ export interface components {
             availability: string;
             /** Degraded Geometries */
             degraded_geometries: string[];
+            /** Depth */
+            depth?: string | null;
             /** Dialects */
             dialects: string[];
             /** Direction */
@@ -6737,6 +6956,8 @@ export interface components {
              * @default []
              */
             degraded_geometries: string[];
+            /** Depth */
+            depth?: string | null;
             /**
              * Geometries
              * @default []
@@ -8741,11 +8962,12 @@ export interface components {
          *
          *     Exactly one of `counts` and `refusal` is set. `resolution` lists every
          *     verdict either way, so a refused recipe still says which steps and labels
-         *     are at fault.
+         *     are at fault. `depth` is null when the export is handed no depth map.
          */
         RecipeAssessmentOut: {
             balance: components["schemas"]["BalanceReportOut"] | null;
             counts: components["schemas"]["RecipeCountsOut"] | null;
+            depth: components["schemas"]["RecipeDepthOut"] | null;
             /** Format */
             format: string;
             refusal: components["schemas"]["RecipeRefusalOut"] | null;
@@ -8791,6 +9013,25 @@ export interface components {
             train_images: number | null;
             /** Val Images */
             val_images: number | null;
+        };
+        /**
+         * RecipeDepthOut
+         * @description What an export of the recipe does to the depth maps it is handed.
+         *
+         *     `maps` counts the assets handed with one; `written` says the format writes
+         *     depth maps at all. `resampled_by` names the steps that move a map with its
+         *     picture, nearest-neighbour, and `dropped_by` the steps that leave it out of
+         *     every variant; the base images keep theirs.
+         */
+        RecipeDepthOut: {
+            /** Dropped By */
+            dropped_by: string[];
+            /** Maps */
+            maps: number;
+            /** Resampled By */
+            resampled_by: string[];
+            /** Written */
+            written: boolean;
         };
         /**
          * RecipePresetOut
@@ -16744,6 +16985,379 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_asset_depth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetDepthOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    set_asset_depth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_set_asset_depth"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthAttachmentOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The upload is over the size a request may hold */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    clear_asset_depth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_asset_depth_data: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The VSDEPTH1 bytes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": unknown;
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    estimate_asset_depth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DepthEstimateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DepthAttachmentOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

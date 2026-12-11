@@ -57,6 +57,7 @@ from visionset.inference.cache import (
     DEFAULT_PROVIDER_CAPACITY,
     BoundedCache,
 )
+from visionset.inference.depth import depth_admission_of, estimate_depth, offers_for
 from visionset.inference.detections import (
     MAXIMUM_CANDIDATES,
     Detection,
@@ -195,6 +196,7 @@ from visionset.inference.stub_provider import (
     StubSegmenter,
 )
 from visionset.inference.suggestions import Suggestion, suggest
+from visionset.inference.tipsv2_provider import Tipsv2DepthEstimator, Tipsv2DepthProvider
 from visionset.inference.tracking import TrackingPlan, plan_tracks, propose_tracks
 from visionset.inference.tracking_run import record_tracking_run, track_proposals_result
 from visionset.inference.transformers_provider import (
@@ -242,6 +244,8 @@ __all__ = [
     "SiglipClassifier",
     "SiglipProvider",
     "StubProvider",
+    "Tipsv2DepthEstimator",
+    "Tipsv2DepthProvider",
     "UperNetProvider",
     "UperNetSegmenter",
     "capabilities",
@@ -314,6 +318,9 @@ __all__ = [
     "hub_cache_dir",
     "legacy_capability",
     "offers_of",
+    "offers_for",
+    "depth_admission_of",
+    "estimate_depth",
     "WORDS",
     "produces_of",
     "Digest",

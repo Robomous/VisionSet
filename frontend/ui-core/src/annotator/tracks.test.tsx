@@ -256,6 +256,7 @@ function answer(method: string, path: string, body: unknown): Response {
       modality: world.scans ? "point_cloud" : "image",
       point_cloud: null,
       group_label: null,
+      has_depth: false,
       content_hash: `abcdef0${index}`.padEnd(64, "0"),
       width: 640,
       height: 480,

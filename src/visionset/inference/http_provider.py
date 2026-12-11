@@ -150,7 +150,8 @@ def _undeliverable(declared: ServedFamily) -> list[str]:
     return [
         f"{offer.task.value}/{offer.prompt.value}:{_listed(offer.produces)}"
         for offer in declared.offers
-        if not offer.produces <= DELIVERABLE.get(offer.prompt, {}).get(offer.task, frozenset())
+        if offer.task not in (deliverable := DELIVERABLE.get(offer.prompt, {}))
+        or not offer.produces <= deliverable[offer.task]
     ]
 
 

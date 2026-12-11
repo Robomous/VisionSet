@@ -55,6 +55,7 @@ from visionset.mcp import (
     batches,
     calibration,
     datasets,
+    depth,
     formats,
     imports,
     inference,
@@ -143,6 +144,12 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     # WRITES, not DESTROYS: it is refused while a label depends on it, and the
     # value it removes is one an agent can state again.
     (calibration.clear_calibration, WRITES),
+    (depth.get_depth, READS),
+    (depth.set_depth, WRITES),
+    (depth.estimate_depth, WRITES),
+    # WRITES, not DESTROYS, on `delete_annotations`' terms: the map is measured
+    # data the caller supplied, and a release keeps the copy it froze.
+    (depth.clear_depth, WRITES),
     (annotations.list_asset_annotations, READS),
     (annotations.add_annotations, WRITES),
     (annotations.update_annotations, WRITES),

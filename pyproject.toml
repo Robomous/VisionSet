@@ -173,6 +173,10 @@ nuscenes-import = "visionset.formats.nuscenes:NuScenesImporter"
 # Semantic segmentation: class-index PNG masks read as a descriptor file states them.
 segmentation-png = "visionset.formats.segmentation_png:SegmentationPngExporter"
 segmentation-png-import = "visionset.formats.segmentation_png:SegmentationPngImporter"
+depth-tiff = "visionset.formats.depth:DepthTiffExporter"
+depth-tiff-import = "visionset.formats.depth:DepthTiffImporter"
+kitti-depth = "visionset.formats.depth:KittiDepthExporter"
+kitti-depth-import = "visionset.formats.depth:KittiDepthImporter"
 # LabelMe JSON: one document per picture, rectangles and polygons in pixels.
 labelme = "visionset.formats.labelme:LabelmeExporter"
 labelme-import = "visionset.formats.labelme:LabelmeImporter"
@@ -211,6 +215,7 @@ siglip = "visionset.inference.siglip_provider:SiglipProvider"
 owl = "visionset.inference.owl_provider:OwlProvider"
 upernet = "visionset.inference.upernet_provider:UperNetProvider"
 rtmpose = "visionset.inference.rtmpose_provider:RtmPoseProvider"
+tipsv2 = "visionset.inference.tipsv2_provider:Tipsv2DepthProvider"
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 

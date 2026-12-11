@@ -194,6 +194,10 @@ wants the steps apart.
 | `get_calibration` | The camera calibration of a source, or of one asset (its override and the one that applies). Exactly one of `source_id` and `asset_id`. See [sources.md](sources.md#camera-calibration). |
 | `set_calibration` | State a source's calibration, or override it for one asset; replaces whole. Refuses one measured at another size, and replacing one that 3D labels resolve to with a different one. |
 | `clear_calibration` | Remove a source's calibration or an asset's override. Refused while 3D labels would be left without one or would fall back to a different one, or when an asset would fall back to a source calibration of another size. |
+| `get_depth` | The descriptor of an image asset's depth map: size, valid pixel count, range in metres and source, never the samples. `DEPTH_NOT_FOUND` when it carries none. |
+| `set_depth` | Attach an image asset's depth map from a file on this machine, replacing any it carried. A 16-bit image needs `scale` and `invalid_value`; `convention="ray"` needs a calibration. Each conversion comes back in `losses`. |
+| `estimate_depth` | Attach the depth a model estimates for an image asset, replacing any it carried. The connection must be offered `depth` (a local connection to a curated checkpoint admitted as metric), else `UNSUPPORTED_TASK`. The map's source is `<model_id>@<revision>`: the model's estimate, not a measurement. |
+| `clear_depth` | Remove an image asset's depth map; a release that froze it keeps its copy. None is not an error. |
 | `list_asset_annotations` | What is already on an asset, with ids for editing. |
 | `add_annotations` | Write labels. All or none. |
 | `update_annotations` | Replace labels wholesale, by id. All or none. |
@@ -681,6 +685,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | REST | What it does |
 | --- | --- |
 | `PUT /jobs/{id}/assignee` | Sets the informational assignee of a job. |
+| `GET /projects/{id}/assets/{asset_id}/depth/data` | An asset's depth map as VSDEPTH1 bytes. `get_depth` returns its descriptor; the CLI writes the bytes with `depth export`. |
 | `GET /projects/{id}/stats` | Project-wide counts, overall and per class. `dataset_stats` counts the trunk, which is not the same set. |
 | `GET /datasets/{id}/assets/{asset_id}/annotations` | An asset's annotations on the dataset trunk. `list_asset_annotations` reads them through a job. |
 | `POST /projects/{id}/preprocessing-preview` | Renders one asset through a recipe spec. The CLI renders it with `recipe preview`. |

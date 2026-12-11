@@ -805,6 +805,10 @@ def test_offers_equal_to_a_single_capability_record_its_name(
             {"offers": [{"task": "semantic", "prompt": "text_detect", "produces": ["mask"]}]},
             "cannot be turned into",
         ),
+        (
+            {"offers": [{"task": "depth", "prompt": "unprompted", "produces": []}]},
+            "cannot be turned into",
+        ),
     ],
     ids=[
         "unknown task",
@@ -819,6 +823,7 @@ def test_offers_equal_to_a_single_capability_record_its_name(
         "point mask",
         "pose",
         "semantic",
+        "metric depth",
     ],
 )
 def test_an_offer_this_build_cannot_serve_is_refused_and_nothing_is_recorded(

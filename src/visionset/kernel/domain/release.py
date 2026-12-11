@@ -68,6 +68,7 @@ from visionset.kernel.domain.class_selection import (
     ExcludedClass,
     ResolvedClassSelection,
 )
+from visionset.kernel.domain.depth import ManifestDepth
 from visionset.kernel.domain.export_target import ResizeStrategy
 from visionset.kernel.domain.geometry import Geometry, VertexVisibility
 from visionset.kernel.domain.media import PointCloudMetadata
@@ -173,7 +174,12 @@ from visionset.kernel.errors import InvalidClassSelection, UnserializableManifes
 #: ``block_size``, and under it an asset a video import produced lists its
 #: ``clip_frames``. Both keys are omitted otherwise, so a release published under
 #: any other recipe keeps the version, the bytes and the hash it had before.
-MANIFEST_VERSION: int = 15
+#:
+#: **16** since #1714: an image asset may carry its ``depth`` map, named by the
+#: blob of its samples. The key is omitted on an asset without one, so a release
+#: holding no depth keeps the version, the bytes and the hash it had before, and
+#: only a release holding one is one a version-15 build refuses.
+MANIFEST_VERSION: int = 16
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -210,6 +216,9 @@ CONSENT_MANIFEST_VERSION: int = 14
 
 SEQUENCE_SPLIT_MANIFEST_VERSION: int = 15
 """The first manifest version that can carry clip frames and a recipe cutting sequences."""
+
+DEPTH_MANIFEST_VERSION: int = 16
+"""The first manifest version that can carry an asset's depth map."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -284,6 +293,10 @@ class ManifestAsset(BaseModel):
     **omitted** otherwise, so a release holding video frames under any other
     recipe keeps the version and the bytes it had before. Imported sequences are
     not repeated here; ``Manifest.sources`` lists them.
+
+    ``depth`` names the asset's depth map as it stood at publication, by the
+    blob holding its samples; it is on an image with a pixel size only, and is
+    **omitted** when the asset carries none.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -304,6 +317,7 @@ class ManifestAsset(BaseModel):
     clip_frames: tuple[ManifestClipFrame, ...] = Field(
         default=(), exclude_if=lambda value: not value
     )
+    depth: ManifestDepth | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @field_validator("clip_frames")
     @classmethod
@@ -352,6 +366,21 @@ class ManifestAsset(BaseModel):
             raise ValueError(
                 f"asset {self.asset_id} is a {self.modality} and cannot carry a "
                 f"{misfit.geometry.type.value} label"
+            )
+        return self
+
+    @model_validator(mode="after")
+    def _depth_sits_on_a_pixel_grid(self) -> ManifestAsset:
+        if self.depth is None:
+            return self
+        if self.modality != "image" or self.width is None or self.height is None:
+            raise ValueError(
+                f"asset {self.asset_id} carries a depth map and is not an image with a pixel size"
+            )
+        if self.depth.valid_pixel_count > self.width * self.height:
+            raise ValueError(
+                f"asset {self.asset_id} is {self.width}x{self.height} and cannot have "
+                f"{self.depth.valid_pixel_count} valid depth pixels"
             )
         return self
 
@@ -782,6 +811,11 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest carries no clip frames and no "
                 f"split by sequence; they need version {SEQUENCE_SPLIT_MANIFEST_VERSION}"
             )
+        if self.manifest_version < DEPTH_MANIFEST_VERSION and _holds_depth(self.assets):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest carries no depth maps; "
+                f"an asset with one needs version {DEPTH_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -808,6 +842,8 @@ def manifest_version_for(
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if _holds_depth(assets):
+        return DEPTH_MANIFEST_VERSION
     if (split is not None and split.group_by is SplitGrouping.SEQUENCE) or any(
         asset.clip_frames for asset in assets
     ):
@@ -853,6 +889,10 @@ def _uses_keypoints(assets: Sequence[ManifestAsset], classes: Sequence[LabelClas
     return _holds(assets, GeometryType.KEYPOINTS) or any(
         label_class.keypoints is not None for label_class in classes
     )
+
+
+def _holds_depth(assets: Sequence[ManifestAsset]) -> bool:
+    return any(asset.depth is not None for asset in assets)
 
 
 def _holds(assets: Sequence[ManifestAsset], geometry: GeometryType) -> bool:
@@ -1886,6 +1926,12 @@ class ExportFacet(StrEnum):
     #: format with only a seen-or-hidden flag per point cannot say. A format
     #: dropping ``VERTEX_VISIBILITY`` whole is reported for that alone.
     UNJUDGED_VERTICES = "unjudged_vertices"
+    #: An image's depth map, which a format declaring no ``writes_depth`` drops,
+    #: as does an export through a pre-processing recipe with a step that
+    #: cannot carry one; a recipe that carries every map is only noted.
+    DEPTH = "depth"
+    #: A depth map's exact float32 metres, which a format quantising depth rounds.
+    DEPTH_PRECISION = "depth_precision"
 
 
 #: Facets whose omission is reported but never asks for consent: no training

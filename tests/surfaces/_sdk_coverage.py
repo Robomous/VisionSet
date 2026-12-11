@@ -147,6 +147,14 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         guard="require_dataset",
         lookup="assets promoted_asset_ids",
     ),
+    "DepthService": _service(
+        {
+            "attach": "set_asset_depth",
+            "get": "get_asset_depth",
+            "read": "get_asset_depth_data",
+            "remove": "clear_asset_depth",
+        }
+    ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(
         {

@@ -40,9 +40,9 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import ForeignKey, Index, Integer, String, UniqueConstraint, exists, text
 from sqlalchemy import Uuid as SaUuid
-from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+from sqlalchemy.orm import DeclarativeBase, Mapped, column_property, mapped_column
 from sqlalchemy.types import JSON, Float
 
 from visionset.kernel.domain import ANNOTATION_JOB_KEY, LIVE_JOB_STATES, PRE_LABEL_JOB_TYPE
@@ -284,6 +284,28 @@ class IngestJobRow(Base):
     group_label: Mapped[str | None] = mapped_column(String, nullable=True)
 
 
+class AssetDepthRow(Base):
+    """The descriptor of an asset's one depth map; the samples are the blob ``content_hash``.
+
+    Keyed by the asset, so a second map replaces the first rather than sitting
+    beside it, and cascading from it: a depth map means nothing without its image.
+    """
+
+    __tablename__ = "asset_depth"
+
+    asset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True
+    )
+    content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    width: Mapped[int] = mapped_column(Integer, nullable=False)
+    height: Mapped[int] = mapped_column(Integer, nullable=False)
+    valid_pixel_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    min_depth_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_depth_m: Mapped[float | None] = mapped_column(Float, nullable=True)
+    source: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class AssetRow(Base):
     __tablename__ = "asset"
 
@@ -296,13 +318,14 @@ class AssetRow(Base):
     uri: Mapped[str] = mapped_column(String, nullable=False)
     width: Mapped[int | None] = mapped_column(Integer, nullable=True)
     height: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    # ``asset`` is the table a migration can only ever *alter*: five tables carry
+    # ``asset`` is the table a migration can only ever *alter*: six tables carry
     # ``ON DELETE CASCADE`` keys into it (``batch_asset``, ``annotation``,
-    # ``dataset_member``, ``annotation_job_asset``, ``frame_occurrence``), and
-    # under ``PRAGMA foreign_keys = ON`` a ``DROP TABLE`` runs an implicit
-    # ``DELETE`` that takes all five silently. So a column added here arrives by ``ALTER``,
-    # goes last, and cannot carry a foreign key — the seven below are in that
-    # position already, and ``source_id`` says what the last part costs.
+    # ``dataset_member``, ``annotation_job_asset``, ``frame_occurrence``,
+    # ``asset_depth``), and under ``PRAGMA foreign_keys = ON`` a ``DROP TABLE``
+    # runs an implicit ``DELETE`` that takes all six silently. So a column added
+    # here arrives by ``ALTER``, goes last, and cannot carry a foreign key — the
+    # seven below are in that position already, and ``source_id`` says what the
+    # last part costs.
     #: The decoded format, never the filename's suffix.
     format: Mapped[str | None] = mapped_column(String, nullable=True)
     #: The source these bytes were *first* seen in.
@@ -358,6 +381,11 @@ class AssetRow(Base):
     #: none. Unindexed: a split reads it from the manifest, never by query.
     #: Migration 23 appends it, so it is declared last.
     group_label: Mapped[str | None] = mapped_column(String, nullable=True)
+    #: Not a column: an ``EXISTS`` over ``asset_depth`` read in the same ``SELECT``,
+    #: so a page of assets says which carry a depth map without a query per asset.
+    has_depth: Mapped[bool] = column_property(
+        exists().where(AssetDepthRow.asset_id == id).correlate_except(AssetDepthRow)
+    )
 
 
 #: The same bytes are the same asset: the backstop under the ingest pipeline's

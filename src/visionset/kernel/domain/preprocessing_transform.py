@@ -25,6 +25,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from visionset.kernel.domain.affine import Affine, PlaneMap, rotation_about_centre
 from visionset.kernel.domain.annotation import Provenance
 from visionset.kernel.domain.calibration import geometry_needs_calibration
+from visionset.kernel.domain.depth import ManifestDepth
 from visionset.kernel.domain.export_target import ResizeStrategy
 from visionset.kernel.domain.geometry import (
     BboxGeometry,
@@ -1780,7 +1781,11 @@ def source_of_content_hash(key: str) -> tuple[str, int]:
     return head, int(tail)
 
 
-def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
+def plugin_manifest(
+    manifest: Manifest,
+    view: TransformedView,
+    depths: Mapping[str, ManifestDepth] | None = None,
+) -> Manifest:
     """The view as the manifest a plugin is handed: one asset per file to write.
 
     The port speaks manifests and content hashes and has no word for a variant,
@@ -1793,7 +1798,9 @@ def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
     still carrying a 3D label carries its source's calibration, which only a
     step that leaves the pixels where they are lets through. Tracks keep only
     the observations whose annotation a variant-0 file still carries, and sources
-    the occurrences of the assets it still holds.
+    the occurrences of the assets it still holds. ``depths`` holds each file's
+    depth map by its key, already carried through the recipe; a file it does
+    not name is handed without one.
     """
     sources = {asset.asset_id: asset for asset in manifest.assets}
     assets = tuple(
@@ -1815,6 +1822,7 @@ def plugin_manifest(manifest: Manifest, view: TransformedView) -> Manifest:
                 else None
             ),
             group_label=sources[file.asset_id].group_label,
+            depth=None if depths is None else depths.get(file.key),
         )
         for file in view.files
     )

@@ -204,6 +204,7 @@ class Asset(TypedDict):
     ingested_at: str | None
     point_cloud: PointCloudMetadata | None
     group_label: str | None
+    has_depth: bool
 
 
 @closed
@@ -291,6 +292,37 @@ class AssetCalibration(TypedDict):
     asset_id: str
     override: Calibration | None
     effective: Calibration | None
+
+
+@closed
+class AssetDepth(TypedDict):
+    asset_id: str
+    content_hash: str
+    width: int
+    height: int
+    valid_pixel_count: int
+    min_depth_m: float | None
+    max_depth_m: float | None
+    source: str | None
+    created_at: str
+
+
+@closed
+class DepthLoss(TypedDict):
+    kind: str
+    reason: str
+
+
+@closed
+class DepthAttachment(TypedDict):
+    depth: AssetDepth
+    losses: list[DepthLoss]
+
+
+@closed
+class DepthRemoval(TypedDict):
+    asset_id: str
+    removed: bool
 
 
 @closed
@@ -1064,6 +1096,7 @@ class ExportFormat(TypedDict):
     degraded_geometries: list[str]
     modalities: list[str]
     targets: list[str]
+    depth: str | None
 
 
 @closed
@@ -1093,6 +1126,7 @@ class FormatMatrixRow(TypedDict):
     status: str
     evidence: list[FormatEvidence]
     notes: str | None
+    depth: str | None
 
 
 @closed
@@ -1207,6 +1241,7 @@ class ExportTarget(TypedDict):
     tasks: list[str]
     geometries: list[str]
     hints: PreprocessingHints
+    depth: bool
 
 
 @closed
@@ -1353,6 +1388,7 @@ class AugmentOperation(TypedDict):
     tasks: list[str]
     semantics: str
     loss: str
+    depth: str
     drivers: list[str]
     preview: bool
     reads_labels: bool
@@ -1393,6 +1429,14 @@ class RecipeRefusal(TypedDict):
 
 
 @closed
+class RecipeDepth(TypedDict):
+    maps: int
+    written: bool
+    resampled_by: list[str]
+    dropped_by: list[str]
+
+
+@closed
 class RecipeAssessment(TypedDict):
     release_id: str
     format: str
@@ -1401,6 +1445,7 @@ class RecipeAssessment(TypedDict):
     counts: RecipeCounts | None
     refusal: RecipeRefusal | None
     balance: BalanceReport | None
+    depth: RecipeDepth | None
 
 
 @closed
@@ -1628,6 +1673,8 @@ class ImportPlan(TypedDict):
     annotations_already_present: int
     sequences: int
     tracks: int
+    depth_maps: int
+    depth_conversions: list[DepthLoss]
 
 
 @closed
@@ -1643,6 +1690,8 @@ class ImportRun(TypedDict):
     losses: list[ImportLoss]
     source_ids: list[str]
     tracks_written: int
+    depth_maps_attached: int
+    depth_conversions: list[DepthLoss]
 
 
 @closed

@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from visionset.kernel.domain import (
+    RASTER_TASKS,
     TASK_GEOMETRIES,
     CompatibilityQuestion,
     GeometryType,
@@ -89,10 +90,45 @@ def test_an_offer_exists_exactly_where_the_table_pairs_its_task_and_shape(
             ServedCapability(task=task, prompt=POINT, produces=frozenset({shape}))
 
 
-def test_depth_is_never_offered() -> None:
+DEPTH_OFFER: Final = ServedCapability(task=Task.DEPTH, prompt=ModelCapability.UNPROMPTED)
+
+
+def test_depth_is_offered_only_as_a_raster_asked_nothing() -> None:
+    assert Task.DEPTH in RASTER_TASKS
     assert Task.DEPTH not in TASK_GEOMETRIES
-    depth = CompatibilityQuestion(task=Task.DEPTH)
-    assert all(compatible_offers(family, depth) == () for family in families(2))
+    assert DEPTH_OFFER.produces == frozenset()
+
+
+@pytest.mark.parametrize(
+    "prompt", [one for one in ModelCapability if one is not ModelCapability.UNPROMPTED]
+)
+def test_a_depth_offer_asked_with_a_prompt_is_refused(prompt: ModelCapability) -> None:
+    with pytest.raises(ValidationError, match="asked nothing"):
+        ServedCapability(task=Task.DEPTH, prompt=prompt)
+
+
+@pytest.mark.parametrize("shape", list(GeometryType))
+def test_a_depth_offer_answering_in_a_shape_is_refused(shape: GeometryType) -> None:
+    with pytest.raises(ValidationError, match="raster on the asset"):
+        ServedCapability(
+            task=Task.DEPTH, prompt=ModelCapability.UNPROMPTED, produces=frozenset({shape})
+        )
+
+
+@pytest.mark.parametrize("task", sorted(TASK_GEOMETRIES, key=lambda one: one.value))
+def test_an_annotation_offer_with_no_shape_is_refused(task: Task) -> None:
+    with pytest.raises(ValidationError, match="at least one shape"):
+        ServedCapability(task=task, prompt=ModelCapability.UNPROMPTED)
+
+
+def test_a_question_naming_shapes_never_reaches_a_depth_offer() -> None:
+    family = ServedFamily(offers=(DEPTH_OFFER, *MULTI_TASK.offers))
+    for shapes in subsets(frozenset(GeometryType)):
+        if len(shapes) > 2:
+            break
+        found = compatible_offers(family, CompatibilityQuestion(geometries=shapes))
+        assert DEPTH_OFFER not in found
+    assert compatible_offers(family, CompatibilityQuestion(task=Task.DEPTH)) == (DEPTH_OFFER,)
 
 
 @pytest.mark.parametrize(

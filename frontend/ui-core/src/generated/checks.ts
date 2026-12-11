@@ -93,6 +93,9 @@ export const checkCalibrationOut: Check<Schemas["CalibrationOut"]> =
 export const checkAssetCalibrationOut: Check<Schemas["AssetCalibrationOut"]> =
   /*#__PURE__*/ object({ "asset_id": [true, isString], "effective": [true, either([checkCalibrationOut, isNull] as const)], "override": [true, either([checkCalibrationOut, isNull] as const)] } as const);
 
+export const checkAssetDepthOut: Check<Schemas["AssetDepthOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "height": [true, isInteger], "max_depth_m": [true, either([isNumber, isNull] as const)], "min_depth_m": [true, either([isNumber, isNull] as const)], "source": [true, either([isString, isNull] as const)], "valid_pixel_count": [true, isInteger], "width": [true, isInteger] } as const);
+
 export const checkImageFormat: Check<Schemas["ImageFormat"]> =
   /*#__PURE__*/ oneOf(["jpeg", "png"] as const);
 
@@ -106,7 +109,7 @@ export const checkPointCloudMetadataOut: Check<Schemas["PointCloudMetadataOut"]>
   /*#__PURE__*/ object({ "bounds": [true, checkPointCloudBoundsOut], "fields": [true, arrayOf(isString)], "format": [true, checkPointCloudFormat], "point_count": [true, isInteger] } as const);
 
 export const checkAssetOut: Check<Schemas["AssetOut"]> =
-  /*#__PURE__*/ object({ "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "has_depth": [true, isBoolean], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkAssetPage: Check<Schemas["AssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAssetOut)], "total": [true, isInteger] } as const);
@@ -129,6 +132,9 @@ export const checkParameterKind: Check<Schemas["ParameterKind"]> =
 export const checkAugmentParameterOut: Check<Schemas["AugmentParameterOut"]> =
   /*#__PURE__*/ object({ "default": [true, either([isBoolean, isInteger, isNumber] as const)], "description": [true, isString], "exclusive_minimum": [true, isBoolean], "inert": [true, isBoolean], "kind": [true, checkParameterKind], "maximum": [true, either([isInteger, isNumber, isNull] as const)], "minimum": [true, either([isInteger, isNumber, isNull] as const)], "name": [true, isString] } as const);
 
+export const checkDepthRule: Check<Schemas["DepthRule"]> =
+  /*#__PURE__*/ oneOf(["unchanged", "resampled", "dropped"] as const);
+
 export const checkGeometryType: Check<Schemas["GeometryType"]> =
   /*#__PURE__*/ oneOf(["bbox", "obb", "polygon", "mask", "polyline", "keypoints", "cuboid_3d", "polyline_3d", "classification_tag"] as const);
 
@@ -142,7 +148,7 @@ export const checkTask: Check<Schemas["Task"]> =
   /*#__PURE__*/ openOneOf(["detect", "segment", "classify", "pose", "obb", "semantic", "depth"] as const);
 
 export const checkAugmentOperationOut: Check<Schemas["AugmentOperationOut"]> =
-  /*#__PURE__*/ object({ "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "depth": [true, checkDepthRule], "drivers": [true, arrayOf(isString)], "family": [true, checkAugmentFamily], "geometries": [true, arrayOf(checkGeometryType)], "loss": [true, checkLossPolicy], "modalities": [true, arrayOf(oneOf(["image", "point_cloud"] as const))], "op": [true, checkAugmentOp], "parameters": [true, arrayOf(checkAugmentParameterOut)], "preview": [true, isBoolean], "reads_donors": [true, isBoolean], "reads_labels": [true, isBoolean], "semantics": [true, checkSemanticEffect], "tasks": [true, arrayOf(checkTask)], "version": [true, isInteger] } as const);
 
 export const checkAugmentOperationPage: Check<Schemas["AugmentOperationPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkAugmentOperationOut)], "total": [true, isInteger] } as const);
@@ -172,7 +178,7 @@ export const checkWithheldActionsOut: Check<Schemas["WithheldActionsOut"]> =
   /*#__PURE__*/ object({ "actions": [true, arrayOf(checkAssetAction)], "code": [true, isString] } as const);
 
 export const checkBatchAssetOut: Check<Schemas["BatchAssetOut"]> =
-  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "bulk_confirmed": [true, isBoolean], "classes": [true, arrayOf(isString)], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "model_classes": [true, arrayOf(isString)], "model_count": [true, isInteger], "observed": [true, arrayOf(checkObservedLabelOut)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "unscored_model_count": [true, isInteger], "width": [true, either([isInteger, isNull] as const)], "withheld_actions": [true, arrayOf(checkWithheldActionsOut)] } as const);
+  /*#__PURE__*/ object({ "allowed_actions": [true, arrayOf(checkAssetAction)], "annotation_count": [true, isInteger], "bulk_confirmed": [true, isBoolean], "classes": [true, arrayOf(isString)], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "has_depth": [true, isBoolean], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "job_id": [true, either([isString, isNull] as const)], "min_confidence": [true, either([isNumber, isNull] as const)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "model_classes": [true, arrayOf(isString)], "model_count": [true, isInteger], "observed": [true, arrayOf(checkObservedLabelOut)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "progress": [true, either([checkAssetProgress, isNull] as const)], "project_id": [true, isString], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "unscored_model_count": [true, isInteger], "width": [true, either([isInteger, isNull] as const)], "withheld_actions": [true, arrayOf(checkWithheldActionsOut)] } as const);
 
 export const checkBatchAssetPage: Check<Schemas["BatchAssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkBatchAssetOut)], "total": [true, isInteger] } as const);
@@ -253,7 +259,7 @@ export const checkAssetClassCountOut: Check<Schemas["AssetClassCountOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "label_class": [true, isString] } as const);
 
 export const checkDatasetAssetOut: Check<Schemas["DatasetAssetOut"]> =
-  /*#__PURE__*/ object({ "annotation_count": [true, isInteger], "class_counts": [true, arrayOf(checkAssetClassCountOut)], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "label_classes": [true, arrayOf(isString)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "project_id": [true, isString], "promoted_at": [true, either([isString, isNull] as const)], "promoted_by_batch_id": [true, either([isString, isNull] as const)], "release_tags": [true, arrayOf(isString)], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "annotation_count": [true, isInteger], "class_counts": [true, arrayOf(checkAssetClassCountOut)], "content_hash": [true, isString], "format": [true, either([checkImageFormat, isNull] as const)], "frame_index": [true, either([isInteger, isNull] as const)], "frame_timestamp": [true, either([isNumber, isNull] as const)], "group_label": [true, either([isString, isNull] as const)], "has_depth": [true, isBoolean], "height": [true, either([isInteger, isNull] as const)], "id": [true, isString], "ingested_at": [true, either([isString, isNull] as const)], "label_classes": [true, arrayOf(isString)], "modality": [true, oneOf(["image", "point_cloud"] as const)], "point_cloud": [true, either([checkPointCloudMetadataOut, isNull] as const)], "project_id": [true, isString], "promoted_at": [true, either([isString, isNull] as const)], "promoted_by_batch_id": [true, either([isString, isNull] as const)], "release_tags": [true, arrayOf(isString)], "source_id": [true, either([isString, isNull] as const)], "thumbnail_hash": [true, either([isString, isNull] as const)], "width": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkDatasetAssetPage: Check<Schemas["DatasetAssetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkDatasetAssetOut)], "total": [true, isInteger] } as const);
@@ -272,6 +278,15 @@ export const checkClassCountOut: Check<Schemas["ClassCountOut"]> =
 
 export const checkDatasetStatsOut: Check<Schemas["DatasetStatsOut"]> =
   /*#__PURE__*/ object({ "annotated_asset_count": [true, isInteger], "annotation_count": [true, isInteger], "asset_count": [true, isInteger], "classes": [true, arrayOf(checkClassCountOut)], "dataset_id": [true, isString] } as const);
+
+export const checkDepthLossKind: Check<Schemas["DepthLossKind"]> =
+  /*#__PURE__*/ oneOf(["ray_to_z", "integer_counts", "model_resampled"] as const);
+
+export const checkDepthLossOut: Check<Schemas["DepthLossOut"]> =
+  /*#__PURE__*/ object({ "kind": [true, checkDepthLossKind], "reason": [true, isString] } as const);
+
+export const checkDepthAttachmentOut: Check<Schemas["DepthAttachmentOut"]> =
+  /*#__PURE__*/ object({ "depth": [true, checkAssetDepthOut], "losses": [true, arrayOf(checkDepthLossOut)] } as const);
 
 export const checkBboxGeometry: Check<Schemas["BboxGeometry"]> =
   /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
@@ -337,7 +352,7 @@ export const checkPreprocessingHintsOut: Check<Schemas["PreprocessingHintsOut"]>
   /*#__PURE__*/ object({ "augmentation_common": [true, isBoolean], "recommended_size": [false, either([tuple([isInteger, isInteger] as const), isNull] as const)], "recommended_strategy": [false, either([isString, isNull] as const)], "trainer_resizes": [true, isBoolean] } as const);
 
 export const checkExportTargetOut: Check<Schemas["ExportTargetOut"]> =
-  /*#__PURE__*/ object({ "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
+  /*#__PURE__*/ object({ "depth": [true, isBoolean], "family": [true, isString], "format": [true, isString], "geometries": [true, arrayOf(isString)], "hints": [true, checkPreprocessingHintsOut], "label": [true, isString], "name": [true, isString], "tasks": [true, arrayOf(checkTask)] } as const);
 
 export const checkExportTargetPage: Check<Schemas["ExportTargetPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkExportTargetOut)], "total": [true, isInteger] } as const);
@@ -346,13 +361,13 @@ export const checkFormatEvidenceOut: Check<Schemas["FormatEvidenceOut"]> =
   /*#__PURE__*/ object({ "external": [true, either([isBoolean, isNull] as const)], "gate": [true, isString], "kind": [true, isString], "reader": [true, either([isString, isNull] as const)], "requires": [true, either([isString, isNull] as const)], "test": [true, isString] } as const);
 
 export const checkFormatMatrixRowOut: Check<Schemas["FormatMatrixRowOut"]> =
-  /*#__PURE__*/ object({ "aliases": [true, arrayOf(isString)], "availability": [true, isString], "degraded_geometries": [true, arrayOf(isString)], "dialects": [true, arrayOf(isString)], "direction": [true, isString], "evidence": [true, arrayOf(checkFormatEvidenceOut)], "format": [true, isString], "geometries": [true, arrayOf(isString)], "lossy": [true, either([isBoolean, isNull] as const)], "modalities": [true, arrayOf(isString)], "notes": [true, either([isString, isNull] as const)], "status": [true, isString], "targets": [true, arrayOf(isString)], "task": [true, either([isString, isNull] as const)], "unsupported_geometries": [true, arrayOf(isString)] } as const);
+  /*#__PURE__*/ object({ "aliases": [true, arrayOf(isString)], "availability": [true, isString], "degraded_geometries": [true, arrayOf(isString)], "depth": [false, either([isString, isNull] as const)], "dialects": [true, arrayOf(isString)], "direction": [true, isString], "evidence": [true, arrayOf(checkFormatEvidenceOut)], "format": [true, isString], "geometries": [true, arrayOf(isString)], "lossy": [true, either([isBoolean, isNull] as const)], "modalities": [true, arrayOf(isString)], "notes": [true, either([isString, isNull] as const)], "status": [true, isString], "targets": [true, arrayOf(isString)], "task": [true, either([isString, isNull] as const)], "unsupported_geometries": [true, arrayOf(isString)] } as const);
 
 export const checkFormatMatrixOut: Check<Schemas["FormatMatrixOut"]> =
   /*#__PURE__*/ object({ "descriptor_version": [true, isInteger], "items": [true, arrayOf(checkFormatMatrixRowOut)], "total": [true, isInteger] } as const);
 
 export const checkFormatOut: Check<Schemas["FormatOut"]> =
-  /*#__PURE__*/ object({ "degraded_geometries": [true, arrayOf(isString)], "geometries": [true, arrayOf(isString)], "lossy": [true, isBoolean], "modalities": [true, arrayOf(isString)], "name": [true, isString], "targets": [true, arrayOf(isString)] } as const);
+  /*#__PURE__*/ object({ "degraded_geometries": [true, arrayOf(isString)], "depth": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(isString)], "lossy": [true, isBoolean], "modalities": [true, arrayOf(isString)], "name": [true, isString], "targets": [true, arrayOf(isString)] } as const);
 
 export const checkFormatPage: Check<Schemas["FormatPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkFormatOut)], "total": [true, isInteger] } as const);
@@ -570,6 +585,9 @@ export const checkBalanceReportOut: Check<Schemas["BalanceReportOut"]> =
 export const checkRecipeCountsOut: Check<Schemas["RecipeCountsOut"]> =
   /*#__PURE__*/ object({ "augment_clipped_labels": [true, isInteger], "augment_dropped_labels": [true, isInteger], "augmented_files": [true, isInteger], "clipped_labels": [true, isInteger], "dropped_labels": [true, isInteger], "estimated_bytes": [true, either([isInteger, isNull] as const)], "source_files": [true, isInteger], "test_images": [true, either([isInteger, isNull] as const)], "train_images": [true, either([isInteger, isNull] as const)], "val_images": [true, either([isInteger, isNull] as const)] } as const);
 
+export const checkRecipeDepthOut: Check<Schemas["RecipeDepthOut"]> =
+  /*#__PURE__*/ object({ "dropped_by": [true, arrayOf(isString)], "maps": [true, isInteger], "resampled_by": [true, arrayOf(isString)], "written": [true, isBoolean] } as const);
+
 export const checkRecipeRefusalOut: Check<Schemas["RecipeRefusalOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "message": [true, isString] } as const);
 
@@ -583,7 +601,7 @@ export const checkStepCompatibilityOut: Check<Schemas["StepCompatibilityOut"]> =
   /*#__PURE__*/ object({ "annotations": [true, isInteger], "geometry": [true, either([checkGeometryType, isNull] as const)], "label_class": [true, either([isString, isNull] as const)], "message": [true, isString], "modality": [true, either([oneOf(["image", "point_cloud"] as const), isNull] as const)], "reasons": [true, arrayOf(checkReasonCode)], "step": [true, isString], "verdict": [true, checkVerdict], "version": [true, either([isInteger, isNull] as const)] } as const);
 
 export const checkRecipeAssessmentOut: Check<Schemas["RecipeAssessmentOut"]> =
-  /*#__PURE__*/ object({ "balance": [true, either([checkBalanceReportOut, isNull] as const)], "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
+  /*#__PURE__*/ object({ "balance": [true, either([checkBalanceReportOut, isNull] as const)], "counts": [true, either([checkRecipeCountsOut, isNull] as const)], "depth": [true, either([checkRecipeDepthOut, isNull] as const)], "format": [true, isString], "refusal": [true, either([checkRecipeRefusalOut, isNull] as const)], "release_id": [true, isString], "resolution": [true, arrayOf(checkStepCompatibilityOut)], "target": [true, either([isString, isNull] as const)] } as const);
 
 export const checkLabelKind: Check<Schemas["LabelKind"]> =
   /*#__PURE__*/ openOneOf(["classification", "bbox", "obb", "polygon", "mask", "lane", "keypoints", "image_3d", "scan", "text", "panoptic"] as const);
@@ -773,6 +791,7 @@ export const checkCancelBackgroundJob = checkBackgroundJobOut;
 export const checkCheckConnectionIntegrity = checkBackgroundJobOut;
 export const checkCheckExport = checkExportCompatibilityOut;
 export const checkClearAssetCalibration = checkNoContent;
+export const checkClearAssetDepth = checkNoContent;
 export const checkClearSourceCalibration = checkNoContent;
 export const checkCommitVideoImport = checkBatchOut;
 export const checkCompareSchemaVersions = checkSchemaDiffOut;
@@ -797,6 +816,7 @@ export const checkDeleteTrack = checkNoContent;
 export const checkDetectInstances = checkDetectionOut;
 export const checkDiscardSchemaDraft = checkNoContent;
 export const checkDownloadConnectionWeights = checkBackgroundJobOut;
+export const checkEstimateAssetDepth = checkDepthAttachmentOut;
 export const checkExportRelease = checkBackgroundJobOut;
 export const checkFinishBatch = checkBatchFinishedOut;
 export const checkFormatMatrix = checkFormatMatrixOut;
@@ -804,6 +824,8 @@ export const checkGetActiveSchema = checkSchemaVersionOut;
 export const checkGetAsset = checkAssetOut;
 export const checkGetAssetCalibration = checkAssetCalibrationOut;
 export const checkGetAssetContent = checkBlob;
+export const checkGetAssetDepth = checkAssetDepthOut;
+export const checkGetAssetDepthData = checkBlob;
 export const checkGetAssetPoints = checkBlob;
 export const checkGetAssetThumbnail = checkBlob;
 export const checkGetBackgroundJob = checkBackgroundJobOut;
@@ -887,6 +909,7 @@ export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
+export const checkSetAssetDepth = checkDepthAttachmentOut;
 export const checkSetAssetProgress = checkAssetProgressOut;
 export const checkSetSourceCalibration = checkSourceCalibrationOut;
 export const checkSetTrackClass = checkTrackOut;

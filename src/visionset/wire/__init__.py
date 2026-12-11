@@ -73,10 +73,8 @@ from visionset.inference import (
     ConnectionReading,
     PreLabelPlan,
     ProposalSet,
-    capabilities_of,
     legacy_capability,
-    offers_of,
-    produces_of,
+    offers_for,
 )
 from visionset.inference.prelabel_statistics import PreLabelStatistics
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
@@ -88,6 +86,7 @@ from visionset.kernel.domain import (
     AnnotationSummary,
     Asset,
     AssetCalibration,
+    AssetDepth,
     AssetProgress,
     Attribute,
     AugmentOperation,
@@ -108,6 +107,8 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetStats,
+    DepthAttachment,
+    DepthLoss,
     DownloadSize,
     DraftAttribute,
     DraftKeypointSpec,
@@ -158,6 +159,7 @@ from visionset.kernel.domain import (
     QualityReport,
     RecipeAssessment,
     RecipeCounts,
+    RecipeDepth,
     RecipePreset,
     RecipeSpec,
     RecipeUsage,
@@ -204,9 +206,10 @@ from visionset.kernel.domain import (
     draw_values,
     job_actions,
     loss_kinds,
+    shapes_of,
 )
 from visionset.kernel.error_codes import ERROR_CODES
-from visionset.kernel.ports import Exporter, Provider, supported_modalities_of
+from visionset.kernel.ports import Exporter, Provider, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.wire import shapes
 
@@ -542,6 +545,39 @@ def asset_calibration(value: AssetCalibration) -> shapes.AssetCalibration:
     }
 
 
+def asset_depth(value: AssetDepth) -> shapes.AssetDepth:
+    """The descriptor of an asset's depth map; the samples are read separately."""
+    return {
+        "asset_id": str(value.asset_id),
+        "content_hash": value.content_hash,
+        "width": value.width,
+        "height": value.height,
+        "valid_pixel_count": value.valid_pixel_count,
+        "min_depth_m": value.min_depth_m,
+        "max_depth_m": value.max_depth_m,
+        "source": value.source,
+        "created_at": _moment(value.created_at),
+    }
+
+
+def depth_attachment(value: DepthAttachment) -> shapes.DepthAttachment:
+    """What an attach stored, and every conversion it made on the way in."""
+    return {
+        "depth": asset_depth(value.depth),
+        "losses": [depth_loss(loss) for loss in value.losses],
+    }
+
+
+def depth_loss(value: DepthLoss) -> shapes.DepthLoss:
+    """One conversion reading a depth map took, so the stored map is not the supplied bytes."""
+    return {"kind": value.kind.value, "reason": value.reason}
+
+
+def depth_removal(asset_id: UUID, removed: bool) -> shapes.DepthRemoval:
+    """Whether a depth map was removed; ``False`` when the asset carried none."""
+    return {"asset_id": str(asset_id), "removed": removed}
+
+
 def ingest_failure(value: IngestFailure) -> shapes.IngestFailure:
     """What became of one file the run could not read."""
     return {
@@ -688,6 +724,7 @@ def asset(value: Asset) -> shapes.Asset:
             None if value.point_cloud is None else point_cloud_metadata(value.point_cloud)
         ),
         "group_label": value.group_label,
+        "has_depth": value.has_depth,
     }
 
 
@@ -1574,6 +1611,7 @@ def export_format(value: Exporter) -> shapes.ExportFormat:
         "degraded_geometries": sorted(one.value for one in value.degraded_geometries),
         "modalities": sorted(supported_modalities_of(value)),
         "targets": sorted(one.name for one in value.targets),
+        "depth": None if (writing := depth_writing_of(value)) is None else writing.value,
     }
 
 
@@ -1607,6 +1645,7 @@ def format_matrix_row(value: MatrixRow) -> shapes.FormatMatrixRow:
         "status": value.status,
         "evidence": [format_evidence(one) for one in value.evidence],
         "notes": value.notes,
+        "depth": value.depth,
     }
 
 
@@ -1761,6 +1800,7 @@ def export_target(value: ExportTarget, exporter: Exporter) -> shapes.ExportTarge
         "tasks": sorted(one.value for one in value.tasks),
         "geometries": sorted(one.value for one in value.supported_geometries),
         "hints": preprocessing_hints(value.hints),
+        "depth": value.carries_depth,
     }
 
 
@@ -1937,6 +1977,7 @@ def augment_operation(value: AugmentOperation) -> shapes.AugmentOperation:
         "tasks": [one.value for one in value.tasks],
         "semantics": value.semantics.value,
         "loss": value.loss.value,
+        "depth": value.depth.value,
         "drivers": list(value.drivers),
         "preview": value.preview,
         "reads_labels": value.reads_labels,
@@ -1987,6 +2028,17 @@ def recipe_assessment(value: RecipeAssessment) -> shapes.RecipeAssessment:
         if value.refusal is None
         else {"code": value.refusal.code, "message": value.refusal.message},
         "balance": None if value.balance is None else balance_report(value.balance),
+        "depth": None if value.depth is None else recipe_depth(value.depth),
+    }
+
+
+def recipe_depth(value: RecipeDepth) -> shapes.RecipeDepth:
+    """What an export of a recipe does to the depth maps it is handed."""
+    return {
+        "maps": value.maps,
+        "written": value.written,
+        "resampled_by": list(value.resampled_by),
+        "dropped_by": list(value.dropped_by),
     }
 
 
@@ -2248,6 +2300,8 @@ def import_plan(value: ImportPlan) -> shapes.ImportPlan:
         "annotations_already_present": value.annotations_already_present,
         "sequences": value.sequences,
         "tracks": value.tracks,
+        "depth_maps": value.depth_maps,
+        "depth_conversions": [depth_loss(one) for one in value.depth_conversions],
     }
 
 
@@ -2265,6 +2319,8 @@ def import_run(value: ImportRun) -> shapes.ImportRun:
         "losses": [import_loss(one) for one in value.losses],
         "source_ids": [str(one) for one in value.source_ids],
         "tracks_written": value.tracks_written,
+        "depth_maps_attached": value.depth_maps_attached,
+        "depth_conversions": [depth_loss(one) for one in value.depth_conversions],
     }
 
 
@@ -2339,6 +2395,7 @@ def connection(
     caller with no view of the queue passes nothing and the keys are null, which is
     also what a connection nobody has ever downloaded or checked publishes.
     """
+    offered = offers_for(value)
     return {
         "id": str(value.id),
         "name": value.name,
@@ -2362,9 +2419,9 @@ def connection(
         # What its model answers, where its actions are what may be done *to* it.
         # Empty until something has read the model's own config — see
         # ``InferenceConnection.model_family``.
-        "capabilities": [c.value for c in capabilities_of(value.model_family)],
-        "produces": sorted(shape.value for shape in produces_of(value.model_family)),
-        "offers": offers(offers_of(value.model_family)),
+        "capabilities": [c.value for c in dict.fromkeys(offer.prompt for offer in offered)],
+        "produces": sorted(shape.value for shape in shapes_of(offered)),
+        "offers": offers(offered),
         "download": None if download is None else weight_download(download),
         "integrity_check": None if check is None else integrity_check(check),
         # Read from the shared cache by the caller, like the two runs: null where

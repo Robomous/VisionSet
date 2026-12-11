@@ -294,6 +294,35 @@
         "notes": "Shares the YOLO row reader, so a polygon row is read as a polygon; only box rows are exercised for this dialect."
       }
     },
+    "depth-tiff": {
+      "task": "depth estimation",
+      "dialects": [
+        "one single-channel 32-bit float TIFF of z-depth metres per picture, NaN for no measurement, with a depth.json descriptor and per-fold split lists"
+      ],
+      "export": {
+        "lossy": true,
+        "geometries": [],
+        "degraded_geometries": [],
+        "modalities": ["image"],
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_depth_tiff_writes_pictures_depth_maps_split_lists_and_a_descriptor", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_depth_formats.py::test_an_independent_tiff_reader_sees_the_stored_metres_bit_for_bit", "gate": "python", "reader": "test-local TIFF parser over struct, no Pillow", "external": false},
+          {"kind": "round_trip", "test": "tests/formats/test_depth_formats.py::test_depth_tiff_round_trips_exactly", "gate": "python"}
+        ],
+        "notes": "Writes depth maps and pictures, no label: a release's labels are reported dropped. Lossless for the depth map."
+      },
+      "import": {
+        "geometries": [],
+        "modalities": ["image"],
+        "depth": "exact",
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_a_descriptor_that_is_not_metric_z_depth_is_refused", "gate": "python"},
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_a_depth_map_not_the_size_of_its_picture_is_refused", "gate": "python"},
+          {"kind": "round_trip", "test": "tests/formats/test_depth_formats.py::test_depth_tiff_round_trips_exactly", "gate": "python"}
+        ],
+        "notes": "Requires the descriptor stating metres and z-depth; a ray-distance source is refused."
+      }
+    },
     "dota": {
       "task": "oriented object detection",
       "dialects": [
@@ -351,6 +380,34 @@
           {"kind": "fixture", "test": "tests/formats/test_kitti_samples.py::test_every_box_encloses_its_object_in_the_lidar_scan", "gate": "opt-in"}
         ],
         "notes": "A calibration tilted past the tolerance is a label loss rather than a flattened box."
+      }
+    },
+    "kitti-depth": {
+      "task": "depth estimation",
+      "dialects": [
+        "KITTI depth completion style 16-bit PNG per picture, count = round(metres * 256) and 0 for no measurement, with a depth.json descriptor and per-fold split lists"
+      ],
+      "export": {
+        "lossy": true,
+        "geometries": [],
+        "degraded_geometries": [],
+        "modalities": ["image"],
+        "evidence": [
+          {"kind": "independent_reader", "test": "tests/formats/test_depth_formats.py::test_an_independent_png_reader_sees_counts_of_a_256th_of_a_metre", "gate": "python", "reader": "test-local PNG decoder over zlib and the PNG filters, no Pillow", "external": false},
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_kitti_depth_reports_the_precision_it_loses_and_asks_consent", "gate": "python"},
+          {"kind": "round_trip", "test": "tests/formats/test_depth_formats.py::test_kitti_depth_round_trips_within_half_a_count_and_reports_the_conversion", "gate": "python"}
+        ],
+        "notes": "Quantises: within 1/512 m, distances past 65535/256 m or of 1/512 m or less written 0. Reported as depth_precision, which needs consent."
+      },
+      "import": {
+        "geometries": [],
+        "modalities": ["image"],
+        "depth": "quantised",
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_kitti_depth_reads_the_known_scale_without_one_stated", "gate": "python"},
+          {"kind": "round_trip", "test": "tests/formats/test_depth_formats.py::test_kitti_depth_round_trips_within_half_a_count_and_reports_the_conversion", "gate": "python"}
+        ],
+        "notes": "Reads counts at the descriptor's scale, 1/256 m and 0 invalid by default, and reports the conversion."
       }
     },
     "labelme": {

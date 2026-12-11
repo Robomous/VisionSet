@@ -108,6 +108,10 @@ def _resolve(format_name: str) -> Importer:
 
 
 def _summary(run: ImportRun) -> None:
+    if run.depth_maps_attached:
+        note(f"Attached {run.depth_maps_attached} depth map(s).")
+    for conversion in run.depth_conversions:
+        note(f"Depth converted: {conversion.reason}.")
     if run.batch_id is None:
         note(
             f"Nothing new: {run.annotations_already_present} label(s) were already "
@@ -148,6 +152,10 @@ def _report(plan: ImportPlan, consent: ImportConsent, *, json_out: bool) -> None
     )
     if plan.sequences:
         note(f"{plan.sequences} sequence(s) and {plan.tracks} track(s) to write.")
+    if plan.depth_maps:
+        note(f"{plan.depth_maps} depth map(s) to attach, replacing any their assets carry.")
+    for conversion in plan.depth_conversions:
+        note(f"Depth converted: {conversion.reason}.")
     if plan.creates_schema:
         note(f"Schema version 1 would be created from {len(plan.dataset.classes)} class(es).")
     for conflict in plan.conflicts:

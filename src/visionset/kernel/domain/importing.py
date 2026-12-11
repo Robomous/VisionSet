@@ -23,6 +23,7 @@ from visionset.kernel.domain.calibration import (
     geometry_fits_modality,
     geometry_reference,
 )
+from visionset.kernel.domain.depth import MAX_DEPTH_SOURCE_LENGTH, DepthLoss
 from visionset.kernel.domain.geometry import Geometry, KeypointsGeometry
 from visionset.kernel.domain.names import normalize_name
 from visionset.kernel.domain.schema import Attribute, AttributeValue, GeometryType, KeypointSpec
@@ -140,6 +141,31 @@ class ImportedLabel(BaseModel):
         return value
 
 
+class ImportedDepth(BaseModel):
+    """An image's depth map by its path in the source, as z-depth in metres or counts.
+
+    A file of floating-point samples is metres and takes neither ``scale`` nor
+    ``invalid_value``; one of integer samples is counts, read as ``count *
+    scale`` metres, with ``invalid_value`` the count meaning no measurement.
+    An importer whose source measures along the ray refuses it, since an asset
+    the import creates has no calibration to convert it with.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    path: PurePosixPath
+    scale: float | None = Field(default=None, gt=0)
+    invalid_value: int | None = None
+    source: str | None = Field(default=None, max_length=MAX_DEPTH_SOURCE_LENGTH)
+
+    @field_validator("path", mode="before")
+    @classmethod
+    def _inside_the_source(cls, value: object) -> PurePosixPath:
+        if not isinstance(value, PurePosixPath | str):
+            raise ValueError("depth map path must be a string or a PurePosixPath")
+        return require_relative_path(value)
+
+
 class ImportedImage(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -147,6 +173,7 @@ class ImportedImage(BaseModel):
     width: int | None = Field(default=None, ge=1)
     height: int | None = Field(default=None, ge=1)
     labels: tuple[ImportedLabel, ...] = ()
+    depth: ImportedDepth | None = None
 
     @field_validator("path", mode="before")
     @classmethod
@@ -465,6 +492,11 @@ class ImportPlan(BaseModel):
     label whose class or geometry the active schema cannot accept, classes that
     cannot form a schema, or a label that would land on an asset another batch
     or the trunk holds.
+
+    ``depth_maps`` counts the images in ``images`` whose depth map a commit
+    attaches, each already read and checked against its image's size, and
+    ``depth_conversions`` names, once each, the conversions reading them took.
+    A depth map replaces any its asset carries, as attaching one does.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -485,6 +517,8 @@ class ImportPlan(BaseModel):
     annotations_already_present: int = Field(ge=0)
     sequences: int = Field(default=0, ge=0)
     tracks: int = Field(default=0, ge=0)
+    depth_maps: int = Field(default=0, ge=0)
+    depth_conversions: tuple[DepthLoss, ...] = ()
 
 
 class ImportRun(BaseModel):
@@ -503,7 +537,8 @@ class ImportRun(BaseModel):
     ``source_ids`` are the sequence sources the run wrote, one per
     sequence holding an asset it created or labelled; ``tracks_written`` counts
     the tracks over them. A label already on its asset is not written again, so
-    it is not observed again either.
+    it is not observed again either. ``depth_maps_attached`` counts the depth
+    maps stored, which a run writes even when it writes no batch.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -519,3 +554,5 @@ class ImportRun(BaseModel):
     losses: tuple[ImportLoss, ...]
     source_ids: tuple[UUID, ...] = ()
     tracks_written: int = Field(default=0, ge=0)
+    depth_maps_attached: int = Field(default=0, ge=0)
+    depth_conversions: tuple[DepthLoss, ...] = ()

@@ -76,7 +76,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2896 to 2912 KiB for the vignette augmentation (#1680): the wheel measured
 #: 2965643 bytes, 139 bytes over the old ceiling, from the operation, its driver and the
 #: regenerated wire shapes.
-MAX_WHEEL_BYTES = 2912 * 1024
+#: Raised from 2912 to 2960 KiB for depth maps (#1714): the wheel measured 3019960 bytes,
+#: 38072 bytes over the old ceiling, from the depth domain, service, formats, estimator,
+#: routes, the viewer and the regenerated wire shapes.
+MAX_WHEEL_BYTES = 2960 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
@@ -329,8 +332,10 @@ def test_the_installed_command_finds_every_exporter(installed: Path) -> None:
         "cvat-images",
         "cvat-video",
         "darknet",
+        "depth-tiff",
         "dota",
         "kitti",
+        "kitti-depth",
         "labelme",
         "mot",
         "open-images",

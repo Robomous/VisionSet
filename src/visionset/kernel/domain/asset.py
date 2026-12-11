@@ -133,6 +133,10 @@ class Asset(BaseModel):
     #: group in one fold and still reproduce. Migration 23 appends its column, so
     #: it is declared last.
     group_label: GroupLabel | None = None
+    #: Whether a depth map is attached, as the store read it. **Derived, never
+    #: written**: ``DepthService`` owns the map, and an ``Asset`` built anywhere
+    #: else says False until it is read back.
+    has_depth: bool = False
 
     @field_validator("content_hash", "thumbnail_hash")
     @classmethod

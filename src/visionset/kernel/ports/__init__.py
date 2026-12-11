@@ -7,10 +7,12 @@ implement these; the kernel never imports an implementation directly.
 from visionset.kernel.ports.auth_provider import AuthProvider
 from visionset.kernel.ports.blob_store import BlobStore
 from visionset.kernel.ports.database_archive import DatabaseArchive
+from visionset.kernel.ports.depth_estimator import DepthEstimator
 from visionset.kernel.ports.event_bus import EventBus
 from visionset.kernel.ports.exporter import (
     ContentReader,
     Exporter,
+    depth_writing_of,
     resolve_target,
     supported_modalities_of,
     validate_installed,
@@ -26,6 +28,7 @@ from visionset.kernel.ports.job_queue import JobQueue
 from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
+    AssetDepthRepository,
     MetadataStore,
     Repository,
     UnitOfWork,
@@ -64,6 +67,7 @@ __all__ = [
     "AuthProvider",
     "BlobStore",
     "DatabaseArchive",
+    "DepthEstimator",
     "EventBus",
     "ContentReader",
     "Exporter",
@@ -87,6 +91,7 @@ __all__ = [
     "driver_version",
     "ProgressReporter",
     "Provider",
+    "AssetDepthRepository",
     "Repository",
     "Runner",
     "UnitOfWork",
@@ -98,6 +103,7 @@ __all__ = [
     "WeightsSource",
     "names_a_protocol",
     "resolve_target",
+    "depth_writing_of",
     "supported_modalities_of",
     "validate_targets",
     "validate_installed",

@@ -35,6 +35,7 @@ function asset(
   jobState: Wire["AnnotationJobState"] = "in_progress",
   sourceId: string | null = null,
   observed: Wire["ObservedLabelOut"][] = [],
+  hasDepth = false,
 ): Wire["BatchAssetOut"] {
   return {
     id: `asset-${index}`,
@@ -42,6 +43,7 @@ function asset(
     modality: "image",
     point_cloud: null,
     group_label: null,
+    has_depth: hasDepth,
     content_hash: `${index}`.repeat(8) + "abcdef",
     width: 640,
     height: 480,
@@ -333,6 +335,8 @@ export async function serveApi(
   suggestible = false,
   calibrations: Readonly<Record<string, Wire["CalibrationOut"]>> = {},
   tracks?: TrackWorld,
+  /** The frames whose listing says `has_depth`; a spec routes their descriptor itself. */
+  withDepth: readonly string[] = [],
 ): Promise<void> {
   const stored: Wire["AnnotationOut"][] = [...seeded];
   /** How many ids the "kernel" has minted, so each is new. */
@@ -424,8 +428,8 @@ export async function serveApi(
       return route.fulfill({
         json: {
           items: [
-            asset(1, progress.get("asset-1") ?? "unannotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-1")),
-            asset(2, progress.get("asset-2") ?? "annotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-2")),
+            asset(1, progress.get("asset-1") ?? "unannotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-1"), withDepth.includes("asset-1")),
+            asset(2, progress.get("asset-2") ?? "annotated", lifecycle.batch, lifecycle.job, tracks?.sourceId ?? null, observedOn(tracks, "asset-2"), withDepth.includes("asset-2")),
           ],
           total: 2,
         } satisfies Wire["BatchAssetPage"],
@@ -561,6 +565,10 @@ export async function serveApi(
           progress: progress.get(assetId) ?? "unannotated",
         } satisfies Wire["AssetProgressOut"],
       });
+    }
+    // A client asks only for a frame whose listing says `has_depth`; this answers one that asks anyway.
+    if (/\/assets\/[^/]+\/depth$/.test(path) && request.method() === "GET") {
+      return route.fulfill({ status: 404, json: { code: "DEPTH_NOT_FOUND", message: "this asset carries no depth map" } });
     }
     // Only a frame carrying a 3D label asks; `effective` is null for any other.
     if (path.endsWith("/calibration") && request.method() === "GET") {

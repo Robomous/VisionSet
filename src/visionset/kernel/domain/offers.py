@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, model_validator
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.schema import GeometryType
@@ -66,10 +66,19 @@ TASK_GEOMETRIES: Final[Mapping[Task, frozenset[GeometryType]]] = {
     Task.CLASSIFY: frozenset({GeometryType.CLASSIFICATION_TAG}),
     Task.SEMANTIC: frozenset({GeometryType.MASK}),
 }
-"""The shapes each offerable task may answer in — the whole of what is offerable.
+"""The shapes each task answered by annotations may answer in.
 
-A task absent here cannot be offered: ``depth`` is a design gate, and a member
-``Task`` gains later is refused until this table names its shapes.
+With :data:`RASTER_TASKS`, the whole of what is offerable: a member ``Task``
+gains later is refused until one of the two names it.
+"""
+
+RASTER_TASKS: Final[frozenset[Task]] = frozenset({Task.DEPTH})
+"""The tasks answered by a raster attached to the asset, never by annotations.
+
+Such an offer produces no shape and is asked nothing. Declaring one is not
+admission: a ``depth`` offer reaches a connection only for a curated checkpoint
+declared metric on evidence (``CuratedModel.depth_admission``), because a
+relative or inverse depth is never a label.
 """
 
 LEGACY_TASK_OF: Final[Mapping[GeometryType, Task]] = {
@@ -95,14 +104,28 @@ class ServedCapability(BaseModel):
 
     task: Task
     prompt: ModelCapability
-    produces: frozenset[GeometryType] = Field(min_length=1)
+    #: Empty exactly when the task is one of :data:`RASTER_TASKS`.
+    produces: frozenset[GeometryType] = frozenset()
     modality: Literal["image"] = "image"
 
     @model_validator(mode="after")
     def _shapes_belong_to_the_task(self) -> ServedCapability:
+        if self.task in RASTER_TASKS:
+            if self.produces:
+                raise ValueError(
+                    f"a {self.task.value} offer answers with a raster on the asset, not "
+                    f"{_listed(self.produces)}"
+                )
+            if self.prompt is not ModelCapability.UNPROMPTED:
+                raise ValueError(
+                    f"a {self.task.value} offer is asked nothing, not {self.prompt.value}"
+                )
+            return self
         allowed = TASK_GEOMETRIES.get(self.task)
         if allowed is None:
             raise ValueError(f"{self.task.value!r} is not a task a model may be offered for")
+        if not self.produces:
+            raise ValueError(f"a {self.task.value} offer answers in at least one shape")
         stray = self.produces - allowed
         if stray:
             raise ValueError(

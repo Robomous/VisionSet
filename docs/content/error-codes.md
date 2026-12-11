@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-170 codes, alphabetical.
+174 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -46,13 +46,17 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `BATCH_NOT_IN_ANNOTATION` | 409 | Work was attempted on a job whose batch is not open for annotation. |  |  |
 | `BROKEN_RUNTIME_DEPENDENCY` | 500 | The inference runtime is installed but broken: a package is missing beside the others, reports a version that cannot be read, or fails to import. |  |  |
 | `CALIBRATION_IN_USE` | 409 | A calibration or scan frame that labels are read against cannot change this way. |  |  |
-| `CALIBRATION_MISSING` | 409 | A 3D label was written or published for an asset with nothing to read it against. |  |  |
+| `CALIBRATION_MISSING` | 409 | A 3D label or a ray depth map was offered for an asset with nothing to read it against. |  |  |
 | `CALIBRATION_NOT_APPLICABLE` | 409 | A camera calibration was stated for something that has no camera intrinsics. |  |  |
 | `CALIBRATION_RESOLUTION_MISMATCH` | 422 | A calibration was measured at a resolution the asset it would apply to does not have. |  |  |
 | `CONFIRMATION_REQUIRED` | 409 | A destructive operation was called without ``confirm=True``. |  | `confirm` |
 | `CONSTRAINT_VIOLATED` | 500 | The store refused a write that broke one of its constraints. |  |  |
 | `CORRUPT_MEDIA` | 422 | An accepted format whose bytes will not decode. |  |  |
 | `DATASET_NOT_FOUND` | 404 | No dataset with that id lives in this workspace. |  |  |
+| `DEPTH_MAP_INVALID` | 422 | A depth map is not a metric depth raster this build can store. |  |  |
+| `DEPTH_NOT_APPLICABLE` | 409 | A depth map was offered for an asset that has no pixel grid to carry one. |  |  |
+| `DEPTH_NOT_FOUND` | 404 | The asset carries no depth map. |  |  |
+| `DEPTH_RESOLUTION_MISMATCH` | 422 | A depth map is not the pixel size of the asset it would be attached to. |  |  |
 | `DESTRUCTIVE_SCHEMA_CHANGE` | 409 | A proposed version narrows the contract and was not allowed to. | Re-run with --allow-destructive if narrowing the schema is what you meant. | `allow_destructive` |
 | `DISALLOWED_GEOMETRY` | 422 | The annotation's geometry is not one its class accepts. |  |  |
 | `DUPLICATE_CLASSIFICATION_TAG` | 422 | This asset already carries a tag of this class. |  |  |

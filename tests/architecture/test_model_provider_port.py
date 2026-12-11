@@ -36,17 +36,24 @@ from typing import get_type_hints
 import pytest
 
 from visionset.kernel.domain import (
+    AssetDepthEstimate,
     AssetPoses,
     AssetPrediction,
     AssetSegmentation,
     PredictionRequest,
 )
-from visionset.kernel.ports import keypoint_estimator, model_provider, point_segmenter
+from visionset.kernel.ports import (
+    depth_estimator,
+    keypoint_estimator,
+    model_provider,
+    point_segmenter,
+)
 
 PORTS = {
     "model_provider": Path(model_provider.__file__),
     "point_segmenter": Path(point_segmenter.__file__),
     "keypoint_estimator": Path(keypoint_estimator.__file__),
+    "depth_estimator": Path(depth_estimator.__file__),
 }
 """Every port a model is asked through. A new one is added here, not exempted."""
 
@@ -148,12 +155,20 @@ def test_the_estimator_takes_the_same_request_and_yields_poses() -> None:
     assert signature["return"] == Iterator[AssetPoses]
 
 
+def test_the_depth_estimator_takes_the_same_request_and_yields_rasters() -> None:
+    """Metres on the image's grid come back, never an annotation."""
+    signature = get_type_hints(depth_estimator.DepthEstimator.estimate_depth)
+    assert signature["request"] is PredictionRequest
+    assert signature["return"] == Iterator[AssetDepthEstimate]
+
+
 @pytest.mark.parametrize(
     "protocol",
     [
         model_provider.ModelProvider,
         point_segmenter.PointSegmenter,
         keypoint_estimator.KeypointEstimator,
+        depth_estimator.DepthEstimator,
     ],
     ids=list(PORTS),
 )

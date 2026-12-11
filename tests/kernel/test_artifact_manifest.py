@@ -212,6 +212,13 @@ def test_offers_and_runtimes_are_distinct_and_from_the_vocabulary(
         ArtifactManifest.model_validate(checkpoint(**{field: value}))
 
 
+def test_a_checkpoint_may_be_verified_for_depth_and_a_conversion_never() -> None:
+    depth = [{"task": "depth", "prompt": "unprompted"}]
+    assert ArtifactManifest.model_validate(checkpoint(offers=depth)).offers[0].task.value == "depth"
+    with pytest.raises(ValidationError, match="never verified for depth"):
+        ArtifactManifest.model_validate(onnx(offers=depth))
+
+
 def test_a_checkpoint_no_run_was_recorded_for_says_so_with_no_runtimes() -> None:
     assert ArtifactManifest.model_validate(checkpoint(runtimes=[])).runtimes == ()
 

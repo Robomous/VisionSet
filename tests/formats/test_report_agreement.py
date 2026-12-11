@@ -69,6 +69,11 @@ from visionset.kernel.ports import Exporter, resolve_target
 #: somebody deciding it should.
 NON_WRITING = frozenset({"dummy"})
 
+#: Formats that write pictures and depth maps but no label. A release without a
+#: depth map gives them nothing to write, so they are refused as writing no
+#: label; ``tests/formats/test_depth_formats.py`` compares them to their output.
+DEPTH_ONLY = frozenset({"depth-tiff", "kitti-depth"})
+
 
 def _polygon(points: list[tuple[float, float]] | None = None) -> Annotation:
     return Annotation(
@@ -371,7 +376,8 @@ def test_every_installed_exporter_is_accounted_for() -> None:
     is declared non-writing on purpose. Silence is not an option.
     """
     assert (
-        set(_installed()) == set(COUNTERS) | set(LANE_COUNTERS) | set(SCAN_COUNTERS) | NON_WRITING
+        set(_installed())
+        == set(COUNTERS) | set(LANE_COUNTERS) | set(SCAN_COUNTERS) | NON_WRITING | DEPTH_ONLY
     )
 
 

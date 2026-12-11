@@ -547,6 +547,10 @@ class SkillWorkflowTest(unittest.TestCase):
                 "list_asset_annotations": lambda: self.use(
                     "list_asset_annotations", job_id=state["job"], asset_id=sign["asset_id"]
                 ),
+                "get_depth": lambda: self.assertEqual(
+                    self.refused("get_depth", project=project, asset_id=sign["asset_id"])["code"],
+                    "DEPTH_NOT_FOUND",
+                ),
                 "dataset_stats": lambda: self.use("dataset_stats", project=project),
                 "list_providers": lambda: self.use("list_providers"),
                 "list_inference_connections": lambda: self.use("list_inference_connections"),

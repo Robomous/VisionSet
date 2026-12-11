@@ -31,6 +31,7 @@ with WorkspaceService.open("./road-signs") as workspace:
 | The project's active schema version and its classes | `schema_version`, `asset_count`, `annotation_count` - a read cache |
 | The split recipe, when there is one | The split recipe - a read cache, from manifest version 13 |
 | The member assets consent covered, when a publish needed `allow_unreviewed` | `unreviewed_asset_count` - a read cache, 0 without consent |
+| An asset's depth map, by the content hash of its samples, when it carries one | - |
 
 A release takes the trunk as it is when `publish` runs. Publishing is refused with 409
 `RELEASE_HAS_UNREVIEWED_WORK` while an open batch has saved work on a member
@@ -94,8 +95,9 @@ holds a rotated box (`obb`), **9** for one that holds an asset of an image-seque
 an observation whose timing is unknown, **10** for one that holds a `mask`, **11** for one
 that holds an asset of a point-cloud sequence or a track observing a scan, and **12** for one
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
-published with a split recipe, **14** for one whose publish consented to unreviewed work, and
-**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart).
+published with a split recipe, **14** for one whose publish consented to unreviewed work,
+**15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart),
+and **16** for one that holds an asset carrying a depth map.
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -114,6 +116,7 @@ published with a split recipe, **14** for one whose publish consented to unrevie
 | 13 | #1315 | the release's `split` recipe |
 | 14 | #1326 | `unreviewed_consent`, the members consent to unreviewed work covered |
 | 15 | #1456 | a recipe's `group_by: "sequence"` and `block_size`, and under it each video frame's `clip_frames` |
+| 16 | #1714 | an image asset's `depth`: the blob of its depth map, its valid pixel count and range, and its `source` |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
@@ -284,6 +287,9 @@ report.checked  # how many were actually read
 is there, which proves nothing about what is in it - a content-addressed store does not verify
 itself, and that is the whole reason this method exists. `exists` is used only to tell a missing
 blob from a corrupt one.
+
+Every blob the manifest names is walked: each asset's own, and the depth map of each asset that
+carries one (manifest version 16), so `checked` counts blobs rather than assets.
 
 The manifest is settled first. If its own bytes no longer hash to `manifest_hash`, the report
 says `manifest_intact=False`, `checked=0`, and the walk stops: a document that has been altered
@@ -847,6 +853,14 @@ the facets a format loses only for some releases are named only for those.
 A lossy format that names nothing it loses asks every time, since its loss cannot be checked; a
 format declaring itself lossless still cannot silently drop a geometry it never claimed to write.
 
+An image's depth map is reported whatever the format's `lossy` says. A release holding one names
+`depth` in `uncarried` for a format that writes no depth map, `coco` included, and for an export
+through a pre-processing recipe holding a step whose depth rule is `dropped`
+([Depth maps through a recipe](preprocessing.md#depth-maps-through-a-recipe));
+it names `depth_precision` for a format that quantises the map, as `kitti-depth` does. Both ask
+consent. A release holding no depth map reports, and exports, exactly as it did before depth
+existed. See [the depth formats](#the-depth-formats).
+
 The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
 non-empty, or a lossy format without `loses`, computed once where the report is built, and
 `export` gates on the field and on nothing else, so `check_export` and the refusal cannot
@@ -1052,8 +1066,10 @@ The catalog this build ships, generated from the declarations by
 | `curvelanes` | curvelanes | `other` | `curvelanes` | — | polyline | — | — |
 | `cvat-images` | cvat-images | `other` | `cvat-images` | — | bbox, classification_tag, obb, polygon, polyline | — | — |
 | `cvat-video` | cvat-video | `other` | `cvat-video` | — | bbox, obb, polygon, polyline | — | — |
+| `depth-tiff` | depth-tiff | `other` | `depth-tiff` | — | depth map | — | — |
 | `dota` | dota | `other` | `dota` | — | obb | — | — |
 | `kitti` | kitti | `other` | `kitti` | — | cuboid_3d | — | — |
+| `kitti-depth` | kitti-depth | `other` | `kitti-depth` | — | depth map | — | — |
 | `labelme` | labelme | `other` | `labelme` | — | bbox, polygon | — | — |
 | `mot` | mot | `other` | `mot` | — | bbox | — | — |
 | `open-images` | open-images | `other` | `open-images` | — | bbox | — | — |
@@ -1472,6 +1488,33 @@ id. Each picture where classes contested pixels is listed under `visionset.overl
 contested pixel count and the classes involved, the one that kept them included. Attributes, confidence and provenance have nowhere to go, so `lossy` is
 true. COCO panoptic segment maps are [`coco-panoptic`](#the-coco-panoptic-format)'s, and RGB
 colour-encoded masks are not written.
+
+### The depth formats
+
+`depth-tiff` and `kitti-depth` write an image's
+[depth map](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) beside
+its picture: `images/<fold>/<hash>.<ext>`, `depth/<fold>/<hash>.tiff` or `.png` for each picture
+carrying one, a `<fold>.txt` split list naming each picture and its depth map, and `depth.json` at
+the top stating the unit (`m`), the axis (`z`) and the encoding, which the
+[importers](import.md#formats) read back. Neither writes a label: a release's labels are reported
+dropped and ask consent, and a release holding a depth map is not refused as writing none. Their
+target declares `carries_depth` instead of a geometry, and `GET /formats`, `GET /formats/matrix`
+and `GET /export-targets` carry the same fact as `depth`.
+
+- `depth-tiff` writes each map as a single-channel 32-bit float TIFF of the stored metres, NaN where
+  nothing was measured. It is exact: a re-import stores the same bytes.
+- `kitti-depth` writes KITTI depth completion's 16-bit PNG, the count `round(metres * 256)` and `0`
+  for no measurement, so a value comes back within 1/512 m and exact float values are lost. A
+  distance beyond `65535 / 256` m, or of 1/512 m or less, has no count but `0`, so it is written as
+  no measurement; `depth.json` counts those pixels per map under `visionset.unrepresentable_pixels`
+  and `format_notes` names how many maps hold one. The report names `depth_precision` in
+  `uncarried`, so an export needs consent.
+
+A pre-processing recipe carries each map with its picture, nearest-neighbour, through every step
+whose depth rule says how, and each written file, a variant included, gets its own map under its own
+name: `depth/<fold>/<hash>-aug<k>.<suffix>`. A step whose rule is `dropped`, `perspective` or
+`mosaic`, writes its variants without one and the report names `depth`; see
+[Depth maps through a recipe](preprocessing.md#depth-maps-through-a-recipe).
 
 ### The coco-panoptic format
 

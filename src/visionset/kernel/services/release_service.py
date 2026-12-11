@@ -86,6 +86,8 @@ from visionset.kernel.domain import (
     ClassSelection,
     ClassSelectionAccounting,
     Dataset,
+    DepthRaster,
+    DepthWriting,
     ExportBudget,
     ExportCompatibility,
     ExportDriver,
@@ -105,6 +107,7 @@ from visionset.kernel.domain import (
     ManifestAnnotation,
     ManifestAsset,
     ManifestClipFrame,
+    ManifestDepth,
     ManifestObservation,
     ManifestOccurrence,
     ManifestSource,
@@ -114,6 +117,7 @@ from visionset.kernel.domain import (
     ReasonCode,
     RecipeAssessment,
     RecipeCounts,
+    RecipeDepth,
     RecipeRefusal,
     RecipeSpec,
     Release,
@@ -140,6 +144,10 @@ from visionset.kernel.domain import (
     augment_operation,
     canonical_bytes,
     carried_by,
+    depth_carried,
+    depth_dropped_by,
+    depth_resampled_by,
+    encode_depth,
     geometry_needs_calibration,
     geometry_needs_scan_frame,
     held_facets,
@@ -151,6 +159,7 @@ from visionset.kernel.domain import (
     plan_balance,
     plan_order,
     plugin_manifest,
+    read_depth,
     read_export_report,
     recipe_hash,
     replay_export_report,
@@ -205,6 +214,7 @@ from visionset.kernel.ports import (
     UnitOfWork,
     accepts_donors,
     accepts_draw,
+    depth_writing_of,
     driver_for,
     driver_name,
     driver_version,
@@ -542,8 +552,9 @@ class ReleaseService:
         not an inventory worth trusting, and reporting assets "missing" on the
         strength of a tampered list would be worse than saying nothing.
 
-        Otherwise every asset is checked the same way — read the blob, hash what
-        was read, compare to the name it was stored under. ``exists`` is used only
+        Otherwise every asset, and every depth map an asset carries, is checked
+        the same way — read the blob, hash what was read, compare to the name it
+        was stored under. ``exists`` is used only
         to tell a *missing* blob from a *corrupt* one, never as evidence of
         anything: a content-addressed store does not verify itself, because
         nothing stops a file being rewritten under a name that no longer
@@ -573,20 +584,25 @@ class ReleaseService:
             )
 
         manifest = _parse_manifest(stored, _manifest_subject(release))
+        named = [(asset.content_hash, _asset_subject(asset)) for asset in manifest.assets]
+        named += [
+            (asset.depth.content_hash, f"the depth map of {_asset_subject(asset)}")
+            for asset in manifest.assets
+            if asset.depth is not None
+        ]
         missing: list[str] = []
         corrupt: list[str] = []
-        for asset in manifest.assets:
-            if not blobs.exists(asset.content_hash):
-                missing.append(asset.content_hash)
+        for content_hash, subject in named:
+            if not blobs.exists(content_hash):
+                missing.append(content_hash)
                 continue
-            bytes_now = _read_blob(blobs, asset.content_hash, _asset_subject(asset))
-            if sha256_hex(bytes_now) != asset.content_hash:
-                corrupt.append(asset.content_hash)
+            if sha256_hex(_read_blob(blobs, content_hash, subject)) != content_hash:
+                corrupt.append(content_hash)
         return ReleaseVerification(
             release_id=release.id,
             manifest_hash=release.manifest_hash,
             manifest_intact=True,
-            checked=len(manifest.assets),
+            checked=len(named),
             missing=tuple(missing),
             corrupt=tuple(corrupt),
             cache_mismatches=_cache_mismatches(release, manifest),
@@ -738,7 +754,13 @@ class ReleaseService:
                 update={"consent_required": False, "refusal": str(incompatible)}
             )
         return _judged(
-            release, manifest, exporter, target, chosen, cropping=_cropping_of(recipe, view)
+            release,
+            manifest,
+            exporter,
+            target,
+            chosen,
+            cropping=_cropping_of(recipe, view),
+            recipe=recipe,
         )
 
     def recipe_compatibility(
@@ -1065,10 +1087,16 @@ class ReleaseService:
         addressed = _handed(manifest, exporter, target)
         assignment = _split_of(release, manifest)
         reader = _RecordingReader(manifest, self._workspace.blob_store)
+        writes_depth = depth_writing_of(exporter) is not None
+        self._require_destination(
+            dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
+        )
+        _require_intact_blobs(self._workspace.blob_store, addressed, depth=writes_depth)
         if recipe is None or view is None:
             handed = addressed
         else:
-            handed = plugin_manifest(addressed, view)
+            depths = reader.carry_depths(addressed, view, recipe) if writes_depth else None
+            handed = plugin_manifest(addressed, view, depths)
             reader.transform(
                 recipe,
                 drivers or {},
@@ -1077,12 +1105,8 @@ class ReleaseService:
         read = (
             reader.read
             if checkpoint is None
-            else _checkpointed(reader.read, checkpoint, len(handed.assets))
+            else _checkpointed(reader.read, checkpoint, len(handed.assets), reader.depths)
         )
-        self._require_destination(
-            dest, allow_non_empty=allow_non_empty, owned_by_workspace=owned_by_workspace
-        )
-        _require_intact_blobs(self._workspace.blob_store, addressed)
         created, reservation = _reserve_destination(dest, owned_by_workspace)
         with reservation:
             existing = _claimed(dest, refuse_occupied=not (allow_non_empty or owned_by_workspace))
@@ -1340,28 +1364,34 @@ class ReleaseService:
             return uow.releases.list(dataset.id)
 
 
-def _require_intact_blobs(blobs: BlobStore, manifest: Manifest) -> None:
+def _require_intact_blobs(blobs: BlobStore, manifest: Manifest, *, depth: bool = False) -> None:
     """Refuse a release whose image blobs are missing or no longer match their hashes.
 
-    A check before the copy, not of it: a blob rewritten between the two is not caught.
+    With ``depth``, the depth maps the format will read are checked too. A check
+    before the copy, not of it: a blob rewritten between the two is not caught.
     """
-    for asset in manifest.assets:
+    named = [(asset.content_hash, _asset_subject(asset)) for asset in manifest.assets]
+    if depth:
+        named += [
+            (asset.depth.content_hash, f"the depth map of {_asset_subject(asset)}")
+            for asset in manifest.assets
+            if asset.depth is not None
+        ]
+    for content_hash, subject in named:
         try:
-            with blobs.get(asset.content_hash) as stream:
+            with blobs.get(content_hash) as stream:
                 digest = sha256_hex_of_stream(stream)
         except FileNotFoundError as exc:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} is not in the blob store; "
-                f"verify the release and restore it"
+                f"{subject} is not in the blob store; verify the release and restore it"
             ) from exc
         except OSError as exc:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} cannot be read: {exc.strerror or exc}"
+                f"{subject} cannot be read: {exc.strerror or exc}"
             ) from exc
-        if digest != asset.content_hash:
+        if digest != content_hash:
             raise ExportSourceUnreadable(
-                f"{_asset_subject(asset)} no longer matches its content hash; "
-                f"verify the release and restore it"
+                f"{subject} no longer matches its content hash; verify the release and restore it"
             )
 
 
@@ -1397,12 +1427,16 @@ def frozen_assets(
     grouping by sequence reads; every other release keeps the bytes and the
     version it had before they existed.
 
+    An asset's depth map is copied as its descriptor, naming the blob; an asset
+    without one serializes as it did before depth existed.
+
     Raises:
         CalibrationMissing: an image with a 3D label has no calibration, or a
             scan has no source declaring its frame.
         CalibrationResolutionMismatch: its calibration was measured at another size.
     """
     positions = _clip_frames(uow, {asset.project_id for asset in assets}) if clip_frames else {}
+    depths = uow.asset_depths.get_many([asset.id for asset in assets])
     built = []
     for asset in assets:
         annotations = uow.annotations.list(asset.id)
@@ -1417,6 +1451,7 @@ def frozen_assets(
             geometry_needs_scan_frame(a.geometry, modality=asset.modality) for a in annotations
         ):
             frame = require_scan_frame(asset, source)
+        depth = depths.get(asset.id)
         built.append(
             ManifestAsset(
                 asset_id=asset.id,
@@ -1431,6 +1466,7 @@ def frozen_assets(
                 frame=frame,
                 group_label=asset.group_label,
                 clip_frames=positions.get(asset.id, ()),
+                depth=None if depth is None else ManifestDepth.of(depth),
             )
         )
     return tuple(built)
@@ -1833,12 +1869,19 @@ def _judged(
     chosen: _Chosen | None,
     *,
     cropping: _Cropping | None = None,
+    recipe: RecipeSpec | None = None,
 ) -> ExportCompatibility:
     """:func:`_compatibility` of the narrowed ``manifest``, carrying the selection's record."""
     if chosen is None:
-        return _compatibility(release, manifest, exporter, target, cropping=cropping)
+        return _compatibility(release, manifest, exporter, target, cropping=cropping, recipe=recipe)
     return _compatibility(
-        release, manifest, exporter, target, cropping=cropping, excused=chosen.cleared
+        release,
+        manifest,
+        exporter,
+        target,
+        cropping=cropping,
+        excused=chosen.cleared,
+        recipe=recipe,
     ).model_copy(update={"class_selection": chosen.accounting})
 
 
@@ -1889,8 +1932,9 @@ def _consented(
         manifest, exporter, target, recipe, _split_of(release, manifest), drivers, budgeted
     )
     cropping = _cropping_of(recipe, view)
-    if cropping is not None:
-        compatibility = _judged(release, manifest, exporter, target, chosen, cropping=cropping)
+    compatibility = _judged(
+        release, manifest, exporter, target, chosen, cropping=cropping, recipe=recipe
+    )
     _require_consent(release, exporter, compatibility, allow_lossy, cropping)
     return compatibility, view
 
@@ -1927,8 +1971,10 @@ def _writing_no_label(
     :func:`_compatibility` reads each label, stopping at the first one written;
     only a refusal pays for the whole report its message names.
     """
-    if not any(asset.annotations for asset in manifest.assets) or _writes_a_label(
-        manifest, exporter, target
+    if (
+        not any(asset.annotations for asset in manifest.assets)
+        or _writes_a_label(manifest, exporter, target)
+        or _writes_depth(manifest, exporter)
     ):
         return None
     compatibility = _judged(release, manifest, exporter, target, chosen)
@@ -1962,6 +2008,15 @@ def _writing_no_label(
             ),
         }
     )
+
+
+def _writes_depth(manifest: Manifest, exporter: Exporter) -> bool:
+    """Whether the format writes a depth map the release holds: ground truth, not a negative."""
+    return depth_writing_of(exporter) is not None and _holds_depth(_openable(manifest, exporter))
+
+
+def _holds_depth(manifest: Manifest) -> bool:
+    return any(asset.depth is not None for asset in manifest.assets)
 
 
 def _writes_a_label(manifest: Manifest, exporter: Exporter, target: ExportTarget | None) -> bool:
@@ -2299,6 +2354,7 @@ def _assessed(
         "target": None if target is None else target.name,
         "resolution": resolution,
         "balance": None if balanced is None else balanced.report,
+        "depth": _recipe_depth(handed, exporter, recipe),
     }
     try:
         _refuse_writing_no_label(release, manifest, exporter, target, chosen)
@@ -2319,6 +2375,19 @@ def _assessed(
         return _refused(addressed, refused)
     counts = dry.counts.model_copy(update={"estimated_bytes": estimated})
     return RecipeAssessment.model_validate({**addressed, "counts": counts})
+
+
+def _recipe_depth(handed: Manifest, exporter: Exporter, recipe: RecipeSpec) -> RecipeDepth | None:
+    """What the recipe does to the depth maps ``handed`` holds, or ``None`` when it holds none."""
+    maps = sum(1 for asset in handed.assets if asset.depth is not None)
+    if not maps:
+        return None
+    return RecipeDepth(
+        maps=maps,
+        written=depth_writing_of(exporter) is not None,
+        resampled_by=depth_resampled_by(recipe),
+        dropped_by=depth_dropped_by(recipe),
+    )
 
 
 def _refused(addressed: Mapping[str, object], refused: Exception) -> RecipeAssessment:
@@ -2631,10 +2700,17 @@ class ExportInterrupted(Exception):
     """Raised by an export's checkpoint to stop it; the output is discarded."""
 
 
-def _checkpointed(read: ContentReader, checkpoint: ExportCheckpoint, total: int) -> ContentReader:
+def _checkpointed(
+    read: ContentReader,
+    checkpoint: ExportCheckpoint,
+    total: int,
+    uncounted: frozenset[str] = frozenset(),
+) -> ContentReader:
     seen: set[str] = set()
 
     def counted(key: str) -> BinaryIO:
+        if key in uncounted:
+            return read(key)
         checkpoint(len(seen), total)
         seen.add(key)
         return read(key)
@@ -2832,6 +2908,14 @@ class _Produced:
     skipped: tuple[tuple[int, StepSkipReason], ...] = ()
 
 
+class _CarriedDepth(NamedTuple):
+    """What a carried depth map is worked out from: its source map, the recipe and the plan."""
+
+    source: str
+    spec: RecipeSpec
+    plan: VariantPlan | None
+
+
 class _RecordingReader:
     """The reader a plugin lays images out with, composed for exactly one export.
 
@@ -2854,9 +2938,20 @@ class _RecordingReader:
 
     def __init__(self, manifest: Manifest, blobs: BlobStore) -> None:
         self._subjects = {asset.content_hash: _asset_subject(asset) for asset in manifest.assets}
+        self.depths = frozenset(
+            asset.depth.content_hash for asset in manifest.assets if asset.depth is not None
+        )
+        self._subjects.update(
+            {
+                asset.depth.content_hash: f"the depth map of {_asset_subject(asset)}"
+                for asset in manifest.assets
+                if asset.depth is not None
+            }
+        )
         self._asset_ids: dict[str, list[UUID]] = {}
         for asset in manifest.assets:
             self._asset_ids.setdefault(asset.content_hash, []).append(asset.asset_id)
+        self._carried: dict[str, _CarriedDepth] = {}
         self._blobs = blobs
         self._spec: RecipeSpec | None = None
         self._drivers: Mapping[str, PreprocessingDriver] = {}
@@ -2875,7 +2970,53 @@ class _RecordingReader:
         self._drivers = drivers
         self._plans = {} if plans is None else plans
 
+    def carry_depths(
+        self, manifest: Manifest, view: TransformedView, spec: RecipeSpec
+    ) -> dict[str, ManifestDepth]:
+        """Each written file's depth map through ``spec``, by the file's key.
+
+        A carried map is named by the sha256 of its stored bytes and read back
+        under that name, worked out again from its source map and its plan
+        rather than held, so an export holds one map at a time. A file whose
+        asset has no map, or whose recipe drops it, is left out.
+
+        Raises:
+            ExportSourceUnreadable: a source map is not in the blob store.
+        """
+        held = {asset.asset_id: asset.depth for asset in manifest.assets}
+        carried: dict[str, ManifestDepth] = {}
+        last: tuple[str, DepthRaster] | None = None
+        for file in view.files:
+            source = held.get(file.asset_id)
+            if source is None:
+                continue
+            if last is None or last[0] != source.content_hash:
+                with self._open(source.content_hash) as stream:
+                    last = (source.content_hash, read_depth(stream))
+            raster = depth_carried(last[1], spec, file.plan)
+            if raster is None:
+                continue
+            name = sha256_hex(encode_depth(raster))
+            self._carried[name] = _CarriedDepth(source.content_hash, spec, file.plan)
+            carried[file.key] = ManifestDepth(
+                content_hash=name,
+                valid_pixel_count=raster.valid_pixel_count,
+                min_depth_m=raster.min_depth_m,
+                max_depth_m=raster.max_depth_m,
+                source=source.source,
+            )
+        self.depths = self.depths | frozenset(self._carried)
+        return carried
+
     def read(self, key: str) -> BinaryIO:
+        carried = self._carried.get(key)
+        if carried is not None:
+            with self._open(carried.source) as stream:
+                raster = depth_carried(read_depth(stream), carried.spec, carried.plan)
+            assert raster is not None, "a carried depth map was carried once already"
+            return BytesIO(encode_depth(raster))
+        if key in self.depths:
+            return self._open(key)
         source_hash, variant = source_of_content_hash(key)
         if self._spec is None:
             self._produced[key] = _Produced(source_hash, variant, None)
@@ -3069,6 +3210,8 @@ class _DryReader(_RecordingReader):
 
     def __init__(self) -> None:
         self._produced = {}
+        self._carried = {}
+        self.depths = frozenset()
 
     def read(self, key: str) -> BinaryIO:
         source_hash, variant = source_of_content_hash(key)
@@ -3217,6 +3360,7 @@ def _compatibility(
     *,
     cropping: _Cropping | None = None,
     excused: frozenset[UUID] = frozenset(),
+    recipe: RecipeSpec | None = None,
 ) -> ExportCompatibility:
     """Judge one manifest against one format's declared capabilities.
 
@@ -3283,6 +3427,13 @@ def _compatibility(
     ``excused`` are the assets a class selection took a label from: one left
     with no tag by the selection alone is a request, not a loss, so it is not
     counted in ``untagged_assets``, though it is not written either.
+
+    **A depth map is a facet, whatever the format's ``lossy``.** A release
+    holding one reports ``depth`` uncarried when the format writes none, or
+    when ``recipe`` holds a step whose depth rule drops the map from its
+    variants; and ``depth_precision`` when the format quantises it. Both ask
+    consent. A recipe that carries every map, nearest-neighbour, says so in a
+    note and asks nothing, as no distance it writes was not measured.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -3508,6 +3659,10 @@ def _compatibility(
         if ExportFacet.VERTEX_VISIBILITY in lost:
             lost -= {ExportFacet.UNJUDGED_VERTICES}
         uncarried = tuple(sorted(lost))
+    depth_lost = _depth_uncarried(manifest, exporter, recipe)
+    if depth_lost:
+        uncarried = tuple(sorted({*uncarried, *depth_lost}))
+    notes = (*notes, *_depth_notes(manifest, exporter, recipe))
     return ExportCompatibility(
         release_id=release.id,
         format_name=exporter.format_name,
@@ -3532,6 +3687,45 @@ def _compatibility(
         uncarried=uncarried,
         format_notes=(*getattr(exporter, "export_notes", ()), *notes),
     )
+
+
+def _depth_uncarried(
+    manifest: Manifest, exporter: Exporter, recipe: RecipeSpec | None
+) -> frozenset[ExportFacet]:
+    if not _holds_depth(manifest):
+        return frozenset()
+    writing = depth_writing_of(exporter)
+    if writing is None:
+        return frozenset({ExportFacet.DEPTH})
+    lost: set[ExportFacet] = set()
+    if recipe is not None and depth_dropped_by(recipe):
+        lost.add(ExportFacet.DEPTH)
+    if writing is DepthWriting.QUANTISED:
+        lost.add(ExportFacet.DEPTH_PRECISION)
+    return frozenset(lost)
+
+
+def _depth_notes(
+    manifest: Manifest, exporter: Exporter, recipe: RecipeSpec | None
+) -> tuple[str, ...]:
+    """What a recipe does to the depth maps a format writes, in words."""
+    if recipe is None or depth_writing_of(exporter) is None or not _holds_depth(manifest):
+        return ()
+    notes: list[str] = []
+    dropped = depth_dropped_by(recipe)
+    if dropped:
+        notes.append(
+            f"{', '.join(dropped)} cannot carry a depth map, so the recipe's variants are "
+            "written without one; the base images keep theirs"
+        )
+    resampled = depth_resampled_by(recipe)
+    if resampled:
+        notes.append(
+            f"the recipe moves each depth map with its picture ({', '.join(resampled)}), "
+            "nearest-neighbour: every distance written is one the map measured, never a blend, "
+            "and a pixel the picture leaves bare holds no measurement"
+        )
+    return tuple(notes)
 
 
 _LOSS_ORDER: Final = {

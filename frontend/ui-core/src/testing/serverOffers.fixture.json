@@ -1081,6 +1081,50 @@
             "reason": null,
             "state": "admitted"
           },
+          "capability": "unprompted",
+          "family": "tipsv2_dpt",
+          "hint": "TIPSv2 B/14 DPT \u2014 metric depth in metres, trained indoors on NYU Depth V2 (0-10 m)",
+          "model_id": "google/tipsv2-b14-dpt",
+          "model_revision": "da81b552538c453432e7a1efea39737c89580424",
+          "provider_id": "tipsv2",
+          "runtime": {
+            "code": null,
+            "reason": null,
+            "supported": true
+          }
+        }
+      ],
+      "families": {
+        "tipsv2_dpt": "unprompted"
+      },
+      "offers": {
+        "tipsv2_dpt": [
+          {
+            "modality": "image",
+            "produces": [],
+            "prompt": "unprompted",
+            "task": "depth"
+          }
+        ]
+      },
+      "provider_id": "tipsv2",
+      "runtime": {
+        "tipsv2_dpt": {
+          "code": null,
+          "reason": null,
+          "supported": true
+        }
+      }
+    },
+    {
+      "curated": [
+        {
+          "access_note": null,
+          "access_url": null,
+          "admission": {
+            "reason": null,
+            "state": "admitted"
+          },
           "capability": "class_list",
           "family": "upernet.UperNetForSemanticSegmentation",
           "hint": "ConvNeXt tiny \u2014 512 px input, ADE20K's 150 scene classes as exclusive masks",

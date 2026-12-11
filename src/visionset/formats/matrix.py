@@ -24,7 +24,7 @@ from typing import Any, Final
 
 from visionset.formats.registry import ALIASES, exporters, importers
 from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES
-from visionset.kernel.ports import Exporter, Importer, supported_modalities_of
+from visionset.kernel.ports import Exporter, Importer, depth_writing_of, supported_modalities_of
 
 DESCRIPTOR_FILENAME: Final = "verification.json"
 
@@ -72,6 +72,7 @@ class MatrixRow:
     status: str
     evidence: tuple[Evidence, ...]
     notes: str | None
+    depth: str | None = None
 
 
 @dataclass(frozen=True)
@@ -193,6 +194,7 @@ def _export_row(
         status=_status(evidence, found is not None),
         evidence=evidence,
         notes=record.get("notes"),
+        depth=None if (writing := depth_writing_of(plugin)) is None else writing.value,
     )
 
 
@@ -225,4 +227,5 @@ def _import_row(
         status=_status(evidence, found is not None),
         evidence=evidence,
         notes=record.get("notes"),
+        depth=record.get("depth"),
     )

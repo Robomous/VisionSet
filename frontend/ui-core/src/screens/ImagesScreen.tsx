@@ -66,6 +66,7 @@ import { Async } from "../data/Async";
 import { formatCount } from "../lib/format";
 import { PageStatus } from "../patterns/PageStatus";
 import { PROJECT_NAV_MIN_VIEWPORT_PX } from "../patterns/ProjectShell";
+import { DepthFacts } from "./images/DepthFacts";
 import { ImageDetail } from "./images/ImageDetail";
 import { DetailPane } from "../patterns/DetailPane";
 import { type Density } from "./images/imageDensity";
@@ -459,7 +460,9 @@ function Pane({
               onPick={(next) => go(index + (next - at))}
               onToggle={() => setFocus((f) => !f)}
               onClose={() => setClosedFor(selected.item.asset.id)}
-            />
+            >
+              {selected.item.asset.modality === "image" && <DepthFacts projectId={projectId} assetId={selected.item.asset.id} hasDepth={selected.item.asset.has_depth} />}
+            </ImageDetail>
           )}
         </DetailPane>
       </div>

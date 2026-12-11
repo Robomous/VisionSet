@@ -82,6 +82,8 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
                 # A format that is its own target: `GET /export-targets`
                 # carries the row in full.
                 "targets": ["writing"],
+                # How a depth map is written; this format writes none.
+                "depth": None,
             }
         ],
         "total": 1,
@@ -150,6 +152,7 @@ def test_the_catalog_flattens_every_target_with_the_format_that_writes_for_it(
             "trainer_resizes": True,
             "augmentation_common": False,
         },
+        "depth": False,
     }
     assert writing["format"] == "writing"
 

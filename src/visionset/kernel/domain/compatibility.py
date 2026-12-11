@@ -22,6 +22,7 @@ from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.inference import ServedFamily
 from visionset.kernel.domain.offers import (
     LEGACY_TASK_OF,
+    RASTER_TASKS,
     TASK_GEOMETRIES,
     ModelCapability,
     OfferKey,
@@ -33,6 +34,7 @@ from visionset.kernel.domain.schema import GeometryType
 
 __all__ = [
     "LEGACY_TASK_OF",
+    "RASTER_TASKS",
     "TASK_GEOMETRIES",
     "CompatibilityQuestion",
     "ModelCapability",

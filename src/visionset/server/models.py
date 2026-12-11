@@ -80,6 +80,7 @@ from visionset.kernel.domain import (
     Asset,
     AssetAction,
     AssetCalibration,
+    AssetDepth,
     AssetProgress,
     AssetSort,
     AssociationParameters,
@@ -115,6 +116,9 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetStats,
+    DepthAttachment,
+    DepthLossKind,
+    DepthRule,
     DraftAttribute,
     DraftKeypointIndex,
     DraftKeypointSpec,
@@ -245,7 +249,7 @@ from visionset.kernel.domain import (
     require_one_batch_target,
 )
 from visionset.kernel.error_codes import ERROR_CODES
-from visionset.kernel.ports import Exporter, supported_modalities_of
+from visionset.kernel.ports import Exporter, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.server.page import Page, T
 
@@ -1362,6 +1366,61 @@ class AssetCalibrationOut(BaseModel):
         )
 
 
+# --- depth --------------------------------------------------------------------
+
+
+class AssetDepthOut(BaseModel):
+    """The descriptor of an asset's depth map: z-depth in metres on the asset's pixel grid."""
+
+    asset_id: UUID
+    #: Names the stored VSDEPTH1 bytes; the `depth/data` route serves them.
+    content_hash: str
+    width: int
+    height: int
+    #: Pixels holding a measurement; the rest are NaN.
+    valid_pixel_count: int
+    #: The nearest valid pixel, in metres; null when none is valid.
+    min_depth_m: float | None
+    #: The farthest valid pixel, in metres; null when none is valid.
+    max_depth_m: float | None
+    #: The sensor or model the map came from, if one was named.
+    source: str | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, value: AssetDepth) -> Self:
+        return cls.model_validate(value.model_dump())
+
+
+class DepthLossOut(BaseModel):
+    """One conversion an attach made, so the stored map is not the supplied values."""
+
+    kind: DepthLossKind
+    reason: str
+
+
+class DepthEstimateRequest(BaseModel):
+    """Which connection estimates the asset's depth."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    connection_id: UUID
+
+
+class DepthAttachmentOut(BaseModel):
+    """The depth map an attach or estimate stored, and each conversion it made, if any."""
+
+    depth: AssetDepthOut
+    losses: list[DepthLossOut]
+
+    @classmethod
+    def of(cls, value: DepthAttachment) -> Self:
+        return cls(
+            depth=AssetDepthOut.of(value.depth),
+            losses=[DepthLossOut(kind=loss.kind, reason=loss.reason) for loss in value.losses],
+        )
+
+
 # --- video imports ------------------------------------------------------------
 
 
@@ -1705,6 +1764,9 @@ class AssetOut(BaseModel):
     # The capture group the asset arrived in — declared at ingest or read from
     # an imported dataset — written once and never rewritten. Null for none.
     group_label: str | None
+    #: Whether the image carries a depth map. Read in the same query as the asset,
+    #: so a client asks for the descriptor only when this is true.
+    has_depth: bool
 
     @classmethod
     def of(cls, asset: Asset) -> Self:
@@ -1725,6 +1787,7 @@ class AssetOut(BaseModel):
                 None if asset.point_cloud is None else PointCloudMetadataOut.of(asset.point_cloud)
             ),
             group_label=asset.group_label,
+            has_depth=asset.has_depth,
         )
 
 
@@ -4440,6 +4503,11 @@ class SplitReportOut(BaseModel):
 # Discoverable rather than documented, because what is installed is a property of
 # this deployment: a distribution registering into the ``visionset.formats``
 # entry-point group adds a row here and no line to any contract.
+def _depth_writing(exporter: Exporter) -> str | None:
+    writing = depth_writing_of(exporter)
+    return None if writing is None else writing.value
+
+
 class FormatOut(BaseModel):
     """An installed export format, and what it can express."""
 
@@ -4459,6 +4527,9 @@ class FormatOut(BaseModel):
     # The names of the targets this format writes for. `GET /export-targets`
     # carries each one in full.
     targets: list[str] = []
+    # How the format writes an image's depth map, `exact` or `quantised`; null
+    # when it writes none and an export reports the map as `depth` uncarried.
+    depth: str | None = None
 
     @classmethod
     def of(cls, exporter: Exporter) -> Self:
@@ -4469,6 +4540,7 @@ class FormatOut(BaseModel):
             degraded_geometries=sorted(one.value for one in exporter.degraded_geometries),
             modalities=sorted(supported_modalities_of(exporter)),
             targets=sorted(one.name for one in exporter.targets),
+            depth=_depth_writing(exporter),
         )
 
 
@@ -4512,7 +4584,8 @@ class FormatMatrixRowOut(BaseModel):
     """One installed format plugin in one direction, and what is known about it.
 
     `direction` is `export` or `import`; `availability` is `both`, `export_only`
-    or `import_only`. For an exporter, the geometries, `lossy` and `targets` are
+    or `import_only`. `depth` is how a depth map is written or read, `exact` or
+    `quantised`, and null for none. For an exporter, the geometries, `lossy` and `targets` are
     the plugin's own declarations; an importer declares none, so its geometries
     are the verification descriptor's record and `lossy` is null — an import
     reports what it drops per run. `status` is `validated` (a test CI runs backs
@@ -4535,6 +4608,7 @@ class FormatMatrixRowOut(BaseModel):
     status: str
     evidence: list[FormatEvidenceOut]
     notes: str | None
+    depth: str | None = None
 
     @classmethod
     def of(cls, value: MatrixRow) -> Self:
@@ -4554,6 +4628,7 @@ class FormatMatrixRowOut(BaseModel):
             status=value.status,
             evidence=[FormatEvidenceOut.of(one) for one in value.evidence],
             notes=value.notes,
+            depth=value.depth,
         )
 
 
@@ -4619,7 +4694,8 @@ class ExportTargetOut(BaseModel):
     `name` is what `POST /releases/{release_id}/export?target=` takes; `format`
     is the format it resolves to, one of `GET /formats`. `tasks` is the trainer's
     own vocabulary and may name tasks no geometry here can feed; `geometries` is
-    what an export addressed to this target carries.
+    what an export addressed to this target carries; `depth` says it carries
+    images' depth maps.
     """
 
     name: str
@@ -4629,6 +4705,7 @@ class ExportTargetOut(BaseModel):
     tasks: list[Task] = []
     geometries: list[str] = []
     hints: PreprocessingHintsOut
+    depth: bool = False
 
     @classmethod
     def of(cls, target: ExportTarget, exporter: Exporter) -> Self:
@@ -4640,6 +4717,7 @@ class ExportTargetOut(BaseModel):
             tasks=sorted(target.tasks),
             geometries=sorted(one.value for one in target.supported_geometries),
             hints=PreprocessingHintsOut.of(target.hints),
+            depth=target.carries_depth,
         )
 
 
@@ -4890,12 +4968,27 @@ class BalanceReportOut(BaseModel):
     classes: list[BalancedClassOut]
 
 
+class RecipeDepthOut(BaseModel):
+    """What an export of the recipe does to the depth maps it is handed.
+
+    `maps` counts the assets handed with one; `written` says the format writes
+    depth maps at all. `resampled_by` names the steps that move a map with its
+    picture, nearest-neighbour, and `dropped_by` the steps that leave it out of
+    every variant; the base images keep theirs.
+    """
+
+    maps: int
+    written: bool
+    resampled_by: list[str]
+    dropped_by: list[str]
+
+
 class RecipeAssessmentOut(BaseModel):
     """What a recipe would do to one release, for one target or format.
 
     Exactly one of `counts` and `refusal` is set. `resolution` lists every
     verdict either way, so a refused recipe still says which steps and labels
-    are at fault.
+    are at fault. `depth` is null when the export is handed no depth map.
     """
 
     release_id: UUID
@@ -4905,6 +4998,7 @@ class RecipeAssessmentOut(BaseModel):
     counts: RecipeCountsOut | None
     refusal: RecipeRefusalOut | None
     balance: BalanceReportOut | None
+    depth: RecipeDepthOut | None
 
     @classmethod
     def of(cls, assessment: RecipeAssessment) -> Self:
@@ -4920,6 +5014,9 @@ class RecipeAssessmentOut(BaseModel):
             balance=None
             if assessment.balance is None
             else BalanceReportOut.model_validate(assessment.balance.model_dump()),
+            depth=None
+            if assessment.depth is None
+            else RecipeDepthOut.model_validate(assessment.depth.model_dump()),
         )
 
 
@@ -4963,7 +5060,9 @@ class AugmentOperationOut(BaseModel):
     `drivers` names the built-in drivers that apply it, and `preview` whether a
     preview's `showcase` can show it at its declared strength. `reads_labels`
     says it chooses its draw from the image's labels too, `reads_donors` from
-    other train images.
+    other train images. `depth` is what it does to an image's depth map:
+    `unchanged`, `resampled` nearest-neighbour with the picture, or `dropped`
+    from its variants.
     """
 
     op: AugmentOp
@@ -4975,6 +5074,7 @@ class AugmentOperationOut(BaseModel):
     tasks: list[Task]
     semantics: SemanticEffect
     loss: LossPolicy
+    depth: DepthRule
     drivers: list[str]
     preview: bool
     reads_labels: bool
@@ -4992,6 +5092,7 @@ class AugmentOperationOut(BaseModel):
             tasks=list(operation.tasks),
             semantics=operation.semantics,
             loss=operation.loss,
+            depth=operation.depth,
             drivers=list(operation.drivers),
             preview=operation.preview,
             reads_labels=operation.reads_labels,

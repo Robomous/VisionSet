@@ -73,9 +73,13 @@ An offer exists only where the kernel's task table pairs its task and shapes:
 | `classify` | `classification_tag` |
 | `semantic` | `mask` |
 
-`depth` and any task outside the table are refused at construction, as are a shape outside the
-task's row, an empty `produces`, any modality but `image`, and two offers of one family sharing a
-`(task, prompt)` pair - merge their shapes instead. Offers are kept in one canonical order, so two
+`depth` is in `RASTER_TASKS` instead: its offer produces no shape and is asked with
+`unprompted`, and a driver building one returns a `DepthEstimator`. Declaring it is not enough to
+be offered it; a connection gets the `depth` offer only for a curated checkpoint admitted as metric
+([`offers_for`](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
+Any task in neither table is refused at construction, as are a shape outside the task's row, an
+empty `produces` for any other task, any modality but `image`, and two offers of one family
+sharing a `(task, prompt)` pair - merge their shapes instead. Offers are kept in one canonical order, so two
 drivers declaring the same offers in a different order declare the same family.
 
 `ServedFamily` keeps two read-only **legacy accessors** for code written before offers:
@@ -109,6 +113,7 @@ What ships today, as offers:
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
 | `upernet` | `upernet.UperNetForSemanticSegmentation` | `(semantic, class_list, {mask})` |
 | `rtmpose` | `rtmpose` | `(pose, box_suggest, {keypoints})` |
+| `tipsv2` | `tipsv2_dpt` | `(depth, unprompted)`, no shape; offered only to the admitted checkpoint |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(segment, box_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `stub` | `visionset_stub_multi` | `(classify, unprompted, {classification_tag})`, `(detect, class_list, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `stub` | `visionset_stub_text` | `(detect, text_detect, {bbox})` |

@@ -265,3 +265,73 @@ def admission_verdict(evidence: AdmissionEvidence, *, revision: str) -> Admissio
             reason=f"no permissive evidence for: {', '.join(unknown)}",
         )
     return AdmissionVerdict(state=AdmissionState.ADMITTED)
+
+
+class DepthSemantics(StrEnum):
+    """What the numbers a depth model answers with measure."""
+
+    #: Z-depth in metres along the camera's forward axis: what a depth map stores.
+    METRIC = "metric"
+    #: Depth up to an unknown scale, and possibly an unknown shift.
+    RELATIVE = "relative"
+    #: Inverse depth or disparity, up to an unknown scale.
+    INVERSE = "inverse"
+
+
+class DepthDeclaration(BaseModel):
+    """What one checkpoint's depth output measures, and where that was read."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    semantics: DepthSemantics
+    #: The publisher's own statement, read at the checkpoint's revision: its
+    #: config or model card. A ``permitted`` verdict means it was found to state
+    #: :attr:`semantics`, not that a licence allows anything.
+    evidence: Evidence
+
+
+def depth_admission(declaration: DepthDeclaration | None, *, revision: str) -> AdmissionVerdict:
+    """Whether a checkpoint's depth output may be attached as a depth map: the depth axis alone.
+
+    Only a metric output is ever admitted, and only on evidence read at
+    ``revision``, the revision the weights come from. A relative or inverse
+    depth is denied outright, because it is never a label; a missing or stale
+    statement leaves the checkpoint pending.
+    """
+    if declaration is None:
+        return AdmissionVerdict(
+            state=AdmissionState.PENDING,
+            reason="no evidence of what its depth output measures",
+        )
+    if declaration.semantics is not DepthSemantics.METRIC:
+        return AdmissionVerdict(
+            state=AdmissionState.DENIED,
+            reason=(
+                f"its depth output is {declaration.semantics.value}, which is never a depth "
+                "label: only z-depth in metres is"
+            ),
+        )
+    evidence = declaration.evidence
+    if evidence.verdict is EvidenceVerdict.RESTRICTED:
+        return AdmissionVerdict(state=AdmissionState.DENIED, reason="restricted: depth_semantics")
+    if evidence.verdict is not EvidenceVerdict.PERMITTED or evidence.revision != revision:
+        return AdmissionVerdict(
+            state=AdmissionState.PENDING,
+            reason="no evidence read at this revision that its depth output is metric",
+        )
+    return AdmissionVerdict(state=AdmissionState.ADMITTED)
+
+
+_STRICTNESS: Final = {
+    AdmissionState.ADMITTED: 0,
+    AdmissionState.UNREVIEWED: 1,
+    AdmissionState.PENDING: 2,
+    AdmissionState.DENIED: 3,
+}
+
+
+def strictest(*verdicts: AdmissionVerdict) -> AdmissionVerdict:
+    """The verdict of several axes read together: the strictest state, its reasons joined."""
+    state = max((one.state for one in verdicts), key=_STRICTNESS.__getitem__)
+    reasons = [one.reason for one in verdicts if one.state is state and one.reason]
+    return AdmissionVerdict(state=state, reason="; ".join(reasons) or None)

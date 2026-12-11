@@ -23,10 +23,8 @@ from visionset.inference import (
     MAXIMUM_CANDIDATES,
     ConnectionReading,
     Detection,
-    capabilities_of,
     legacy_capability,
-    offers_of,
-    produces_of,
+    offers_for,
 )
 from visionset.inference.runtime import RuntimeDecision, RuntimeProfile, catalog_decision
 from visionset.kernel.domain import (
@@ -52,6 +50,7 @@ from visionset.kernel.domain import (
     WeightsAvailability,
     WeightsCache,
     connection_actions,
+    shapes_of,
 )
 from visionset.kernel.ports import Provider
 from visionset.server.page import Page
@@ -596,6 +595,7 @@ class ConnectionOut(BaseModel):
         integrity_check: IntegrityCheck | None = None,
         weights_cache: WeightsCache | None = None,
     ) -> Self:
+        offered = offers_for(connection)
         return cls(
             id=connection.id,
             name=connection.name,
@@ -612,9 +612,9 @@ class ConnectionOut(BaseModel):
             allowed_actions=connection_actions(
                 connection.setup_state, connection_type=connection.connection_type
             ),
-            capabilities=capabilities_of(connection.model_family),
-            produces=sorted(produces_of(connection.model_family), key=lambda shape: shape.value),
-            offers=OfferOut.all_of(offers_of(connection.model_family)),
+            capabilities=list(dict.fromkeys(offer.prompt for offer in offered)),
+            produces=sorted(shapes_of(offered), key=lambda shape: shape.value),
+            offers=OfferOut.all_of(offered),
             download=None if download is None else WeightDownloadOut.of(download),
             integrity_check=(
                 None if integrity_check is None else IntegrityCheckOut.of(integrity_check)

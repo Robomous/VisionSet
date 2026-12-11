@@ -836,6 +836,15 @@ def _restore(connection: Connection, name: str) -> None:
     connection.execute(text(f"DROP TABLE kept_{name}"))
 
 
+def _add_asset_depth(connection: Connection) -> None:
+    """``asset_depth``: the one depth map descriptor an image asset may carry.
+
+    Created whole and empty, migration 25's kind. **Nothing to backfill**: no
+    earlier generation stored a depth map anywhere.
+    """
+    Base.metadata.tables["asset_depth"].create(connection, checkfirst=True)
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="baseline_schema", upgrade=_create_baseline_schema),
     Migration(version=2, name="batch_lineage", upgrade=_add_batch_lineage),
@@ -878,6 +887,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=33, name="annotation_inference", upgrade=_add_annotation_inference),
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
     Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
+    Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

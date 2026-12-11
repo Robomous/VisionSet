@@ -328,6 +328,14 @@ would suffer: a class or asset the format cannot carry, or something its labels 
 a lossy format does not write. A recipe the export refuses is refused before consent.
 Call `check_export` for the numbers, or read the report off the refusal.
 
+## Depth maps
+
+A release holding an image's depth map reports `depth` in `uncarried` when the format
+writes no depth map or a `recipe` step drops it, and `depth_precision` when it
+quantises one (`kitti-depth`, to within 1/512 m); both ask for `allow_lossy` whatever
+the format's `lossy`. `depth-tiff` writes the metres exactly. Neither depth format
+writes a label, so a labelled release reports its classes `dropped`.
+
 ## Report file
 
 Every successful export writes `visionset-export-report.json` into `dest`, saying
@@ -491,6 +499,16 @@ A scan needs no calibration, and `set_calibration` on one is refused with
 `CALIBRATION_MISSING`. A scan has no pixels: `bbox`, `obb`, `polygon`, `polyline`,
 `keypoints` and `mask` on one are refused with `INVALID_ANNOTATION`;
 `classification_tag` is accepted.
+
+## A depth map is not an annotation
+
+An image asset may carry one depth map: a per-pixel raster of z-depth in metres on the
+asset's own pixel grid, with non-finite pixels meaning no measurement. It is no geometry
+and no class, so it never goes through `add_annotations`: `get_depth`, `set_depth` and
+`clear_depth` hold it. `set_depth` reads a file on this machine. A 16-bit integer image
+needs `scale` (metres per count) and `invalid_value`; a map measured along the ray needs
+`convention="ray"` and a calibration (`get_calibration`), and is converted to z-depth.
+Each conversion comes back in `losses`.
 
 ## Vertex visibility
 

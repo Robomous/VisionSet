@@ -32,6 +32,7 @@ from visionset.kernel.ports import (
     Provider,
     Runner,
     WeightsSource,
+    depth_estimator,
     keypoint_estimator,
     model_provider,
     point_segmenter,
@@ -81,7 +82,12 @@ def test_this_port_is_not_swept_as_a_model_port() -> None:
     protecting `ModelProvider`."""
     from tests.architecture import test_model_provider_port as model_ports
 
-    assert set(model_ports.PORTS) == {"keypoint_estimator", "model_provider", "point_segmenter"}
+    assert set(model_ports.PORTS) == {
+        "depth_estimator",
+        "keypoint_estimator",
+        "model_provider",
+        "point_segmenter",
+    }
     assert PORT not in set(model_ports.PORTS.values())
 
 
@@ -106,6 +112,7 @@ def test_building_answers_with_one_of_the_runner_ports() -> None:
         model_provider.ModelProvider,
         point_segmenter.PointSegmenter,
         keypoint_estimator.KeypointEstimator,
+        depth_estimator.DepthEstimator,
     }
 
 

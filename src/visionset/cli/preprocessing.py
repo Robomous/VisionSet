@@ -59,6 +59,7 @@ from visionset.kernel.domain import (
     ExportTarget,
     PreprocessingRecipe,
     RecipeAssessment,
+    RecipeDepth,
     RecipeSpec,
     RecipeUsage,
     ReplayOutcome,
@@ -593,7 +594,17 @@ def recipe_operations(json_out: JsonOption = False) -> None:
         document(wire.page([wire.augment_operation(one) for one in operations]))
         return
     table(
-        ("OP", "VERSION", "FAMILY", "PARAMETERS", "SEMANTICS", "LOSS", "READS LABELS", "TASKS"),
+        (
+            "OP",
+            "VERSION",
+            "FAMILY",
+            "PARAMETERS",
+            "SEMANTICS",
+            "LOSS",
+            "DEPTH",
+            "READS LABELS",
+            "TASKS",
+        ),
         [
             (
                 one.op.value,
@@ -602,6 +613,7 @@ def recipe_operations(json_out: JsonOption = False) -> None:
                 _parameters_summary(one),
                 one.semantics.value,
                 one.loss.value,
+                one.depth.value,
                 "yes" if one.reads_labels else "no",
                 ",".join(task.value for task in one.tasks),
             )
@@ -804,6 +816,8 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
     )
     if assessment.balance is not None:
         _print_balance(assessment.balance)
+    if assessment.depth is not None:
+        _print_depth(assessment.depth)
     if assessment.refusal is not None:
         note(f"Refused ({assessment.refusal.code}): {assessment.refusal.message}")
         return
@@ -833,6 +847,24 @@ def _print_assessment(assessment: RecipeAssessment, *, json_out: bool) -> None:
             f"The augmentations cut {counts.augment_dropped_labels} variant label(s) away and "
             f"cut down, hide or haze {counts.augment_clipped_labels}; the export needs "
             "--allow-lossy."
+        )
+
+
+def _print_depth(depth: RecipeDepth) -> None:
+    if not depth.written:
+        note(f"{depth.maps} depth map(s) are left out: this format writes none.")
+        return
+    if depth.dropped_by:
+        note(
+            f"{', '.join(depth.dropped_by)} cannot carry a depth map: the variants are written "
+            f"without one, the {depth.maps} base image(s) keep theirs; the export needs "
+            "--allow-lossy."
+        )
+    if depth.resampled_by:
+        steps = ", ".join(depth.resampled_by)
+        note(
+            f"{depth.maps} depth map(s) move with their pictures ({steps}), "
+            "nearest-neighbour: no distance is blended or interpolated."
         )
 
 

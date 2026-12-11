@@ -11,6 +11,7 @@ import type { AugmentOp, ResizeChoice } from "../../recipeDraft";
 
 type AugmentFamily = components["schemas"]["AugmentFamily"];
 type SemanticEffect = components["schemas"]["SemanticEffect"];
+type DepthRule = components["schemas"]["DepthRule"];
 type ReasonCode = components["schemas"]["ReasonCode"];
 import type { RecipeFlow } from "./flow";
 
@@ -137,6 +138,11 @@ const SEMANTICS_WORDS: Record<SemanticEffect, string> = {
   obscures: "Its labels stay where they are, but a class naming the weather or visibility may not survive.",
 };
 
+/** Only a rule that costs something is said: a map moved nearest-neighbour or left as it is loses nothing. */
+const DEPTH_WORDS: Partial<Record<DepthRule, string>> = {
+  dropped: "Its variants are written without a depth map; the originals keep theirs.",
+};
+
 export interface OpWords {
   readonly label: string;
   readonly title: string;
@@ -153,7 +159,7 @@ export function opWords(op: string, operation: AugmentOperation | undefined): Op
   return {
     label: copy?.label ?? op,
     title: copy?.title ?? family ?? op,
-    body: [effect, copy?.body].filter((one) => one !== undefined).join(" "),
+    body: [effect, copy?.body, operation === undefined ? undefined : DEPTH_WORDS[operation.depth]].filter((one) => one !== undefined).join(" "),
     known: copy !== undefined,
   };
 }

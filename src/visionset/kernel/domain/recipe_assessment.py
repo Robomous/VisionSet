@@ -1,4 +1,4 @@
-# usage: from visionset.kernel.domain import RecipeAssessment, RecipeCounts, RecipeRefusal
+# usage: from visionset.kernel.domain import RecipeAssessment, RecipeCounts, RecipeDepth
 """What one recipe would do to one release, for one export, before anything is saved or written.
 
 The answer :meth:`ReleaseService.assess_recipe` gives for a draft recipe. It is
@@ -62,6 +62,25 @@ class RecipeRefusal(BaseModel):
     message: str
 
 
+class RecipeDepth(BaseModel):
+    """What an export of the recipe does to the depth maps it is handed.
+
+    ``maps`` counts the assets handed with a depth map. ``written`` says the
+    format writes depth maps at all; without it every one is left out,
+    whatever the recipe. ``resampled_by`` names the steps that move a map's
+    pixels with the picture's, nearest-neighbour, and ``dropped_by`` the steps
+    whose rule leaves the map out of every variant; the base images keep
+    theirs. Both are in recipe order.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    maps: int = Field(ge=1)
+    written: bool
+    resampled_by: tuple[str, ...] = ()
+    dropped_by: tuple[str, ...] = ()
+
+
 class RecipeAssessment(BaseModel):
     """One recipe over one release, for one format and optionally one target.
 
@@ -70,7 +89,8 @@ class RecipeAssessment(BaseModel):
     refuse the recipe writes nothing, so there is nothing to count.
     ``balance`` is what a balancing recipe plans over the train fold, refused
     or not, and ``None`` for a recipe that does not balance or a release
-    without a split.
+    without a split. ``depth`` is what it does to the release's depth maps, and
+    ``None`` when the export is handed none.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -82,6 +102,7 @@ class RecipeAssessment(BaseModel):
     counts: RecipeCounts | None = None
     refusal: RecipeRefusal | None = None
     balance: BalanceReport | None = None
+    depth: RecipeDepth | None = None
 
     @model_validator(mode="after")
     def _counted_or_refused(self) -> Self:

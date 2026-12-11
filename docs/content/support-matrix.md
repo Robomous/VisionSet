@@ -59,7 +59,7 @@ Pre-processing verdicts come from the
 | Point-cloud 3D cuboids | `cuboid_3d` on a scan | Cuboid tool and 3D view | `kitti`, `nuscenes` | `kitti` | Refused: modality not supported | Declared frame required; size and yaw range checked | None |
 | Point-cloud 3D polylines | `polyline_3d` on a scan | 3D view; a path drawn on the ground | None | None | Refused: modality not supported | Declared frame required | None |
 | Calibrated image 3D cuboids | `cuboid_3d` on an image, with a calibration | Drawn read-only through the calibration | None: an import cannot create the calibration a 3D label needs | None | Pixel-value ops only: brightness, colour, tone and the camera ops; `coarse_dropout` refuses it | Calibration must exist and match the asset's size | None |
-| Depth | None | None | None | None | Refused by every operation | None | None |
+| Depth | None: one metric raster per image asset, stored beside it and not a geometry | None: a map is measured, never drawn. The annotator shows it as a read-only layer and the Images page shows its facts and removes it | `depth-tiff`, `kitti-depth` | `depth-tiff`, `kitti-depth` | Pixel-value ops and `coarse_dropout` leave it unchanged; flips, turns, `rotate`, the moves, zoom, shear, the crops and every resize resample it nearest-neighbour; `perspective`, `mosaic` and any step no rule names drop it from the variants, which asks consent | Write-time refusal of a map not the asset's size, a zero or negative distance, or a ray distance without a calibration; `verify` re-hashes every map a release froze | TIPSv2 B/14 DPT, the one checkpoint admitted as metric, estimates a map in metres (trained indoors, 0.001 to 10 m) and attaches it with its model and revision as the source; REST, CLI and MCP, server only, never a pre-label. Relative and inverse depth are never offered |
 
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
 kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
@@ -105,7 +105,7 @@ export option; a test holds every installed target to that.
 | Point-cloud 3D cuboids | yes | No trainer task | `kitti` on import (a test-local projection from the devkit's conventions) and on export (a test-local parser of the written files); neither is the devkit's own code | Conditional | `tests/formats/test_kitti_import.py`, `tests/formats/test_kitti_independent_reader.py`, `tests/kernel/test_point_cloud_budget_invariance.py`, `tests/kernel/test_point_cloud_parser_matrix.py`, `tests/formats/test_nuscenes_import.py`, `frontend/app/e2e/pointCloud.spec.ts` | `test_kitti_independent_reader.py` parses the exported `velodyne`, `label_2` and `calib` files by hand with `struct` and no `kitti` code, and holds hand-computed camera-frame `location`, `h w l` and `rotation_y` for yaw 0, pi/2, a negative yaw and a wrapping yaw (1 micrometre, 1 microradian), and the placeholder calibration, zero 2D box, truncation 0 and occlusion 3. It is written from the published conventions, not the official devkit's code or a third-party loader, so a misreading shared with its author is not caught. A sampling budget never changes a stored cuboid or the scan's point count, and the reader's encodings (PCD ascii, binary and `binary_compressed`; PLY ascii and both byte orders) yield the same finite points with coordinates passed through unscaled (metres is the documented assumption, not something tested). Evidence against real KITTI and nuScenes data is opt-in and does not run in CI. `nuscenes` is import-only. Full nuScenes fidelity is not claimed |
 | Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
 | Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
-| Depth | no | No target lists `depth`; no geometry carries a depth map | none | Unsupported | none | Nothing implements it. [Decided](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) as a per-asset metric raster stored beside the asset, not an annotation; storage, formats and trainer targets are not started |
+| Depth | no | No target lists `depth`: `depth-tiff` and `kitti-depth` write maps under targets that carry depth, and no trainer reads them | `depth-tiff`, `kitti-depth` (each a test-local reader: a TIFF parser over `struct` and a PNG decoder over `zlib`, neither using Pillow) | Conditional | `tests/formats/test_depth_formats.py`, `tests/kernel/test_depth.py`, `tests/kernel/test_depth_augmentation.py`, `tests/kernel/test_depth_end_to_end.py`, `tests/inference/test_depth_estimation.py`, `tests/inference/test_tipsv2_depth.py`, `tests/server/test_depth_routes.py`, `tests/cli/test_depth_commands.py`, `tests/mcp/test_depth_tools.py`, `frontend/app/e2e/depth.spec.ts` | [Decided](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) as one metric z-depth raster per image asset, attached through REST, the CLI, MCP, the SDK or an import, or estimated there by the one admitted model, TIPSv2 B/14 DPT, whose map is the model's estimate, not a measurement, and names it as its source; the browser views and removes a map but neither attaches nor estimates one. One map per asset. `kitti-depth` quantises to within 1/512 m and asks consent. No trainer target reads depth |
 
 ### Minimum complete workflow for each Stable task
 
@@ -250,10 +250,11 @@ is a gap a flag closes.
 - **SAM 3 as an offered model.** The checkpoint is denied admission (weights under the SAM License)
   and is listed disabled with its reason; a connection somebody already made keeps working
   ([verdicts](architecture/backend/model-admission.md#verdicts-recorded-today)).
-- **Depth.** `Task.DEPTH` is rejected as a model offer and no export target lists it. The
-  [decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) settles
-  a depth map as one metric raster per asset, stored beside the asset and not as an annotation;
-  storage, formats, trainer targets and augmentation rules each wait for their own issue.
+- **Depth estimation beyond one indoor model, or in the browser.** `Task.DEPTH` is offered only
+  for a curated checkpoint admitted as metric, and one is, TIPSv2 B/14 DPT, trained indoors and
+  answering within 10 m ([depth candidates](architecture/backend/model-admission.md#depth-candidates)).
+  No outdoor metric model, no relative or inverse depth, no depth pre-label and no browser
+  estimate exist; no trainer target lists `depth`, and an asset carries one map, not several.
 - **OCR.** `text` is a gated label kind that no geometry carries, and no format carries a
   transcription. The
   [decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) settles a
@@ -338,8 +339,9 @@ reads this page's tables and fails when:
 - a test, test function or end-to-end spec it cites does not exist, or a cited path is a
   directory;
 - a format named in an Import or Export cell is not in `verification.json`, lacks that direction,
-  or does not carry a geometry the task uses, or a cell is neither `None` nor a list of formats;
-- a `None` cell sits beside a format that writes the task's geometry on the task's modality;
+  or does not carry a geometry the task uses (for depth, a plugin that does not read or write depth
+  maps), or a cell is neither `None` nor a list of formats;
+- a `None` cell sits beside a format that carries the task on the task's modality;
 - a status is not one the Categories table marks as a status, a task or platform row has no owner
   or source, or a surface row has an unknown status;
 - a Stable task lacks an export, an independent reader that `verification.json` records, or a

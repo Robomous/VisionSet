@@ -139,6 +139,7 @@ function answer(path: string): unknown {
           modality: "image",
           point_cloud: null,
           group_label: null,
+          has_depth: false,
           content_hash: "a".repeat(64),
           width: 640,
           height: 480,
