@@ -23,7 +23,7 @@ body:
     attributes:
       label: VisionSet version or commit
       description: As `visionset --version` prints it, or the commit of a source checkout.
-      placeholder: "0.1.0"
+      placeholder: "0.2.0"
     validations:
       required: true
   - type: textarea

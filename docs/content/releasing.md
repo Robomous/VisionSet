@@ -121,7 +121,9 @@ gh workflow run publish-pypi.yml --ref "$release_tag" -f dry-run=false
 
 After the workflow succeeds, create the GitHub Release for the same tag. Its notes are the version's
 assembled section of [CHANGELOG.md](../../CHANGELOG.md), which `notes` prints with relative links made
-absolute to the tag. Include `--prerelease` for a beta, and leave it out of the command below for a stable version.
+absolute to the tag. The command below creates a stable release. Add `--prerelease` only when the
+version is a prerelease (`b`, `a`, `rc` or `dev` in `VERSION`); a stable version must never be marked
+one.
 
 Attach the Gemini archive from the publishing run. The two files are the same bytes under the
 `linux.` and `darwin.` names Gemini selects an asset by. Attach nothing else under a name that starts
@@ -136,7 +138,7 @@ gh run download "$run_id" -n "gemini-extension-$release_tag" -D dist-gemini
 (cd dist-gemini && sha256sum --check --strict SHA256SUMS)
 npm_version="${release_tag#v}"
 node scripts/changelog.mjs notes > notes.md
-gh release create "$release_tag" --verify-tag --prerelease \
+gh release create "$release_tag" --verify-tag \
   --title "VisionSet $(cat VERSION)" --notes-file notes.md \
   "dist-gemini/linux.visionset-gemini-extension-$npm_version.tar.gz" \
   "dist-gemini/darwin.visionset-gemini-extension-$npm_version.tar.gz"
@@ -210,7 +212,10 @@ Testing a release and verifying a published one answer different questions, so t
 tarballs from that commit and run the installed-artifact tests against those files, not against the
 source tree. The candidate is bound to the tag derived from `VERSION`, and a change to the commit
 makes it a new candidate whose evidence starts over. The publish workflows dry-run by default so the
-build and the checks can be repeated without uploading.
+build and the checks can be repeated without uploading, but a dry run is bound to the tag as well: both
+workflows refuse any ref other than the tag derived from `VERSION`. Before the tag exists, rehearse with
+`scripts/build_dist.sh` and `agent-plugins/tools/build_archive.py`; the dry runs themselves follow the
+tag, which follows the go/no-go below.
 
 **After publication**, [step 6](#6-verify-it-from-outside) installs what the registries serve. It can
 only confirm what was published. It cannot undo it.
@@ -249,7 +254,8 @@ their results, the known limitations, and the pull request or decision record. T
 | Gate | Tracking issue | Evidence | Status |
 | --- | --- | --- | --- |
 | Scope and support matrix frozen | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) version 2, ratified 2026-12-01 at `30140db9`; [#1418](https://github.com/Robomous/VisionSet/pull/1418) | Recorded |
-| Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | | Not yet recorded |
+| Support matrix matches the candidate | [#1311](https://github.com/Robomous/VisionSet/issues/1311) | [Support matrix](support-matrix.md) rows reconciled with the 0.2.0 release-preparation change against base `431d71cc`, with the depth rows as reconciled by #1714 on `76fe5bbd`; version 2 stays the ratified header until a maintainer ratifies version 3 and advances the pinned commit | In progress |
+| Candidate gates on the release-preparation branch | [#1711](https://github.com/Robomous/VisionSet/issues/1711) | Two earlier runs predate parts of the candidate. The first, on `2eb37ed9` (base `431d71cc`), ran before main gained depth maps ([#1714](https://github.com/Robomous/VisionSet/issues/1714)); the second, on `2a05769d` (base `76fe5bbd`, depth maps included), is recorded below. Main has since gained [#1796](https://github.com/Robomous/VisionSet/issues/1796) and the branch was rebased onto `a6edc09b`: it adds migration 37, so the workspace format is now 37, and manifest version 17, the depth origin and the `--exclude-estimated-depth` publish option. The upgrade and migration rehearsal (format 31 to 36), packaging, public-install and `scripts/check.sh` results below do not cover that change and must be re-run on the final candidate, as must the browser and inference results. Linux x86_64, Python 3.13. Passed on `2eb37ed9`, before depth maps: `pnpm -r build` and `pnpm test`; `scripts/check.sh` (Python 15458 passed, Playwright suites executed); `scripts/build_dist.sh` with verified `SHA256SUMS`; `examples/thirty_minute_flow.py`; `scripts/verify_npm_packages.sh`; `verify_public_install.py` (`pip check` clean, version, init, ingest, `/health`, `/app/`, `[onnx]` extra) and the documented opt-out; upgrade of a real 0.1.0 workspace (format 31 to 35) with pre-migration backup, `workspace verify`, `release verify`, restore, and 0.1.0 refusing the migrated workspace; Gemini archives reproducible; npm packs on concrete 0.2.0 dependencies; real inference for SlimSAM and SAM 2.1 on cpu and cuda; browser EfficientSAM-Ti with `VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1` (19 passed, WebGPU executed on an NVIDIA adapter). On `2eb37ed9`, `tests/packaging`: one test, `test_reinstall_and_uninstall_leave_the_workspace_untouched`, failed once in the full run on `uv pip install --no-cache --reinstall` with the cause not captured, then passed twice on its own; treated as unexplained and unreproduced. On `2a05769d`: `pnpm -r build` and `pnpm test` passed (6277 and 241 tests). `scripts/check.sh` failed one step only, the annotator and app end-to-end step: 8 `browserSuggestion` Playwright tests fail when locally built EfficientSAM-Ti artifacts are present, because the spec pins the published model sha256 hashes and a local export has identical sizes but different hashes; with the artifacts absent the end-to-end suite passed (451 passed, 12 skipped). Python 15912 passed and the documentation gate passed. `scripts/build_dist.sh` with checksums, `examples/thirty_minute_flow.py` and `scripts/verify_npm_packages.sh` passed. `tests/packaging`: 46 passed and 1 failed, `test_reinstall_and_uninstall_leave_the_workspace_untouched`, with `Disk quota exceeded` writing a downloaded CUDA wheel into the machine's temporary directory; it passes with `TMPDIR` on another filesystem, an environment limit, and the whole directory was not re-run that way. The public install and the documented opt-out passed. The upgrade of a real 0.1.0 workspace from format 31 to 36 with the default local-inference runtime passed (pre-migration backup, `workspace verify`, release hash, restore, 0.1.0 refusing the migrated workspace), and so did the depth checks: attach, a manifest version 16 release verifies, depth blobs counted by verify, backup and restore, a corrupted blob caught, and a `depth-tiff` export refused without `--allow-lossy`. Gemini archives reproducible, npm packs and the plugin contract passed; real inference for SlimSAM and SAM 2.1 on cpu and cuda passed; the browser EfficientSAM-Ti WebGPU suite passed (19 passed with the three environment flags). Not run on `2a05769d`: the TIPSv2 B/14 DPT depth real-inference check (no documented command). Also not run: real inference for the other model families, real tracking, per-client plugin installs, the desktop UI smoke test, the REST, MCP and browser workflows, and the main CI, security and licence checks. Any later change to the candidate invalidates the affected rows, and the rebase onto `a6edc09b` is one. | In progress |
 | Security, privacy and dependency audit | [#1320](https://github.com/Robomous/VisionSet/issues/1320) | | Not yet recorded |
 | Installed-artifact SDK, REST, CLI and MCP conformance | [#1318](https://github.com/Robomous/VisionSet/issues/1318) | | Not yet recorded |
 | External consumers and real-data workflows | [#1322](https://github.com/Robomous/VisionSet/issues/1322) | | Not yet recorded |
@@ -258,6 +264,7 @@ their results, the known limitations, and the pull request or decision record. T
 | README and documentation accuracy | [#1325](https://github.com/Robomous/VisionSet/issues/1325) | | Not yet recorded |
 | Curation, membership and correction-to-release integrity | [#1326](https://github.com/Robomous/VisionSet/issues/1326) | | Not yet recorded |
 | Open-bug triage | | | Not yet recorded |
+| Release channel and maintainer go/no-go | [#1711](https://github.com/Robomous/VisionSet/issues/1711) | Proposed: stable 0.2.0, published to npm `latest`. Not approved | Not yet recorded |
 | P2 deferrals ([#1250](https://github.com/Robomous/VisionSet/issues/1250), [#1251](https://github.com/Robomous/VisionSet/issues/1251), [#1252](https://github.com/Robomous/VisionSet/issues/1252), [#1269](https://github.com/Robomous/VisionSet/issues/1269)) | | [Support matrix](support-matrix.md) version 2, approved future work 2026-12-01; [#1418](https://github.com/Robomous/VisionSet/pull/1418); [#1251's design gate](architecture/decisions/an-augmentation-is-a-registered-version.md#amendment-mixup-cutmix-and-copy-paste) | Recorded |
 
 ## Rollback, yank and deprecation

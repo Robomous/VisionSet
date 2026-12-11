@@ -3,7 +3,7 @@
 A VisionSet wheel includes the Python SDK, REST API, CLI, MCP server, and compiled browser app. The
 base install needs Python 3.11 or newer and disk space for the workspace database and stored copies
 of your assets. Use a browser to open the app or import video. The package classifiers list
-Python 3.11 to 3.14. Python 3.15 is built and installed by CI's wheel job only. The full test suite runs on
+Python 3.11 to 3.15. Python 3.15 is built and installed by CI's wheel job only. The full test suite runs on
 one interpreter, and the `mlflow` extra does not install on 3.15; see the
 [support matrix](support-matrix.md#platforms-and-runtimes).
 

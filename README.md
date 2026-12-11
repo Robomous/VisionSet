@@ -54,9 +54,9 @@ from source images to a YOLO export.
 
 The documentation follows `main`, which may be ahead of the published release; the
 [installation guide](docs/content/install.md) shows how to build a wheel from the current
-checkout. On `main` the install includes the local inference runtime wherever a supported stack
-exists (no weights are downloaded until you ask); on the 0.1.0 release from PyPI, add it with
-`python -m pip install "visionset[local-inference]"`. See
+checkout. The install includes the local inference runtime wherever a supported stack
+exists (no weights are downloaded until you ask); the 0.1.0 release needs
+`python -m pip install "visionset[local-inference]"` to add it. See
 [running a model on this machine](docs/content/install.md#running-a-model-on-this-machine).
 
 ## Features

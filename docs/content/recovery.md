@@ -93,7 +93,7 @@ automatically; delete one yourself once you no longer need to go back. Because i
 links, it shares the workspace's disk: for a copy elsewhere, run `visionset workspace backup` after
 installing the new version and before anything opens the workspace.
 
-Workspaces written by 0.0.1b1 to 0.0.1b5 are tested to upgrade; 0.0.1b6 and 0.1.0 are not yet in the upgrade matrix, so their path rests on the same migrations and the rehearsal. The stamp in a backup's name and
+Workspaces written by 0.0.1b1 to 0.0.1b6 and by 0.1.0 are tested to upgrade, from fixtures rebuilt from each tag (`tests/kernel/test_workspace_upgrade.py`). The stamp in a backup's name and
 manifest says which build wrote it:
 
 | Written by | `format_version` |
@@ -104,11 +104,11 @@ manifest says which build wrote it:
 | 0.0.1b5 | 26 |
 | 0.0.1b6 | 30 |
 | 0.1.0 | 31 |
-| This build, the next release | 35 |
+| 0.2.0 | 37 |
 
 ### From 0.1.0
 
-Stop the server, install the new version, and open the workspace once. The four migrations after
+Stop the server, install the new version, and open the workspace once. The six migrations after
 0.1.0's generation 31 run after the rehearsal and the pre-migration backup:
 
 - **32** deletes an annotation whose geometry holds a NaN or infinite number, with its track
@@ -121,8 +121,15 @@ Stop the server, install the new version, and open the workspace once. The four 
 - **35** allows one live pre-labeling run per annotation job. A file that holds two for one job
   keeps the oldest `running` one (else the oldest `queued`) and settles the others with a reason,
   `cancelled` for a queued row and `failed` for a running one; the backup keeps the originals.
+- **36** adds the table that holds the one depth map an image asset may carry. No earlier
+  generation stored one, so nothing is backfilled.
+- **37** records whether each depth map was measured, imported or estimated, and how many estimated
+  maps a release left out. Each existing map is backfilled from its `source`: one shaped
+  `<model_id>@<40 hex digits>` is what depth estimation wrote and becomes `estimated`; every other
+  map becomes `imported`, since nobody declared it measured. A release row reads the excluded count
+  as 0, which is true of every release published before.
 
-Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. To go back,
+Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. A release that holds a depth map is written as manifest version 17; releases without one keep their version and bytes. To go back,
 restore the pre-migration backup and install the build that wrote it, as below; `0.1.0` is
 `python -m pip install "visionset==0.1.0"`.
 
