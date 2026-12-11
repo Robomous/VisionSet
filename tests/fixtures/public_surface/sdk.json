@@ -258,6 +258,9 @@
     "InvalidSequenceRange": [
       "VisionSetError"
     ],
+    "InvalidSequenceRequest": [
+      "VisionSetError"
+    ],
     "InvalidTransition": [
       "VisionSetError"
     ],
@@ -404,6 +407,15 @@
       "VisionSetError"
     ],
     "SegmenterAnswerMisaligned": [
+      "VisionSetError"
+    ],
+    "SequenceAnswerMisaligned": [
+      "VisionSetError"
+    ],
+    "SequenceLimitExceeded": [
+      "VisionSetError"
+    ],
+    "SequenceSessionUnsupported": [
       "VisionSetError"
     ],
     "SequenceSplitRefused": [
@@ -662,6 +674,7 @@
     "InvalidPartition": "INVALID_PARTITION",
     "InvalidSchema": "INVALID_SCHEMA",
     "InvalidSequenceRange": "INVALID_SEQUENCE_RANGE",
+    "InvalidSequenceRequest": "INVALID_SEQUENCE_REQUEST",
     "InvalidTransition": "INVALID_TRANSITION",
     "JobFinished": "JOB_FINISHED",
     "JobNotComplete": "JOB_NOT_COMPLETE",
@@ -710,6 +723,9 @@
     "SchemaNotFound": "SCHEMA_NOT_FOUND",
     "SchemaVersionConflict": "SCHEMA_VERSION_CONFLICT",
     "SegmenterAnswerMisaligned": "SEGMENTER_ANSWER_MISALIGNED",
+    "SequenceAnswerMisaligned": "SEQUENCE_ANSWER_MISALIGNED",
+    "SequenceLimitExceeded": "SEQUENCE_LIMIT_EXCEEDED",
+    "SequenceSessionUnsupported": "SEQUENCE_SESSION_UNSUPPORTED",
     "SequenceSplitRefused": "SEQUENCE_SPLIT_REFUSED",
     "SourceNotFound": "SOURCE_NOT_FOUND",
     "SourceNotSequence": "SOURCE_NOT_SEQUENCE",

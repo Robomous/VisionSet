@@ -2093,6 +2093,43 @@ class InvalidSequenceRange(VisionSetError):
     """
 
 
+class SequenceSessionUnsupported(VisionSetError):
+    """The connection's model cannot be asked to carry seeds through a sequence.
+
+    Its runner answers one image at a time and opens no sequence session, so a
+    mask or box seeded on a reviewed keyframe has nothing to propagate it. Refused
+    before anything loads; the remedy is a connection whose runner opens one.
+    """
+
+
+class InvalidSequenceRequest(VisionSetError):
+    """A sequence request is not an ordered run of one source's frames seeded on its own frames.
+
+    Its frames are one source's occurrences in strictly increasing position, and
+    every seed names one of those frames and is placed once per object there. A
+    request with no frame or no seed asks nothing.
+    """
+
+
+class SequenceLimitExceeded(VisionSetError):
+    """A sequence request carries more frames or seeds than one session may hold.
+
+    A session keeps every frame's features in memory at once, so its size is
+    bounded before anything loads rather than discovered when a device runs out.
+    The remedy is a shorter range or fewer seeds.
+    """
+
+
+class SequenceAnswerMisaligned(VisionSetError):
+    """A sequence session answered out of step with the frames it was given.
+
+    The port answers exactly once per frame, in the request's order, about
+    objects the seeds named. An answer for another frame, out of order, missing,
+    or about an object nobody seeded cannot be matched to a frame or a seed. The
+    driver broke the port's contract; nothing was proposed.
+    """
+
+
 class KeyframesNotInterpolable(VisionSetError):
     """Two keyframes carry geometry that cannot be interpolated into each other.
 
