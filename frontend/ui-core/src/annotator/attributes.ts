@@ -6,7 +6,7 @@
  * and because the row reads the last two without rendering a single control.
  */
 
-import type { Annotation, Attribute, AttributeValue, LabelClass } from "@visionset/annotator";
+import { unreadableAttribute, type Annotation, type Attribute, type AttributeValue, type LabelClass } from "@visionset/annotator";
 
 import { geometryLabel } from "../data/geometryCategory";
 
@@ -63,8 +63,19 @@ export function chipText(text: string): string {
  */
 export function attributeChips(annotation: Annotation, declared: LabelClass | undefined): readonly ValueChip[] {
   const chips: ValueChip[] = [];
+  const transcription = declared?.text?.transcription;
+  const unreadable = unreadableAttribute(declared);
   for (const attribute of declared?.attributes ?? []) {
     const value = annotation.attributes[attribute.name];
+    // An empty reading is an answer and an unreadable region is another: a row says both in words.
+    if (attribute.name === transcription && value === "") {
+      chips.push({ key: attribute.name, name: attribute.name, text: "empty" });
+      continue;
+    }
+    if (attribute.name === unreadable) {
+      if (value === false) chips.push({ key: attribute.name, text: "unreadable" });
+      continue;
+    }
     if (value === undefined || value === "") continue;
     if (attribute.kind === "boolean") {
       if (value === true) chips.push({ key: attribute.name, text: attribute.name });

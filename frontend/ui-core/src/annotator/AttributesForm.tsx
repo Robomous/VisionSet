@@ -26,7 +26,7 @@
  * takes its own Escape.
  */
 
-import { classNamed, selectOnly, type Annotation, type AnnotationDocument, type AnnotatorStore, type LabelClass, type Selection } from "@visionset/annotator";
+import { awaitsTranscription, classNamed, selectOnly, type Annotation, type AnnotationDocument, type AnnotatorStore, type LabelClass, type Selection } from "@visionset/annotator";
 import { X } from "lucide-react";
 import { useImperativeHandle, useRef, useState, type JSX, type RefObject } from "react";
 
@@ -77,6 +77,7 @@ function rowAnchor(panel: RefObject<HTMLElement | null>, annotationId: string): 
 export function AttributesForm({ annotation, declared, number, swatch, panel, onChange, takeFocus, onClose }: AttributesFormProps): JSX.Element {
   const content = useRef<HTMLDivElement | null>(null);
   const missing = missingRequired(annotation, declared);
+  const unread = awaitsTranscription(annotation, declared);
   const [anchor] = useState(() => ({ current: rowAnchor(panel, annotation.id) }));
 
   function close(): void {
@@ -115,6 +116,12 @@ export function AttributesForm({ annotation, declared, number, swatch, panel, on
           <span className="min-w-0 truncate text-sm font-medium">{annotation.label_class}</span>
           <span className="font-mono text-[11px] text-muted-foreground tabular-nums">{number}</span>
           <span className="ml-auto" />
+          {unread && (
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid="object-attributes-unread">
+              <NeedsValueDot names={["transcription"]} />
+              Not read yet
+            </span>
+          )}
           {missing.length > 0 && (
             <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums" data-testid="object-attributes-needed">
               <NeedsValueDot names={missing.map((one) => one.name)} />

@@ -20,18 +20,21 @@ export interface TrackMark {
 
 /** One thing a row's status can say, most urgent first. */
 export interface Mark {
-  readonly kind: "missing" | "hidden" | "model" | "track";
+  readonly kind: "missing" | "transcribe" | "hidden" | "model" | "track";
   readonly words: string;
 }
 
-/** Everything worth saying about a row's state, in priority order: missing, hidden, model, track. */
+/** Everything worth saying about a row's state, in priority order: missing, transcribe, hidden, model, track. */
 export function marksOf({
   missing,
+  awaitsTranscription = false,
   hidden,
   model,
   track,
 }: {
   readonly missing: readonly string[];
+  /** A text region nobody has read yet and nobody has marked unreadable. */
+  readonly awaitsTranscription?: boolean;
   readonly hidden: boolean;
   /** The model's reference — `null` for a model that recorded none — or `undefined` for a person's work. */
   readonly model?: string | null | undefined;
@@ -39,6 +42,7 @@ export function marksOf({
 }): readonly Mark[] {
   const marks: Mark[] = [];
   if (missing.length > 0) marks.push({ kind: "missing", words: `Needs a value: ${missing.join(", ")}` });
+  if (awaitsTranscription) marks.push({ kind: "transcribe", words: "Needs a transcription" });
   if (hidden) marks.push({ kind: "hidden", words: "Hidden" });
   // The claim in words, never a confidence: once accepted, the score is decoration.
   if (model !== undefined) marks.push({ kind: "model", words: `Model-produced by ${model ?? "an unnamed model"}` });

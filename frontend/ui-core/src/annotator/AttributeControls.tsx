@@ -33,6 +33,16 @@
  * a number or a string can be cleared, and clearing removes the key, because the wire's
  * `AttributeValue` has no null and an empty string is not "no answer".
  *
+ * ## A text region
+ *
+ * When the class designates text, the transcription leads the form, then the *Unreadable*
+ * switch (a boolean legibility attribute, inverted: on writes `false`), then the rest as
+ * declared. The transcription field is the one string whose empty commit is a value: typing
+ * and then emptying the field writes `""`, a reading that says nothing, while the clear button
+ * removes the key, which says the region is not read yet. A line under the field names which
+ * of the two, or *Unreadable*, the region is in. Unreadable never writes or clears the
+ * transcription. A select legibility is not interpreted and stays an ordinary select.
+ *
  * ## The keyboard
  *
  * The canvas reads its shortcuts off its own focus root, which this form is outside of,
@@ -41,7 +51,16 @@
  * closes the form (`AttributesForm`).
  */
 
-import type { Annotation, Attribute, AttributeValue, LabelClass } from "@visionset/annotator";
+import {
+  isUnreadable,
+  legibilityValue,
+  readTextRegion,
+  unreadableAttribute,
+  type Annotation,
+  type Attribute,
+  type AttributeValue,
+  type LabelClass,
+} from "@visionset/annotator";
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type JSX, type KeyboardEvent } from "react";
 
@@ -117,19 +136,33 @@ export function AttributeControls({
   className,
 }: AttributeControlsProps): JSX.Element | null {
   if (declared.attributes.length === 0) return null;
+  const reading = readTextRegion(annotation, declared);
+  const transcription = declared.text?.transcription;
+  const unreadable = unreadableAttribute(declared);
+  const attributes =
+    reading === null
+      ? declared.attributes
+      : [...declared.attributes].sort((a, b) => textRank(a, transcription, unreadable) - textRank(b, transcription, unreadable));
   return (
     <div className={cn("flex flex-col gap-2.5", className)}>
-      {declared.attributes.map((attribute) => (
+      {attributes.map((attribute) => (
         <Field
           key={attribute.name}
           attribute={attribute}
           value={annotation.attributes[attribute.name]}
           onChange={onChange}
           testId={`${idPrefix}-${attribute.name}`}
+          role={attribute.name === transcription ? "transcription" : attribute.name === unreadable ? "unreadable" : undefined}
+          unreadable={reading !== null && isUnreadable(reading)}
         />
       ))}
     </div>
   );
+}
+
+/** The transcription first, the unreadable switch second, the rest in declared order (the sort is stable). */
+function textRank(attribute: Attribute, transcription: string | undefined, unreadable: string | null): number {
+  return attribute.name === transcription ? 0 : attribute.name === unreadable ? 1 : 2;
 }
 
 interface ControlProps {
@@ -137,23 +170,46 @@ interface ControlProps {
   readonly value: AttributeValue | undefined;
   readonly onChange: AttributeChange | undefined;
   readonly testId: string;
+  readonly describedBy?: string;
+  /** A transcription: an emptied field is the value `""`, not a cleared attribute. */
+  readonly emptyIsValue?: boolean;
 }
 
 /** What a disabled control keeps: full contrast. A read-only value is still a value somebody reads. */
 const READ_ONLY = "disabled:cursor-default disabled:opacity-100";
 
 /** The label column and what sits beside it. A span named by `aria-labelledby`, since a radiogroup has no `<label for>`. */
-function Field({ attribute, value, onChange, testId }: ControlProps): JSX.Element {
+function Field({
+  attribute,
+  value,
+  onChange,
+  testId,
+  role,
+  unreadable,
+}: Omit<ControlProps, "describedBy" | "emptyIsValue"> & {
+  readonly role?: "transcription" | "unreadable" | undefined;
+  /** The region's legibility says it cannot be read. */
+  readonly unreadable: boolean;
+}): JSX.Element {
   const labelId = useId();
+  const hintId = useId();
   const missing = attribute.required && value === undefined;
   const label = (
     <span className="flex h-7 min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
       <span id={labelId} className="truncate" title={attribute.name}>
-        {attribute.name}
+        {role === "unreadable" ? "unreadable" : attribute.name}
       </span>
       {missing && <NeedsValueDot testId={`${testId}-missing`} />}
     </span>
   );
+  if (role === "unreadable") {
+    return (
+      <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-3">
+        {label}
+        <UnreadableControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
+      </div>
+    );
+  }
   if (attribute.kind === "boolean") {
     return (
       <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-3">
@@ -166,34 +222,87 @@ function Field({ attribute, value, onChange, testId }: ControlProps): JSX.Elemen
     attribute.kind === "select" ? (
       <ChoiceControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
     ) : (
-      <TextControl attribute={attribute} value={value} onChange={onChange} testId={testId} labelId={labelId} />
+      <TextControl
+        attribute={attribute}
+        value={value}
+        onChange={onChange}
+        testId={testId}
+        labelId={labelId}
+        {...(role === "transcription" ? { emptyIsValue: true, describedBy: hintId } : {})}
+      />
     );
+  const hint = role === "transcription" ? readingHint(value, unreadable) : null;
   return (
     <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] items-start gap-x-3">
       {label}
-      <div className="flex min-w-0 items-start gap-1">
-        <div className="min-w-0 flex-1">{control}</div>
-        {/* A slot of its own, so a control never changes width as a value arrives. */}
-        <span className="grid size-7 shrink-0 place-items-center">
-          {onChange !== undefined && value !== undefined && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label={`Clear ${attribute.name}`}
-                  data-testid={`${testId}-clear`}
-                  onClick={() => onChange(attribute.name, null)}
-                  className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none transition-[color,background-color,scale] duration-100 ease-out hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.97] motion-reduce:transition-none"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent>Clear</TooltipContent>
-            </Tooltip>
-          )}
-        </span>
+      <div className="min-w-0">
+        <div className="flex min-w-0 items-start gap-1">
+          <div className="min-w-0 flex-1">{control}</div>
+          {/* A slot of its own, so a control never changes width as a value arrives. */}
+          <span className="grid size-7 shrink-0 place-items-center">
+            {onChange !== undefined && value !== undefined && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label={`Clear ${attribute.name}`}
+                    data-testid={`${testId}-clear`}
+                    onClick={() => onChange(attribute.name, null)}
+                    className="grid size-6 place-items-center rounded-sm text-muted-foreground outline-none transition-[color,background-color,scale] duration-100 ease-out hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 active:scale-[0.97] motion-reduce:transition-none"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent>Clear</TooltipContent>
+              </Tooltip>
+            )}
+          </span>
+        </div>
+        {hint !== null && (
+          <p id={hintId} data-testid={`${testId}-state`} className="mt-1 text-xs text-muted-foreground">
+            {hint}
+          </p>
+        )}
       </div>
     </div>
+  );
+}
+
+/**
+ * What a transcription field's value says, in words: not read yet, read as empty, or — an
+ * unread region marked unreadable — why no reading is wanted. Three states a blank field
+ * cannot tell apart.
+ */
+function readingHint(value: AttributeValue | undefined, unreadable: boolean): string | null {
+  if (value === "") return "Read as empty";
+  if (value === undefined) return unreadable ? "Unreadable: no reading needed" : "Not read yet";
+  return null;
+}
+
+/**
+ * The unreadable switch over a boolean legibility attribute, which is the inverse: on writes
+ * `false`, off writes `true` (judged legible). An absent key is *Not judged*, and a region the
+ * switch has never touched is neither. It never touches the transcription.
+ */
+function UnreadableControl({ attribute, value, onChange, testId, labelId }: ControlProps & { readonly labelId: string }): JSX.Element {
+  const words = value === false ? "Unreadable" : value === true ? "Legible" : "Not judged";
+  return (
+    <span className="flex h-7 items-center gap-2">
+      <Switch
+        checked={value === false}
+        onCheckedChange={(next) => onChange?.(attribute.name, legibilityValue(next))}
+        disabled={onChange === undefined}
+        aria-labelledby={labelId}
+        data-testid={testId}
+        className="data-disabled:cursor-default data-disabled:opacity-100"
+      />
+      <span
+        data-testid={`${testId}-state`}
+        className={cn("text-xs", value === undefined ? "text-muted-foreground" : "text-foreground")}
+      >
+        {words}
+      </span>
+    </span>
   );
 }
 
@@ -316,6 +425,8 @@ function TextControl({
   onChange,
   testId,
   labelId,
+  describedBy,
+  emptyIsValue = false,
 }: ControlProps & { readonly labelId: string }): JSX.Element {
   const numeric = attribute.kind === "number";
   const stored = value === undefined ? "" : String(value);
@@ -332,16 +443,16 @@ function TextControl({
   useEffect(
     () => () => {
       const last = pending.current;
-      if (last !== null) commitValue(attribute, last.draft, last.onChange);
+      if (last !== null) commitValue(attribute, last.draft, last.onChange, emptyIsValue);
     },
-    [attribute],
+    [attribute, emptyIsValue],
   );
 
   function commit(): void {
     if (draft === null) return;
     setDraft(null);
     pending.current = null;
-    if (onChange !== undefined) commitValue(attribute, draft, onChange);
+    if (onChange !== undefined) commitValue(attribute, draft, onChange, emptyIsValue);
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void {
@@ -360,6 +471,7 @@ function TextControl({
 
   const common = {
     "aria-labelledby": labelId,
+    "aria-describedby": describedBy,
     "data-testid": testId,
     // The form's Escape reads this: a field mid-edit reverts, it does not close the form.
     "data-draft": draft !== null ? "true" : undefined,
@@ -381,11 +493,14 @@ function TextControl({
   );
 }
 
-/** Turn a committed draft into a change — or into nothing, when it is no change or no number. */
-function commitValue(attribute: Attribute, draft: string, onChange: AttributeChange): void {
+/**
+ * Turn a committed draft into a change — or into nothing, when it is no change or no number.
+ * An emptied draft clears the attribute, except where `emptyIsValue`: a transcription's `""`.
+ */
+function commitValue(attribute: Attribute, draft: string, onChange: AttributeChange, emptyIsValue: boolean): void {
   const text = attribute.kind === "number" ? draft.trim() : draft;
   if (text === "") {
-    onChange(attribute.name, null);
+    onChange(attribute.name, emptyIsValue ? "" : null);
     return;
   }
   if (attribute.kind === "number") {
