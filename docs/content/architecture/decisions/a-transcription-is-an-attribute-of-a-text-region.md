@@ -16,6 +16,11 @@ transcription ([#1713](https://github.com/Robomous/VisionSet/issues/1713)); a mi
 reorienting transform, an occlusion and any operation that can cut a region are still refused
 over a text class.
 
+Status note: the recognition task and prompt kind exist
+([#1713](https://github.com/Robomous/VisionSet/issues/1713), see
+[model admission](../backend/model-admission.md#text-recognition-candidates)); no checkpoint is
+admitted for it, so no connection is offered it.
+
 ## The rule
 
 **A text region is an existing 2D geometry, and its transcription is a per-annotation

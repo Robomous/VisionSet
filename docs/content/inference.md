@@ -795,8 +795,9 @@ same capabilities on REST, the CLI and MCP
 | `class_list` | Find these, out of the classes the model was trained on | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 | `unprompted` | Answer about the whole image, asked nothing | [pre-labeling a job](batches.md#pre-labeling), [proposals](batches.md#proposing-before-writing) |
 | `box_suggest` | Give me the thing inside each of these boxes | [outlining what a detector finds](#outlining-what-a-detector-finds), below |
+| `text_recognize` | Read the text, each piece as a region and its string | [model admission](architecture/backend/model-admission.md#text-recognition-candidates) |
 
-**The vocabulary is closed and the set of models answering to it is not.** These five are the
+**The vocabulary is closed and the set of models answering to it is not.** These six are the
 whole of what a connection can declare, and each exists because a surface consumes it. Which
 *model families* answer to them belongs to this installation rather than to this release: a
 driver declares the families it serves, what each may be asked for and the shapes it answers in,
@@ -819,11 +820,11 @@ The task each admitted checkpoint answers, and what no model answers in 0.2.0, a
 **A declared family is not a verified model.** A family name says which adapter reads a model's
 config and which prompts it may be asked. It does not say that a particular checkpoint produces
 good labels, or that any checkpoint of these families has been run end to end in CI: the inference suites drive the
-adapters with stand-in models and with tensors the library builds itself, download no weights and
-run no real forward pass, and `facebook/sam3` additionally needs access you request from its
-publisher. One released checkpoint of each family is run for real on demand, with the results in
-[Real inference, on demand](#real-inference-on-demand). See [Platforms and
-runtimes](support-matrix.md#platforms-and-runtimes) for the devices that are verified.
+adapters with stand-in models and library-built tensors, download no weights and run no real
+forward pass, and `facebook/sam3` also needs access requested from its
+publisher. One released checkpoint of each family is run on demand, with the results in
+[Real inference, on demand](#real-inference-on-demand). For verified devices see [Platforms and
+runtimes](support-matrix.md#platforms-and-runtimes).
 
 **RF-DETR detects a fixed list of classes and answers only in boxes.** The `rf-detr` driver runs
 `RfDetrForObjectDetection` checkpoints. Their head knows the 80 COCO categories and nothing else,
@@ -835,16 +836,15 @@ never what the class means: COCO's `mouse` is a computer mouse, `keyboard` a com
 and `orange` the fruit, so a schema class named for an animal or a colour gets those boxes. If two
 schema classes normalise to the same category, every box of it goes to the one listed first. A
 label lands under the class name as the schema spells it. Classes that match nothing are still listed in the plan's asked
-classes, because the plan does not read the model's vocabulary, but they never get a label. A
-run where no class matches is refused with `UNSUPPORTED_PROMPT` on its first image, and nothing
-is written. Detections are not de-duplicated: the model is trained to give one box per object,
-and the upstream predictor applies no suppression either. Two overlapping boxes of one class can
-both arrive, and a reviewer may drop one. The segmentation checkpoints are a family of their own,
-below, and never answer boxes. Only the four Apache-2.0 detection sizes above are offered and
-admitted for detection. Atto, Femto, Pico, XL and 2XL are
-under the Roboflow Platform Model License, ship in the `rfdetr[plus]` package rather than as open
-Hub repositories, and are neither offered nor admitted. Another open RF-DETR detection repository
-on the Hub, such as `Roboflow/rf-detr-base` (an `RfDetrForObjectDetection` checkpoint whose card
+classes, since the plan does not read the model's vocabulary, but never get a label. A
+run where no class matches is refused with `UNSUPPORTED_PROMPT` on its first image; nothing
+is written. Detections are not de-duplicated: the model is trained to give one box per object
+and upstream applies no suppression. Two overlapping boxes of one class can
+both arrive; a reviewer may drop one. The segmentation checkpoints are a family of their own,
+below, and answer no boxes. Only the four Apache-2.0 detection sizes above are offered and
+admitted. Atto, Femto, Pico, XL and 2XL are under the Roboflow Platform Model License and ship in
+the `rfdetr[plus]` package, not as open Hub repositories. Another open RF-DETR detection repository,
+such as `Roboflow/rf-detr-base` (an `RfDetrForObjectDetection` checkpoint whose card
 declares Apache-2.0), can still be typed in as a connection under the rules for any model the
 catalog does not list: it is shown as **Unreviewed**, nobody has read its licence, the
 repository is fetched whole except pickle-format weights, with no pinned file list or published

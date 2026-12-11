@@ -348,8 +348,10 @@ editor adds a transcription field, an unreadable switch and a *Needs a transcrip
 **Exporters read it.** An exporter declaring `writes_text` carries the transcription, and every
 other format reports `transcription` uncarried and asks consent whenever a label it would write is
 of such a class ([releases](releases.md#the-icdar-2015-format)); `icdar2015` is the one that does,
-and it reads one back. No augmentation rule or model offer consults the designation, `text` remains
-a gated label kind for preprocessing, and VisionSet does not support OCR. See
+and it reads one back. Augmentation refuses the operations that would falsify a transcription
+([preprocessing](preprocessing.md)), and a text-recognition run writes into the designated
+attribute ([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)), though no checkpoint is admitted for one;
+VisionSet does not support OCR. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
 **Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a

@@ -833,6 +833,28 @@ redirect to anything else, and keeps the file beside the Hub cache rather than i
 [weights belong to the user](../decisions/weights-belong-to-the-user-not-the-workspace.md) as
 stated there.
 
+## A recognizer's texts are written into a text class
+
+`text_recognize` is the one task asked with the `text_recognize` prompt, and its offer is gated per
+checkpoint on admission evidence by
+[`recognition_admission_of`](../../../../src/visionset/inference/recognition.py), as `depth` is on
+metric evidence: the pool's `served` and `offers_for` both drop the offer for a connection whose
+exact checkpoint is not an admitted, curated, local entry. No driver ships one and no checkpoint is
+admitted ([model admission](model-admission.md#text-recognition-candidates)).
+
+A run asking for it (`task: text_recognize`) is the pre-label run, resolved by `resolve_offers`: a
+run naming no task never asks it, so a family offering both `text_detect` and recognition keeps
+answering words as before. The driver builds a `TextRecognizer`, whose
+`recognize` returns `AssetRecognition`, each `RecognizedText` a bbox, obb or polygon with its string,
+confidence and a `legible` flag. The plan asks only the classes that designate a transcription
+(`prompt_plan`, with `not_a_text_class` for the rest), so a schema with none is refused before any
+model runs. `recognized_annotations` writes each text as a region of the one asked class admitting
+its shape, with the string in the designated transcription attribute and the legibility attribute
+false for an unreadable text. A text no class, or more than one class, admits is discarded and
+counted rather than assigned, and an unreadable text beside a class with no legibility attribute is
+discarded too: it could not say so. The floor drops lower-confidence texts first, and every
+annotation records the model, revision, task and prompt as any pre-label proposal does.
+
 ## One launch, whichever surface asks
 
 ```mermaid
