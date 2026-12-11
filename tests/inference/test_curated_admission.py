@@ -46,6 +46,7 @@ SHIPPED = (
     "owl",
     "upernet",
     "rtmpose",
+    "tipsv2",
     "stub",
     "http",
 )

@@ -113,6 +113,7 @@ What ships today, as offers:
 | `owl` | `owlv2`, `owlvit` | `(detect, text_detect, {bbox})` |
 | `upernet` | `upernet.UperNetForSemanticSegmentation` | `(semantic, class_list, {mask})` |
 | `rtmpose` | `rtmpose` | `(pose, box_suggest, {keypoints})` |
+| `tipsv2` | `tipsv2_dpt` | `(depth, unprompted)`, no shape; offered only to the admitted checkpoint |
 | `stub` | `visionset_stub` | `(segment, point_suggest, {polygon})`, `(segment, box_suggest, {polygon})`, `(detect, point_suggest, {bbox})` |
 | `stub` | `visionset_stub_multi` | `(classify, unprompted, {classification_tag})`, `(detect, class_list, {bbox})`, `(segment, point_suggest, {polygon})` |
 | `stub` | `visionset_stub_text` | `(detect, text_detect, {bbox})` |

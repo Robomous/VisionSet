@@ -196,6 +196,7 @@ from visionset.inference.stub_provider import (
     StubSegmenter,
 )
 from visionset.inference.suggestions import Suggestion, suggest
+from visionset.inference.tipsv2_provider import Tipsv2DepthEstimator, Tipsv2DepthProvider
 from visionset.inference.tracking import TrackingPlan, plan_tracks, propose_tracks
 from visionset.inference.tracking_run import record_tracking_run, track_proposals_result
 from visionset.inference.transformers_provider import (
@@ -243,6 +244,8 @@ __all__ = [
     "SiglipClassifier",
     "SiglipProvider",
     "StubProvider",
+    "Tipsv2DepthEstimator",
+    "Tipsv2DepthProvider",
     "UperNetProvider",
     "UperNetSegmenter",
     "capabilities",

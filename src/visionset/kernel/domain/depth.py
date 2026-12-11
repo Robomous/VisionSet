@@ -74,6 +74,9 @@ class DepthLossKind(StrEnum):
 
     RAY_TO_Z = "ray_to_z"
     INTEGER_COUNTS = "integer_counts"
+    #: A model answered at its own input size and its adapter resampled the
+    #: answer onto the asset's grid.
+    MODEL_RESAMPLED = "model_resampled"
 
 
 class DepthWriting(StrEnum):
@@ -525,8 +528,11 @@ class AssetDepthEstimate:
     ``model_ref`` is on the answer for ``AssetSegmentation``'s reason. ``depth``
     is a validated raster, so an estimate that exists is one that may be
     stored; whether it fits the asset is checked when it is attached.
+    ``conversions`` names what the adapter did to reach that grid, and is
+    reported with the attach.
     """
 
     asset_id: UUID
     model_ref: str
     depth: DepthRaster
+    conversions: tuple[DepthLoss, ...] = ()

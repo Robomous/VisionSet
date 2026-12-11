@@ -130,16 +130,11 @@ class VerifiedOffer(BaseModel):
     task: Task
     prompt: ModelCapability
 
-    @field_validator("task")
-    @classmethod
-    def _is_not_a_design_gate(cls, value: Task) -> Task:
-        if value is Task.DEPTH:
-            raise ValueError(
-                "a converted artifact is never verified for depth: depth is admitted per "
-                "curated checkpoint on evidence that it is metric, and no converted runtime "
-                "attaches a depth map"
-            )
-        return value
+    @model_validator(mode="after")
+    def _depth_is_asked_nothing(self) -> Self:
+        if self.task is Task.DEPTH and self.prompt is not ModelCapability.UNPROMPTED:
+            raise ValueError("a depth offer is asked nothing: its prompt is unprompted")
+        return self
 
 
 TensorType = Literal["float32", "float16", "int64", "int32", "uint8", "bool"]
@@ -285,6 +280,12 @@ class ArtifactManifest(BaseModel):
             raise ValueError("a checkpoint manifest lists its safetensors weights")
 
     def _is_an_onnx_conversion(self, paths: list[str]) -> None:
+        if any(offer.task is Task.DEPTH for offer in self.offers):
+            raise ValueError(
+                "a converted artifact is never verified for depth: depth is admitted per "
+                "curated checkpoint on evidence that it is metric, and no converted runtime "
+                "attaches a depth map"
+            )
         if self.onnx is None:
             raise ValueError("an ONNX manifest states its opset, graphs and conversion")
         expected = content_revision(self.files)

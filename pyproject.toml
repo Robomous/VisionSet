@@ -215,6 +215,7 @@ siglip = "visionset.inference.siglip_provider:SiglipProvider"
 owl = "visionset.inference.owl_provider:OwlProvider"
 upernet = "visionset.inference.upernet_provider:UperNetProvider"
 rtmpose = "visionset.inference.rtmpose_provider:RtmPoseProvider"
+tipsv2 = "visionset.inference.tipsv2_provider:Tipsv2DepthProvider"
 stub = "visionset.inference.stub_provider:StubProvider"
 http = "visionset.inference.http_provider:HttpProvider"
 

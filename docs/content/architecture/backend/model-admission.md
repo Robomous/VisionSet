@@ -126,7 +126,7 @@ listed among the caveats.
 Model admission is not VisionSet's software-dependency licensing. The `runtime_dependencies` axis
 covers the libraries a checkpoint is executed with, at the versions `uv.lock` pins: `transformers`,
 `torch`, `safetensors` and `huggingface-hub` (and `tokenizers` for Grounding DINO, `torchvision`
-for RF-DETR, D-FINE and UperNet), Pillow
+for RF-DETR, D-FINE, UperNet and TIPSv2 DPT), Pillow
 (MIT-CMU) and numpy (an expression that includes CC0-1.0) for pre- and post-processing, and the
 CUDA wheels `torch` installs on Linux. RTMPose runs on ONNX Runtime instead: `onnxruntime` and
 `onnxruntime-gpu` 1.29.0, both MIT on PyPI, plus Pillow, numpy and the CUDA libraries the GPU build
@@ -191,7 +191,7 @@ Curated entries are still declared by the driver that runs them, as `CuratedMode
 
 Read on 2026-12-03; the RF-DETR and RF-DETR-Seg entries on 2026-12-04; the SigLIP 2, OWLv2 and
 OWL-ViT entries on 2026-12-05; the D-FINE and UperNet entries on 2026-12-06; the RTMPose entry on
-2026-12-07. The evidence itself is in
+2026-12-07; the TIPSv2 DPT entry on 2026-12-10. The evidence itself is in
 [`inference/evidence.py`](../../../../src/visionset/inference/evidence.py) for the server-side
 drivers and in the browser manifest for EfficientSAM-Ti; a test holds this table to it. The
 sources behind each verdict are in the next table.
@@ -225,6 +225,7 @@ sources behind each verdict are in the next table.
 | `ustc-community/dfine-xlarge-coco` | `ea4f6be7350bbe3c199ec6febc74168346cb5a68` | server | admitted | as small |
 | `openmmlab/upernet-convnext-tiny` | `876ffc56b819a829448f7e81e9f8606deef6fb65` | server | admitted | MIT in the `openmmlab` Hub organisation, converted from the Apache-2.0 mmsegmentation model zoo; ConvNeXt backbone MIT; ADE20K and ImageNet-1k lineage a caveat; every file pinned by a manifest |
 | `openmmlab/upernet-convnext-base` | `13a9c410ff779f25236a8d24802d2742e4694e9c` | server | admitted | as tiny |
+| `google/tipsv2-b14-dpt` | `da81b552538c453432e7a1efea39737c89580424` | server | admitted | Apache-2.0 in Google's own Hub organisation, listed in the TIPSv2 collection the Apache-2.0 google-deepmind/tips README links; the depth head declared in metres by its config (bins from 0.001 to 10 m) and trained on NYU Depth V2; WebLI with PaliGemma and Gemini captions, NYU Depth V2 and ADE20K lineage a caveat; every file pinned by a manifest; the only checkpoint admitted for `depth` |
 | `robomous/rtmpose-m-coco-256x192` | `1a921cb472a6` | server | admitted | this project's ONNX conversion of an `open-mmlab/mmpose@759b39c1` checkpoint; Apache-2.0 for the checkpoint, stated by OpenMMLab in the Apache-2.0 mmpose repository at that commit; the head trained on COCO only; CSPNeXt-m backbone pre-trained on AI Challenger and COCO, a caveat; the ONNX file is this project's conversion, pinned by a manifest with the upstream checkpoint's SHA-256 |
 | `google/owlvit-large-patch14` | `faf39bb4c1f3ff75544daacd5fd327e9101ecff7` | server | not curated | Apache-2.0 on its card, but the revision publishes only `pytorch_model.bin` (1,735,754,597 bytes) and no `model.safetensors`; safetensors-only loading refuses it before anything is fetched, and no conversion by the publisher exists to pin |
 | `robomous/efficient-sam-ti` | `b19782d049c0-843761ca46f4` | browser | pending | no weights licence at the converted source commit; ImageNet-1K and SA-1B training data, research-only terms; redistribution rests on the weights licence |
@@ -234,7 +235,7 @@ sources behind each verdict are in the next table.
 
 ### The sources
 
-Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE and UperNet rows on 2026-12-06; the RTMPose rows on 2026-12-07.
+Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg rows on 2026-12-04; the SigLIP 2, OWLv2 and OWL-ViT rows on 2026-12-05; the D-FINE and UperNet rows on 2026-12-06; the RTMPose rows on 2026-12-07; the TIPSv2 DPT rows on 2026-12-10.
 
 | Checkpoint | Axis | Source | What it says |
 | --- | --- | --- | --- |
@@ -289,6 +290,12 @@ Each was read on 2026-12-03, at the revision named; the RF-DETR and RF-DETR-Seg 
 | RTMPose-m COCO | training data | the config and the same README | the head is trained on COCO `person_keypoints_train2017.json` alone; the backbone's pretraining used AI Challenger and COCO. COCO annotations CC BY 4.0, images under Flickr's terms of use. AI Challenger's terms were not read at all, because the site that published them no longer serves them; its non-commercial reputation is unchecked. The permitted verdict, with that caveat, rests on the repository's declared Apache-2.0 alone |
 | RTMPose-m COCO | provenance, integrity | the [metafile](https://github.com/open-mmlab/mmpose/blob/759b39c13fea6ba094afc1fa932f51dc1b11cbf9/configs/body_2d_keypoint/rtmpose/coco/rtmpose_coco.yml) and the checkpoint manifest | the metafile's Weights URL is the file converted; the ONNX file is this project's conversion of it (upstream SHA-256 `929f00f2…7dfd97`), made by [`scripts/pose_models/rtmpose/export.py`](https://github.com/Robomous/VisionSet/blob/main/scripts/pose_models/rtmpose/export.py), which reproduced it byte for byte on 2026-12-07 (Linux x86_64, Python 3.11, torch 2.15.0+cpu, onnx 1.23.2; other environments not checked), and published on `models.robomous.ai` under its content revision |
 | RTMPose-m COCO | runtime | PyPI metadata of `onnxruntime` and `onnxruntime-gpu` 1.29.0 | "MIT License" for both; Pillow and numpy as above |
+| TIPSv2 B/14 DPT | weights | [Hub model card at the pinned commit](https://huggingface.co/google/tipsv2-b14-dpt/blob/da81b552538c453432e7a1efea39737c89580424/README.md) | `license: apache-2.0` and a License section "Apache 2.0", in Google's own `google` organisation, ungated. One `model.safetensors` holds the B/14 vision backbone and the depth, normals and segmentation heads. The repository also ships remote code (`modeling_dpt.py` and others), which is never fetched: `transformers` 5.26.0 runs `tipsv2_dpt` with its own `Tipsv2DptForDepthEstimation`, the driver passes `trust_remote_code=False`, and the manifest lists no code file |
+| TIPSv2 B/14 DPT | depth semantics | the same commit's `config.json` | `min_depth: 0.001`, `max_depth: 10.0`, `num_depth_bins: 256`: the head classifies each pixel over bin centres spaced linearly in metres and answers their probability-weighted mean, so every value is metres in [0.001, 10] by construction; the card says the depth head was trained on NYU Depth V2, Kinect z-depth in metres. Recorded as `metric` |
+| TIPSv2 B/14 DPT | provenance | [`google-deepmind/tips@bf10a737` README](https://github.com/google-deepmind/tips/blob/bf10a73765b048edfbfcdf1f7e6ca8292542baae/README.md) | links the `google/tipsv2` Hub collection, which lists `google/tipsv2-b14-dpt`, and a notebook running the DPT heads. "All software is licensed under the Apache License, Version 2.0" and "All other materials are licensed under" CC BY 4.0. The repository is Apache-2.0 |
+| TIPSv2 B/14 DPT | base model | [`google/tipsv2-b14@ed1e4dc6` card](https://huggingface.co/google/tipsv2-b14/blob/ed1e4dc6b74bf3935ae099e9d5eb30fa96528454/README.md); [arXiv 2604.12012v1](https://arxiv.org/abs/2604.12012v1), appendix A.7 | the heads sit on the frozen TIPSv2 B/14 backbone, `apache-2.0`; B/14 is distilled from TIPSv2 g/14, Google's own and `apache-2.0` on its card |
+| TIPSv2 B/14 DPT | training data | the paper, sections 3.5 and 4.1; the model card; [NYU Depth V2](https://cs.nyu.edu/~fergus/datasets/nyu_depth_v2.html); [ADE20K terms](https://github.com/CSAILVision/ADE20K/blob/df5ee67bfe143f3e0cbd5d3929aeeb817a256cbc/README.md#terms) | the backbone on a filtered 116M-image subset of WebLI with alt-text and synthetic captions from PaliGemma and Gemini, all Google's own and never published; the depth and normals heads on NYU Depth V2, whose page states no licence or terms, only a request to cite; the unused segmentation head on ADE20K, images "only for non-commercial research and educational purposes" |
+| TIPSv2 B/14 DPT | runtime | `uv.lock` | as [above](#runtime-dependencies-what-executes-the-checkpoint), plus torchvision, which `Tipsv2DptImageProcessor` resizes with |
 | EfficientSAM-Ti | weights | [`yformer/EfficientSAM@d525f622`](https://github.com/yformer/EfficientSAM/tree/d525f622e6f640acf5a0fc37c7ca1f243da5bde0); [`yunyangx/EfficientSAM@1cf49585`](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) | no weights licence in the GitHub tree; the same checkpoint bytes (SHA-256 `dff858b1...`) on the Hub under `license: apache-2.0`, another repository and revision than the one converted |
 | EfficientSAM-Ti | training data | [arXiv 2312.00863](https://arxiv.org/abs/2312.00863) | SAMI pre-training on ImageNet-1K with SAM ViT-H as the teacher, fine-tuned on SA-1B |
 | EfficientSAM-Ti, -S (server) | weights | [`yunyangx/EfficientSAM@1cf49585` card](https://huggingface.co/yunyangx/EfficientSAM/tree/1cf49585c39567bfc49e991ab8eb31f491ad4877) and its commit history | `license: apache-2.0`, declared since the initial commit `57b22ac7` of the first author's own repository; `efficient_sam_vitt.pt` (40,982,470 bytes, SHA-256 `dff858b1...`) and `efficient_sam_vits.pt` (105,742,022 bytes, SHA-256 `33937694...`). Both are pickles: the repository holds no safetensors. The same rule that admits SlimSAM applies; no weights-specific licence text exists, and the SA-1B and SAM-teacher lineage is a caveat |
@@ -346,6 +353,7 @@ in the item's note in `inference/evidence.py`.
 | OWL-ViT base | base model, training data | OpenAI CLIP ViT-B/32 (unreleased image-caption data); Objects365 and Visual Genome | CLIP's model card: the data will not be released and is not meant as the basis of a commercial model; Objects365 "available for the academic purpose only"; Visual Genome CC BY 4.0 |
 | OWLv2 base | base model, training data | OpenAI CLIP ViT-B/16; WebLI pseudo-annotations; LVIS base on COCO images | as OWL-ViT for CLIP; WebLI never published, so there are no terms to read; COCO images under Flickr's terms of use |
 | UperNet ConvNeXt tiny and base | training data | ADE20K's 150-class scene parsing split; ImageNet-1k, through the ConvNeXt backbone's pre-training | ADE20K images "only for non-commercial research and educational purposes", annotations BSD-3-Clause; ImageNet non-commercial research and education |
+| TIPSv2 B/14 DPT | training data | WebLI with PaliGemma and Gemini captions; NYU Depth V2 for the depth head; ADE20K for the segmentation head, which the depth driver never runs | WebLI never published, so there are no terms to read; Google is the licensor of PaliGemma and Gemini, whose terms bind their users, and publishes these weights under Apache-2.0, as Meta does SAM 2.1 over its own Hiera; NYU Depth V2 states no terms; ADE20K images non-commercial research and education |
 | RTMPose-m COCO | base model, training data | CSPNeXt-m backbone pre-trained on AI Challenger and COCO; the pose head on COCO train2017 | AI Challenger is understood to be non-commercial research only, its terms not read; COCO images under Flickr's terms of use. A user whose policy excludes AI Challenger lineage should not use this model |
 
 ### Semantic segmentation candidates
@@ -631,22 +639,42 @@ parity evidence, so it is refused with `TRACKING_MODE_UNSUPPORTED` rather than o
 ### Depth candidates
 
 The depth checkpoints reviewed for [#1714](https://github.com/Robomous/VisionSet/issues/1714),
-read on 2026-12-10 at the revisions named. **None is admitted, none is curated and no depth driver
-ships.** The mechanism is in place: a `depth` offer reaches a connection only for a curated entry
-whose `CuratedModel.depth` declares the output `metric` on evidence read at its revision, and whose
-every licence axis is permitted; `relative` and `inverse` are denied outright
+read on 2026-12-10 at the revisions named. **One is admitted and curated:
+`google/tipsv2-b14-dpt`**, run by the `tipsv2` driver; every other stays a typed-in model that is
+never offered `depth`. A `depth` offer reaches a connection only for a curated entry whose
+`CuratedModel.depth` declares the output `metric` on evidence read at its revision, and whose every
+licence axis is permitted; `relative` and `inverse` are denied outright
 ([the decision](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
 A depth entry is otherwise held to the rules above, an integrity manifest included.
 
 | Checkpoint, revision | Output, as read | Weights licence, as read | Verdict |
 | --- | --- | --- | --- |
-| `depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf` `8078d68a9c75a972131914f6afd0c1723be0da7f` | metric: `config.json` declares `depth_estimation_type: "metric"`, `max_depth: 20`; fine-tuned on Hypersim | none: the card has no licence metadata and the repository no licence file | pending: the Apache-2.0 the GitHub README states for "Depth-Anything-V2-Small" and the `apache-2.0` of the `.pth` repository `Depth-Anything-V2-Metric-Hypersim-Small` (`3bc65d4e14a6786a61acec16453c50e12bf5f338`) are another artifact's, read at another revision |
+| `google/tipsv2-b14-dpt` `da81b552538c453432e7a1efea39737c89580424` | metric: `config.json` bins from 0.001 to 10 m, a probability-weighted mean of bin centres in metres; the card says the head was trained on NYU Depth V2 | Apache-2.0, the card's metadata and License section, in Google's own organisation | **admitted**, the sources and caveats [above](#the-sources) |
+| `vinvino02/glpn-nyu` `cb8ce03174424af9a3315da175ead88667f0578c` | metric: `max_depth: 10`, trained on NYU Depth V2 | `apache-2.0` on the card, which says the Hugging Face team wrote it, and every commit is theirs; the first author's own repository, [`vinvino02/GLPDepth@a0485283`](https://github.com/vinvino02/GLPDepth/blob/a048528313ecc319ed8a93383273681486be7fbd/README.md), has no licence file and states "For non-commercial purpose only (research, evaluation etc)", and its MiT-b4 encoder code is under the NVIDIA Source Code License | denied: the publisher restricts the weights to non-commercial use, which a third party's card tag does not override |
+| `facebook/dpt-dinov2-small-nyu` `21a14468819a6aa4a1bbe56d872ba8be23184b0f` | metric NYU heads on DINOv2 | `apache-2.0` on the card, in Meta's organisation | not curated: the revision publishes only `pytorch_model.bin`, which safetensors-only loading refuses; the base size likewise |
+| `depth-anything/Depth-Anything-V2-Metric-Indoor-Small-hf` `8078d68a9c75a972131914f6afd0c1723be0da7f` | metric: `config.json` declares `depth_estimation_type: "metric"`, `max_depth: 20`; fine-tuned on Hypersim | none: the card has no licence metadata and the repository no licence file; this commit is still the repository's latest, so no later revision states one | pending: the Apache-2.0 the GitHub README states for "Depth-Anything-V2-Small" and the `apache-2.0` of the `.pth` repository `Depth-Anything-V2-Metric-Hypersim-Small` (`3bc65d4e14a6786a61acec16453c50e12bf5f338`) are another artifact's, read at another revision |
 | `depth-anything/Depth-Anything-V2-Metric-Outdoor-Small-hf` `fd2c22027eaf20374204f14099b8341e1925ad39` | metric: `max_depth: 80`; fine-tuned on Virtual KITTI 2 | none, as the indoor entry | not admissible: as the indoor entry, and Virtual KITTI 2 is under CC BY-NC-SA 3.0, "non-commercial purposes only" |
 | `Intel/zoedepth-nyu` `52ae69caf7896c927909b3ceab4249c235e16dc1` | metric: `config.json` bins from 0.001 to 10 m; the card says it estimates "actual metric values"; fine-tuned on NYU Depth V2 | MIT, the card's metadata | pending a maintainer's ruling: its relative pre-training is MiDaS's mix of up to 12 datasets, which the MiDaS README (`isl-org/MiDaS@454597711a62eabcbf7d1e89f3fb9f569051ac9b`) lists as including "Movies", ApolloScape and KITTI. Film frames are under copyright rather than dataset terms silent about models, so [the rule above](#the-publishers-weights-licence-settles-silent-data-terms) does not settle it as written. The weights are 1.38 GB (`model.safetensors`, sha256 `b616e347efc30e64822be28d2464c2fcd0b665b5fdbc9a135d53d168c31c77ab`) |
+| `apple/DepthPro-hf` `de816c8ce7168afcb231f96d501d72b869d0beda` | metric, with a focal-length estimate | `apple-amlr`, Apple's research-only model licence | denied: use-restricted |
+| `depth-anything/DA3METRIC-LARGE` `4010e39f3634a45bc60553321fb49fb760bd594e` | metric | `apache-2.0` on the card | not curated: it runs on the `depth-anything-3` package, not `transformers`, and a dependency added for one checkpoint is what the policy is meant to prevent |
 
-No checkpoint was run: an output is only worth measuring once a checkpoint can be admitted. The
-first admission needs a driver that answers on the asset's own grid, a backend manifest, a
-recorded run on a real picture, and a REST, CLI and MCP command over `estimate_depth`.
+**The admitted checkpoint, measured.** On 2026-12-10, on an i7-12700K CPU, with `transformers`
+5.26.0 and `torch` 2.15.0: the manifest's three files were downloaded through
+`visionset inference download` into an empty cache, `visionset inference check-integrity` matched
+all three, and `estimate_depth` attached a map to two photographs that are not committed here
+(COCO val2017 `000000039769`, two cats on a sofa, 640 by 480; and the `transformers` documentation's
+`room.jpg`, 1500 by 865). Every pixel was valid, on the picture's own grid, from 0.81 to 2.24 m and
+from 0.97 to 6.23 m, each with one `model_resampled` conversion from the head's 256 by 256 answer;
+the library's own `post_process_depth_estimation` gave the same ranges. 3.4 to 6.3 s per picture on
+the CPU, model load included. No ground truth exists for either picture, so these ranges are
+plausibility, not accuracy: the paper reports a linear-probe NYU RMSE of 0.374 m for B/14, not
+this head's.
+
+**What the admission does not say.** The head was trained indoors on NYU Depth V2, so it answers
+within 0.001 to 10 m whatever the scene: an outdoor picture is answered in that range and is wrong.
+A map it attaches is the model's estimate, named by its source `google/tipsv2-b14-dpt@da81b552...`,
+not a measurement; [the decision](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)
+says what that means for a release.
 
 ## The artifact manifest
 
@@ -715,7 +743,9 @@ through `visionset inference download` into an empty cache: exactly their three 
 RF-DETR-Seg manifests were built the same way and have not yet been exercised against a download.
 On 2026-12-06 the four D-FINE manifests were each downloaded through `visionset inference download`
 into an empty cache by `scripts/verify_real_inference.py`: exactly their three files arrived,
-`check-integrity` matched all three, and each model loaded offline from that cache.
+`check-integrity` matched all three, and each model loaded offline from that cache. On 2026-12-10 the
+TIPSv2 DPT manifest was downloaded the same way, by hand, into an empty cache: exactly its three
+files arrived, `check-integrity` matched all three, and the model loaded offline from it.
 
 Every consumer of a curated revision's files reads its manifest, through one function,
 `manifest_for(model_id, revision)`:

@@ -1218,3 +1218,120 @@ def rtmpose(model_id: str, revision: str, source_revision: str) -> AdmissionEvid
             ),
         ),
     )
+
+
+TIPSV2_READ_ON: Final = date(2026, 12, 10)
+"""When the TIPSv2 DPT entry's own sources were read."""
+
+_TIPS_COMMIT: Final = "bf10a73765b048edfbfcdf1f7e6ca8292542baae"
+_TIPS_README: Final = f"https://github.com/google-deepmind/tips/blob/{_TIPS_COMMIT}/README.md"
+_TIPSV2_PAPER: Final = "https://arxiv.org/abs/2604.12012v1"
+_TIPSV2_B14: Final = "google/tipsv2-b14"
+_TIPSV2_B14_REVISION: Final = "ed1e4dc6b74bf3935ae099e9d5eb30fa96528454"
+_NYU_DEPTH_V2: Final = "https://cs.nyu.edu/~fergus/datasets/nyu_depth_v2.html"
+
+
+def tipsv2_dpt(model_id: str, revision: str) -> AdmissionEvidence:
+    """TIPSv2 B/14 with its DPT heads, in Google's own Hub organisation.
+
+    The card at the pinned commit says Apache-2.0. The repository also holds
+    remote code, which is never fetched: ``transformers`` runs the checkpoint
+    with its own ``tipsv2_dpt`` classes, and the manifest lists no code file.
+    """
+    return AdmissionEvidence(
+        implementation_license=(TRANSFORMERS,),
+        weights_license=(
+            apache_card(
+                model_id,
+                revision,
+                "the model card's license metadata at the pinned commit, and its License section "
+                "'Apache 2.0', in Google's own Hub organisation, which publishes the TIPSv2 "
+                "checkpoints linked from the upstream README (provenance); the one "
+                "model.safetensors holds the B/14 vision backbone and the depth, normals and "
+                "segmentation heads",
+                on=TIPSV2_READ_ON,
+            ),
+        ),
+        base_model=(
+            Evidence(
+                source=f"https://huggingface.co/{_TIPSV2_B14}/blob/{_TIPSV2_B14_REVISION}/README.md",
+                revision=_TIPSV2_B14_REVISION,
+                verified_on=TIPSV2_READ_ON,
+                verdict=_PERMITTED,
+                license="Apache-2.0",
+                note=(
+                    "the heads sit on the frozen TIPSv2 B/14 backbone, Google's own, whose card "
+                    "states Apache-2.0; the paper (appendix A.7) obtains B/14 by patch-level "
+                    "distillation from TIPSv2 g/14, also Google's own and Apache-2.0 on its card"
+                ),
+            ),
+        ),
+        training_data=(
+            _read(
+                _TIPSV2_PAPER,
+                "v1",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the backbone was trained on a filtered 116M-image subset of "
+                "WebLI, Google's own web collection, never published, with alt-text and synthetic "
+                "captions from PaliGemma and Gemini (sections 3.5 and 4.1). Google is the "
+                "licensor of both captioning models and publishes these weights under "
+                "Apache-2.0, as Meta does SAM 2.1 over its own Hiera; no terms for the data "
+                "exist to read",
+                on=TIPSV2_READ_ON,
+            ),
+            _read(
+                _NYU_DEPTH_V2,
+                "2026-12-10",
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the depth and normals heads were trained on NYU Depth V2 "
+                "(the model card), indoor Kinect captures whose depth 'values ... are in "
+                "meters'. The dataset page states no licence or terms, only a request to cite "
+                "the ECCV 2012 paper; settled by the publisher's explicit Apache-2.0",
+                on=TIPSV2_READ_ON,
+            ),
+            _read(
+                f"https://github.com/CSAILVision/ADE20K/blob/{_ADE20K_COMMIT}/README.md#terms",
+                _ADE20K_COMMIT,
+                _PERMITTED,
+                f"{LINEAGE_CAVEAT}: the segmentation head in the same file, which the depth "
+                "driver never runs, was trained on ADE20K's 150 classes (the model card); its "
+                "images are 'only for non-commercial research and educational purposes', "
+                "silent about trained models",
+                on=TIPSV2_READ_ON,
+            ),
+        ),
+        runtime_dependencies=(*RUNTIME, TORCHVISION),
+        redistribution=(FETCHED_BY_THE_USER,),
+        provenance=(
+            hub_publisher(model_id, revision, on=TIPSV2_READ_ON),
+            _read(
+                _TIPS_README,
+                _TIPS_COMMIT,
+                _PERMITTED,
+                "Google DeepMind's own tips repository links the google/tipsv2 Hub collection, "
+                "which lists google/tipsv2-b14-dpt, as where the TIPSv2 models are, and links a "
+                "notebook running the DPT depth, normals and segmentation heads. Its licence "
+                "section: 'All software is licensed under the Apache License, Version 2.0' and "
+                "'All other materials are licensed under the Creative Commons Attribution 4.0 "
+                "International License'; both permissive. The repository is Apache-2.0",
+                license="Apache-2.0",
+                on=TIPSV2_READ_ON,
+            ),
+        ),
+        integrity=(manifest_integrity(model_id, revision, on=TIPSV2_READ_ON),),
+    )
+
+
+def tipsv2_dpt_depth(model_id: str, revision: str) -> Evidence:
+    """That the checkpoint's depth head answers metres, read at the pinned commit."""
+    return _read(
+        f"https://huggingface.co/{model_id}/blob/{revision}/config.json",
+        revision,
+        _PERMITTED,
+        "config.json declares min_depth 0.001, max_depth 10.0 and num_depth_bins 256: the head "
+        "classifies each pixel over 256 bin centres spaced linearly in metres and answers their "
+        "probability-weighted mean, so every value is metres in [0.001, 10] by construction. The "
+        "card says the head was trained on NYU Depth V2, whose depth maps are Kinect z-depth in "
+        "metres, and transformers documents the post-processed output as depth in meters",
+        on=TIPSV2_READ_ON,
+    )

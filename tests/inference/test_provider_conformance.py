@@ -47,6 +47,7 @@ from visionset.inference.registry import declared as declared_family
 from visionset.inference.stub_provider import STUB_MODEL_ID
 from visionset.kernel.domain import (
     CONTENT_REVISION_PATTERN,
+    RASTER_TASKS,
     AssetPrediction,
     AssetSegmentation,
     BboxGeometry,
@@ -252,6 +253,8 @@ def asking(runner: object, prompt: Prompt) -> Callable[[PredictionRequest], Iter
     """
     if isinstance(runner, KeypointEstimator):
         return runner.estimate
+    if isinstance(runner, DepthEstimator):
+        return runner.estimate_depth
     segments = isinstance(runner, PointSegmenter)
     predicts = isinstance(runner, ModelProvider)
     assert segments or predicts, f"{type(runner).__name__} is no runner port"
@@ -302,6 +305,7 @@ def test_the_group_records_the_drivers_this_distribution_ships() -> None:
         "owl",
         "upernet",
         "rtmpose",
+        "tipsv2",
         "stub",
         "http",
     }
@@ -382,7 +386,7 @@ def test_a_driver_declares_at_least_one_family_and_what_each_takes(provider_id: 
             "declaration of what that family takes and answers in"
         )
         assert declared.offers, f"{provider_id} declares {family!r} answering no question at all"
-        assert all(offer.produces for offer in declared.offers), (
+        assert all(offer.produces or offer.task in RASTER_TASKS for offer in declared.offers), (
             f"{provider_id} declares {family!r} with an offer answering in no shape"
         )
 
@@ -880,7 +884,7 @@ def test_a_runner_refuses_a_prompt_kind_it_does_not_take(
 # --- what a runner answers -----------------------------------------------------
 
 NEEDS_WEIGHTS = frozenset(
-    {"sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet", "rtmpose"}
+    {"sam", "grounding-dino", "rf-detr", "dfine", "siglip", "owl", "upernet", "rtmpose", "tipsv2"}
 )
 """The installed drivers whose runner cannot answer without a checkpoint.
 

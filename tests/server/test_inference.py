@@ -30,6 +30,7 @@ from visionset.kernel.domain import (
     BackgroundJobState,
     DownloadSize,
     ServedFamily,
+    Task,
     WeightsAvailability,
     WeightsCache,
     shapes_of,
@@ -1098,13 +1099,15 @@ def test_a_connection_declares_the_shapes_its_model_answers_in(
     view and a driver selector consume, and the two serializers must agree.
     """
     monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: family)
+    # The connection made here is no curated checkpoint, so a depth offer is gated out.
+    offered = [one for one in declared.offers if one.task is not Task.DEPTH]
     with api_client(tmp_path / "ws", dispatcher=InlineDispatcher()) as client:
         made = _made_ready(client)
-        expected = sorted(shape.value for shape in shapes_of(declared.offers))
+        expected = sorted(shape.value for shape in shapes_of(offered))
         assert made["produces"] == expected
         assert [(one["task"], one["prompt"], one["produces"]) for one in made["offers"]] == [
             (one.task.value, one.prompt.value, sorted(shape.value for shape in one.produces))
-            for one in declared.offers
+            for one in offered
         ]
         listed = client.get("/inference/connections").json()["items"]
         assert [one["produces"] for one in listed] == [expected]

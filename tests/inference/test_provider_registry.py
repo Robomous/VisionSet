@@ -257,6 +257,7 @@ class TestTheKeptScan:
             "owl",
             "upernet",
             "rtmpose",
+            "tipsv2",
             "stub",
             "http",
         }

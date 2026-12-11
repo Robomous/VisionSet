@@ -1,15 +1,15 @@
 """Depth from a model: offered per checkpoint on metric evidence, attached as a depth map (#1714).
 
-The drivers here are stand-ins: no shipped driver declares ``depth`` and no
-checkpoint is admitted for it. What is exercised is the gate a real one will
-pass through and the path its answer takes, on both halves of the inference
-matrix - nothing below loads a model.
+The drivers here are stand-ins, so the gate and the path an answer takes are
+exercised on both halves of the inference matrix and nothing below loads a
+model; the one shipped depth driver has its own suite, ``test_tipsv2_depth``.
 """
 
 from __future__ import annotations
 
 from array import array
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from math import isnan
 from pathlib import Path
 
@@ -35,6 +35,8 @@ from visionset.kernel.domain import (
     ConnectionType,
     CuratedModel,
     DepthDeclaration,
+    DepthLoss,
+    DepthLossKind,
     DepthRaster,
     DepthSemantics,
     GeometryType,
@@ -371,3 +373,25 @@ def test_invalid_pixels_in_an_answer_stay_invalid(
     )
     assert attached.depth.valid_pixel_count == 11
     assert isnan(rig.depths.read(rig.project.id, rig.image.id).values[0])
+
+
+def test_the_conversion_an_adapter_made_is_reported_with_the_attach(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig
+) -> None:
+    resampled = DepthLoss(kind=DepthLossKind.MODEL_RESAMPLED, reason="answered at 2 by 2")
+
+    class Resampling(Estimator):
+        def estimate_depth(self, request: PredictionRequest) -> Iterator[AssetDepthEstimate]:
+            for answer in super().estimate_depth(request):
+                yield replace(answer, conversions=(resampled,))
+
+    install(monkeypatch, DepthDriver(declaration()))
+    found = stored(rig, connection())
+    attached = estimate_depth(
+        rig.workspace,
+        project_id=rig.project.id,
+        asset_id=rig.image.id,
+        connection_id=found.id,
+        pool=Pool(Resampling(4, 3)),
+    )
+    assert attached.losses == (resampled,)

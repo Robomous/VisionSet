@@ -100,6 +100,8 @@ def estimate_depth(
     """Ask the connection's model for the asset's depth, and attach it as its depth map.
 
     Replaces any depth map the asset carried, as ``DepthService.attach`` does.
+    The result's ``losses`` start with the conversions the adapter reported,
+    such as resampling its answer onto the asset's grid.
 
     Raises:
         InferenceConnectionNotFound: no such connection in this workspace.
@@ -152,12 +154,13 @@ def estimate_depth(
         raise UnsupportedTask(
             f"connection {connection.name!r} answered no depth for asset {asset.id}"
         )
-    return DepthService(workspace).attach(
+    attached = DepthService(workspace).attach(
         project_id,
         asset.id,
         answer.depth,
         source=f"{connection.model_id}@{connection.model_revision}",
     )
+    return DepthAttachment(depth=attached.depth, losses=answer.conversions + attached.losses)
 
 
 def _offers_depth(provider: Provider, family: str) -> bool:
