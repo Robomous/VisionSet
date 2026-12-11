@@ -19,7 +19,7 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 
 A breaking change may still land in any 0.x release; it is announced here. 0.2.0 adds task-aware
 model proposals, metric depth maps, the `mosaic` train-fold augmentation and a redesigned annotator. Upgrading a 0.1.0
-workspace migrates it to format 36 after a pre-migration backup; install the build that wrote a
+workspace migrates it to format 37 after a pre-migration backup; install the build that wrote a
 backup to restore it, as [recovery](docs/content/recovery.md#upgrading) describes. `pip install
 visionset` now includes the local inference runtime on Linux, Windows x86-64 and Apple Silicon
 Macs, about 3 GB to download on Linux x86-64; no weights are downloaded until you ask. Other
@@ -98,6 +98,8 @@ CutMix, MixUp and Copy-Paste augmentations are not part of this release.
 - Depth maps import and export as `depth-tiff`, exact 32-bit float metres, or `kitti-depth`, KITTI's 16-bit PNG within 1/512 m, which asks for lossy consent; any other format reports the maps it leaves out. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
 - Pre-processing recipes carry depth maps with their pictures, resampled nearest-neighbour so no measured distance is blended; `perspective` and `mosaic` drop the map from their variants and ask for consent. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
 - Estimate a depth map with TIPSv2 B/14 DPT, the first checkpoint admitted as metric, through `visionset depth estimate`, REST or the MCP `estimate_depth` tool. The map is the model's estimate, named by its model and revision as its source, and reports its bilinear resampling onto the picture. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
+A depth map records whether it was measured, imported or estimated by a model: a supplied map is imported unless declared measured (`--measured`, `measured`), and an estimate is refused over a measured or imported map unless `--replace-supplied` (`replace_supplied`) acknowledges the replacement.
+Publishing a release can leave estimated depth maps out (`--exclude-estimated-depth`, `exclude_estimated_depth`), so a dataset that must hold only measured depth can be published and exported so; the release counts the maps it left out.
 
 ### Changed
 
@@ -153,6 +155,7 @@ CutMix, MixUp and Copy-Paste augmentations are not part of this release.
 - Recipe output now says augmented variants are written for the train fold only: in `recipe create`, in `recipe assess` (source images and variants per fold) and in the `export` summary. `recipe operations` prints an unread parameter as "no effect on this operation" instead of "(inert)". JSON is unchanged. ([#1663](https://github.com/Robomous/VisionSet/issues/1663))
 - `visionset inference delete` now takes `--json`: success prints the removed connection and a refusal carries the published error code, as on the other surfaces. With `--json` it never prompts; without `--yes` it refuses with `CONFIRMATION_REQUIRED`. ([#1686](https://github.com/Robomous/VisionSet/issues/1686))
 - The package's Development Status classifier now reads Alpha instead of Pre-Alpha, which 0.1.0 shipped with.
+A release holding a depth map is written as manifest version 17, which states each map's origin, and `depth.json` names each map's origin in `origins`; existing maps are recorded as estimated when their source names a model and revision, and as imported otherwise.
 
 ### Fixed
 
