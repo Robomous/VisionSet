@@ -90,8 +90,8 @@ def _reached(stage: str, at: str) -> bool:
     return STAGES.index("open" if stage in (PRE_LABELED, DRAFT) else stage) >= STAGES.index(at)
 
 
-def build(root: Path, stage: str) -> World:
-    """A workspace at ``root`` walked up to ``stage``."""
+def build(root: Path, stage: str, classes: tuple[dict[str, Any], ...] = (SIGN,)) -> World:
+    """A workspace at ``root`` walked up to ``stage``, its schema made of ``classes``."""
     world = World(root)
     workspace = WorkspaceService.init(root)
     try:
@@ -101,7 +101,9 @@ def build(root: Path, stage: str) -> World:
             world.dataset_id = ProjectService(workspace).get_dataset(project.id).id
         if _reached(stage, "schema"):
             assert world.project_id is not None
-            SchemaService(workspace).create_version(world.project_id, [_label(SIGN)])
+            SchemaService(workspace).create_version(
+                world.project_id, [_label(one) for one in classes]
+            )
         if _reached(stage, "open"):
             _open(workspace, world)
         if _reached(stage, "promoted"):
