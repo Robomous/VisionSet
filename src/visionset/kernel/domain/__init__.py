@@ -681,6 +681,7 @@ from visionset.kernel.domain.release import (
     SEQUENCE_SPLIT_MANIFEST_VERSION,
     SEQUENCED_MANIFEST_VERSION,
     SPLIT_MANIFEST_VERSION,
+    TEXT_MANIFEST_VERSION,
     TRACKED_MANIFEST_VERSION,
     ClassCompatibility,
     ClassExportStatus,
@@ -742,6 +743,7 @@ from visionset.kernel.domain.schema import (
     LabelClass,
     SchemaProvenance,
     SchemaPublication,
+    TextSpec,
 )
 from visionset.kernel.domain.schema_diff import (
     BlockingAsset,
@@ -757,6 +759,7 @@ from visionset.kernel.domain.schema_draft import (
     DraftKeypointIndex,
     DraftKeypointSpec,
     DraftLabelClass,
+    DraftTextSpec,
     SchemaDraft,
 )
 from visionset.kernel.domain.schema_validation import validate_schema_annotation
@@ -1017,6 +1020,7 @@ __all__ = [
     "CONSENT_MANIFEST_VERSION",
     "DEPTH_MANIFEST_VERSION",
     "DEPTH_ORIGIN_MANIFEST_VERSION",
+    "TEXT_MANIFEST_VERSION",
     "DEPTH_HEADER_SIZE",
     "DEPTH_MAGIC",
     "MAX_DEPTH_SOURCE_LENGTH",
@@ -1149,6 +1153,8 @@ __all__ = [
     "DraftKeypointIndex",
     "DraftKeypointSpec",
     "DraftLabelClass",
+    "DraftTextSpec",
+    "TextSpec",
     "ConnectionJob",
     "ConnectionJobs",
     "WeightDownload",

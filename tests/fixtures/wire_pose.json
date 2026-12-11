@@ -518,7 +518,8 @@
             ]
           ]
         },
-        "name": "person"
+        "name": "person",
+        "text": null
       },
       {
         "attributes": [],
@@ -527,7 +528,8 @@
           "keypoints"
         ],
         "keypoints": null,
-        "name": "landmarks"
+        "name": "landmarks",
+        "text": null
       }
     ],
     "created_at": "2026-12-04T12:00:00Z",

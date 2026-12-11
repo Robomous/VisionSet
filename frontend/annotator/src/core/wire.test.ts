@@ -485,6 +485,7 @@ describe("parsing the schema the kernel produced", () => {
       color: null,
       attributes: [],
       keypoints: null,
+      text: null,
     });
   });
 
@@ -496,6 +497,17 @@ describe("parsing the schema the kernel produced", () => {
     });
     const bare = parseLabelClass({ name: "pose", geometries: ["keypoints"], keypoints: { names: ["a"] } });
     expect(bare.keypoints).toEqual({ names: ["a"], skeleton: [] });
+  });
+
+  it("reads a class's text designation and refuses one that is not its shape", () => {
+    const word = parseSchema(fixture.schema).classes.find((one) => one.name === "word");
+    expect(word?.text).toEqual({ transcription: "text", legibility: "legible", reading_order: "order" });
+    const bare = parseLabelClass({ name: "word", geometries: ["obb"], text: { transcription: "t" } });
+    expect(bare.text).toEqual({ transcription: "t", legibility: null, reading_order: null });
+    const spec = (text: unknown) => () => parseLabelClass({ name: "word", geometries: ["obb"], text });
+    expect(spec([])).toThrow(/class word text must be an object or null/);
+    expect(spec({ legibility: "a" })).toThrow(/class word text is missing transcription/);
+    expect(spec({ transcription: 3 })).toThrow(/transcription/);
   });
 
   it("refuses a keypoint spec that is not its shape", () => {

@@ -473,7 +473,8 @@
           "polygon"
         ],
         "keypoints": null,
-        "name": "sign"
+        "name": "sign",
+        "text": null
       },
       {
         "attributes": [],
@@ -482,7 +483,8 @@
           "polygon"
         ],
         "keypoints": null,
-        "name": "lane"
+        "name": "lane",
+        "text": null
       },
       {
         "attributes": [],
@@ -491,7 +493,8 @@
           "polyline"
         ],
         "keypoints": null,
-        "name": "centerline"
+        "name": "centerline",
+        "text": null
       },
       {
         "attributes": [],
@@ -500,7 +503,8 @@
           "polyline_3d"
         ],
         "keypoints": null,
-        "name": "lane_3d"
+        "name": "lane_3d",
+        "text": null
       },
       {
         "attributes": [],
@@ -509,7 +513,8 @@
           "cuboid_3d"
         ],
         "keypoints": null,
-        "name": "car_3d"
+        "name": "car_3d",
+        "text": null
       },
       {
         "attributes": [],
@@ -518,7 +523,8 @@
           "obb"
         ],
         "keypoints": null,
-        "name": "ship"
+        "name": "ship",
+        "text": null
       },
       {
         "attributes": [],
@@ -527,7 +533,8 @@
           "mask"
         ],
         "keypoints": null,
-        "name": "road"
+        "name": "road",
+        "text": null
       },
       {
         "attributes": [],
@@ -556,7 +563,44 @@
             ]
           ]
         },
-        "name": "face"
+        "name": "face",
+        "text": null
+      },
+      {
+        "attributes": [
+          {
+            "default": null,
+            "kind": "string",
+            "name": "text",
+            "options": null,
+            "required": false
+          },
+          {
+            "default": null,
+            "kind": "boolean",
+            "name": "legible",
+            "options": null,
+            "required": false
+          },
+          {
+            "default": null,
+            "kind": "number",
+            "name": "order",
+            "options": null,
+            "required": false
+          }
+        ],
+        "color": null,
+        "geometries": [
+          "obb"
+        ],
+        "keypoints": null,
+        "name": "word",
+        "text": {
+          "legibility": "legible",
+          "reading_order": "order",
+          "transcription": "text"
+        }
       },
       {
         "attributes": [
@@ -573,7 +617,8 @@
           "classification_tag"
         ],
         "keypoints": null,
-        "name": "weather"
+        "name": "weather",
+        "text": null
       }
     ],
     "created_at": "2026-08-02T12:34:56.789012Z",

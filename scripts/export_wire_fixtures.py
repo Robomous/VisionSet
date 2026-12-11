@@ -62,6 +62,7 @@ from tests.fixtures.samples import (  # noqa: E402
     KEYPOINT_CLASS,
     POLYLINE_WITH_VISIBILITY,
     SCHEMA_VERSION,
+    TEXT_CLASS,
 )
 
 from visionset.inference.prelabel import (  # noqa: E402
@@ -183,6 +184,8 @@ def _schema() -> AnnotationSchema:
             LabelClass(name="road", geometries=(GeometryType.MASK,), color="#8c6bd1"),
             # The one class carrying a keypoint spec; every other class's is null.
             KEYPOINT_CLASS,
+            # The one class carrying a text designation; every other class's is null.
+            TEXT_CLASS,
             # An attribute with every optional at its default: not required, no
             # options, no default. `select` is the only kind that may carry
             # options, so this is the other side of `populated`'s attribute.

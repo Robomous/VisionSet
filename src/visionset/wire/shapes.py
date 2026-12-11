@@ -92,12 +92,20 @@ class KeypointSpec(TypedDict):
 
 
 @closed
+class TextSpec(TypedDict):
+    transcription: str
+    legibility: str | None
+    reading_order: str | None
+
+
+@closed
 class LabelClass(TypedDict):
     name: str
     geometries: list[str]
     color: str | None
     attributes: list[Attribute]
     keypoints: KeypointSpec | None
+    text: TextSpec | None
 
 
 @closed
@@ -126,6 +134,7 @@ class DraftLabelClass(TypedDict):
     color: str | None
     attributes: list[DraftAttribute]
     keypoints: KeypointSpec | None
+    text: TextSpec | None
 
 
 @closed

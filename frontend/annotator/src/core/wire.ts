@@ -96,6 +96,7 @@ import {
   type StoredAnnotation,
   type StoredGeometry,
   type SuggestedBy,
+  type TextSpec,
   type VertexVisibility,
 } from "./types";
 
@@ -211,6 +212,7 @@ const POLYLINE_OPTIONAL_KEYS = ["visibility"] as const;
 const VERTEX_VISIBILITIES: readonly number[] = Object.values(VERTEX_VISIBILITY);
 const MASK_KEYS = ["type", "size", "counts"] as const;
 const KEYPOINT_SPEC_REQUIRED_KEYS = ["names"] as const;
+const TEXT_SPEC_REQUIRED_KEYS = ["transcription"] as const;
 const CUBOID_KEYS = ["type", "center", "size", "yaw"] as const;
 const CLASSIFICATION_KEYS = ["type"] as const;
 
@@ -731,6 +733,26 @@ export function parseLabelClass(value: unknown): LabelClass {
       value["keypoints"] === undefined || value["keypoints"] === null
         ? null
         : parseKeypointSpec(value["keypoints"], name),
+    text:
+      value["text"] === undefined || value["text"] === null
+        ? null
+        : parseTextSpec(value["text"], name),
+  };
+}
+
+/** A class's text designation. Shape only: which attributes exist is the kernel's to check. */
+function parseTextSpec(value: unknown, className: string): TextSpec {
+  const what = `class ${className} text`;
+  if (!isRecord(value)) {
+    throw new WireFormatError(`${what} must be an object or null`);
+  }
+  allowUndeclaredKeys(value, TEXT_SPEC_REQUIRED_KEYS, what);
+  const optional = (field: string): string | null =>
+    value[field] === undefined ? null : requireNullableString(value[field], `${what} ${field}`);
+  return {
+    transcription: requireString(value["transcription"], `${what} transcription`),
+    legibility: optional("legibility"),
+    reading_order: optional("reading_order"),
   };
 }
 

@@ -121,8 +121,6 @@ from visionset.kernel.domain import (
     DepthOrigin,
     DepthRule,
     DraftAttribute,
-    DraftKeypointIndex,
-    DraftKeypointSpec,
     DraftLabelClass,
     ExecutorStatus,
     ExecutorVariable,
@@ -141,7 +139,6 @@ from visionset.kernel.domain import (
     ItemFailure,
     JobAction,
     KeypointsGeometry,
-    KeypointSpec,
     LabelClass,
     LabelKind,
     LabelPolicy,
@@ -253,6 +250,12 @@ from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.server.page import Page, T
+from visionset.server.spec_models import (
+    DraftKeypointSpecBody,
+    DraftTextSpecBody,
+    KeypointSpecBody,
+    TextSpecBody,
+)
 
 # Client-supplied labels on the wire. The domain refuses a blank name and
 # nothing longer, so without this a client could store a megabyte as a batch
@@ -672,42 +675,6 @@ class AttributeBody(BaseModel):
         )
 
 
-# Strict like the domain's own index, so `true` and `1.0` are refused rather than
-# read as 1 and 1.
-KeypointIndexBody = Annotated[int, Field(strict=True, ge=0)]
-
-
-# Request and response, for the reason above ``AttributeBody``.
-class KeypointSpecBody(BaseModel):
-    """The named points of a keypoints class, in order, and the edges joining them.
-
-    `names[i]` names point `i` of every keypoints annotation of the class, so an
-    annotation carries exactly one point per name, in this order. Names are
-    stripped, never blank, and unique ignoring case. `skeleton` lists undirected
-    edges as pairs of indices into `names`: an edge joins two different points
-    and no pair appears twice in either order. It says how the points are drawn
-    and constrains no coordinate.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    names: tuple[str, ...] = Field(min_length=1)
-    skeleton: tuple[tuple[KeypointIndexBody, KeypointIndexBody], ...] = ()
-
-    @model_validator(mode="after")
-    def _the_domain_accepts_it(self) -> Self:
-        # Parsing-time construction, for the reason in ``AttributeBody``.
-        self.to_domain()
-        return self
-
-    def to_domain(self) -> KeypointSpec:
-        return KeypointSpec(names=self.names, skeleton=self.skeleton)
-
-    @classmethod
-    def of(cls, spec: KeypointSpec) -> Self:
-        return cls(names=spec.names, skeleton=spec.skeleton)
-
-
 # Request and response, for the reason above ``AttributeBody``.
 class LabelClassBody(BaseModel):
     """One labelable class, and the geometries an annotation of it may carry."""
@@ -733,6 +700,9 @@ class LabelClassBody(BaseModel):
     # Null in a response for a class without a spec, the ``color`` precedent. Legal
     # only beside the keypoints geometry; the domain refuses it anywhere else.
     keypoints: KeypointSpecBody | None = None
+    # Null in a response for a class without a designation. Legal only on a class
+    # drawn as bbox, obb or polygon, naming attributes the class declares.
+    text: TextSpecBody | None = None
 
     @model_validator(mode="after")
     def _the_domain_accepts_it(self) -> Self:
@@ -747,6 +717,7 @@ class LabelClassBody(BaseModel):
             color=self.color,
             attributes=tuple(attribute.to_domain() for attribute in self.attributes),
             keypoints=None if self.keypoints is None else self.keypoints.to_domain(),
+            text=None if self.text is None else self.text.to_domain(),
         )
 
     @classmethod
@@ -759,6 +730,7 @@ class LabelClassBody(BaseModel):
             keypoints=None
             if label_class.keypoints is None
             else KeypointSpecBody.of(label_class.keypoints),
+            text=None if label_class.text is None else TextSpecBody.of(label_class.text),
         )
 
 
@@ -800,25 +772,6 @@ class DraftAttributeBody(BaseModel):
         )
 
 
-class DraftKeypointSpecBody(BaseModel):
-    """A keypoint spec somebody is still writing: names may be blank and edges may dangle.
-
-    Every rule `KeypointSpecBody` states is checked when the draft is published.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    names: tuple[str, ...] = ()
-    skeleton: tuple[tuple[DraftKeypointIndex, DraftKeypointIndex], ...] = ()
-
-    def to_domain(self) -> DraftKeypointSpec:
-        return DraftKeypointSpec(names=self.names, skeleton=self.skeleton)
-
-    @classmethod
-    def of(cls, spec: DraftKeypointSpec) -> Self:
-        return cls(names=spec.names, skeleton=spec.skeleton)
-
-
 class DraftLabelClassBody(BaseModel):
     """One class being written: a name that may be blank, shapes that may be none.
 
@@ -833,6 +786,7 @@ class DraftLabelClassBody(BaseModel):
     color: str | None = None
     attributes: tuple[DraftAttributeBody, ...] = ()
     keypoints: DraftKeypointSpecBody | None = None
+    text: DraftTextSpecBody | None = None
 
     def to_domain(self) -> DraftLabelClass:
         return DraftLabelClass(
@@ -841,6 +795,7 @@ class DraftLabelClassBody(BaseModel):
             color=self.color,
             attributes=tuple(attribute.to_domain() for attribute in self.attributes),
             keypoints=None if self.keypoints is None else self.keypoints.to_domain(),
+            text=None if self.text is None else self.text.to_domain(),
         )
 
     @classmethod
@@ -853,6 +808,7 @@ class DraftLabelClassBody(BaseModel):
             keypoints=None
             if declared.keypoints is None
             else DraftKeypointSpecBody.of(declared.keypoints),
+            text=None if declared.text is None else DraftTextSpecBody.of(declared.text),
         )
 
 

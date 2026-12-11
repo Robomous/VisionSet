@@ -113,6 +113,7 @@ from visionset.kernel.domain import (
     DraftAttribute,
     DraftKeypointSpec,
     DraftLabelClass,
+    DraftTextSpec,
     ExportCompatibility,
     ExportFileMapping,
     ExportPlan,
@@ -185,6 +186,7 @@ from visionset.kernel.domain import (
     Step,
     StepCompatibility,
     StepDraw,
+    TextSpec,
     ThumbnailBackfill,
     TrackDetail,
     TrackProposal,
@@ -310,6 +312,15 @@ def keypoint_spec(value: KeypointSpec | DraftKeypointSpec) -> shapes.KeypointSpe
     }
 
 
+def text_spec(value: TextSpec | DraftTextSpec) -> shapes.TextSpec:
+    """The attributes a text class designates as transcription, legibility and reading order."""
+    return {
+        "transcription": value.transcription,
+        "legibility": value.legibility,
+        "reading_order": value.reading_order,
+    }
+
+
 def label_class(value: LabelClass) -> shapes.LabelClass:
     """One class of a schema version. Also the *input* shape ``schema apply`` reads."""
     return {
@@ -320,6 +331,7 @@ def label_class(value: LabelClass) -> shapes.LabelClass:
         "color": value.color,
         "attributes": [attribute(a) for a in value.attributes],
         "keypoints": None if value.keypoints is None else keypoint_spec(value.keypoints),
+        "text": None if value.text is None else text_spec(value.text),
     }
 
 
@@ -358,6 +370,7 @@ def draft_label_class(value: DraftLabelClass) -> shapes.DraftLabelClass:
         "color": value.color,
         "attributes": [draft_attribute(a) for a in value.attributes],
         "keypoints": None if value.keypoints is None else keypoint_spec(value.keypoints),
+        "text": None if value.text is None else text_spec(value.text),
     }
 
 

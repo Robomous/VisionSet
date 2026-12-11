@@ -6,6 +6,11 @@ decision, not a feature: nothing here makes OCR supported. `LabelKind.TEXT` in
 [`kernel/domain/preprocessing_compatibility.py`](../../../../src/visionset/kernel/domain/preprocessing_compatibility.py)
 stays a gated kind that no geometry carries, and the support pages keep saying so.
 
+Status note: the schema field now exists as `LabelClass.text`
+([#1713](https://github.com/Robomous/VisionSet/issues/1713), see
+[Text regions](../../schemas.md#text-regions)), which settles its name and shape. Nothing else in
+this record changes.
+
 ## The rule
 
 **A text region is an existing 2D geometry, and its transcription is a per-annotation

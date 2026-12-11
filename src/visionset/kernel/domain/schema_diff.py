@@ -303,6 +303,8 @@ def _class_changes(before: LabelClass, after: LabelClass) -> Iterator[SchemaChan
     if GeometryType.KEYPOINTS in old_geometries & new_geometries:
         yield from _keypoint_spec_changes(before, after)
 
+    yield from _text_spec_changes(before, after)
+
     old = {attribute.name: attribute for attribute in before.attributes}
     new = {attribute.name: attribute for attribute in after.attributes}
 
@@ -364,6 +366,33 @@ def _keypoint_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[Sc
             kind=ChangeKind.ADDITIVE,
             label_class=after.name,
             detail=f"keypoint skeleton changed on class {after.name!r}",
+        )
+
+
+def _text_spec_changes(before: LabelClass, after: LabelClass) -> Iterator[SchemaChange]:
+    # A designation is read, never validated against stored values, so changing
+    # one strands nothing: the attributes keep their values and every annotation
+    # stays valid. Deleting or retyping the attribute is judged as any attribute.
+    old, new = before.text, after.text
+    if old == new:
+        return
+    roles = ("transcription", "legibility", "reading_order")
+    for role in roles:
+        was = None if old is None else getattr(old, role)
+        now = None if new is None else getattr(new, role)
+        if was == now:
+            continue
+        if was is None:
+            detail = f"attribute {now!r} designated as the {role} of class {after.name!r}"
+        elif now is None:
+            detail = f"attribute {was!r} is no longer the {role} of class {after.name!r}"
+        else:
+            detail = f"the {role} of class {after.name!r} moved from {was!r} to {now!r}"
+        yield SchemaChange(
+            kind=ChangeKind.ADDITIVE,
+            label_class=after.name,
+            attribute=was if now is None else now,
+            detail=detail,
         )
 
 
