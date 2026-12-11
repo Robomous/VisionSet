@@ -296,7 +296,7 @@ a deliberate manual run, because each costs minutes or needs its own install.
 | Inference smoke (the default runtime) | `uv sync` then `VISIONSET_REQUIRE_LOCAL_INFERENCE=1 uv run pytest tests/inference tests/architecture/test_optional_runtime.py tests/server/test_inference.py tests/server/test_suggest.py tests/cli/test_inference_commands.py tests/jobs/test_weights_job.py -rs`. The **with-runtime** half of the matrix — see [the two halves](#the-two-halves-of-the-inference-matrix) below. The runtime is a default dependency, so a plain `uv sync` already has it (roughly 3 GB of CUDA wheels on Linux x86_64); CI's `inference-smoke` job runs it | — CI |
 | Tracking smoke (mlflow extra) | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW=1 uv run pytest tests/tracking tests/jobs/test_job_tracking.py tests/jobs/test_job_tracking_spawn.py tests/architecture/test_optional_runtime.py tests/architecture/test_kernel_purity.py -rs`, and `uv sync` again afterwards. The tests that need the MLflow client skip on a base install; this runs them against a loopback server of their own. See [tracking.md](docs/content/tracking.md) | — CI |
 | Tracking against a real server | `uv sync --extra mlflow` then `VISIONSET_REQUIRE_MLFLOW_SERVER=1 uv run pytest tests/tracking/test_tracking_real_server.py -rs`. Needs Docker: it starts the `mlflow` profile of `docker/compose.yaml` under a throwaway project name, on a free loopback port, and removes it and its volume afterwards. Covers run status, metrics and tags read back through MLflow's own client, and basic, bearer and client-certificate authentication over TLS through a proxy with a certificate generated for the run. Skips without the variable; with it, a missing Docker or client fails | — CI (`tracking-smoke`, one Python) |
-| Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it, then runs one workflow, REST auth, import consent and a queued-job cancel through the installed wheel. The build writes `dist/SHA256SUMS`, which the tests and `wheel-python-versions` verify. Opt-in locally (it costs about a minute); CI's `wheel build` job builds and uploads the artifact, and `wheel` installs that artifact and runs the tests | — CI |
+| Wheel (build, install, serve) | `bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging` — builds the UI into `_static/`, builds the wheel, installs it in a fresh venv and serves `/app/` from it, then runs one workflow, REST auth, import consent and a queued-job cancel through the installed wheel, under the [size ceiling](#the-wheel-size-ceiling). The build writes `dist/SHA256SUMS`, which the tests and `wheel-python-versions` verify. Opt-in locally (it costs about a minute); CI's `wheel build` job builds and uploads the artifact, and `wheel` installs that artifact and runs the tests | — CI |
 | The 30-minute flow | `uv run python examples/thirty_minute_flow.py` — the vision document's success metric end to end. CI's `30-minute flow (wheel, end to end)` job runs it from the **installed wheel** in an empty venv, with `ultralytics` required there | — CI |
 | Version sync | `pnpm version:check` | `generated` |
 | OpenAPI contract | `uv run python scripts/export_openapi.py` (commit the diff) | `generated` |
@@ -461,6 +461,20 @@ backend is still resolved under the cool-down by `scripts/cooldown.sh`.
 
 CI's `wheel build` job runs it and uploads `dist/*` from every build, so there is always
 something installable to hand somebody.
+
+#### The wheel size ceiling
+
+`MAX_WHEEL_BYTES` in `tests/packaging/test_wheel.py` bounds everything in the wheel except the
+ONNX Runtime payload, which has its own `MAX_ORT_BYTES`. It guards megabyte-sized accidents (a
+dependency tree, a test corpus, a virtualenv, a workspace), not ordinary growth, so it carries
+about 5% headroom. A feature pull request does not edit it. The release-preparation pull request
+re-bases it to about 5% over the then-current compressed size, rounded up to a KiB multiple;
+`FORBIDDEN` and `MAX_ORT_BYTES` are not part of that re-base. If a pull request fails the check
+because it genuinely needs a large addition, that is a decision for review, not a bump.
+
+Every wheel job writes the size, ceiling, headroom and the largest directories to its job summary
+(`scripts/wheel_size_report.py`), and annotates a warning when the headroom falls under 1%. The
+report never fails the build.
 
 ### The release gate
 

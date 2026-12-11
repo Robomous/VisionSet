@@ -929,6 +929,11 @@ jobs:
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
 
+      # Reports, never fails: the ceiling itself is `tests/packaging`'s to enforce.
+      - name: Report the wheel size against its ceiling
+        continue-on-error: true
+        run: python3 scripts/wheel_size_report.py dist/*.whl
+
       # The dev environment and the clean venvs `tests/packaging` builds leave the
       # inference runtime out: they prove the wheel installs and serves, and the
       # runtime is gigabytes the installs would repeat. The step after the tests
