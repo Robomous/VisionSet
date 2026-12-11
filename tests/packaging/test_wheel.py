@@ -85,7 +85,10 @@ from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_pat
 #: Raised from 2976 to 2992 KiB for OCR text regions (#1713): the wheel measured 3058610
 #: bytes, 11186 bytes over the old ceiling, from the ICDAR 2015 format, the text-region
 #: judgment, the recognition task and the editor control.
-MAX_WHEEL_BYTES = 2992 * 1024
+#: Raised from 2992 to 3008 KiB for positive and negative examples (#1733): the change adds
+#: 7033 bytes to a wheel built without the UI, which puts the full wheel near 3065643 bytes,
+#: 1835 bytes over the old ceiling, from the example module and its service.
+MAX_WHEEL_BYTES = 3008 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.

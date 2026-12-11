@@ -455,7 +455,7 @@ def test_a_3d_label_on_a_scan_with_no_frame_is_refused_by_the_write_funnel(
     with scans.workspace.unit_of_work() as uow:
         uow.assets.update(orphan)
         with pytest.raises(CalibrationMissing, match="no source"):
-            annotation_service._require_geometry_on_asset(uow, _car(asset_id=orphan.id))
+            annotation_service.require_geometry_on_asset(uow, _car(asset_id=orphan.id))
 
 
 def test_a_hostile_scan_is_one_corrupt_file_and_leaves_no_blob(scans: Scans) -> None:
