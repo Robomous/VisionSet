@@ -552,6 +552,15 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "depth": None,
             },
             {
+                "name": "yolo-depth",
+                "lossy": True,
+                "geometries": [],
+                "degraded_geometries": [],
+                "modalities": ["image"],
+                "targets": ["yolo-depth", "yolo26-depth"],
+                "depth": "exact",
+            },
+            {
                 "name": "yolo-obb",
                 "lossy": True,
                 "geometries": ["obb"],
@@ -571,7 +580,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "depth": None,
             },
         ],
-        "total": 27,
+        "total": 28,
     }
 
 

@@ -74,7 +74,7 @@ evidence ids and no `target` report.
   and MCP, never as a pre-label. The browser views a map, on a linear ramp over the full range of its valid
   pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit,
   attach or estimate one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview
-  shows no depth map, and no trainer target lists `depth`. Depth maps are handled in pure Python,
+  shows no depth map, and one trainer target lists `depth`, `yolo26-depth`. Depth maps are handled in pure Python,
   without an array library, so attaching, converting, resampling and exporting a large map is slow,
   and no timing is claimed. See [the
   decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md).
@@ -136,12 +136,16 @@ evidence ids and no `target` report.
   writes outside the annotation undo stack. Tracking availability follows the page's per-frame
   viewing rule because the wire declares no tracking capability. Real-model evidence is D-FINE
   on CPU and CUDA, run on demand and never in CI.
-- **Depth maps read and write z-depth in metres only.** `depth-tiff` is exact; `kitti-depth`
-  quantises to within 1/512 m, writes a distance its 16-bit counts cannot hold as no measurement,
-  and asks consent. An import refuses a map measured along the ray, because an asset the import
-  creates has no calibration to convert it with; attach such a map to a calibrated asset instead.
-  Each format's reader is test-local, and no KITTI tool has read an export. See
-  [releases](releases.md#the-depth-formats).
+- **Depth maps read and write z-depth in metres only.** `depth-tiff` and `yolo-depth` are exact;
+  `kitti-depth` quantises to within 1/512 m, writes a distance its 16-bit counts cannot hold as no
+  measurement, and asks consent. An import refuses a map measured along the ray, because an asset
+  the import creates has no calibration to convert it with; attach such a map to a calibrated asset
+  instead. The `depth-tiff` and `kitti-depth` readers are test-local, and no KITTI tool has read an
+  export. `yolo-depth` is the one trainer layout: Ultralytics loads it and trains its YOLO26 depth
+  model one epoch on it in CI, a smoke and not a quality claim. That trainer counts a distance of
+  0.001 m or less as no measurement, and its validator scores only distances under 100 m unless
+  the `data.yaml` sets `max_depth`, which the export does not write. `yolo-depth` has no importer.
+  See [releases](releases.md#the-depth-formats).
 - **Every export format that loses something says so before it writes.** Run
   `visionset export --check`, or call `check_export`, to read what would be dropped or degraded.
   Writing then needs a deliberate `--allow-lossy` or `allow_lossy`. See

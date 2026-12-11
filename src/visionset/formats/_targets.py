@@ -35,7 +35,12 @@ ULTRALYTICS_HINTS: Final = PreprocessingHints(
 
 
 def ultralytics_target(
-    name: str, label: str, tasks: frozenset[Task], geometries: frozenset[GeometryType]
+    name: str,
+    label: str,
+    tasks: frozenset[Task],
+    geometries: frozenset[GeometryType],
+    *,
+    depth: bool = False,
 ) -> ExportTarget:
     """One Ultralytics YOLO model, with the tasks its export is written for."""
     return ExportTarget(
@@ -44,6 +49,7 @@ def ultralytics_target(
         family=TargetFamily.ULTRALYTICS_YOLO,
         tasks=tasks,
         supported_geometries=geometries,
+        carries_depth=depth,
         hints=ULTRALYTICS_HINTS,
     )
 

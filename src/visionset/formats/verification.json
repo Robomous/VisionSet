@@ -691,6 +691,26 @@
         "notes": "Segmentation masks in a VOC source are reported as a geometry loss."
       }
     },
+    "yolo-depth": {
+      "task": "depth estimation",
+      "dialects": [
+        "Ultralytics depth: one 2D little-endian float32 NPY of z-depth metres per picture under depth/<fold>, NaN for no measurement, beside images/<fold>, with a data.yaml and a depth.json descriptor"
+      ],
+      "export": {
+        "lossy": true,
+        "geometries": [],
+        "degraded_geometries": [],
+        "modalities": ["image"],
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_depth_formats.py::test_yolo_depth_writes_the_ultralytics_depth_layout", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_depth_formats.py::test_an_independent_npy_reader_sees_the_stored_metres_bit_for_bit", "gate": "python", "reader": "test-local NPY header and byte reader, no numpy", "external": false},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_roundtrip.py::test_ultralytics_reads_the_depth_export_as_the_stored_metres", "gate": "format-smoke", "reader": "ultralytics DepthDataset", "external": true, "requires": "yolo"},
+          {"kind": "independent_reader", "test": "tests/formats/test_ultralytics_train_smoke.py::test_ultralytics_trains_one_epoch_on_the_depth_export", "gate": "format-smoke", "reader": "ultralytics trainer", "external": true, "requires": "yolo"}
+        ],
+        "notes": "Writes depth maps and pictures, no label: a release's labels are reported dropped. Lossless for the depth map. ultralytics' DepthDataset reads every map back as the stored float32 metres, and its trainer trains one epoch on the export in CI, from a yaml-built yolo26n-depth model on CPU. Its loss and metrics count 0.001 m or less as no measurement, which format_notes names. No importer."
+      },
+      "import": null
+    },
     "yolo-obb": {
       "task": "oriented object detection",
       "dialects": [

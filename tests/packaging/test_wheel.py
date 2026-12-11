@@ -345,6 +345,7 @@ def test_the_installed_command_finds_every_exporter(installed: Path) -> None:
         "tusimple",
         "ultralytics",
         "voc",
+        "yolo-depth",
         "yolo-obb",
         "yolov5-yaml",
     ]

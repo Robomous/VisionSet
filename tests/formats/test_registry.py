@@ -100,6 +100,7 @@ YOLO_TARGETS = {
     "yolo12-obb": {Task.OBB},
     "yolo11-obb": {Task.OBB},
     "yolov8-obb": {Task.OBB},
+    "yolo26-depth": {Task.DEPTH},
 }
 
 
@@ -115,10 +116,15 @@ def test_the_yolo_targets_are_exactly_these_with_these_tasks() -> None:
 
 
 def test_every_task_a_target_lists_is_fed_by_a_geometry_it_carries() -> None:
-    """A task no carried geometry feeds, such as ``obb`` without rotated boxes, is never listed."""
+    """A task no carried geometry feeds, such as ``obb`` without rotated boxes, is never listed.
+
+    ``depth`` is fed by depth maps, which are not a geometry.
+    """
     for plugin in exporters().values():
         for target in plugin.targets:
             fed = {task for one in target.supported_geometries for task in GEOMETRY_TASKS[one]}
+            if target.carries_depth:
+                fed.add(Task.DEPTH)
             assert target.tasks <= fed, (target.name, target.tasks - fed)
 
 

@@ -1088,12 +1088,14 @@ The catalog this build ships, generated from the declarations by
 | `tfrecord` | tfrecord | `other` | `tfrecord` | — | bbox | — | — |
 | `tusimple` | tusimple | `other` | `tusimple` | — | polyline | — | — |
 | `voc` | voc | `other` | `voc` | — | bbox | — | — |
+| `yolo-depth` | yolo-depth | `other` | `yolo-depth` | — | depth map | — | — |
 | `yolo-obb` | yolo-obb | `other` | `yolo-obb` | — | obb | — | — |
 | `yolo11` | YOLO11 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
 | `yolo11-obb` | YOLO11-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolo12` | YOLO12 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
 | `yolo12-obb` | YOLO12-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolo26` | YOLO26 | `ultralytics-yolo` | `ultralytics` | classify, detect, pose, segment | bbox, classification_tag, keypoints, polygon | 640×640 | letterbox |
+| `yolo26-depth` | YOLO26-Depth | `ultralytics-yolo` | `yolo-depth` | depth | depth map | 640×640 | letterbox |
 | `yolo26-obb` | YOLO26-OBB | `ultralytics-yolo` | `yolo-obb` | obb | obb | 640×640 | letterbox |
 | `yolov10` | YOLOv10 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
 | `yolov3` | YOLOv3 | `ultralytics-yolo` | `ultralytics` | detect | bbox | 640×640 | letterbox |
@@ -1108,7 +1110,8 @@ The catalog this build ships, generated from the declarations by
 
 `tasks` is the trainer's vocabulary cut to what an export for the target serves: every task it
 lists is fed by a geometry it carries, and a test holds that for every installed target. So a
-trainer's task no format writes for is not listed: `semantic` and `depth` appear on no target, and
+trainer's task no format writes for is not listed: `semantic` appears on no target, `depth` only
+on `yolo26-depth`, which [`yolo-depth`](#the-depth-formats) writes, and
 the `obb` task of the YOLOv8, 11, 12 and 26 trainers is served by their own targets, `yolov8-obb`,
 `yolo11-obb`, `yolo12-obb` and `yolo26-obb`, which [`yolo-obb`](#the-rotated-box-formats) writes,
 rather than by `yolov8`, `yolo11`, `yolo12` and `yolo26`, which the `ultralytics` dialect writes
@@ -1501,13 +1504,14 @@ colour-encoded masks are not written.
 
 ### The depth formats
 
-`depth-tiff` and `kitti-depth` write an image's
+`depth-tiff`, `kitti-depth` and `yolo-depth` write an image's
 [depth map](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) beside
-its picture: `images/<fold>/<hash>.<ext>`, `depth/<fold>/<hash>.tiff` or `.png` for each picture
-carrying one, a `<fold>.txt` split list naming each picture and its depth map, and `depth.json` at
+its picture: `images/<fold>/<hash>.<ext>`, `depth/<fold>/<hash>.tiff`, `.png` or `.npy` for each
+picture carrying one, a `<fold>.txt` split list naming each picture and its depth map
+(`yolo-depth` writes none), and `depth.json` at
 the top stating the unit (`m`), the axis (`z`), the encoding, and each map's `sources` and
 `origins` (`measured`, `imported` or `estimated`) by its path, which the
-[importers](import.md#formats) read back. Neither writes a label: a release's labels are reported
+[importers](import.md#formats) of the first two read back. None writes a label: a release's labels are reported
 dropped and ask consent, and a release holding a depth map is not refused as writing none. Their
 target declares `carries_depth` instead of a geometry, and `GET /formats`, `GET /formats/matrix`
 and `GET /export-targets` carry the same fact as `depth`.
@@ -1520,6 +1524,19 @@ and `GET /export-targets` carry the same fact as `depth`.
   no measurement; `depth.json` counts those pixels per map under `visionset.unrepresentable_pixels`
   and `format_notes` names how many maps hold one. The report names `depth_precision` in
   `uncarried`, so an export needs consent.
+- `yolo-depth` is the layout Ultralytics' depth trainer reads, and its target `yolo26-depth` is the
+  one target listing the `depth` task. Each map is a 2D little-endian `float32` NPY of the stored
+  metres, NaN where nothing was measured, which Ultralytics reads as its own `0`; it is exact, so
+  nothing asks consent but the labels it drops. A `data.yaml` names the folds as `train`, `val` and
+  `test` image directories and the single class `depth`, and no `<fold>.txt` is written, because
+  Ultralytics reads a split list as pictures only. A picture with no map is written and the trainer
+  skips it; `format_notes` counts such pictures, and maps holding a distance of 0.001 m or less,
+  which Ultralytics' loss and metrics count as no measurement. No `max_depth` is written, so its
+  validator scores distances under its default 100 m. Ultralytics' `DepthDataset` reads every map
+  back as the stored metres and its trainer trains a YOLO26 depth model one epoch on the export in
+  CI ([`test_ultralytics_roundtrip.py`](../../tests/formats/test_ultralytics_roundtrip.py),
+  [`test_ultralytics_train_smoke.py`](../../tests/formats/test_ultralytics_train_smoke.py)). It has
+  no importer.
 
 A pre-processing recipe carries each map with its picture, nearest-neighbour, through every step
 whose depth rule says how, and each written file, a variant included, gets its own map under its own
