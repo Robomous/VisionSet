@@ -41,7 +41,7 @@
  * and then emptying the field writes `""`, a reading that says nothing, while the clear button
  * removes the key, which says the region is not read yet. A line under the field names which
  * of the two, or *Unreadable*, the region is in. Unreadable never writes or clears the
- * transcription. A select legibility is not interpreted and stays an ordinary select.
+ * transcription.
  *
  * ## The keyboard
  *

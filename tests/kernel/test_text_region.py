@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Literal
 
 import pytest
 
@@ -17,16 +16,11 @@ from visionset.kernel.domain import (
 
 def _word(
     legibility: str | None = "legible",
-    kind: Literal["boolean", "select"] = "boolean",
     order: str | None = "order",
 ) -> LabelClass:
     attributes = [Attribute(name="text", kind="string")]
     if legibility is not None:
-        attributes.append(
-            Attribute(
-                name=legibility, kind=kind, options=("yes", "no") if kind == "select" else None
-            )
-        )
+        attributes.append(Attribute(name=legibility, kind="boolean"))
     if order is not None:
         attributes.append(Attribute(name=order, kind="number"))
     return LabelClass(
@@ -91,14 +85,6 @@ def test_a_boolean_is_never_a_reading_order() -> None:
 
     assert reading is not None
     assert reading.reading_order is None
-
-
-def test_a_select_legibility_names_no_unreadable_option() -> None:
-    reading = read_text_region(_word(kind="select"), {"legible": "no"})
-
-    assert reading is not None
-    assert reading.legible is None
-    assert reading.needs_transcription
 
 
 def test_roles_the_class_does_not_designate_read_as_absent() -> None:

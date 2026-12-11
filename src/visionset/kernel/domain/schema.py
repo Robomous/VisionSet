@@ -222,7 +222,6 @@ class KeypointSpec(BaseModel):
 _TEXT_GEOMETRIES: Final[frozenset[GeometryType]] = frozenset(
     {GeometryType.BBOX, GeometryType.OBB, GeometryType.POLYGON}
 )
-_LEGIBILITY_KINDS: Final[frozenset[str]] = frozenset({"boolean", "select"})
 
 
 class TextSpec(BaseModel):
@@ -230,9 +229,9 @@ class TextSpec(BaseModel):
 
     Each field names an attribute declared on the same class. ``transcription``
     names the ``string`` attribute holding what the region reads; an empty string
-    is a valid reading. ``legibility`` names a ``boolean`` or ``select`` attribute
-    that says whether the region could be read, which is how an unreadable or
-    ignore-in-training region is expressed, never by an empty transcription.
+    is a valid reading. ``legibility`` names a ``boolean`` attribute, true for a
+    legible region and false for an unreadable or ignore-in-training one, which is
+    never expressed by an empty transcription.
     ``reading_order`` names a ``number`` attribute. The three names are distinct.
 
     The designation is pinned with the schema version. Nothing reads it yet.
@@ -368,7 +367,7 @@ class LabelClass(BaseModel):
         by_name = {attribute.name: attribute for attribute in self.attributes}
         for role, name, allowed in (
             ("transcription", spec.transcription, {"string"}),
-            ("legibility", spec.legibility, _LEGIBILITY_KINDS),
+            ("legibility", spec.legibility, {"boolean"}),
             ("reading order", spec.reading_order, {"number"}),
         ):
             if name is None:
@@ -381,10 +380,15 @@ class LabelClass(BaseModel):
                     f"the same version to rename or delete that attribute"
                 )
             if declared.kind not in allowed:
+                hint = (
+                    "; true means legible and false means unreadable, which a select cannot say"
+                    if role == "legibility"
+                    else ""
+                )
                 raise ValueError(
                     f"class {self.name!r} names {name!r} as its {role} attribute, which must be "
-                    f"{' or '.join(sorted(allowed))} and is a {declared.kind}. Change or remove "
-                    f"the class's text designation in the same version to retype it"
+                    f"{' or '.join(sorted(allowed))} and is a {declared.kind}{hint}. Change or "
+                    f"remove the class's text designation in the same version to retype it"
                 )
         return self
 

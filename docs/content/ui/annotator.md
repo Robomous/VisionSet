@@ -386,9 +386,7 @@ value `""`) and, for an unreadable region, *Unreadable: no reading needed*. Typi
 emptying the field writes `""`, an empty reading, while the clear `×` removes the key, which is
 the one place an emptied string is not a cleared attribute. The switch sits over a **boolean**
 legibility attribute and is its inverse: on writes `false`, off writes `true` (*Legible*), and an
-absent key reads *Not judged*. It never writes or clears the transcription. A select legibility
-is not interpreted, because the schema names no option that means unreadable, and renders as an
-ordinary select. A row says `empty` or `unreadable` on its values line, and a region that is
+absent key reads *Not judged*. It never writes or clears the transcription. A row says `empty` or `unreadable` on its values line, and a region that is
 unread and not unreadable carries a *Needs a transcription* mark in its status and *Not read
 yet* in the form's head, which is how a region proposed by a model without a reading waits for a
 person: correcting it is the same field, with the same undo step. The mark is information only,

@@ -21,9 +21,7 @@ class TextReading:
     ``transcription`` is ``None`` when the region has not been read, and ``""`` when it was
     read and says nothing: the two are different answers. ``legible`` is ``False`` for an
     unreadable region, ``True`` for one judged legible, and ``None`` when nobody said or the
-    class cannot say it. Only a boolean legibility attribute is interpreted: a select names
-    no option that means unreadable, so it reads as ``None`` and an unreadable region of such a
-    class is not recognised here.
+    class designates no legibility attribute.
     """
 
     transcription: str | None

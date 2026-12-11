@@ -79,8 +79,11 @@ def test_the_transcription_alone_is_a_designation() -> None:
     assert declared.text.reading_order is None
 
 
-def test_a_select_may_be_the_legibility() -> None:
-    assert _word(TextSpec(transcription="text", legibility="quality")).text is not None
+def test_a_select_cannot_be_the_legibility() -> None:
+    with pytest.raises(
+        ValidationError, match="must be boolean and is a select.*which a select cannot say"
+    ):
+        _word(TextSpec(transcription="text", legibility="quality"))
 
 
 def test_names_are_stripped_and_matched_exactly() -> None:
@@ -96,7 +99,7 @@ def test_names_are_stripped_and_matched_exactly() -> None:
         (TextSpec(transcription="text", legibility="missing"), "'missing' as its legibility"),
         (TextSpec(transcription="text", reading_order="missing"), "'missing' as its reading"),
         (TextSpec(transcription="legible"), "must be string and is a boolean"),
-        (TextSpec(transcription="text", legibility="order"), "must be boolean or select"),
+        (TextSpec(transcription="text", legibility="order"), "must be boolean and is a number"),
         (TextSpec(transcription="text", reading_order="legible"), "must be number"),
     ],
 )

@@ -3,8 +3,7 @@
  *
  * The same rule as the kernel's `read_text_region`: a transcription is a string attribute, an
  * empty string is a reading, an absent key is no reading yet, and an unreadable region is one
- * whose boolean legibility attribute is `false` — never an empty transcription. A select
- * legibility names no option that means unreadable, so it is not interpreted.
+ * whose boolean legibility attribute is `false` — never an empty transcription.
  */
 
 import type { Annotation, AttributeValue, LabelClass } from "../types";

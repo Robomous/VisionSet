@@ -324,8 +324,9 @@ naming attributes the same class declares:
 ```
 
 - `transcription` (required) names a `string` attribute. An empty string is a valid reading.
-- `legibility` (optional) names a `boolean` or `select` attribute. An unreadable or
-  ignore-in-training region is one whose legibility attribute says so, never an empty transcription.
+- `legibility` (optional) names a `boolean` attribute: `true` is legible and `false` is an
+  unreadable or ignore-in-training region, never an empty transcription. A `select` cannot say
+  which option means unreadable, so a select legibility is refused.
 - `reading_order` (optional) names a `number` attribute.
 - The three names are different attributes, and each must exist on the class with the kind it needs.
 - A class that also accepts `mask`, `keypoints` or any other geometry cannot carry `text`.
@@ -337,9 +338,8 @@ release whose classes designate text is manifest version 18.
 
 **How the designation is read.** The kernel's `read_text_region` is the one reading of a
 region's attributes: a transcription is `None` when unread and `""` when read as empty, a region is
-unreadable only when a **boolean** legibility attribute is `false`, and a region awaits a reading
-when it is unread and not unreadable. A select legibility names no option that means unreadable, so
-it is not interpreted. A region marked unreadable is not forced to carry a transcription unless the
+unreadable only when its boolean legibility attribute is `false`, and a region awaits a reading
+when it is unread and not unreadable. A region marked unreadable is not forced to carry a transcription unless the
 schema itself makes that attribute `required`. REST, the CLI and MCP read and write all of it
 through the ordinary `attributes` of an annotation, with no operation of their own, and the browser
 editor adds a transcription field, an unreadable switch and a *Needs a transcription* mark
