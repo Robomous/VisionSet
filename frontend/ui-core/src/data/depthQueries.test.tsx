@@ -268,5 +268,6 @@ describe("depth prose", () => {
   it("describes each loss kind", () => {
     expect(depthLossProse({ kind: "ray_to_z", reason: "r" })).toMatch(/camera axis/);
     expect(depthLossProse({ kind: "integer_counts", reason: "r" })).toMatch(/metres/);
+    expect(depthLossProse({ kind: "model_resampled", reason: "r" })).toMatch(/resampled onto the picture/);
   });
 });

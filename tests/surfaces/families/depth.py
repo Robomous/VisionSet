@@ -39,6 +39,8 @@ from visionset.kernel.domain import (
     ConnectionSetupState,
     ConnectionType,
     DepthConvention,
+    DepthLoss,
+    DepthLossKind,
     InferenceConnection,
     encode_depth,
 )
@@ -109,7 +111,8 @@ def serve_depth_estimator(monkeypatch: pytest.MonkeyPatch) -> None:
         "_REGISTERED",
         [Discovery(providers={"test-depth": DepthDriver(declaration())}, skipped=())],
     )
-    pool = Pool(Estimator(WIDTH, HEIGHT))
+    resampled = DepthLoss(kind=DepthLossKind.MODEL_RESAMPLED, reason="answered at 2 by 2")
+    pool = Pool(Estimator(WIDTH, HEIGHT, conversions=(resampled,)))
     monkeypatch.setattr("visionset.inference.depth.resident", lambda: pool)
 
 
@@ -464,7 +467,7 @@ SCENARIOS: tuple[Scenario, ...] = (
         NO_SDK,
         prepare=with_depth_connections,
         expected={
-            "losses": [],
+            "losses": ["model_resampled"],
             "depth.source": f"{MODEL}@{REVISION}",
             "depth.width": WIDTH,
             "depth.height": HEIGHT,

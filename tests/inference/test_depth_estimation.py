@@ -79,8 +79,9 @@ def curated(depth: DepthDeclaration | None) -> CuratedModel:
 
 
 class Estimator:
-    def __init__(self, width: int, height: int) -> None:
+    def __init__(self, width: int, height: int, conversions: tuple[DepthLoss, ...] = ()) -> None:
         self.size = (width, height)
+        self.conversions = conversions
         self.asked: list[PredictionRequest] = []
 
     def estimate_depth(self, request: PredictionRequest) -> Iterator[AssetDepthEstimate]:
@@ -92,6 +93,7 @@ class Estimator:
                 asset_id=target.asset_id,
                 model_ref=f"{MODEL}@{REVISION}",
                 depth=DepthRaster(width=width, height=height, values=values),
+                conversions=self.conversions,
             )
 
 

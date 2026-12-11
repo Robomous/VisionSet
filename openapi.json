@@ -4063,7 +4063,7 @@
         "type": "object"
       },
       "DepthAttachmentOut": {
-        "description": "The depth map an attach stored; `losses` is empty when it holds the supplied values.",
+        "description": "The depth map an attach or estimate stored, and each conversion it made, if any.",
         "properties": {
           "depth": {
             "$ref": "#/components/schemas/AssetDepthOut"

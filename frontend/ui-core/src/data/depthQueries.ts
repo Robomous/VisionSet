@@ -42,6 +42,8 @@ export const DEPTH_NOT_FOUND = "DEPTH_NOT_FOUND";
 const LOSS_PROSE: Record<components["schemas"]["DepthLossKind"], string> = {
   ray_to_z: "Distances along each ray were converted to depth along the camera axis.",
   integer_counts: "Integer counts were converted to metres, so the map keeps only that resolution.",
+  model_resampled:
+    "The model's answer was resampled onto the picture, so a pixel on an edge between near and far may hold a distance between the two.",
 };
 
 /** What one conversion gave up, in words. */

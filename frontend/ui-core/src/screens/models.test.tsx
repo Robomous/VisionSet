@@ -784,9 +784,9 @@ it("shows an offer this build has no name for as its raw values, never dropped",
       <ConnectionRow
         connection={connection({
           setup_state: "ready",
-          capabilities: ["depth_estimate"],
-          produces: ["depth_map"] as unknown as Connection["produces"],
-          offers: [{ task: "depth", prompt: "depth_estimate", produces: ["depth_map"], modality: "image" }] as never,
+          capabilities: ["flow_estimate"],
+          produces: ["flow_map"] as unknown as Connection["produces"],
+          offers: [{ task: "flow", prompt: "flow_estimate", produces: ["flow_map"], modality: "image" }] as never,
         })}
         onOpen={() => undefined}
       />,
@@ -797,7 +797,7 @@ it("shows an offer this build has no name for as its raw values, never dropped",
     within(shown)
       .getAllByTestId("ability-label")
       .map((label) => label.textContent),
-  ).toEqual(["depth depth_estimate"]);
+  ).toEqual(["flow flow_estimate"]);
 });
 
 it("puts each origin's logo at the start of its weights, named plainly", async () => {

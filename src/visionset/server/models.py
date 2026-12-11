@@ -1408,7 +1408,7 @@ class DepthEstimateRequest(BaseModel):
 
 
 class DepthAttachmentOut(BaseModel):
-    """The depth map an attach stored; `losses` is empty when it holds the supplied values."""
+    """The depth map an attach or estimate stored, and each conversion it made, if any."""
 
     depth: AssetDepthOut
     losses: list[DepthLossOut]
