@@ -304,6 +304,11 @@ class AssetDepthRow(Base):
     max_depth_m: Mapped[float | None] = mapped_column(Float, nullable=True)
     source: Mapped[str | None] = mapped_column(String, nullable=True)
     created_at: Mapped[str] = mapped_column(String, nullable=False)
+    #: ``measured``, ``imported`` or ``estimated``: what the writing service
+    #: recorded. Last because migration 37 adds it by ``ALTER TABLE``; the server
+    #: default exists only so that ``ADD COLUMN`` can be ``NOT NULL``, and the
+    #: migration backfills every row it finds.
+    origin: Mapped[str] = mapped_column(String, nullable=False, server_default="imported")
 
 
 class AssetRow(Base):
@@ -726,6 +731,10 @@ class ReleaseRow(Base):
     #: ``ALTER TABLE``; NULL is a row written before the column existed, when no
     #: manifest could record consent, and reads back as 0.
     unreviewed_asset_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    #: How many assets the manifest's ``excluded_estimated_depth`` names. Added
+    #: by migration 37; NULL is a row written before it, when no publish could
+    #: exclude depth, and reads back as 0.
+    excluded_estimated_depth_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
 class PreprocessingRecipeRow(Base):

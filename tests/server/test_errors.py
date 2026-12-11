@@ -184,6 +184,7 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "DepthNotApplicable": (409, "DEPTH_NOT_APPLICABLE"),
     "DepthNotFound": (404, "DEPTH_NOT_FOUND"),
     "DepthResolutionMismatch": (422, "DEPTH_RESOLUTION_MISMATCH"),
+    "DepthWouldReplaceSupplied": (409, "DEPTH_WOULD_REPLACE_SUPPLIED"),
     # 422 — the payload itself is wrong
     "AnnotationNotFromModel": (422, "ANNOTATION_NOT_FROM_MODEL"),
     "InvalidName": (422, "INVALID_NAME"),

@@ -59,6 +59,7 @@ from typing_extensions import TypedDict
 from visionset.kernel import (
     BatchNotComplete,
     ConfirmationRequired,
+    DepthWouldReplaceSupplied,
     DestructiveSchemaChange,
     EmptyRelease,
     ExportDestinationNotEmpty,
@@ -122,6 +123,7 @@ RETRY_WITH: Final[dict[type[BaseException], str]] = {
     DestructiveSchemaChange: "allow_destructive",
     LossyExportNotConsented: "allow_lossy",
     ReleaseHasUnreviewedWork: "allow_unreviewed",
+    DepthWouldReplaceSupplied: "replace_supplied",
     ImportNotConsented: "consent_lossy",
     ExportDestinationNotEmpty: "allow_non_empty",
 }
@@ -171,6 +173,11 @@ _HINTS: Final[dict[type[BaseException], str]] = {
         "assets, capped; the totals are exact). `allow_unreviewed` does not lift this. "
         "Finish the batch to confirm the deletion, label the asset again, or remove it "
         "from the dataset, then call `publish_release` again."
+    ),
+    DepthWouldReplaceSupplied: (
+        "The asset carries a depth map that was supplied, not estimated, and an estimate "
+        "would replace it. `replace_supplied=true` discards the supplied map: it is the "
+        "human's decision, so ask them before passing it."
     ),
     ImportNotConsented: (
         "Call `inspect_import` with the same project, format and path to see exactly "

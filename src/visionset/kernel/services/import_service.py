@@ -71,6 +71,7 @@ from visionset.kernel.domain import (
     Batch,
     DecodedStill,
     DepthLoss,
+    DepthOrigin,
     DepthRaster,
     ImageFormat,
     ImportConsent,
@@ -169,6 +170,7 @@ class _StagedDepth:
     min_depth_m: float | None
     max_depth_m: float | None
     source: str | None
+    origin: DepthOrigin
 
 
 @dataclass
@@ -924,6 +926,7 @@ class ImportService:
                     min_depth_m=raster.min_depth_m,
                     max_depth_m=raster.max_depth_m,
                     source=probe.depth.source,
+                    origin=probe.depth.origin,
                 )
             )
         return staged
@@ -1101,6 +1104,7 @@ def _attach_depths(uow: UnitOfWork, assets: dict[str, Asset], staged: list[_Stag
                 min_depth_m=one.min_depth_m,
                 max_depth_m=one.max_depth_m,
                 source=one.source,
+                origin=one.origin,
                 created_at=created_at,
             )
         )

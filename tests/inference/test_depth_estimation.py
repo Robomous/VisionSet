@@ -27,7 +27,12 @@ from visionset.inference import (
     resolve_offers,
 )
 from visionset.inference.registry import Discovery
-from visionset.kernel import DepthResolutionMismatch, UnsupportedPrompt, UnsupportedTask
+from visionset.kernel import (
+    DepthResolutionMismatch,
+    DepthWouldReplaceSupplied,
+    UnsupportedPrompt,
+    UnsupportedTask,
+)
 from visionset.kernel.domain import (
     AdmissionState,
     AssetDepthEstimate,
@@ -37,6 +42,7 @@ from visionset.kernel.domain import (
     DepthDeclaration,
     DepthLoss,
     DepthLossKind,
+    DepthOrigin,
     DepthRaster,
     DepthSemantics,
     GeometryType,
@@ -268,6 +274,7 @@ def test_an_admitted_model_attaches_its_answer_as_the_depth_map(
         pool=Pool(runner),
     )
     assert attached.depth.source == f"{MODEL}@{REVISION}"
+    assert attached.depth.origin is DepthOrigin.ESTIMATED
     assert attached.losses == ()
     assert (attached.depth.width, attached.depth.height) == (4, 3)
     assert list(rig.depths.read(rig.project.id, rig.image.id).values) == [
@@ -277,6 +284,39 @@ def test_an_admitted_model_attaches_its_answer_as_the_depth_map(
     assert asked.prompt == NoPrompt()
     assert asked.task is Task.DEPTH
     assert [target.asset_id for target in asked.targets] == [rig.image.id]
+
+
+@pytest.mark.parametrize("held", [DepthOrigin.MEASURED, DepthOrigin.IMPORTED])
+def test_an_estimate_over_a_supplied_map_is_refused_before_the_model_runs(
+    monkeypatch: pytest.MonkeyPatch, rig: Rig, held: DepthOrigin
+) -> None:
+    install(monkeypatch, DepthDriver(declaration()))
+    found = stored(rig, connection())
+    supplied = DepthRaster(width=4, height=3, values=array("f", [9.0] * 12))
+    rig.depths.attach(rig.project.id, rig.image.id, supplied, origin=held)
+    runner = Estimator(4, 3)
+
+    with pytest.raises(DepthWouldReplaceSupplied):
+        estimate_depth(
+            rig.workspace,
+            project_id=rig.project.id,
+            asset_id=rig.image.id,
+            connection_id=found.id,
+            pool=Pool(runner),
+        )
+    assert runner.asked == []
+    assert rig.depths.get(rig.project.id, rig.image.id).origin is held
+
+    replaced = estimate_depth(
+        rig.workspace,
+        project_id=rig.project.id,
+        asset_id=rig.image.id,
+        connection_id=found.id,
+        pool=Pool(runner),
+        replace_supplied=True,
+    )
+    assert replaced.depth.origin is DepthOrigin.ESTIMATED
+    assert rig.depths.read(rig.project.id, rig.image.id).values[0] == 1.5
 
 
 def test_an_answer_off_the_asset_grid_is_refused_not_resampled(

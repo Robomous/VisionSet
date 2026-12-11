@@ -17,6 +17,7 @@ pressure is how that class of bug gets back in.
 
 import json
 from pathlib import Path
+from typing import Final
 from uuid import UUID, uuid4
 
 import pytest
@@ -234,6 +235,8 @@ def _at_generation_one(path: Path) -> None:
         connection.execute(text("ALTER TABLE asset DROP COLUMN group_label"))
         connection.execute(text("ALTER TABLE ingest_job DROP COLUMN group_label"))
         connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text("ALTER TABLE release DROP COLUMN excluded_estimated_depth_count"))
+        connection.execute(text("ALTER TABLE asset_depth DROP COLUMN origin"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN bulk_confirmed"))
         connection.execute(text("ALTER TABLE annotation_job_asset DROP COLUMN began_labeled"))
         connection.execute(text("DROP INDEX uq_job_live_pre_label"))
@@ -657,6 +660,7 @@ def test_a_generation_28_file_gains_the_release_consent_count_and_reads_it_as_ze
     ids = {k: uuid4().hex for k in ("w", "p", "d", "r")}
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE release DROP COLUMN unreviewed_asset_count"))
+        connection.execute(text("ALTER TABLE release DROP COLUMN excluded_estimated_depth_count"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 28"))
         connection.execute(text("insert into workspace (id, name) values (:w, 'ws')"), ids)
         connection.execute(
@@ -2010,4 +2014,81 @@ def test_a_generation_35_file_gains_an_empty_depth_table_that_matches_a_fresh_on
     again = SqliteMetadataStore(old)
     again.initialize()
     assert _schema(again) == expected
+    again.close()
+
+
+_TIPS: Final = "google/tipsv2-b14-dpt@da81b552538c453432e7a1efea39737c89580424"
+
+
+def test_a_generation_36_file_records_each_depth_map_origin_from_its_source(
+    tmp_path: Path,
+) -> None:
+    """Migration 37: a model-and-revision source was an estimate; every other map was supplied."""
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    sources = {
+        "estimate": _TIPS,
+        "short_revision": "some/model@main",
+        "lidar": "lidar-front",
+        "unnamed": None,
+        "typed_at": "rig@" + "A" * 40,
+    }
+    assets = {name: uuid4().hex for name in sources}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE asset_depth DROP COLUMN origin"))
+        connection.execute(text("ALTER TABLE release DROP COLUMN excluded_estimated_depth_count"))
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        for name, source in sources.items():
+            connection.execute(
+                text(
+                    "insert into asset_depth (asset_id, content_hash, width, height,"
+                    " valid_pixel_count, min_depth_m, max_depth_m, source, created_at)"
+                    " values (:a, :h, 2, 2, 0, null, null, :s, '2026-12-10T00:00:00+00:00')"
+                ),
+                {"a": assets[name], "h": "d" * 64, "s": source},
+            )
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 36"))
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[36].name == "depth_origin"
+    assert migrated.format_version == FORMAT_VERSION
+    assert _schema(migrated) == expected
+    with migrated.engine.connect() as connection:
+        found = {
+            asset_id: origin
+            for asset_id, origin in connection.execute(
+                text("select asset_id, origin from asset_depth")
+            )
+        }
+    assert {name: found[assets[name]] for name in sources} == {
+        "estimate": "estimated",
+        "short_revision": "imported",
+        "lidar": "imported",
+        "unnamed": "imported",
+        "typed_at": "imported",
+    }
+    with migrated.engine.begin() as connection:
+        connection.execute(
+            text("update asset_depth set origin = 'measured' where asset_id = :a"),
+            {"a": assets["lidar"]},
+        )
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 36"))
+    migrated.close()
+
+    again = SqliteMetadataStore(old)
+    again.initialize()
+    with again.engine.connect() as connection:
+        lidar = connection.execute(
+            text("select origin from asset_depth where asset_id = :a"),
+            {"a": assets["lidar"]},
+        ).scalar_one()
+    assert lidar == "measured"
     again.close()

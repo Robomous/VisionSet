@@ -32,6 +32,7 @@ from visionset.kernel.domain import (
     DepthAttachment,
     DepthConvention,
     DepthLoss,
+    DepthOrigin,
     DepthRaster,
     decode_depth,
     depth_from_image,
@@ -51,6 +52,7 @@ from visionset.kernel.errors import (
     DepthNotApplicable,
     DepthNotFound,
     DepthResolutionMismatch,
+    DepthWouldReplaceSupplied,
     InvalidName,
     ProjectNotFound,
     WorkspaceCorrupt,
@@ -75,8 +77,9 @@ class DepthService:
         convention: DepthConvention = DepthConvention.Z,
         scale: float | None = None,
         invalid_value: int | None = None,
+        origin: DepthOrigin = DepthOrigin.IMPORTED,
     ) -> DepthAttachment:
-        """Store ``depth`` as the asset's depth map, replacing any it carried.
+        """Store a supplied ``depth`` as the asset's depth map, replacing any it carried.
 
         ``depth`` is the stored encoding (see ``visionset.kernel.domain.depth``)
         or an image file, as bytes or an open seekable stream, or a raster
@@ -87,6 +90,11 @@ class DepthService:
         map is converted to z-depth with the asset's calibration. Every
         conversion is reported in ``losses``. The blob written is the canonical
         encoding, so equal maps share one blob.
+
+        ``origin`` is recorded on the stored map: a supplied map is ``imported``
+        unless its supplier declares it ``measured``. It is never ``estimated``,
+        which only :meth:`attach_estimate` writes, so no caller supplying a file
+        can label it a model's estimate; passing it is a programming error.
 
         Raises:
             ProjectNotFound: no such project in this workspace.
@@ -103,13 +111,79 @@ class DepthService:
                 applies was measured at a size other than the asset's.
             InvalidName: ``source`` is longer than ``MAX_DEPTH_SOURCE_LENGTH``.
         """
+        origin = DepthOrigin(origin)
+        if origin is DepthOrigin.ESTIMATED:
+            raise ValueError("an estimate is attached with attach_estimate, never as supplied")
+        return self._store(
+            project_id,
+            asset_id,
+            depth,
+            source=source,
+            convention=convention,
+            scale=scale,
+            invalid_value=invalid_value,
+            origin=origin,
+            replace_supplied=False,
+        )
+
+    def attach_estimate(
+        self,
+        project_id: UUID,
+        asset_id: UUID,
+        depth: DepthRaster,
+        *,
+        source: str,
+        replace_supplied: bool = False,
+    ) -> DepthAttachment:
+        """Store a model's estimate as the asset's depth map, recorded ``estimated``.
+
+        It replaces an estimate the asset carried. A ``measured`` or ``imported``
+        map is replaced only with ``replace_supplied``, the acknowledgement that
+        the supplied map is discarded.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            AssetNotFound: no such asset in that project.
+            DepthNotApplicable: the asset is not an image with a pixel size.
+            DepthResolutionMismatch: the map is not the asset's pixel size.
+            InvalidName: ``source`` is longer than ``MAX_DEPTH_SOURCE_LENGTH``.
+            DepthWouldReplaceSupplied: the asset carries a measured or imported
+                map and ``replace_supplied`` is not set.
+        """
+        return self._store(
+            project_id,
+            asset_id,
+            depth,
+            source=source,
+            convention=DepthConvention.Z,
+            scale=None,
+            invalid_value=None,
+            origin=DepthOrigin.ESTIMATED,
+            replace_supplied=replace_supplied,
+        )
+
+    def _store(
+        self,
+        project_id: UUID,
+        asset_id: UUID,
+        depth: bytes | BinaryIO | DepthRaster,
+        *,
+        source: str | None,
+        convention: DepthConvention,
+        scale: float | None,
+        invalid_value: int | None,
+        origin: DepthOrigin,
+        replace_supplied: bool,
+    ) -> DepthAttachment:
         if source is not None and len(source.strip()) > MAX_DEPTH_SOURCE_LENGTH:
             raise InvalidName(
                 f"a depth map's source is at most {MAX_DEPTH_SOURCE_LENGTH} characters"
             )
         convention = DepthConvention(convention)
         with self._workspace.unit_of_work() as uow:
-            size = _require_grid(self._require_asset(uow, project_id, asset_id))
+            asset = self._require_asset(uow, project_id, asset_id)
+            size = _require_grid(asset)
+            _require_replaceable(uow, asset, origin, replace_supplied=replace_supplied)
         raster, losses = supplied_depth(depth, size=size, scale=scale, invalid_value=invalid_value)
         if convention is DepthConvention.RAY:
             with self._workspace.unit_of_work() as uow:
@@ -122,6 +196,7 @@ class DepthService:
             uow.hold_writes()
             asset = self._require_asset(uow, project_id, asset_id)
             _require_fits(asset, raster)
+            _require_replaceable(uow, asset, origin, replace_supplied=replace_supplied)
             if convention is DepthConvention.RAY:
                 held = _ray_calibration(uow, asset)
                 if held != calibration:
@@ -134,10 +209,30 @@ class DepthService:
                     raster,
                     content_hash,
                     source=source,
+                    origin=origin,
                     created_at=datetime.now(UTC),
                 )
             )
             return DepthAttachment(depth=stored, losses=losses)
+
+    def require_estimate_may_replace(
+        self, project_id: UUID, asset_id: UUID, *, replace_supplied: bool = False
+    ) -> None:
+        """Refuse now what attaching an estimate to this asset would refuse.
+
+        Lets depth estimation decline before it runs a model;
+        :meth:`attach_estimate` checks again when it writes.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            AssetNotFound: no such asset in that project.
+            DepthWouldReplaceSupplied: as :meth:`attach_estimate`.
+        """
+        with self._workspace.unit_of_work() as uow:
+            asset = self._require_asset(uow, project_id, asset_id)
+            _require_replaceable(
+                uow, asset, DepthOrigin.ESTIMATED, replace_supplied=replace_supplied
+            )
 
     def get(self, project_id: UUID, asset_id: UUID) -> AssetDepth:
         """The descriptor of the asset's depth map.
@@ -268,6 +363,19 @@ def _ray_calibration(uow: UnitOfWork, asset: Asset) -> Calibration:
             f"applies to it was measured at {intrinsics.width}x{intrinsics.height}"
         )
     return calibration
+
+
+def _require_replaceable(
+    uow: UnitOfWork, asset: Asset, origin: DepthOrigin, *, replace_supplied: bool
+) -> None:
+    if origin is not DepthOrigin.ESTIMATED or replace_supplied:
+        return
+    held = uow.asset_depths.get(asset.id)
+    if held is not None and held.origin is not DepthOrigin.ESTIMATED:
+        raise DepthWouldReplaceSupplied(
+            f"asset {asset.id} carries a {held.origin.value} depth map, and an estimate does "
+            "not replace a supplied map unless you pass replace_supplied"
+        )
 
 
 def _require_grid(asset: Asset) -> tuple[int, int]:

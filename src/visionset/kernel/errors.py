@@ -747,6 +747,17 @@ class DepthNotFound(VisionSetError):
     """The asset carries no depth map."""
 
 
+class DepthWouldReplaceSupplied(VisionSetError):
+    """A model's estimate would replace a depth map that was supplied, measured or imported.
+
+    An estimate is not a measurement, and replacing a supplied map with one loses
+    the map a person or sensor provided. Overridable: the acknowledgement is
+    ``replace_supplied``, a decision for the person who supplied the map. The
+    remedy is to keep the supplied map, or to estimate again with that
+    acknowledgement.
+    """
+
+
 class IngestJobNotFound(VisionSetError):
     """No ingest job with that id lives in this workspace.
 

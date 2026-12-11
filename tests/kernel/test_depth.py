@@ -33,6 +33,7 @@ from visionset.kernel.domain import (
     DEPTH_HEADER_SIZE,
     DEPTH_MAGIC,
     DEPTH_MANIFEST_VERSION,
+    DEPTH_ORIGIN_MANIFEST_VERSION,
     MANIFEST_VERSION,
     SEQUENCE_SPLIT_MANIFEST_VERSION,
     Annotation,
@@ -184,6 +185,7 @@ def _descriptor(**changes: object) -> dict[str, object]:
         "valid_pixel_count": 12,
         "min_depth_m": 1.0,
         "max_depth_m": 9.0,
+        "origin": "imported",
         "created_at": "2026-12-10T00:00:00+00:00",
     }
     return fields | changes
@@ -228,7 +230,8 @@ def test_a_release_holding_depth_is_version_16_and_one_without_keeps_its_version
     plain = _asset(1, 1)
     with_depth = _with_depth().assets[0]
 
-    assert DEPTH_MANIFEST_VERSION == MANIFEST_VERSION == SEQUENCE_SPLIT_MANIFEST_VERSION + 1 == 16
+    assert DEPTH_MANIFEST_VERSION == SEQUENCE_SPLIT_MANIFEST_VERSION + 1 == 16
+    assert MANIFEST_VERSION == DEPTH_ORIGIN_MANIFEST_VERSION == DEPTH_MANIFEST_VERSION + 1
     assert manifest_version_for((plain,)) == 3
     assert manifest_version_for((plain, with_depth)) == DEPTH_MANIFEST_VERSION
 
@@ -456,7 +459,7 @@ def test_a_release_freezes_the_depth_an_asset_carries(tmp_path: Path) -> None:
 
     manifest = fixture.releases.manifest(release_id)
     (carrying,) = [asset for asset in manifest.assets if asset.depth is not None]
-    assert manifest.manifest_version == DEPTH_MANIFEST_VERSION
+    assert manifest.manifest_version == DEPTH_ORIGIN_MANIFEST_VERSION
     assert carrying.asset_id == asset_id
     assert carrying.depth == ManifestDepth.of(depth)
     report = fixture.releases.verify(release_id)

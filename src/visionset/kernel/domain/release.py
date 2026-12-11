@@ -179,7 +179,13 @@ from visionset.kernel.errors import InvalidClassSelection, UnserializableManifes
 #: blob of its samples. The key is omitted on an asset without one, so a release
 #: holding no depth keeps the version, the bytes and the hash it had before, and
 #: only a release holding one is one a version-15 build refuses.
-MANIFEST_VERSION: int = 16
+#:
+#: **17** since #1792: a depth map states its ``origin`` (measured, imported or
+#: estimated), and a manifest published with estimated depth excluded names the
+#: assets whose map it left out as ``excluded_estimated_depth``. A release holding
+#: no depth keeps the version, the bytes and the hash it had before; a version-16
+#: document, whose maps state no origin, still loads and verifies unchanged.
+MANIFEST_VERSION: int = 17
 
 CALIBRATED_MANIFEST_VERSION: int = 4
 """The first manifest version that can carry a calibration, and so a 3D label."""
@@ -219,6 +225,9 @@ SEQUENCE_SPLIT_MANIFEST_VERSION: int = 15
 
 DEPTH_MANIFEST_VERSION: int = 16
 """The first manifest version that can carry an asset's depth map."""
+
+DEPTH_ORIGIN_MANIFEST_VERSION: int = 17
+"""The first manifest version that can state a depth map's origin, or exclude estimated ones."""
 
 
 class ManifestAnnotation(BaseModel):
@@ -597,6 +606,26 @@ class UnreviewedConsent(BaseModel):
         return tuple(sorted(value, key=str))
 
 
+class DepthExclusion(BaseModel):
+    """The record that a publish left estimated depth maps out of the release.
+
+    Present only when the exclusion removed a map: ``asset_ids`` is every
+    released asset whose live map was estimated, sorted by id. Those assets are
+    in the release; their maps are not.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    asset_ids: tuple[UUID, ...] = Field(min_length=1)
+
+    @field_validator("asset_ids")
+    @classmethod
+    def _in_canonical_order(cls, value: tuple[UUID, ...]) -> tuple[UUID, ...]:
+        if len(set(value)) != len(value):
+            raise ValueError("an asset is listed at most once")
+        return tuple(sorted(value, key=str))
+
+
 class Manifest(BaseModel):
     """The frozen inventory of a Release: the contract, the bytes, the labels.
 
@@ -636,6 +665,9 @@ class Manifest(BaseModel):
     publish consented to snapshot them, and is **omitted** when no consent was
     needed.
 
+    ``excluded_estimated_depth`` names the assets whose estimated depth map the
+    publish left out, and is **omitted** when it left none out.
+
     ``classes`` is **not** sorted, unlike the two collections around it. A
     schema's class order is authored — it drives how a labeling surface lists
     them — so it is part of the frozen contract rather than incidental, and it
@@ -652,6 +684,9 @@ class Manifest(BaseModel):
     sources: tuple[ManifestSource, ...] = Field(default=(), exclude_if=lambda value: not value)
     split: SplitRecipe | None = Field(default=None, exclude_if=lambda value: value is None)
     unreviewed_consent: UnreviewedConsent | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    excluded_estimated_depth: DepthExclusion | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
 
@@ -816,6 +851,13 @@ class Manifest(BaseModel):
                 f"a version-{self.manifest_version} manifest carries no depth maps; "
                 f"an asset with one needs version {DEPTH_MANIFEST_VERSION}"
             )
+        if self.manifest_version < DEPTH_ORIGIN_MANIFEST_VERSION and (
+            _states_depth_origin(self.assets) or self.excluded_estimated_depth is not None
+        ):
+            raise ValueError(
+                f"a version-{self.manifest_version} manifest states no depth origin and "
+                f"excludes no depth; they need version {DEPTH_ORIGIN_MANIFEST_VERSION}"
+            )
         return self
 
     @property
@@ -836,12 +878,15 @@ def manifest_version_for(
     *,
     split: SplitRecipe | None = None,
     unreviewed_consent: UnreviewedConsent | None = None,
+    excluded_estimated_depth: DepthExclusion | None = None,
 ) -> int:
     """The lowest manifest version that can express this content, recipe and consent.
 
     Publishing writes this rather than :data:`MANIFEST_VERSION`, so content a
     version-3 build can read is still written as version 3 and keeps its hash.
     """
+    if _states_depth_origin(assets) or excluded_estimated_depth is not None:
+        return DEPTH_ORIGIN_MANIFEST_VERSION
     if _holds_depth(assets):
         return DEPTH_MANIFEST_VERSION
     if (split is not None and split.group_by is SplitGrouping.SEQUENCE) or any(
@@ -893,6 +938,10 @@ def _uses_keypoints(assets: Sequence[ManifestAsset], classes: Sequence[LabelClas
 
 def _holds_depth(assets: Sequence[ManifestAsset]) -> bool:
     return any(asset.depth is not None for asset in assets)
+
+
+def _states_depth_origin(assets: Sequence[ManifestAsset]) -> bool:
+    return any(asset.depth is not None and asset.depth.origin is not None for asset in assets)
 
 
 def _holds(assets: Sequence[ManifestAsset], geometry: GeometryType) -> bool:
@@ -1735,6 +1784,7 @@ class Release(BaseModel):
     annotation_count: int = Field(ge=0)
     split: SplitRecipe | None = None
     unreviewed_asset_count: int = Field(default=0, ge=0)
+    excluded_estimated_depth_count: int = Field(default=0, ge=0)
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     #: Which build published this. Stamped by ``ReleaseService`` from
     #: ``visionset.__version__``; the domain has no business knowing about

@@ -21,6 +21,10 @@ the encoding's suffix. A picture with no depth map is imported without one; a
 depth map with no picture is a ``label`` loss. Reading the samples, refusing a
 zero or negative distance and checking the size against the picture is the
 import's, so every surface refuses them alike. The split is not imported.
+
+A descriptor may state each map's ``origins`` (``measured``, ``imported`` or
+``estimated``), as an export writes them; a map it states none for is
+``imported``. An estimate exported and read back stays an estimate.
 """
 
 from __future__ import annotations
@@ -41,6 +45,7 @@ from visionset.formats._reading import (
 )
 from visionset.kernel.domain import (
     MAX_DEPTH_SOURCE_LENGTH,
+    DepthOrigin,
     ImportedDataset,
     ImportedDepth,
     ImportedImage,
@@ -87,6 +92,7 @@ class DepthDescriptor(BaseModel):
     depth: str = DEPTH_DIRNAME
     splits: tuple[str, ...] = ()
     sources: dict[str, str] = Field(default_factory=dict)
+    origins: dict[str, DepthOrigin] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def _consistent(self) -> DepthDescriptor:
@@ -108,6 +114,8 @@ class DepthDescriptor(BaseModel):
             split and "/" not in split and require_relative_path(split) for split in self.splits
         ):
             raise ValueError("splits are distinct single directory names")
+        for path in self.origins:
+            require_relative_path(path)
         for path, source in self.sources.items():
             require_relative_path(path)
             if len(source.strip()) > MAX_DEPTH_SOURCE_LENGTH:
@@ -223,6 +231,7 @@ class _DepthImporter:
                     scale=scale if self.encoding == "uint16" else None,
                     invalid_value=invalid if self.encoding == "uint16" else None,
                     source=descriptor.sources.get(where),
+                    origin=descriptor.origins.get(where, DepthOrigin.IMPORTED),
                 )
             images.append(ImportedImage(path=PurePosixPath(relative(src, picture)), depth=depth))
         stray = len(set(maps) - claimed)

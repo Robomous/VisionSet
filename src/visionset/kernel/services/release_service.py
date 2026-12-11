@@ -86,6 +86,8 @@ from visionset.kernel.domain import (
     ClassSelection,
     ClassSelectionAccounting,
     Dataset,
+    DepthExclusion,
+    DepthOrigin,
     DepthRaster,
     DepthWriting,
     ExportBudget,
@@ -253,6 +255,7 @@ class ReleaseService:
         *,
         split: SplitRecipe | None = None,
         allow_unreviewed: bool = False,
+        exclude_estimated_depth: bool = False,
     ) -> Release:
         """Freeze the dataset as it stands right now, under ``tag``.
 
@@ -297,6 +300,12 @@ class ReleaseService:
                 records it as ``unreviewed_consent``, naming every member asset the
                 refusal would have counted, and is written as version 14; when no
                 consent was needed, the manifest is what it would be without it.
+            exclude_estimated_depth: leave every estimated depth map out of the
+                release, so it holds only measured and imported ones. The assets
+                stay; their maps do not. When it removes a map, the manifest names
+                those assets as ``excluded_estimated_depth`` and the release counts
+                them in ``excluded_estimated_depth_count``; when the dataset holds
+                no estimate, the manifest is what it would be without it.
 
         Returns:
             The published release.
@@ -338,8 +347,13 @@ class ReleaseService:
                 dataset = self._datasets.require_dataset(uow, dataset_id)
                 self._require_tag_free(uow, dataset, cleaned)
                 manifest, consent = self._prepared(
-                    uow, dataset, split, allow_unreviewed=allow_unreviewed
+                    uow,
+                    dataset,
+                    split,
+                    allow_unreviewed=allow_unreviewed,
+                    exclude_estimated_depth=exclude_estimated_depth,
                 )
+                excluded = manifest.excluded_estimated_depth
                 project_id = dataset.project_id
                 published = uow.releases.add(
                     Release(
@@ -351,6 +365,9 @@ class ReleaseService:
                         annotation_count=manifest.annotation_count,
                         split=split,
                         unreviewed_asset_count=0 if consent is None else len(consent.asset_ids),
+                        excluded_estimated_depth_count=(
+                            0 if excluded is None else len(excluded.asset_ids)
+                        ),
                         # Stamped here rather than defaulted in the domain: which
                         # build published a release is a packaging fact, and the
                         # domain has no business knowing about packaging. Same
@@ -385,6 +402,7 @@ class ReleaseService:
         split: SplitRecipe | None,
         *,
         allow_unreviewed: bool,
+        exclude_estimated_depth: bool = False,
     ) -> tuple[Manifest, UnreviewedConsent | None]:
         """The manifest this dataset would freeze right now, built and not stored.
 
@@ -407,6 +425,9 @@ class ReleaseService:
             assets,
             clip_frames=split is not None and split.group_by is SplitGrouping.SEQUENCE,
         )
+        excluded = None
+        if exclude_estimated_depth:
+            manifest_assets, excluded = _without_estimated_depth(manifest_assets)
         blockers = _release_schema_blockers(active, manifest_assets)
         if blockers:
             raise ReleaseContentWouldViolateSchema(
@@ -429,6 +450,7 @@ class ReleaseService:
                 active.classes,
                 split=split,
                 unreviewed_consent=consent,
+                excluded_estimated_depth=excluded,
             ),
             schema_version=active.version,
             classes=active.classes,
@@ -437,6 +459,7 @@ class ReleaseService:
             sources=manifest_sources,
             split=split,
             unreviewed_consent=consent,
+            excluded_estimated_depth=excluded,
         )
         return manifest, consent
 
@@ -1472,6 +1495,24 @@ def frozen_assets(
     return tuple(built)
 
 
+def _without_estimated_depth(
+    assets: tuple[ManifestAsset, ...],
+) -> tuple[tuple[ManifestAsset, ...], DepthExclusion | None]:
+    """``assets`` with every estimated depth map left out, and the record of what was."""
+    dropped = tuple(
+        asset.asset_id
+        for asset in assets
+        if asset.depth is not None and asset.depth.origin is DepthOrigin.ESTIMATED
+    )
+    if not dropped:
+        return assets, None
+    kept = tuple(
+        asset.model_copy(update={"depth": None}) if asset.asset_id in dropped else asset
+        for asset in assets
+    )
+    return kept, DepthExclusion(asset_ids=dropped)
+
+
 def _clip_frames(
     uow: UnitOfWork, project_ids: set[UUID]
 ) -> dict[UUID, tuple[ManifestClipFrame, ...]]:
@@ -1766,9 +1807,11 @@ def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
     the row is taken at its word.
 
     The unreviewed asset count is checked at every version: a manifest that
-    cannot record consent records none, so its row must say zero.
+    cannot record consent records none, so its row must say zero. The excluded
+    estimated depth count is checked the same way.
     """
     consented = manifest.unreviewed_consent
+    excluded = manifest.excluded_estimated_depth
     checks: list[tuple[str, object, object]] = [
         ("schema version", release.schema_version, manifest.schema_version),
         ("asset count", release.asset_count, len(manifest.assets)),
@@ -1777,6 +1820,11 @@ def _cache_mismatches(release: Release, manifest: Manifest) -> tuple[str, ...]:
             "unreviewed asset count",
             release.unreviewed_asset_count,
             0 if consented is None else len(consented.asset_ids),
+        ),
+        (
+            "excluded estimated depth count",
+            release.excluded_estimated_depth_count,
+            0 if excluded is None else len(excluded.asset_ids),
         ),
     ]
     if manifest.manifest_version >= SPLIT_MANIFEST_VERSION:
