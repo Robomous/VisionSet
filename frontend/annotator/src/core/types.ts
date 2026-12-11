@@ -495,7 +495,7 @@ export interface LabelClass {
 
 /**
  * Which attributes of a text class carry a region's transcription, legibility and
- * reading order. Mirrors `TextSpecBody`; the editor reads none of it yet.
+ * reading order. Mirrors `TextSpecBody`; the editor's transcription control and review marks read it.
  */
 export interface TextSpec {
   readonly transcription: string;
