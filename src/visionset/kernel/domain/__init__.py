@@ -846,6 +846,7 @@ from visionset.kernel.domain.task import (
     initial_progress,
     progress_after_annotating,
 )
+from visionset.kernel.domain.text_region import TextReading, read_text_region
 from visionset.kernel.domain.token import (
     SECRET_BYTES,
     SECRET_PREFIX,
@@ -1155,6 +1156,8 @@ __all__ = [
     "DraftLabelClass",
     "DraftTextSpec",
     "TextSpec",
+    "TextReading",
+    "read_text_region",
     "ConnectionJob",
     "ConnectionJobs",
     "WeightDownload",
