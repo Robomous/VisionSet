@@ -11,6 +11,10 @@ Status note: the schema field now exists as `LabelClass.text`
 [Text regions](../../schemas.md#text-regions)), which settles its name and shape. Nothing else in
 this record changes.
 
+Status note: the augmentation gate is lifted for the operations that cannot falsify a
+transcription ([#1713](https://github.com/Robomous/VisionSet/issues/1713)); a mirror, a
+reorienting transform and an occlusion are still refused over a text class.
+
 ## The rule
 
 **A text region is an existing 2D geometry, and its transcription is a per-annotation

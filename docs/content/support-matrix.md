@@ -260,7 +260,7 @@ is a gap a flag closes.
   No outdoor metric model, no relative or inverse depth, no depth pre-label and no browser
   estimate exist; one trainer target lists `depth`, `yolo26-depth`, and an asset carries one
   map, not several.
-- **OCR.** `text` is a gated label kind that no geometry carries, and OCR is not supported. The
+- **OCR.** A `text` class is carried by its box, rotated box or polygon, and an augmentation that mirrors, reorients or occludes is refused over it; OCR is not supported. The
   [decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) settles a
   text region as an existing 2D geometry with its transcription as a string attribute, which a
   class designates through its `text` field ([Text regions](schemas.md#text-regions)); the editor
