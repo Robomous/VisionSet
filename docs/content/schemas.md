@@ -309,6 +309,42 @@ every other installed format has a branch that drops a tag outright, having nowh
 label with no location. The new plugin writes it as a multi-label CSV, one row per tag
 annotation, with `classes.txt` naming the tag-capable slice of the schema.
 
+### Text regions
+
+**A text region is an existing 2D geometry, and a class can say which of its attributes is the
+text (#1713).** A class drawn only as `bbox`, `obb` or `polygon` may carry `text`, a designation
+naming attributes the same class declares:
+
+```json
+{ "name": "word", "geometries": ["obb"],
+  "attributes": [{ "name": "text", "kind": "string" },
+                 { "name": "legible", "kind": "boolean" },
+                 { "name": "order", "kind": "number" }],
+  "text": { "transcription": "text", "legibility": "legible", "reading_order": "order" } }
+```
+
+- `transcription` (required) names a `string` attribute. An empty string is a valid reading.
+- `legibility` (optional) names a `boolean` or `select` attribute. An unreadable or
+  ignore-in-training region is one whose legibility attribute says so, never an empty transcription.
+- `reading_order` (optional) names a `number` attribute.
+- The three names are different attributes, and each must exist on the class with the kind it needs.
+- A class that also accepts `mask`, `keypoints` or any other geometry cannot carry `text`.
+
+All of it is refused as a validation error when the class is built, in the kernel's wording. The
+designation is pinned with the schema version like every other class field, and a class without
+one serializes exactly as before, so existing versions and release manifests keep their bytes. A
+release whose classes designate text is manifest version 18.
+
+**Nothing reads the designation yet.** No exporter, editor control, augmentation rule or model
+offer consults it, `text` remains a gated label kind for preprocessing, and VisionSet does not
+support OCR. See
+[a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
+
+**Evolution.** Gaining a designation, or a new role in one, is additive. Removing a role, or
+moving it to another attribute, changes what the attribute it named means to every annotation
+carrying it, so it is destructive and guarded by the same orphan check as removing that attribute.
+Deleting or retyping a designated attribute needs the designation changed in the same version.
+
 ### The categories a picker groups them by
 
 The nine fall into two families, and the grouping is **presentation only** - the kernel has
@@ -534,8 +570,8 @@ visionset schema apply --project traffic --class "vehicle:bbox,obb" --class "tra
 - A malformed spec (no name, an empty geometry, an unknown geometry) exits 2 and publishes
   nothing; a duplicate name (case-insensitive) is the same domain refusal the file gets, exit 1.
 - Give a file **or** `--class`, never both; giving neither exits 2.
-- Colors, attributes and keypoint specs cannot be written inline and are never invented: a
-  `keypoints` class applied this way has no keypoint spec. Use the file for those.
+- Colors, attributes, keypoint specs and text designations cannot be written inline and are never
+  invented: a `keypoints` class applied this way has no keypoint spec. Use the file for those.
 
 Everything else is shared with the file form: the same validation, idempotent re-application,
 `--description`, `--provenance`, `--allow-destructive`, and the refusal to orphan annotations.

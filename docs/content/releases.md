@@ -104,8 +104,9 @@ that holds an asset of a point-cloud sequence or a track observing a scan, and *
 that holds a `keypoints` label or whose classes carry a keypoint spec, **13** for one
 published with a split recipe, **14** for one whose publish consented to unreviewed work,
 **15** for one published with a recipe that [cuts sequences](#keeping-a-sequences-neighbours-apart),
-**16** for one that held an asset carrying a depth map before origins were recorded, and **17**
-for one that holds a depth map now, or left an estimated one out.
+**16** for one that held an asset carrying a depth map before origins were recorded, **17**
+for one that holds a depth map now, or left an estimated one out, and **18** for one whose classes
+designate a [text region's attributes](schemas.md#text-regions).
 
 | Version | Since | What changed |
 | --- | --- | --- |
@@ -126,6 +127,7 @@ for one that holds a depth map now, or left an estimated one out.
 | 15 | #1456 | a recipe's `group_by: "sequence"` and `block_size`, and under it each video frame's `clip_frames` |
 | 16 | #1714 | an image asset's `depth`: the blob of its depth map, its valid pixel count and range, and its `source` |
 | 17 | #1792 | a depth map's `origin` (`measured`, `imported` or `estimated`), and `excluded_estimated_depth`, the assets whose estimated map the publish left out |
+| 18 | #1713 | a class's `text` designation: the attributes holding a text region's transcription, legibility and reading order |
 
 An older document keeps the version it was written with, so its bytes and its hash never move and
 `verify` still passes. Version 3 changes no existing bytes: a polyline with unknown visibility
