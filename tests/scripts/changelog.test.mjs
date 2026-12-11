@@ -211,7 +211,7 @@ test("release notes are the assembled section with absolute links", () => {
 
 test("an ordinary change may not edit the changelog; a release or changelog-maintenance change may", () => {
   const root = workspace();
-  for (const file of ["CHANGELOG.md", "CHANGELOG-0.0.1b5-and-earlier.md"]) {
+  for (const file of ["CHANGELOG.md"]) {
     assert.match(check(root, { changed: [file], prTitle: "fix: something (#1)" }).join(), /only release preparation/);
     assert.deepEqual(check(root, { changed: [file], prTitle: "chore(release): 0.1.0" }), []);
     assert.deepEqual(check(root, { changed: [file], prTitle: "chore(changelog): adopt fragments" }), []);

@@ -65,8 +65,7 @@ written under `## [Unreleased]`, points the `[Unreleased]` comparison at the new
 exactly the fragments it wrote, all in the working tree for the release pull request to commit.
 It refuses an invalid fragment, a missing date, an empty `changelog.d/` and a version that already
 has a section, and changes nothing when it does, so it cannot write a release twice. A fragment
-merged after assembly stays in `changelog.d/` for the next release. Published sections and the
-[archive](../../CHANGELOG-0.0.1b5-and-earlier.md) are never rewritten.
+merged after assembly stays in `changelog.d/` for the next release. Published sections are never rewritten.
 
 ### 2. Run the release checks
 
