@@ -220,8 +220,9 @@ MIGRATIONS: list[Migration] = [
     Migration(version=34, name="inference_components", upgrade=_add_inference_components),
     Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
+    Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 36
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 37
 ```
 
 **Generation 1 is the baseline, and the thirty-five entries after it are ordinary migrations.** An
@@ -352,6 +353,14 @@ depth map. A row is the descriptor of an image asset's one depth map, keyed by t
 cascading from it, and its `content_hash` names the samples in the blob store, so a workspace
 verify and a backup count that blob as referenced
 ([the storage layout](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#storage-layout-decided-in-1714)).
+Migration 37 adds `asset_depth.origin`, `NOT NULL`, and backfills it from `source`, the only
+evidence an existing row has: a source of the shape depth estimation wrote, `<model_id>@<40 hex
+digits>`, is `estimated`, and every other row `imported`, since nothing on disk says a map was
+measured. It backfills only when it adds the column, so a second pass never reads a recorded
+origin over. It also adds `release.excluded_estimated_depth_count`, the read cache of a manifest's
+`excluded_estimated_depth`, with nothing to backfill: no earlier publish could leave a map out, so
+NULL reads as 0
+([origin](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#origin-decided-in-1792)).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

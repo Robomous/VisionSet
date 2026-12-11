@@ -413,7 +413,8 @@ two columns never swap places, so the toggle that expanded is under the pointer 
 *An image with a depth map* carries a **Depth map** list under its facts
 (`screens/images/DepthFacts.tsx`, a `DescriptionList`): the share of valid pixels with its count
 (*83.3% · 5 of 6*), the range in metres over valid pixels (*No pixel carries a measurement* when
-none is valid), the source (*Not recorded* when unnamed) and the size, headed *metres, along the
+none is valid), the origin (*Measured*, *Imported, not declared measured* or *Estimated by a
+model*), the source (*Not recorded* when unnamed) and the size, headed *metres, along the
 camera's z axis*. The figures are the server's descriptor (`GET
 /projects/{id}/assets/{asset_id}/depth`), asked only when the asset's `has_depth` is true; an
 image without a map shows nothing and asks for nothing, and a refused read is a sentence in its

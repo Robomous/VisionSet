@@ -508,7 +508,10 @@ and no class, so it never goes through `add_annotations`: `get_depth`, `set_dept
 `clear_depth` hold it. `set_depth` reads a file on this machine. A 16-bit integer image
 needs `scale` (metres per count) and `invalid_value`; a map measured along the ray needs
 `convention="ray"` and a calibration (`get_calibration`), and is converted to z-depth.
-Each conversion comes back in `losses`.
+Each conversion comes back in `losses`. A map's `origin` is `measured` only when the person
+says so (`measured=true`), else `imported`; `estimate_depth` records `estimated` and keeps a
+supplied map unless the person agrees to `replace_supplied=true`. `publish_release` with
+`exclude_estimated_depth=true` keeps estimated maps out of a release.
 
 ## Vertex visibility
 

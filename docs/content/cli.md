@@ -611,8 +611,12 @@ with the asset's calibration, its own or its source's, and refused with `CALIBRA
 without one. Each conversion is printed, and listed under `losses` with `--json`. Zero or a
 negative distance is `DEPTH_MAP_INVALID`, a map of another size than the asset
 `DEPTH_RESOLUTION_MISMATCH`, a scan `DEPTH_NOT_APPLICABLE`. `set` replaces any map the asset
-carried; `clear` removes it, and clearing none is not an error. `export OUTPUT` never overwrites
-a file. A published release keeps the map it froze either way.
+carried and records it `imported`, or `measured` with `--measured`; `show` prints the origin.
+`estimate CONNECTION` records the model's map `estimated`, and over a measured or imported map is
+refused with `DEPTH_WOULD_REPLACE_SUPPLIED` unless `--replace-supplied` is passed. `clear` removes
+a map, and clearing none is not an error. `export OUTPUT` never overwrites a file. A published
+release keeps the map it froze either way; `release publish --exclude-estimated-depth` leaves
+every estimated map out of the release.
 
 ### `visionset source` and `visionset asset`
 

@@ -79,8 +79,8 @@ GET    /projects/{project_id}/assets/{asset_id}/calibration  its override, and t
 PUT    /projects/{project_id}/assets/{asset_id}/calibration  the override, replaced whole; 409 CALIBRATION_IN_USE
 DELETE /projects/{project_id}/assets/{asset_id}/calibration  204; falls back to the source's, if it fits; 409 CALIBRATION_IN_USE
 GET    /projects/{project_id}/assets/{asset_id}/depth        its depth map's descriptor; 404 DEPTH_NOT_FOUND; ask when has_depth
-PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + convention, scale, invalid_value, source; replaces
-POST   /projects/{project_id}/assets/{asset_id}/depth/estimate  {connection_id}; a connection offered depth estimates it; source <model_id>@<revision>; UNSUPPORTED_TASK
+PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + convention, scale, invalid_value, source, measured; replaces; origin imported or measured
+POST   /projects/{project_id}/assets/{asset_id}/depth/estimate  {connection_id, replace_supplied}; origin estimated; source <model_id>@<revision>; UNSUPPORTED_TASK, DEPTH_WOULD_REPLACE_SUPPLIED
 GET    /projects/{project_id}/assets/{asset_id}/depth/data   VSDEPTH1 bytes
 DELETE /projects/{project_id}/assets/{asset_id}/depth        204, none too
 POST   /projects/{project_id}/thumbnail-backfill-jobs     launch; renders missing previews
@@ -134,7 +134,7 @@ DELETE /datasets/{dataset_id}/assets/{asset_id}           curation, not deletion
 GET    /datasets/{dataset_id}/changes
 GET    /datasets/{dataset_id}/quality                     the quality report for what a publish would freeze
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
-POST   /datasets/{dataset_id}/releases
+POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out
 GET    /datasets/{dataset_id}/releases
 GET    /releases/{release_id}
 GET    /releases/{release_id}/manifest                    bytes

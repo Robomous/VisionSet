@@ -65,9 +65,12 @@ evidence ids and no `target` report.
   answers within 0.001 to 10 m whatever the scene, so an outdoor picture's map is wrong; it
   assumes the Kinect's field of view, so a camera with another focal length is mis-scaled; its
   answer is resampled bilinearly from 256 by 256 to the picture, which blends distances across an
-  edge (reported as `model_resampled`). Its map is the model's estimate, named by its source, not a
-  measurement, and nothing keeps it out of a release. Estimating replaces any map the asset holds,
-  a measured one included, as attaching does. It runs on the server through REST, the CLI
+  edge (reported as `model_resampled`). Its map is recorded `estimated`, not a measurement, and a
+  release published with `exclude_estimated_depth` leaves it out. Estimating replaces an earlier
+  estimate, but over a measured or imported map it is refused unless the caller acknowledges the
+  replacement. `measured` is the supplier's declaration, not something the build checks, and a map
+  stored before origins were recorded is `imported` unless its source names a model and revision.
+  It runs on the server through REST, the CLI
   and MCP, never as a pre-label. The browser views a map, on a linear ramp over the full range of its valid
   pixels (no percentile or logarithmic mapping), and removes it, but has no tool to draw, edit,
   attach or estimate one: a map arrives through REST, the CLI, MCP, the SDK or an import. A recipe preview

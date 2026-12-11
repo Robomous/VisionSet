@@ -10,6 +10,8 @@ is offered only for a curated checkpoint admitted as metric
 and MCP estimate a map with it. What is not built is named there:
 [`artifact.py`](../../../../src/visionset/kernel/domain/artifact.py) still refuses depth on a
 converted artifact, and no trainer target lists it.
+[#1792](https://github.com/Robomous/VisionSet/issues/1792) records each map's origin
+([below](#origin-decided-in-1792)).
 
 ## The rule
 
@@ -87,8 +89,9 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   is not: a depth map is measured, not judged by a person in a batch. What may not move is a
   published release, and it holds its own copy: a release holding any depth map is written as
   manifest version 16, whose assets name their map's blob, valid pixel count, range and source,
-  and `verify` re-hashes those blobs as it does the images. A release holding none keeps the
-  version and the bytes it had before.
+  and `verify` re-hashes those blobs as it does the images; since #1792 such a release is
+  version 17, which adds each map's origin ([below](#origin-decided-in-1792)). A release holding
+  none keeps the version and the bytes it had before.
 
 ## Export and import (decided in #1714)
 
@@ -180,15 +183,46 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
   [model admission](../backend/model-admission.md#depth-candidates).
 - **Every surface estimates through the one function.** `POST .../assets/{asset_id}/depth/estimate`,
   `visionset depth estimate` and the MCP `estimate_depth` tool call `estimate_depth` and answer
-  what an attach answers: the stored descriptor and its `losses`. Like an attach, an estimate
-  replaces any map the asset holds, a measured one included. The browser shows the map it attaches and does not estimate one.
+  what an attach answers: the stored descriptor and its `losses`. An estimate replaces an earlier
+  estimate; over a measured or imported map it is refused unless the caller acknowledges the
+  replacement ([below](#origin-decided-in-1792)). The browser shows the map it attaches and does not estimate one.
 - **An estimate is labelled, not reviewed.** A model's map is not measured ground truth, and it
   is attached as the model's estimate: its `source` is `<model_id>@<revision>`, which the live
   descriptor, a release's manifest (and `verify`), and the `depth.json` an export writes all carry,
-  and an import reads back. Nothing gates a release on it. A depth map is not judged in a batch, so
-  no review state exists to hold it in, and `source` is free text a person can also type, so a
-  release-time guard has no origin it could trust. A dataset that must hold only measured depth
-  reads `source`; telling the two apart in the store is an open question below.
+  and an import reads back. A depth map is not judged in a batch, so no review state exists to
+  hold it in. `source` is free text a person can also type, so what a release gates on is the
+  recorded origin below, never `source`.
+
+## Origin (decided in #1792)
+
+- **Every stored map records its origin: `measured`, `imported` or `estimated`.** `DepthOrigin` is
+  a required field of the descriptor, set by the service that writes the map, never read from free
+  text. Depth estimation is the only writer of `estimated` (`DepthService.attach_estimate`). A
+  supplied map (REST `PUT .../depth`, `visionset depth set`, MCP `set_depth`) is `imported`, or
+  `measured` when its supplier declares it so (`measured`, `--measured`); no surface that takes a
+  file can record `estimated`. The declaration is the supplier's statement, not something the
+  build verifies: `measured` means a person or program said so.
+- **An estimate does not silently replace a supplied map.** Over a `measured` or `imported` map
+  an estimate is refused with `DEPTH_WOULD_REPLACE_SUPPLIED` before the model runs, unless the
+  caller passes `replace_supplied` (`--replace-supplied`), the acknowledgement that the supplied
+  map is discarded. Replacing an estimate with anything, replacing a supplied map with another
+  supplied one, and clearing a map stay allowed.
+- **Existing rows are read from `source`.** Migration 37 records `estimated` for a map whose
+  `source` has the shape depth estimation wrote, `<model_id>@<40 hex digits>`, and `imported` for
+  every other one: nothing on disk says a map was measured, so none is promoted to it.
+- **A release states each map's origin and can leave estimates out.** A release holding depth is
+  manifest version 17, whose `depth` names its `origin`; a version-16 document, with no origin,
+  still loads and verifies unchanged. Publishing with `exclude_estimated_depth` (REST, CLI
+  `--exclude-estimated-depth`, MCP) freezes every asset but leaves each estimated map out, names
+  those assets as the manifest's `excluded_estimated_depth`, and counts them on the release as
+  `excluded_estimated_depth_count`, which `verify` cross-checks. The exclusion is an explicit
+  option recorded in the document and the release, not a consent the export asks for: the release
+  is the snapshot, so an export of it follows the manifest and writes no map it left out. A dataset
+  with no estimate publishes the same bytes either way.
+- **Exports and imports carry it.** `depth-tiff` and `kitti-depth` write each map's origin in
+  `depth.json` under `origins`, keyed by path as `sources` is, and their importers read it back,
+  `imported` when a descriptor states none, so an estimate exported and imported again stays an
+  estimate.
 
 ## Open questions this page does not settle
 
@@ -198,8 +232,8 @@ It is not drawn by hand, so the editor does not need a depth tool for this decis
 - The ruling on ZoeDepth's lineage through MiDaS's pre-training mix
   ([depth candidates](../backend/model-admission.md#depth-candidates)), and any outdoor metric
   checkpoint: the admitted one is trained indoors and answers within 10 m.
-- An origin the store records for a depth map (measured or estimated) that a release could gate
-  on, beyond the free-text `source`, and that could refuse an estimate over a measured map.
+- Evidence for a `measured` declaration beyond the supplier's word, such as a sensor's own
+  metadata read on import.
 
 Each is implementation work that needs its own issue; none is started by this page.
 The companion decision for text is
