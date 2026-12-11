@@ -11,7 +11,6 @@ nothing was being distributed. This is the first version that is.
 
 Changes not yet released are fragments in [changelog.d/](changelog.d/README.md), written into this
 file only when a release is prepared; `node scripts/changelog.mjs preview` shows the next section.
-Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG-0.0.1b5-and-earlier.md).
 
 ## [Unreleased]
 
@@ -529,11 +528,6 @@ only inside the app bundle.
   `--require-hashes`, so a user's mirror, proxy and `pip.conf` keep working; a test pins that argv. The unhashed
   dependency closure stays a documented limit, tracked in #1266. The child keeps `python -P` rather than `-I`,
   which would break `pip install --user` installs.
-
-## Earlier releases
-
-0.0.1b1 through 0.0.1b5 are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG-0.0.1b5-and-earlier.md), moved there
-unchanged so that each file stays under the repository's 200 KiB ceiling on tracked files.
 
 ---
 

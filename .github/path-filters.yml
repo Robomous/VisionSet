@@ -266,7 +266,6 @@ inert:
   - ".editorconfig"
   - "AGENTS.md"
   - "CHANGELOG.md"
-  - "CHANGELOG-0.0.1b5-and-earlier.md"
   # Release-note fragments. `repository-wide gates` validates them on every change.
   - "changelog.d/**"
   - "CONTRIBUTING.md"

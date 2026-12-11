@@ -67,7 +67,6 @@ test("a release-note fragment wakes nothing; repository-wide gates validate it",
 
 test("the other root-level prose files are inert too", () => {
   for (const file of [
-    "CHANGELOG-0.0.1b5-and-earlier.md",
     "CONTRIBUTING.md",
     "DESIGN.md",
     "AGENTS.md",
