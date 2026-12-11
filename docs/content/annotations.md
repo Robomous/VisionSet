@@ -722,6 +722,39 @@ assets the batch does not hold; `settled` is true when the batch holds every obs
 sits on an asset in `SETTLED_PROGRESS`.
 Settling one asset says nothing about another in the same track, and no progress state was added.
 
+### Keyframes: a judged annotation at an occurrence
+
+A keyframe is a reference, not a second annotation store: an existing annotation read at one
+frame occurrence of a sequence source, with the revision of what was judged. It is derived on
+every read and nothing is persisted, so it lives and dies with the annotation, and reading one
+never modifies the annotation, moves a progress state or stamps `touched_at`.
+
+`KeyframeService.resolve` and `list` (kernel only; no REST, CLI or MCP surface carries them yet)
+name the job acting and admit an annotation exactly as a track's observation does, through one
+shared check. An annotation is refused when:
+
+- the job's batch is not open for annotation (`BATCH_NOT_IN_ANNOTATION`) or the job is finished
+  (`JOB_FINISHED`);
+- the occurrence is not in the job's project (`FRAME_OCCURRENCE_NOT_FOUND`), or belongs to another
+  source than the one named (`KEYFRAME_SOURCE_MISMATCH`);
+- the annotation sits on another asset than the occurrence decoded to
+  (`ANNOTATION_NOT_AT_OCCURRENCE`);
+- the job does not carry the asset (`ASSET_NOT_IN_JOB`) or its progress says labeling is over
+  (`ASSET_NOT_WRITABLE`);
+- the asset is `pre_labeled`, so nobody has judged its labels (`ASSET_NOT_JUDGED`); editing or
+  confirming the asset lifts this;
+- a class was named and the annotation is another (`KEYFRAME_CLASS_MISMATCH`).
+
+`list` returns the keyframes of one source in occurrence position order, skipping assets the
+job could not resolve rather than refusing them. A keyframe is keyed by its occurrence and its
+annotation: an asset shown at two occurrences yields two keyframes, and each needs its own
+annotation to be an observation of a track.
+
+`revision` is a sha256 hex digest of the label's class, schema version, geometry and attributes.
+It leaves out the ids, the asset, provenance, model reference, confidence, inference record and
+job, so it changes exactly when what a reviewer judged changes, and is the same in every process.
+Propagating a sequence from a keyframe is later work.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.
