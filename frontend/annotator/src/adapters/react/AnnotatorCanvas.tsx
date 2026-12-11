@@ -825,9 +825,17 @@ export function AnnotatorCanvas({
   const [view, setView] = useState<Viewport>(IDENTITY_VIEWPORT);
   const [interaction, setInteraction] = useState<InteractionState>(IDLE);
   const [hover, setHover] = useState<Point | null>(null);
-  useEffect(() => {
-    onHoverChange?.(hover);
-  }, [hover, onHoverChange]);
+  const hoverReportNow = useRef(onHoverChange);
+  useLayoutEffect(() => {
+    hoverReportNow.current = onHoverChange;
+  });
+  const hoverIsSet = useRef(false);
+  const reportHover = useCallback((point: Point | null) => {
+    if (point === null && !hoverIsSet.current) return;
+    hoverIsSet.current = point !== null;
+    setHover(point);
+    hoverReportNow.current?.(point);
+  }, []);
   /**
    * The object whose chip is under the pointer, if any: hovering a chip is
    * hovering its shape. Set from the pointer-move only when it changes, so a move
@@ -1914,7 +1922,7 @@ export function AnnotatorCanvas({
     }
     const point = imagePoint(event);
     if (point === null) return;
-    setHover(point);
+    reportHover(point);
     if (maskStrokeNow.current !== null) {
       extendBrush(event);
       return;
@@ -2231,7 +2239,7 @@ export function AnnotatorCanvas({
         // the stage, and the crosshair should follow the pointer out into the
         // margin rather than vanish at the boundary.
         onPointerLeave={() => {
-          setHover(null);
+          reportHover(null);
           setChipHotId(null);
         }}
         onDoubleClick={handleDoubleClick}

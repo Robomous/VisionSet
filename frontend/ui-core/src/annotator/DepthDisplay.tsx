@@ -28,18 +28,8 @@ import { useAssetDepth, useAssetDepthData, type AssetDepth, type DepthSamples } 
 import { refusalProse } from "../data/refusals";
 import { formatMetres } from "../lib/format";
 import { InfoTip } from "../patterns/InfoTip";
+import { DEPTH_MAPPING_LABEL, type DepthView } from "./depthView";
 import { DockButton } from "./FrameDock";
-
-export interface DepthView {
-  readonly shown: boolean;
-  /** In `[0, 1]`. */
-  readonly opacity: number;
-}
-
-export const DEFAULT_DEPTH_VIEW: DepthView = { shown: false, opacity: 0.7 };
-
-/** The mapping the legend names: linear between the descriptor's ends, nothing clipped. */
-export const DEPTH_MAPPING_LABEL = "Linear · full range of valid pixels";
 
 interface PointChannel {
   readonly set: (point: Point | null) => void;

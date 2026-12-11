@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { renderWithData } from "../testing/dataHarness";
 import { stubResizeObserver } from "../testing/resizeObserver.js";
-import { DEFAULT_DEPTH_VIEW, DEPTH_MAPPING_LABEL, DepthLegend, DepthMenu, useDepthDisplay, type DepthDisplay } from "./DepthDisplay";
+import { DepthLegend, DepthMenu, useDepthDisplay, type DepthDisplay } from "./DepthDisplay";
+import { DEFAULT_DEPTH_VIEW, DEPTH_MAPPING_LABEL } from "./depthView";
 
 const PROJECT = "p1";
 const ASSET = "a1";
