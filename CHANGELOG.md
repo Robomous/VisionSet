@@ -18,8 +18,8 @@ Releases 0.0.1b5 and earlier are in [CHANGELOG-0.0.1b5-and-earlier.md](CHANGELOG
 ## [0.2.0] — 2026-12-10
 
 A breaking change may still land in any 0.x release; it is announced here. 0.2.0 adds task-aware
-model proposals, the `mosaic` train-fold augmentation and a redesigned annotator. Upgrading a 0.1.0
-workspace migrates it to format 35 after a pre-migration backup; install the build that wrote a
+model proposals, metric depth maps, the `mosaic` train-fold augmentation and a redesigned annotator. Upgrading a 0.1.0
+workspace migrates it to format 36 after a pre-migration backup; install the build that wrote a
 backup to restore it, as [recovery](docs/content/recovery.md#upgrading) describes. `pip install
 visionset` now includes the local inference runtime on Linux, Windows x86-64 and Apple Silicon
 Macs, about 3 GB to download on Linux x86-64; no weights are downloaded until you ask. Other
@@ -29,7 +29,7 @@ running on the CPU, `schema draft publish` requires `--revision`, a REST draft w
 `based_on` keeps the stored value, MCP `publish_schema_draft` refuses a non-boolean
 `allow_destructive`, and `ingest --json` renames `job_id` to `ingest_job_id`. Platform support is as
 stated in the [support matrix](docs/content/support-matrix.md): Linux is the verified reference
-platform, and macOS, Windows and arm64 are not verified. OCR, depth, new 3D model inference and the
+platform, and macOS, Windows and arm64 are not verified. OCR, new 3D model inference and the
 CutMix, MixUp and Copy-Paste augmentations are not part of this release.
 
 ### Added
@@ -94,6 +94,10 @@ CutMix, MixUp and Copy-Paste augmentations are not part of this release.
 - A `fog` augmentation veils training variants in a light grey haze of bounded density; because a haze can make a weather or visibility tag untrue, an export that would fog image-level tags asks for `allow_lossy` first. ([#1681](https://github.com/Robomous/VisionSet/issues/1681))
 - Chromatic aberration augmentation: the `chromatic_aberration` recipe step moves the red and blue channels apart by a share of the image's width (`max_shift`, 0.0005 to 0.005, default 0.002), never more than 2 pixels, for lateral colour fringing. It keeps every 2D label where it is and refuses calibrated 3D labels. ([#1682](https://github.com/Robomous/VisionSet/issues/1682))
 - A `perspective` augmentation warps training variants by moving each corner of the picture up to a bounded share of its short side. Polygons, masks, keypoints and lanes follow the warp, and what it cuts asks for `allow_lossy`. Boxes and rotated boxes are refused. ([#1683](https://github.com/Robomous/VisionSet/issues/1683))
+- An image can carry one metric depth map, in metres along the camera's forward axis, attached from a float or 16-bit image through the CLI, REST, MCP or the SDK; the annotator shows it as a read-only layer, and a release freezes and verifies it. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
+- Depth maps import and export as `depth-tiff`, exact 32-bit float metres, or `kitti-depth`, KITTI's 16-bit PNG within 1/512 m, which asks for lossy consent; any other format reports the maps it leaves out. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
+- Pre-processing recipes carry depth maps with their pictures, resampled nearest-neighbour so no measured distance is blended; `perspective` and `mosaic` drop the map from their variants and ask for consent. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
+- Estimate a depth map with TIPSv2 B/14 DPT, the first checkpoint admitted as metric, through `visionset depth estimate`, REST or the MCP `estimate_depth` tool. The map is the model's estimate, named by its model and revision as its source, and reports its bilinear resampling onto the picture. ([#1714](https://github.com/Robomous/VisionSet/issues/1714))
 
 ### Changed
 

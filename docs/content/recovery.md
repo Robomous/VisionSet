@@ -104,11 +104,11 @@ manifest says which build wrote it:
 | 0.0.1b5 | 26 |
 | 0.0.1b6 | 30 |
 | 0.1.0 | 31 |
-| 0.2.0 | 35 |
+| 0.2.0 | 36 |
 
 ### From 0.1.0
 
-Stop the server, install the new version, and open the workspace once. The four migrations after
+Stop the server, install the new version, and open the workspace once. The five migrations after
 0.1.0's generation 31 run after the rehearsal and the pre-migration backup:
 
 - **32** deletes an annotation whose geometry holds a NaN or infinite number, with its track
@@ -121,8 +121,10 @@ Stop the server, install the new version, and open the workspace once. The four 
 - **35** allows one live pre-labeling run per annotation job. A file that holds two for one job
   keeps the oldest `running` one (else the oldest `queued`) and settles the others with a reason,
   `cancelled` for a queued row and `failed` for a running one; the backup keeps the originals.
+- **36** adds the table that holds the one depth map an image asset may carry. No earlier
+  generation stored one, so nothing is backfilled.
 
-Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. To go back,
+Release manifests do not carry the model record, so migrations 33 and 34 move no manifest hash. A release that holds a depth map is written as manifest version 16; releases without one keep their version and bytes. To go back,
 restore the pre-migration backup and install the build that wrote it, as below; `0.1.0` is
 `python -m pip install "visionset==0.1.0"`.
 
