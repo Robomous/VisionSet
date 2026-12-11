@@ -176,6 +176,7 @@ def test_every_installed_exporter_stays_discovered() -> None:
         "cvat-video",
         "yolo-obb",
         "dota",
+        "icdar2015",
         "segmentation-png",
         "labelme",
         "createml",

@@ -53,7 +53,7 @@ browser runs. They were written together, and they are easiest to read in this o
 
 | Page | The rule |
 | --- | --- |
-| [A transcription is an attribute of a text region](a-transcription-is-an-attribute-of-a-text-region.md) | A text region is a `bbox`, `obb` or `polygon`, and its transcription is a per-annotation string attribute that the schema designates; text is never a geometry kind of its own. OCR stays unsupported, and an export that cannot carry a transcription is lossy for it. |
+| [A transcription is an attribute of a text region](a-transcription-is-an-attribute-of-a-text-region.md) | A text region is a `bbox`, `obb` or `polygon`, and its transcription is a per-annotation string attribute that the schema designates; text is never a geometry kind of its own. Labeling text regions is supported, and an export that cannot carry a transcription is lossy for it. |
 
 ## Importing a dataset
 

@@ -377,6 +377,22 @@ change, one undo step, exactly like a reassignment — and a field's draft is co
 when a press on the canvas moves the form before the field could blur. Read-only renders the
 same controls, disabled, with a line saying why and no clear buttons.
 
+**A text region's transcription (#1713).** When the class designates text
+([Text regions](../schemas.md#text-regions)), the form leads with the designated
+transcription, then an **unreadable** switch, then the other attributes as declared; the reading
+order, when designated, is the ordinary number input. The transcription is a string field where
+three states are told apart by a line beneath it: *Not read yet* (no key), *Read as empty* (the
+value `""`) and, for an unreadable region, *Unreadable: no reading needed*. Typing and then
+emptying the field writes `""`, an empty reading, while the clear `×` removes the key, which is
+the one place an emptied string is not a cleared attribute. The switch sits over a **boolean**
+legibility attribute and is its inverse: on writes `false`, off writes `true` (*Legible*), and an
+absent key reads *Not judged*. It never writes or clears the transcription. A row says `empty` or `unreadable` on its values line, and a region that is
+unread and not unreadable carries a *Needs a transcription* mark in its status and *Not read
+yet* in the form's head, which is how a region proposed by a model without a reading waits for a
+person: correcting it is the same field, with the same undo step. The mark is information only,
+like a required value. The browser enters and corrects the designated attribute; it cannot designate one or remove
+a designation, which a schema file does through REST, the CLI, MCP or the SDK.
+
 **Required is information.** The dot in a row's status and beside an attribute's name (*Needs a
 value* on hover — on the row it names the attributes — and as its accessible name) says a required attribute is empty. Nothing is
 disabled or refused because of it, and a required value can be cleared like any other — the

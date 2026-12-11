@@ -136,6 +136,10 @@ class CocoExporter:
     #: consent, which is the contrast with the YOLO dialects and the reason both exist.
     lossy = False
 
+    #: Every attribute rides whole in the ``visionset`` object and is read back, so a
+    #: transcription and its legibility survive; a class's text designation does not.
+    keeps_text_attributes = True
+
     #: The geometries COCO instances and keypoints describe. A classification tag has no
     #: location, and COCO has no place for a label that is about the whole image —
     #: that is a different task with a different file — so the compatibility

@@ -49,6 +49,7 @@ _LANES = {"bdd100k-lane", "culane", "curvelanes", "openlane-2d", "tusimple"}
 _NO_BOX = {
     "cvat-video",
     "dota",
+    "icdar2015",
     "kitti",
     "mot",
     "yolo-obb",

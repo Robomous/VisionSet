@@ -26,7 +26,13 @@ from visionset.kernel.domain.calibration import (
 from visionset.kernel.domain.depth import MAX_DEPTH_SOURCE_LENGTH, DepthLoss, DepthOrigin
 from visionset.kernel.domain.geometry import Geometry, KeypointsGeometry
 from visionset.kernel.domain.names import normalize_name
-from visionset.kernel.domain.schema import Attribute, AttributeValue, GeometryType, KeypointSpec
+from visionset.kernel.domain.schema import (
+    Attribute,
+    AttributeValue,
+    GeometryType,
+    KeypointSpec,
+    TextSpec,
+)
 from visionset.kernel.errors import InvalidName
 
 
@@ -69,7 +75,7 @@ def _class_name(value: str) -> str:
 class ImportedClass(BaseModel):
     """A class the source declares, and the attributes it defines for its labels.
 
-    ``attributes`` and ``keypoints`` become the class's definitions when the
+    ``attributes``, ``keypoints`` and ``text`` become the class's definitions when the
     import derives the project's first schema; against an existing schema they
     are not consulted, and the schema's own spec judges each label's count.
     """
@@ -80,6 +86,7 @@ class ImportedClass(BaseModel):
     geometries: tuple[GeometryType, ...] = Field(min_length=1)
     attributes: tuple[Attribute, ...] = ()
     keypoints: KeypointSpec | None = None
+    text: TextSpec | None = None
 
     _named = field_validator("name")(_class_name)
 

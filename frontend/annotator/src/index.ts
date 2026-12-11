@@ -17,6 +17,15 @@ export {
   toAnnotationCreate,
   toAnnotationUpdate,
 } from "./core/wire";
+export {
+  awaitsTranscription,
+  isUnreadable,
+  legibilityValue,
+  needsTranscription,
+  readTextRegion,
+  unreadableAttribute,
+  type TextReading,
+} from "./core/text/textRegion";
 export type { IdFactory } from "./core/ids";
 export {
   DocumentError,

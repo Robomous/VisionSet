@@ -50,6 +50,8 @@ from visionset.kernel.domain import (
     AnnotationSchema,
     AssetPrediction,
     AssetProgress,
+    AssetRecognition,
+    AttributeValue,
     Batch,
     BatchState,
     ClassificationGeometry,
@@ -73,6 +75,7 @@ from visionset.kernel.domain import (
     ServedFamily,
     Task,
     TextPrompt,
+    TextSpec,
     compatible_offers,
     media_type_of,
     shapes_of,
@@ -90,7 +93,7 @@ from visionset.kernel.errors import (
     UnsupportedTask,
     WorkspaceCorrupt,
 )
-from visionset.kernel.ports import ModelProvider
+from visionset.kernel.ports import ModelProvider, TextRecognizer
 from visionset.kernel.services import (
     AnnotationService,
     BatchService,
@@ -334,6 +337,9 @@ class PreLabelExclusionReason(OpenVocabulary):
     #: keypoint spec names other joints, another number of them, another order, or
     #: none at all. Joints are never reordered onto a spec.
     INCOMPATIBLE_SKELETON = "incompatible_skeleton"
+    #: A recognition run writes a transcription, and the class designates none, so a
+    #: string has no attribute to land in.
+    NOT_A_TEXT_CLASS = "not_a_text_class"
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,13 +398,27 @@ class PreLabelPlan:
 
 
 def _exclusions(
-    label_class: LabelClass, produces: frozenset[GeometryType]
+    label_class: LabelClass, produces: frozenset[GeometryType], *, recognizing: bool = False
 ) -> tuple[PreLabelExclusionReason, ...]:
-    """Every reason a bare prediction could not be written as this class."""
+    """Every reason a bare prediction could not be written as this class.
+
+    A recognition run fills the designated transcription and legibility, so only
+    another required attribute is left unsatisfied, and a class designating no
+    transcription is left out.
+    """
     reasons: list[PreLabelExclusionReason] = []
+    if recognizing and label_class.text is None:
+        reasons.append(PreLabelExclusionReason.NOT_A_TEXT_CLASS)
     if not (set(label_class.geometries) & produces):
         reasons.append(PreLabelExclusionReason.NO_PRODUCIBLE_GEOMETRY)
-    if any(attribute.required for attribute in label_class.attributes):
+    filled = (
+        {label_class.text.transcription, label_class.text.legibility}
+        if recognizing and label_class.text is not None
+        else set()
+    )
+    if any(
+        attribute.required and attribute.name not in filled for attribute in label_class.attributes
+    ):
         reasons.append(PreLabelExclusionReason.REQUIRED_ATTRIBUTE)
     return tuple(reasons)
 
@@ -429,6 +449,7 @@ def prompt_plan(
     a whole-image tag can be written as are judged, so a connection that also
     detects keeps the box classes whose names happen to collide.
     """
+    recognizing = prompt is RECOGNITION_PROMPT or Task.TEXT_RECOGNIZE in tasks
     asked: list[str] = []
     excluded: list[PreLabelExcludedClass] = []
     writes: list[PreLabelClassGeometry] = []
@@ -439,7 +460,7 @@ def prompt_plan(
         if per_class is not None and label_class.name in per_class:
             allowed = produces & per_class[label_class.name]
         allowed_for[label_class.name] = allowed
-        reasons_for[label_class.name] = _exclusions(label_class, allowed)
+        reasons_for[label_class.name] = _exclusions(label_class, allowed, recognizing=recognizing)
     collisions = (
         colliding_names(
             label_class.name
@@ -646,6 +667,9 @@ def open_jobs_of(workspace: WorkspaceService, batch_id: UUID) -> list[Annotation
     return [job for job in BatchService(workspace).jobs(batch_id) if job.state in OPEN_JOB_STATES]
 
 
+RECOGNITION_PROMPT: Final = ModelCapability.TEXT_RECOGNIZE
+"""The prompt kind of a recognition run: nothing is asked, and each region comes back read."""
+
 SCHEMA_PROMPTS: Final = (
     ModelCapability.TEXT_DETECT,
     ModelCapability.CLASS_LIST,
@@ -719,7 +743,10 @@ def resolve_offers(
             "attached as a depth map and never pre-labeled as annotations"
         )
     declared = ServedFamily(offers=labelling)
-    if selection.prompt is not None and selection.prompt not in SCHEMA_PROMPTS:
+    if selection.prompt is not None and selection.prompt not in (
+        *SCHEMA_PROMPTS,
+        RECOGNITION_PROMPT,
+    ):
         raise UnsupportedPrompt(
             f"a schema-prompted run asks with text_detect, class_list or unprompted, not "
             f"{selection.prompt.value}; a point prompt is answered one click at a time by suggest"
@@ -733,7 +760,18 @@ def resolve_offers(
                 f"connection {connection_name!r} runs a model that does not answer "
                 f"{task.value}; it answers {answered}"
             )
-    kinds = (selection.prompt,) if selection.prompt is not None else SCHEMA_PROMPTS
+    if task is Task.TEXT_RECOGNIZE:
+        if selection.prompt not in (None, RECOGNITION_PROMPT):
+            raise UnsupportedPrompt(
+                f"text_recognize is asked with the text_recognize prompt, not "
+                f"{selection.prompt.value if selection.prompt else 'nothing'}; text_detect "
+                "only finds regions and reads no string"
+            )
+        kinds: tuple[ModelCapability, ...] = (RECOGNITION_PROMPT,)
+    elif selection.prompt is not None:
+        kinds = (selection.prompt,)
+    else:
+        kinds = SCHEMA_PROMPTS
     answering = [
         (kind, offers)
         for kind in kinds
@@ -825,7 +863,7 @@ def prompt_for(kind: ModelCapability, asked: tuple[str, ...]) -> Prompt:
     """The request prompt a schema-prompted run sends: the asked classes, as ``kind`` says."""
     if kind is ModelCapability.CLASS_LIST:
         return ClassListPrompt(classes=asked)
-    if kind is ModelCapability.UNPROMPTED:
+    if kind in (ModelCapability.UNPROMPTED, RECOGNITION_PROMPT):
         return NoPrompt()
     return TextPrompt(phrases=asked)
 
@@ -1237,7 +1275,14 @@ def execute_pre_label(
     label_policy = parameters.label_policy
     replace_model_labels = parameters.replace_model_labels
     runner = pool_of(pool).get(connection, workspace_root=workspace.root)
-    if not isinstance(runner, ModelProvider):
+    recognizing = plan.prompt is RECOGNITION_PROMPT
+    if recognizing:
+        if not isinstance(runner, TextRecognizer):
+            raise UnsupportedTask(
+                f"connection {connection.name!r} declares text_recognize but its driver built "
+                "no text recognizer for it"
+            )
+    elif not isinstance(runner, ModelProvider):
         # Refused here rather than inside the adapter, because the adapter it
         # would reach has no `predict` to refuse from. The split between the two
         # ports is what makes this checkable before anything loads.
@@ -1247,6 +1292,13 @@ def execute_pre_label(
     classes = class_by_answer({phrase: phrase for phrase in plan.asked})
     admits = {one.name: one.geometries for one in plan.class_geometries}
     slots = keypoint_slots(schema)
+    text_classes = {one.name: one.text for one in schema.classes if one.text is not None}
+    string_required = frozenset(
+        one.name
+        for one in schema.classes
+        if one.text is not None
+        and any(a.name == one.text.transcription and a.required for a in one.attributes)
+    )
     runtime = connection.recorded_runtime
 
     def inference_of(shape: GeometryType) -> InferenceProvenance:
@@ -1301,28 +1353,49 @@ def execute_pre_label(
             geometries=geometries,
             label_policy=label_policy,
         )
-        answer = next(iter(runner.predict(request)), None)
         considered += 1
         in_bounds: list[Annotation] = []
-        if answer is not None:
-            model_ref = answer.model_ref
-            proposed, dropped = _annotations_from(
-                answer.model_copy(
-                    update={
-                        "regions": held_to_policy(
-                            [one for one in answer.regions if one.confidence >= floor],
-                            label_policy,
-                        )
-                    }
-                ),
-                asset_id=asset_id,
-                schema_version=schema.version,
-                class_by_answer=classes,
-                admits=admits,
-                slots=slots,
-                inference_of=inference_of,
-            )
-            discarded += dropped
+        proposed: list[Annotation] | None = None
+        if isinstance(runner, TextRecognizer) and recognizing:
+            heard = next(iter(runner.recognize(request)), None)
+            if heard is not None:
+                model_ref = heard.model_ref
+                proposed, dropped = recognized_annotations(
+                    heard.model_copy(
+                        update={
+                            "texts": tuple(one for one in heard.texts if one.confidence >= floor)
+                        }
+                    ),
+                    asset_id=asset_id,
+                    schema_version=schema.version,
+                    text_classes=text_classes,
+                    string_required=string_required,
+                    admits=admits,
+                    inference_of=inference_of,
+                )
+                discarded += dropped
+        elif isinstance(runner, ModelProvider):
+            answer = next(iter(runner.predict(request)), None)
+            if answer is not None:
+                model_ref = answer.model_ref
+                proposed, dropped = _annotations_from(
+                    answer.model_copy(
+                        update={
+                            "regions": held_to_policy(
+                                [one for one in answer.regions if one.confidence >= floor],
+                                label_policy,
+                            )
+                        }
+                    ),
+                    asset_id=asset_id,
+                    schema_version=schema.version,
+                    class_by_answer=classes,
+                    admits=admits,
+                    slots=slots,
+                    inference_of=inference_of,
+                )
+                discarded += dropped
+        if proposed is not None:
             in_bounds = [
                 annotation
                 for annotation in proposed
@@ -1581,6 +1654,62 @@ def mapped_class(
     ):
         return RegionDrop.INCOMPATIBLE_GEOMETRY
     return label_class
+
+
+def recognized_annotations(
+    answer: AssetRecognition,
+    *,
+    asset_id: UUID,
+    schema_version: int,
+    text_classes: Mapping[str, TextSpec],
+    string_required: frozenset[str] = frozenset(),
+    admits: Mapping[str, frozenset[GeometryType]],
+    inference_of: Callable[[GeometryType], InferenceProvenance],
+) -> tuple[list[Annotation], int]:
+    """Texts a recognizer read, written as regions of the one text class that admits their shape.
+
+    The transcription lands in the class's designated transcription attribute, and
+    the legibility attribute is false for a text the model reports unreadable, which
+    carries no transcription, unless its class requires one and an empty string is
+    written: what a model guessed at an unreadable region is not a reading. A
+    text is discarded, and counted, when no class asked admits its shape or more
+    than one does (which class it belongs to is not the model's to say), and when
+    it is unreadable and its class designates no legibility attribute to say so.
+    A text below the floor never reaches here: it is dropped like any other
+    answer under it.
+    """
+    annotations = []
+    discarded = 0
+    for read in answer.texts:
+        owners = [name for name in text_classes if read.geometry.type in admits.get(name, ())]
+        if len(owners) != 1:
+            discarded += 1
+            continue
+        spec = text_classes[owners[0]]
+        attributes: dict[str, AttributeValue] = {}
+        if read.legible:
+            attributes[spec.transcription] = read.text
+        elif owners[0] in string_required:
+            attributes[spec.transcription] = ""
+        if spec.legibility is not None:
+            attributes[spec.legibility] = read.legible
+        elif not read.legible:
+            discarded += 1
+            continue
+        annotations.append(
+            Annotation(
+                asset_id=asset_id,
+                label_class=owners[0],
+                schema_version=schema_version,
+                geometry=read.geometry,
+                attributes=attributes,
+                provenance="model",
+                model_ref=answer.model_ref,
+                confidence=read.confidence,
+                inference=inference_of(read.geometry.type),
+            )
+        )
+    return annotations, discarded
 
 
 def _annotations_from(

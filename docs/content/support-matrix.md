@@ -64,6 +64,7 @@ Pre-processing verdicts come from the
 | Point-cloud 3D polylines | `polyline_3d` on a scan | 3D view; a path drawn on the ground | None | None | Refused: modality not supported | Declared frame required | None |
 | Calibrated image 3D cuboids | `cuboid_3d` on an image, with a calibration | Drawn read-only through the calibration | None: an import cannot create the calibration a 3D label needs | None | Pixel-value ops only: brightness, colour, tone and the camera ops; `coarse_dropout` refuses it | Calibration must exist and match the asset's size | None |
 | Depth | None: one metric raster per image asset, stored beside it and not a geometry | None: a map is measured, never drawn. The annotator shows it as a read-only layer and the Images page shows its facts and removes it | `depth-tiff`, `kitti-depth` | `depth-tiff`, `kitti-depth`, `yolo-depth` | Pixel-value ops and `coarse_dropout` leave it unchanged; flips, turns, `rotate`, the moves, zoom, shear, the crops and every resize resample it nearest-neighbour; `perspective`, `mosaic` and any step no rule names drop it from the variants, which asks consent | Write-time refusal of a map not the asset's size, a zero or negative distance, or a ray distance without a calibration; `verify` re-hashes every map a release froze | TIPSv2 B/14 DPT, the one checkpoint admitted as metric, estimates a map in metres (trained indoors, 0.001 to 10 m) and attaches it with its model and revision as the source and origin `estimated`, never over a measured or imported map without acknowledgement; REST, CLI and MCP, server only, never a pre-label. A release can leave estimated maps out. Relative and inverse depth are never offered |
+| Text regions (OCR labeling) | `bbox`, `obb` or `polygon` of a class that designates a transcription attribute, with an optional boolean legibility and reading order ([Text regions](schemas.md#text-regions)) | Transcription field, *unreadable* switch and a *Needs a transcription* mark in the objects panel; the schema editor has no control to designate or remove a designation | `icdar2015` | `icdar2015` | Operations that keep every region whole are supported; a mirror, a reorienting turn, an occlusion and any operation that can cut a region are refused with `semantics_unrepresentable`, and `allow_lossy` does not lift it | Write-time refusal of a non-string transcription; `coco` and `cvat-images` keep the string as an attribute and note that the designation is not written; every other export asks consent before dropping a transcription; `icdar2015` refuses a region still to be read, a transcription of exactly `###` and one holding a line break | None: `text_recognize` is a defined task and prompt, but no checkpoint is admitted for it, so no connection is offered it |
 
 **Panoptic and pre-processing.** The pre-processing compatibility code has a `panoptic` label
 kind, and it is gated: no geometry carries a panoptic label, and every operation refuses it with
@@ -90,7 +91,7 @@ RF-DETR-Seg, UperNet ConvNeXt and text detection over an HTTP connection, and CO
 
 **Trainer vocabulary against actual export.** The task vocabulary (`Task` in
 `kernel/domain/export_target.py`: `detect`, `segment`, `classify`, `pose`, `obb`, `semantic`,
-`depth`) names what trainers know. A training target lists only the tasks an export for it serves,
+`depth`, `text_recognize`) names what trainers know. A training target lists only the tasks an export for it serves,
 each fed by a geometry it carries, so a trainer's task no format writes for is not offered as an
 export option; a test holds every installed target to that.
 
@@ -110,6 +111,7 @@ export option; a test holds every installed target to that.
 | Point-cloud 3D polylines | no | No trainer task | none | Conditional | `tests/kernel/test_polyline_3d.py`, `frontend/app/e2e/pointCloud.spec.ts` | No format reads or writes it |
 | Calibrated image 3D cuboids | no | No trainer task | none | Conditional | `tests/kernel/test_cuboid_3d.py`, `tests/server/test_cuboid_3d_routes.py`, `frontend/app/e2e/overlay3d.spec.ts` | Written through REST, MCP or the SDK. Neither the browser nor any format creates them |
 | Depth | no | `depth` on the `yolo26-depth` target, carried as depth maps by the `yolo-depth` format; `depth-tiff` and `kitti-depth` are targets of their own formats, with no trainer task | `ultralytics` (its `DepthDataset` reads every `yolo-depth` map back as the stored metres, and its trainer trains YOLO26 depth one epoch on the export); `depth-tiff`, `kitti-depth`, `yolo-depth` (each also a test-local reader: a TIFF parser over `struct`, a PNG decoder over `zlib`, an NPY header and byte reader, none using Pillow or numpy) | Conditional | `tests/formats/test_depth_formats.py`, `tests/formats/test_ultralytics_roundtrip.py`, `tests/formats/test_ultralytics_train_smoke.py`, `tests/kernel/test_depth.py`, `tests/kernel/test_depth_augmentation.py`, `tests/kernel/test_depth_end_to_end.py`, `tests/inference/test_depth_estimation.py`, `tests/inference/test_tipsv2_depth.py`, `tests/server/test_depth_routes.py`, `tests/cli/test_depth_commands.py`, `tests/mcp/test_depth_tools.py`, `frontend/app/e2e/depth.spec.ts` | [Decided](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md) as one metric z-depth raster per image asset, attached through REST, the CLI, MCP, the SDK or an import, or estimated there by the one admitted model, TIPSv2 B/14 DPT, whose map is the model's estimate, not a measurement, and names it as its source; the browser views and removes a map but neither attaches nor estimates one. One map per asset. `kitti-depth` quantises to within 1/512 m and asks consent. `yolo-depth` is exact, has no importer, and is trained on for one epoch only, a smoke and not a quality claim; Ultralytics counts 0.001 m or less as no measurement and scores only distances under 100 m unless `max_depth` is set |
+| Text regions (OCR labeling) | no | No trainer task: no target lists a recognition task. `icdar2015` is a format of its own, with no trainer target | `icdar2015` (a test-local split of each ground-truth row into eight integers and the rest of the line, not the ICDAR evaluation scripts) | Conditional | `tests/formats/test_icdar.py`, `tests/kernel/test_text_region.py`, `tests/kernel/test_text_export_consent.py`, `tests/kernel/test_text_region_augmentation.py`, `tests/surfaces/test_text_region_parity.py`, `tests/surfaces/test_text_export_parity.py`, `tests/surfaces/test_text_import_parity.py`, `tests/surfaces/test_text_augmentation_parity.py`, `tests/inference/test_text_recognition.py` | [Decided](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) as a transcription string attribute of an existing 2D region. `icdar2015` is lossy and asks consent when a region holds reading order, another attribute or the transcription of an unreadable region: it writes whole pixels, four corners and none of those, and has not been read by the ICDAR evaluation scripts. A legibility attribute must be boolean; a select is refused. Designations are written through a schema file over REST, the CLI, MCP or the SDK, and removed the same way. No recognition checkpoint is admitted, so transcription is typed or imported, never suggested by a model |
 
 ### Minimum complete workflow for each Stable task
 
@@ -260,12 +262,17 @@ is a gap a flag closes.
   No outdoor metric model, no relative or inverse depth, no depth pre-label and no browser
   estimate exist; one trainer target lists `depth`, `yolo26-depth`, and an asset carries one
   map, not several.
-- **OCR.** `text` is a gated label kind that no geometry carries, and no format carries a
-  transcription. The
-  [decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) settles a
-  text region as an existing 2D geometry with its transcription as a string attribute, which the
-  schema must designate; that schema field, the trainer task, the export targets and the editor
-  control each wait for their own issue.
+- **Model-assisted transcription and a recognition trainer.** `text_recognize` is a defined task
+  and prompt kind, and a recognition run writes into a text class's transcription attribute, but
+  no recognition checkpoint is admitted, so no connection is offered it. No trainer target lists a
+  recognition task, so no export is offered for training one.
+- **ICDAR evaluation against an export.** The ICDAR evaluation scripts have not been run on an
+  `icdar2015` export. A legibility attribute must be a boolean: a select cannot say which option
+  means unreadable.
+- **Designating a transcription in the browser.** The schema editor has no control to designate a
+  transcription or to remove a designation; both are done by a schema file through REST, the CLI,
+  MCP or the SDK. The annotator edits the transcription once a class designates one
+  ([Text regions](schemas.md#text-regions)).
 - **3D lanes as a task and full nuScenes fidelity**, as the [evidence table](#evidence-and-status) states.
 
 ### What each admitted checkpoint answers

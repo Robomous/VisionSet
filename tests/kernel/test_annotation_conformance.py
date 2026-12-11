@@ -909,7 +909,8 @@ _TRACK_ONLY = frozenset({"cvat-video", "mot"})
 #: Formats that write scans only, so an image asset reaches none of them.
 _SCAN_ONLY = frozenset({"kitti"})
 #: Formats that would write none of the mixed asset's labels, refused whatever the consent.
-_WRITING_NONE = frozenset({"cvat-video", "kitti", "mot"}) | DEPTH_ONLY
+_TEXT_ONLY = frozenset({"icdar2015"})
+_WRITING_NONE = frozenset({"cvat-video", "kitti", "mot"}) | _TEXT_ONLY | DEPTH_ONLY
 #: Formats that refuse the mixed release outright, before writing, and the documented reason.
 _REFUSING = {
     "tusimple": "not sorted by ascending Y",
@@ -933,7 +934,7 @@ def _released_mixed(fixture: Fixture) -> UUID:
 def _documented_status(format_name: str, label_class: str) -> ClassExportStatus:
     plugin = exporters()[format_name]
     geometry = _GEOMETRY_OF_CLASS[label_class]
-    if format_name in _TRACK_ONLY | _SCAN_ONLY | DEPTH_ONLY:
+    if format_name in _TRACK_ONLY | _SCAN_ONLY | DEPTH_ONLY | _TEXT_ONLY:
         return ClassExportStatus.DROPPED
     if geometry in plugin.supported_geometries:
         return ClassExportStatus.SUPPORTED

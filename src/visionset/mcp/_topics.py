@@ -61,7 +61,8 @@ before anything runs.
   classifier only, `name_collision` (another class's name reads as the same prompt
   word, so every class of the group is left out and `conflicts_with` names the
   others), and, for a detector-and-pose pipeline only, `incompatible_skeleton` (the
-  class's keypoint spec does not name the pose model's joints in its order). More
+  class's keypoint spec does not name the pose model's joints in its order), and, for a
+  text-recognition run only, `not_a_text_class` (the class designates no transcription). More
   than one can hold, which is why `reasons` is a list.
 - Every class of the schema is in exactly one of the two lists;
   `schema_version` is the version both came from (the pin, or for a draft the
@@ -328,6 +329,18 @@ would suffer: a class or asset the format cannot carry, or something its labels 
 a lossy format does not write. A recipe the export refuses is refused before consent.
 Call `check_export` for the numbers, or read the report off the refusal.
 
+## Text regions
+
+A release whose written labels include one of a class that designates a transcription
+(`text` on the schema class) reports `transcription` in `uncarried` for every format that
+does not write it, and asks for `allow_lossy` whatever the format's `lossy`. `coco` and
+`cvat-images` keep the string as an ordinary attribute and say in `format_notes` that the
+designation is not written. `icdar2015` is the
+one format that carries it: a region's four whole-pixel corners and its transcription, with
+`###` for a region whose boolean legibility attribute is false. It refuses a region still
+awaiting a transcription, one reading `###` and one holding a line break, and writes only a
+class that designates text.
+
 ## Depth maps
 
 A release holding an image's depth map reports `depth` in `uncarried` when the format
@@ -418,7 +431,8 @@ changing only its `skeleton`, is additive.
 A text designation (`text`: the attributes holding a region's transcription, optional
 legibility and reading order) is additive however it changes: adding, removing or moving
 a role strands no annotation. Deleting or retyping a designated attribute is refused
-unless the designation changes in the same version. Nothing reads the designation yet.
+unless the designation changes in the same version. The legibility attribute must be a
+boolean: true is legible, false is unreadable.
 
 ## `is_refused` is the answer no flag changes
 

@@ -2002,6 +2002,9 @@ class ExportFacet(StrEnum):
     DEPTH = "depth"
     #: A depth map's exact float32 metres, which a format quantising depth rounds.
     DEPTH_PRECISION = "depth_precision"
+    #: A text region's transcription, which a format declaring no ``writes_text``
+    #: drops. Never informational: a text region without its string is a different label.
+    TRANSCRIPTION = "transcription"
 
 
 #: Facets whose omission is reported but never asks for consent: no training
@@ -2012,6 +2015,16 @@ class ExportFacet(StrEnum):
 INFORMATIONAL_FACETS: Final[frozenset[ExportFacet]] = frozenset(
     {ExportFacet.CONFIDENCE, ExportFacet.PROVENANCE, ExportFacet.GROUPS}
 )
+
+
+def holds_text(manifest: Manifest, written: frozenset[UUID]) -> bool:
+    """Whether a label in ``written`` is of a class that designates a transcription."""
+    designating = {one.name for one in manifest.classes if one.text is not None}
+    return bool(designating) and any(
+        label.id in written and label.label_class in designating
+        for asset in manifest.assets
+        for label in asset.annotations
+    )
 
 
 def held_facets(manifest: Manifest, written: frozenset[UUID]) -> frozenset[ExportFacet]:

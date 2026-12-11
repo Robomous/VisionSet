@@ -676,6 +676,33 @@ A map it attaches is the model's estimate, named by its source `google/tipsv2-b1
 not a measurement; [the decision](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)
 says what that means for a release.
 
+### Text recognition candidates
+
+Text recognition for [#1713](https://github.com/Robomous/VisionSet/issues/1713) is a defined task
+with **no admitted checkpoint**: no entry is curated for it, no driver ships that serves it, and
+every checkpoint stays unavailable for it. Nothing here records a candidate, because nothing has
+been read.
+
+`text_recognize` is a task and a prompt kind of its own, offered as the tuple
+`(text_recognize, text_recognize, {bbox, obb, polygon})`. `text_detect` is not recognition: it finds
+regions named by words and reads no string, so it is never paired with the task. A driver declaring
+the offer builds a `TextRecognizer`, which answers regions each carrying a transcription.
+
+A `text_recognize` offer reaches a connection only for a curated entry that matches its exact model,
+revision and family, whose every evidence axis above is permitted, and only for a local connection.
+An unreviewed, pending or denied checkpoint, a typed-in model id and every `http` endpoint stay
+without it, and keep any other offer their family declares. An entry therefore needs, read at its
+exact revision and not inferred from another artifact:
+
+- **the weights' licence** permitted, and the licences of its code, base model and training data;
+- **the training data's terms**: a recognizer is typically trained on scene-text or document sets
+  whose terms are not those of the weights;
+- **the integrity of the files**: pinned size and SHA-256 for each, in a checkpoint manifest;
+- the libraries it runs on at the versions pinned, its provenance and its redistribution terms.
+
+What a recognizer reports as unreadable, and the confidence floor it is held to, are measured per
+checkpoint and recorded with its admission; no default is claimed here.
+
 ## The artifact manifest
 
 `ArtifactManifest` is one shape for a Hugging Face checkpoint and for an ONNX conversion of

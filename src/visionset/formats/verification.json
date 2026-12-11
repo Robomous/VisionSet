@@ -350,6 +350,33 @@
         ]
       }
     },
+    "icdar2015": {
+      "task": "scene text detection and recognition",
+      "dialects": [
+        "ICDAR 2015 incidental scene text ground truth: gt_<picture>.txt rows of x1,y1,x2,y2,x3,y3,x4,y4,transcription in whole pixels, ### for an unreadable region"
+      ],
+      "export": {
+        "lossy": true,
+        "geometries": ["bbox", "obb", "polygon"],
+        "degraded_geometries": [],
+        "modalities": ["image"],
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_icdar.py::test_an_independent_reader_finds_every_region_string_and_unreadable_mark", "gate": "python"},
+          {"kind": "round_trip", "test": "tests/formats/test_icdar.py::test_an_export_reads_back_as_the_same_regions_strings_and_unreadable_marks", "gate": "python"},
+          {"kind": "independent_reader", "test": "tests/formats/test_icdar.py::test_an_independent_reader_finds_every_region_string_and_unreadable_mark", "gate": "python", "reader": "test-local split of each ground-truth row into eight integers and the rest of the line", "external": false}
+        ],
+        "notes": "Writes a region only of a class that designates a transcription; a polygon of other than four vertices is written as its bounding box. Reading order, other attributes and fractions of a pixel are not written. Read back by a test-local reader of the published row layout, not by the ICDAR evaluation scripts."
+      },
+      "import": {
+        "geometries": ["polygon"],
+        "modalities": ["image"],
+        "evidence": [
+          {"kind": "fixture", "test": "tests/formats/test_icdar.py::test_the_competitions_own_layout_a_byte_order_mark_and_crlf_are_read", "gate": "python"},
+          {"kind": "round_trip", "test": "tests/formats/test_icdar.py::test_an_export_reads_back_as_the_same_regions_strings_and_unreadable_marks", "gate": "python"}
+        ],
+        "notes": "Every row is a four-point polygon of the class word, with its transcription and legibility attributes."
+      }
+    },
     "kitti": {
       "task": "3D object detection on lidar scans",
       "dialects": [

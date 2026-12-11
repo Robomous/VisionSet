@@ -24,12 +24,16 @@ is judged against all of the target's tasks, because which task it feeds is
 not something the export can say.
 
 :func:`augmentation_matrix` is the same judgement over a representative label
-of every :class:`LabelKind`, the published compatibility table. Text and
-panoptic labels are kinds no geometry carries yet; they are rows of the
-table, refused for every operation but the few :data:`PLAIN_OPERATIONS` lists,
-so a reader sees them gated rather than absent. An export whose format writes a geometry
-*as* one of those kinds - a mask written as a panoptic segment - says so with ``judged_as``, and its
-labels are then judged as the published row says, before anything is written.
+of every :class:`LabelKind`, the published compatibility table. A panoptic label is
+a kind no geometry carries yet; it is a row of the table, refused for every
+operation but the few :data:`PLAIN_OPERATIONS` lists, so a reader sees it gated
+rather than absent. A text label is carried by a class that designates a transcription, as
+the box, rotated box or polygon it is drawn as, and is refused the operations that mirror,
+reorient, occlude or can cut a region, because each leaves the region valid and its
+transcription false.
+An export whose format writes a geometry *as* a gated kind - a mask written as a panoptic
+segment - says so with ``judged_as``, and its labels are then judged as the published row
+says, before anything is written.
 """
 
 from __future__ import annotations
@@ -118,13 +122,16 @@ KIND_LABELS: Final[Mapping[LabelKind, tuple[GeometryType, Modality] | None]] = {
     LabelKind.KEYPOINTS: (GeometryType.KEYPOINTS, "image"),
     LabelKind.IMAGE_3D: (GeometryType.CUBOID_3D, "image"),
     LabelKind.SCAN: (GeometryType.CUBOID_3D, "point_cloud"),
-    LabelKind.TEXT: None,
+    LabelKind.TEXT: (GeometryType.BBOX, "image"),
     LabelKind.PANOPTIC: None,
 }
 """The label each kind is judged as; ``None`` for a kind no geometry carries yet.
 
 ``image_3d`` stands for both 3D geometries on a calibrated image, and ``scan``
 for every label on a point cloud: no step treats the two 3D geometries apart.
+``text`` stands for a text class's region, drawn as a box, rotated box or
+polygon: the table judges it as the box, and a resolution as the geometry the
+class is carried by.
 """
 
 GATED_KINDS: Final[frozenset[LabelKind]] = frozenset(
@@ -133,14 +140,21 @@ GATED_KINDS: Final[frozenset[LabelKind]] = frozenset(
 """Kinds refused for every operation until a geometry, a task and a design carry them."""
 
 _GATED_SEMANTICS: Final[Mapping[LabelKind, frozenset[SemanticEffect]]] = {
-    # A mirrored, turned or partly hidden word no longer reads; a panoptic
-    # segment means what its pixels are, wherever they move, so hiding them
-    # changes it.
+    # A panoptic segment means what its pixels are, wherever they move, so
+    # hiding them changes it.
+    LabelKind.PANOPTIC: frozenset({SemanticEffect.OCCLUDES}),
+}
+
+_FALSIFYING_SEMANTICS: Final[Mapping[LabelKind, frozenset[SemanticEffect]]] = {
+    # A mirrored, turned or partly hidden word no longer reads as its transcription.
     LabelKind.TEXT: frozenset(
         {SemanticEffect.MIRRORS, SemanticEffect.REORIENTS, SemanticEffect.OCCLUDES}
     ),
-    LabelKind.PANOPTIC: frozenset({SemanticEffect.OCCLUDES}),
 }
+"""The effects that make a carried label's attribute false while the label stays valid."""
+
+_CLIP_FALSIFIED: Final[frozenset[LabelKind]] = frozenset({LabelKind.TEXT})
+"""Kinds whose attribute is false once a region is cut, so any operation that may cut is refused."""
 
 PLAIN_OPERATIONS: Final[Mapping[LabelKind, frozenset[AugmentOp]]] = {
     LabelKind.PANOPTIC: frozenset(
@@ -174,7 +188,9 @@ class CarriedLabels(BaseModel):
     """One ``(class, geometry, modality)`` an export hands its plugin, and how many of it.
 
     ``augmented`` counts the labels an augmentation step meets: those on
-    train-fold assets, or every one when the release has no split.
+    train-fold assets, or every one when the release has no split. ``text`` says
+    the class designates a transcription, so a step is also judged for whether it
+    would falsify one.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -184,6 +200,7 @@ class CarriedLabels(BaseModel):
     modality: Modality
     annotations: int = Field(ge=1)
     augmented: int = Field(ge=0)
+    text: bool = False
 
 
 class CarriedModality(BaseModel):
@@ -214,6 +231,7 @@ def carried_by(manifest: Manifest, folds: SplitAssignment | None) -> CarriedExpo
     over its whole frozen manifest, or ``None`` when it was published without one.
     """
     train = None if folds is None else frozenset(folds.train)
+    texts = frozenset(one.name for one in manifest.classes if one.text is not None)
     labels: dict[tuple[str, GeometryType, Modality], tuple[int, int]] = {}
     modalities: dict[Modality, tuple[int, int]] = {}
     for asset in manifest.assets:
@@ -237,6 +255,7 @@ def carried_by(manifest: Manifest, folds: SplitAssignment | None) -> CarriedExpo
                 modality=modality,
                 annotations=count,
                 augmented=augmented,
+                text=label_class in texts,
             )
             for (label_class, geometry, modality), (count, augmented) in sorted(labels.items())
         ),
@@ -351,6 +370,27 @@ def _judge_gated(name: str, semantics: SemanticEffect | None, kind: LabelKind) -
             f"{name} {semantics.value} the picture, which changes what a {kind.value} label means",
         )
     return judged
+
+
+def _refuse_falsifying(judged: _Judged, operation: AugmentOperation, kind: LabelKind) -> _Judged:
+    if operation.semantics in _FALSIFYING_SEMANTICS.get(kind, frozenset()):
+        judged.refuse(
+            ReasonCode.SEMANTICS_UNREPRESENTABLE,
+            f"{operation.op.value} {operation.semantics.value} the picture, which would "
+            f"falsify the transcription of a {kind.value} label",
+        )
+    elif kind in _CLIP_FALSIFIED and any(
+        reason is ReasonCode.LOSS_REQUIRES_CONSENT for reason, _ in judged.conditional
+    ):
+        judged.refuse(ReasonCode.SEMANTICS_UNREPRESENTABLE, _clip_clause(operation.op.value, kind))
+    return judged
+
+
+def _clip_clause(name: str, kind: LabelKind) -> str:
+    return (
+        f"{name} can cut a {kind.value} region while its box keeps the full transcription, "
+        "which would falsify it, and consent cannot make it true"
+    )
 
 
 def _judge_over_gated(
@@ -568,6 +608,11 @@ def _resolve_resize(
             if gated is None
             else _judge_gated(f"a {step.strategy.value} resize", None, gated)
         )
+        if label.text and step.strategy in CROPPING_STRATEGIES:
+            judged.refuse(
+                ReasonCode.SEMANTICS_UNREPRESENTABLE,
+                _clip_clause(f"a {step.strategy.value} resize", LabelKind.TEXT),
+            )
         entries.append(_label_entry(step, None, label, label.annotations, judged))
     return entries
 
@@ -640,6 +685,8 @@ def _resolve_augment(
             if gated is None
             else _judge_over_gated(operation, gated, label.geometry, label.modality, target_tasks)
         )
+        if label.text:
+            _refuse_falsifying(judged, operation, LabelKind.TEXT)
         entries.append(_label_entry(step, operation.version, label, label.augmented, judged))
     return entries
 
@@ -683,7 +730,9 @@ def augmentation_matrix(
     ``operations`` defaults to the registry. A gated kind is refused
     ``unknown_combination`` for every operation except those in
     :data:`PLAIN_OPERATIONS`, which are judged as the plain label, and ``semantics_unrepresentable``
-    besides where the operation's semantic effect would change what it means.
+    besides where the operation's semantic effect would change what it means. ``text`` is
+    judged as the box it is carried by, and refused ``semantics_unrepresentable`` for an
+    operation that mirrors, reorients, occludes or can cut a region (a lossy one).
     """
     cells: list[MatrixCell] = []
     reasons: tuple[ReasonCode, ...]
@@ -695,7 +744,9 @@ def augmentation_matrix(
                     operation, kind, GeometryType.MASK, "image", target_tasks
                 )
             else:
-                judged = _judge_augment(operation, label[0], label[1], target_tasks)
+                judged = _refuse_falsifying(
+                    _judge_augment(operation, label[0], label[1], target_tasks), operation, kind
+                )
             verdict, reasons = judged.verdict(), judged.reasons()
             cells.append(
                 MatrixCell(

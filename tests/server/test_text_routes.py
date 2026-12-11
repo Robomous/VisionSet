@@ -77,7 +77,18 @@ def test_the_transcription_alone_reads_back_with_the_other_roles_null(
         ({**WORD, "text": {"transcription": "legible"}}, "must be string and is a boolean"),
         (
             {**WORD, "text": {"transcription": "text", "legibility": "order"}},
-            "must be boolean or select",
+            "must be boolean and is a number",
+        ),
+        (
+            {
+                **WORD,
+                "attributes": [
+                    *ATTRIBUTES,
+                    {"name": "quality", "kind": "select", "options": ["a"]},
+                ],
+                "text": {"transcription": "text", "legibility": "quality"},
+            },
+            "which a select cannot say",
         ),
         (
             {**WORD, "text": {"transcription": "text", "reading_order": "legible"}},
@@ -96,6 +107,7 @@ def test_the_transcription_alone_reads_back_with_the_other_roles_null(
         "missing",
         "wrong-transcription-kind",
         "wrong-legibility-kind",
+        "select-legibility",
         "wrong-order-kind",
         "shared",
         "blank",

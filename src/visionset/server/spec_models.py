@@ -62,11 +62,10 @@ class TextSpecBody(BaseModel):
 
     Each name is an attribute declared on the same class. `transcription` names a
     `string` attribute holding what the region reads; an empty string is a valid
-    reading. `legibility` names a `boolean` or `select` attribute saying whether
-    the region could be read, which is how an unreadable or ignore-in-training
-    region is expressed, never an empty transcription. `reading_order` names a
-    `number` attribute. The three names are different attributes. Nothing reads
-    this designation yet.
+    reading. `legibility` names a `boolean` attribute, true for a legible region
+    and false for an unreadable or ignore-in-training one, never an empty
+    transcription. `reading_order` names a
+    `number` attribute. The three names are different attributes.
     """
 
     model_config = ConfigDict(extra="forbid")

@@ -39,6 +39,7 @@ from visionset.kernel.domain import (
     AssetDepthEstimate,
     AssetPoses,
     AssetPrediction,
+    AssetRecognition,
     AssetSegmentation,
     PredictionRequest,
 )
@@ -47,6 +48,7 @@ from visionset.kernel.ports import (
     keypoint_estimator,
     model_provider,
     point_segmenter,
+    text_recognizer,
 )
 
 PORTS = {
@@ -54,6 +56,7 @@ PORTS = {
     "point_segmenter": Path(point_segmenter.__file__),
     "keypoint_estimator": Path(keypoint_estimator.__file__),
     "depth_estimator": Path(depth_estimator.__file__),
+    "text_recognizer": Path(text_recognizer.__file__),
 }
 """Every port a model is asked through. A new one is added here, not exempted."""
 
@@ -162,6 +165,13 @@ def test_the_depth_estimator_takes_the_same_request_and_yields_rasters() -> None
     assert signature["return"] == Iterator[AssetDepthEstimate]
 
 
+def test_the_text_recognizer_takes_the_same_request_and_yields_texts_with_their_regions() -> None:
+    """Regions come back each with its transcription, never an annotation."""
+    signature = get_type_hints(text_recognizer.TextRecognizer.recognize)
+    assert signature["request"] is PredictionRequest
+    assert signature["return"] == Iterator[AssetRecognition]
+
+
 @pytest.mark.parametrize(
     "protocol",
     [
@@ -169,6 +179,7 @@ def test_the_depth_estimator_takes_the_same_request_and_yields_rasters() -> None
         point_segmenter.PointSegmenter,
         keypoint_estimator.KeypointEstimator,
         depth_estimator.DepthEstimator,
+        text_recognizer.TextRecognizer,
     ],
     ids=list(PORTS),
 )

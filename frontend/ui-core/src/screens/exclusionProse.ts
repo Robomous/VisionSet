@@ -13,6 +13,7 @@ const EXCLUSION_PROSE: Record<KnownMembers["PreLabelExclusionReason"], string> =
   required_attribute: "requires an attribute a prediction cannot supply",
   name_collision: "reads as the same word as another class",
   incompatible_skeleton: "names other joints than the pose model",
+  not_a_text_class: "designates no transcription",
 };
 
 /**

@@ -99,7 +99,7 @@ values and move no coordinate - colour, tone, camera degradation, a shadow and `
 each version 1 beside the legacy ops, each drawing from its own stream. Two semantic effects were
 added rather than a new mechanism: `recolors`, declared so a surface can warn, and refusing nothing
 for the reason above, since no class is marked as defined by its colour; and `occludes`, which the
-gated text and panoptic kinds refuse. `coarse_dropout` is the second `lossy` op and reuses the
+text kind and the gated panoptic kind refuse. `coarse_dropout` is the second `lossy` op and reuses the
 per-variant `AugmentLoss` accounting rather than a second one: a label is kept unchanged or dropped
 at the crop's keep fraction, never reshaped or marked visible, and a geometry whose kept form would
 claim hidden pixels - a polygon or a mask - is refused. A draw whose pixels need randomness, such as

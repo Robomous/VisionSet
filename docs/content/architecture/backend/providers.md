@@ -55,7 +55,7 @@ A `ServedFamily` is a non-empty tuple of **offers**, each one indivisible
 ServedCapability(task, prompt, produces, modality="image")
 ```
 
-`task` is a `Task` (`detect`, `segment`, `obb`, `pose`, `classify`, `semantic`), `prompt` is a
+`task` is a `Task` (`detect`, `segment`, `obb`, `pose`, `classify`, `semantic`, `text_recognize`), `prompt` is a
 `ModelCapability`, and `produces` is the non-empty set of `GeometryType` shapes *that* offer
 answers in. Sets never cross an offer's boundary: a family answering boxes for words and masks for
 a point declares two offers, and nothing ever pairs the words of one with the masks of the other.
@@ -72,11 +72,17 @@ An offer exists only where the kernel's task table pairs its task and shapes:
 | `pose` | `keypoints` |
 | `classify` | `classification_tag` |
 | `semantic` | `mask` |
+| `text_recognize` | `bbox`, `obb`, `polygon` |
 
 `depth` is in `RASTER_TASKS` instead: its offer produces no shape and is asked with
 `unprompted`, and a driver building one returns a `DepthEstimator`. Declaring it is not enough to
 be offered it; a connection gets the `depth` offer only for a curated checkpoint admitted as metric
 ([`offers_for`](../decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#inference-admission-decided-in-1714)).
+`text_recognize` is the one task asked with the `text_recognize` prompt, and that prompt is asked for
+no other task: `text_detect` finds regions and reads no string, so it never answers recognition. A
+driver building one returns a `TextRecognizer`, and a connection gets the offer only for a curated
+checkpoint admitted on evidence ([`recognition_admission_of`](model-admission.md#text-recognition-candidates));
+no driver ships one.
 Any task in neither table is refused at construction, as are a shape outside the task's row, an
 empty `produces` for any other task, any modality but `image`, and two offers of one family
 sharing a `(task, prompt)` pair - merge their shapes instead. Offers are kept in one canonical order, so two

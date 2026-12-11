@@ -6503,7 +6503,8 @@
           "text_detect",
           "class_list",
           "unprompted",
-          "box_suggest"
+          "box_suggest",
+          "text_recognize"
         ],
         "title": "ModelCapability",
         "type": "string",
@@ -7209,7 +7210,8 @@
           "no_producible_geometry",
           "required_attribute",
           "name_collision",
-          "incompatible_skeleton"
+          "incompatible_skeleton",
+          "not_a_text_class"
         ],
         "title": "PreLabelExclusionReason",
         "type": "string",
@@ -11656,7 +11658,8 @@
           "pose",
           "obb",
           "semantic",
-          "depth"
+          "depth",
+          "text_recognize"
         ],
         "title": "Task",
         "type": "string",
@@ -11664,7 +11667,7 @@
       },
       "TextSpecBody": {
         "additionalProperties": false,
-        "description": "Which attributes of a text class are its transcription, legibility and reading order.\n\nEach name is an attribute declared on the same class. `transcription` names a\n`string` attribute holding what the region reads; an empty string is a valid\nreading. `legibility` names a `boolean` or `select` attribute saying whether\nthe region could be read, which is how an unreadable or ignore-in-training\nregion is expressed, never an empty transcription. `reading_order` names a\n`number` attribute. The three names are different attributes. Nothing reads\nthis designation yet.",
+        "description": "Which attributes of a text class are its transcription, legibility and reading order.\n\nEach name is an attribute declared on the same class. `transcription` names a\n`string` attribute holding what the region reads; an empty string is a valid\nreading. `legibility` names a `boolean` attribute, true for a legible region\nand false for an unreadable or ignore-in-training one, never an empty\ntranscription. `reading_order` names a\n`number` attribute. The three names are different attributes.",
         "properties": {
           "legibility": {
             "anyOf": [

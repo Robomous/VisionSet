@@ -70,6 +70,7 @@ WRITING_NO_LABEL = frozenset(
         "classification-dir",
         "cvat-video",
         "dota",
+        "icdar2015",
         "mot",
         "yolo-obb",
     }

@@ -37,4 +37,4 @@ def test_every_kind_is_a_row_gated_ones_included(script: ModuleType) -> None:
     lines = script.render().splitlines()
     rows = [line for line in lines[3:] if line.startswith("| ")]
     assert len(rows) == len(LabelKind)
-    assert any(row.startswith("| text (gated)") for row in rows)
+    assert any(row.startswith("| text (`bbox` on image)") for row in rows)

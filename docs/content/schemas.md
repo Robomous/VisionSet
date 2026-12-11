@@ -324,8 +324,9 @@ naming attributes the same class declares:
 ```
 
 - `transcription` (required) names a `string` attribute. An empty string is a valid reading.
-- `legibility` (optional) names a `boolean` or `select` attribute. An unreadable or
-  ignore-in-training region is one whose legibility attribute says so, never an empty transcription.
+- `legibility` (optional) names a `boolean` attribute: `true` is legible and `false` is an
+  unreadable or ignore-in-training region, never an empty transcription. A `select` cannot say
+  which option means unreadable, so a select legibility is refused.
 - `reading_order` (optional) names a `number` attribute.
 - The three names are different attributes, and each must exist on the class with the kind it needs.
 - A class that also accepts `mask`, `keypoints` or any other geometry cannot carry `text`.
@@ -335,9 +336,22 @@ designation is pinned with the schema version like every other class field, and 
 one serializes exactly as before, so existing versions and release manifests keep their bytes. A
 release whose classes designate text is manifest version 18.
 
-**Nothing reads the designation yet.** No exporter, editor control, augmentation rule or model
-offer consults it, `text` remains a gated label kind for preprocessing, and VisionSet does not
-support OCR. See
+**How the designation is read.** The kernel's `read_text_region` is the one reading of a
+region's attributes: a transcription is `None` when unread and `""` when read as empty, a region is
+unreadable only when its boolean legibility attribute is `false`, and a region awaits a reading
+when it is unread and not unreadable. A region marked unreadable is not forced to carry a transcription unless the
+schema itself makes that attribute `required`. REST, the CLI and MCP read and write all of it
+through the ordinary `attributes` of an annotation, with no operation of their own, and the browser
+editor adds a transcription field, an unreadable switch and a *Needs a transcription* mark
+([the annotator](ui/annotator.md)).
+
+**Exporters read it.** An exporter declaring `writes_text` carries the transcription, and every
+other format reports `transcription` uncarried and asks consent whenever a label it would write is
+of such a class ([releases](releases.md#the-icdar-2015-format)); `icdar2015` is the one that does,
+and it reads one back. Augmentation refuses the operations that would falsify a transcription
+([preprocessing](preprocessing.md)), and a text-recognition run writes into the designated
+attribute ([inference](architecture/backend/inference.md#a-recognizers-texts-are-written-into-a-text-class)), though no checkpoint is admitted for one, so no model suggests a
+transcription. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
 **Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a

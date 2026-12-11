@@ -78,10 +78,16 @@ evidence ids and no `target` report.
   without an array library, so attaching, converting, resampling and exporting a large map is slow,
   and no timing is claimed. See [the
   decision](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md).
-- **OCR is not implemented.** No geometry carries a transcription and no format writes one. [The
+- **OCR labeling is supported; recognition models and trainers are not.** [The
   decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) makes a
-  transcription a string attribute of a `bbox`, `obb` or `polygon` region, and the schema field that
-  designates it does not exist yet.
+  transcription a string attribute of a `bbox`, `obb` or `polygon` region, which a class designates
+  and the editor can enter. Only `icdar2015` exchanges it as a text region, in whole pixels and without reading
+  order; `coco` and `cvat-images` keep the string and its legibility as ordinary attributes but not the
+  class's text designation, and every other format asks consent before dropping it. `text_recognize` is a defined
+  task, but no recognition checkpoint is admitted, so no model offers a transcription; no trainer
+  target lists a recognition task; and the ICDAR evaluation scripts have not been run on an
+  export. A legibility attribute must be a boolean. The schema editor cannot designate or remove a
+  designation: both go through a schema file over REST, the CLI, MCP or the SDK.
 - **`coarse_dropout` judges boxes, rotated boxes and keypoints only.** A polygon, a mask, a lane, a
   tag or a 3D label is refused rather than kept over a hole, and a kept box carries no mark of which
   part is hidden. No colour-defined class is detected: the colour ops are declared `recolors` and

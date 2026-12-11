@@ -75,7 +75,6 @@ WITHOUT_A_TARGET: dict[LabelKind, tuple[tuple[ReasonCode, ...], ...]] = {
     LabelKind.KEYPOINTS: ((), (), (), (), ()),
     LabelKind.IMAGE_3D: ((G,), (), (G,), (G,), (G,)),
     LabelKind.SCAN: ((M, G), (M,), (M, G), (M, G), (M, G)),
-    LabelKind.TEXT: ((U, S), (U,), (U, S), (U, S), (U, S)),
     LabelKind.PANOPTIC: ((U,), (U,), (U,), (U,), (U,)),
 }
 
@@ -132,7 +131,6 @@ COARSE_DROPOUT: dict[LabelKind, tuple[ReasonCode, ...]] = {
     LabelKind.KEYPOINTS: (),
     LabelKind.IMAGE_3D: (G,),
     LabelKind.SCAN: (M, G),
-    LabelKind.TEXT: (U, S),
     LabelKind.PANOPTIC: (U, S),
 }
 
@@ -212,7 +210,16 @@ TARGETS: tuple[Task | None, ...] = (
     Task.DEPTH,
 )
 
-GATED = {LabelKind.TEXT, LabelKind.PANOPTIC}
+GATED = {LabelKind.PANOPTIC}
+
+#: The ops that mirror, turn or hide part of the frame; one that can cut a box falsifies too.
+FALSIFYING = {
+    AugmentOp.HFLIP,
+    AugmentOp.VFLIP,
+    AugmentOp.ROT90,
+    AugmentOp.ROTATE,
+    AugmentOp.COARSE_DROPOUT,
+}
 PANOPTIC_AS_MASK = {
     AugmentOp.HFLIP,
     AugmentOp.VFLIP,
@@ -226,6 +233,12 @@ def _expected(
 ) -> tuple[tuple[ReasonCode, ...], Verdict]:
     if kind is LabelKind.PANOPTIC and op in PANOPTIC_AS_MASK:
         return _expected(LabelKind.MASK, op, task)
+    if kind is LabelKind.TEXT:
+        reasons, verdict = _expected(LabelKind.BBOX, op, task)
+        if op not in FALSIFYING and LabelKind.BBOX not in CUTTABLE.get(op, frozenset()):
+            return reasons, verdict
+        refusing = tuple(reason for reason in reasons if reason is not L)
+        return (*refusing, S, *(reason for reason in reasons if reason is L)), Verdict.REFUSED
     reasons = _without_a_target(kind, op)
     if task is not None and kind not in GATED and task in REFUSED_TASKS[op]:
         reasons = (*reasons, T)

@@ -40,6 +40,9 @@ NATIVE = frozenset({"yolo-obb", "dota"})
 #: The formats that write a rotated box as itself beside other geometries.
 CARRYING = frozenset({"cvat-images", "cvat-video"})
 
+#: The format that writes a box or rotated box only of a class designating a transcription.
+TEXT_ONLY = frozenset({"icdar2015"})
+
 
 def _ship(geometry: ObbGeometry = ROTATED) -> Annotation:
     return Annotation(
@@ -58,6 +61,7 @@ WRITING_NO_LABEL = frozenset(
         "classification-dir",
         "coco-panoptic",
         "cvat-video",
+        "icdar2015",
         "mot",
         "segmentation-png",
     }
@@ -91,7 +95,9 @@ def test_every_writing_exporter_is_covered() -> None:
     for name in CARRYING:
         assert GeometryType.OBB in exporters()[name].supported_geometries
         assert GeometryType.BBOX in exporters()[name].supported_geometries
-    for name in set(COUNTERS) - REDUCING - NATIVE - CARRYING:
+    for name in TEXT_ONLY:
+        assert {GeometryType.BBOX, GeometryType.OBB} <= exporters()[name].supported_geometries
+    for name in set(COUNTERS) - REDUCING - NATIVE - CARRYING - TEXT_ONLY:
         plugin = exporters()[name]
         assert GeometryType.OBB not in plugin.supported_geometries | plugin.degraded_geometries
 

@@ -27,7 +27,8 @@ FIRST_PARTY = {
 }
 KEEPS_MODEL_REF = {"coco"}
 KEEPS_SOURCE_ONLY = {"cvat-images"}
-#: Writes no box of the release, so writes none of its labels and is refused.
+#: Writes no box of the release (or, for `icdar2015`, no label of a class designating text),
+#: so writes none of its labels and is refused.
 NO_BOX_OUTPUT = {
     "bdd100k-lane",
     "classification",
@@ -37,6 +38,7 @@ NO_BOX_OUTPUT = {
     "curvelanes",
     "cvat-video",
     "dota",
+    "icdar2015",
     "kitti",
     "mot",
     "openlane-2d",

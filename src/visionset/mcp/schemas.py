@@ -366,8 +366,8 @@ def create_schema_version(
 
     A keypoints class may carry a `keypoints` spec (`names` in point order,
     `skeleton` as index pairs); its annotations then carry one point per name.
-    A bbox, obb or polygon class may carry `text`, naming its `transcription`
-    string attribute and optionally `legibility` and `reading_order` ones.
+    A bbox, obb or polygon class may carry `text`, naming a `transcription`
+    string attribute, optionally a boolean `legibility` and `reading_order`.
 
     Three refusals to expect. A class naming a geometry VisionSet has not
     implemented is rejected outright. A narrowing change is rejected until you

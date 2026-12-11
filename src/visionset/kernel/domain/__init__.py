@@ -436,6 +436,7 @@ from visionset.kernel.domain.point_sample import (
 from visionset.kernel.domain.pose_estimate import AssetPoses, EstimatedPose
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
+    AssetRecognition,
     BoxPrompt,
     ClassListPrompt,
     LabelPolicy,
@@ -445,6 +446,7 @@ from visionset.kernel.domain.prediction import (
     PredictionRequest,
     PredictionTarget,
     Prompt,
+    RecognizedText,
     TextPrompt,
     require_boxes_on_asset,
     require_points_on_asset,
@@ -715,6 +717,7 @@ from visionset.kernel.domain.release import (
     assign_split,
     canonical_bytes,
     held_facets,
+    holds_text,
     manifest_version_for,
     manifest_within,
     sequence_split_refusal,
@@ -846,6 +849,7 @@ from visionset.kernel.domain.task import (
     initial_progress,
     progress_after_annotating,
 )
+from visionset.kernel.domain.text_region import TextReading, read_text_region
 from visionset.kernel.domain.token import (
     SECRET_BYTES,
     SECRET_PREFIX,
@@ -1045,6 +1049,7 @@ __all__ = [
     "ModalityCompatibility",
     "INFORMATIONAL_FACETS",
     "held_facets",
+    "holds_text",
     "manifest_version_for",
     "MARK_TRANSITIONS",
     "MEDIA_TYPES",
@@ -1114,6 +1119,7 @@ __all__ = [
     "SEQUENCE_KINDS",
     "require_calibration",
     "AssetPrediction",
+    "AssetRecognition",
     "AssetProgress",
     "AssetSort",
     "BackgroundJob",
@@ -1155,6 +1161,8 @@ __all__ = [
     "DraftLabelClass",
     "DraftTextSpec",
     "TextSpec",
+    "TextReading",
+    "read_text_region",
     "ConnectionJob",
     "ConnectionJobs",
     "WeightDownload",
@@ -1249,6 +1257,7 @@ __all__ = [
     "LabelKind",
     "MatrixCell",
     "ReasonCode",
+    "RecognizedText",
     "StepCompatibility",
     "Verdict",
     "augmentation_matrix",

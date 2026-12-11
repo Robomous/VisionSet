@@ -170,6 +170,7 @@ from visionset.inference.providers import (
     resident,
     resolve,
 )
+from visionset.inference.recognition import recognition_admission_of, without_unadmitted_recognition
 from visionset.inference.registry import (
     GROUP,
     Discovery,
@@ -319,6 +320,8 @@ __all__ = [
     "legacy_capability",
     "offers_of",
     "offers_for",
+    "recognition_admission_of",
+    "without_unadmitted_recognition",
     "depth_admission_of",
     "estimate_depth",
     "WORDS",

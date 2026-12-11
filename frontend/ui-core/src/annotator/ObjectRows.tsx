@@ -39,8 +39,8 @@
  * them never also selects, without a propagation rule anyone has to remember.
  */
 
-import type { Annotation, AnnotationSchema, InferenceProvenance, LabelClass, ScanAnnotation } from "@visionset/annotator";
-import { Eye, EyeOff, MoreHorizontal, Route, SlidersHorizontal, Sparkles, Trash2 } from "lucide-react";
+import { awaitsTranscription, type Annotation, type AnnotationSchema, type InferenceProvenance, type LabelClass, type ScanAnnotation } from "@visionset/annotator";
+import { Eye, EyeOff, MoreHorizontal, Route, SlidersHorizontal, Sparkles, TextCursorInput, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useRef, useState, type JSX, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger, Tooltip, TooltipContent, TooltipTrigger, cn } from "@robomous/ui-core";
@@ -59,6 +59,8 @@ function MarkGlyph({ kind }: { readonly kind: Mark["kind"] }): JSX.Element {
   switch (kind) {
     case "missing":
       return <span className="size-1.5 rounded-full bg-warning" />;
+    case "transcribe":
+      return <TextCursorInput className="size-3" />;
     case "hidden":
       return <EyeOff className="size-3" />;
     case "model":
@@ -473,7 +475,7 @@ export function ObjectRow({
   const missing = missingRequired(annotation, declared).map((one) => one.name);
   const allWords = valueWords(chips);
   const words = restingWords(allWords, selected, chips.length + missing.length);
-  const marks = marksOf({ missing, hidden, model: annotation.provenance === "model" ? annotation.model_ref : undefined, track: trackMark });
+  const marks = marksOf({ missing, awaitsTranscription: awaitsTranscription(annotation, declared), hidden, model: annotation.provenance === "model" ? annotation.model_ref : undefined, track: trackMark });
   const groups = objectMenuGroups({
     index,
     annotation,
