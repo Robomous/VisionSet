@@ -335,9 +335,18 @@ designation is pinned with the schema version like every other class field, and 
 one serializes exactly as before, so existing versions and release manifests keep their bytes. A
 release whose classes designate text is manifest version 18.
 
-**Nothing reads the designation yet.** No exporter, editor control, augmentation rule or model
-offer consults it, `text` remains a gated label kind for preprocessing, and VisionSet does not
-support OCR. See
+**How the designation is read.** The kernel's `read_text_region` is the one reading of a
+region's attributes: a transcription is `None` when unread and `""` when read as empty, a region is
+unreadable only when a **boolean** legibility attribute is `false`, and a region awaits a reading
+when it is unread and not unreadable. A select legibility names no option that means unreadable, so
+it is not interpreted. A region marked unreadable is not forced to carry a transcription unless the
+schema itself makes that attribute `required`. REST, the CLI and MCP read and write all of it
+through the ordinary `attributes` of an annotation, with no operation of their own, and the browser
+editor adds a transcription field, an unreadable switch and a *Needs a transcription* mark
+([the annotator](ui/annotator.md)).
+
+**Nothing else reads the designation yet.** No exporter, augmentation rule or model offer consults
+it, `text` remains a gated label kind for preprocessing, and VisionSet does not support OCR. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
 **Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a
