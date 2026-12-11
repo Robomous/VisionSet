@@ -46,7 +46,16 @@ BOXES_ONLY: dict[int, list[Annotation]] = {
 RELEASES = {"mixed": DRAWING, "boxes-only": BOXES_ONLY}
 
 _LANES = {"bdd100k-lane", "culane", "curvelanes", "openlane-2d", "tusimple"}
-_NO_BOX = {"cvat-video", "dota", "kitti", "mot", "yolo-obb", "depth-tiff", "kitti-depth", "yolo-depth"}
+_NO_BOX = {
+    "cvat-video",
+    "dota",
+    "kitti",
+    "mot",
+    "yolo-obb",
+    "depth-tiff",
+    "kitti-depth",
+    "yolo-depth",
+}
 
 #: The formats that would write none of each release's labels, whatever the consent.
 WRITING_NO_LABEL = {
