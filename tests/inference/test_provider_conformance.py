@@ -85,6 +85,7 @@ from visionset.kernel.ports import (
     ModelProvider,
     PointSegmenter,
     Provider,
+    TextRecognizer,
     WeightsSource,
 )
 
@@ -132,6 +133,7 @@ PROMPTS: Mapping[ModelCapability, Prompt] = {
     ModelCapability.CLASS_LIST: ClassListPrompt(classes=("cat",)),
     ModelCapability.UNPROMPTED: NoPrompt(),
     ModelCapability.BOX_SUGGEST: BoxPrompt(boxes=((10.0, 8.0, 20.0, 16.0),)),
+    ModelCapability.TEXT_RECOGNIZE: NoPrompt(),
 }
 """What each capability is asked with, and the whole of what this suite can ask."""
 
@@ -141,6 +143,7 @@ PORT_FOR: Mapping[ModelCapability, type] = {
     ModelCapability.CLASS_LIST: ModelProvider,
     ModelCapability.UNPROMPTED: ModelProvider,
     ModelCapability.BOX_SUGGEST: PointSegmenter,
+    ModelCapability.TEXT_RECOGNIZE: TextRecognizer,
 }
 """Which runner port a declared capability implies, for every task but ``pose``.
 
@@ -165,6 +168,7 @@ SAYS_IT_TAKES: Mapping[ModelCapability, str] = {
     ModelCapability.CLASS_LIST: "a class list",
     ModelCapability.UNPROMPTED: "from nothing",
     ModelCapability.BOX_SUGGEST: "box prompts",
+    ModelCapability.TEXT_RECOGNIZE: "no prompt",
 }
 """The words a refusal must contain to have named what the runner *does* take.
 
@@ -202,9 +206,12 @@ def wrongly_asked(
     """Every prompt this suite knows that a runner answering only ``prompts`` must refuse.
 
     Derived by exclusion rather than written as a swap, so a third capability
-    arriving does not silently leave one pair unchecked.
+    arriving does not silently leave one pair unchecked. By kind of prompt, because
+    ``unprompted`` and ``text_recognize`` are both asked with nothing, and a runner
+    taking one takes the other's request.
     """
-    return tuple(prompt for asked, prompt in PROMPTS.items() if asked not in prompts)
+    taken = {PROMPTS[asked].kind for asked in prompts}
+    return tuple(prompt for prompt in PROMPTS.values() if prompt.kind not in taken)
 
 
 def words_answered_in(declared: ServedFamily) -> frozenset[GeometryType]:
@@ -255,6 +262,8 @@ def asking(runner: object, prompt: Prompt) -> Callable[[PredictionRequest], Iter
         return runner.estimate
     if isinstance(runner, DepthEstimator):
         return runner.estimate_depth
+    if isinstance(runner, TextRecognizer):
+        return runner.recognize
     segments = isinstance(runner, PointSegmenter)
     predicts = isinstance(runner, ModelProvider)
     assert segments or predicts, f"{type(runner).__name__} is no runner port"

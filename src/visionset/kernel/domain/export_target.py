@@ -46,6 +46,7 @@ class Task(OpenVocabulary):
     OBB = "obb"
     SEMANTIC = "semantic"
     DEPTH = "depth"
+    TEXT_RECOGNIZE = "text_recognize"
 
 
 class ResizeStrategy(StrEnum):

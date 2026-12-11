@@ -45,6 +45,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.offers import TASK_GEOMETRIES
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.errors import PromptPointOutOfBounds
 
@@ -315,3 +316,40 @@ class AssetPrediction(BaseModel):
     #: Empty is an ordinary answer and not a failure: a model asked for cats on a
     #: picture of a road has honestly found none.
     regions: tuple[PredictedRegion, ...] = ()
+
+
+class RecognizedText(BaseModel):
+    """One piece of text a recognizer read: where it is, and what it says.
+
+    ``text`` is the transcription as read, possibly empty, which is a reading and
+    never a statement that the region is unreadable; ``legible`` says that.
+    Nothing here maps onto a schema class or attribute.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    geometry: Geometry
+    legible: bool = True
+
+    @field_validator("geometry")
+    @classmethod
+    def _is_a_text_region_shape(cls, value: Geometry) -> Geometry:
+        if value.type not in TASK_GEOMETRIES[Task.TEXT_RECOGNIZE]:
+            raise ValueError("a text region is a bbox, obb or polygon")
+        return value
+
+
+class AssetRecognition(BaseModel):
+    """Everything a recognizer read on one image, and which model read it.
+
+    ``model_ref`` is on the answer for :class:`AssetPrediction`'s reason.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    asset_id: UUID
+    model_ref: str
+    #: Empty is an ordinary answer: a picture with no text.
+    texts: tuple[RecognizedText, ...] = ()

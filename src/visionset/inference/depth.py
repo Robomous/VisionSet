@@ -23,6 +23,7 @@ from uuid import UUID
 
 from visionset.inference.families import offers_of
 from visionset.inference.providers import ProviderPool, resident
+from visionset.inference.recognition import without_unadmitted_recognition
 from visionset.inference.registry import registered
 from visionset.kernel.domain import (
     AdmissionState,
@@ -79,9 +80,11 @@ def depth_admission_of(
 def offers_for(
     connection: InferenceConnection, providers: Mapping[str, Provider] | None = None
 ) -> tuple[ServedCapability, ...]:
-    """What this connection may be asked: its family's offers, less a ``depth``
-    offer its exact checkpoint is not admitted for."""
-    offers = offers_of(connection.model_family)
+    """What this connection may be asked: its family's offers, less a ``depth`` or
+    ``text_recognize`` offer its exact checkpoint is not admitted for."""
+    offers = without_unadmitted_recognition(
+        connection, offers_of(connection.model_family), providers
+    )
     if not any(offer.task is Task.DEPTH for offer in offers):
         return offers
     if depth_admission_of(connection, providers).state is AdmissionState.ADMITTED:

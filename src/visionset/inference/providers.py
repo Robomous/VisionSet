@@ -53,6 +53,10 @@ from visionset.inference._extra import require
 from visionset.inference.cache import DEFAULT_PROVIDER_CAPACITY, BoundedCache, KeyedLocks
 from visionset.inference.families import family_of
 from visionset.inference.http_provider import HTTP_PROVIDER_ID
+from visionset.inference.recognition import (
+    recognition_admission_of,
+    without_unadmitted_recognition,
+)
 from visionset.inference.registry import families_served, recorded, registered, serving
 from visionset.inference.runtime import admit
 from visionset.inference.snapshot_guard import (
@@ -71,6 +75,7 @@ from visionset.kernel.errors import (
     InferenceConnectionNotRunnable,
     InferenceConnectionNotSetUp,
     RuntimeRefusal,
+    UnsupportedTask,
     WeightsDamaged,
 )
 from visionset.kernel.ports import Provider, Runner
@@ -167,12 +172,23 @@ class ProviderPool:
                 declares a family for.
             LocalInferenceUnavailable: the optional runtime is not installed.
             WeightsDamaged: an integrity verdict stands against the cached snapshot.
+            UnsupportedTask: the family answers only ``text_recognize`` and this
+                exact checkpoint is not admitted for it.
         """
         driver, family = resolve(connection, workspace_root=workspace_root)
         declared = driver.families.get(family)
         if declared is None:
             raise InferenceConnectionNotRunnable(_wrong_family_for(connection, driver, family))
-        return declared
+        offers = without_unadmitted_recognition(connection, declared.offers)
+        if len(offers) == len(declared.offers):
+            return declared
+        if not offers:
+            verdict = recognition_admission_of(connection)
+            raise UnsupportedTask(
+                f"connection {connection.name!r} is not offered text_recognize: its checkpoint "
+                f"is not admitted for it ({verdict.reason})"
+            )
+        return ServedFamily(offers=offers)
 
     def evict(self, model_id: str, model_revision: str) -> int:
         """Drop every loaded provider over that snapshot. Say how many went.

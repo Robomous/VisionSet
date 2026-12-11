@@ -436,6 +436,7 @@ from visionset.kernel.domain.point_sample import (
 from visionset.kernel.domain.pose_estimate import AssetPoses, EstimatedPose
 from visionset.kernel.domain.prediction import (
     AssetPrediction,
+    AssetRecognition,
     BoxPrompt,
     ClassListPrompt,
     LabelPolicy,
@@ -445,6 +446,7 @@ from visionset.kernel.domain.prediction import (
     PredictionRequest,
     PredictionTarget,
     Prompt,
+    RecognizedText,
     TextPrompt,
     require_boxes_on_asset,
     require_points_on_asset,
@@ -1117,6 +1119,7 @@ __all__ = [
     "SEQUENCE_KINDS",
     "require_calibration",
     "AssetPrediction",
+    "AssetRecognition",
     "AssetProgress",
     "AssetSort",
     "BackgroundJob",
@@ -1254,6 +1257,7 @@ __all__ = [
     "LabelKind",
     "MatrixCell",
     "ReasonCode",
+    "RecognizedText",
     "StepCompatibility",
     "Verdict",
     "augmentation_matrix",

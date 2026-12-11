@@ -61,7 +61,8 @@ before anything runs.
   classifier only, `name_collision` (another class's name reads as the same prompt
   word, so every class of the group is left out and `conflicts_with` names the
   others), and, for a detector-and-pose pipeline only, `incompatible_skeleton` (the
-  class's keypoint spec does not name the pose model's joints in its order). More
+  class's keypoint spec does not name the pose model's joints in its order), and, for a
+  text-recognition run only, `not_a_text_class` (the class designates no transcription). More
   than one can hold, which is why `reasons` is a list.
 - Every class of the schema is in exactly one of the two lists;
   `schema_version` is the version both came from (the pin, or for a draft the

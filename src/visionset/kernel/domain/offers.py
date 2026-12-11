@@ -53,6 +53,8 @@ class ModelCapability(OpenVocabulary):
     UNPROMPTED = "unprompted"
     #: Give me the thing inside each of these boxes.
     BOX_SUGGEST = "box_suggest"
+    #: Read every piece of text on the image, each as a region and its transcription.
+    TEXT_RECOGNIZE = "text_recognize"
 
 
 OfferKey = tuple[Task, ModelCapability]
@@ -65,6 +67,7 @@ TASK_GEOMETRIES: Final[Mapping[Task, frozenset[GeometryType]]] = {
     Task.POSE: frozenset({GeometryType.KEYPOINTS}),
     Task.CLASSIFY: frozenset({GeometryType.CLASSIFICATION_TAG}),
     Task.SEMANTIC: frozenset({GeometryType.MASK}),
+    Task.TEXT_RECOGNIZE: frozenset({GeometryType.BBOX, GeometryType.OBB, GeometryType.POLYGON}),
 }
 """The shapes each task answered by annotations may answer in.
 
@@ -131,11 +134,29 @@ class ServedCapability(BaseModel):
             raise ValueError(
                 f"a {self.task.value} offer answers in {_listed(allowed)}, not {_listed(stray)}"
             )
+        require_recognition_pairing(self.task, self.prompt)
         return self
 
     @property
     def key(self) -> OfferKey:
         return (self.task, self.prompt)
+
+
+def require_recognition_pairing(task: Task, prompt: ModelCapability) -> None:
+    """Recognition is offered with its own prompt, and that prompt with nothing else.
+
+    ``text_detect`` finds regions named by words and reads no string, so it never
+    answers ``text_recognize``, whatever the shapes.
+
+    Raises:
+        ValueError: ``text_recognize`` paired with another prompt, or the prompt with another task.
+    """
+    recognizing = task is Task.TEXT_RECOGNIZE
+    if recognizing != (prompt is ModelCapability.TEXT_RECOGNIZE):
+        raise ValueError(
+            f"a {task.value} offer is not asked with {prompt.value}: text_recognize is the "
+            "one task read with the text_recognize prompt, and text_detect only finds regions"
+        )
 
 
 def legacy_offers(

@@ -546,7 +546,7 @@ _INERT_AMOUNT: Final = AMOUNT.model_copy(
 #: Every trainer task a step that moves no label coordinate can serve. ``depth``
 #: is absent: no label the system carries is a depth map, and no target trains
 #: the task yet. What a step does to an image's depth map is its ``depth`` rule.
-_COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH}
+_COORDINATE_FREE_TASKS: Final = frozenset(Task) - {Task.DEPTH, Task.TEXT_RECOGNIZE}
 
 #: A step that moves pixels cannot serve ``pose`` until keypoints declare which
 #: point becomes which under a mirror or a turn, and no geometry does.

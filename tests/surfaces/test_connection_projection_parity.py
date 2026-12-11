@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tests.cli._flow import payload as cli_payload
+from tests.inference.test_text_recognition import DETECT, RECOGNIZE, ReaderDriver, install
 from tests.mcp._flow import call, payload
 from tests.server._api import api_workspace, served_app
 from tests.server._jobs import ManualDispatcher
@@ -165,6 +166,23 @@ def test_an_older_ready_connection_reads_the_same_on_every_surface(
 
     assert readings["rest"]["capabilities"] == ["text_detect"]
     assert readings["rest"]["offers"] != []
+    assert _stable(readings["cli"]) == _stable(readings["rest"])
+    assert _stable(readings["mcp"]) == _stable(readings["rest"])
+
+
+@pytest.mark.parametrize("verb", ["list", "show"])
+def test_an_unadmitted_recognizer_is_offered_on_no_surface(
+    older: tuple[Path, str], monkeypatch: pytest.MonkeyPatch, verb: str
+) -> None:
+    base, secret = older
+    install(monkeypatch, ReaderDriver(with_evidence=False, offers=(RECOGNIZE, DETECT)))
+    monkeypatch.setattr(weights_module, "family_of", lambda *_, **__: "acme_reader")
+
+    readings = _readings(base, secret, monkeypatch, verb)
+
+    for reading in readings.values():
+        assert [offer["task"] for offer in reading["offers"]] == ["detect"]
+        assert reading["capabilities"] == ["text_detect"]
     assert _stable(readings["cli"]) == _stable(readings["rest"])
     assert _stable(readings["mcp"]) == _stable(readings["rest"])
 

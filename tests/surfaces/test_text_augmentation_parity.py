@@ -95,3 +95,17 @@ def test_every_door_runs_a_recipe_that_cannot_falsify_a_transcription(
         assert outcome == outcomes["sdk"], f"{name} differs from sdk"
     assert outcomes["sdk"]["ok"]["assessment"]["refusal"] is None
     assert {verdict for verdict, _ in _verdicts(outcomes["sdk"]).values()} == {"supported"}
+
+
+def test_every_door_refuses_an_operation_that_can_cut_a_text_region(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outcomes = _assess(tmp_path, monkeypatch, "translate")
+
+    for name, outcome in outcomes.items():
+        assert outcome == outcomes["sdk"], f"{name} differs from sdk"
+    verdicts = _verdicts(outcomes["sdk"])
+    assert verdicts["translate", "word"][0] == "refused"
+    assert "semantics_unrepresentable" in verdicts["translate", "word"][1]
+    assert verdicts["translate", "sign"] == ("conditional", ["loss_requires_consent"])
+    assert "cut a text region" in outcomes["sdk"]["ok"]["assessment"]["refusal"]["message"]

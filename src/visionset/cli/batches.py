@@ -643,6 +643,7 @@ _EXCLUSION_PROSE: Final = {
     PreLabelExclusionReason.REQUIRED_ATTRIBUTE: "requires an attribute a prediction cannot supply",
     PreLabelExclusionReason.NAME_COLLISION: "reads as the same word as another class",
     PreLabelExclusionReason.INCOMPATIBLE_SKELETON: "names other joints than the pose model",
+    PreLabelExclusionReason.NOT_A_TEXT_CLASS: "designates no transcription",
 }
 
 

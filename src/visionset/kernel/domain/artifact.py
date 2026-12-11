@@ -21,7 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from visionset.kernel.domain.admission import AdmissionEvidence, AdmissionVerdict, admission_verdict
 from visionset.kernel.domain.export_target import Task
 from visionset.kernel.domain.inference import COMMIT_PATTERN, MOVING_REVISIONS
-from visionset.kernel.domain.offers import ModelCapability
+from visionset.kernel.domain.offers import ModelCapability, require_recognition_pairing
 
 SHA256_PATTERN: Final = re.compile(r"[0-9a-f]{64}")
 """Matched with ``fullmatch``, so a trailing newline is not a digest."""
@@ -134,6 +134,7 @@ class VerifiedOffer(BaseModel):
     def _depth_is_asked_nothing(self) -> Self:
         if self.task is Task.DEPTH and self.prompt is not ModelCapability.UNPROMPTED:
             raise ValueError("a depth offer is asked nothing: its prompt is unprompted")
+        require_recognition_pairing(self.task, self.prompt)
         return self
 
 

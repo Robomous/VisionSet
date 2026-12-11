@@ -41,11 +41,19 @@ def subsets(items: frozenset[GeometryType]) -> list[frozenset[GeometryType]]:
     ]
 
 
+RECOGNIZE: Final = ModelCapability.TEXT_RECOGNIZE
+
+
+def asked_with(task: Task) -> ModelCapability:
+    return RECOGNIZE if task is Task.TEXT_RECOGNIZE else POINT
+
+
 VALID_OFFERS: Final = tuple(
     ServedCapability(task=task, prompt=prompt, produces=shapes)
     for task, allowed in TASK_GEOMETRIES.items()
     for shapes in subsets(allowed)
     for prompt in ModelCapability
+    if (task is Task.TEXT_RECOGNIZE) == (prompt is RECOGNIZE)
 )
 
 MULTI_TASK: Final = ServedFamily(
@@ -84,10 +92,49 @@ def test_an_offer_exists_exactly_where_the_table_pairs_its_task_and_shape(
 ) -> None:
     allowed = shape in TASK_GEOMETRIES.get(task, frozenset())
     if allowed:
-        assert ServedCapability(task=task, prompt=POINT, produces=frozenset({shape}))
+        assert ServedCapability(task=task, prompt=asked_with(task), produces=frozenset({shape}))
     else:
         with pytest.raises(ValidationError):
-            ServedCapability(task=task, prompt=POINT, produces=frozenset({shape}))
+            ServedCapability(task=task, prompt=asked_with(task), produces=frozenset({shape}))
+
+
+@pytest.mark.parametrize("prompt", [one for one in ModelCapability if one is not RECOGNIZE])
+def test_text_recognition_is_never_answered_by_another_prompt_and_text_detect_is_not_it(
+    prompt: ModelCapability,
+) -> None:
+    with pytest.raises(ValidationError, match="text_detect only finds regions"):
+        ServedCapability(
+            task=Task.TEXT_RECOGNIZE, prompt=prompt, produces=frozenset({GeometryType.BBOX})
+        )
+
+
+@pytest.mark.parametrize("task", [one for one in Task if one is not Task.TEXT_RECOGNIZE])
+def test_the_recognition_prompt_is_asked_for_no_other_task(task: Task) -> None:
+    with pytest.raises(ValidationError):
+        ServedCapability(task=task, prompt=RECOGNIZE, produces=frozenset({GeometryType.BBOX}))
+
+
+def test_a_text_detector_does_not_satisfy_a_recognition_question() -> None:
+    detector = ServedFamily(
+        offers=(ServedCapability(task=D, prompt=TEXT, produces=frozenset({GeometryType.BBOX})),)
+    )
+
+    assert not compatible_offers(detector, CompatibilityQuestion(task=Task.TEXT_RECOGNIZE))
+    assert not compatible_offers(detector, CompatibilityQuestion(prompt=RECOGNIZE))
+
+
+def test_a_recognizer_is_offered_as_one_tuple_beside_a_detector() -> None:
+    reader = ServedCapability(
+        task=Task.TEXT_RECOGNIZE,
+        prompt=RECOGNIZE,
+        produces=frozenset({GeometryType.BBOX, GeometryType.POLYGON}),
+    )
+    family = ServedFamily(
+        offers=(ServedCapability(task=D, prompt=TEXT, produces=frozenset({BBOX})), reader)
+    )
+
+    assert compatible_offers(family, CompatibilityQuestion(prompt=RECOGNIZE)) == (reader,)
+    assert not compatible_offers(family, CompatibilityQuestion(task=D, prompt=RECOGNIZE))
 
 
 DEPTH_OFFER: Final = ServedCapability(task=Task.DEPTH, prompt=ModelCapability.UNPROMPTED)
@@ -170,7 +217,7 @@ def test_declaration_order_does_not_make_two_families_differ() -> None:
 # --- the legacy adapter ---------------------------------------------------------
 
 
-@pytest.mark.parametrize("prompt", list(ModelCapability))
+@pytest.mark.parametrize("prompt", [one for one in ModelCapability if one is not RECOGNIZE])
 @pytest.mark.parametrize("produces", subsets(frozenset(LEGACY_TASK_OF)), ids=named)
 def test_a_single_prompt_declaration_is_partitioned_losslessly(
     prompt: ModelCapability, produces: frozenset[GeometryType]
@@ -182,6 +229,11 @@ def test_a_single_prompt_declaration_is_partitioned_losslessly(
     assert sum(len(offer.produces) for offer in family.offers) == len(produces)
     for offer in family.offers:
         assert {LEGACY_TASK_OF[shape] for shape in offer.produces} == {offer.task}
+
+
+def test_a_single_prompt_declaration_can_never_be_recognition() -> None:
+    with pytest.raises(ValidationError, match="text_detect only finds regions"):
+        ServedFamily(capability=RECOGNIZE, produces=frozenset({BBOX}))
 
 
 def test_a_mixed_declaration_becomes_one_detect_and_one_segment_offer() -> None:
@@ -295,6 +347,7 @@ def test_the_task_table_is_the_one_the_provider_guide_publishes() -> None:
         Task.POSE: {GeometryType.KEYPOINTS},
         Task.CLASSIFY: {GeometryType.CLASSIFICATION_TAG},
         Task.SEMANTIC: {MASK},
+        Task.TEXT_RECOGNIZE: {BBOX, GeometryType.OBB, POLYGON},
     } == TASK_GEOMETRIES
     assert LEGACY_TASK_OF == {
         BBOX: D,
