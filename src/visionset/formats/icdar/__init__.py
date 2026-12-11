@@ -21,17 +21,28 @@ dropped and the export report says so, never written with an invented string.
   format has no spelling for "not read yet", and ``###`` would call it unreadable.
 - A genuine transcription of ``###`` is refused: the format has no escape for it.
 - A transcription holding a line break is refused: a row is one line.
-- Corners are rounded half up to whole pixels, as the format spells them. A
-  ``bbox`` and an ``obb`` are written as their four corners; a ``polygon`` of four
-  vertices as it stands, and one of any other count as its bounding box
-  (a degraded geometry).
+- Corners are rounded half up to whole pixels, as the format spells them, and the
+  report notes it. A ``bbox`` and an ``obb`` are written as their four corners; a
+  ``polygon`` of four vertices as it stands, and one of any other count as its
+  bounding box, which the report counts as degraded for those polygons alone.
 - Reading order and every attribute but the transcription and legibility are not
-  written; the report says so as ``attributes`` uncarried.
+  written, nor is the transcription of an unreadable region; the report says so as
+  ``attributes`` uncarried, and only for a release with such a region: the two
+  attributes an import makes are not a loss.
+- The check refuses the three unspellable regions above with the sentence an export
+  raises, and a release it refuses asks no consent.
 
 An import reads every row as a four-point ``polygon`` of one class, ``word``,
 whose ``text`` attribute is the transcription and whose ``legible`` attribute is
 ``true``, or ``false`` for a ``###`` row, which carries no transcription. A
 file's byte-order mark and CRLF line ends are accepted.
+
+**Import one split at a time** when pictures of the same name sit in several folders
+laid out other than as ``images/`` beside ``gt/``. A ground-truth file is found beside
+its picture, in the ``gt`` directory mirroring an ``images`` one, or failing both by
+being the only file of its name in the source. With two files of one name and no
+mirrored directory, neither is read: the rows are counted as an import loss that asks
+consent. A layout of ``images`` and ``gt`` directories is read whole, whatever the names.
 """
 
 from __future__ import annotations
@@ -41,6 +52,7 @@ from dataclasses import dataclass
 from math import floor
 from pathlib import Path
 from typing import Final
+from uuid import UUID
 
 from visionset.formats._layout import folds_of, write_image
 from visionset.formats._targets import self_target
@@ -103,21 +115,53 @@ class IcdarExporter:
 
     lossy = True
 
-    #: Reading order, confidence, provenance and every attribute but the two
-    #: the format spells are not written.
-    loses = frozenset(ExportFacet) - {ExportFacet.TRANSCRIPTION}
+    #: Confidence and provenance are not written. Attributes are lost only where a
+    #: region holds one but the two the format spells (:meth:`loses_in`).
+    loses = frozenset(ExportFacet) - {ExportFacet.TRANSCRIPTION, ExportFacet.ATTRIBUTES}
 
     writes_text = True
 
     text_only = True
 
-    supported_geometries = frozenset({GeometryType.BBOX, GeometryType.OBB})
+    supported_geometries = frozenset({GeometryType.BBOX, GeometryType.OBB, GeometryType.POLYGON})
 
-    degraded_geometries = frozenset({GeometryType.POLYGON})
+    degraded_geometries: frozenset[GeometryType] = frozenset()
 
     supported_modalities = frozenset({"image"})
 
-    targets = self_target("icdar2015", frozenset({GeometryType.BBOX, GeometryType.OBB}))
+    targets = self_target("icdar2015", supported_geometries)
+
+    def loses_in(self, manifest: Manifest) -> frozenset[ExportFacet]:
+        """Attributes, when a region holds one besides its transcription and legibility.
+
+        A transcription ``###`` replaces on an unreadable region is one too.
+        """
+        for region in _regions(manifest, manifest.assets, strict=False):
+            spec = region.label_class.text
+            assert spec is not None
+            others = set(region.annotation.attributes) - {spec.transcription, spec.legibility}
+            silenced = region.reading.unreadable and region.reading.transcription is not None
+            if others or silenced:
+                return frozenset({ExportFacet.ATTRIBUTES})
+        return frozenset()
+
+    def reduces_in(self, manifest: Manifest) -> frozenset[UUID]:
+        """The polygons not of four vertices, which are written as their bounding box."""
+        return frozenset(
+            region.annotation.id
+            for region in _regions(manifest, manifest.assets, strict=False)
+            if isinstance(region.annotation.geometry, PolygonGeometry)
+            and len(region.annotation.geometry.points) != 4
+        )
+
+    def refusal_in(self, manifest: Manifest) -> str | None:
+        """Why a region cannot be spelled as a row, the sentence :meth:`export` raises."""
+        try:
+            for region in _regions(manifest, manifest.assets):
+                _text(region)
+        except ExportSourceUnreadable as refusal:
+            return str(refusal)
+        return None
 
     def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
         regions = list(_regions(manifest, manifest.assets, strict=False))

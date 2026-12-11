@@ -875,7 +875,11 @@ existed. See [the depth formats](#the-depth-formats).
 
 A text region's transcription is reported the same way. A release whose written labels include one
 of a class designating text names `transcription` in `uncarried` for every format but those
-declaring `writes_text`, and it asks consent. See [the ICDAR 2015 format](#the-icdar-2015-format).
+declaring `writes_text` or `keeps_text_attributes`, and it asks consent. `coco` and `cvat-images`
+write every string and boolean attribute whole and read it back, so the string and its legibility
+survive and nothing is asked on their account; a `format_notes` entry says the class's text
+designation is not written, so an import makes no text class. See [the ICDAR 2015
+format](#the-icdar-2015-format).
 
 The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
 non-empty, or a lossy format without `loses`, computed once where the report is built, and
@@ -1084,7 +1088,7 @@ The catalog this build ships, generated from the declarations by
 | `cvat-video` | cvat-video | `other` | `cvat-video` | — | bbox, obb, polygon, polyline | — | — |
 | `depth-tiff` | depth-tiff | `other` | `depth-tiff` | — | depth map | — | — |
 | `dota` | dota | `other` | `dota` | — | obb | — | — |
-| `icdar2015` | icdar2015 | `other` | `icdar2015` | — | bbox, obb | — | — |
+| `icdar2015` | icdar2015 | `other` | `icdar2015` | — | bbox, obb, polygon | — | — |
 | `kitti` | kitti | `other` | `kitti` | — | cuboid_3d | — | — |
 | `kitti-depth` | kitti-depth | `other` | `kitti-depth` | — | depth map | — | — |
 | `labelme` | labelme | `other` | `labelme` | — | bbox, polygon | — | — |
@@ -1435,11 +1439,16 @@ written with an invented string. What a row cannot say is refused or reported ra
   unreadable. The check names the count in `format_notes` first.
 - A transcription of exactly `###` is refused, since the format has no escape for it, and so is one
   holding a line break, since a row is one line.
-- Corners are rounded half up to whole pixels, as the format spells them. A `bbox` and an `obb` are
-  written as their four corners and a `polygon` of four vertices as it stands; a polygon of any other
-  count is written as its bounding box, a degraded geometry.
-- Reading order, every other attribute, confidence and provenance are not written, so the report
-  names `attributes` uncarried and the format is lossy: every export asks for `allow_lossy`.
+- Corners are rounded half up to whole pixels, as the format spells them, and `format_notes` says
+  so. A `bbox` and an `obb` are written as their four corners and a `polygon` of four vertices as it
+  stands; a polygon of any other count is written as its bounding box, which the report counts as
+  degraded for those polygons alone.
+- Reading order, every other attribute and the transcription of an unreadable region are not
+  written, so a release holding one names `attributes` uncarried and asks for `allow_lossy`. The two
+  attributes an import makes, `text` and `legible`, are not a loss: an imported dataset exports
+  without asking.
+- The check reports the three refusals above as `refusal`, with the sentence the export raises, and
+  asks no consent for a release it refuses.
 
 An import reads each row as a four-point `polygon` of one class, `word`, whose `text` attribute is
 the transcription and whose `legible` attribute is `true`, or `false` for a `###` row, which carries
@@ -1447,10 +1456,15 @@ no transcription; the class designates both. A quadrilateral is kept as written 
 a rectangle, so a `bbox` or `obb` exported and read back is the same four corners as a polygon. See
 [import.md](import.md#formats).
 
+**`coco` and `cvat-images` keep the string, not the designation.** Both write every attribute whole
+and read it back, so a transcription and a boolean legibility survive an export and an import,
+and the report asks nothing for them. What they cannot write is the class's `text` designation, so
+the import makes an ordinary string attribute and no text class; `format_notes` says so.
+
 **Every other format asks.** The compatibility report adds the `transcription` facet to `uncarried`
-when a label that would be written is of a class designating text and the exporter does not declare
-`writes_text`, whatever the format's `lossy` or `loses`, and the facet asks consent. A label a
-format drops for its geometry is not also counted as a lost transcription.
+when a label that would be written is of a class designating text and the exporter declares neither
+`writes_text` nor `keeps_text_attributes`, whatever the format's `lossy` or `loses`, and the facet
+asks consent. A label a format drops for its geometry is not also counted as a lost transcription.
 
 ### The COCO format
 

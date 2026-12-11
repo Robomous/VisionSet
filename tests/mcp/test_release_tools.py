@@ -438,8 +438,8 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
             {
                 "name": "icdar2015",
                 "lossy": True,
-                "geometries": ["bbox", "obb"],
-                "degraded_geometries": ["polygon"],
+                "geometries": ["bbox", "obb", "polygon"],
+                "degraded_geometries": [],
                 "modalities": ["image"],
                 "targets": ["icdar2015"],
                 "depth": None,

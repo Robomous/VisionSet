@@ -333,7 +333,9 @@ Call `check_export` for the numbers, or read the report off the refusal.
 
 A release whose written labels include one of a class that designates a transcription
 (`text` on the schema class) reports `transcription` in `uncarried` for every format that
-does not write it, and asks for `allow_lossy` whatever the format's `lossy`. `icdar2015` is the
+does not write it, and asks for `allow_lossy` whatever the format's `lossy`. `coco` and
+`cvat-images` keep the string as an ordinary attribute and say in `format_notes` that the
+designation is not written. `icdar2015` is the
 one format that carries it: a region's four whole-pixel corners and its transcription, with
 `###` for a region whose boolean legibility attribute is false. It refuses a region still
 awaiting a transcription, one reading `###` and one holding a line break, and writes only a

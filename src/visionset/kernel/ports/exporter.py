@@ -202,7 +202,16 @@ class Exporter(Protocol):
     # a text region's transcription and its unreadable mark. A format declaring
     # none is reported as not carrying the ``transcription`` facet whenever a
     # written label is of a class that designates text, and that asks consent
-    # whatever the format's ``lossy`` or ``loses``.
+    # whatever the format's ``lossy`` or ``loses``. ``keeps_text_attributes: bool``
+    # says a format without ``writes_text`` still writes every string and boolean
+    # attribute whole and reads it back, so the string survives and only the class's
+    # text designation does not: the report notes that and asks nothing.
+
+    # Optional, read with ``getattr``: ``refusal_in(manifest: Manifest) -> str | None``
+    # is the sentence ``export`` would raise as ``ExportSourceUnreadable`` for this
+    # release whatever the consent, so the check reports it as ``refusal`` first.
+    # ``reduces_in(manifest: Manifest) -> Collection[UUID]`` names labels written
+    # reduced though their geometry is supported, which the report counts degraded.
 
     #: Which models a person can train on this format's output.
     #:

@@ -1293,6 +1293,12 @@ def execute_pre_label(
     admits = {one.name: one.geometries for one in plan.class_geometries}
     slots = keypoint_slots(schema)
     text_classes = {one.name: one.text for one in schema.classes if one.text is not None}
+    string_required = frozenset(
+        one.name
+        for one in schema.classes
+        if one.text is not None
+        and any(a.name == one.text.transcription and a.required for a in one.attributes)
+    )
     runtime = connection.recorded_runtime
 
     def inference_of(shape: GeometryType) -> InferenceProvenance:
@@ -1363,6 +1369,7 @@ def execute_pre_label(
                     asset_id=asset_id,
                     schema_version=schema.version,
                     text_classes=text_classes,
+                    string_required=string_required,
                     admits=admits,
                     inference_of=inference_of,
                 )
@@ -1655,13 +1662,16 @@ def recognized_annotations(
     asset_id: UUID,
     schema_version: int,
     text_classes: Mapping[str, TextSpec],
+    string_required: frozenset[str] = frozenset(),
     admits: Mapping[str, frozenset[GeometryType]],
     inference_of: Callable[[GeometryType], InferenceProvenance],
 ) -> tuple[list[Annotation], int]:
     """Texts a recognizer read, written as regions of the one text class that admits their shape.
 
     The transcription lands in the class's designated transcription attribute, and
-    the legibility attribute is false for a text the model reports unreadable. A
+    the legibility attribute is false for a text the model reports unreadable, which
+    carries no transcription, unless its class requires one and an empty string is
+    written: what a model guessed at an unreadable region is not a reading. A
     text is discarded, and counted, when no class asked admits its shape or more
     than one does (which class it belongs to is not the model's to say), and when
     it is unreadable and its class designates no legibility attribute to say so.
@@ -1676,7 +1686,11 @@ def recognized_annotations(
             discarded += 1
             continue
         spec = text_classes[owners[0]]
-        attributes: dict[str, AttributeValue] = {spec.transcription: read.text}
+        attributes: dict[str, AttributeValue] = {}
+        if read.legible:
+            attributes[spec.transcription] = read.text
+        elif owners[0] in string_required:
+            attributes[spec.transcription] = ""
         if spec.legibility is not None:
             attributes[spec.legibility] = read.legible
         elif not read.legible:

@@ -62,7 +62,7 @@ def _everywhere(
 def test_every_door_reports_a_transcription_a_format_drops_and_asks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    outcomes = _everywhere("export_check", tmp_path, monkeypatch, "cvat-images")
+    outcomes = _everywhere("export_check", tmp_path, monkeypatch, "voc")
 
     for name, outcome in outcomes.items():
         assert outcome == outcomes["sdk"], f"{name} differs from sdk"
@@ -74,7 +74,7 @@ def test_every_door_reports_a_transcription_a_format_drops_and_asks(
 def test_every_door_refuses_to_drop_a_transcription_without_consent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    outcomes = _everywhere("export", tmp_path, monkeypatch, "cvat-images", allow_lossy=False)
+    outcomes = _everywhere("export", tmp_path, monkeypatch, "voc", allow_lossy=False)
 
     for name, outcome in outcomes.items():
         assert outcome == outcomes["sdk"], f"{name} differs from sdk"

@@ -190,6 +190,10 @@ class CvatImagesExporter:
 
     lossy = True
 
+    #: Attribute values are written whole and read back, so a transcription and its
+    #: legibility survive; a class's text designation does not.
+    keeps_text_attributes = True
+
     supported_geometries = frozenset(
         {
             GeometryType.BBOX,

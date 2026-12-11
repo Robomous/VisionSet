@@ -294,7 +294,9 @@ a recipe. An op that mirrors, reorients or occludes, or that can cut a region (e
 zoom, shear, the crops, mosaic, perspective, and a `fill` or `center_crop` resize), is refused
 `semantics_unrepresentable` for it, because each leaves the region valid and its transcription
 false; every op that keeps every region whole is judged as for the plain region, and
-`allow_lossy` never lifts the refusal. A caller whose format writes a
+`allow_lossy` never lifts the refusal. Photometric operations that obscure (fog, blur, downscale)
+are allowed over text regions and can make a region harder to read while its legibility label stays
+as annotated: legibility is the annotator's judgment, and an augmentation does not re-judge it. A caller whose format writes a
 geometry *as* a gated kind - masks written as panoptic segments - passes
 `judged_as={GeometryType.MASK: LabelKind.PANOPTIC}`, and every step of the recipe, a resize
 included, is then refused over those labels with the reasons the gated row publishes, before

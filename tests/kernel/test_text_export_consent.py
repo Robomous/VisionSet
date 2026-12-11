@@ -1,4 +1,4 @@
-"""A transcription is written by a format that says so, and asked about by every other."""
+"""A transcription is written by one format, kept by two that prove it, asked about by the rest."""
 
 from __future__ import annotations
 
@@ -11,16 +11,21 @@ from tests.formats.test_icdar import SIGN, WORD
 from tests.formats.test_ultralytics import Fixture
 from tests.formats.test_yolo_obb import annotation
 
-from visionset.formats.registry import exporters
+from visionset.formats.registry import exporters, importers
 from visionset.kernel import ExportSourceUnreadable, LossyExportNotConsented
 from visionset.kernel.domain import (
     BboxGeometry,
     ExportFacet,
+    ImportConsent,
+    ImportLossKind,
     ObbGeometry,
     PolygonGeometry,
 )
+from visionset.kernel.services import ImportService, ProjectService, SchemaService, WorkspaceService
 
 CARRIERS = {"icdar2015"}
+KEEPERS = {"coco", "cvat-images"}
+STRINGS = ["Hello, World", "ünï \u2603 ok", ""]
 
 
 def _release(tmp_path: Path, *, text: bool = True) -> tuple[Fixture, UUID]:
@@ -49,6 +54,60 @@ def test_the_formats_that_write_a_transcription_are_exactly_the_declared_ones() 
     assert {
         name for name, plugin in exporters().items() if getattr(plugin, "writes_text", False)
     } == CARRIERS
+    assert {
+        name
+        for name, plugin in exporters().items()
+        if getattr(plugin, "keeps_text_attributes", False)
+    } == KEEPERS
+
+
+@pytest.mark.parametrize("format_name", sorted(KEEPERS))
+def test_a_keeping_format_gives_the_string_and_legibility_back_but_not_the_designation(
+    tmp_path: Path, format_name: str
+) -> None:
+    fixture = Fixture(tmp_path / "origin", images=1, classes=(WORD,))
+    fixture.label(
+        {
+            0: [
+                annotation(
+                    "word",
+                    BboxGeometry(x=2 + 20 * index, y=3, width=10, height=10),
+                    text=text,
+                    legible=bool(index % 2),
+                )
+                for index, text in enumerate(STRINGS)
+            ]
+        }
+    )
+    release_id = fixture.publish()
+    plugin = exporters()[format_name]
+    report = fixture.releases.check_export(release_id, plugin)
+    out = tmp_path / "out"
+    fixture.releases.export(release_id, plugin, out, allow_lossy=True)
+    fixture.close()
+
+    assert ExportFacet.TRANSCRIPTION not in report.uncarried
+    assert any("text designation is not written" in note for note in report.format_notes)
+
+    workspace = WorkspaceService.init(tmp_path / "copy")
+    created = ProjectService(workspace).create("copy")
+    ImportService(workspace).commit(
+        created.id,
+        importers()[format_name],
+        out,
+        consent=ImportConsent(kinds=frozenset(ImportLossKind)),
+    )
+    with workspace.unit_of_work() as uow:
+        read = sorted(
+            (label.geometry.x, label.attributes.get("text"), label.attributes.get("legible"))
+            for asset in uow.assets.list(created.id)
+            for label in uow.annotations.list(asset.id)
+        )
+    schema = SchemaService(workspace).get_active(created.id)
+    workspace.close()
+
+    assert read == [(2 + 20 * index, text, bool(index % 2)) for index, text in enumerate(STRINGS)]
+    assert all(one.text is None for one in schema.classes)
 
 
 @pytest.mark.parametrize("format_name", sorted(exporters()))
@@ -60,7 +119,7 @@ def test_every_format_either_carries_the_transcription_or_asks_before_dropping_i
     report = fixture.releases.check_export(release_id, plugin)
     dest = tmp_path / "refused"
 
-    if format_name in CARRIERS:
+    if format_name in CARRIERS | KEEPERS:
         assert ExportFacet.TRANSCRIPTION not in report.uncarried
         fixture.close()
         return
@@ -79,7 +138,7 @@ def test_every_format_either_carries_the_transcription_or_asks_before_dropping_i
     fixture.close()
 
 
-@pytest.mark.parametrize("format_name", sorted(set(exporters()) - CARRIERS))
+@pytest.mark.parametrize("format_name", sorted(set(exporters()) - CARRIERS - KEEPERS))
 def test_a_release_without_a_text_class_never_reports_the_transcription(
     tmp_path: Path, format_name: str
 ) -> None:

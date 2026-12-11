@@ -14,6 +14,7 @@ from visionset.formats.icdar import IcdarExporter, IcdarImporter
 from visionset.formats.registry import exporters, importers
 from visionset.kernel import ExportSourceUnreadable, ImportSourceUnreadable
 from visionset.kernel.domain import (
+    AssetProgress,
     Attribute,
     BboxGeometry,
     ClassExportStatus,
@@ -29,8 +30,12 @@ from visionset.kernel.domain import (
     TextSpec,
 )
 from visionset.kernel.services import (
+    BatchService,
+    DatasetService,
     ImportService,
+    JobService,
     ProjectService,
+    ReleaseService,
     SchemaService,
     WorkspaceService,
 )
@@ -83,8 +88,12 @@ def test_the_exporter_and_importer_are_discovered_under_one_name() -> None:
 def test_it_declares_that_it_writes_text_and_nothing_else() -> None:
     exporter = IcdarExporter()
     assert exporter.writes_text and exporter.text_only and exporter.lossy
-    assert exporter.supported_geometries == {GeometryType.BBOX, GeometryType.OBB}
-    assert exporter.degraded_geometries == {GeometryType.POLYGON}
+    assert exporter.supported_geometries == {
+        GeometryType.BBOX,
+        GeometryType.OBB,
+        GeometryType.POLYGON,
+    }
+    assert exporter.degraded_geometries == set()
     assert ExportFacet.TRANSCRIPTION not in exporter.loses
     (target,) = exporter.targets
     assert (target.name, target.family) == ("icdar2015", TargetFamily.OTHER)
@@ -183,7 +192,7 @@ def test_a_class_without_a_text_designation_is_dropped_and_reported(tmp_path: Pa
     by_class = {one.label_class: one for one in report.classes if one.annotations}
     assert by_class["sign"].status is ClassExportStatus.DROPPED
     assert "designates none" in (by_class["sign"].reason or "")
-    assert by_class["word"].status is ClassExportStatus.DEGRADED
+    assert by_class["word"].status is ClassExportStatus.SUPPORTED
     assert report.excluded_annotations == 1
     assert [_independent_parse(line)[1] for line in _gt_lines(tmp_path / "out")] == ["keep"]
 
@@ -207,6 +216,64 @@ def test_the_report_asks_consent_and_carries_the_transcription(tmp_path: Path) -
     assert any("replaces" in note for note in report.format_notes)
 
 
+def test_only_a_polygon_of_another_count_than_four_is_degraded(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
+    fixture.label({0: [_word(QUAD, text="a"), _word(FAN, text="b")]})
+    report = fixture.releases.check_export(fixture.publish(), IcdarExporter())
+    fixture.close()
+
+    assert report.degraded_annotations == 1
+    rows = {one.status: one for one in report.classes if one.annotations}
+    assert rows[ClassExportStatus.DEGRADED].annotations == 1
+    assert rows[ClassExportStatus.SUPPORTED].annotations == 1
+
+
+def test_attributes_are_lost_only_beside_a_region_that_holds_another(tmp_path: Path) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
+    fixture.label({0: [_word(QUAD, text="a", legible=True)]})
+    clean = fixture.releases.check_export(fixture.publish(), IcdarExporter())
+    fixture.close()
+    ordered = Fixture(tmp_path / "ordered", images=1, classes=(WORD,))
+    ordered.label({0: [_word(QUAD, text="a", legible=True, order=2)]})
+    held = ordered.releases.check_export(ordered.publish(), IcdarExporter())
+    ordered.close()
+
+    assert clean.uncarried == () and not clean.consent_required
+    assert held.uncarried == (ExportFacet.ATTRIBUTES,) and held.consent_required
+
+
+def test_an_imported_dataset_exports_with_no_loss_and_the_same_bytes(tmp_path: Path) -> None:
+    gt = "10,8,40,12,38,30,9,26,Hello, World\n61,1,65,2,66,9,61,8,###\n"
+    source = _source(tmp_path, {"gt/gt_a.txt": gt}, pictures=["images/a.png"])
+    workspace = WorkspaceService.init(tmp_path / "copy")
+    created = ProjectService(workspace).create("copy")
+    run = ImportService(workspace).commit(
+        created.id, IcdarImporter(), source, consent=ImportConsent()
+    )
+    batch_id = run.batch_id
+    assert batch_id is not None
+    batches, jobs = BatchService(workspace), JobService(workspace)
+    batches.start(batch_id)
+    for job in batches.jobs(batch_id):
+        jobs.start(job.id)
+        for asset_id, progress in jobs.get(job.id).progress.items():
+            if progress is not AssetProgress.ANNOTATED:
+                jobs.mark(job.id, asset_id, AssetProgress.ANNOTATED)
+        jobs.complete(job.id)
+    batches.complete(batch_id)
+    DatasetService(workspace).promote(batch_id)
+    releases = ReleaseService(workspace)
+    release_id = releases.publish(ProjectService(workspace).get_dataset(created.id).id, "v1").id
+    report = releases.check_export(release_id, IcdarExporter())
+    out = tmp_path / "out"
+    releases.export(release_id, IcdarExporter(), out)
+    workspace.close()
+
+    assert report.compatible and not report.consent_required
+    assert report.uncarried == (ExportFacet.PROVENANCE,) and report.degraded_annotations == 0
+    assert sorted(_gt_lines(out)) == sorted(gt.splitlines())
+
+
 def test_the_check_names_regions_still_to_be_read(tmp_path: Path) -> None:
     fixture = Fixture(tmp_path, images=1, classes=(WORD,))
     fixture.label({0: [_word(QUAD)]})
@@ -214,6 +281,30 @@ def test_the_check_names_regions_still_to_be_read(tmp_path: Path) -> None:
     fixture.close()
 
     assert any("await a transcription" in note for note in report.format_notes)
+
+
+@pytest.mark.parametrize(
+    "attributes",
+    [{}, {"text": "###"}, {"text": "a\nb"}, {"text": "a\u2028b"}, {"text": "ok"}],
+    ids=["unread", "marker", "newline", "line-separator", "writable"],
+)
+def test_the_check_refuses_what_the_export_refuses(
+    tmp_path: Path, attributes: dict[str, Any]
+) -> None:
+    fixture = Fixture(tmp_path, images=1, classes=(WORD,))
+    fixture.label({0: [_word(QUAD, **attributes)]})
+    release_id = fixture.publish()
+    report = fixture.releases.check_export(release_id, IcdarExporter())
+    try:
+        fixture.releases.export(release_id, IcdarExporter(), tmp_path / "out", allow_lossy=True)
+        raised = None
+    except ExportSourceUnreadable as refusal:
+        raised = str(refusal)
+    fixture.close()
+
+    assert report.refusal == raised
+    assert (raised is None) == (attributes == {"text": "ok"})
+    assert not report.consent_required or raised is None
 
 
 def _read_back(

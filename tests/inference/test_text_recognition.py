@@ -407,15 +407,39 @@ def test_an_empty_reading_is_kept_as_a_reading_and_not_as_unreadable(reading: Fi
     assert empty[0].attributes["legible"] is True
 
 
-def test_a_text_the_model_calls_unreadable_is_written_with_legibility_false(
-    reading: Fixture,
+@pytest.mark.parametrize("guess", ["x?", ""])
+def test_an_unreadable_text_of_a_class_requiring_the_string_gets_an_empty_one(
+    reading: Fixture, guess: str
 ) -> None:
-    reading.pool = ReaderPool((read("x?", legible=False),))
+    reading.pool = ReaderPool((read(guess, legible=False),))
 
     _run(reading)
 
     (stored,) = _stored(reading)
-    assert stored.attributes == {"text": "x?", "legible": False}
+    assert stored.attributes == {"text": "", "legible": False}
+
+
+@pytest.mark.parametrize("guess", ["x?", ""])
+def test_an_unreadable_text_of_a_class_not_requiring_the_string_omits_it(
+    tmp_path: Path, guess: str
+) -> None:
+    optional = WORD.model_copy(
+        update={
+            "attributes": (
+                Attribute(name="text", kind="string"),
+                Attribute(name="legible", kind="boolean"),
+            )
+        }
+    )
+    fixture = Fixture(tmp_path, "optional", classes=(optional, SIGN), asset_count=1)
+    fixture.pool = ReaderPool((read(guess, legible=False),))
+    try:
+        _run(fixture)
+
+        (stored,) = fixture.annotations_on(fixture.assets[0])
+        assert stored.attributes == {"legible": False}
+    finally:
+        fixture.close()
 
 
 def test_a_text_below_the_floor_is_dropped_before_it_is_written(reading: Fixture) -> None:

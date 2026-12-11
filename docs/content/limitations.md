@@ -81,8 +81,9 @@ evidence ids and no `target` report.
 - **OCR labeling is supported; recognition models and trainers are not.** [The
   decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) makes a
   transcription a string attribute of a `bbox`, `obb` or `polygon` region, which a class designates
-  and the editor can enter. Only `icdar2015` exchanges it, in whole pixels and without reading
-  order, and every other format asks consent before dropping it. `text_recognize` is a defined
+  and the editor can enter. Only `icdar2015` exchanges it as a text region, in whole pixels and without reading
+  order; `coco` and `cvat-images` keep the string and its legibility as ordinary attributes but not the
+  class's text designation, and every other format asks consent before dropping it. `text_recognize` is a defined
   task, but no recognition checkpoint is admitted, so no model offers a transcription; no trainer
   target lists a recognition task; and the ICDAR evaluation scripts have not been run on an
   export. A legibility attribute must be a boolean. The schema editor cannot designate or remove a

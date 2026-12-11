@@ -357,8 +357,8 @@
       ],
       "export": {
         "lossy": true,
-        "geometries": ["bbox", "obb"],
-        "degraded_geometries": ["polygon"],
+        "geometries": ["bbox", "obb", "polygon"],
+        "degraded_geometries": [],
         "modalities": ["image"],
         "evidence": [
           {"kind": "fixture", "test": "tests/formats/test_icdar.py::test_an_independent_reader_finds_every_region_string_and_unreadable_mark", "gate": "python"},

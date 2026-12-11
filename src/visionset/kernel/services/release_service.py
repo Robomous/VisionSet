@@ -761,6 +761,11 @@ class ReleaseService:
         if refused is not None:
             return refused
         compatibility = _judged(release, manifest, exporter, target, chosen)
+        unwritable = _unwritable(manifest, exporter)
+        if unwritable is not None:
+            return compatibility.model_copy(
+                update={"consent_required": False, "refusal": unwritable}
+            )
         if recipe is None:
             return compatibility
         try:
@@ -2004,6 +2009,9 @@ def _refuse_writing_no_label(
     if refused is not None:
         assert refused.refusal is not None
         raise ExportSourceUnreadable(refused.refusal)
+    unwritable = _unwritable(manifest, exporter)
+    if unwritable is not None:
+        raise ExportSourceUnreadable(unwritable)
 
 
 def _writing_no_label(
@@ -3496,6 +3504,9 @@ def _compatibility(
     **A transcription is a facet too, whatever the format's ``lossy`` or ``loses``.**
     A written label of a class that designates text reports ``transcription``
     uncarried unless the exporter declares ``writes_text``, and that asks consent.
+    An exporter declaring ``keeps_text_attributes`` writes every string and boolean
+    attribute whole and reads it back, so the string survives and only the class's
+    text designation does not: that is a note, and asks nothing.
     """
     writes = supported_modalities_of(exporter)
     unopenable = [asset for asset in manifest.assets if asset.modality not in writes]
@@ -3529,6 +3540,8 @@ def _compatibility(
     untracked_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     textless = _textless(manifest, exporter)
     textless_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
+    reshaped = _reshaped(manifest, exporter)
+    reshaped_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     surplus, untagged = _single_tagged(manifest, exporter, target)
     surplus_rows: dict[tuple[str, GeometryType], tuple[int, set[UUID]]] = {}
     solitary: frozenset[GeometryType] = getattr(exporter, "solitary_geometries", frozenset())
@@ -3596,6 +3609,16 @@ def _compatibility(
                 key = (annotation.label_class, geometry)
                 count, assets = textless_rows.get(key, (0, set()))
                 textless_rows[key] = (count + 1, assets | {asset.asset_id})
+                per_shape.setdefault(key, (0, set()))
+            elif (
+                annotation.id in reshaped
+                and status is ClassExportStatus.SUPPORTED
+                and crop is not ClassExportStatus.DROPPED
+            ):
+                status = ClassExportStatus.DEGRADED
+                key = (annotation.label_class, geometry)
+                count, assets = reshaped_rows.get(key, (0, set()))
+                reshaped_rows[key] = (count + 1, assets | {asset.asset_id})
                 per_shape.setdefault(key, (0, set()))
             elif crop is not None and _LOSS_ORDER[crop] > _LOSS_ORDER[status]:
                 status = crop
@@ -3686,6 +3709,22 @@ def _compatibility(
                     ),
                 ),
             )
+        reshaped_count, reshaped_assets = reshaped_rows.get((name, geometry), (0, set()))
+        if reshaped_count:
+            crop_rows.insert(
+                0,
+                ClassCompatibility(
+                    label_class=name,
+                    geometry=geometry,
+                    status=ClassExportStatus.DEGRADED,
+                    annotations=reshaped_count,
+                    assets=len(reshaped_assets),
+                    reason=(
+                        f"{exporter.format_name} writes these {reshaped_count} {geometry.value} "
+                        "labels reduced, which the rest of the class's labels are not"
+                    ),
+                ),
+            )
         surplus_count, surplus_assets = surplus_rows.get((name, geometry), (0, set()))
         if surplus_count:
             crop_rows.insert(
@@ -3754,7 +3793,10 @@ def _compatibility(
     if depth_lost:
         uncarried = tuple(sorted({*uncarried, *depth_lost}))
     if not getattr(exporter, "writes_text", False) and holds_text(manifest, written):
-        uncarried = tuple(sorted({*uncarried, ExportFacet.TRANSCRIPTION}))
+        if getattr(exporter, "keeps_text_attributes", False):
+            notes = (*notes, _TEXT_DESIGNATION_NOTE)
+        else:
+            uncarried = tuple(sorted({*uncarried, ExportFacet.TRANSCRIPTION}))
     notes = (*notes, *_depth_notes(manifest, exporter, recipe))
     return ExportCompatibility(
         release_id=release.id,
@@ -3821,6 +3863,11 @@ def _depth_notes(
     return tuple(notes)
 
 
+_TEXT_DESIGNATION_NOTE: Final = (
+    "the transcription and legibility are written as ordinary attributes and read back as "
+    "such; the class's text designation is not written, so an import makes no text class"
+)
+
 _LOSS_ORDER: Final = {
     ClassExportStatus.SUPPORTED: 0,
     ClassExportStatus.DEGRADED: 1,
@@ -3854,6 +3901,18 @@ def _textless(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
         for annotation in asset.annotations
         if annotation.label_class not in designating
     )
+
+
+def _unwritable(manifest: Manifest, exporter: Exporter) -> str | None:
+    """Why the format would refuse to write this release whatever the consent, or ``None``."""
+    refuses = getattr(exporter, "refusal_in", None)
+    return None if refuses is None else refuses(_openable(manifest, exporter))
+
+
+def _reshaped(manifest: Manifest, exporter: Exporter) -> frozenset[UUID]:
+    """The labels a format writes reduced although it supports their geometry, by its own count."""
+    reduced = getattr(exporter, "reduces_in", None)
+    return frozenset() if reduced is None else frozenset(reduced(manifest))
 
 
 def _single_tagged(
