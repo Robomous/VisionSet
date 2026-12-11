@@ -117,16 +117,16 @@ class IcdarExporter:
 
     supported_modalities = frozenset({"image"})
 
-    export_notes = (
-        "corners are written in whole pixels, rounded half up; a region marked unreadable is "
-        "written as ###, and reading order is not written",
-    )
-
     targets = self_target("icdar2015", frozenset({GeometryType.BBOX, GeometryType.OBB}))
 
     def notes_in(self, manifest: Manifest) -> tuple[str, ...]:
         regions = list(_regions(manifest, manifest.assets, strict=False))
-        notes = []
+        if not regions:
+            return ()
+        notes = [
+            "corners are written in whole pixels, rounded half up; reading order and every "
+            "attribute but the transcription and legibility are not written"
+        ]
         silenced = sum(
             1 for one in regions if one.reading.unreadable and one.reading.transcription is not None
         )

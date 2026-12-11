@@ -3681,8 +3681,8 @@ def _compatibility(
                     annotations=textless_count,
                     assets=len(textless_assets),
                     reason=(
-                        f"{exporter.format_name} writes a region only with a transcription, "
-                        f"and class {name!r} designates none, so it drops these {textless_count}"
+                        f"{exporter.format_name} writes a region only of a class that designates "
+                        f"a transcription, and drops it here: class {name!r} designates none"
                     ),
                 ),
             )

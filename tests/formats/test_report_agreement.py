@@ -229,6 +229,14 @@ def _dota_counts(root: Path) -> Counter[str]:
     return found
 
 
+def _icdar_counts(root: Path) -> Counter[str]:
+    """Every ground-truth row, counted under the one class an ICDAR 2015 import names."""
+    found: Counter[str] = Counter()
+    for path in sorted(root.glob("*/gt/gt_*.txt")):
+        found["word"] += sum(1 for line in path.read_text(encoding="utf-8").split("\n") if line)
+    return found
+
+
 def _labelme_counts(root: Path) -> Counter[str]:
     """Every shape in a LabelMe document, by its ``label``; other JSON is not a document."""
     found: Counter[str] = Counter()
@@ -312,6 +320,7 @@ COUNTERS: dict[str, Callable[[Path], Counter[str]]] = {
     "darknet": _darknet_counts,
     "yolo-obb": _yolo_counts,
     "dota": _dota_counts,
+    "icdar2015": _icdar_counts,
     "voc": _voc_counts,
     "coco": _coco_counts,
     "coco-panoptic": _coco_panoptic_counts,

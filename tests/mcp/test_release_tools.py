@@ -436,6 +436,15 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "depth": None,
             },
             {
+                "name": "icdar2015",
+                "lossy": True,
+                "geometries": ["bbox", "obb"],
+                "degraded_geometries": ["polygon"],
+                "modalities": ["image"],
+                "targets": ["icdar2015"],
+                "depth": None,
+            },
+            {
                 # Scans only: a cuboid in the canonical calibration's camera frame.
                 "name": "kitti",
                 "lossy": True,
@@ -580,7 +589,7 @@ def test_the_installed_exporters_declare_what_they_can_carry() -> None:
                 "depth": None,
             },
         ],
-        "total": 28,
+        "total": 29,
     }
 
 

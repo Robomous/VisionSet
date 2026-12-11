@@ -337,6 +337,7 @@ def test_the_installed_command_finds_every_exporter(installed: Path) -> None:
         "darknet",
         "depth-tiff",
         "dota",
+        "icdar2015",
         "kitti",
         "kitti-depth",
         "labelme",

@@ -69,6 +69,7 @@ WRITING_NO_LABEL = frozenset(
         "coco-panoptic",
         "cvat-video",
         "dota",
+        "icdar2015",
         "mot",
         "segmentation-png",
         "yolo-obb",
