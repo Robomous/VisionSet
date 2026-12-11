@@ -1228,6 +1228,8 @@ _TIPS_README: Final = f"https://github.com/google-deepmind/tips/blob/{_TIPS_COMM
 _TIPSV2_PAPER: Final = "https://arxiv.org/abs/2604.12012v1"
 _TIPSV2_B14: Final = "google/tipsv2-b14"
 _TIPSV2_B14_REVISION: Final = "ed1e4dc6b74bf3935ae099e9d5eb30fa96528454"
+_TIPSV2_G14: Final = "google/tipsv2-g14"
+_TIPSV2_G14_REVISION: Final = "3b894860ec66202924d6938cfc6c4a7b780e19e1"
 _NYU_DEPTH_V2: Final = "https://cs.nyu.edu/~fergus/datasets/nyu_depth_v2.html"
 
 
@@ -1262,8 +1264,17 @@ def tipsv2_dpt(model_id: str, revision: str) -> AdmissionEvidence:
                 note=(
                     "the heads sit on the frozen TIPSv2 B/14 backbone, Google's own, whose card "
                     "states Apache-2.0; the paper (appendix A.7) obtains B/14 by patch-level "
-                    "distillation from TIPSv2 g/14, also Google's own and Apache-2.0 on its card"
+                    "distillation from TIPSv2 g/14"
                 ),
+            ),
+            Evidence(
+                source=f"https://huggingface.co/{_TIPSV2_G14}/blob/{_TIPSV2_G14_REVISION}/README.md",
+                revision=_TIPSV2_G14_REVISION,
+                verified_on=TIPSV2_READ_ON,
+                verdict=_PERMITTED,
+                license="Apache-2.0",
+                note="the distillation teacher, TIPSv2 g/14, Google's own, whose card states "
+                "Apache-2.0",
             ),
         ),
         training_data=(
@@ -1313,8 +1324,8 @@ def tipsv2_dpt(model_id: str, revision: str) -> AdmissionEvidence:
                 "notebook running the DPT depth, normals and segmentation heads. Its licence "
                 "section: 'All software is licensed under the Apache License, Version 2.0' and "
                 "'All other materials are licensed under the Creative Commons Attribution 4.0 "
-                "International License'; both permissive. The repository is Apache-2.0",
-                license="Apache-2.0",
+                "International License', without naming the checkpoints. Recorded as provenance "
+                "with no licence of its own: the weights licence rests on the Hub card alone",
                 on=TIPSV2_READ_ON,
             ),
         ),
@@ -1329,9 +1340,10 @@ def tipsv2_dpt_depth(model_id: str, revision: str) -> Evidence:
         revision,
         _PERMITTED,
         "config.json declares min_depth 0.001, max_depth 10.0 and num_depth_bins 256: the head "
-        "classifies each pixel over 256 bin centres spaced linearly in metres and answers their "
-        "probability-weighted mean, so every value is metres in [0.001, 10] by construction. The "
-        "card says the head was trained on NYU Depth V2, whose depth maps are Kinect z-depth in "
-        "metres, and transformers documents the post-processed output as depth in meters",
+        "answers a normalised weighted mean of 256 bin centres spaced linearly between those "
+        "bounds, so every value lies in [0.001, 10] by construction. That the unit is metres is "
+        "an inference, not the publisher's statement: the card says the head was trained on NYU "
+        "Depth V2, whose depth maps are Kinect z-depth in metres, the bounds match that range, "
+        "and transformers documents the post-processed output as depth in meters",
         on=TIPSV2_READ_ON,
     )
