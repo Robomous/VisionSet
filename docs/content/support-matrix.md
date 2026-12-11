@@ -260,12 +260,13 @@ is a gap a flag closes.
   No outdoor metric model, no relative or inverse depth, no depth pre-label and no browser
   estimate exist; one trainer target lists `depth`, `yolo26-depth`, and an asset carries one
   map, not several.
-- **OCR.** `text` is a gated label kind that no geometry carries, and no format carries a
-  transcription. The
+- **OCR.** `text` is a gated label kind that no geometry carries, and OCR is not supported. The
   [decision](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md) settles a
-  text region as an existing 2D geometry with its transcription as a string attribute, which the
-  schema must designate; that schema field, the trainer task, the export targets and the editor
-  control each wait for their own issue.
+  text region as an existing 2D geometry with its transcription as a string attribute, which a
+  class designates through its `text` field ([Text regions](schemas.md#text-regions)); the editor
+  has a control for it, and one format, `icdar2015`, writes and reads the transcription and its
+  unreadable mark. Every other format asks consent before dropping it. The trainer task, the
+  export targets for recognition and the model offers each wait for their own issue.
 - **3D lanes as a task and full nuScenes fidelity**, as the [evidence table](#evidence-and-status) states.
 
 ### What each admitted checkpoint answers

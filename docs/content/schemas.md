@@ -345,8 +345,11 @@ through the ordinary `attributes` of an annotation, with no operation of their o
 editor adds a transcription field, an unreadable switch and a *Needs a transcription* mark
 ([the annotator](ui/annotator.md)).
 
-**Nothing else reads the designation yet.** No exporter, augmentation rule or model offer consults
-it, `text` remains a gated label kind for preprocessing, and VisionSet does not support OCR. See
+**Exporters read it.** An exporter declaring `writes_text` carries the transcription, and every
+other format reports `transcription` uncarried and asks consent whenever a label it would write is
+of such a class ([releases](releases.md#the-icdar-2015-format)); `icdar2015` is the one that does,
+and it reads one back. No augmentation rule or model offer consults the designation, `text` remains
+a gated label kind for preprocessing, and VisionSet does not support OCR. See
 [a transcription is an attribute of a text region](architecture/decisions/a-transcription-is-an-attribute-of-a-text-region.md).
 
 **Evolution.** Every change to a designation is additive: gaining one, adding a role, removing a

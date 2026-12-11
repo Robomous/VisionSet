@@ -873,6 +873,10 @@ it names `depth_precision` for a format that quantises the map, as `kitti-depth`
 consent. A release holding no depth map reports, and exports, exactly as it did before depth
 existed. See [the depth formats](#the-depth-formats).
 
+A text region's transcription is reported the same way. A release whose written labels include one
+of a class designating text names `transcription` in `uncarried` for every format but those
+declaring `writes_text`, and it asks consent. See [the ICDAR 2015 format](#the-icdar-2015-format).
+
 The report states that rule as a field. `consent_required` is `not compatible`, or `uncarried`
 non-empty, or a lossy format without `loses`, computed once where the report is built, and
 `export` gates on the field and on nothing else, so `check_export` and the refusal cannot
@@ -1080,6 +1084,7 @@ The catalog this build ships, generated from the declarations by
 | `cvat-video` | cvat-video | `other` | `cvat-video` | — | bbox, obb, polygon, polyline | — | — |
 | `depth-tiff` | depth-tiff | `other` | `depth-tiff` | — | depth map | — | — |
 | `dota` | dota | `other` | `dota` | — | obb | — | — |
+| `icdar2015` | icdar2015 | `other` | `icdar2015` | — | bbox, obb | — | — |
 | `kitti` | kitti | `other` | `kitti` | — | cuboid_3d | — | — |
 | `kitti-depth` | kitti-depth | `other` | `kitti-depth` | — | depth map | — | — |
 | `labelme` | labelme | `other` | `labelme` | — | bbox, polygon | — | — |
@@ -1396,6 +1401,56 @@ records the original spelling. Two written classes that would share a category, 
 rather than merging them. `yolo-obb` keeps names as they are, since they live in `data.yaml`.
 `difficult` is `1` for a box carrying a boolean attribute named `difficult` set to true and `0`
 otherwise, and an import reads it back into that attribute (see [import.md](import.md#formats)).
+
+### The ICDAR 2015 format
+
+`icdar2015` is the one format that carries a text region's transcription
+([#1713](https://github.com/Robomous/VisionSet/issues/1713),
+[Text regions](schemas.md#text-regions)). It writes the ground truth of ICDAR 2015's incidental
+scene text task, fold first, one file per picture and no class list:
+
+```
+train/images/<content-hash>.png     train/gt/gt_<content-hash>.txt
+val/…                               val/…
+test/…                              test/…
+```
+
+One row per text region, four corners in whole pixels in order round the region, then the
+transcription as the rest of the line, commas included. `###` marks a region to ignore:
+
+```text
+377,117,463,117,465,130,378,130,Genaxis Theatre
+61,1,45,2,46,9,41,8,###
+```
+
+A label is written only when its class designates a transcription and it is drawn as `bbox`,
+`obb` or `polygon`. A label of any other class or geometry is dropped and the report says so, never
+written with an invented string. What a row cannot say is refused or reported rather than bent:
+
+- A region whose boolean legibility attribute is `false` is written as `###`. A transcription it
+  also carries is not written, and `format_notes` counts those regions. An empty transcription is a
+  reading of nothing and is written as an empty last field, never as `###`.
+- A region with no transcription that is not marked unreadable is refused with
+  `ExportSourceUnreadable`, because no spelling says "not read yet" and `###` would call it
+  unreadable. The check names the count in `format_notes` first.
+- A transcription of exactly `###` is refused, since the format has no escape for it, and so is one
+  holding a line break, since a row is one line.
+- Corners are rounded half up to whole pixels, as the format spells them. A `bbox` and an `obb` are
+  written as their four corners and a `polygon` of four vertices as it stands; a polygon of any other
+  count is written as its bounding box, a degraded geometry.
+- Reading order, every other attribute, confidence and provenance are not written, so the report
+  names `attributes` uncarried and the format is lossy: every export asks for `allow_lossy`.
+
+An import reads each row as a four-point `polygon` of one class, `word`, whose `text` attribute is
+the transcription and whose `legible` attribute is `true`, or `false` for a `###` row, which carries
+no transcription; the class designates both. A quadrilateral is kept as written and never fitted to
+a rectangle, so a `bbox` or `obb` exported and read back is the same four corners as a polygon. See
+[import.md](import.md#formats).
+
+**Every other format asks.** The compatibility report adds the `transcription` facet to `uncarried`
+when a label that would be written is of a class designating text and the exporter does not declare
+`writes_text`, whatever the format's `lossy` or `loses`, and the facet asks consent. A label a
+format drops for its geometry is not also counted as a lost transcription.
 
 ### The COCO format
 

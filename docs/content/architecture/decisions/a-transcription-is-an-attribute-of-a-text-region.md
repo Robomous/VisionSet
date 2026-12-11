@@ -44,8 +44,8 @@ reading and the two must not be confusable.
   field that is not `attributes`;
 - an exporter that writes a text region without its transcription and reports no loss. A format
   that cannot carry it is lossy for it, and the existing export check refuses it without consent
-  (`ExportCompatibility`, `LossyExportNotConsented`). No format shipped today carries a
-  transcription, so every export of such a label would be refused or consented as lossy;
+  (`ExportCompatibility`, `LossyExportNotConsented`). Only `icdar2015` carries a
+  transcription, so every other export of such a label is refused or consented as lossy;
 - treating the `text_detect` prompt as recognition. That prompt kind asks a detector to find
   regions named by words; it returns regions of a schema class and never reads a string;
 - lifting the `TEXT` gate in the augmentation resolver while a mirror, a reorienting
