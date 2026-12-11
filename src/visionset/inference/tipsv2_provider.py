@@ -1,10 +1,11 @@
 # usage: from visionset.inference import Tipsv2DepthProvider
 """A ``ModelProvider`` that estimates metric depth with TIPSv2's DPT depth head.
 
-**Metres by construction, asked nothing.** The head classifies each pixel over
-bin centres spaced linearly in metres between the config's ``min_depth`` and
-``max_depth`` and answers their probability-weighted mean, so every value it
-gives is a positive distance in metres. Its family offers ``depth`` alone,
+**Bounded by construction, asked nothing.** The head answers a normalised
+weighted mean of bin centres spaced linearly between the config's ``min_depth``
+and ``max_depth``, so every value is a positive distance within those bounds;
+that the unit is metres comes from the training data, NYU Depth V2, not from
+the architecture. Its family offers ``depth`` alone,
 ``unprompted``; whether a connection is offered it is still decided per
 checkpoint, by the curated entry's depth evidence.
 
@@ -87,6 +88,25 @@ def require_depth_checkpoint(config: Any, *, model_ref: str) -> None:
         )
 
 
+def require_every_weight(loading: Mapping[str, Any], *, model_ref: str) -> None:
+    """Refuse a load that left a parameter of the depth model without its published tensor.
+
+    ``from_pretrained`` only warns, and initialises such a parameter at random; a depth
+    head with random weights still answers values inside its bins.
+
+    Raises:
+        InferenceConnectionNotRunnable: a weight is missing or has another shape.
+    """
+    absent = sorted(
+        {*loading.get("missing_keys", ()), *(key for key, *_ in loading.get("mismatched_keys", ()))}
+    )
+    if absent:
+        raise InferenceConnectionNotRunnable(
+            f"{model_ref} left {len(absent)} weight(s) of the depth model unloaded or of "
+            f"another shape (first: {absent[0]}); a depth map from it would be noise"
+        )
+
+
 def resampled(width: int, height: int, native: tuple[int, int]) -> tuple[DepthLoss, ...]:
     """The conversion an answer at ``native`` (width, height) made to reach the asset's grid."""
     native_width, native_height = native
@@ -164,13 +184,15 @@ class Tipsv2DepthEstimator:
                 processor = transformers.AutoImageProcessor.from_pretrained(
                     self._model_id, **common
                 )
-                model = getattr(transformers, DEPTH_CLASS).from_pretrained(
+                model, loading = getattr(transformers, DEPTH_CLASS).from_pretrained(
                     self._model_id,
                     config=config,
                     dtype=torch.float16 if half else torch.float32,
                     use_safetensors=True,
+                    output_loading_info=True,
                     **common,
                 )
+                require_every_weight(loading, model_ref=self.model_ref)
                 return processor, model.to(device).eval(), device, half
         except PermissionError:
             raise
@@ -184,7 +206,8 @@ class Tipsv2DepthEstimator:
             UnsupportedPrompt: the request asks with anything but nothing.
             UnsupportedTask: the request names a task other than depth.
             InferenceConnectionNotRunnable: the checkpoint is not a TIPSv2 DPT one
-                with depth bins in metres.
+                with depth bins in metres, leaves a weight unloaded, or answers a
+                distance that is not a positive number.
             InferenceConnectionNotSetUp: its files are missing from the Hub cache.
             LocalInferenceUnavailable: the optional runtime is not installed.
         """
@@ -237,6 +260,11 @@ class Tipsv2DepthEstimator:
                     mode="bilinear",
                     align_corners=False,
                 )[0, 0]
+                if not bool(torch.isfinite(depth).all() and (depth > 0).all()):
+                    raise InferenceConnectionNotRunnable(
+                        f"{self.model_ref} answered a distance that is not a positive number; "
+                        "nothing was attached"
+                    )
             return AssetDepthEstimate(
                 asset_id=target.asset_id,
                 model_ref=self.model_ref,

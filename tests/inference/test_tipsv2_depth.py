@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import math
 import os
+import statistics
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Final
@@ -312,6 +313,53 @@ def test_a_rotated_photograph_is_answered_on_the_grid_the_asset_was_measured_on(
     assert (answer.depth.width, answer.depth.height) == (24, 32)
 
 
+def test_a_checkpoint_missing_a_weight_is_never_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    require_local_inference()
+    from safetensors.torch import load_file, save_file
+
+    checkpoint = _tiny_checkpoint(tmp_path / "tipsv2")
+    weights = load_file(checkpoint / "model.safetensors")
+    dropped = next(key for key in sorted(weights) if "head" in key)
+    del weights[dropped]
+    save_file(weights, checkpoint / "model.safetensors", metadata={"format": "pt"})
+    monkeypatch.setattr(tipsv2, "require_safetensors_snapshot", lambda *_: None)
+
+    with pytest.raises(InferenceConnectionNotRunnable, match="unloaded"):
+        list(
+            Tipsv2DepthEstimator(
+                str(checkpoint), "main", device="cpu", precision=None
+            ).estimate_depth(a_request(content=png_of(28, 28)))
+        )
+
+
+@pytest.mark.parametrize("bad", [float("nan"), 0.0])
+def test_an_answer_that_is_not_a_positive_distance_is_never_attached(
+    bad: float, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    require_local_inference()
+    import transformers
+
+    checkpoint = _tiny_checkpoint(tmp_path / "tipsv2")
+    monkeypatch.setattr(tipsv2, "require_safetensors_snapshot", lambda *_: None)
+    forward = transformers.Tipsv2DptForDepthEstimation.forward
+
+    def spoiled(self: Any, *args: Any, **kwargs: Any) -> Any:
+        outputs = forward(self, *args, **kwargs)
+        outputs.predicted_depth[..., 0, 0] = bad
+        return outputs
+
+    monkeypatch.setattr(transformers.Tipsv2DptForDepthEstimation, "forward", spoiled)
+
+    with pytest.raises(InferenceConnectionNotRunnable, match="not a positive number"):
+        list(
+            Tipsv2DepthEstimator(
+                str(checkpoint), "main", device="cpu", precision=None
+            ).estimate_depth(a_request(content=png_of(28, 28)))
+        )
+
+
 REAL_WEIGHTS_CACHE: Final = "VISIONSET_REAL_WEIGHTS_CACHE"
 """A Hub cache that already holds the pinned files, named to run the real weights."""
 
@@ -341,3 +389,6 @@ def test_the_pinned_weights_answer_plausible_metres_where_they_are_cached(
     assert depth.min_depth_m is not None and depth.max_depth_m is not None
     assert 0.001 <= depth.min_depth_m < depth.max_depth_m <= 10.0
     assert all(math.isfinite(value) for value in depth.values)
+    # Measured on 2026-12-10 (CPU, fp32): a random or misloaded head answers inside the
+    # same bins, so only the recorded value tells the published weights apart.
+    assert statistics.fmean(depth.values) == pytest.approx(1.5666, abs=0.02)
