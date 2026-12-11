@@ -328,14 +328,11 @@ def test_a_draft_keeps_an_unfinished_text_designation(root: Path, tmp_path: Path
     assert draft["classes"][0]["text"] == {**unfinished, "reading_order": None}
 
 
-def test_dropping_a_designation_exits_one_until_the_flag(root: Path, tmp_path: Path) -> None:
+def test_dropping_a_designation_needs_no_flag(root: Path, tmp_path: Path) -> None:
     ok(root, "schema", "apply", str(_document(tmp_path, [_WORD])), "-p", "road-signs")
     bare = _document(tmp_path, [{**_WORD, "text": None}])
 
-    refused = run(root, "schema", "apply", str(bare), "-p", "road-signs")
-
-    assert refused.exit_code == 1, refused.output
-    assert ok(root, "schema", "apply", str(bare), "-p", "road-signs", "--allow-destructive")
+    assert ok(root, "schema", "apply", str(bare), "-p", "road-signs")
 
 
 def test_inline_classes_carry_no_invented_designation(root: Path) -> None:

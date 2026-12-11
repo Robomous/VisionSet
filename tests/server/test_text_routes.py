@@ -123,18 +123,16 @@ def test_a_text_designation_cannot_be_sent_with_an_unknown_role(
     assert response.status_code == 422, response.text
 
 
-def test_dropping_the_designation_needs_the_destructive_flag(
+def test_dropping_the_designation_needs_no_destructive_flag(
     client: TestClient, project: str
 ) -> None:
     _publish(client, project, [WORD])
     bare = {**WORD, "text": None}
 
-    refused = _publish(client, project, [bare])
-    allowed = _publish(client, project, [bare], allow_destructive="true")
+    dropped = _publish(client, project, [bare])
 
-    assert refused.status_code == 409, refused.text
-    assert allowed.status_code == 201, allowed.text
-    assert allowed.json()["published"]["classes"][0]["text"] is None
+    assert dropped.status_code == 201, dropped.text
+    assert dropped.json()["published"]["classes"][0]["text"] is None
 
 
 def test_a_draft_holds_an_unfinished_designation_and_publish_refuses_it(
