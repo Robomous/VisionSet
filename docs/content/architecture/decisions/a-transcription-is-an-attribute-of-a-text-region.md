@@ -13,7 +13,8 @@ this record changes.
 
 Status note: the augmentation gate is lifted for the operations that cannot falsify a
 transcription ([#1713](https://github.com/Robomous/VisionSet/issues/1713)); a mirror, a
-reorienting transform and an occlusion are still refused over a text class.
+reorienting transform, an occlusion and any operation that can cut a region are still refused
+over a text class.
 
 ## The rule
 
