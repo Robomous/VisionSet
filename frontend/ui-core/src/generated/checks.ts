@@ -648,8 +648,11 @@ export const checkDraftAttributeBody: Check<Schemas["DraftAttributeBody"]> =
 export const checkDraftKeypointSpecBody: Check<Schemas["DraftKeypointSpecBody"]> =
   /*#__PURE__*/ object({ "names": [true, arrayOf(isString)], "skeleton": [true, arrayOf(tuple([isInteger, isInteger] as const))] } as const);
 
+export const checkDraftTextSpecBody: Check<Schemas["DraftTextSpecBody"]> =
+  /*#__PURE__*/ object({ "legibility": [false, either([isString, isNull] as const)], "reading_order": [false, either([isString, isNull] as const)], "transcription": [true, isString] } as const);
+
 export const checkDraftLabelClassBody: Check<Schemas["DraftLabelClassBody"]> =
-  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkDraftAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkDraftKeypointSpecBody, isNull] as const)], "name": [true, isString] } as const);
+  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkDraftAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkDraftKeypointSpecBody, isNull] as const)], "name": [true, isString], "text": [false, either([checkDraftTextSpecBody, isNull] as const)] } as const);
 
 export const checkSchemaProvenance: Check<Schemas["SchemaProvenance"]> =
   /*#__PURE__*/ oneOf(["curated", "annotation"] as const);
@@ -663,8 +666,11 @@ export const checkAttributeBody: Check<Schemas["AttributeBody"]> =
 export const checkKeypointSpecBody: Check<Schemas["KeypointSpecBody"]> =
   /*#__PURE__*/ object({ "names": [true, arrayOf(isString)], "skeleton": [true, arrayOf(tuple([isInteger, isInteger] as const))] } as const);
 
+export const checkTextSpecBody: Check<Schemas["TextSpecBody"]> =
+  /*#__PURE__*/ object({ "legibility": [false, either([isString, isNull] as const)], "reading_order": [false, either([isString, isNull] as const)], "transcription": [true, isString] } as const);
+
 export const checkLabelClassBody: Check<Schemas["LabelClassBody"]> =
-  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkKeypointSpecBody, isNull] as const)], "name": [true, isString] } as const);
+  /*#__PURE__*/ object({ "attributes": [true, arrayOf(checkAttributeBody)], "color": [false, either([isString, isNull] as const)], "geometries": [true, arrayOf(checkGeometryType)], "keypoints": [false, either([checkKeypointSpecBody, isNull] as const)], "name": [true, isString], "text": [false, either([checkTextSpecBody, isNull] as const)] } as const);
 
 export const checkSchemaVersionOut: Check<Schemas["SchemaVersionOut"]> =
   /*#__PURE__*/ object({ "classes": [true, arrayOf(checkLabelClassBody)], "created_at": [false, either([isString, isNull] as const)], "description": [false, either([isString, isNull] as const)], "project_id": [true, isString], "provenance": [false, either([checkSchemaProvenance, isNull] as const)], "version": [true, isInteger] } as const);

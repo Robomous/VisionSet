@@ -6749,6 +6749,24 @@ export interface components {
              * @default
              */
             name: string;
+            text?: components["schemas"]["DraftTextSpecBody"] | null;
+        };
+        /**
+         * DraftTextSpecBody
+         * @description A text designation somebody is still writing: the transcription may be unnamed yet.
+         *
+         *     Every rule `TextSpecBody` states is checked when the draft is published.
+         */
+        DraftTextSpecBody: {
+            /** Legibility */
+            legibility?: string | null;
+            /** Reading Order */
+            reading_order?: string | null;
+            /**
+             * Transcription
+             * @default
+             */
+            transcription: string;
         };
         /**
          * ErrorBody
@@ -7432,6 +7450,7 @@ export interface components {
             keypoints?: components["schemas"]["KeypointSpecBody"] | null;
             /** Name */
             name: string;
+            text?: components["schemas"]["TextSpecBody"] | null;
         };
         /**
          * LabelKind
@@ -10049,6 +10068,26 @@ export interface components {
          * @enum {string}
          */
         Task: "detect" | "segment" | "classify" | "pose" | "obb" | "semantic" | "depth" | (string & {});
+        /**
+         * TextSpecBody
+         * @description Which attributes of a text class are its transcription, legibility and reading order.
+         *
+         *     Each name is an attribute declared on the same class. `transcription` names a
+         *     `string` attribute holding what the region reads; an empty string is a valid
+         *     reading. `legibility` names a `boolean` or `select` attribute saying whether
+         *     the region could be read, which is how an unreadable or ignore-in-training
+         *     region is expressed, never an empty transcription. `reading_order` names a
+         *     `number` attribute. The three names are different attributes. Nothing reads
+         *     this designation yet.
+         */
+        TextSpecBody: {
+            /** Legibility */
+            legibility?: string | null;
+            /** Reading Order */
+            reading_order?: string | null;
+            /** Transcription */
+            transcription: string;
+        };
         /**
          * TrackClassBody
          * @description The class a track and every annotation it observes take.

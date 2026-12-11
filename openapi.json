@@ -4748,9 +4748,54 @@
             "default": "",
             "title": "Name",
             "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftTextSpecBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "title": "DraftLabelClassBody",
+        "type": "object"
+      },
+      "DraftTextSpecBody": {
+        "additionalProperties": false,
+        "description": "A text designation somebody is still writing: the transcription may be unnamed yet.\n\nEvery rule `TextSpecBody` states is checked when the draft is published.",
+        "properties": {
+          "legibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legibility"
+          },
+          "reading_order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Order"
+          },
+          "transcription": {
+            "default": "",
+            "title": "Transcription",
+            "type": "string"
+          }
+        },
+        "title": "DraftTextSpecBody",
         "type": "object"
       },
       "ErrorBody": {
@@ -6274,6 +6319,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TextSpecBody"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
@@ -11606,6 +11661,43 @@
         "title": "Task",
         "type": "string",
         "x-visionset-open": true
+      },
+      "TextSpecBody": {
+        "additionalProperties": false,
+        "description": "Which attributes of a text class are its transcription, legibility and reading order.\n\nEach name is an attribute declared on the same class. `transcription` names a\n`string` attribute holding what the region reads; an empty string is a valid\nreading. `legibility` names a `boolean` or `select` attribute saying whether\nthe region could be read, which is how an unreadable or ignore-in-training\nregion is expressed, never an empty transcription. `reading_order` names a\n`number` attribute. The three names are different attributes. Nothing reads\nthis designation yet.",
+        "properties": {
+          "legibility": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Legibility"
+          },
+          "reading_order": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reading Order"
+          },
+          "transcription": {
+            "title": "Transcription",
+            "type": "string"
+          }
+        },
+        "required": [
+          "transcription"
+        ],
+        "title": "TextSpecBody",
+        "type": "object"
       },
       "TrackClassBody": {
         "additionalProperties": false,
