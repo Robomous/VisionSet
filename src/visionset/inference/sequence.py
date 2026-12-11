@@ -1,16 +1,5 @@
 # usage: from visionset.inference import require_sequence_segmenter, propagate_sequence
-"""Negotiating a sequence session with a built runner, and holding it to its port.
-
-A runner offers a session by satisfying ``SequenceSegmenter``; nothing in a
-family's offers says so, so the negotiation is an ``isinstance`` on the built
-thing and a typed refusal when it fails. :func:`propagate_sequence` then owns the
-session's lifetime and checks every answer against the request, so a driver that
-answers out of step is refused before anything downstream pairs an answer with
-the wrong frame.
-
-It proposes and never writes: admitting a model to this path and turning its
-answers into labels both happen elsewhere, under their own gates.
-"""
+"""Negotiating a sequence session with a built runner, and holding it to its port."""
 
 from __future__ import annotations
 
@@ -29,8 +18,7 @@ def require_sequence_segmenter(runner: Runner) -> SequenceSegmenter:
     """
     if not isinstance(runner, SequenceSegmenter):
         raise SequenceSessionUnsupported(
-            "this connection's model answers one image at a time and opens no sequence "
-            "session, so it cannot carry a seeded mask or box through a sequence"
+            "this connection's model answers one image at a time and opens no sequence session"
         )
     return runner
 
@@ -43,9 +31,7 @@ def propagate_sequence(
 ) -> Iterator[OccurrencePrediction]:
     """Open a session over ``request``, yield its answers, and release it on every path.
 
-    ``should_stop`` is asked between answers; once it says so the session is
-    cancelled and nothing more is yielded. Closing this iterator early releases
-    the session too.
+    ``should_stop`` is asked between answers; once true the session is cancelled.
 
     Raises:
         SequenceSessionUnsupported: the runner opens no sequence session.
@@ -65,8 +51,7 @@ def propagate_sequence(
             if answer.occurrence_id != expected.id or answer.asset_id != expected.asset_id:
                 raise SequenceAnswerMisaligned(
                     f"answer {answered + 1} is for occurrence {answer.occurrence_id}, not "
-                    f"{expected.id} at position {expected.position}; a session answers each "
-                    "frame once, in the request's order"
+                    f"{expected.id} at position {expected.position}, in the request's order"
                 )
             strangers = {one.object_id for one in answer.regions} - objects
             if strangers:
@@ -81,6 +66,5 @@ def propagate_sequence(
                 return
         if answered != len(request.frames) and not session.cancelled:
             raise SequenceAnswerMisaligned(
-                f"the session answered {answered} of the request's {len(request.frames)} frames "
-                "and was not cancelled"
+                f"the session answered {answered} of the request's {len(request.frames)} frames"
             )

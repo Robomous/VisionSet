@@ -55,9 +55,9 @@ A union rather than one widened port: a detector is asked what it sees and answe
 in boxes, a segmenter is asked what is under a point and answers in pixels, and a
 pose estimator is told where a person is and answers in joints, a depth
 estimator is asked nothing and answers in metres, and a text recognizer is asked nothing and
-answers in regions with their transcriptions, and a sequence segmenter is handed
-seeds on reviewed frames and answers once per frame of an ordered run. Only the
-return type has to admit all six; the caller narrows with ``isinstance``.
+answers in regions with their transcriptions, and a sequence segmenter answers once
+per frame of a seeded run. Only the return type has to admit all six; the caller
+narrows with ``isinstance``.
 """
 
 
@@ -114,8 +114,7 @@ class Provider(Protocol):
         ``KeypointEstimator`` for ``pose``, ``unprompted`` a ``DepthEstimator``
         for ``depth``, ``text_recognize`` a ``TextRecognizer``, and a family
         offering both builds one runner satisfying both. No offer implies a
-        ``SequenceSegmenter``: a runner may satisfy it beside its single-image
-        port, and a caller negotiates it with ``isinstance``. The conformance suite
+        ``SequenceSegmenter``; callers negotiate it with ``isinstance``. The conformance suite
         holds a driver to that, and to answering each prompt only in the shapes
         the offers asked with it name (``families[family].offers``).
 
