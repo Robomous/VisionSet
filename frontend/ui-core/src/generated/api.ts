@@ -3137,6 +3137,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{project_id}/assets/{asset_id}/embeddings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Asset Embeddings
+         * @description The vectors the asset carries, oldest first, and whether each is still current.
+         *
+         *     A vector is current when its key is the one its asset or annotation would get now under
+         *     the curated model and the region rule given here; a moved box, a changed image or
+         *     another rule leaves it stale. A stale vector stays stored. Reads no weights. An unknown
+         *     project or asset is `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND`.
+         */
+        get: operations["list_asset_embeddings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{project_id}/assets/{asset_id}/occurrences": {
         parameters: {
             query?: never;
@@ -3354,6 +3379,65 @@ export interface paths {
         get: operations["get_project_dataset"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/embeddings/assets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Embed Assets
+         * @description Embed each whole image named with SigLIP 2, storing a vector beside each asset.
+         *
+         *     A vector already stored under the same content, model and preprocessing is reused,
+         *     never recomputed. Refused with `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND` for one that is
+         *     not there, `UNSUPPORTED_MEDIA` for an asset that is not an image, and `EMBEDDING_INVALID`
+         *     for no asset, more than 10,000 or a vector the model got wrong, and `CORRUPT_MEDIA` for an
+         *     image that cannot be decoded. A failure part way can leave the vectors of earlier groups
+         *     stored. The service also knows
+         *     `ANNOTATION_NOT_FOUND` and `ANNOTATION_NOT_AT_OCCURRENCE`, which a request that names
+         *     only assets never raises. The weights must already be in the Hugging Face cache:
+         *     otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+         */
+        post: operations["embed_assets"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{project_id}/embeddings/regions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Embed Confirmed Regions
+         * @description Embed every 2D region of the confirmed images of a batch, or of images named.
+         *
+         *     A region is embedded only when a person has confirmed its asset; the regions of other
+         *     assets are left out and not reported. A region with no pixels to crop is reported
+         *     `excluded` with reason `no_pixels`. Name `batch_id` or `asset_ids`, not both: both or
+         *     neither, an empty `asset_ids` or more than 10,000 regions is `EMBEDDING_INVALID`, and an
+         *     image that cannot be decoded `CORRUPT_MEDIA`; a failure part way can leave the vectors of
+         *     earlier groups stored. Refused with `PROJECT_NOT_FOUND`, `BATCH_NOT_FOUND` or
+         *     `ASSET_NOT_FOUND` for one that is not there. The weights must already be in the Hugging
+         *     Face cache: otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+         */
+        post: operations["embed_confirmed_regions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5184,6 +5268,14 @@ export interface components {
             width: number;
         };
         /**
+         * AssetEmbedRequest
+         * @description Embed each whole image named; a vector already stored under its key is reused.
+         */
+        AssetEmbedRequest: {
+            /** Asset Ids */
+            asset_ids: string[];
+        };
+        /**
          * AssetOut
          * @description One ingested item: a still image, or a single point-cloud scan.
          *
@@ -6940,6 +7032,101 @@ export interface components {
              * @default
              */
             transcription: string;
+        };
+        /**
+         * EmbeddingListOut
+         * @description The vectors an asset carries, judged against the model and region rule asked.
+         */
+        EmbeddingListOut: {
+            /** Items */
+            items: components["schemas"]["EmbeddingOut"][];
+            model: components["schemas"]["EmbeddingModelOut"];
+        };
+        /**
+         * EmbeddingModelOut
+         * @description What produced a vector: the model, its pinned revision and its preprocessing hash.
+         */
+        EmbeddingModelOut: {
+            /** Model Id */
+            model_id: string;
+            /** Preprocessing Hash */
+            preprocessing_hash: string;
+            /** Revision */
+            revision: string;
+        };
+        /**
+         * EmbeddingOut
+         * @description The descriptor of one stored vector and whether it is still the one its subject gets now.
+         */
+        EmbeddingOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Content Hash */
+            content_hash: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Current */
+            current: boolean;
+            /** Dimension */
+            dimension: number;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Model Id */
+            model_id: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Preprocessing Hash */
+            preprocessing_hash: string;
+            /** Revision */
+            revision: string;
+        };
+        /**
+         * EmbeddingOutcomeOut
+         * @description What became of one subject: `computed`, `reused` or `excluded`, and why when excluded.
+         */
+        EmbeddingOutcomeOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string | null;
+            /** Kind */
+            kind: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Status */
+            status: string;
+        };
+        /**
+         * EmbeddingRunOut
+         * @description What an embedding request did, per subject in the order asked, with the counts.
+         */
+        EmbeddingRunOut: {
+            /** Computed */
+            computed: number;
+            /** Excluded */
+            excluded: number;
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Outcomes */
+            outcomes: components["schemas"]["EmbeddingOutcomeOut"][];
+            /** Reused */
+            reused: number;
         };
         /**
          * ErrorBody
@@ -9589,6 +9776,36 @@ export interface components {
             release_tag: string;
             /** Target */
             target: string | null;
+        };
+        /**
+         * RegionEmbedRequest
+         * @description Embed the 2D regions of the confirmed assets of a batch, or of assets named.
+         */
+        RegionEmbedRequest: {
+            /** Asset Ids */
+            asset_ids?: string[] | null;
+            /** Batch Id */
+            batch_id?: string | null;
+            /**
+             * Context Margin
+             * @default 0.1
+             */
+            context_margin: number;
+            /**
+             * Mask Outside
+             * @default false
+             */
+            mask_outside: boolean;
+            /**
+             * Min Side
+             * @default 32
+             */
+            min_side: number;
+            /**
+             * Square
+             * @default true
+             */
+            square: boolean;
         };
         /**
          * ReleaseCreate
@@ -18564,6 +18781,79 @@ export interface operations {
             };
         };
     };
+    list_asset_embeddings: {
+        parameters: {
+            query?: {
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                project_id: string;
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingListOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_asset_occurrences: {
         parameters: {
             query?: never;
@@ -19020,6 +19310,166 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    embed_assets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AssetEmbedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingRunOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    embed_confirmed_regions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegionEmbedRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingRunOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

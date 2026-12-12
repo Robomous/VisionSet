@@ -1135,20 +1135,35 @@ def test_embed_confirmed_reports_a_region_without_pixels_and_embeds_the_rest(rig
     assert bad.reason is EmbeddingExclusion.NO_PIXELS
 
 
-def test_embed_confirmed_makes_its_requests_in_turns(
+def test_embed_confirmed_refuses_more_regions_than_a_request_may_embed(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr("visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS", 2)
+
+    with pytest.raises(EmbeddingInvalid, match="at most 2"):
+        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id])
+
+    assert rig.provider.requests == []
+    assert rig.service.listing(rig.project.id, rig.first.id, MODEL) == ()
+
+
+def test_embed_confirmed_embeds_exactly_the_most_a_request_may(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS", 3)
 
     report = rig.service.embed_confirmed(
         rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
     )
 
-    assert report.computed == 3 and len(rig.provider.requests) == 2
-    assert [o.subject.annotation_id for o in report.outcomes] == [
-        *(box.id for box in rig.boxes),
-        rig.loose.id,
-    ]
+    assert report.computed == 3 and len(rig.provider.requests) == 1
+
+
+def test_embed_confirmed_refuses_an_empty_list_of_assets(rig: Rig) -> None:
+    with pytest.raises(EmbeddingInvalid, match="at least one asset"):
+        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, asset_ids=[])
+
+    assert rig.provider.requests == []
 
 
 def test_embed_confirmed_refuses_the_batch_of_another_project(rig: Rig) -> None:

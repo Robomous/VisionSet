@@ -2,8 +2,13 @@
 
 Status: **accepted** ([#1769](https://github.com/Robomous/VisionSet/issues/1769), amended by
 [#1747](https://github.com/Robomous/VisionSet/issues/1747)). The kernel half is in force: the
-domain, the port, the table and the service, the SigLIP 2 driver and the
-`visionset embed` commands. No route or MCP tool exposes it yet.
+domain, the port, the table and the service, the SigLIP 2 driver, the
+`visionset embed` commands, three REST routes and three MCP tools. The wire serves descriptors
+only, and computes inside the request: one request names or resolves at most
+`MAX_EMBEDDING_SUBJECTS` subjects, one process-wide embedder of the curated checkpoint serves
+REST and MCP, and a lock lets one run use it at a time, so concurrent requests queue rather than
+each loading the weights. The groups of a request are stored as each completes, so a failure
+part way can leave earlier groups stored. It never downloads weights.
 
 The server may persist a float vector for an image asset, or for one region of it, and keep it
 beside the asset. A vector is a derived value, never a label: it is stored, never edited, and
@@ -143,5 +148,5 @@ would not produce.
 
 `ModelCapability` is a closed enum that the OpenAPI document and the generated client both carry.
 Adding an embedding capability to it changes those generated artifacts, so it is not added here.
-It lands with the REST route that needs it, in a later change, together with the regenerated
-contract.
+No route needed it: the wire takes no model, since only the curated checkpoint is embedded, so
+the value is still not added.

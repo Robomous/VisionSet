@@ -1902,3 +1902,52 @@ class WorkspaceSettings(TypedDict):
     version: str
     tracking: TrackingStatus
     executor: ExecutorStatus
+
+
+@closed
+class EmbeddingModelIdentity(TypedDict):
+    model_id: str
+    revision: str
+    preprocessing_hash: str
+
+
+@closed
+class EmbeddingOutcomeRow(TypedDict):
+    kind: str
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    key: str | None
+    status: str
+    reason: str | None
+
+
+@closed
+class EmbeddingRun(TypedDict):
+    model: EmbeddingModelIdentity
+    computed: int
+    reused: int
+    excluded: int
+    outcomes: list[EmbeddingOutcomeRow]
+
+
+@closed
+class EmbeddingRow(TypedDict):
+    key: str
+    kind: str
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    model_id: str
+    revision: str
+    preprocessing_hash: str
+    dimension: int
+    content_hash: str
+    created_at: str
+    current: bool
+
+
+@closed
+class EmbeddingList(TypedDict):
+    model: EmbeddingModelIdentity
+    items: list[EmbeddingRow]

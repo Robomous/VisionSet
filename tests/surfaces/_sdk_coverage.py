@@ -77,9 +77,9 @@ def _service(
 
 _IDS = "returns bare ids for in-process callers; every adapter pages or projects them instead"
 
-_EMBEDDING_NO_REST_OR_MCP_YET = (
-    "dataset embeddings are offered by the CLI's `embed` commands only until their wire lands; "
-    "no REST or MCP row exists yet"
+_EMBEDDING_READS_STAY_IN_PROCESS = (
+    "reading a vector's values, and listing without judging currency, have no consumer on a wire "
+    "that serves descriptors only"
 )
 
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
@@ -172,9 +172,9 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "listing": "list_asset_embeddings",
         },
         only={
-            "current": _EMBEDDING_NO_REST_OR_MCP_YET,
-            "list": _EMBEDDING_NO_REST_OR_MCP_YET,
-            "read": _EMBEDDING_NO_REST_OR_MCP_YET,
+            "current": _EMBEDDING_READS_STAY_IN_PROCESS,
+            "list": _EMBEDDING_READS_STAY_IN_PROCESS,
+            "read": _EMBEDDING_READS_STAY_IN_PROCESS,
         },
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),

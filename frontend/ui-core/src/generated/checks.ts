@@ -330,6 +330,21 @@ export const checkDetectionOut: Check<Schemas["DetectionOut"]> =
 export const checkDownloadSizeOut: Check<Schemas["DownloadSizeOut"]> =
   /*#__PURE__*/ object({ "cached_bytes": [true, isInteger], "file_count": [true, isInteger], "model_id": [true, isString], "model_revision": [true, isString], "needed_bytes": [true, isInteger], "total_bytes": [true, isInteger] } as const);
 
+export const checkEmbeddingModelOut: Check<Schemas["EmbeddingModelOut"]> =
+  /*#__PURE__*/ object({ "model_id": [true, isString], "preprocessing_hash": [true, isString], "revision": [true, isString] } as const);
+
+export const checkEmbeddingOut: Check<Schemas["EmbeddingOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "current": [true, isBoolean], "dimension": [true, isInteger], "key": [true, isString], "kind": [true, isString], "model_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "preprocessing_hash": [true, isString], "revision": [true, isString] } as const);
+
+export const checkEmbeddingListOut: Check<Schemas["EmbeddingListOut"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkEmbeddingOut)], "model": [true, checkEmbeddingModelOut] } as const);
+
+export const checkEmbeddingOutcomeOut: Check<Schemas["EmbeddingOutcomeOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, either([isString, isNull] as const)], "kind": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "status": [true, isString] } as const);
+
+export const checkEmbeddingRunOut: Check<Schemas["EmbeddingRunOut"]> =
+  /*#__PURE__*/ object({ "computed": [true, isInteger], "excluded": [true, isInteger], "model": [true, checkEmbeddingModelOut], "outcomes": [true, arrayOf(checkEmbeddingOutcomeOut)], "reused": [true, isInteger] } as const);
+
 export const checkClassExportStatus: Check<Schemas["ClassExportStatus"]> =
   /*#__PURE__*/ oneOf(["supported", "degraded", "dropped"] as const);
 
@@ -882,6 +897,8 @@ export const checkDeleteTrack = checkNoContent;
 export const checkDetectInstances = checkDetectionOut;
 export const checkDiscardSchemaDraft = checkNoContent;
 export const checkDownloadConnectionWeights = checkBackgroundJobOut;
+export const checkEmbedAssets = checkEmbeddingRunOut;
+export const checkEmbedConfirmedRegions = checkEmbeddingRunOut;
 export const checkEstimateAssetDepth = checkDepthAttachmentOut;
 export const checkExportRelease = checkBackgroundJobOut;
 export const checkFinishBatch = checkBatchFinishedOut;
@@ -929,6 +946,7 @@ export const checkInferenceDownloadSize = checkDownloadSizeOut;
 export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
 export const checkListAssetAnnotations = checkAnnotationPage;
 export const checkListAssetBatches = checkBatchPage;
+export const checkListAssetEmbeddings = checkEmbeddingListOut;
 export const checkListAssetOccurrences = checkFrameOccurrencePage;
 export const checkListAugmentationOperations = checkAugmentOperationPage;
 export const checkListBackgroundJobs = checkBackgroundJobPage;

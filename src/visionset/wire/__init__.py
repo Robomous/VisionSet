@@ -116,6 +116,10 @@ from visionset.kernel.domain import (
     DraftKeypointSpec,
     DraftLabelClass,
     DraftTextSpec,
+    EmbeddingListing,
+    EmbeddingModel,
+    EmbeddingOutcome,
+    EmbeddingReport,
     ExportCompatibility,
     ExportFileMapping,
     ExportPlan,
@@ -2598,3 +2602,63 @@ def workspace_settings(value: WorkspaceSettings) -> shapes.WorkspaceSettings:
             "problem": value.executor.problem,
         },
     }
+
+
+def embedding_model(value: EmbeddingModel) -> shapes.EmbeddingModelIdentity:
+    """What produced a vector: the model, its pinned revision and its preprocessing."""
+    return {
+        "model_id": value.model_id,
+        "revision": value.revision,
+        "preprocessing_hash": value.preprocessing_hash,
+    }
+
+
+def embedding_outcome(value: EmbeddingOutcome) -> shapes.EmbeddingOutcomeRow:
+    """What became of one subject of an embedding request."""
+    subject = value.subject
+    return {
+        "kind": subject.kind.value,
+        "asset_id": str(value.asset_id),
+        "annotation_id": None if subject.annotation_id is None else str(subject.annotation_id),
+        "occurrence_id": None if subject.occurrence_id is None else str(subject.occurrence_id),
+        "key": value.key,
+        "status": value.status.value,
+        "reason": None if value.reason is None else value.reason.value,
+    }
+
+
+def embedding_run(model: EmbeddingModel, report: EmbeddingReport) -> shapes.EmbeddingRun:
+    """What an embedding request did, per subject in the order asked, with the counts."""
+    return {
+        "model": embedding_model(model),
+        "computed": report.computed,
+        "reused": report.reused,
+        "excluded": report.excluded,
+        "outcomes": [embedding_outcome(one) for one in report.outcomes],
+    }
+
+
+def embedding_row(value: EmbeddingListing) -> shapes.EmbeddingRow:
+    """One stored vector's descriptor, and whether it is still the one its subject would get."""
+    held = value.embedding
+    return {
+        "key": held.key,
+        "kind": held.kind.value,
+        "asset_id": str(held.asset_id),
+        "annotation_id": None if held.annotation_id is None else str(held.annotation_id),
+        "occurrence_id": None if held.occurrence_id is None else str(held.occurrence_id),
+        "model_id": held.model_id,
+        "revision": held.revision,
+        "preprocessing_hash": held.preprocessing_hash,
+        "dimension": held.dimension,
+        "content_hash": held.content_hash,
+        "created_at": _moment(held.created_at),
+        "current": value.current,
+    }
+
+
+def embedding_list(
+    model: EmbeddingModel, items: Iterable[EmbeddingListing]
+) -> shapes.EmbeddingList:
+    """The vectors assets carry, judged against ``model``."""
+    return {"model": embedding_model(model), "items": [embedding_row(one) for one in items]}

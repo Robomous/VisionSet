@@ -10,22 +10,21 @@ local Hugging Face cache only; ``visionset inference download`` is the one way t
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from typing import Annotated
 from uuid import UUID
 
 import typer
 
-from visionset.cli import _shapes as shapes
+from visionset import wire
 from visionset.cli._errors import refused_input
-from visionset.cli._output import JsonOption, document, moment, table
+from visionset.cli._output import JsonOption, document, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.inference.siglip_embedder import DEFAULT_MODEL_ID, SiglipEmbedder
+from visionset.inference.siglip_embedder import DEFAULT_MODEL_ID, SiglipEmbedder, blob_reader
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
     MAX_EMBEDDING_SUBJECTS,
-    EmbeddingModel,
     EmbeddingOutcome,
     EmbeddingReport,
     EmbeddingSubject,
@@ -86,14 +85,6 @@ def _extraction(
         raise refused_input(f"the region extraction is not valid: {exc}") from exc
 
 
-def _reader(service: WorkspaceService) -> Callable[[str], bytes]:
-    def read(content_hash: str) -> bytes:
-        with service.blob_store.get(content_hash) as stream:
-            return stream.read()
-
-    return read
-
-
 def _one_selection(batch: UUID | None, assets: Sequence[UUID] | None) -> None:
     if (batch is None) == (not assets):
         raise refused_input("name either a batch with --batch or assets with --asset, and not both")
@@ -105,27 +96,6 @@ def _asset_ids(
     if batch is not None:
         return [one.id for one in BatchService(service).assets(batch) if one.modality == "image"]
     return list(dict.fromkeys(assets or ()))
-
-
-def _identity(model: EmbeddingModel) -> shapes.EmbeddingModelIdentity:
-    return {
-        "model_id": model.model_id,
-        "revision": model.revision,
-        "preprocessing_hash": model.preprocessing_hash,
-    }
-
-
-def _outcome_row(outcome: EmbeddingOutcome) -> shapes.EmbeddingOutcomeRow:
-    subject = outcome.subject
-    return {
-        "kind": subject.kind.value,
-        "asset_id": str(outcome.asset_id),
-        "annotation_id": None if subject.annotation_id is None else str(subject.annotation_id),
-        "occurrence_id": None if subject.occurrence_id is None else str(subject.occurrence_id),
-        "key": outcome.key,
-        "status": outcome.status.value,
-        "reason": None if outcome.reason is None else outcome.reason.value,
-    }
 
 
 def _summary(report: EmbeddingReport) -> str:
@@ -173,7 +143,7 @@ def embed_run(
     extraction = _extraction(context_margin, min_side, no_square, mask_outside)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        embedder = SiglipEmbedder(_reader(service), model_id=model, device=device)
+        embedder = SiglipEmbedder(blob_reader(service), model_id=model, device=device)
         embeddings = EmbeddingService(service)
         outcomes: list[EmbeddingOutcome] = []
         if regions or not whole_assets:
@@ -202,15 +172,7 @@ def embed_run(
                 outcomes.extend(report.outcomes)
     final = EmbeddingReport(outcomes=tuple(outcomes))
     if json_out:
-        document(
-            shapes.EmbeddingRun(
-                model=_identity(embedder.model),
-                computed=final.computed,
-                reused=final.reused,
-                excluded=final.excluded,
-                outcomes=[_outcome_row(one) for one in final.outcomes],
-            )
-        )
+        document(wire.embedding_run(embedder.model, final))
         return
     typer.echo(_summary(final))
 
@@ -238,7 +200,7 @@ def embed_list(
     extraction = _extraction(context_margin, min_side, no_square, mask_outside)
     with opened_workspace(workspace) as service:
         resolved = ProjectService(service).resolve(project)
-        identity = SiglipEmbedder(_reader(service), model_id=model).model
+        identity = SiglipEmbedder(blob_reader(service), model_id=model).model
         embeddings = EmbeddingService(service)
         found = [
             item
@@ -246,28 +208,7 @@ def embed_list(
             for item in embeddings.listing(resolved.id, asset_id, identity, extraction)
         ]
     if json_out:
-        document(
-            shapes.EmbeddingList(
-                model=_identity(identity),
-                items=[
-                    {
-                        "key": item.embedding.key,
-                        "kind": item.embedding.kind.value,
-                        "asset_id": str(item.embedding.asset_id),
-                        "annotation_id": _text(item.embedding.annotation_id),
-                        "occurrence_id": _text(item.embedding.occurrence_id),
-                        "model_id": item.embedding.model_id,
-                        "revision": item.embedding.revision,
-                        "preprocessing_hash": item.embedding.preprocessing_hash,
-                        "dimension": item.embedding.dimension,
-                        "content_hash": item.embedding.content_hash,
-                        "created_at": moment(item.embedding.created_at),
-                        "current": item.current,
-                    }
-                    for item in found
-                ],
-            )
-        )
+        document(wire.embedding_list(identity, found))
         return
     table(
         ["KEY", "KIND", "ASSET", "ANNOTATION", "DIM", "STATE"],
