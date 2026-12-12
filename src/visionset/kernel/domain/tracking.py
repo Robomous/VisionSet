@@ -15,6 +15,14 @@ acceptance sends it back unchanged and the ids are derived again. ``pre_labeled`
 model output carries no track, so a proposed track only lands through a reviewed
 acceptance.
 
+**A run may continue reviewed boxes.** A :class:`TrackSeed` is a keyframe a
+person judged, its box and the track observing it, if any. Association opens
+each seed as a track before the first frame, so the proposal that continues it
+names the seed and observes only the frames after it: the seed's label is
+never proposed, edited or written again, and accepting the continuation
+appends to the seed's track, or starts one from the seed, under the id it
+already has.
+
 **Occurrences, never assets.** A frame is a :class:`FrameOccurrence`, so two
 positions holding identical bytes are two frames with two annotation ids, even
 though the detector is asked about those bytes once.
@@ -33,10 +41,16 @@ from uuid import UUID, uuid5
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
 
 from visionset.kernel.domain.geometry import BboxGeometry
+from visionset.kernel.domain.keyframe import Keyframe
 from visionset.kernel.domain.occurrence import FrameOccurrence
 from visionset.kernel.domain.offers import ModelCapability
 from visionset.kernel.domain.task import AssetProgress
-from visionset.kernel.errors import InvalidSequenceRange, TrackingModeUnsupported
+from visionset.kernel.errors import (
+    AnnotationAlreadyObserved,
+    InvalidSequenceRange,
+    KeyframeSourceMismatch,
+    TrackingModeUnsupported,
+)
 
 TRACK_PROPOSAL_NAMESPACE: Final = UUID("0b8f5d3e-4c1a-5e27-9f60-2a7d1c84e9b3")
 """The UUIDv5 namespace track proposal ids are derived in. Changing it orphans every proposal."""
@@ -241,9 +255,26 @@ def associate(
     Tracks are returned in
     creation order, those shorter than ``minimum_track_length`` dropped.
     """
-    tracks: list[list[tuple[int, int]]] = []
-    last: list[tuple[int, Candidate]] = []
-    still_open: list[int] = []
+    return associate_seeded((), frames, parameters)[1]
+
+
+def associate_seeded(
+    seeds: Sequence[tuple[int, Candidate]],
+    frames: Sequence[tuple[int, Sequence[Candidate]]],
+    parameters: AssociationParameters,
+) -> tuple[tuple[tuple[tuple[int, int], ...], ...], tuple[tuple[tuple[int, int], ...], ...]]:
+    """:func:`associate`, with ``seeds`` open as tracks before the first frame.
+
+    ``seeds`` are ``(position, box)`` at positions before every frame's. Each is
+    created before any candidate's track, so it wins a tie, and it continues
+    exactly as a track whose last box it is. Answers each seed's continuation in
+    the order given, without the seed itself (empty when nothing continued it,
+    or when it and its continuation are shorter than ``minimum_track_length``),
+    then the unseeded tracks as :func:`associate` answers them.
+    """
+    tracks: list[list[tuple[int, int]]] = [[] for _ in seeds]
+    last: list[tuple[int, Candidate]] = list(seeds)
+    still_open: list[int] = list(range(len(seeds)))
     for frame_index, (position, candidates) in enumerate(frames):
         confident = sorted(
             range(len(candidates)),
@@ -285,7 +316,65 @@ def associate(
                 still_open.append(len(tracks))
                 tracks.append([(frame_index, index)])
                 last.append((position, candidates[index]))
-    return tuple(tuple(track) for track in tracks if len(track) >= parameters.minimum_track_length)
+    minimum = parameters.minimum_track_length
+    seeded = tuple(
+        tuple(track) if track and len(track) + 1 >= minimum else ()
+        for track in tracks[: len(seeds)]
+    )
+    return seeded, tuple(tuple(track) for track in tracks[len(seeds) :] if len(track) >= minimum)
+
+
+class TrackSeed(BaseModel):
+    """A reviewed box a run continues from: a keyframe, its box, and the track observing it."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    keyframe: Keyframe
+    geometry: BboxGeometry
+    #: The track observing the keyframe's annotation when the run read it, which an
+    #: accepted continuation is appended to; ``None``, and acceptance starts one from the seed.
+    track_id: UUID | None = None
+
+
+def require_seeds(sequence: SequenceRange, seeds: Sequence[TrackSeed]) -> None:
+    """Refuse seeds a run over ``sequence`` cannot continue, each once.
+
+    Raises:
+        KeyframeSourceMismatch: a seed is an occurrence of another source.
+        InvalidSequenceRange: a seed is outside the range.
+        AnnotationAlreadyObserved: two seeds name one annotation, or one track.
+    """
+    annotations: set[UUID] = set()
+    tracks: set[UUID] = set()
+    for seed in seeds:
+        keyframe = seed.keyframe
+        if keyframe.source_id != sequence.source_id:
+            raise KeyframeSourceMismatch(
+                f"seed {keyframe.annotation_id} is an occurrence of source {keyframe.source_id}, "
+                f"and the run tracks source {sequence.source_id}"
+            )
+        if not sequence.start <= keyframe.position <= sequence.end:
+            raise InvalidSequenceRange(
+                f"seed {keyframe.annotation_id} is at position {keyframe.position}, outside the "
+                f"range {sequence.start}..{sequence.end}"
+            )
+        if keyframe.annotation_id in annotations:
+            raise AnnotationAlreadyObserved(
+                f"annotation {keyframe.annotation_id} is named by two seeds; a box seeds one track"
+            )
+        annotations.add(keyframe.annotation_id)
+        if seed.track_id is not None:
+            if seed.track_id in tracks:
+                raise AnnotationAlreadyObserved(
+                    f"annotation {keyframe.annotation_id} is observed by track {seed.track_id}, "
+                    "which another seed already continues; seed a track once"
+                )
+            tracks.add(seed.track_id)
+
+
+def seeded_after(seeds: Sequence[TrackSeed]) -> int | None:
+    """The position a seeded run proposes after: its last seed's. ``None`` when unseeded."""
+    return max((seed.keyframe.position for seed in seeds), default=None)
 
 
 class TrackProposalOrigin(BaseModel):
@@ -308,6 +397,13 @@ class TrackProposalOrigin(BaseModel):
     parameters: AssociationParameters = AssociationParameters()
     #: The confidence floor the detector's answers were held to.
     minimum_confidence: float = Field(ge=0.0, le=1.0)
+    #: Reviewed boxes the run continued from; empty for an unseeded run.
+    seeds: tuple[TrackSeed, ...] = ()
+
+    @model_validator(mode="after")
+    def _seeds_fit(self) -> TrackProposalOrigin:
+        require_seeds(self.sequence, self.seeds)
+        return self
 
 
 class TrackProposalFrame(BaseModel):
@@ -336,6 +432,8 @@ class TrackProposal(BaseModel):
     id: UUID
     label_class: str = Field(min_length=1)
     frames: tuple[TrackProposalFrame, ...] = Field(min_length=1)
+    #: The annotation id of the origin's seed this track continues, or ``None``.
+    seed: UUID | None = None
 
     @model_validator(mode="after")
     def _frames_ascend(self) -> TrackProposal:
@@ -416,20 +514,40 @@ def track_frame_annotation_id(
 
 
 def track_proposal_id(
-    origin: TrackProposalOrigin, *, label_class: str, annotation_ids: Sequence[UUID]
+    origin: TrackProposalOrigin,
+    *,
+    label_class: str,
+    annotation_ids: Sequence[UUID],
+    seed: UUID | None = None,
 ) -> UUID:
-    """The id a proposed track of these frames, made against this origin, is stored under."""
-    return _digest(
-        {
-            "origin": origin.model_dump(mode="json"),
-            "label_class": label_class,
-            "frames": [str(one) for one in annotation_ids],
-        }
-    )
+    """The id a proposed track of these frames, made against this origin, is stored under.
+
+    An unseeded run's ids are those it had before seeds existed.
+    """
+    payload: dict[str, JsonValue] = {
+        "origin": origin.model_dump(mode="json", exclude=None if origin.seeds else {"seeds"}),
+        "label_class": label_class,
+        "frames": [str(one) for one in annotation_ids],
+    }
+    if seed is not None:
+        payload["seed"] = str(seed)
+    return _digest(payload)
+
+
+def seed_of(origin: TrackProposalOrigin, proposal: TrackProposal) -> TrackSeed | None:
+    """The origin's seed ``proposal`` continues, or ``None`` when it continues none."""
+    return next((one for one in origin.seeds if one.keyframe.annotation_id == proposal.seed), None)
 
 
 def track_proposal_matches(origin: TrackProposalOrigin, proposal: TrackProposal) -> bool:
     """Whether ``proposal`` is, unchanged, one that was proposed against ``origin``."""
+    if proposal.seed is not None:
+        seed = seed_of(origin, proposal)
+        if seed is None or seed.keyframe.label_class != proposal.label_class:
+            return False
+    after = seeded_after(origin.seeds)
+    if after is not None and proposal.frames[0].position <= after:
+        return False
     for frame in proposal.frames:
         if frame.annotation_id != track_frame_annotation_id(
             origin,
@@ -446,6 +564,7 @@ def track_proposal_matches(origin: TrackProposalOrigin, proposal: TrackProposal)
         origin,
         label_class=proposal.label_class,
         annotation_ids=[frame.annotation_id for frame in proposal.frames],
+        seed=proposal.seed,
     )
 
 
@@ -456,6 +575,7 @@ TRACKING_MODE_KEY: Final = "mode"
 TRACKING_PROMPT_KEY: Final = "prompt"
 ASSOCIATION_KEY: Final = "association"
 TRACKING_CONFIDENCE_KEY: Final = "minimum_confidence"
+TRACKING_SEEDS_KEY: Final = "seeds"
 TRACK_PROPOSALS_RESULT_KEY: Final = "track_proposals"
 
 
@@ -468,9 +588,13 @@ def track_proposal_job_payload(
     mode: TrackingMode = TrackingMode.DETECTION_ASSOCIATION,
     prompt: ModelCapability | None = None,
     minimum_confidence: float | None = None,
+    seeds: Sequence[Keyframe] = (),
 ) -> dict[str, JsonValue]:
-    """The payload the track-proposal handler expects: plain JSON, every value replayable."""
-    return {
+    """The payload the track-proposal handler expects: plain JSON, every value replayable.
+
+    ``seeds`` are carried only when there are some, so an unseeded run's payload is unchanged.
+    """
+    payload: dict[str, JsonValue] = {
         "job_id": str(job_id),
         "connection_id": str(connection_id),
         SOURCE_JOB_KEY: str(sequence.source_id),
@@ -481,3 +605,6 @@ def track_proposal_job_payload(
         ASSOCIATION_KEY: parameters.model_dump(mode="json"),
         TRACKING_CONFIDENCE_KEY: minimum_confidence,
     }
+    if seeds:
+        payload[TRACKING_SEEDS_KEY] = [seed.model_dump(mode="json") for seed in seeds]
+    return payload

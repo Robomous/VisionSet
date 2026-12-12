@@ -12,7 +12,7 @@ the workspace exactly as it found it.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -40,6 +40,7 @@ from visionset.kernel.domain import (
     FrameOccurrence,
     GeometryType,
     InferenceConnection,
+    Keyframe,
     ModelCapability,
     PredictionRequest,
     PredictionTarget,
@@ -51,12 +52,14 @@ from visionset.kernel.domain import (
     TrackProposalFrame,
     TrackProposalOrigin,
     TrackProposalSet,
-    associate,
+    TrackSeed,
+    associate_seeded,
     media_type_of,
     occurrences_in,
     open_run,
     require_image,
     require_supported_mode,
+    seeded_after,
     track_frame_annotation_id,
     track_proposal_id,
 )
@@ -73,6 +76,7 @@ from visionset.kernel.services import (
     IngestService,
     JobService,
     SourceService,
+    TrackService,
     WorkspaceService,
 )
 
@@ -93,6 +97,7 @@ class TrackingPlan:
     assets: dict[UUID, Asset]
     stopped_at: int | None
     stopped_progress: AssetProgress | None
+    seeds: tuple[TrackSeed, ...] = ()
 
 
 def plan_tracks(
@@ -104,6 +109,7 @@ def plan_tracks(
     mode: TrackingMode = TrackingMode.DETECTION_ASSOCIATION,
     prompt: ModelCapability | None = None,
     pool: ProviderPool | None = None,
+    seeds: Sequence[Keyframe] = (),
 ) -> TrackingPlan:
     """What a tracking run of that connection over that range would ask, refused up front.
 
@@ -111,6 +117,11 @@ def plan_tracks(
     the job does not carry at ``unannotated``, or that carries any label: work
     somebody did, or a model's
     unjudged labels, are a boundary association never crosses.
+
+    ``seeds`` are reviewed keyframes inside the range, read as
+    :meth:`~visionset.kernel.services.TrackService.seeds` reads them. A seeded run
+    starts after its last seed instead; a seed of a class the run does not ask is
+    continued by nothing.
 
     Raises:
         TrackingModeUnsupported: ``mode`` is named but not served.
@@ -126,9 +137,11 @@ def plan_tracks(
         SourceNotFound: no such source in the job's project.
         SourceNotSequence: the source is not a sequence.
         UnsupportedMedia: the source is a point-cloud sequence, which has no pixels.
-        InvalidSequenceRange: an end is not a held position, or the range is too long.
+        InvalidSequenceRange: an end is not a held position, the range is too
+            long, or a seed is outside it.
         WorkspaceCorrupt: the batch is open but pinned no schema version.
         SchemaHasNoDetectableClass: no class of the pinned schema can be asked.
+        Every refusal of :meth:`~visionset.kernel.services.TrackService.seeds`.
     """
     require_supported_mode(mode)
     connection = InferenceConnectionService(workspace).get(connection_id)
@@ -156,6 +169,10 @@ def plan_tracks(
     occurrences = occurrences_in(sources.occurrences(source.id), sequence)
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers)
+    read = TrackService(workspace).seeds(job.id, sequence, seeds) if seeds else ()
+    after = seeded_after(read)
+    if after is not None:
+        occurrences = tuple(one for one in occurrences if one.position > after)
     with workspace.unit_of_work() as uow:
         labeled = {one.asset_id for one in occurrences if uow.annotations.list(one.asset_id)}
     run = open_run(occurrences, jobs.get(job.id).progress, labeled)
@@ -177,6 +194,7 @@ def plan_tracks(
         assets=assets,
         stopped_at=run.stopped_at,
         stopped_progress=run.stopped_progress,
+        seeds=read,
     )
 
 
@@ -193,8 +211,13 @@ def propose_tracks(
     pool: ProviderPool | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    seeds: Sequence[Keyframe] = (),
 ) -> TrackProposalSet | None:
     """Tracks the connection's detector finds through the range, linked and written nowhere.
+
+    ``seeds`` are reviewed keyframes the run continues: each is opened as a track
+    before the first frame after the last seed, and a track continuing one names
+    it and observes only frames after it. The origin records every seed.
 
     Every refusal of :func:`plan_tracks` comes before a runner is built. Each
     occurrence is reported as it is answered; ``should_stop`` is read between
@@ -218,6 +241,7 @@ def propose_tracks(
         mode=mode,
         prompt=prompt,
         pool=resolved,
+        seeds=seeds,
     )
     floor = minimum_confidence_for(minimum_confidence, planned.offers.tasks)
     connection = planned.connection
@@ -239,6 +263,7 @@ def propose_tracks(
             mode=mode,
             parameters=chosen,
             minimum_confidence=floor,
+            seeds=planned.seeds,
         )
 
     if not planned.frames:
@@ -315,11 +340,21 @@ def propose_tracks(
 
     model_ref = model_refs[0] if model_refs else str(getattr(runner, "model_ref", ""))
     made = origin(model_ref)
-    linked = associate(frames, chosen)
+    continued, unseeded = associate_seeded(
+        [
+            (seed.keyframe.position, Candidate(seed.keyframe.label_class, seed.geometry, 1.0))
+            for seed in planned.seeds
+        ],
+        frames,
+        chosen,
+    )
+    linked = [
+        (seed.keyframe.annotation_id, seed.keyframe.label_class, links)
+        for seed, links in zip(planned.seeds, continued, strict=True)
+        if links
+    ] + [(None, frames[links[0][0]][1][links[0][1]].label_class, links) for links in unseeded]
     tracks = []
-    for links in linked:
-        first_frame, first_index = links[0]
-        label_class = frames[first_frame][1][first_index].label_class
+    for seed_id, label_class, links in linked:
         proposed = []
         for frame_index, index in links:
             occurrence = planned.frames[frame_index]
@@ -352,9 +387,11 @@ def propose_tracks(
                     made,
                     label_class=label_class,
                     annotation_ids=[one.annotation_id for one in proposed],
+                    seed=seed_id,
                 ),
                 label_class=label_class,
                 frames=tuple(proposed),
+                seed=seed_id,
             )
         )
     linked_count = sum(len(track.frames) for track in tracks)

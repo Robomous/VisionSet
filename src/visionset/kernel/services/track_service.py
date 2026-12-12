@@ -40,9 +40,12 @@ from visionset.kernel.domain import (
     AssetProgress,
     BackgroundJobState,
     Batch,
+    BboxGeometry,
     FrameOccurrence,
     InferenceProvenance,
+    Keyframe,
     ObservedFrame,
+    SequenceRange,
     Source,
     Task,
     Track,
@@ -52,7 +55,11 @@ from visionset.kernel.domain import (
     TrackProposalFrame,
     TrackProposalOrigin,
     TrackProposalSet,
+    TrackSeed,
     TrackStatus,
+    annotation_revision,
+    require_seeds,
+    seed_of,
     track_geometry_kind,
     track_proposal_matches,
 )
@@ -65,6 +72,7 @@ from visionset.kernel.errors import (
     FrameOccurrenceNotFound,
     InvalidAnnotation,
     InvalidName,
+    KeyframeSourceMismatch,
     LabelClassNotInSchema,
     ObservationNotFound,
     OccurrenceAlreadyObserved,
@@ -87,6 +95,8 @@ from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services._occurrence_judgment import (
     require_judged_asset,
     require_judged_at_occurrence,
+    require_keyframe_asset,
+    require_keyframe_at_occurrence,
 )
 from visionset.kernel.services.annotation_service import (
     AnnotationService,
@@ -178,6 +188,88 @@ class TrackService:
                 f"tracking run {row.id} is {row.state.value} and has proposed nothing to read"
             )
         return TrackProposalRun(row.id, TrackProposalSet.model_validate(found))
+
+    def seeds(
+        self, job_id: UUID, sequence: SequenceRange, keyframes: Sequence[Keyframe]
+    ) -> tuple[TrackSeed, ...]:
+        """The seeds a tracking run of the job over ``sequence`` continues, read from one snapshot.
+
+        Each keyframe is named as :class:`KeyframeService` read it and read again
+        here: its annotation must still be at its occurrence, judged in this job,
+        of the revision named, and an axis-aligned box. A seed nobody observes
+        must also be one a new track may observe, as :meth:`start` requires. Each
+        seed records the track observing it now. Nothing is written.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            FrameOccurrenceNotFound: a keyframe's occurrence is not in the job's project.
+            KeyframeSourceMismatch: a keyframe is an occurrence of another source.
+            AnnotationNotFound: a keyframe's annotation is gone.
+            AnnotationNotAtOccurrence: a keyframe's annotation sits on another asset.
+            AssetNotInJob: the job does not carry a keyframe's asset.
+            AssetNotJudged: a keyframe's asset is ``unannotated`` or ``pre_labeled``.
+            AssetNotWritable: a keyframe's asset was skipped, or, for a seed no
+                track observes, its labeling is over.
+            ProposalStale: a keyframe's label changed since it was read.
+            TrackGeometryMismatch: a keyframe's label is not an axis-aligned box,
+                which is all association continues.
+            InvalidSequenceRange: a keyframe is outside ``sequence``.
+            AnnotationAlreadyObserved: two keyframes name one annotation, or one track.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            job = self._jobs.require_job(uow, job_id)
+            batch = self._jobs.require_open_batch(uow, job)
+            self._jobs.require_open_job(job)
+            seeds = []
+            for keyframe in keyframes:
+                occurrence = uow.frame_occurrences.get(keyframe.occurrence_id)
+                source = None if occurrence is None else uow.sources.get(occurrence.source_id)
+                if occurrence is None or source is None or source.project_id != batch.project_id:
+                    raise FrameOccurrenceNotFound(
+                        f"no frame occurrence {keyframe.occurrence_id} in project "
+                        f"{batch.project_id}"
+                    )
+                if occurrence.source_id != sequence.source_id:
+                    raise KeyframeSourceMismatch(
+                        f"occurrence {occurrence.id} belongs to source {occurrence.source_id}, "
+                        f"and the run tracks source {sequence.source_id}"
+                    )
+                annotation = self._annotations.require_annotation(uow, keyframe.annotation_id)
+                require_keyframe_at_occurrence(job, occurrence, annotation)
+                if annotation_revision(annotation) != keyframe.revision:
+                    raise ProposalStale(
+                        f"annotation {annotation.id} changed since keyframe "
+                        f"{keyframe.occurrence_id} was read; read the keyframe again"
+                    )
+                if not isinstance(annotation.geometry, BboxGeometry):
+                    raise TrackGeometryMismatch(
+                        f"annotation {annotation.id} is a {annotation.geometry.type.value}, and "
+                        "association continues axis-aligned boxes only"
+                    )
+                observed = uow.observation_of(annotation.id)
+                if observed is None:
+                    require_judged_at_occurrence(job, occurrence, annotation)
+                seeds.append(
+                    TrackSeed(
+                        keyframe=Keyframe(
+                            source_id=occurrence.source_id,
+                            occurrence_id=occurrence.id,
+                            position=occurrence.position,
+                            asset_id=occurrence.asset_id,
+                            annotation_id=annotation.id,
+                            label_class=annotation.label_class,
+                            geometry_type=annotation.geometry.type,
+                            revision=annotation_revision(annotation),
+                        ),
+                        geometry=annotation.geometry,
+                        track_id=None if observed is None else observed.track_id,
+                    )
+                )
+            require_seeds(sequence, seeds)
+            return tuple(seeds)
 
     def status(self, track_id: UUID, batch_id: UUID) -> TrackStatus:
         """How far the batch's work on the track's observed assets has got.
@@ -722,22 +814,32 @@ class TrackService:
         rather than written again. Nothing stored is replaced or deleted, and a
         frame a person has settled refuses the whole acceptance.
 
+        A proposal continuing a seed leaves the seed's label as it is. It is
+        appended to the track that observed the seed when the run read it, whose
+        id is kept, and counts as accepted once that track observes every frame;
+        a seed nobody observed starts a track under the proposal's id, observing
+        the seed and then the frames. The seed must still be at its occurrence,
+        of the revision read, judged in this job, and observed by the same track.
+
         Raises:
             ProposalMismatch: no proposal was selected, ``origin`` names another
                 job, a proposal is not, unchanged, one proposed against it, or two
-                proposals name one box.
+                proposals name one box or one seed.
             JobNotFound: no such job in this workspace.
             BatchNotInAnnotation: the job's batch is not open for annotation.
             JobFinished: the job is already completed.
             ProposalStale: the pinned schema version, the connection's model,
                 revision or recorded driver, an occurrence or an asset's content
                 changed, a frame that would gain a box carries a label no accepted
-                track of this detector wrote, or the connection or the source is gone.
+                track of this detector wrote, the connection or the source is gone,
+                or a seed's label, occurrence or observing track changed, or the
+                seed's track has observed a frame since.
             SourceNotSequence: the source is not a sequence.
             LabelClassNotInSchema: the pinned version does not declare a class.
             AssetNotInJob: the job does not carry a frame's asset.
             AssetNotWritable: a frame's progress says its labeling is over.
-            AssetNotJudged: a frame is ``pre_labeled``, whose labels nobody has judged.
+            AssetNotJudged: a frame is ``pre_labeled``, whose labels nobody has judged,
+                or a seed's asset is no longer judged in this job.
             AnnotationAlreadyObserved: a stored box is observed by another track.
             TrackClassMismatch: a stored box's class is no longer the track's.
             InvalidAnnotation: a box does not satisfy the pinned version.
@@ -760,10 +862,13 @@ class TrackService:
             pending: list[TrackProposal] = []
             already = 0
             for proposal in selected:
-                if uow.tracks.get(proposal.id) is not None:
+                seed = seed_of(origin, proposal)
+                if _already_accepted(uow, proposal, seed):
                     already += 1
                     continue
                 _require_declared(schema, proposal.label_class)
+                if seed is not None:
+                    self._judge_seed(uow, job, source.id, proposal, seed)
                 for frame in proposal.frames:
                     self._judge_proposed_frame(uow, job, source.id, frame)
                     stored = uow.annotations.get(frame.annotation_id)
@@ -789,19 +894,29 @@ class TrackService:
                 pending.append(proposal)
             written = self._annotations.add_in(uow, job, batch, fresh) if fresh else []
             accepted = []
+            touched = {frame.asset_id for proposal in pending for frame in proposal.frames}
             for proposal in pending:
-                track = Track(id=proposal.id, source_id=source.id, label_class=proposal.label_class)
-                uow.tracks.add(track)
-                for frame in proposal.frames:
+                seed = seed_of(origin, proposal)
+                links = [(frame.occurrence_id, frame.annotation_id) for frame in proposal.frames]
+                if seed is not None and seed.track_id is not None:
+                    track = self._require_track(uow, seed.track_id)
+                else:
+                    track = Track(
+                        id=proposal.id, source_id=source.id, label_class=proposal.label_class
+                    )
+                    uow.tracks.add(track)
+                    if seed is not None:
+                        links.insert(0, (seed.keyframe.occurrence_id, seed.keyframe.annotation_id))
+                        touched.add(seed.keyframe.asset_id)
+                for occurrence_id, annotation_id in links:
                     uow.track_observations.add(
                         TrackObservation(
                             track_id=track.id,
-                            occurrence_id=frame.occurrence_id,
-                            annotation_id=frame.annotation_id,
+                            occurrence_id=occurrence_id,
+                            annotation_id=annotation_id,
                         )
                     )
                 accepted.append(_detail(uow, track))
-            touched = {frame.asset_id for proposal in pending for frame in proposal.frames}
             if touched:
                 _stamp_touched(uow, self._jobs.with_progress(uow, job, touched), touched)
         if written:
@@ -809,6 +924,43 @@ class TrackService:
         return TrackProposalAcceptance(
             tracks=tuple(accepted), annotations_written=len(written), already_accepted=already
         )
+
+    def _judge_seed(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        source_id: UUID,
+        proposal: TrackProposal,
+        seed: TrackSeed,
+    ) -> None:
+        keyframe = seed.keyframe
+        occurrence = uow.frame_occurrences.get(keyframe.occurrence_id)
+        annotation = uow.annotations.get(keyframe.annotation_id)
+        observed = None if annotation is None else uow.observation_of(annotation.id)
+        if (
+            occurrence is None
+            or (occurrence.source_id, occurrence.position, occurrence.asset_id)
+            != (source_id, keyframe.position, keyframe.asset_id)
+            or annotation is None
+            or annotation.asset_id != keyframe.asset_id
+            or annotation_revision(annotation) != keyframe.revision
+            or (None if observed is None else observed.track_id) != seed.track_id
+        ):
+            raise ProposalStale(
+                f"seed {keyframe.annotation_id} at position {keyframe.position} changed since "
+                "these tracks were proposed; propose again"
+            )
+        require_keyframe_asset(job, occurrence.asset_id)
+        if seed.track_id is None:
+            require_judged_at_occurrence(job, occurrence, annotation)
+            return
+        observing = {one.occurrence_id for one in uow.track_observations.list(seed.track_id)}
+        for frame in proposal.frames:
+            if frame.occurrence_id in observing:
+                raise ProposalStale(
+                    f"track {seed.track_id} has observed occurrence {frame.occurrence_id} "
+                    f"(position {frame.position}) since these tracks were proposed; propose again"
+                )
 
     def _judge_proposed_frame(
         self, uow: UnitOfWork, job: AnnotationJob, source_id: UUID, frame: TrackProposalFrame
@@ -1015,12 +1167,20 @@ def _require_recognised_tracks(
             "accept them in the job they were proposed for"
         )
     named: set[UUID] = set()
+    seeded: set[UUID] = set()
     for proposal in proposals:
         if not track_proposal_matches(origin, proposal):
             raise ProposalMismatch(
                 f"track {proposal.id} is not one that was proposed against this origin; "
                 "accept proposed tracks unchanged and correct them afterwards, or propose again"
             )
+        if proposal.seed is not None:
+            if proposal.seed in seeded:
+                raise ProposalMismatch(
+                    f"two selected tracks continue seed {proposal.seed}; a run continues a seed "
+                    "once"
+                )
+            seeded.add(proposal.seed)
         sequence = origin.sequence
         for frame in proposal.frames:
             if not sequence.start <= frame.position <= sequence.end:
@@ -1039,6 +1199,16 @@ def _require_recognised_tracks(
                     "detection into one track"
                 )
             named.add(frame.annotation_id)
+
+
+def _already_accepted(uow: UnitOfWork, proposal: TrackProposal, seed: TrackSeed | None) -> bool:
+    if seed is None or seed.track_id is None:
+        return uow.tracks.get(proposal.id) is not None
+    for frame in proposal.frames:
+        observed = uow.observation_of(frame.annotation_id)
+        if observed is None or observed.track_id != seed.track_id:
+            return False
+    return True
 
 
 def _require_origin_current(

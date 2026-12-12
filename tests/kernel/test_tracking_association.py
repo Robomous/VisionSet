@@ -17,6 +17,7 @@ from visionset.kernel.domain import (
     SequenceRange,
     TrackingMode,
     associate,
+    associate_seeded,
     box_iou,
     occurrences_in,
     open_run,
@@ -82,6 +83,27 @@ def test_short_tracks_are_dropped_and_duplicates_linked_once() -> None:
     tracks = associate(frames, AssociationParameters(minimum_track_length=2))
 
     assert tracks == (((0, 0), (1, 0)),)
+
+
+def test_a_seed_wins_the_box_it_overlaps_and_starts_no_track_of_its_own() -> None:
+    frames = [(1, [at(1), at(40)]), (2, [at(2)])]
+
+    continued, unseeded = associate_seeded([(0, at(0))], frames, DEFAULT)
+
+    assert continued == (((0, 0), (1, 0)),)
+    assert unseeded == (((0, 1),),)
+    assert associate(frames, DEFAULT) == (((0, 0), (1, 0)), ((0, 1),))
+
+
+def test_a_seed_continues_within_the_gap_and_counts_toward_the_minimum() -> None:
+    frames = [(3, [at(0)])]
+
+    assert associate_seeded([(0, at(0))], frames, AssociationParameters(max_gap=2))[0] == (
+        ((0, 0),),
+    )
+    assert associate_seeded([(0, at(0))], frames, AssociationParameters(max_gap=1))[0] == ((),)
+    longer = AssociationParameters(max_gap=2, minimum_track_length=3)
+    assert associate_seeded([(0, at(0))], frames, longer) == (((),), ())
 
 
 def occurrence(source: object, position: int) -> FrameOccurrence:
