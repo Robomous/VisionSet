@@ -25,6 +25,8 @@ from io import BytesIO
 from uuid import UUID
 
 from visionset.kernel.domain import (
+    MAX_EMBEDDING_SUBJECTS,
+    THREE_DIMENSIONAL_GEOMETRIES,
     Asset,
     AssetTarget,
     EmbeddingKey,
@@ -42,9 +44,11 @@ from visionset.kernel.domain import (
     decode_embedding,
     encode_embedding,
     region_embedding_key,
+    require_image,
     sha256_hex,
 )
 from visionset.kernel.errors import (
+    AnnotationNotAtOccurrence,
     AnnotationNotFound,
     AssetNotFound,
     EmbeddingInvalid,
@@ -81,17 +85,30 @@ class EmbeddingService:
         under its key and ``computed`` when the provider was asked for it.
 
         Raises:
-            EmbeddingInvalid: no subjects, or the provider answered other keys,
-                or another number of them, than it was asked, or a vector it
-                answered is not valid.
+            EmbeddingInvalid: no subjects, more than ``MAX_EMBEDDING_SUBJECTS``, a
+                region of a 3D geometry, an occurrence of another asset, the
+                provider answered other keys, or another number of them, than it
+                was asked, a vector it answered is not valid, or its vectors do
+                not share one dimension.
             ProjectNotFound: no such project in this workspace.
             AssetNotFound: a subject names an asset not in that project.
             AnnotationNotFound: a region names an annotation not in that project.
+            UnsupportedMedia: a subject is on an asset that is not an image.
+            AnnotationNotAtOccurrence: the occurrence is not one its annotation's
+                track observes it at.
             VisionSetError: the provider refused the request.
+
+        A provider exception that is not a ``VisionSetError`` propagates as it is;
+        nothing has been written by then.
         """
         distinct = tuple(dict.fromkeys(subjects))
         if not distinct:
             raise EmbeddingInvalid("an embedding request names at least one subject")
+        if len(distinct) > MAX_EMBEDDING_SUBJECTS:
+            raise EmbeddingInvalid(
+                f"an embedding request names at most {MAX_EMBEDDING_SUBJECTS} subjects; "
+                f"got {len(distinct)}"
+            )
         with self._workspace.unit_of_work() as uow:
             plan, assets, stored = self._plan(uow, project_id, distinct, model)
         missing = {
@@ -191,17 +208,31 @@ class EmbeddingService:
             if annotation is None:
                 raise AnnotationNotFound(f"no annotation {subject.annotation_id}")
             asset = self._asset(uow, project_id, annotation.asset_id, assets)
-            if subject.occurrence_id is not None:
-                occurrence = uow.frame_occurrences.get(subject.occurrence_id)
+            if annotation.geometry.type in THREE_DIMENSIONAL_GEOMETRIES:
+                raise EmbeddingInvalid(
+                    f"annotation {annotation.id} is a {annotation.geometry.type.value}, "
+                    f"which has no region of pixels to embed"
+                )
+            occurrence_id = subject.occurrence_id
+            observation = uow.observation_of(annotation.id)
+            if occurrence_id is not None:
+                occurrence = uow.frame_occurrences.get(occurrence_id)
                 if occurrence is None or occurrence.asset_id != asset.id:
                     raise EmbeddingInvalid(
-                        f"occurrence {subject.occurrence_id} is not an occurrence of the asset "
+                        f"occurrence {occurrence_id} is not an occurrence of the asset "
                         f"{asset.id} that annotation {annotation.id} is drawn on"
                     )
+                if observation is None or observation.occurrence_id != occurrence_id:
+                    raise AnnotationNotAtOccurrence(
+                        f"no track observes annotation {annotation.id} at occurrence "
+                        f"{occurrence_id}"
+                    )
+            elif observation is not None:
+                occurrence_id = observation.occurrence_id
             key = region_embedding_key(
-                asset.content_hash, annotation.id, subject.occurrence_id, annotation.geometry, model
+                asset.content_hash, annotation.id, occurrence_id, annotation.geometry, model
             )
-            region = RegionTarget(key, annotation.id, subject.occurrence_id, annotation.geometry)
+            region = RegionTarget(key, annotation.id, occurrence_id, annotation.geometry)
             plan.append((subject, asset.id, key, region))
         rows = uow.embeddings.for_assets(list(assets))
         stored = {asset_id: frozenset(row.key for row in held) for asset_id, held in rows.items()}
@@ -217,7 +248,17 @@ class EmbeddingService:
                 f"the provider was asked for {len(wanted)} embedding(s) and answered "
                 f"{len(results)}, or in another order or for other keys"
             )
-        return {result.key: result.vector for result in results}
+        checked = {
+            result.key: EmbeddingVector(
+                dimension=result.vector.dimension, values=result.vector.values
+            )
+            for result in results
+        }
+        if len({vector.dimension for vector in checked.values()}) > 1:
+            raise EmbeddingInvalid(
+                "the provider answered vectors of different dimensions for one model"
+            )
+        return checked
 
     def _store(
         self,
@@ -263,7 +304,7 @@ class EmbeddingService:
         self, uow: UnitOfWork, project_id: UUID, asset_id: UUID, seen: dict[UUID, Asset]
     ) -> Asset:
         if asset_id not in seen:
-            seen[asset_id] = self._require_asset(uow, project_id, asset_id)
+            seen[asset_id] = require_image(self._require_asset(uow, project_id, asset_id))
         return seen[asset_id]
 
     def _require_asset(self, uow: UnitOfWork, project_id: UUID, asset_id: UUID) -> Asset:
@@ -285,9 +326,11 @@ def _request(
     missing: set[tuple[UUID, EmbeddingKey]],
 ) -> EmbeddingRequest:
     wanted: dict[UUID, tuple[EmbeddingKey | None, list[RegionTarget]]] = {}
+    asked: set[tuple[UUID, EmbeddingKey]] = set()
     for _, asset_id, key, region in plan:
-        if (asset_id, key) not in missing:
+        if (asset_id, key) not in missing or (asset_id, key) in asked:
             continue
+        asked.add((asset_id, key))
         asset_key, regions = wanted.setdefault(asset_id, (None, []))
         if region is None:
             wanted[asset_id] = (key, regions)

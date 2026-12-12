@@ -24,7 +24,9 @@ class EmbeddingProvider(Protocol):
         """Answer for each key of ``request.expected_keys()``, in that order.
 
         Exactly one result per requested input, each carrying the key it answers.
-        It never writes: storing the vectors is the service's.
+        It never writes: storing the vectors is the service's. The service stores
+        nothing until every answer is in and valid, so whatever the provider raises,
+        a refusal or any other exception, leaves nothing written.
 
         Raises:
             VisionSetError: the provider cannot serve this request. It **must**

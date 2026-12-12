@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from array import array
 from collections.abc import Iterator
 from hashlib import sha256
 from io import BytesIO
@@ -12,17 +13,23 @@ import pytest
 from sqlalchemy import text
 
 from visionset.kernel import (
+    AnnotationNotAtOccurrence,
     AnnotationNotFound,
     AssetNotFound,
     EmbeddingInvalid,
     EmbeddingNotFound,
     ProjectNotFound,
+    UnsupportedMedia,
     WorkspaceCorrupt,
 )
+from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.domain import (
+    MAX_EMBEDDING_DIMENSION,
+    MAX_EMBEDDING_SUBJECTS,
     Annotation,
     Asset,
     BboxGeometry,
+    Cuboid3DGeometry,
     EmbeddingKey,
     EmbeddingModel,
     EmbeddingRequest,
@@ -31,8 +38,14 @@ from visionset.kernel.domain import (
     EmbeddingSubject,
     EmbeddingVector,
     FrameOccurrence,
+    PointCloudBounds,
+    PointCloudFormat,
+    PointCloudMetadata,
+    Polyline3DGeometry,
     Source,
     SourceKind,
+    Track,
+    TrackObservation,
     asset_embedding_key,
     decode_embedding,
     encode_embedding,
@@ -41,7 +54,9 @@ from visionset.kernel.domain import (
 from visionset.kernel.ports import EmbeddingProvider
 from visionset.kernel.services import EmbeddingService, ProjectService, WorkspaceService
 
-MODEL = EmbeddingModel(model_id="vit-b", revision="r1", preprocessing_hash="p1")
+REV1 = "a" * 40
+REV2 = "b" * 64
+MODEL = EmbeddingModel(model_id="vit-b", revision=REV1, preprocessing_hash="p1")
 
 
 def _box(x: float = 1.0) -> BboxGeometry:
@@ -72,7 +87,11 @@ assert isinstance(FakeProvider(), EmbeddingProvider)
 
 
 class Rig:
-    """A project with two images, two occurrences of the first, and two boxes on it."""
+    """A project with two images, two occurrences of the first, and three boxes on it.
+
+    The first two boxes are observed by one track, each at its own occurrence;
+    the third is on no track.
+    """
 
     def __init__(self, tmp_path: Path) -> None:
         self.workspace = WorkspaceService.init(tmp_path / "ws")
@@ -99,6 +118,14 @@ class Rig:
             self.boxes = [
                 uow.annotations.add(self._annotation(self.first.id, x)) for x in (1.0, 5.0)
             ]
+            self.loose = uow.annotations.add(self._annotation(self.first.id, 9.0))
+            track = uow.tracks.add(Track(source_id=source.id, label_class="sign"))
+            for box, occurrence_id in zip(self.boxes, self.occurrences, strict=True):
+                uow.track_observations.add(
+                    TrackObservation(
+                        track_id=track.id, occurrence_id=occurrence_id, annotation_id=box.id
+                    )
+                )
 
     def _asset(self, uow, body: bytes) -> Asset:
         return uow.assets.add(
@@ -241,9 +268,9 @@ def test_a_changed_content_hash_recomputes_only_that_asset_and_its_regions(rig: 
 @pytest.mark.parametrize(
     "changed",
     [
-        EmbeddingModel(model_id="vit-b", revision="r2", preprocessing_hash="p1"),
-        EmbeddingModel(model_id="vit-b", revision="r1", preprocessing_hash="p2"),
-        EmbeddingModel(model_id="vit-l", revision="r1", preprocessing_hash="p1"),
+        EmbeddingModel(model_id="vit-b", revision=REV2, preprocessing_hash="p1"),
+        EmbeddingModel(model_id="vit-b", revision=REV1, preprocessing_hash="p2"),
+        EmbeddingModel(model_id="vit-l", revision=REV1, preprocessing_hash="p1"),
     ],
 )
 def test_a_changed_model_identity_is_a_new_key_and_the_old_vector_stays_listed(
@@ -261,25 +288,39 @@ def test_a_changed_model_identity_is_a_new_key_and_the_old_vector_stays_listed(
     assert rig.service.read(rig.project.id, rig.first.id, old) is not None
 
 
-def test_two_occurrences_of_one_annotation_never_share_a_vector(rig: Rig) -> None:
-    box = rig.boxes[0]
+def test_a_tracked_region_is_keyed_on_the_occurrence_its_track_observes_it_at(rig: Rig) -> None:
     report = rig.embed(
         [
-            EmbeddingSubject.of_region(box.id, rig.occurrences[0]),
-            EmbeddingSubject.of_region(box.id, rig.occurrences[1]),
-            EmbeddingSubject.of_region(box.id),
+            EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[0]),
+            EmbeddingSubject.of_region(rig.boxes[0].id),
+            EmbeddingSubject.of_region(rig.boxes[1].id),
+            EmbeddingSubject.of_region(rig.loose.id),
         ]
     )
 
-    assert len({outcome.key for outcome in report.outcomes}) == 3
+    keys = [outcome.key for outcome in report.outcomes]
+    assert keys[0] == keys[1] and len(set(keys)) == 3
+    assert len(rig.provider.asked) == 3
     held = {item.key: item for item in rig.service.list(rig.project.id, rig.first.id)}
-    assert [held[o.key].occurrence_id for o in report.outcomes] == [*rig.occurrences, None]
-    assert {item.annotation_id for item in held.values()} == {box.id}
+    assert [held[key].occurrence_id for key in keys] == [
+        rig.occurrences[0],
+        rig.occurrences[0],
+        rig.occurrences[1],
+        None,
+    ]
 
 
 def test_an_occurrence_of_another_asset_is_refused(rig: Rig) -> None:
     with pytest.raises(EmbeddingInvalid, match="occurrence"):
         rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id, uuid4())])
+
+
+def test_an_occurrence_the_annotation_is_not_observed_at_is_refused(rig: Rig) -> None:
+    with pytest.raises(AnnotationNotAtOccurrence):
+        rig.embed([EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[1])])
+    with pytest.raises(AnnotationNotAtOccurrence):
+        rig.embed([EmbeddingSubject.of_region(rig.loose.id, rig.occurrences[0])])
+    assert rig.provider.requests == []
 
 
 def test_the_key_depends_on_every_part_of_the_subject() -> None:
@@ -294,11 +335,21 @@ def test_the_key_depends_on_every_part_of_the_subject() -> None:
         region_embedding_key("h", annotation, None, _box(), MODEL),
         region_embedding_key("h", annotation, occurrence, _box(2.0), MODEL),
         region_embedding_key(
-            "h", annotation, occurrence, _box(), MODEL.model_copy(update={"revision": "r2"})
+            "h", annotation, occurrence, _box(), MODEL.model_copy(update={"revision": REV2})
+        ),
+        region_embedding_key(
+            "h", annotation, occurrence, _box(), MODEL.model_copy(update={"model_id": "vit-l"})
+        ),
+        region_embedding_key(
+            "h",
+            annotation,
+            occurrence,
+            _box(),
+            MODEL.model_copy(update={"preprocessing_hash": "p2"}),
         ),
         asset_embedding_key("h", MODEL),
     }
-    assert base not in variants and len(variants) == 7
+    assert base not in variants and len(variants) == 9
 
 
 def test_equal_vectors_share_one_blob_and_read_back_exactly(rig: Rig) -> None:
@@ -394,7 +445,7 @@ def test_the_label_tables_are_byte_identical_around_an_embedding(rig: Rig) -> No
     rig.embed(
         [
             EmbeddingSubject.of_asset(rig.first.id),
-            EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[1]),
+            EmbeddingSubject.of_region(rig.boxes[0].id, rig.occurrences[0]),
         ]
     )
     assert dump() == before
@@ -410,8 +461,6 @@ def test_an_invalid_vector_is_refused(values: list[float]) -> None:
 
 
 def test_a_vector_whose_dimension_is_not_its_length_is_refused() -> None:
-    from array import array
-
     with pytest.raises(EmbeddingInvalid, match="dimension"):
         EmbeddingVector(dimension=3, values=array("f", [1.0, 2.0]))
 
@@ -438,7 +487,7 @@ def test_malformed_stored_bytes_are_refused(data: bytes) -> None:
 
 def test_a_blank_model_identity_is_refused() -> None:
     with pytest.raises(ValueError):
-        EmbeddingModel(model_id=" ", revision="r", preprocessing_hash="p")
+        EmbeddingModel(model_id=" ", revision=REV1, preprocessing_hash="p")
 
 
 def test_a_subject_names_exactly_what_its_kind_needs() -> None:
@@ -446,3 +495,188 @@ def test_a_subject_names_exactly_what_its_kind_needs() -> None:
         EmbeddingSubject(kind="asset")
     with pytest.raises(EmbeddingInvalid):
         EmbeddingSubject(kind="region", asset_id=uuid4())
+
+
+@pytest.mark.parametrize(
+    "revision", ["main", "latest", "v1", "r1", "A" * 40, "a" * 39, "a" * 41, "a" * 63]
+)
+def test_an_unpinned_revision_is_refused(revision: str) -> None:
+    with pytest.raises(EmbeddingInvalid, match="revision"):
+        EmbeddingModel(model_id="m", revision=revision, preprocessing_hash="p")
+
+
+def test_a_commit_and_a_sha256_are_pinned_revisions() -> None:
+    assert EmbeddingModel(model_id="m", revision="0123456789abcdef" * 4, preprocessing_hash="p")
+    assert EmbeddingModel(model_id="m", revision="a" * 40, preprocessing_hash="p")
+
+
+def test_a_vector_does_not_share_the_array_it_was_built_from() -> None:
+    held = array("f", [1.0, -0.0, 2.0])
+    vector = EmbeddingVector(dimension=3, values=held)
+    held[0] = 9.0
+    assert list(vector.values) == [1.0, 0.0, 2.0]
+    assert str(held[1]) == "-0.0"
+
+
+def test_a_vector_changed_after_construction_is_refused_by_the_encoder() -> None:
+    vector = EmbeddingVector.of([1.0, 2.0])
+    vector.values[1] = float("nan")
+    with pytest.raises(EmbeddingInvalid):
+        encode_embedding(vector)
+
+
+def test_a_vector_past_the_dimension_limit_is_refused() -> None:
+    EmbeddingVector.of([0.5] * MAX_EMBEDDING_DIMENSION)
+    with pytest.raises(EmbeddingInvalid, match="at most"):
+        EmbeddingVector.of([0.5] * (MAX_EMBEDDING_DIMENSION + 1))
+
+
+def test_a_provider_that_corrupts_a_vector_after_building_it_is_refused_and_nothing_is_stored(
+    rig: Rig,
+) -> None:
+    class Corrupting(FakeProvider):
+        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+            for key in request.expected_keys():
+                vector = EmbeddingVector.of([1.0, 2.0])
+                vector.values[0] = float("nan")
+                yield EmbeddingResult(key, vector)
+
+    subject = EmbeddingSubject.of_asset(rig.first.id)
+    rig.provider = Corrupting()
+    with pytest.raises(EmbeddingInvalid):
+        rig.embed([subject])
+    assert rig.service.list(rig.project.id, rig.first.id) == ()
+
+    rig.provider = FakeProvider()
+    report = rig.embed([subject])
+    assert report.computed == 1
+    assert rig.service.read(rig.project.id, rig.first.id, report.outcomes[0].key).dimension == 4
+
+
+def test_vectors_of_two_dimensions_for_one_model_are_refused(rig: Rig) -> None:
+    class Mixed(FakeProvider):
+        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+            for size, key in enumerate(request.expected_keys(), start=1):
+                yield EmbeddingResult(key, EmbeddingVector.of([1.0] * size))
+
+    rig.provider = Mixed()
+    with pytest.raises(EmbeddingInvalid, match="dimensions"):
+        rig.embed(
+            [EmbeddingSubject.of_asset(rig.first.id), EmbeddingSubject.of_asset(rig.second.id)]
+        )
+    assert rig.service.list(rig.project.id, rig.first.id) == ()
+
+
+def test_a_request_with_too_many_subjects_is_refused_before_the_provider_runs(rig: Rig) -> None:
+    subjects = [EmbeddingSubject.of_asset(uuid4()) for _ in range(MAX_EMBEDDING_SUBJECTS + 1)]
+    with pytest.raises(EmbeddingInvalid, match="at most"):
+        rig.embed(subjects)
+    assert rig.provider.requests == []
+
+
+def test_an_annotation_changed_while_its_embedding_was_computed_stores_nothing(rig: Rig) -> None:
+    box = rig.boxes[0]
+
+    class Racing(FakeProvider):
+        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+            with rig.workspace.unit_of_work() as uow:
+                uow.annotations.update(box.model_copy(update={"geometry": _box(9.0)}))
+            yield from super().embed(request)
+
+    rig.provider = Racing()
+    with pytest.raises(EmbeddingInvalid, match="changed while"):
+        rig.embed([EmbeddingSubject.of_region(box.id)])
+    assert rig.service.list(rig.project.id, rig.first.id) == ()
+
+
+def test_a_provider_that_raises_anything_leaves_nothing_written(rig: Rig) -> None:
+    class Failing(FakeProvider):
+        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+            yield from super().embed(request)
+            raise RuntimeError("library failure")
+
+    rig.provider = Failing()
+    with pytest.raises(RuntimeError, match="library failure"):
+        rig.embed([EmbeddingSubject.of_asset(rig.first.id)])
+    assert rig.service.list(rig.project.id, rig.first.id) == ()
+
+
+def test_a_three_dimensional_region_is_refused(rig: Rig) -> None:
+    with rig.workspace.unit_of_work() as uow:
+        cuboid = uow.annotations.add(
+            rig.boxes[0].model_copy(
+                update={
+                    "id": uuid4(),
+                    "geometry": Cuboid3DGeometry(
+                        center=(1.0, 1.0, 5.0), size=(2.0, 1.0, 1.0), yaw=0.0
+                    ),
+                }
+            )
+        )
+        path = uow.annotations.add(
+            rig.boxes[0].model_copy(
+                update={
+                    "id": uuid4(),
+                    "geometry": Polyline3DGeometry(points=[(0.0, 1.0, 0.0), (5.0, 1.0, 0.0)]),
+                }
+            )
+        )
+    for annotation in (cuboid, path):
+        with pytest.raises(EmbeddingInvalid, match="no region of pixels"):
+            rig.embed([EmbeddingSubject.of_region(annotation.id)])
+    assert rig.provider.requests == []
+
+
+def test_a_point_cloud_asset_and_its_regions_are_refused(rig: Rig) -> None:
+    scan = Asset(
+        project_id=rig.project.id,
+        modality="point_cloud",
+        content_hash=rig.workspace.blob_store.put(BytesIO(b"scan")),
+        uri="/tmp/scan.pcd",
+        point_cloud=PointCloudMetadata(
+            format=PointCloudFormat.PCD,
+            point_count=3,
+            bounds=PointCloudBounds(minimum=(0.0, 0.0, 0.0), maximum=(1.0, 1.0, 1.0)),
+            fields=("x", "y", "z"),
+        ),
+    )
+    with rig.workspace.unit_of_work() as uow:
+        uow.assets.add(scan)
+        on_scan = uow.annotations.add(
+            rig.boxes[0].model_copy(update={"id": uuid4(), "asset_id": scan.id})
+        )
+    with pytest.raises(UnsupportedMedia):
+        rig.embed([EmbeddingSubject.of_asset(scan.id)])
+    with pytest.raises(UnsupportedMedia):
+        rig.embed([EmbeddingSubject.of_region(on_scan.id)])
+    assert rig.provider.requests == []
+
+
+def test_workspace_verify_and_backup_see_the_embedding_blob(rig: Rig, tmp_path: Path) -> None:
+    report = rig.embed([EmbeddingSubject.of_asset(rig.first.id)])
+    (held,) = rig.service.list(rig.project.id, rig.first.id)
+    rig.close()
+    db = rig.workspace.root / "visionset.db"
+    assert held.content_hash in SqliteDatabaseArchive().referenced_blobs(db)
+
+    backup = tmp_path / "backup"
+    WorkspaceService.backups().backup(rig.workspace.root, backup)
+    restored = tmp_path / "restored"
+    WorkspaceService.backups().restore(backup, restored)
+    with WorkspaceService.open(restored) as workspace:
+        vector = EmbeddingService(workspace).read(
+            rig.project.id, rig.first.id, report.outcomes[0].key
+        )
+    assert vector.dimension == 4
+
+    blob = (
+        rig.workspace.root
+        / "blobs"
+        / held.content_hash[:2]
+        / held.content_hash[2:4]
+        / held.content_hash
+    )
+    blob.unlink()
+    verified = WorkspaceService.backups().verify(rig.workspace.root)
+    assert any(held.content_hash in path for path in verified.missing)
+    rig.workspace = WorkspaceService.open(rig.workspace.root)

@@ -26,8 +26,20 @@ never sent to a browser worker or derived from one.
   occurrence and a hash of the geometry, and the model's id, revision and preprocessing hash. A
   changed asset, model revision, preprocessing or region geometry is a different key, so only the
   affected subjects are recomputed.
-- **A region is keyed on its annotation and its occurrence.** Two occurrences of one track never
-  share a vector, and a later per-occurrence feature can build on the key without changing it.
+- **The revision pins.** A model revision is a 40-digit lowercase hex commit or a 64-digit
+  lowercase hex SHA-256, the repository's own rule for naming weights; `main`, `latest` or a tag is
+  refused with `EmbeddingInvalid`, because it would name different weights under the same key.
+- **A region is keyed on its annotation and its occurrence.** An annotation a track observes is
+  keyed on the occurrence of that observation, derived when the request names none; naming any other
+  occurrence is `AnnotationNotAtOccurrence`, and an annotation on no track takes none. A later
+  per-occurrence feature can build on the key without changing it.
+- **Only pixels are embedded.** A subject must be on an image asset, and a region must not be a 3D
+  geometry (a cuboid or a 3D polyline), which has no region of pixels without a calibration.
+- **A vector is bounded and checked twice.** At most 16,384 values, at most 10,000 subjects in a
+  request, and one dimension per model within a request. The provider's arrays are copied and
+  validated again before anything is written, so a vector changed after it was built cannot store a
+  non-finite value. A provider exception that is not a `VisionSetError` propagates, with nothing
+  written.
 - **Stale is not deleted.** A vector whose key no longer matches anything stays, listed with the
   rest, and goes only when its asset does. There is no update and no delete on the repository.
 - **The vector is a blob; the row is the descriptor.** The bytes are the self-describing
@@ -40,6 +52,13 @@ never sent to a browser worker or derived from one.
   once with the regions wanted of it, and yields one vector per requested input in request order.
   It is its own port, not a variant of `predict`: what comes back is a vector, not a label.
 - **The kernel has no numpy.** Values are held in a stdlib `array` of `float32`.
+- **The row is `(key, asset_id)`.** Within one project an asset's content hash is unique, so two
+  assets share a key only across projects, and each keeps its own descriptor.
+
+## Accepted limits
+
+Negative zero is written as zero and an equivalent run-length encoding of a mask is a different
+geometry hash, so a vector is recomputed for either; both are cheap and neither is wrong.
 
 ## What it rules out
 

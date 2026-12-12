@@ -23,6 +23,7 @@ Pure Python over :mod:`array`, because numpy is not a dependency of the kernel.
 
 from __future__ import annotations
 
+import re
 import struct
 import sys
 from array import array
@@ -36,7 +37,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.geometry import Geometry, GeometryType
 from visionset.kernel.domain.release import canonical_bytes, sha256_hex
 from visionset.kernel.errors import EmbeddingInvalid
 
@@ -54,6 +55,16 @@ _BIG_ENDIAN: Final = sys.byteorder == "big"
 
 MAX_EMBEDDING_FIELD_LENGTH: Final = 200
 
+MAX_EMBEDDING_DIMENSION: Final = 16_384
+
+MAX_EMBEDDING_SUBJECTS: Final = 10_000
+
+_PINNED_REVISION: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+
+THREE_DIMENSIONAL_GEOMETRIES: Final[frozenset[GeometryType]] = frozenset(
+    {GeometryType.POLYLINE_3D, GeometryType.CUBOID_3D}
+)
+
 EmbeddingKey = NewType("EmbeddingKey", str)
 
 
@@ -63,7 +74,15 @@ class EmbeddingSubjectKind(StrEnum):
 
 
 class EmbeddingModel(BaseModel):
-    """What produced a vector: a model, the revision of its weights, and how pixels reached it."""
+    """What produced a vector: a model, the revision of its weights, and how pixels reached it.
+
+    ``revision`` pins the weights: a 40-digit lowercase hex commit or a 64-digit
+    lowercase hex SHA-256, never a branch or a tag such as ``main``, which would
+    name different weights tomorrow under the same key.
+
+    Raises:
+        EmbeddingInvalid: the revision is not a pinned one.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -75,6 +94,13 @@ class EmbeddingModel(BaseModel):
     @classmethod
     def _stripped(cls, value: object) -> object:
         return value.strip() if isinstance(value, str) else value
+
+    def model_post_init(self, __context: object) -> None:
+        if _PINNED_REVISION.fullmatch(self.revision) is None:
+            raise EmbeddingInvalid(
+                f"a model revision is a 40-digit commit or a 64-digit sha256 in lowercase hex, "
+                f"not {self.revision!r}"
+            )
 
 
 class EmbeddingSubject(BaseModel):
@@ -171,12 +197,14 @@ def region_embedding_key(
 class EmbeddingVector:
     """A validated vector: float32 values, finite, at least one, as many as ``dimension``.
 
-    Construction rounds every value to ``float32`` and writes negative zero as
-    zero, so two vectors that are equal as stored are equal as bytes.
+    Construction copies the values, rounds every one to ``float32`` and writes
+    negative zero as zero, so two vectors that are equal as stored are equal as
+    bytes and the caller's own array is never touched or shared.
 
     Raises:
-        EmbeddingInvalid: no values, a dimension that is not their count, or a
-            value that is not finite once held as ``float32``.
+        EmbeddingInvalid: no values, more than :data:`MAX_EMBEDDING_DIMENSION`, a
+            dimension that is not their count, or a value that is not finite once
+            held as ``float32``.
     """
 
     dimension: int
@@ -191,15 +219,22 @@ class EmbeddingVector:
             raise EmbeddingInvalid("an embedding's values are a float32 array")
         if len(self.values) < 1:
             raise EmbeddingInvalid("an embedding holds at least one value")
+        if len(self.values) > MAX_EMBEDDING_DIMENSION:
+            raise EmbeddingInvalid(
+                f"an embedding holds at most {MAX_EMBEDDING_DIMENSION} values; "
+                f"got {len(self.values)}"
+            )
         if len(self.values) != self.dimension:
             raise EmbeddingInvalid(
                 f"an embedding of dimension {self.dimension} holds {len(self.values)} value(s)"
             )
-        for at, value in enumerate(self.values):
+        held = array("f", self.values)
+        for at, value in enumerate(held):
             if not isfinite(value):
                 raise EmbeddingInvalid(f"value {at} of an embedding is {value!r}; it is finite")
             if value == 0.0:
-                self.values[at] = 0.0
+                held[at] = 0.0
+        object.__setattr__(self, "values", held)
 
     @classmethod
     def of(cls, values: Iterable[float]) -> EmbeddingVector:
@@ -221,8 +256,15 @@ class EmbeddingVector:
 
 
 def encode_embedding(vector: EmbeddingVector) -> bytes:
-    """The stored bytes of a vector: header, then little-endian ``float32`` values."""
-    values = array("f", vector.values)
+    """The stored bytes of a vector: header, then little-endian ``float32`` values.
+
+    The vector is validated again, because its array can be changed after it was
+    built.
+
+    Raises:
+        EmbeddingInvalid: the vector no longer holds a valid embedding.
+    """
+    values = EmbeddingVector(dimension=vector.dimension, values=vector.values).values
     if _BIG_ENDIAN:
         values.byteswap()
     return _HEADER.pack(EMBEDDING_MAGIC, vector.dimension) + values.tobytes()
@@ -259,8 +301,9 @@ def decode_embedding(data: bytes) -> EmbeddingVector:
 class StoredEmbedding(BaseModel):
     """The descriptor of one stored vector; the values are the blob ``content_hash``.
 
-    Identified by ``(key, asset_id)``: the key hashes content, so two assets with
-    the same bytes share a key and each carries its own descriptor.
+    Identified by ``(key, asset_id)``. Within one project an asset's content hash
+    is unique, so two assets share a key only across projects, and each carries
+    its own descriptor.
     ``annotation_id`` and ``occurrence_id`` are set only for a region.
     """
 

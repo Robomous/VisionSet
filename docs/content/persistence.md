@@ -372,7 +372,8 @@ the seeds and configuration a label was derived with were never stored, so NULL,
 recorded, is the truth for every existing row, and no release manifest carries it.
 Migration 39 creates `asset_embedding` whole and backfills nothing: no earlier generation stored an
 embedding. A row is the descriptor of one stored vector of an asset or of a region of it, identified
-by `(key, asset_id)` and cascading from the asset, with the optional `annotation_id` and
+by `(key, asset_id)` and cascading from the asset (within one project an asset's content hash is
+unique, so two assets share a key only across projects), with the optional `annotation_id` and
 `occurrence_id` of a region, the model's id, revision and preprocessing hash, the dimension, and a
 `content_hash` that names the vector in the blob store, so a workspace verify and a backup count
 that blob as referenced. Rows are only ever added: a vector whose key stops matching is stale and
