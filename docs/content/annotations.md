@@ -1079,6 +1079,41 @@ tracks, or a track equally close to two boxes, which gating leaves unlinked; and
 detected twice in one frame, which keeps one track. The default values
 are pinned there.
 
+### Occluded and missing frames inside a track
+
+A gated run with `AssociationGating.occlusion_coverage` set (a share in `(0, 1]`) lists, beside
+each proposed track's `frames`, the occurrences it was linked to nothing at as `gaps`. Each frame
+is in one of three states:
+
+- **visible** - a detection: a `frames` entry, with its `geometry` and `annotation_id`.
+- **occluded** - a `gaps` entry whose `predicted` box is where the track's constant-velocity motion
+  places it. It is occluded only when the track carries a velocity, at least two observations in
+  its `motion_window` (a seed counts as one), and a box detected there, of any class, covers at
+  least `occlusion_coverage` of that predicted box.
+- **missing** - a `gaps` entry with no box at all: nothing explains the absence.
+
+The rules:
+
+- **Bounded and closed.** A gap is listed only between two visible frames of the same track, or
+  between its seed and its first frame, and only when the track was linked again within `max_gap`
+  positions. A track that never re-appears lists no trailing gap; one that re-appears later than
+  `max_gap` is a new track, exactly as without the option. Positions the source does not hold are
+  never listed.
+- **Never a label.** A gap has no `geometry` and no `annotation_id`. `accept_proposals` writes and
+  observes only `frames`: no annotation, observation or progress stamp for a gap frame, and
+  `annotations_written` counts boxes only. A predicted box is never stored, exported or counted.
+- **Part of the proposal.** The gaps are folded into the track's id, so an edited, added or
+  stripped gap is `PROPOSAL_MISMATCH`, as is a gap the origin's parameters do not list, a gap
+  wider than `max_gap`, or one on, after the last of, or (unseeded) before the first of the visible
+  frames. A gap whose state and `predicted` box disagree is refused when the proposal is read.
+- **Off by default.** Without the option the payload, the origin, the proposals and every id are
+  those of a run made before it existed, and listing gaps never changes a link. No REST, CLI or MCP
+  shape carries `gaps` yet, so a proposal with gaps sent back through them is `PROPOSAL_MISMATCH`.
+
+The fixtures are `tests/kernel/test_tracking_gaps.py` (a car passing behind a parked truck keeps
+its track, a seed continued across an occlusion, a gap past `max_gap`, a trailing coast) and
+`tests/inference/test_track_gaps.py` (acceptance stores exactly the visible-only run's boxes).
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel
