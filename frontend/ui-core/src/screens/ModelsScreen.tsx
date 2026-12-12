@@ -164,10 +164,10 @@ import { abilitiesShown } from "./abilityChips";
 import { abilityLabels, CACHE_LABELS, sourceLine } from "./modelCopy";
 import { OriginLogo } from "./OriginLogo";
 import { ConnectionDialog } from "./ConnectionDialog";
-import { entriesOf } from "./inferenceCatalog";
+import { entriesOf, entryFor } from "./inferenceCatalog";
 import { admissionLabel, admissionSentence, connectionAdmission, localRuntimeRefusal, type Admission } from "./modelAvailability";
 import { ModelSheet } from "./ModelSheet";
-import { DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
+import { CacheStanding, DownloadProgress, IntegrityProgress, StateBadge } from "./modelRuns";
 /** Above this many rows a list carries a filter input (`docs/content/ui/product-principles.md`). */
 const FILTER_ABOVE = 20;
 
@@ -283,7 +283,7 @@ export function ModelsScreen(): JSX.Element {
               // No button of its own: the header's "New" is on screen and
               // opens the same dialog. One way to add a model.
               description:
-                "VisionSet never downloads models on its own — you choose what runs and where. Start with New.",
+                "VisionSet never downloads models on its own — you choose what runs and where. Models already in the shared Hugging Face cache are listed here once connected. Start with New, which marks them.",
             }}
           >
             {() => (
@@ -345,6 +345,7 @@ export function ModelsScreen(): JSX.Element {
                           connection={connection}
                           runtimeRefusal={localRuntimeRefusal(connection, entries)}
                           admission={connectionAdmission(connection, read)}
+                          bytesNeeded={entryFor(entries, connection.model_id, connection.model_revision)?.bytes_needed ?? null}
                           onOpen={() => setInspected(connection.id)}
                         />
                       ))}
@@ -502,6 +503,7 @@ export function ConnectionRow({
   connection,
   runtimeRefusal = null,
   admission,
+  bytesNeeded = null,
   onOpen,
 }: {
   readonly connection: Connection;
@@ -509,9 +511,12 @@ export function ConnectionRow({
   readonly runtimeRefusal?: string | null;
   /** What the project decided about these weights; absent until the catalog has been read. */
   readonly admission?: Admission | undefined;
+  /** What a set-up would still fetch, as the catalog entry for this exact pair states it. */
+  readonly bytesNeeded?: number | null;
   readonly onOpen: () => void;
 }): JSX.Element {
   const ready = connection.setup_state === "ready";
+  const cache = ready ? null : (connection.weights_cache ?? null);
   const download = connection.download ?? null;
   const check = connection.integrity_check ?? null;
   const abilities = abilityLabels(connection);
@@ -578,34 +583,57 @@ export function ConnectionRow({
         ) : isLive(check) && check !== null ? (
           <IntegrityProgress check={check} />
         ) : (
-          <span className="flex min-w-0 items-center gap-2">
-            <StateBadge connection={connection} />
-            {admission !== undefined && admission.state !== "admitted" && (
-              // The New model list's badge, beside the state it never changes; the sheet has the reason.
-              <Badge variant="quiet" className="shrink-0" title={admissionSentence(admission)} data-testid="connection-admission" data-state={admission.state}>
-                {admissionLabel(admission.state)}
-              </Badge>
-            )}
-            {runtimeRefusal !== null ? (
-              // The New model list's refusal, beside the state it qualifies: a Ready
-              // model this machine cannot run is not ready here. The sheet has the sentence whole.
-              <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
-                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-                <span className="truncate">Not supported here</span>
-                <span className="sr-only">. {runtimeRefusal}</span>
-              </span>
-            ) : note !== null && (
-              <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
-                {note}
-              </span>
-            )}
-          </span>
+          <SetupStanding connection={connection} admission={admission} runtimeRefusal={runtimeRefusal} cache={cache} bytesNeeded={bytesNeeded} note={note} />
         )}
       </td>
       <td className="text-right">
         <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground/60 group-hover:text-foreground" />
       </td>
     </tr>
+  );
+}
+
+function SetupStanding({
+  connection,
+  admission,
+  runtimeRefusal,
+  cache,
+  bytesNeeded,
+  note,
+}: {
+  readonly connection: Connection;
+  readonly admission: Admission | undefined;
+  readonly runtimeRefusal: string | null;
+  readonly cache: NonNullable<Connection["weights_cache"]> | null;
+  readonly bytesNeeded: number | null;
+  readonly note: string | null;
+}): JSX.Element {
+  return (
+      <span className="flex min-w-0 items-center gap-2">
+        <StateBadge connection={connection} />
+        {admission !== undefined && admission.state !== "admitted" && (
+          // The New model list's badge, beside the state it never changes; the sheet has the reason.
+          <Badge variant="quiet" className="shrink-0" title={admissionSentence(admission)} data-testid="connection-admission" data-state={admission.state}>
+            {admissionLabel(admission.state)}
+          </Badge>
+        )}
+        {runtimeRefusal !== null ? (
+          // The New model list's refusal, beside the state it qualifies: a Ready
+          // model this machine cannot run is not ready here. The sheet has the sentence whole.
+          <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
+            <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">Not supported here</span>
+            <span className="sr-only">. {runtimeRefusal}</span>
+          </span>
+        ) : note !== null ? (
+          <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
+            {note}
+          </span>
+        ) : cache !== null && (
+          // Before set-up, what the shared cache already holds; the state beside it still says Not set up.
+          <CacheStanding status={cache.status} bytesNeeded={bytesNeeded} testId="connection-cache-standing" />
+        )}
+      </span>
   );
 }
 

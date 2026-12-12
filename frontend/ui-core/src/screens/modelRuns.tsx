@@ -7,9 +7,10 @@
  * run reads the same in a State cell and under the sheet's bar.
  */
 
+import { HardDrive } from "lucide-react";
 import type { JSX } from "react";
 
-import { Badge } from "@robomous/ui-core";
+import { cn, Badge } from "@robomous/ui-core";
 import {
   isLive,
   isUsable,
@@ -21,7 +22,7 @@ import {
 } from "../data/inferenceQueries";
 import { jobFailureProse, refusalProse } from "../data/refusals";
 import { ProgressBar } from "../patterns/ProgressBar";
-import { STALE_LABEL, STATE_LABELS, bytes } from "./modelCopy";
+import { STALE_LABEL, STATE_LABELS, bytes, cacheStanding } from "./modelCopy";
 
 /**
  * Semantic token **and** text, never colour alone: the word is what a screen
@@ -40,6 +41,38 @@ export function StateBadge({ connection }: { readonly connection: Connection }):
     <Badge variant={connection.setup_state === "ready" ? "success" : "warning"} data-testid="connection-status" data-state={connection.setup_state}>
       {STATE_LABELS[connection.setup_state]}
     </Badge>
+  );
+}
+
+/**
+ * What the shared cache holds of a model before it is set up, and what a set-up
+ * would still fetch. A complete snapshot is a quiet badge, so it stands apart
+ * from a partial, unconfirmed or absent one in a list scanned by eye; neither
+ * says the model is ready, because only a set-up makes it so.
+ */
+export function CacheStanding({
+  status,
+  bytesNeeded,
+  testId,
+  className,
+}: {
+  readonly status: NonNullable<Connection["weights_cache"]>["status"];
+  readonly bytesNeeded: number | null;
+  readonly testId: string;
+  readonly className?: string;
+}): JSX.Element {
+  const text = cacheStanding(status, bytesNeeded);
+  if (status === "available")
+    return (
+      <Badge variant="quiet" className={cn("min-w-0 max-w-full", className)} title={text} data-testid={testId} data-cache={status}>
+        <HardDrive aria-hidden="true" />
+        <span className="truncate">{text}</span>
+      </Badge>
+    );
+  return (
+    <span className={cn("min-w-0 truncate text-xs text-muted-foreground", className)} title={text} data-testid={testId} data-cache={status}>
+      {text}
+    </span>
   );
 }
 

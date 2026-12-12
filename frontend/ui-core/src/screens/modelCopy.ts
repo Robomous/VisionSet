@@ -196,6 +196,14 @@ export const CACHE_LABELS: Record<WeightsAvailability, string> = {
   damaged: "Damaged in the shared cache",
 };
 
+/**
+ * What the cache holds and what a set-up would still fetch, as the catalog states
+ * it. A size the server could not say is left unsaid rather than guessed.
+ */
+export function cacheStanding(status: WeightsAvailability, bytesNeeded: number | null): string {
+  return bytesNeeded === null ? CACHE_LABELS[status] : `${CACHE_LABELS[status]} · ${bytes(bytesNeeded)} to download`;
+}
+
 // --- what a filter offers ------------------------------------------------------------
 
 /**

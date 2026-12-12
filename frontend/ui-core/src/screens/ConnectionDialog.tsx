@@ -46,8 +46,9 @@
  * ## The size is asked for before the connection exists
  *
  * The local form shows what a download would cost *before* somebody confirms,
- * for the selected model only — the catalog carries no size, and asking the hub
- * for every row would be one request per offer per opening. That is a query the
+ * for the selected model only — the catalog carries what the shared cache holds
+ * and what is still to fetch where the server can read it, but not the published size,
+ * and asking the hub for every row would be one request per offer per opening. That is a query the
  * form makes about a published revision, not something the create response
  * could carry. The same query is what surfaces a missing local runtime, which is
  * why the form stays usable and shows the install command instead of disabling
@@ -115,6 +116,7 @@ import {
   type Precision,
 } from "./inferenceCatalog";
 import { bytes, offerLabel } from "./modelCopy";
+import { CacheStanding } from "./modelRuns";
 import { OriginLogo } from "./OriginLogo";
 
 /**
@@ -920,6 +922,33 @@ function ModelList({
   );
 }
 
+function ModelOffers({ entry, dim }: { readonly entry: OfferedEntry; readonly dim: string | false }): JSX.Element {
+  const denied = entryUnavailable(entry);
+  return (
+    <>
+      {offersOf(entry).length > 0 && denied !== null ? (
+        // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
+        <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
+          Would offer: {offersOf(entry).map(offerLabel).join(", ")}
+        </span>
+      ) : offersOf(entry).length > 0 && (
+        <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
+          {offersOf(entry).map((offer) => (
+            <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
+              {offerLabel(offer)}
+            </Badge>
+          ))}
+        </span>
+      )}
+      {(denied !== null || (!isAdmitted(entry) && entry.admission.reason !== null)) && (
+        <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
+          {denied !== null ? unavailableProse(denied) : admissionProse(entry.admission.state, entry.admission.reason)}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** One offer: where it comes from, its id, whether it is gated, and what it is for. */
 function ModelRow({
   entry,
@@ -962,25 +991,12 @@ function ModelRow({
       <span className={cn("truncate text-xs text-muted-foreground", dim)} data-testid="model-hint">
         {entry.hint}
       </span>
-      {offersOf(entry).length > 0 && denied !== null ? (
-        // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
-        <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
-          Would offer: {offersOf(entry).map(offerLabel).join(", ")}
-        </span>
-      ) : offersOf(entry).length > 0 && (
-        <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
-          {offersOf(entry).map((offer) => (
-            <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
-              {offerLabel(offer)}
-            </Badge>
-          ))}
+      {entry.weights_cache != null && (
+        <span className={cn("flex min-w-0 py-0.5", dim)}>
+          <CacheStanding status={entry.weights_cache.status} bytesNeeded={entry.bytes_needed} testId="model-cache" />
         </span>
       )}
-      {(denied !== null || (!isAdmitted(entry) && entry.admission.reason !== null)) && (
-        <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
-          {denied !== null ? unavailableProse(denied) : admissionProse(entry.admission.state, entry.admission.reason)}
-        </span>
-      )}
+      <ModelOffers entry={entry} dim={dim} />
       {/* Still selectable: the refusal is about running it on this machine, and an
           http connection or manual labeling does not depend on that. */}
       {!entry.runtime.supported && entry.runtime.reason != null && (
