@@ -1035,6 +1035,43 @@ writes all or none.
 - **Review is a state view.** `review` returns each distinct proposal with its `pending`,
   `accepted`, `rejected` or `stale` status, in input order.
 
+### Gated association: motion, appearance and ambiguity
+
+`AssociationParameters.gating`, an `AssociationGating`, adds motion, appearance and an ambiguity
+rule to the [overlap rule](inference.md#tracking-through-a-sequence). It exists in the kernel and
+inference layer and in the `annotation.track_proposal` job payload; no REST, CLI or MCP surface
+carries it yet, and their `origin` shapes drop it, so a gated proposal sent back through them is
+`PROPOSAL_MISMATCH`. Absent, association is the overlap rule exactly: the payload, the origin and
+every id are those of a run made before gating existed.
+
+- **Motion.** A track's next box is its last box moved at the constant velocity of its latest
+  `motion_window` observations (default 2, at most 8; 1 predicts no motion), across any gap.
+  A candidate continues it only if its overlap with that prediction is at least `iou_threshold`
+  and its centre lies within `max_centre_distance` (default 1.0, at most 10) of the predicted
+  centre, in units of the square root of the predicted box's area.
+- **Appearance.** A candidate may carry an `embedding` the caller computed; `propose_tracks`
+  takes an `appearance` callable that embeds one asset's kept boxes, once per distinct asset, and
+  the origin does not record which model embedded. When a candidate and its track's latest box
+  both carry one, their cosine similarity must be at least `min_appearance_similarity` (default
+  0.5), and the pair scores `(1 - appearance_weight) * overlap + appearance_weight * similarity`
+  (default weight 0.5); otherwise it scores its overlap, so a run without embeddings is the
+  motion and overlap rule. An empty, non-finite or zero-length embedding, or one of another
+  dimension than the run's others, is a `ValueError`. Seeds carry none.
+- **Ambiguity stays uncommitted.** Pairs are taken by descending score, then track creation
+  order, then candidate order, as before. A pair within `ambiguity_margin` (default 0.1) of a
+  rival - another candidate its track could take, or another track its candidate could join,
+  neither linked yet in this frame - is not linked: the track coasts, within `max_gap`, and the
+  candidate starts a track of its own. A person then merges, or not.
+- **Recorded.** The origin's `algorithm` is `greedy_gated_v1` and its parameters carry every
+  gating value, so a track's id changes with any of them; a box's id does not.
+
+The evaluation protocol is `tests/kernel/test_tracking_gating.py`: two cars crossing at six pixels
+a frame, which the overlap rule swaps (two identity switches against the true identities) and
+gating does not; two overlapping look-alikes that swap places, told apart only by their
+embeddings; cars that never cross, linked alike by both rules; and a box equally close to two
+tracks, or a track equally close to two boxes, which gating leaves unlinked. The default values
+are pinned there.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel

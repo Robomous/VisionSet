@@ -747,7 +747,10 @@ overlapping runs is therefore one box, and accepting both cannot store it twice:
 acceptance meets it already observed. A track's id is derived from the whole origin (adding the
 range, mode, `greedy_iou_v1`, parameters and floor) and its box ids. Equal inputs give equal
 ids, and an acceptance re-derives them. At most `MAX_DETECTIONS_PER_FRAME` (100) boxes of a
-frame, the most confident, are linked.
+frame, the most confident, are linked. Optional gating (`greedy_gated_v1`) adds constant-velocity
+motion, caller-supplied appearance embeddings and an ambiguity margin that leaves a close call
+unlinked; it is recorded in the origin and absent by default - see
+[annotations](../../annotations.md#gated-association-motion-appearance-and-ambiguity).
 
 **Reviewed boundaries.** The run stops before the first occurrence whose asset the job does not
 hold at `unannotated`, or which carries any label (a frame skipped and restored reads
