@@ -1,14 +1,16 @@
-"""Every curation report that exists reads the workspace and writes nothing, on the SDK and REST.
+"""Five curation reports read the workspace and write nothing, on the SDK and REST.
 
-The reports are the dataset and release quality reports (a release one also for an export
-format), image signals, suspect annotations and a release's split report. Each surface calls
-every one of them over a workspace holding a published, split release, and the whole database
-and every stored file must read the same afterwards: no annotation, asset, batch, job, release,
-change-log entry or background-job row is created, changed or removed.
+The five are the dataset quality report, the release quality report (also for an export
+format), image signals, suspect annotations and a release's split report; no other report is
+claimed here. Each surface calls every one of them over a workspace holding a published, split
+release, and the whole database and every stored file under the workspace root must read the
+same afterwards: no annotation, asset, batch, job, release, change-log entry or background-job
+row is created, changed or removed. Writes outside the workspace root are not covered.
 """
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import sqlite3
 import sys
@@ -59,7 +61,7 @@ def example() -> Iterator[ModuleType]:
 
 
 def snapshot(root: Path) -> Snapshot:
-    """Every row of every table, and every stored file's size, read without the workspace."""
+    """Every table's rows and each stored file's size and sha256, read without the workspace."""
     with sqlite3.connect(f"file:{root / DB_FILENAME}?mode=ro", uri=True) as db:
         tables = [
             name
@@ -72,7 +74,10 @@ def snapshot(root: Path) -> Snapshot:
             for table in tables
         }
     files = {
-        str(path.relative_to(root)): path.stat().st_size
+        str(path.relative_to(root)): (
+            path.stat().st_size,
+            hashlib.sha256(path.read_bytes()).hexdigest(),
+        )
         for path in root.rglob("*")
         if path.is_file() and not path.name.startswith(DB_FILENAME)
     }
@@ -80,7 +85,7 @@ def snapshot(root: Path) -> Snapshot:
 
 
 def changed(before: Snapshot, after: Snapshot) -> set[str]:
-    """The tables whose rows differ, and ``files`` when a stored file appeared, went or grew."""
+    """The tables whose rows differ, and ``files`` when a stored file appeared, went or changed."""
     tables = set(before["rows"]) | set(after["rows"])
     moved = {t for t in tables if before["rows"].get(t) != after["rows"].get(t)}
     return moved | ({"files"} if before["files"] != after["files"] else set())
