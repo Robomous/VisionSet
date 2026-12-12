@@ -1088,8 +1088,10 @@ is in one of three states:
 - **visible** - a detection: a `frames` entry, with its `geometry` and `annotation_id`.
 - **occluded** - a `gaps` entry whose `predicted` box is where the track's constant-velocity motion
   places it. It is occluded only when the track carries a velocity, at least two observations in
-  its `motion_window` (a seed counts as one), and a box detected there, of any class, covers at
-  least `occlusion_coverage` of that predicted box.
+  its `motion_window` (a seed counts as one), and a detection kept there - of any asked class,
+  inside the asset, among the frame's `MAX_DETECTIONS_PER_FRAME` most confident, after duplicates
+  are merged, and not held back as ambiguous - covers at least `occlusion_coverage` of that
+  predicted box.
 - **missing** - a `gaps` entry with no box at all: nothing explains the absence.
 
 The rules:
@@ -1107,8 +1109,11 @@ The rules:
   wider than `max_gap`, or one on, after the last of, or (unseeded) before the first of the visible
   frames. A gap whose state and `predicted` box disagree is refused when the proposal is read.
 - **Off by default.** Without the option the payload, the origin, the proposals and every id are
-  those of a run made before it existed, and listing gaps never changes a link. No REST, CLI or MCP
-  shape carries `gaps` yet, so a proposal with gaps sent back through them is `PROPOSAL_MISMATCH`.
+  those of a run made before it existed, and listing gaps never changes a link.
+- **Surfaces.** REST and MCP do not carry `gaps` yet: their proposal shapes forbid unknown keys,
+  so a `gaps` key sent to them is a validation error (a 422, or an MCP tool error), and a proposal
+  sent without its gaps is `PROPOSAL_MISMATCH`. The CLI reads a proposals file as the kernel
+  `TrackProposal`, so it carries `gaps` and accepts a gapped proposal whose origin lists them.
 
 The fixtures are `tests/kernel/test_tracking_gaps.py` (a car passing behind a parked truck keeps
 its track, a seed continued across an occlusion, a gap past `max_gap`, a trailing coast) and

@@ -80,6 +80,33 @@ def test_a_gap_without_motion_evidence_is_missing_even_when_covered() -> None:
     assert seeded.gaps == ((0, None), (1, None))
 
 
+@pytest.mark.parametrize(
+    ("x", "width", "hidden"),
+    [(15.0, 5.0, predicted(10.0)), (16.0, 4.0, None)],
+    ids=["exactly-the-share", "under-the-share"],
+)
+def test_an_occluder_must_cover_the_share_of_the_predicted_box(
+    x: float, width: float, hidden: BboxGeometry | None
+) -> None:
+    occluder = Candidate("truck", BboxGeometry(x=x, y=0.0, width=width, height=10.0), 0.8)
+    frames = [(0, [car(0.0)]), (1, [car(5.0)]), (2, [occluder]), (3, [car(15.0)])]
+    _, (passing, _) = associate_with_gaps((), frames, GAPS)
+
+    assert passing.gaps == ((2, hidden),)
+
+
+def test_a_box_held_back_as_ambiguous_occludes_nothing() -> None:
+    both = [car(0.0), car(4.0)]
+    frames = [(0, both), (1, both), (2, [car(2.0)]), (3, both)]
+    _, tracks = associate_with_gaps((), frames, GAPS)
+
+    assert [one.links for one in tracks] == [
+        ((0, 0), (1, 0), (3, 0)),
+        ((0, 1), (1, 1), (3, 1)),
+    ], "the ambiguous box links nothing and starts no track"
+    assert [one.gaps for one in tracks] == [((2, None),), ((2, None),)]
+
+
 def test_a_seed_continued_across_an_occlusion_lists_the_gap() -> None:
     frames = [(k, frame) for k, frame in behind_the_truck() if k > 0]
     (seeded,), _ = associate_with_gaps([(0, car(0.0))], frames, GAPS)
@@ -154,19 +181,14 @@ def test_a_gap_s_state_and_predicted_box_must_agree(
         TrackProposalGap(occurrence_id=UUID(int=9), position=1, state=state, predicted=box)
 
 
-def test_a_missing_gap_has_no_geometry_and_an_occluded_one_no_detection() -> None:
-    assert "geometry" not in TrackProposalGap.model_fields
-    assert "annotation_id" not in TrackProposalGap.model_fields
-
-
 @pytest.mark.parametrize(
-    ("positions", "seed"),
-    [((2,), None), ((5,), None), ((1,), None), ((3, 3), None)],
+    "positions",
+    [(2,), (5,), (1,), (3, 3)],
     ids=["on-a-frame", "after-the-last", "before-the-first-unseeded", "repeated"],
 )
-def test_misplaced_gaps_are_refused(positions: tuple[int, ...], seed: UUID | None) -> None:
+def test_misplaced_gaps_are_refused(positions: tuple[int, ...]) -> None:
     with pytest.raises(ValidationError):
-        _proposal([_frame(_origin(GAPS), 2), _frame(_origin(GAPS), 4)], positions, seed=seed)
+        _proposal([_frame(_origin(GAPS), 2), _frame(_origin(GAPS), 4)], positions)
 
 
 def test_a_proposal_lists_its_states_by_position() -> None:

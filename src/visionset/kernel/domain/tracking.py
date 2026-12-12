@@ -524,9 +524,9 @@ def associate_with_gaps(
     ``max_gap``: a gap the track never leaves, because it closed or the run
     ended, is dropped, so no gap lies after a track's last link. A gap frame is
     occluded when the track carries a velocity - at least two observations in its
-    ``motion_window``, a seed counting as one - and a box detected there, of any
-    class, covers at least ``occlusion_coverage`` of the box predicted there;
-    otherwise it is missing. Links are exactly :func:`associate_seeded`'s.
+    ``motion_window``, a seed counting as one - and a candidate kept there, of any
+    class and not held back as ambiguous, covers at least ``occlusion_coverage`` of
+    the box predicted there; otherwise it is missing. Links are exactly :func:`associate_seeded`'s.
 
     Raises:
         ValueError: as :func:`associate`.
@@ -606,7 +606,7 @@ def associate_with_gaps(
                 looks[track_index] = embedded[index]
         if coverage is not None:
             continuing = {track_index for track_index, _ in linked}
-            boxes = [candidates[index].box for index in unique]
+            boxes = [candidates[index].box for index in unique if index not in held]
             for track_index in still_open:
                 if track_index in continuing:
                     continue
