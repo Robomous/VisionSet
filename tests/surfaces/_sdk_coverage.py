@@ -166,8 +166,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     ),
     "EmbeddingService": _service(
         only={
+            "current": _EMBEDDING_NO_ADAPTER_YET,
             "embed": _EMBEDDING_NO_ADAPTER_YET,
+            "embed_confirmed": _EMBEDDING_NO_ADAPTER_YET,
             "list": _EMBEDDING_NO_ADAPTER_YET,
+            "listing": _EMBEDDING_NO_ADAPTER_YET,
             "read": _EMBEDDING_NO_ADAPTER_YET,
         }
     ),
