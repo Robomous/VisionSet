@@ -46,13 +46,14 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: The ceiling the counted part of a wheel may not cross, a guard rather than a
 #: budget. Everything but `ORT_PREFIX` is counted — see `MAX_ORT_BYTES`.
 #:
-#: That counted part is ~2.6 MB compressed today (the curated checkpoint manifests and
-#: their licence evidence are about 0.15 MB of it), so the headroom is about 1.04x —
-#: the UI and the format plugins have grown into most of it, and the next person
-#: to read this is likelier to be raising the number than reassured by it.
-#: It still fails loudly the day `node_modules/`, a fixture video or a `.venv`
-#: gets swept in, which is the failure this exists for and the one that is
-#: invisible in a directory listing.
+#: It exists for megabyte-sized accidents: a dependency tree, a test corpus, a
+#: virtualenv, a workspace. It carries about 5% headroom over the counted size
+#: (~3.06 MB compressed at 0.2.0), so ordinary feature work does not touch it and a
+#: pull request does not edit this line. It is re-based only during release
+#: preparation, to about 5% over the then-current size (#1809); CI's job summary
+#: reports the remaining headroom on every build.
+#:
+#: History of the per-pull-request bumps this replaced:
 #: Raised from 2752 to 2768 KiB for sequence-aware track proposals (#1585): the wheel measured
 #: 2826347 bytes, 8 KB over the old ceiling.
 #: Raised from 2768 to 2800 KiB for RTMPose pose proposals (#1506): the wheel measured 2852000
@@ -88,7 +89,7 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: Raised from 2992 to 3008 KiB for positive and negative examples (#1733): the change adds
 #: 7033 bytes to a wheel built without the UI, which puts the full wheel near 3065643 bytes,
 #: 1835 bytes over the old ceiling, from the example module and its service.
-MAX_WHEEL_BYTES = 3008 * 1024
+MAX_WHEEL_BYTES = 3136 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
@@ -98,7 +99,7 @@ MAX_WHEEL_BYTES = 3008 * 1024
 #: model on the user's machine, and the wheel is the only thing that serves the
 #: app. Folding it into `MAX_WHEEL_BYTES` would have meant raising that ceiling
 #: past 8 MB, which is the same as deleting it — the accidents it exists to catch
-#: are megabyte-sized. So the rest of the wheel is still held to 2.5 MB and this
+#: are megabyte-sized. So the rest of the wheel is still held to `MAX_WHEEL_BYTES` and this
 #: payload is bounded on its own, where a version bump that doubles it is a
 #: sentence about ONNX Runtime rather than a mystery about the wheel.
 ORT_PREFIX = "visionset/_static/ort/"
