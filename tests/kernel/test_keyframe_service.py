@@ -678,7 +678,7 @@ def test_a_snapshot_after_a_plain_read_is_not_detected(world: World) -> None:
         uow.read_snapshot()
 
 
-def test_a_replacement_label_from_another_batch_keeps_the_revision_and_changes_the_id(
+def test_a_model_label_cannot_replace_one_another_batch_judged_after_a_delete(
     world: World,
 ) -> None:
     first = world.clip(seeds=(0, 1, 2))
@@ -688,12 +688,10 @@ def test_a_replacement_label_from_another_batch_keeps_the_revision_and_changes_t
     (job_a,) = world.working(first.batch_id)
     (job_b,) = world.working(second.batch_id)
     judged = world.box(job_a, asset_id)
-    (before,) = world.keyframes.list(job_a.id, first.source_id)
 
     world.annotations.delete(job_b.id, [judged.id])
-    replacement = _pre_labeled(world, job_b, asset_id)
-    (after,) = world.keyframes.list(job_a.id, first.source_id)
+    with pytest.raises(AssetNotWritable, match="no other batch has judged"):
+        _pre_labeled(world, job_b, asset_id)
 
     assert world.progress(job_a, asset_id) is AssetProgress.ANNOTATED
-    assert after.annotation_id == replacement.id != before.annotation_id
-    assert after.revision == before.revision
+    assert world.keyframes.list(job_a.id, first.source_id) == []

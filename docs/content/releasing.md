@@ -67,6 +67,8 @@ It refuses an invalid fragment, a missing date, an empty `changelog.d/` and a ve
 has a section, and changes nothing when it does, so it cannot write a release twice. A fragment
 merged after assembly stays in `changelog.d/` for the next release. Published sections are never rewritten.
 
+Re-base `MAX_WHEEL_BYTES` in `tests/packaging/test_wheel.py` in the same pull request if the wheel job's summary shows the headroom has shrunk; the policy is in [CONTRIBUTING.md](../../CONTRIBUTING.md#the-wheel-size-ceiling).
+
 ### 2. Run the release checks
 
 Follow the [release gate](../../CONTRIBUTING.md#the-release-gate) and make sure CI is green for the
