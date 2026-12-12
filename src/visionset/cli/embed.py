@@ -24,6 +24,7 @@ from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.inference.siglip_embedder import DEFAULT_MODEL_ID, SiglipEmbedder
 from visionset.kernel.domain import (
     DEFAULT_REGION_EXTRACTION,
+    MAX_EMBEDDING_SUBJECTS,
     EmbeddingModel,
     EmbeddingOutcome,
     EmbeddingReport,
@@ -95,9 +96,7 @@ def _reader(service: WorkspaceService) -> Callable[[str], bytes]:
 
 def _one_selection(batch: UUID | None, assets: Sequence[UUID] | None) -> None:
     if (batch is None) == (not assets):
-        raise refused_input(
-            "name the assets to use with --asset, or a batch with --batch, not both"
-        )
+        raise refused_input("name either a batch with --batch or assets with --asset, and not both")
 
 
 def _asset_ids(
@@ -164,10 +163,11 @@ def embed_run(
 ) -> None:
     """Embed confirmed regions, and with --assets whole images, storing each vector.
 
-    A region is embedded only when a person has confirmed its asset; every other region is
-    reported excluded and nothing is stored for it. A vector already stored under the same
-    content, model and region rule is reused, never recomputed. Nothing is stored unless every
-    vector computed is valid. The weights must already be in the Hugging Face cache.
+    A region is embedded only when a person has confirmed its asset; the regions of other
+    assets are left out and not reported. A region with no pixels to crop is reported excluded.
+    A vector already stored under the same content, model and region rule is reused, never
+    recomputed. Each request to the model is stored only if every vector it computed is valid.
+    The weights must already be in the Hugging Face cache.
     """
     _one_selection(batch, asset)
     extraction = _extraction(context_margin, min_side, no_square, mask_outside)
@@ -190,14 +190,16 @@ def embed_run(
             ids = _asset_ids(service, batch, asset)
             if not ids:
                 raise EmbeddingInvalid("there is no image asset to embed")
-            report = embeddings.embed(
-                resolved.id,
-                [EmbeddingSubject.of_asset(one) for one in ids],
-                embedder.model,
-                embedder,
-                extraction,
-            )
-            outcomes.extend(report.outcomes)
+            subjects = [EmbeddingSubject.of_asset(one) for one in ids]
+            for start in range(0, len(subjects), MAX_EMBEDDING_SUBJECTS):
+                report = embeddings.embed(
+                    resolved.id,
+                    subjects[start : start + MAX_EMBEDDING_SUBJECTS],
+                    embedder.model,
+                    embedder,
+                    extraction,
+                )
+                outcomes.extend(report.outcomes)
     final = EmbeddingReport(outcomes=tuple(outcomes))
     if json_out:
         document(

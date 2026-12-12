@@ -117,7 +117,8 @@ and nothing is ever downloaded.
   converted to RGB. A region is exactly `RegionTarget.crop`: where the crop carries mask runs the
   pixels outside the region become mid grey (128), and a window that is not square is padded to a
   square with the same grey, centred. The checkpoint's image processor then resizes to 224 px and
-  normalises. A whole asset reaches the processor as it is. A window outside the image, a mask of
+  normalises. A whole asset reaches the processor as it is; decoding to 8-bit RGB clips 16-bit greyscale, as it
+  does for every provider. A window outside the image, a mask of
   another size than its window and bytes that do not decode are refusals, not crashes.
 - **The preprocessing hash** is the SHA-256 of the canonical JSON of the rules above (with a
   `scheme` version) and of the SHA-256 the curated manifest pins for the checkpoint's

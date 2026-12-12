@@ -52,8 +52,8 @@ visionset depth show|clear --project P --asset ASSET_ID
 visionset depth set FILE --project P --asset ASSET_ID [--convention z|ray] [--scale M --invalid-value N] [--source TEXT]
 visionset depth estimate CONNECTION --project P --asset ASSET_ID
 visionset depth export OUTPUT --project P --asset ASSET_ID
-visionset embed run --project P --batch BATCH_ID|--asset ASSET_ID... [--regions] [--assets] [--device DEVICE]
-visionset embed list --project P --batch BATCH_ID|--asset ASSET_ID...
+visionset embed run --project P --batch BATCH_ID|--asset ASSET_ID... [--regions] [--assets] [--model MODEL] [--device DEVICE] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
+visionset embed list --project P --batch BATCH_ID|--asset ASSET_ID... [--model MODEL] [--context-margin F] [--min-side N] [--no-square] [--mask-outside]
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
@@ -634,8 +634,9 @@ stored under the same content, model and region rule is `reused`; the output is 
 with `--json` the model identity and one outcome per subject. `--context-margin`, `--min-side`,
 `--no-square` and `--mask-outside` set the region rule, which is part of each region's key.
 `--device` is `cpu` by default; `--model` accepts only the curated `google/siglip2-base-patch16-224`.
-The weights are read from the local Hugging Face cache only, so a machine that has not run
-`visionset inference download` for that checkpoint is refused as not set up and nothing is stored.
+The weights are read from the local Hugging Face cache only: a SigLIP inference connection must
+exist first, and `visionset inference download CONNECTION` fetches the checkpoint. Without the
+cached files the command is refused as not set up and nothing is stored.
 `list` prints each vector an asset carries as `current` or `stale` under the model and region rule
 given, the same flags as `run`; a stale vector stays stored. The commands print no vector values.
 

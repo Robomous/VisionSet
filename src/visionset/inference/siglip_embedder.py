@@ -58,6 +58,7 @@ from visionset.kernel.errors import (
     CorruptMedia,
     EmbeddingInvalid,
     InferenceConnectionNotRunnable,
+    InferenceConnectionNotSetUp,
     WorkspaceCorrupt,
 )
 
@@ -68,8 +69,11 @@ DEFAULT_REVISION: Final = CURATED[0].model_revision
 IMAGE_BATCH: Final = 16
 """How many images go through the vision tower in one forward pass."""
 
+PIXEL_BUDGET: Final = 16_000_000
+"""Decoded pixels held before a forward pass, so a few huge images are not all held at once."""
+
 NEUTRAL: Final = (128, 128, 128)
-"""Mid grey, which the processor's ``(x - 0.5) / 0.5`` normalisation maps to zero."""
+"""Mid grey: the processor's ``(x - 0.5) / 0.5`` normalisation maps 128 to about 0.004, not 0."""
 
 PREPROCESSING_RULE: Final = {
     "scheme": "visionset.siglip-embedder.v1",
@@ -203,6 +207,11 @@ class SiglipEmbedder:
             revision=revision,
             preprocessing_hash=preprocessing_hash(model_id, revision),
         )
+        if classifier is not None and classifier.model_ref != f"{model_id}@{revision}":
+            raise InferenceConnectionNotRunnable(
+                f"the classifier given loads {classifier.model_ref}, not "
+                f"{model_id}@{revision}; an embedder runs the checkpoint it declares"
+            )
         self._classifier = classifier or SiglipClassifier(
             model_id, revision, device=device, precision=None
         )
@@ -228,16 +237,33 @@ class SiglipEmbedder:
                 f"this embedder produces {self._model.model_id}@{self._model.revision} "
                 "vectors under its own preprocessing; the request names another model identity"
             )
-        _, processor, model, device, _ = self._classifier.loaded()
+        processor, model, device = self._loaded()
         torch = imported("torch")
         pending: list[tuple[EmbeddingKey, Image.Image]] = []
+        held = 0
         for target in request.assets:
             for key, image in self._images(target):
                 pending.append((key, image))
-                if len(pending) == IMAGE_BATCH:
+                held += image.width * image.height
+                if len(pending) == IMAGE_BATCH or held >= PIXEL_BUDGET:
                     yield from self._flush(pending, processor, model, device, torch)
-                    pending = []
+                    pending, held = [], 0
         yield from self._flush(pending, processor, model, device, torch)
+
+    def _loaded(self) -> tuple[Any, Any, str]:
+        try:
+            _, processor, model, device, half = self._classifier.loaded()
+        except InferenceConnectionNotSetUp as exc:
+            raise InferenceConnectionNotSetUp(
+                f"{self._model.model_id}@{self._model.revision} is not in the Hugging Face "
+                "cache, and embedding never downloads it; create a SigLIP inference connection "
+                "for it, then run `visionset inference download <connection>`"
+            ) from exc
+        if half:
+            raise InferenceConnectionNotRunnable(
+                "the classifier given runs in half precision; embeddings are computed in float32"
+            )
+        return processor, model, device
 
     def _images(self, target: AssetTarget) -> Iterator[tuple[EmbeddingKey, Image.Image]]:
         label = f"asset {target.asset_id}"

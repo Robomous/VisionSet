@@ -32,11 +32,13 @@ class FakeEmbedder:
     """Stands for the SigLIP 2 driver: a vector is a function of the key, every call recorded."""
 
     requests: list[EmbeddingRequest] = []
+    constructed: list[dict[str, Any]] = []
     failure: Exception | None = None
 
     def __init__(self, read_content: Callable[[str], bytes], **options: Any) -> None:
         self.read_content = read_content
         self.options = options
+        type(self).constructed.append(options)
         self.model = MODEL
 
     def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
@@ -53,6 +55,7 @@ class FakeEmbedder:
 @pytest.fixture(autouse=True)
 def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> type[FakeEmbedder]:
     FakeEmbedder.requests = []
+    FakeEmbedder.constructed = []
     FakeEmbedder.failure = None
     monkeypatch.setattr(embed_command, "SiglipEmbedder", FakeEmbedder)
     return FakeEmbedder
@@ -232,3 +235,26 @@ def test_only_the_curated_checkpoint_is_embedded(
     name, batch, *_ = rig
     refusal = _refusal(root, "embed", "run", "-p", name, "--batch", batch, "--model", "acme/other")
     assert refusal["code"] == "INFERENCE_CONNECTION_NOT_RUNNABLE"
+
+
+def test_the_device_and_model_asked_for_reach_the_embedder(
+    root: Path, rig: tuple[str, str, str, str], fake_embedder: type[FakeEmbedder]
+) -> None:
+    name, batch, *_ = rig
+    ok(root, "embed", "run", "-p", name, "--batch", batch, "--device", "cuda:1")
+    assert fake_embedder.constructed == [
+        {"model_id": "google/siglip2-base-patch16-224", "device": "cuda:1"}
+    ]
+
+
+def test_more_whole_images_than_one_request_allows_are_embedded_in_turns(
+    root: Path,
+    rig: tuple[str, str, str, str],
+    fake_embedder: type[FakeEmbedder],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(embed_command, "MAX_EMBEDDING_SUBJECTS", 4)
+    name, batch, *_ = rig
+    done = _json(root, "embed", "run", "-p", name, "--batch", batch, "--assets")
+    assert done["computed"] == 6
+    assert [len(one.assets) for one in fake_embedder.requests] == [4, 2]

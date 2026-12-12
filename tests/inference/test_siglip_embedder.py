@@ -25,6 +25,7 @@ from visionset.inference.siglip_embedder import (
     SiglipEmbedder,
     preprocessing_hash,
 )
+from visionset.inference.siglip_provider import SiglipClassifier
 from visionset.kernel.domain import (
     EMBEDDING_TOLERANCE,
     AdmissionState,
@@ -330,17 +331,83 @@ def test_weights_missing_from_the_cache_are_a_refusal_and_nothing_is_downloaded(
     empty = tmp_path / "hub"
     empty.mkdir()
     monkeypatch.setattr(huggingface_hub.constants, "HF_HUB_CACHE", str(empty))
-    fetched: list[str] = []
+    import huggingface_hub.file_download as downloads
+    import huggingface_hub.hf_api as hub_api
 
-    def forbidden(*args: Any, **kwargs: Any) -> None:
-        fetched.append("download")
+    reached: list[str] = []
 
-    for name in ("hf_hub_download", "snapshot_download"):
-        monkeypatch.setattr(huggingface_hub, name, forbidden)
+    def forbidden(name: str) -> Any:
+        def call(*args: Any, **kwargs: Any) -> None:
+            reached.append(name)
+            raise OSError("no network in this test")
+
+        return call
+
+    for name in ("http_get", "get_hf_file_metadata", "xet_get", "_download_to_tmp_and_move"):
+        monkeypatch.setattr(downloads, name, forbidden(name))
+    monkeypatch.setattr(hub_api.HfApi, "model_info", forbidden("model_info"))
     embedder = SiglipEmbedder(lambda _: png(a_picture()))
 
-    with pytest.raises(InferenceConnectionNotSetUp):
+    with pytest.raises(InferenceConnectionNotSetUp) as refused:
         run(embedder, request(embedder, asset_key="asset"))
 
-    assert fetched == []
+    message = str(refused.value)
+    assert f"{MODEL_ID}@{REVISION}" in message
+    assert "visionset inference download" in message
+    assert "connection ''" not in message
+    assert reached == []
     assert list(empty.iterdir()) == []
+
+
+def test_a_classifier_for_another_checkpoint_is_refused_at_construction() -> None:
+    classifier = SiglipClassifier("acme/other", "2" * 40, device="cpu", precision=None)
+    with pytest.raises(InferenceConnectionNotRunnable, match="acme/other"):
+        SiglipEmbedder(lambda _: b"", classifier=classifier)
+
+
+def test_a_classifier_loaded_in_half_precision_is_refused() -> None:
+    embedder, _, model, _ = an_embedder()
+    classifier = embedder._classifier
+    tokenizer, processor, _, device, _ = classifier._loaded  # type: ignore[misc]
+    classifier._loaded = (tokenizer, processor, model, device, True)
+    with pytest.raises(InferenceConnectionNotRunnable, match="half precision"):
+        run(embedder, request(embedder, asset_key="asset"))
+
+
+# --- decoding and memory ------------------------------------------------------------------
+
+
+def test_an_image_is_turned_upright_by_its_exif_orientation() -> None:
+    sideways = Image.new("RGB", (40, 20), (255, 0, 0))
+    sideways.paste((0, 0, 255), (0, 0, 20, 20))
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    out = io.BytesIO()
+    sideways.save(out, format="JPEG", quality=100, subsampling=0, exif=exif)
+    embedder, recording, _, _ = an_embedder({"picture": out.getvalue()})
+
+    run(embedder, request(embedder, asset_key="asset"))
+
+    (seen,) = recording.seen
+    assert seen.size == (20, 40)
+
+
+@pytest.mark.parametrize("mode", ["P", "RGBA", "L"])
+def test_an_image_that_is_not_rgb_is_converted_to_rgb(mode: str) -> None:
+    embedder, recording, _, _ = an_embedder({"picture": png(a_picture().convert(mode))})
+    run(embedder, request(embedder, asset_key="asset"))
+    (seen,) = recording.seen
+    assert seen.mode == "RGB"
+
+
+def test_a_batch_is_flushed_once_the_pixels_held_reach_the_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    embedder, recording, _, _ = an_embedder()
+    monkeypatch.setattr(siglip_embedder, "PIXEL_BUDGET", WIDTH * HEIGHT * 2)
+    assets = tuple(AssetTarget(uuid4(), "picture", EmbeddingKey(f"a{i}"), ()) for i in range(5))
+
+    answers = list(embedder.embed(EmbeddingRequest(embedder.model, assets)))
+
+    assert [one.key for one in answers] == [f"a{i}" for i in range(5)]
+    assert [len(call) for call in recording.calls] == [2, 2, 1]
