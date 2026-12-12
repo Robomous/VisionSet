@@ -3,10 +3,13 @@
 Regenerate it with `uv run python tests/server/test_offers_fixture.py`.
 """
 
+import importlib
 import json
+import tempfile
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 from visionset.inference import runtime
 from visionset.inference.registry import registered
@@ -40,7 +43,14 @@ def build() -> str:
         devices=("cpu",),
     )
     drivers = registered().providers.values()
-    providers = [ProviderOut.of(driver, profile) for driver in drivers]
+    # An empty cache of its own, so the committed fixture never records what the
+    # machine that regenerated it happened to have downloaded.
+    constants = importlib.import_module("huggingface_hub.constants")
+    with (
+        tempfile.TemporaryDirectory() as empty,
+        mock.patch.object(constants, "HF_HUB_CACHE", str(Path(empty) / "hub")),
+    ):
+        providers = [ProviderOut.of(driver, profile) for driver in drivers]
     sam_revision = next(
         entry.model_revision
         for driver in drivers

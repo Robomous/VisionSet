@@ -46,10 +46,16 @@ def list_providers(providers: ProvidersDep) -> ProviderPage:
     at any revision, and an empty list is an ordinary answer from a driver that
     runs whatever it is pointed at.
 
-    A curated entry carries **no size**. What a download costs is
-    `GET /inference/download-size`, read live for the exact pair, because a
-    number frozen into a catalog would be a second answer to a question already
-    answered accurately.
+    Each curated entry carries `weights_cache`: what the shared Hugging Face
+    cache on this machine holds of its pinned revision, the same reading a
+    connection on that pair carries (`available`, `unverified`, `incomplete`,
+    `missing` or `damaged`), read offline on every listing and never stored.
+    Only `available` means every listed file is present; a partial snapshot is
+    `incomplete`. `bytes_needed` is what a set-up would still fetch: `0` when
+    `available`, null where local evidence cannot say. Both are null where this
+    server cannot look. The full published size of any pair is
+    `GET /inference/download-size`. Listing reads only the files of each
+    curated revision, never the network and never the rest of the cache.
 
     `runtime` is this machine's local inference runtime: platform, Python,
     installed package versions, a `tier` (`modern`, `legacy`, `unsupported` or

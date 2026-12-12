@@ -435,9 +435,9 @@ elsewhere, so it has no weights of its own.
 
 `setup_state` records that a workspace set a connection up. Whether its weights are usable *now*
 is a different question, because the cache belongs to the user and other workspaces and
-applications fill, prune and damage it. Every read of a local connection - REST, `visionset
-inference show|list --json`, the MCP tools and the browser - therefore carries `weights_cache`,
-read from the cache on this machine without a network and never stored:
+applications fill, prune and damage it. Every read of a local connection (REST, `visionset
+inference show|list --json`, MCP, the browser) and of a curated entry in `GET /inference/providers`
+carries `weights_cache`, read offline and never stored:
 
 | `status` | Means | Remedy |
 | --- | --- | --- |
@@ -448,10 +448,10 @@ read from the cache on this machine without a network and never stored:
 | `damaged` | An integrity check found files that do not match (`files_damaged`) | Download with repair |
 
 It also says how many bytes of the revision are present (`bytes_cached`) and, where the local
-listing states it, the revision's size (`bytes_total`). It is `null` for an `http` connection, and
-where the server cannot look: no local runtime, or a driver whose weights source does not report
-its cache. In the CLI table the `SETUP` column names it beside the state, such as
-`ready (cache: missing)`.
+listing states it, the revision's size (`bytes_total`); a curated entry adds `bytes_needed`, still
+to fetch (`null` if unknown). It is `null` for an `http` connection, and where the
+server cannot look: no local runtime, or a driver that does not report its cache.
+The CLI shows it in `SETUP`, and in `inference providers`' `CACHE` column.
 
 **A ready connection whose cache was evicted, emptied or changed says so, and recovers through
 explicit set-up.** Its `setup_state` stays `ready` - a connection is not edited behind its owner's

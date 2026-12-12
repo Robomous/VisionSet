@@ -73,6 +73,7 @@ from visionset.inference import (
     ConnectionReading,
     PreLabelPlan,
     ProposalSet,
+    curated_cache_of,
     legacy_capability,
     offers_for,
 )
@@ -104,6 +105,7 @@ from visionset.kernel.domain import (
     ClassificationGeometry,
     ClassSelectionAccounting,
     Cuboid3DGeometry,
+    CuratedModel,
     Dataset,
     DatasetChange,
     DatasetStats,
@@ -1808,6 +1810,39 @@ def offers(values: tuple[ServedCapability, ...]) -> list[shapes.Offer]:
     ]
 
 
+def curated_model(
+    value: Provider, entry: CuratedModel, profile: RuntimeProfile
+) -> shapes.CuratedModel:
+    """One checkpoint a driver offers by name, with what the shared cache holds of it."""
+    cache = curated_cache_of(value, entry)
+    return {
+        "provider_id": value.provider_id,
+        "model_id": entry.model_id,
+        "model_revision": entry.model_revision,
+        "family": entry.family,
+        "capability": legacy_capability(value.families[entry.family]).value,
+        "hint": entry.hint,
+        "access_note": entry.access_note,
+        "access_url": entry.access_url,
+        "runtime": runtime_decision(
+            catalog_decision(
+                value.provider_id,
+                entry.family,
+                profile=profile,
+                capability=legacy_capability(value.families[entry.family]).value,
+                model_id=entry.model_id,
+                revision=entry.model_revision,
+            )
+        ),
+        "admission": {
+            "state": entry.admission.state.value,
+            "reason": entry.admission.reason,
+        },
+        "weights_cache": None if cache is None else weights_cache(cache),
+        "bytes_needed": None if cache is None else cache.bytes_needed,
+    }
+
+
 def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
     """One installed inference driver: its families, and the checkpoints it offers by name.
 
@@ -1835,30 +1870,7 @@ def provider(value: Provider, profile: RuntimeProfile) -> shapes.Provider:
             family: offers(declared.offers) for family, declared in sorted(value.families.items())
         },
         "curated": [
-            {
-                "provider_id": value.provider_id,
-                "model_id": entry.model_id,
-                "model_revision": entry.model_revision,
-                "family": entry.family,
-                "capability": legacy_capability(value.families[entry.family]).value,
-                "hint": entry.hint,
-                "access_note": entry.access_note,
-                "access_url": entry.access_url,
-                "runtime": runtime_decision(
-                    catalog_decision(
-                        value.provider_id,
-                        entry.family,
-                        profile=profile,
-                        capability=legacy_capability(value.families[entry.family]).value,
-                        model_id=entry.model_id,
-                        revision=entry.model_revision,
-                    )
-                ),
-                "admission": {
-                    "state": entry.admission.state.value,
-                    "reason": entry.admission.reason,
-                },
-            }
+            curated_model(value, entry, profile)
             for entry in value.curated
             if entry.family in value.families
         ],

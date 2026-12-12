@@ -98,6 +98,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 41504955,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "small \u2014 640 px input, COCO only, the fastest D-FINE here",
@@ -108,6 +109,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 41504955,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -117,6 +126,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 78707165,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "medium \u2014 640 px input, COCO only",
@@ -127,6 +137,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 78707165,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -136,6 +154,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 125625933,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "large \u2014 640 px input, COCO only",
@@ -146,6 +165,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 125625933,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -155,6 +182,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 251626743,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "xlarge \u2014 640 px input, COCO only, the most accurate D-FINE here",
@@ -165,6 +193,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 251626743,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         }
       ],
@@ -201,6 +237,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 690305545,
           "capability": "text_detect",
           "family": "grounding-dino",
           "hint": "tiny \u2014 fastest, comfortable on a CPU",
@@ -211,6 +248,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 690305545,
+            "files_damaged": 0,
+            "files_expected": 8,
+            "files_missing": 8,
+            "status": "missing"
           }
         },
         {
@@ -220,6 +265,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 934347332,
           "capability": "text_detect",
           "family": "grounding-dino",
           "hint": "base \u2014 more accurate, wants a GPU",
@@ -230,6 +276,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 934347332,
+            "files_damaged": 0,
+            "files_expected": 7,
+            "files_missing": 7,
+            "status": "missing"
           }
         }
       ],
@@ -340,6 +394,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 621505532,
           "capability": "text_detect",
           "family": "owlv2",
           "hint": "OWLv2 base \u2014 960 px padded input, open-vocabulary boxes from class names",
@@ -350,6 +405,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 621505532,
+            "files_damaged": 0,
+            "files_expected": 8,
+            "files_missing": 8,
+            "status": "missing"
           }
         },
         {
@@ -359,6 +422,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 614574566,
           "capability": "text_detect",
           "family": "owlvit",
           "hint": "OWL-ViT base \u2014 768 px input, the faster and less accurate open-vocabulary boxes",
@@ -369,6 +433,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 614574566,
+            "files_damaged": 0,
+            "files_expected": 7,
+            "files_missing": 7,
+            "status": "missing"
           }
         }
       ],
@@ -421,6 +493,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 121932549,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "nano \u2014 384 px input, the fastest COCO detector here",
@@ -431,6 +504,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 121932549,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -440,6 +521,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 128510709,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "small \u2014 512 px input",
@@ -450,6 +532,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 128510709,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -459,6 +549,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 134818541,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "medium \u2014 576 px input",
@@ -469,6 +560,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 134818541,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -478,6 +577,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 135801589,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "large \u2014 704 px input, the most accurate COCO detector here",
@@ -488,6 +588,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 135801589,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -497,6 +605,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 134382472,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg nano \u2014 312 px input, the fastest COCO instance masks here",
@@ -507,6 +616,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 134382472,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -516,6 +633,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 134917008,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg small \u2014 384 px input",
@@ -526,6 +644,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 134917008,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -535,6 +661,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 142852968,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg medium \u2014 432 px input",
@@ -545,6 +672,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 142852968,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -554,6 +689,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 144923848,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg large \u2014 504 px input",
@@ -564,6 +700,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 144923848,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -573,6 +717,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 152533880,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg xlarge \u2014 624 px input",
@@ -583,6 +728,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 152533880,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -592,6 +745,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 154672000,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg 2xlarge \u2014 768 px input, the most accurate COCO instance masks here",
@@ -602,6 +756,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 154672000,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         }
       ],
@@ -654,6 +816,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 54368104,
           "capability": "box_suggest",
           "family": "rtmpose",
           "hint": "medium \u2014 17 COCO body keypoints per person box, 256x192 input, ONNX Runtime",
@@ -664,6 +827,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 54368104,
+            "files_damaged": 0,
+            "files_expected": 1,
+            "files_missing": 1,
+            "status": "missing"
           }
         }
       ],
@@ -700,6 +871,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 38932102,
           "capability": "point_suggest",
           "family": "sam",
           "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",
@@ -710,6 +882,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 38932102,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -719,6 +899,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 155915242,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "tiny \u2014 fastest, comfortable on a CPU",
@@ -729,6 +910,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 155915242,
+            "files_damaged": 0,
+            "files_expected": 5,
+            "files_missing": 5,
+            "status": "missing"
           }
         },
         {
@@ -738,6 +927,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 184312461,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "small \u2014 a little more accurate, still light",
@@ -748,6 +938,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 184312461,
+            "files_damaged": 0,
+            "files_expected": 5,
+            "files_missing": 5,
+            "status": "missing"
           }
         },
         {
@@ -757,6 +955,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 323483484,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "base-plus \u2014 the balanced default",
@@ -767,6 +966,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 323483484,
+            "files_damaged": 0,
+            "files_expected": 5,
+            "files_missing": 5,
+            "status": "missing"
           }
         },
         {
@@ -776,6 +983,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 897904604,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "large \u2014 the most accurate, wants a GPU",
@@ -786,6 +994,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 897904604,
+            "files_damaged": 0,
+            "files_expected": 5,
+            "files_missing": 5,
+            "status": "missing"
           }
         },
         {
@@ -795,6 +1011,7 @@
             "reason": "restricted: weights_license",
             "state": "denied"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam3_video",
           "hint": "wants a GPU",
@@ -805,6 +1022,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": null,
+            "files_damaged": 0,
+            "files_expected": null,
+            "files_missing": 0,
+            "status": "missing"
           }
         }
       ],
@@ -945,6 +1170,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 1539453393,
           "capability": "text_detect",
           "family": "siglip",
           "hint": "base \u2014 224 px input, zero-shot whole-image tags from class names",
@@ -955,6 +1181,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 1539453393,
+            "files_damaged": 0,
+            "files_expected": 7,
+            "files_missing": 7,
+            "status": "missing"
           }
         }
       ],
@@ -1081,6 +1315,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 632074599,
           "capability": "unprompted",
           "family": "tipsv2_dpt",
           "hint": "TIPSv2 B/14 DPT \u2014 metric depth in metres, trained indoors on NYU Depth V2 (0-10 m)",
@@ -1091,6 +1326,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 632074599,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         }
       ],
@@ -1125,6 +1368,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 241062177,
           "capability": "class_list",
           "family": "upernet.UperNetForSemanticSegmentation",
           "hint": "ConvNeXt tiny \u2014 512 px input, ADE20K's 150 scene classes as exclusive masks",
@@ -1135,6 +1379,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 241062177,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         },
         {
@@ -1144,6 +1396,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": 488523370,
           "capability": "class_list",
           "family": "upernet.UperNetForSemanticSegmentation",
           "hint": "ConvNeXt base \u2014 512 px input, the more accurate ADE20K semantic masks here",
@@ -1154,6 +1407,14 @@
             "code": null,
             "reason": null,
             "supported": true
+          },
+          "weights_cache": {
+            "bytes_cached": 0,
+            "bytes_total": 488523370,
+            "files_damaged": 0,
+            "files_expected": 3,
+            "files_missing": 3,
+            "status": "missing"
           }
         }
       ],

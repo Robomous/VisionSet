@@ -23,6 +23,7 @@ from visionset.inference import (
     MAXIMUM_CANDIDATES,
     ConnectionReading,
     Detection,
+    curated_cache_of,
     legacy_capability,
     offers_for,
 )
@@ -227,6 +228,28 @@ class AdmissionOut(BaseModel):
     reason: str | None
 
 
+class WeightsCacheOut(BaseModel):
+    """What the shared Hugging Face cache holds of one pinned snapshot, read offline."""
+
+    status: WeightsAvailability
+    files_expected: int | None
+    files_missing: int
+    files_damaged: int
+    bytes_cached: int
+    bytes_total: int | None
+
+    @classmethod
+    def of(cls, cache: WeightsCache) -> Self:
+        return cls(
+            status=cache.status,
+            files_expected=cache.files_expected,
+            files_missing=cache.files_missing,
+            files_damaged=cache.files_damaged,
+            bytes_cached=cache.bytes_cached,
+            bytes_total=cache.bytes_total,
+        )
+
+
 class CuratedModelOut(BaseModel):
     """A checkpoint a driver offers by name, and what it can be asked for."""
 
@@ -269,6 +292,14 @@ class CuratedModelOut(BaseModel):
     #: Whether this revision may be offered: a verdict beside the runtime decision,
     #: never folded into whether the model answers a question.
     admission: AdmissionOut
+    #: What the shared cache on this machine holds of this pinned revision, read
+    #: offline on every listing, the same reading `ConnectionOut.weights_cache`
+    #: carries. Null where the server cannot look: no local runtime, or a driver
+    #: whose weights source does not report its cache.
+    weights_cache: WeightsCacheOut | None
+    #: Bytes a set-up would still fetch: 0 when `available`, null where local
+    #: evidence cannot say (`unverified`, `damaged`, or no reading at all).
+    bytes_needed: int | None
 
     @classmethod
     def of(
@@ -277,8 +308,11 @@ class CuratedModelOut(BaseModel):
         capability: str,
         provider_id: str,
         profile: RuntimeProfile,
+        cache: WeightsCache | None = None,
     ) -> Self:
         return cls(
+            weights_cache=None if cache is None else WeightsCacheOut.of(cache),
+            bytes_needed=None if cache is None else cache.bytes_needed,
             provider_id=provider_id,
             model_id=entry.model_id,
             model_revision=entry.model_revision,
@@ -347,6 +381,7 @@ class ProviderOut(BaseModel):
                     legacy_capability(provider.families[entry.family]).value,
                     provider.provider_id,
                     profile,
+                    curated_cache_of(provider, entry),
                 )
                 for entry in provider.curated
                 if entry.family in provider.families
@@ -461,28 +496,6 @@ class IntegrityCheckOut(BaseModel):
             files_total=check.files_total,
             error=check.error,
             error_code=check.error_code,
-        )
-
-
-class WeightsCacheOut(BaseModel):
-    """What the shared Hugging Face cache holds of one pinned snapshot, read offline."""
-
-    status: WeightsAvailability
-    files_expected: int | None
-    files_missing: int
-    files_damaged: int
-    bytes_cached: int
-    bytes_total: int | None
-
-    @classmethod
-    def of(cls, cache: WeightsCache) -> Self:
-        return cls(
-            status=cache.status,
-            files_expected=cache.files_expected,
-            files_missing=cache.files_missing,
-            files_damaged=cache.files_damaged,
-            bytes_cached=cache.bytes_cached,
-            bytes_total=cache.bytes_total,
         )
 
 

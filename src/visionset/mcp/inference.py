@@ -239,9 +239,14 @@ def list_providers() -> shapes.ProviderListing:
     type onto what it can be asked for; `capability` on a curated entry is that
     family's. Curation guides and never restricts — any model id stays typeable.
 
-    An entry carries no size: call `model_download_size` for the exact pair. An
-    `access_note` and `access_url`, when present, say what must be cleared before
-    the weights can be fetched. Installing a driver downloads nothing.
+    Each entry's `weights_cache` is what the shared Hugging Face cache already
+    holds of its pinned revision, read offline (`available` only when every file
+    is present; `unverified`, `incomplete`, `missing` or `damaged` otherwise),
+    and `bytes_needed` is what a set-up would still fetch: 0 when available, null
+    where unknown. Both are null where this server cannot look. Call
+    `model_download_size` for the published size of any pair. An `access_note`
+    and `access_url`, when present, say what must be cleared before the weights
+    can be fetched. Installing a driver downloads nothing.
 
     `runtime` describes this machine's local inference runtime: platform, Python,
     package versions, `tier` (modern, legacy, unsupported or absent; only modern

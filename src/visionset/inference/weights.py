@@ -85,12 +85,15 @@ from visionset.kernel.domain import (
     ArtifactManifest,
     ConnectionSetupState,
     ConnectionType,
+    CuratedModel,
     DownloadSize,
     InferenceConnection,
     IntegrityCheck,
+    Precision,
     WeightDownload,
     WeightsAvailability,
     WeightsCache,
+    default_origin,
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
@@ -104,7 +107,7 @@ from visionset.kernel.errors import (
     WeightsIncomplete,
     WeightsUnverifiable,
 )
-from visionset.kernel.ports import WeightsSource
+from visionset.kernel.ports import Provider, WeightsSource
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 
 _logger: Final = logging.getLogger(__name__)
@@ -373,7 +376,33 @@ def weights_cache_of(connection: InferenceConnection) -> WeightsCache | None:
     """
     if connection.connection_type is not ConnectionType.LOCAL:
         return None
-    source = _source_if_it_can_be_resolved(connection)
+    return _inventory_of(_source_if_it_can_be_resolved(connection), connection)
+
+
+def curated_cache_of(provider: Provider, entry: CuratedModel) -> WeightsCache | None:
+    """What the shared cache holds of a curated entry's pinned revision, read offline.
+
+    Asked of the driver that declares the entry, through the same ``inventory`` a
+    connection on that pair would be read with, so a catalog row and the
+    connection created from it never disagree. Bounded to that one revision's
+    files: no network, and no scan of the rest of the cache.
+    """
+    # Never stored. Device and precision only satisfy the kernel's rules for a
+    # local connection; an inventory reads the model id and revision alone.
+    offered = InferenceConnection(
+        name=f"{provider.provider_id}/{entry.model_id}",
+        connection_type=ConnectionType.LOCAL,
+        device="cpu",
+        precision=Precision.FP32,
+        model_id=entry.model_id,
+        model_revision=entry.model_revision,
+        provider_id=provider.provider_id,
+        origin=default_origin(ConnectionType.LOCAL),
+    )
+    return _inventory_of(provider, offered)
+
+
+def _inventory_of(source: object, connection: InferenceConnection) -> WeightsCache | None:
     if not isinstance(source, _Inventoried):
         return None
     try:

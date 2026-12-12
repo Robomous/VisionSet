@@ -291,6 +291,8 @@ def test_the_listing_uses_the_envelope_like_every_other_collection(
                             "state": "unreviewed",
                             "reason": "no admission evidence is recorded",
                         },
+                        "weights_cache": None,
+                        "bytes_needed": None,
                     }
                 ],
             }
