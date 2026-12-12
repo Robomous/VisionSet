@@ -50,7 +50,7 @@ data of a file whose markers it cannot account for.
   has moved and the other has not.
 - **`_visionset_meta` stays one row**, `id = 1`, with an integer `format_version`, for every build,
   legacy and managed alike.
-- **A merged revision is never edited**, for the reason a merged legacy migration is never
+- **A revision is immutable once merged to `main`**, not only once released, for the reason a merged legacy migration is never
   edited today: a workspace stamped at it will never run it again.
 
 Why `L + 1` for the baseline, although it changes no schema: the format is the only marker a
@@ -184,7 +184,8 @@ For an open that has to upgrade:
 6. `BEGIN IMMEDIATE`, taking the write lock before reading anything the decision rests on;
 7. read the markers again. If they are now this build's head, commit nothing. If they differ in
    any other way from what step 1 read, roll back and refuse with `WORKSPACE_BUSY`: what would be
-   upgraded is not what was rehearsed and backed up, and opening again starts from step 1;
+   upgraded is not what was rehearsed and backed up. There is no automatic restart; opening again
+   starts from step 1;
 8. run what is pending: the missing legacy steps and the bridge for a legacy file, then the
    revisions up to the head, with `alembic_version` and `format_version` written as
    [below](#ownership-of-the-transaction);
@@ -291,10 +292,10 @@ says what the restored copy is. `P` is a pre-Alembic build's highest format.
 | Crash mid-upgrade | the uncommitted schema is discarded and a table-less file is left: **empty** (today) | never starts | SQLite discards the uncommitted transaction: still **legacy**; backup kept; the next open repeats rehearsal, backup and upgrade | the same: still **behind** | nothing to interrupt | never starts | never starts |
 | Concurrent open | two `init`s: one wins; the other is refused `WORKSPACE_ALREADY_EXISTS` or `WORKSPACE_NOT_EMPTY` and removes nothing | both refused | the writer exclusion admits one upgrade; the other is refused `WORKSPACE_BUSY`, or, arriving after the commit, finds the head and writes nothing | the same | both open; at most one WAL switch | both refused | both refused |
 
-An upgrade must also not commit under a process that already has the workspace open on the older
-schema, such as a running server; that is part of #1863's exclusion, and where it cannot be
-obtained the open is refused `WORKSPACE_BUSY` with nothing migrated. An open at the head takes no
-exclusion, as today.
+An upgrade is refused `WORKSPACE_BUSY`, with nothing migrated, while another process - a running
+server, a long CLI command - has the workspace open. The exclusion is #1863's, and so is how
+another process is detected on SQLite ([follow-up notes](#follow-up-notes-for-the-blocked-issues)).
+An open at the head takes no exclusion, as today.
 
 ## Cutover
 
@@ -328,17 +329,29 @@ exclusion, as today.
   PostgreSQL has and MySQL does not (its DDL commits implicitly), so a future engine without it
   cannot meet this contract as written.
 
-## Conservative defaults
+## Decisions
 
-Four choices here are the cautious option rather than a settled preference. Changing one is an
-amendment to this page, not an implementation detail:
+Recorded with this page ([#1859](https://github.com/Robomous/VisionSet/issues/1859)). Changing one
+is an amendment to this page, not an implementation detail. The three marked *decided default*
+are settled for 0.3.0 too; their wording, and anything else #1862 and #1863 implement, may be
+refined there without amending this page.
 
-- the baseline maps to `L + 1`, contiguous with the legacy numbers, rather than to a visibly
-  separate range;
-- an inconsistent workspace is refused, with no repair offered, automated or guided;
-- every legacy generation, from the 0.0.1b1 stamp of 12 onward, keeps opening directly;
-- refusals reuse the existing codes, and their messages keep today's shape: what was found, that
-  nothing changed, and which build to use.
+- **The first managed format is 41**, `L + 1`, contiguous with the legacy numbers: the fence an
+  older build reads needs only to be one above everything it knows.
+- **0.3.0 opens every legacy generation directly**, 0.0.1b1 and 0.0.1b2 (stamp 12 of the earlier
+  numbering), 0.1.0 and 0.2.0 included: a workspace written by one release opens in every later
+  one ([compatibility](../../compatibility.md#persistence)).
+- **An upgrade is refused `WORKSPACE_BUSY` while another process has the workspace open**: a
+  process holding the older schema in mind must not see it change underneath it.
+- **A revision is immutable once merged to `main`**: builds of `main` write workspaces too, and a
+  workspace stamped at a revision never runs it again.
+- **An inconsistent workspace is refused, with no guided repair** (decided default): a repair
+  would have to guess which marker is right, and the verified backup is the way back.
+- **Refusal messages keep today's shape** (decided default): what was found, that nothing
+  changed, and which build to use; #1862 and #1863 may refine the wording.
+- **Markers that changed under the lock refuse the upgrade `WORKSPACE_BUSY`, with no automatic
+  restart** (decided default): the rehearsal and backup describe a state that no longer exists,
+  and opening again redoes both.
 
 ## What this gives the blocked issues
 
@@ -351,6 +364,40 @@ amendment to this page, not an implementation detail:
 | #1864 | The room described at the end of [cutover](#cutover). |
 | #1866 | One head, a linear chain, a total and contiguous mapping, merged revisions immutable, and schema equality at every revision. |
 | #1867 | Every cell of [transitions](#transitions) that an installed wheel can reach, comparing both markers. |
+
+## Follow-up notes for the blocked issues
+
+Notes for the issues that implement this contract. They are not part of #1859 and prescribe no
+implementation beyond the contract above; each issue may meet a clause another way.
+
+- **#1860**
+  - a test in which the second of two pending revisions fails, reading the database to find the
+    first revision's changes and both markers rolled back;
+  - an import contract keeping `alembic`, and ideally `sqlalchemy`, inside the persistence
+    adapter; today only the shared libraries are kept away from `sqlalchemy`;
+  - a check that no revision imports `_tables`, the mappers or the domain.
+- **#1861**
+  - a test pinning L from the legacy list, never a literal, and the baseline at
+    `MIGRATIONS[-1].version + 1`;
+  - mapping tests: total over the packaged chain, one head, contiguous from `L + 1`, and the
+    head's format equal to `latest_format_version`.
+- **#1862**
+  - classification tests for rules a to j and c2: several `_visionset_meta` rows (today an
+    untranslated error), several `alembic_version` rows, zero or several `workspace` rows, an
+    unknown revision at a known format, and a file without `alembic_version` stamped above L;
+  - a test that a table rebuild keeps the expression and partial indexes.
+- **#1863**
+  - **open point:** a way to detect, on SQLite, that another process has the workspace open, so
+    an upgrade can be refused `WORKSPACE_BUSY` before it writes; WAL readers do not block a
+    writer, so the write lock alone does not say it;
+  - the writer exclusion obtained before the backup, `BEGIN IMMEDIATE`, and the marker re-check;
+  - the at-head schema check moved before the journal-mode switch, the schema check inside the
+    transaction, and the `workspace`-row check moved into classification;
+  - `init` requiring a table-less file under the lock, and a refused `init` removing nothing;
+  - optionally, the revision id recorded in the backup manifest beside the format.
+- **#1864**: the transactional-DDL capability as a condition for any future engine.
+- **#1868**: the `migrations.py` module docstring and the persistence page, which say there is no
+  Alembic, rewritten once the cutover lands.
 
 ## What this forbids
 
