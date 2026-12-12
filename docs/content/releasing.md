@@ -243,6 +243,7 @@ change to the commit restarts it. Each step names what a pass means.
 | 7 | Browser model | `VISIONSET_WEBGPU=1 VISIONSET_REQUIRE_WEBGPU=1 VISIONSET_REQUIRE_BROWSER_MODELS=1 pnpm --filter @visionset/browser-inference test:browser` | Both execution providers pass; without them the matching claim is dropped ([evidence](inference.md#browser-execution-evidence)) |
 | 8 | Plugins | `bash scripts/check.sh agent-plugins` | The bundle contract tests pass; the install paths of each client are rechecked from [the plugin guide](../../agent-plugins/README.md#install) |
 | 9 | Documentation | `uv run pytest tests/docs tests/formats/test_support_matrix_doc.py`, `pnpm test` (the link and sidebar gates) and `bash scripts/check.sh docs` | The links, the sidebar and the built site resolve; the [support matrix](support-matrix.md) pinned commit and version are advanced to the candidate |
+| 10 | Sequence and curation workflows | `uv run pytest tests/examples/test_sequence_workflow.py tests/examples/test_curation_reports_read_only.py tests/docs/test_executable_examples.py` | Review, stale rejection, cancellation and the curation reports' read-only behavior pass, and the documented examples run. Every [support tier](surfaces.md#support-tiers) cell matches the candidate: each `unavailable` cell names its open issue or says that no issue tracks it yet, and each `pending` cell has landed and changed tier or is still marked pending |
 
 Steps 5 to 7 need downloaded weights and, for GPU and WebGPU claims, that hardware. They are not in
 CI. A step that cannot run is recorded as not run, and the claim it supports is dropped from the
@@ -323,6 +324,9 @@ The announcement is written after step 6 passes, from the published artifacts. I
 - The exact version, in its PyPI and npm spellings, and the tag.
 - The channel: stable or prerelease, and the npm dist-tag it was published under.
 - A link to the [support matrix](support-matrix.md) for what it supports.
+- Each sequence and curation capability labelled `supported`, `experimental` or `unavailable`,
+  in the words and with the meanings of the [support tiers](surfaces.md#support-tiers), with the
+  issue each `unavailable` one cites. A `pending` cell is announced as pending, never as supported.
 - The known limitations, linked from [limitations](limitations.md), including any gate whose evidence
   records a limit.
 - The upgrade note: the workspace format and migration behavior from the previous version, and any
