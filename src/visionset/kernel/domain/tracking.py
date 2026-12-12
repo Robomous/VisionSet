@@ -67,6 +67,9 @@ MAX_DETECTIONS_PER_FRAME: Final = 100
 MAX_ASSOCIATION_GAP: Final = 30
 """The longest run of positions a track may be missing from and still continue."""
 
+MAX_TRACK_SEEDS: Final = 32
+"""The most reviewed boxes one run continues."""
+
 TRACK_PROPOSAL_JOB_TYPE: Final = "annotation.track_proposal"
 """The background job that runs a tracking workflow over one sequence range of one job."""
 
@@ -336,14 +339,28 @@ class TrackSeed(BaseModel):
     track_id: UUID | None = None
 
 
+def require_seed_count(count: int) -> None:
+    """Refuse more seeds than one run continues.
+
+    Raises:
+        InvalidSequenceRange: ``count`` is over :data:`MAX_TRACK_SEEDS`.
+    """
+    if count > MAX_TRACK_SEEDS:
+        raise InvalidSequenceRange(
+            f"{count} seeds were named and one run continues at most {MAX_TRACK_SEEDS}"
+        )
+
+
 def require_seeds(sequence: SequenceRange, seeds: Sequence[TrackSeed]) -> None:
     """Refuse seeds a run over ``sequence`` cannot continue, each once.
 
     Raises:
         KeyframeSourceMismatch: a seed is an occurrence of another source.
-        InvalidSequenceRange: a seed is outside the range.
+        InvalidSequenceRange: a seed is outside the range, or there are more
+            than :data:`MAX_TRACK_SEEDS`.
         AnnotationAlreadyObserved: two seeds name one annotation, or one track.
     """
+    require_seed_count(len(seeds))
     annotations: set[UUID] = set()
     tracks: set[UUID] = set()
     for seed in seeds:
@@ -375,6 +392,30 @@ def require_seeds(sequence: SequenceRange, seeds: Sequence[TrackSeed]) -> None:
 def seeded_after(seeds: Sequence[TrackSeed]) -> int | None:
     """The position a seeded run proposes after: its last seed's. ``None`` when unseeded."""
     return max((seed.keyframe.position for seed in seeds), default=None)
+
+
+def require_seeds_reach(
+    seeds: Sequence[TrackSeed], first: int | None, parameters: AssociationParameters
+) -> None:
+    """Refuse a seed association would close before ``first``, the run's first frame.
+
+    A seed more than ``max_gap`` positions short of it could continue nothing, so
+    it is refused rather than dropped unseen. ``None``: the run has no frame.
+
+    Raises:
+        InvalidSequenceRange: a seed is that far before ``first``.
+    """
+    if first is None:
+        return
+    for seed in seeds:
+        position = seed.keyframe.position
+        if first - position - 1 > parameters.max_gap:
+            raise InvalidSequenceRange(
+                f"seed {seed.keyframe.annotation_id} is at position {position}, more than "
+                f"max_gap {parameters.max_gap} positions before the run's first frame at "
+                f"{first}; a run starts after its last seed, so seed nearby positions or "
+                "track them in separate runs"
+            )
 
 
 class TrackProposalOrigin(BaseModel):

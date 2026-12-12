@@ -104,6 +104,10 @@ def test_box_ids_are_fixed_by_their_derivation() -> None:
     assert track_frame_annotation_id(wider, **arguments) == first  # type: ignore[arg-type]
     elsewhere = {**arguments, "occurrence_id": UUID(int=6)}
     assert track_frame_annotation_id(origin, **elsewhere) != first  # type: ignore[arg-type]
+    # Fixed before seeds existed: an unseeded run's track ids are unchanged by them.
+    assert track_proposal_id(
+        origin, label_class="car", annotation_ids=[UUID(int=7), UUID(int=8)]
+    ) == UUID("85c3a916-afab-5d16-9d47-7540e0cdb407")
 
 
 def test_two_same_class_tracks_born_together_do_not_depend_on_answer_order() -> None:

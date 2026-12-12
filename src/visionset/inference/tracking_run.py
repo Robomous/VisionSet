@@ -93,6 +93,7 @@ def record_tracking_run(
         prompt=prompt,
         pool=resolved,
         seeds=seeds,
+        parameters=chosen,
     )
     queue = workspace.job_queue
     row = queue.add_live(

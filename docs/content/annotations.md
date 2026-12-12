@@ -843,17 +843,22 @@ the kernel and inference layer (`propose_tracks`, `record_tracking_run`) and in 
 `PROPOSAL_MISMATCH`. The run passes the same runtime admission as an unseeded one.
 
 - **A seed is read again.** `TrackService.seeds` applies every
-  [keyframe rule](#keyframes-a-judged-annotation-at-an-occurrence) from one snapshot and refuses a
-  label changed since it was read (`PROPOSAL_STALE`), one that is not an axis-aligned box
-  (`TRACK_GEOMETRY_MISMATCH`), a seed of another source (`KEYFRAME_SOURCE_MISMATCH`) or outside
-  the range (`INVALID_SEQUENCE_RANGE`), and two seeds naming one annotation or one track
-  (`ANNOTATION_ALREADY_OBSERVED`). A seed no track observes must also be one a new track may
-  observe, as `start` requires. A seed of a class the run does not ask is continued by nothing.
+  [keyframe rule](#keyframes-a-judged-annotation-at-an-occurrence) from one snapshot. The keyframe
+  must describe its label exactly: another class than the label's, or a class the run does not
+  ask the detector for, is `KEYFRAME_CLASS_MISMATCH`; a label changed since it was read, or a
+  keyframe naming another position, asset or geometry type, is `PROPOSAL_STALE`. It refuses a
+  label that is not an axis-aligned box (`TRACK_GEOMETRY_MISMATCH`), a seed of another source
+  (`KEYFRAME_SOURCE_MISMATCH`), a seed outside the range or more than 32 seeds
+  (`INVALID_SEQUENCE_RANGE`), and two seeds naming one annotation or one track, or a label a track
+  observes at another occurrence of the same asset (`ANNOTATION_ALREADY_OBSERVED`). A seed no track
+  observes must also be one a new track may observe, as `start` requires.
 - **Forward only, after the last seed.** Each seed is a track open before the first frame, with
   its box as the last one, so it wins a tie against a new detection and continues under the
   ordinary association rule, `max_gap` included. The run covers the occurrences after the last
   seed's position, bounded by the range and stopped by the first frame somebody worked, as any run
-  is. Detections no seed continues still start tracks of their own.
+  is. A seed more than `max_gap` positions before that first frame could continue nothing, so it
+  is refused (`INVALID_SEQUENCE_RANGE`) rather than dropped: seed nearby positions, or track far
+  apart ones in separate runs. Detections no seed continues still start tracks of their own.
 - **The seed is never proposed or written.** A continuing proposal names its seed (`seed`, the
   annotation id) and observes only the frames after it. The origin records every seed - its
   keyframe, its box and the track observing it - so each id is derived from them; an unseeded
@@ -863,8 +868,9 @@ the kernel and inference layer (`propose_tracks`, `record_tracking_run`) and in 
   proposal counts in `already_accepted`. A seed nobody observed starts a track under the
   proposal's id, observing the seed and then the frames. The seed's label is not edited either way.
 - **Refused at acceptance**, all or none: a seed whose label, occurrence or observing track
-  changed since the run, or whose track has observed one of the frames since
-  (`PROPOSAL_STALE`), two selected proposals continuing one seed or a proposal
+  changed since the run, whose track now observes it at another occurrence, or whose track has
+  observed one of the frames since (`PROPOSAL_STALE`); a seed whose label, or whose track, is of
+  another class than the proposal (`TRACK_CLASS_MISMATCH`); two selected proposals continuing one seed or a proposal
   stripped of its seed or given another class (`PROPOSAL_MISMATCH`), and every refusal of an
   unseeded acceptance - a frame that gained a label since the run is `PROPOSAL_STALE`.
 

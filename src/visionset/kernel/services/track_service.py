@@ -23,7 +23,7 @@ nothing else.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Iterable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
@@ -58,6 +58,7 @@ from visionset.kernel.domain import (
     TrackSeed,
     TrackStatus,
     annotation_revision,
+    require_seed_count,
     require_seeds,
     seed_of,
     track_geometry_kind,
@@ -72,6 +73,7 @@ from visionset.kernel.errors import (
     FrameOccurrenceNotFound,
     InvalidAnnotation,
     InvalidName,
+    KeyframeClassMismatch,
     KeyframeSourceMismatch,
     LabelClassNotInSchema,
     ObservationNotFound,
@@ -190,15 +192,22 @@ class TrackService:
         return TrackProposalRun(row.id, TrackProposalSet.model_validate(found))
 
     def seeds(
-        self, job_id: UUID, sequence: SequenceRange, keyframes: Sequence[Keyframe]
+        self,
+        job_id: UUID,
+        sequence: SequenceRange,
+        keyframes: Sequence[Keyframe],
+        *,
+        classes: Collection[str] | None = None,
     ) -> tuple[TrackSeed, ...]:
         """The seeds a tracking run of the job over ``sequence`` continues, read from one snapshot.
 
         Each keyframe is named as :class:`KeyframeService` read it and read again
         here: its annotation must still be at its occurrence, judged in this job,
-        of the revision named, and an axis-aligned box. A seed nobody observes
-        must also be one a new track may observe, as :meth:`start` requires. Each
-        seed records the track observing it now. Nothing is written.
+        exactly as the keyframe says, and an axis-aligned box, of one of
+        ``classes`` when they are given. A seed nobody observes must also be one a
+        new track may observe, as :meth:`start` requires; a seed a track observes
+        must be observed at its own occurrence. Each seed records the track
+        observing it now. Nothing is written.
 
         Raises:
             JobNotFound: no such job in this workspace.
@@ -212,12 +221,18 @@ class TrackService:
             AssetNotJudged: a keyframe's asset is ``unannotated`` or ``pre_labeled``.
             AssetNotWritable: a keyframe's asset was skipped, or, for a seed no
                 track observes, its labeling is over.
-            ProposalStale: a keyframe's label changed since it was read.
+            KeyframeClassMismatch: a keyframe names another class than its label's,
+                or its label is of a class not in ``classes``.
+            ProposalStale: a keyframe's label, position, asset or geometry type is
+                not what the keyframe says: it changed since it was read.
             TrackGeometryMismatch: a keyframe's label is not an axis-aligned box,
                 which is all association continues.
-            InvalidSequenceRange: a keyframe is outside ``sequence``.
-            AnnotationAlreadyObserved: two keyframes name one annotation, or one track.
+            InvalidSequenceRange: a keyframe is outside ``sequence``, or there are
+                more than :data:`MAX_TRACK_SEEDS`.
+            AnnotationAlreadyObserved: two keyframes name one annotation, or one
+                track, or a keyframe's label is observed at another occurrence.
         """
+        require_seed_count(len(keyframes))
         with self._workspace.unit_of_work() as uow:
             uow.read_snapshot()
             job = self._jobs.require_job(uow, job_id)
@@ -239,7 +254,25 @@ class TrackService:
                     )
                 annotation = self._annotations.require_annotation(uow, keyframe.annotation_id)
                 require_keyframe_at_occurrence(job, occurrence, annotation)
-                if annotation_revision(annotation) != keyframe.revision:
+                current = Keyframe(
+                    source_id=occurrence.source_id,
+                    occurrence_id=occurrence.id,
+                    position=occurrence.position,
+                    asset_id=occurrence.asset_id,
+                    annotation_id=annotation.id,
+                    label_class=annotation.label_class,
+                    geometry_type=annotation.geometry.type,
+                    revision=annotation_revision(annotation),
+                )
+                if keyframe.label_class != current.label_class or (
+                    classes is not None and current.label_class not in classes
+                ):
+                    raise KeyframeClassMismatch(
+                        f"annotation {annotation.id} is {current.label_class!r}; the keyframe "
+                        f"names {keyframe.label_class!r}"
+                        + ("" if classes is None else f" and the run asks {sorted(classes)}")
+                    )
+                if keyframe != current:
                     raise ProposalStale(
                         f"annotation {annotation.id} changed since keyframe "
                         f"{keyframe.occurrence_id} was read; read the keyframe again"
@@ -252,18 +285,14 @@ class TrackService:
                 observed = uow.observation_of(annotation.id)
                 if observed is None:
                     require_judged_at_occurrence(job, occurrence, annotation)
+                elif observed.occurrence_id != occurrence.id:
+                    raise AnnotationAlreadyObserved(
+                        f"annotation {annotation.id} is observed by track {observed.track_id} at "
+                        f"occurrence {observed.occurrence_id}, not at occurrence {occurrence.id}"
+                    )
                 seeds.append(
                     TrackSeed(
-                        keyframe=Keyframe(
-                            source_id=occurrence.source_id,
-                            occurrence_id=occurrence.id,
-                            position=occurrence.position,
-                            asset_id=occurrence.asset_id,
-                            annotation_id=annotation.id,
-                            label_class=annotation.label_class,
-                            geometry_type=annotation.geometry.type,
-                            revision=annotation_revision(annotation),
-                        ),
+                        keyframe=current,
                         geometry=annotation.geometry,
                         track_id=None if observed is None else observed.track_id,
                     )
@@ -841,7 +870,8 @@ class TrackService:
             AssetNotJudged: a frame is ``pre_labeled``, whose labels nobody has judged,
                 or a seed's asset is no longer judged in this job.
             AnnotationAlreadyObserved: a stored box is observed by another track.
-            TrackClassMismatch: a stored box's class is no longer the track's.
+            TrackClassMismatch: a stored box's class is no longer the track's, or a
+                seed's label or its track is of another class than the proposal.
             InvalidAnnotation: a box does not satisfy the pinned version.
             StaleWrite: an asset moved between this call's read and its write.
         """
@@ -945,10 +975,23 @@ class TrackService:
             or annotation.asset_id != keyframe.asset_id
             or annotation_revision(annotation) != keyframe.revision
             or (None if observed is None else observed.track_id) != seed.track_id
+            or (observed is not None and observed.occurrence_id != occurrence.id)
         ):
             raise ProposalStale(
                 f"seed {keyframe.annotation_id} at position {keyframe.position} changed since "
                 "these tracks were proposed; propose again"
+            )
+        if seed.track_id is not None:
+            track = self._require_track(uow, seed.track_id)
+            if track.label_class != proposal.label_class:
+                raise TrackClassMismatch(
+                    f"track {track.id} is {track.label_class!r} and the proposed continuation "
+                    f"is {proposal.label_class!r}"
+                )
+        if annotation.label_class != proposal.label_class:
+            raise TrackClassMismatch(
+                f"seed {annotation.id} is {annotation.label_class!r} and the proposed track is "
+                f"{proposal.label_class!r}"
             )
         require_keyframe_asset(job, occurrence.asset_id)
         if seed.track_id is None:

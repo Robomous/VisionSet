@@ -58,6 +58,7 @@ from visionset.kernel.domain import (
     occurrences_in,
     open_run,
     require_image,
+    require_seeds_reach,
     require_supported_mode,
     seeded_after,
     track_frame_annotation_id,
@@ -110,6 +111,7 @@ def plan_tracks(
     prompt: ModelCapability | None = None,
     pool: ProviderPool | None = None,
     seeds: Sequence[Keyframe] = (),
+    parameters: AssociationParameters | None = None,
 ) -> TrackingPlan:
     """What a tracking run of that connection over that range would ask, refused up front.
 
@@ -118,10 +120,10 @@ def plan_tracks(
     somebody did, or a model's
     unjudged labels, are a boundary association never crosses.
 
-    ``seeds`` are reviewed keyframes inside the range, read as
-    :meth:`~visionset.kernel.services.TrackService.seeds` reads them. A seeded run
-    starts after its last seed instead; a seed of a class the run does not ask is
-    continued by nothing.
+    ``seeds`` are reviewed keyframes inside the range, of classes the run asks,
+    read as :meth:`~visionset.kernel.services.TrackService.seeds` reads them. A
+    seeded run starts after its last seed instead, and each seed must lie within
+    ``parameters.max_gap`` of the run's first frame.
 
     Raises:
         TrackingModeUnsupported: ``mode`` is named but not served.
@@ -138,7 +140,8 @@ def plan_tracks(
         SourceNotSequence: the source is not a sequence.
         UnsupportedMedia: the source is a point-cloud sequence, which has no pixels.
         InvalidSequenceRange: an end is not a held position, the range is too
-            long, or a seed is outside it.
+            long, or a seed is outside it, too far before the run's first frame,
+            or one too many.
         WorkspaceCorrupt: the batch is open but pinned no schema version.
         SchemaHasNoDetectableClass: no class of the pinned schema can be asked.
         Every refusal of :meth:`~visionset.kernel.services.TrackService.seeds`.
@@ -169,13 +172,18 @@ def plan_tracks(
     occurrences = occurrences_in(sources.occurrences(source.id), sequence)
     schema = require_detectable_schema(workspace, batch, offers.produces, offers.tasks)
     plan = plan_for(schema, offers)
-    read = TrackService(workspace).seeds(job.id, sequence, seeds) if seeds else ()
+    read = (
+        TrackService(workspace).seeds(job.id, sequence, seeds, classes=plan.asked) if seeds else ()
+    )
     after = seeded_after(read)
     if after is not None:
         occurrences = tuple(one for one in occurrences if one.position > after)
     with workspace.unit_of_work() as uow:
         labeled = {one.asset_id for one in occurrences if uow.annotations.list(one.asset_id)}
     run = open_run(occurrences, jobs.get(job.id).progress, labeled)
+    require_seeds_reach(
+        read, run.frames[0].position if run.frames else None, parameters or AssociationParameters()
+    )
     ingest = IngestService(workspace)
     assets: dict[UUID, Asset] = {}
     for occurrence in run.frames:
@@ -242,6 +250,7 @@ def propose_tracks(
         prompt=prompt,
         pool=resolved,
         seeds=seeds,
+        parameters=chosen,
     )
     floor = minimum_confidence_for(minimum_confidence, planned.offers.tasks)
     connection = planned.connection

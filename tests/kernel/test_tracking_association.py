@@ -95,6 +95,17 @@ def test_a_seed_wins_the_box_it_overlaps_and_starts_no_track_of_its_own() -> Non
     assert associate(frames, DEFAULT) == (((0, 0), (1, 0)), ((0, 1),))
 
 
+def test_a_seed_wins_a_box_a_new_track_overlaps_equally() -> None:
+    frames = [(1, [at(10)]), (2, [at(5)])]
+    loose = AssociationParameters(iou_threshold=0.3)
+
+    continued, unseeded = associate_seeded([(0, at(0))], frames, loose)
+
+    assert box_iou(at(0).box, at(5).box) == box_iou(at(10).box, at(5).box)
+    assert continued == (((1, 0),),)
+    assert unseeded == (((0, 0),),)
+
+
 def test_a_seed_continues_within_the_gap_and_counts_toward_the_minimum() -> None:
     frames = [(3, [at(0)])]
 
