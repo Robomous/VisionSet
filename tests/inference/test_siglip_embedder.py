@@ -15,8 +15,9 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import numpy as np
 import pytest
-from PIL import Image, ImageChops
+from PIL import Image, ImageChops, ImageOps
 from tests.fixtures.local_inference import require_local_inference
 from tests.inference.test_siglip_provider import MODEL_ID, REVISION, a_loaded_classifier
 
@@ -27,6 +28,7 @@ from visionset.inference.siglip_embedder import (
     IMAGE_BATCH,
     NEUTRAL,
     SiglipEmbedder,
+    blob_reader,
     embedding_session,
     preprocessing_hash,
     workspace_embedder,
@@ -36,12 +38,14 @@ from visionset.kernel.domain import (
     EMBEDDING_TOLERANCE,
     AdmissionState,
     AdmissionVerdict,
+    Asset,
     AssetTarget,
     BboxGeometry,
     EmbeddingKey,
     EmbeddingModel,
     EmbeddingRequest,
     EmbeddingResult,
+    EmbeddingSubject,
     RegionCrop,
     RegionTarget,
     embeddings_within_tolerance,
@@ -51,10 +55,11 @@ from visionset.kernel.errors import (
     EmbeddingInvalid,
     InferenceConnectionNotRunnable,
     InferenceConnectionNotSetUp,
+    UnsupportedMedia,
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import EmbeddingProvider
-from visionset.kernel.services import WorkspaceService
+from visionset.kernel.services import EmbeddingService, ProjectService, WorkspaceService
 
 WIDTH, HEIGHT = 64, 48
 BOX = BboxGeometry(x=1.0, y=1.0, width=2.0, height=2.0)
@@ -169,6 +174,13 @@ def test_the_preprocessing_hash_is_deterministic_and_pins_every_rule(
         {**siglip_embedder.PREPROCESSING_RULE, "padding": "reflect"},
     )
     assert preprocessing_hash(MODEL_ID, REVISION) != first
+
+
+def test_the_hash_is_a_new_key_since_16_bit_grey_is_scaled() -> None:
+    clipping = "4b8adf5eda0b3f8e3bbb15cd2b74198018faf30db6588b9d0b26460aa517d6c3"
+    scaling = "b3cfb780068220f132258b7dd4878019263da593cd106880cdb5ce9adc3e9690"
+    assert siglip_embedder.PREPROCESSING_RULE["scheme"] == "visionset.siglip-embedder.v2"
+    assert preprocessing_hash(MODEL_ID, REVISION) == scaling != clipping
 
 
 def test_the_hash_follows_the_checkpoints_pinned_processor_configuration(
@@ -399,12 +411,149 @@ def test_an_image_is_turned_upright_by_its_exif_orientation() -> None:
     assert seen.size == (20, 40)
 
 
-@pytest.mark.parametrize("mode", ["P", "RGBA", "L"])
-def test_an_image_that_is_not_rgb_is_converted_to_rgb(mode: str) -> None:
-    embedder, recording, _, _ = an_embedder({"picture": png(a_picture().convert(mode))})
+@pytest.mark.parametrize("mode", ["RGB", "P", "RGBA", "LA", "L", "1"])
+def test_an_8_bit_image_is_converted_to_rgb_exactly_as_before(mode: str) -> None:
+    content = png(a_picture().convert(mode))
+    embedder, recording, _, _ = an_embedder({"picture": content})
     run(embedder, request(embedder, asset_key="asset"))
     (seen,) = recording.seen
+    before = ImageOps.exif_transpose(Image.open(io.BytesIO(content))).convert("RGB")
     assert seen.mode == "RGB"
+    assert seen.tobytes() == before.tobytes()
+
+
+SIXTEEN = [0, 128, 129, 257, 385, 386, 1000, 32768, 65406, 65407, 65535]
+SCALED = [0, 0, 1, 1, 1, 2, 4, 128, 254, 255, 255]
+
+
+def a_16_bit_grey(samples: list[int], *, mode: str = "I;16") -> bytes:
+    rows = np.array([samples] * 4, dtype=">u2" if mode == "I;16B" else "<u2")
+    picture = Image.frombytes(mode, (len(samples), 4), rows.tobytes())
+    out = io.BytesIO()
+    picture.save(out, format="PNG" if mode == "I;16" else "TIFF")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize("mode", ["I;16", "I;16B"])
+def test_16_bit_grey_is_scaled_over_its_full_range_not_clipped(mode: str) -> None:
+    content = a_16_bit_grey(SIXTEEN, mode=mode)
+    assert Image.open(io.BytesIO(content)).mode == mode
+    embedder, recording, _, _ = an_embedder({"picture": content})
+
+    run(embedder, request(embedder, asset_key="asset"))
+
+    (seen,) = recording.seen
+    assert seen.mode == "RGB"
+    assert [seen.getpixel((x, 2)) for x in range(len(SIXTEEN))] == [(v, v, v) for v in SCALED]
+
+
+def test_a_dark_16_bit_image_stays_dark() -> None:
+    dark = [0, 256, 1024, 2048, 4096]
+    embedder, recording, _, _ = an_embedder({"picture": a_16_bit_grey(dark)})
+
+    run(embedder, request(embedder, asset_key="asset"))
+
+    (seen,) = recording.seen
+    assert seen.getextrema() == ((0, 16), (0, 16), (0, 16))
+    assert [seen.getpixel((x, 0)) for x in range(len(dark))] == [
+        (v, v, v) for v in (0, 1, 4, 8, 16)
+    ]
+
+
+def test_a_region_of_a_16_bit_image_is_cut_from_the_scaled_pixels() -> None:
+    embedder, recording, _, _ = an_embedder({"picture": a_16_bit_grey(SIXTEEN)})
+
+    run(embedder, request(embedder, regions=(region(RegionCrop(6, 0, 4, 4)),)))
+
+    (seen,) = recording.seen
+    assert seen.size == (4, 4)
+    assert [seen.getpixel((x, 3)) for x in range(4)] == [(v, v, v) for v in SCALED[6:10]]
+
+
+def test_a_16_bit_image_is_turned_upright_by_its_exif_orientation() -> None:
+    sideways = Image.frombytes("I;16", (2, 1), np.array([65535, 0], dtype="<u2").tobytes())
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    out = io.BytesIO()
+    sideways.save(out, format="PNG", exif=exif)
+    embedder, recording, _, _ = an_embedder({"picture": out.getvalue()})
+
+    run(embedder, request(embedder, asset_key="asset"))
+
+    (seen,) = recording.seen
+    assert seen.size == (1, 2)
+    assert [seen.getpixel((0, y)) for y in range(2)] == [(255, 255, 255), (0, 0, 0)]
+
+
+@pytest.mark.parametrize("mode", ["I;16", "I;16L", "I;16B", "I;16N"])
+def test_every_16_bit_grey_byte_order_is_scaled_by_the_same_rule(mode: str) -> None:
+    order = ">u2" if mode == "I;16B" else "<u2"
+    raw = np.array([SIXTEEN], dtype=order).tobytes()
+
+    scaled = siglip_embedder._eight_bit(Image.frombytes(mode, (len(SIXTEEN), 1), raw))
+
+    assert scaled.mode == "L"
+    assert list(scaled.tobytes()) == SCALED
+
+
+def unranged(kind: str) -> bytes:
+    out = io.BytesIO()
+    if kind == "pgm":
+        Image.fromarray(np.array([[0, 5, 60_000]] * 3, dtype=np.uint16)).save(out, format="PPM")
+    else:
+        dtype = np.int32 if kind == "int32" else np.float32
+        Image.fromarray(np.array([[0, 5, 70_000]] * 3, dtype=dtype)).save(out, format="TIFF")
+    return out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("kind", "said"),
+    [("int32", "mode 'I', integer"), ("pgm", "mode 'I', integer"), ("float", "mode 'F'")],
+)
+def test_pixels_with_no_defined_white_are_refused_naming_the_mode(kind: str, said: str) -> None:
+    embedder, _, _, _ = an_embedder({"picture": unranged(kind)})
+
+    with pytest.raises(UnsupportedMedia, match=said) as refused:
+        run(embedder, request(embedder, asset_key="asset"))
+
+    assert refused.value.name is not None and refused.value.name.startswith("asset ")
+
+
+def test_a_refused_asset_after_a_full_batch_stores_no_vector(
+    tmp_path: Path,
+) -> None:
+    classifier, model, tokenizer, processor = a_loaded_classifier()
+    recording = Recording(processor)
+    classifier._loaded = (tokenizer, recording, model, "cpu", False)
+    with WorkspaceService.init(tmp_path / "ws") as workspace:
+        project = ProjectService(workspace).create("p")
+        bodies = [png(a_picture().rotate(i)) for i in range(IMAGE_BATCH)] + [unranged("float")]
+        with workspace.unit_of_work() as uow:
+            assets = [
+                uow.assets.add(
+                    Asset(
+                        project_id=project.id,
+                        content_hash=workspace.blob_store.put(io.BytesIO(body)),
+                        uri=f"/tmp/{i}.png",
+                        width=WIDTH,
+                        height=HEIGHT,
+                    )
+                )
+                for i, body in enumerate(bodies)
+            ]
+        embedder = SiglipEmbedder(blob_reader(workspace), classifier=classifier)
+        service = EmbeddingService(workspace)
+
+        with pytest.raises(UnsupportedMedia, match="mode 'F'"):
+            service.embed(
+                project.id,
+                [EmbeddingSubject.of_asset(asset.id) for asset in assets],
+                embedder.model,
+                embedder,
+            )
+
+        assert [len(call) for call in recording.calls] == [IMAGE_BATCH]
+        assert all(service.list(project.id, asset.id) == () for asset in assets)
 
 
 def test_a_batch_is_flushed_once_the_pixels_held_reach_the_budget(
@@ -480,3 +629,20 @@ def test_embedding_sessions_never_overlap(
             one.join()
 
     assert peak == 1
+
+
+def test_the_embedder_module_imports_without_numpy() -> None:
+    import subprocess
+    import sys
+
+    script = (
+        "import sys\n"
+        "class Block:\n"
+        "    def find_spec(self, name, path=None, target=None):\n"
+        "        if name == 'numpy' or name.startswith('numpy.'):\n"
+        "            raise ModuleNotFoundError(name)\n"
+        "sys.meta_path.insert(0, Block())\n"
+        "import visionset.inference.siglip_embedder\n"
+    )
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

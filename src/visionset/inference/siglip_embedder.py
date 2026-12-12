@@ -15,12 +15,18 @@ output keeps the stored bytes free of a second decision. The model runs in float
 ``eval`` mode under ``torch.inference_mode``, whatever device it is on.
 
 **What the model sees.** The image is decoded and turned upright by its EXIF orientation,
-as classification does, then converted to RGB. A region's pixels are exactly the kernel's
-window (:class:`~visionset.kernel.domain.RegionCrop`): where the crop carries mask runs, the
-pixels outside the region are set to :data:`NEUTRAL` before anything else; a window that is
-not square (an asset smaller than the square window) is padded with :data:`NEUTRAL`, centred,
-to a square. The image processor then resizes the result to the checkpoint's 224 px square
-and normalises it. A whole asset is given to the processor as it is.
+as classification does, then converted to RGB. A 16-bit greyscale PNG (Pillow ``I;16``, the
+only 16-bit input ingest stores as it is) is first scaled to 8 bits over its full range,
+``round(v / 257)``, so 65535 is 255 and nothing is clipped; there is no per-image contrast
+stretch, so the vector depends on the pixels alone. A 16-bit RGB or RGBA PNG is converted by
+Pillow itself, which drops the low byte. Bytes that decode to Pillow mode ``I`` or ``F`` have
+no defined white and are refused; no stored asset does, so that refusal is a safeguard. A
+region's pixels are exactly the kernel's window (:class:`~visionset.kernel.domain.RegionCrop`),
+cut from that same 8-bit image: where the crop carries mask runs, the pixels outside the
+region are set to :data:`NEUTRAL` before anything else; a window that is not square (an
+asset smaller than the square window) is padded with :data:`NEUTRAL`, centred, to a square.
+The image processor then resizes the result to the checkpoint's 224 px square and normalises
+it. A whole asset is given to the processor as it is.
 
 **The preprocessing hash** (:func:`preprocessing_hash`) is the SHA-256 of the canonical JSON
 of :data:`PREPROCESSING_RULE` and the SHA-256 of the checkpoint's own
@@ -36,6 +42,7 @@ import json
 import threading
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
+from importlib import import_module
 from io import BytesIO
 from typing import Any, Final
 
@@ -61,6 +68,7 @@ from visionset.kernel.errors import (
     EmbeddingInvalid,
     InferenceConnectionNotRunnable,
     InferenceConnectionNotSetUp,
+    UnsupportedMedia,
     WorkspaceCorrupt,
 )
 from visionset.kernel.services import WorkspaceService
@@ -79,8 +87,9 @@ NEUTRAL: Final = (128, 128, 128)
 """Mid grey: the processor's ``(x - 0.5) / 0.5`` normalisation maps 128 to about 0.004, not 0."""
 
 PREPROCESSING_RULE: Final = {
-    "scheme": "visionset.siglip-embedder.v1",
-    "decode": "exif-transpose, rgb",
+    "scheme": "visionset.siglip-embedder.v2",
+    "decode": "exif-transpose, rgb; 16-bit grey scaled to 8 bits by round(v / 257); "
+    "32-bit integer and float refused",
     "region": "kernel window; mask outside set to neutral grey 128 when the crop has runs",
     "padding": "non-square window padded to a square with neutral grey 128, centred",
     "asset": "whole image, unpadded",
@@ -90,6 +99,11 @@ PREPROCESSING_RULE: Final = {
 """Every rule that decides what the model sees beyond the processor's own configuration."""
 
 PREPROCESSOR_CONFIG: Final = "preprocessor_config.json"
+
+SIXTEEN_BIT_GREY: Final = frozenset({"I;16", "I;16L", "I;16B", "I;16N"})
+
+UNRANGED: Final = frozenset({"I", "F"})
+"""Pillow modes whose samples have no defined white, so no 8-bit picture can be made of them."""
 
 
 def preprocessing_hash(model_id: str, revision: str) -> str:
@@ -135,9 +149,25 @@ def _require_admitted(model_id: str, revision: str) -> None:
 
 def _decoded(content: bytes, *, label: str) -> Image.Image:
     try:
-        return ImageOps.exif_transpose(Image.open(BytesIO(content))).convert("RGB")
+        image = ImageOps.exif_transpose(Image.open(BytesIO(content)))
+        if image.mode in UNRANGED:
+            raise UnsupportedMedia(
+                f"it decodes to Pillow mode {image.mode!r}, "
+                f"{'integer' if image.mode == 'I' else 'floating-point'} samples with no "
+                "defined white; convert it to an 8-bit image or a 16-bit greyscale PNG",
+                name=label,
+            )
+        return _eight_bit(image).convert("RGB")
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
         raise CorruptMedia(f"{label} cannot be decoded as an image: {exc}") from exc
+
+
+def _eight_bit(image: Image.Image) -> Image.Image:
+    if image.mode not in SIXTEEN_BIT_GREY:
+        return image
+    np = import_module("numpy")
+    samples = np.asarray(image).astype(np.uint32)
+    return Image.fromarray(((samples + 128) // 257).astype(np.uint8))
 
 
 def _masked(window: Image.Image, crop: RegionCrop, *, label: str) -> Image.Image:
@@ -230,6 +260,8 @@ class SiglipEmbedder:
         Raises:
             EmbeddingInvalid: the request names another model, or a window outside its image.
             CorruptMedia: an asset's bytes do not decode.
+            UnsupportedMedia: an asset decodes to Pillow mode ``I`` or ``F``, which no
+                stored asset does.
             WorkspaceCorrupt: an asset's bytes are not in the blob store.
             InferenceConnectionNotSetUp: the checkpoint's files are not in the Hub cache.
             InferenceConnectionNotRunnable: the checkpoint is not a SigLIP 2 dual encoder.
