@@ -287,6 +287,16 @@ from visionset.kernel.domain.geometry import (
     obb_polygon,
     optional_visibility_field,
 )
+from visionset.kernel.domain.image_signals import (
+    IMAGE_SIGNALS_VERSION,
+    SIGNAL_EDGE,
+    ImageMeasurement,
+    ImageSignal,
+    ImageSignalCode,
+    ImageSignalEvidence,
+    ImageSignalReport,
+    ImageSignalThresholds,
+)
 from visionset.kernel.domain.importing import (
     ImportConsent,
     ImportedClass,
@@ -1461,6 +1471,14 @@ __all__ = [
     "QualityIssue",
     "QualityLimits",
     "QualityReport",
+    "IMAGE_SIGNALS_VERSION",
+    "SIGNAL_EDGE",
+    "ImageMeasurement",
+    "ImageSignal",
+    "ImageSignalCode",
+    "ImageSignalEvidence",
+    "ImageSignalReport",
+    "ImageSignalThresholds",
     "QualityScope",
     "QualitySeverity",
     "RecipeSpec",

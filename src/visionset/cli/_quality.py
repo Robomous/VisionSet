@@ -1,5 +1,5 @@
 # usage: from visionset.cli._quality import print_quality
-"""One rendering of a quality report, shared by ``dataset quality`` and ``release quality``."""
+"""Renderings of the quality report and of the image-signal report."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import document, note
-from visionset.kernel.domain import QualityReport
+from visionset.kernel.domain import ImageSignalReport, QualityReport
 
 
 def print_quality(report: QualityReport, *, json_out: bool) -> None:
@@ -35,5 +35,29 @@ def print_quality(report: QualityReport, *, json_out: bool) -> None:
         typer.echo(
             f"class {each.label_class}: {each.annotations} annotation(s) on {each.assets} asset(s)"
         )
+    if report.truncated:
+        note("Evidence lists are cut; --json carries the counts and the cap.")
+
+
+def print_image_signals(report: ImageSignalReport, *, json_out: bool) -> None:
+    """The image signals as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.image_signal_report(report))
+        return
+    typer.echo(
+        f"Image signals v{report.version}: {report.assets} asset(s), {report.measured} measured, "
+        f"{report.skipped} skipped, {report.flagged} flagged. Signals, not confirmed defects."
+    )
+    for one in report.signals:
+        typer.echo(f"INFO     {one.code}: {one.message} ({one.count})")
+        for row in one.evidence:
+            value = (
+                "unmeasured"
+                if row.measured is None
+                else f"{row.measured:g} against {row.threshold:g}"
+            )
+            typer.echo(f"         {row.asset_id}: {value}")
+        if one.truncated:
+            typer.echo(f"         and {one.count - len(one.evidence)} more")
     if report.truncated:
         note("Evidence lists are cut; --json carries the counts and the cap.")

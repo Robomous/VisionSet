@@ -843,6 +843,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/image-signals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Image Signals
+         * @description Blur, exposure and resolution signals for every image in the dataset's trunk.
+         *
+         *     Read-only; every signal is `info`, never a defect, and nothing is rejected. An omitted
+         *     threshold takes its default; one out of range is 422 `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+         *     See `docs/content/quality.md#image-signals`.
+         */
+        get: operations["dataset_image_signals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/quality": {
         parameters: {
             query?: never;
@@ -7126,6 +7150,81 @@ export interface components {
          */
         ImageFormat: "jpeg" | "png";
         /**
+         * ImageSignalEvidenceOut
+         * @description One flagged asset; `measured` and `threshold` are null when it could not be measured.
+         */
+        ImageSignalEvidenceOut: {
+            /** Asset Id */
+            asset_id: string;
+            /** Measured */
+            measured: number | null;
+            /** Threshold */
+            threshold: number | null;
+        };
+        /**
+         * ImageSignalOut
+         * @description Every asset that raised one code. Always `info`: a signal, not a confirmed defect.
+         */
+        ImageSignalOut: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+            /** Evidence */
+            evidence: components["schemas"]["ImageSignalEvidenceOut"][];
+            /** Message */
+            message: string;
+            /** Remedy */
+            remedy: string;
+            severity: components["schemas"]["QualitySeverity"];
+            /** Truncated */
+            truncated: boolean;
+        };
+        /**
+         * ImageSignalReportOut
+         * @description Image signals of a dataset's trunk. Read-only, deterministic, and without time.
+         */
+        ImageSignalReportOut: {
+            /** Assets */
+            assets: number;
+            /** Flagged */
+            flagged: number;
+            limits: components["schemas"]["QualityLimitsOut"];
+            /** Measured */
+            measured: number;
+            /** Signals */
+            signals: components["schemas"]["ImageSignalOut"][];
+            /** Skipped */
+            skipped: number;
+            /** Subject Id */
+            subject_id: string;
+            thresholds: components["schemas"]["ImageSignalThresholdsOut"];
+            /** Truncated */
+            truncated: boolean;
+            /** Version */
+            version: number;
+        };
+        /**
+         * ImageSignalThresholdsOut
+         * @description The thresholds a report was measured against.
+         */
+        ImageSignalThresholdsOut: {
+            /** Max Aspect Ratio */
+            max_aspect_ratio: number;
+            /** Max Brightness */
+            max_brightness: number;
+            /** Max Clipped Fraction */
+            max_clipped_fraction: number;
+            /** Min Brightness */
+            min_brightness: number;
+            /** Min Contrast */
+            min_contrast: number;
+            /** Min Sharpness */
+            min_sharpness: number;
+            /** Min Short Edge */
+            min_short_edge: number;
+        };
+        /**
          * InferenceComponentBody
          * @description One stage of a composite pipeline. `parameters` never hold a prompt's contents.
          */
@@ -12489,6 +12588,81 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetChangePage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_image_signals: {
+        parameters: {
+            query?: {
+                min_short_edge?: number | null;
+                max_aspect_ratio?: number | null;
+                min_sharpness?: number | null;
+                min_brightness?: number | null;
+                max_brightness?: number | null;
+                max_clipped_fraction?: number | null;
+                min_contrast?: number | null;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageSignalReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

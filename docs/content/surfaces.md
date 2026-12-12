@@ -53,6 +53,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Remove an asset from the dataset | yes | `DELETE /datasets/{id}/assets/{asset_id}` | `dataset remove-asset` | **no** |
 | Read the dataset's change log | the *Changes* panel | `GET /datasets/{id}/changes` | `dataset changes` | `list_dataset_changes` |
 | Quality report of a dataset or a release | yes, the Dataset section's *Quality* panel (draft, release) | `GET /datasets/{id}/quality`, `GET /releases/{id}/quality` | `dataset quality`, `release quality` | `get_quality_report` |
+| Image-quality signals of a dataset | **no** | `GET /datasets/{id}/image-signals` | `dataset image-signals` | `get_image_signals` |
 | Preview a split before publishing | **no** | **no** | `release split-preview` | `preview_split` |
 | See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |
 | Export | yes | yes | `export` | `export_release`, `check_export` |

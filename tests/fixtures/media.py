@@ -16,7 +16,7 @@ without churn.
 
 from pathlib import Path
 
-from PIL import ExifTags, Image
+from PIL import ExifTags, Image, ImageFilter
 
 # --- images ---------------------------------------------------------------------------------
 
@@ -89,6 +89,32 @@ def write_images(
         write_image(directory / f"{prefix}_{index:03d}{suffix}", size=size, seed=first_seed + index)
         for index in range(count)
     ]
+
+
+DEGRADATIONS = ("blurred", "dark", "bright", "flat", "clipped")
+"""What `write_degraded_image` can do to the textured pattern."""
+
+
+def write_degraded_image(
+    path: Path, how: str, *, size: tuple[int, int] = (256, 192), seed: int = 0
+) -> Path:
+    """The textured pattern blurred, darkened, brightened, flattened or clipped to black."""
+    image = Image.frombytes("RGB", size, _pattern(size, seed))
+    if how == "blurred":
+        image = image.filter(ImageFilter.GaussianBlur(4))
+    elif how == "dark":
+        image = image.point(lambda value: value // 8)
+    elif how == "bright":
+        image = image.point(lambda value: 225 + value // 9)
+    elif how == "flat":
+        image = image.point(lambda value: 120 + value // 32)
+    elif how == "clipped":
+        image.paste((0, 0, 0), (0, 0, size[0], size[1] * 2 // 3))
+    else:
+        raise ValueError(f"unknown degradation {how!r}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, format=image_format_for(path))
+    return path
 
 
 def write_exif_rotated_image(

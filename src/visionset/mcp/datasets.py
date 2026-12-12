@@ -1,7 +1,7 @@
 # usage: from visionset.mcp import datasets
 """Dataset tools: what is in the trunk, and what was done to it.
 
-Two tools. The dataset is 1:1 with its project and is reached through it here,
+Three tools. The dataset is 1:1 with its project and is reached through it here,
 rather than by a ``dataset_id`` an agent would have to fetch and carry — which is
 also why ``get_dataset`` and ``get_project_dataset`` fold into ``get_project``.
 
@@ -23,9 +23,11 @@ from typing import Annotated, Final
 from pydantic import Field
 
 from visionset import wire
+from visionset.kernel.domain import ImageSignalThresholds
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
+    QualityService,
 )
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
@@ -54,6 +56,46 @@ def dataset_stats(project: ProjectRef) -> shapes.DatasetStats:
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         stats = DatasetService(workspace).stats(dataset.id)
     return wire.dataset_stats(stats)
+
+
+def _limit(text: str) -> object:
+    return Field(description=f"{text} Omit for the default.")
+
+
+def get_image_signals(
+    project: ProjectRef,
+    min_short_edge: Annotated[int | None, _limit("Shorter edge below this, in pixels.")] = None,
+    max_aspect_ratio: Annotated[float | None, _limit("Long edge over short above this.")] = None,
+    min_sharpness: Annotated[float | None, _limit("Laplacian variance below this.")] = None,
+    min_brightness: Annotated[float | None, _limit("Mean brightness (0-255) below this.")] = None,
+    max_brightness: Annotated[float | None, _limit("Mean brightness (0-255) above this.")] = None,
+    max_clipped_fraction: Annotated[
+        float | None, _limit("Share of pure black or white pixels above this.")
+    ] = None,
+    min_contrast: Annotated[float | None, _limit("Brightness deviation below this.")] = None,
+) -> shapes.ImageSignalReport:
+    """Measure blur, exposure and resolution of every image in a project's dataset.
+
+    Each signal (`IMAGE_BLURRY`, `IMAGE_UNDEREXPOSED`, ...) lists flagged asset ids with the
+    measured value and the threshold, capped by `limits.evidence_per_issue`; `count` is exact.
+    Every signal is `info`: a measured fact, not a confirmed defect. Never reject, delete or
+    relabel an image on a signal alone; show it to the person. It reads and changes nothing,
+    and decodes every image, so expect it to take a while. Embedding outliers are not measured.
+    """
+    with opened_workspace() as workspace:
+        thresholds = ImageSignalThresholds.overriding(
+            min_short_edge=min_short_edge,
+            max_aspect_ratio=max_aspect_ratio,
+            min_sharpness=min_sharpness,
+            min_brightness=min_brightness,
+            max_brightness=max_brightness,
+            max_clipped_fraction=max_clipped_fraction,
+            min_contrast=min_contrast,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).assess_image_signals(dataset.id, thresholds)
+    return wire.image_signal_report(report)
 
 
 def list_dataset_changes(

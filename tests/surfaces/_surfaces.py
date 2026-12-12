@@ -42,6 +42,7 @@ from visionset.kernel.domain import (
     ClassSelection,
     CountedRange,
     Geometry,
+    ImageSignalThresholds,
     ImportConsent,
     ImportLossKind,
     LabelClass,
@@ -328,6 +329,13 @@ class Surface:
         return self.scratch / f"export-{uuid4().hex[:6]}"
 
 
+def _signals(report: dict[str, Any]) -> Outcome:
+    """Evidence is sorted by asset id, which differs per world; compare it by scrubbed name."""
+    for signal in report["signals"]:
+        signal["evidence"].sort(key=lambda row: row["asset_id"])
+    return ok(report=report)
+
+
 def _schema_fields(publication: dict[str, Any]) -> Outcome:
     published = publication["published"]
     return ok(
@@ -562,6 +570,14 @@ class Sdk(Surface):
         def act(ws: WorkspaceService) -> Outcome:
             report = QualityService(ws).assess_dataset(self.world.dataset_id)
             return ok(report=self._scrub(plain(wire.quality_report(report))))
+
+        return self._try(act)
+
+    def image_signals(self, min_short_edge: int | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            limits = ImageSignalThresholds.overriding(min_short_edge=min_short_edge)
+            report = QualityService(ws).assess_image_signals(self.world.dataset_id, limits)
+            return _signals(self._scrub(plain(wire.image_signal_report(report))))
 
         return self._try(act)
 
@@ -818,6 +834,13 @@ class Rest(Surface):
     def quality_dataset(self) -> Outcome:
         response = self.client.get(f"/datasets/{self.world.dataset_id}/quality")
         return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
+
+    def image_signals(self, min_short_edge: int | None) -> Outcome:
+        params = {} if min_short_edge is None else {"min_short_edge": min_short_edge}
+        response = self.client.get(
+            f"/datasets/{self.world.dataset_id}/image-signals", params=params
+        )
+        return self._fold(self._answer(response, 200), lambda body: _signals(self._scrub(body)))
 
     def dataset_changes(self) -> Outcome:
         response = self.client.get(f"/datasets/{self.world.dataset_id}/changes")
@@ -1083,6 +1106,11 @@ class Cli(Surface):
         code, body = self._run("dataset", "quality", "--project", PROJECT)
         return self._fold(code, body, lambda document: ok(report=self._scrub(document)))
 
+    def image_signals(self, min_short_edge: int | None) -> Outcome:
+        extra = () if min_short_edge is None else ("--min-short-edge", str(min_short_edge))
+        code, body = self._run("dataset", "image-signals", "--project", PROJECT, *extra)
+        return self._fold(code, body, lambda document: _signals(self._scrub(document)))
+
     def dataset_changes(self) -> Outcome:
         code, body = self._run("dataset", "changes", "--project", PROJECT)
         return self._fold(code, body, lambda document: _changes_fields(document, self.names))
@@ -1300,6 +1328,15 @@ class Mcp(Surface):
             "get_quality_report",
             lambda body: ok(report=self._scrub(body)),
             project=PROJECT,
+        )
+
+    def image_signals(self, min_short_edge: int | None) -> Outcome:
+        extra = {} if min_short_edge is None else {"min_short_edge": min_short_edge}
+        return self._fold(
+            "get_image_signals",
+            lambda body: _signals(self._scrub(body)),
+            project=PROJECT,
+            **extra,
         )
 
     def dataset_changes(self) -> Outcome:
