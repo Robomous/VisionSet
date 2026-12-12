@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from visionset.kernel import AssetNotInDataset, DatasetNotFound, InvalidSuspicionThresholds
 from visionset.kernel.domain import (
     EVIDENCE_CAP,
+    MAX_SUSPECT_PREDICTIONS,
     Annotation,
     AnnotationJob,
     AssetProgress,
@@ -124,7 +125,9 @@ class World:
                 uow.dataset_members.add(member)
         return assets
 
-    def label(self, asset_id: UUID, label_class: str, geometry: object) -> Annotation:
+    def label(
+        self, asset_id: UUID, label_class: str, geometry: object, *, model: bool = False
+    ) -> Annotation:
         with self.workspace.unit_of_work() as uow:
             return uow.annotations.add(
                 Annotation(
@@ -132,7 +135,8 @@ class World:
                     label_class=label_class,
                     schema_version=1,
                     geometry=geometry,  # type: ignore[arg-type]
-                    provenance="human",
+                    provenance="model" if model else "human",
+                    model_ref=MODEL if model else None,
                 )
             )
 
@@ -483,3 +487,60 @@ def test_a_prediction_id_repeated_within_a_model_is_refused() -> None:
             _said(unit, "car", _box(1), n=1, model="b"),
         )
     )
+
+
+def test_labels_of_a_deleted_batch_stay_unreviewed(world: World) -> None:
+    batch_id, (occurrence,) = world.clip([3])
+    asset_id = occurrence.asset_id
+    with world.workspace.unit_of_work() as uow:
+        uow.dataset_members.add(DatasetMember(dataset_id=world.dataset_id, asset_id=asset_id))
+    job = _working(world, batch_id)
+    AnnotationService(world.workspace).enter_unreviewed(
+        job.id,
+        [
+            Annotation(
+                asset_id=asset_id,
+                label_class="car",
+                schema_version=1,
+                geometry=_box(x),
+                provenance="model",
+                model_ref=MODEL,
+                confidence=0.6,
+            )
+            for x in (10, 11)
+        ],
+    )
+    assert world.report().unreviewed == 2
+    BatchService(world.workspace).delete(batch_id, confirm=True)
+
+    report = world.report([_said(asset_id, "van", _box(10))])
+    assert (report.annotations, report.unreviewed, report.count) == (0, 2, 0)
+
+
+def test_a_model_label_without_a_job_is_unreviewed(world: World) -> None:
+    (asset,) = world.members([0])
+    world.label(asset, "car", _box(10), model=True)
+    world.label(asset, "car", _box(11), model=True)
+    kept = world.label(asset, "car", _box(30))
+    report = world.report([_said(asset, "van", _box(30))])
+    assert (report.annotations, report.unreviewed) == (1, 2)
+    assert [one.annotation_id for one in report.findings] == [kept.id]
+
+
+def test_oversized_predictions_are_refused() -> None:
+    unit = uuid4()
+    for field in ("model", "label_class"):
+        with pytest.raises(ValidationError):
+            SuspectPrediction.model_validate(
+                {**_said(unit, "car", _box(1)).model_dump(), field: "x" * 256}
+            )
+    SuspectPrediction.model_validate(
+        {**_said(unit, "car", _box(1)).model_dump(), "model": "x" * 255}
+    )
+    one = _said(unit, "car", _box(1))
+    too_many = tuple(
+        one.model_copy(update={"id": UUID(int=n)}) for n in range(MAX_SUSPECT_PREDICTIONS + 1)
+    )
+    with pytest.raises(ValidationError):
+        SuspectPredictions(predictions=too_many)
+    SuspectPredictions(predictions=too_many[:MAX_SUSPECT_PREDICTIONS])

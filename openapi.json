@@ -12039,11 +12039,13 @@
             "type": "string"
           },
           "label_class": {
+            "maxLength": 255,
             "minLength": 1,
             "title": "Label Class",
             "type": "string"
           },
           "model": {
+            "maxLength": 255,
             "minLength": 1,
             "title": "Model",
             "type": "string"
@@ -12073,6 +12075,7 @@
             "items": {
               "$ref": "#/components/schemas/SuspectPrediction"
             },
+            "maxItems": 100000,
             "title": "Predictions",
             "type": "array"
           }

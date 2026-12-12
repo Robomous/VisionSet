@@ -881,6 +881,7 @@ from visionset.kernel.domain.summary import (
     WorkspaceTotals,
 )
 from visionset.kernel.domain.suspect_annotations import (
+    MAX_SUSPECT_PREDICTIONS,
     SUSPECT_ANNOTATIONS_VERSION,
     SuspectAnnotationReport,
     SuspectFinding,
@@ -1526,6 +1527,7 @@ __all__ = [
     "ImageSignalEvidence",
     "ImageSignalReport",
     "ImageSignalThresholds",
+    "MAX_SUSPECT_PREDICTIONS",
     "SUSPECT_ANNOTATIONS_VERSION",
     "SuspectAnnotationReport",
     "SuspectFinding",

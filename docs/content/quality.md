@@ -242,8 +242,9 @@ was produced.
 **What is reviewed.** Every label on a trunk member, except one whose job holds its asset at
 `unannotated`, `pre_labeled` or `skipped` (the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
 nobody judged it, so it is counted in `unreviewed` and never weighed. A typical case is a model's
-pre-label written by an open correction batch onto an asset already in the trunk. A label written
-with no job, such as an imported one, is reviewed.
+pre-label written by an open correction batch onto an asset already in the trunk. A label whose job
+no longer exists (its batch was deleted) is unreviewed too, and so is a model's label written with
+no job; a person's or an import's label written with no job is reviewed.
 
 ### The protocol
 
@@ -267,7 +268,9 @@ evidence, same-class pairs are matched first, and what is left is paired across 
 
 Every threshold is optional; an omitted one takes its default. A value out of range, not finite, or
 `match_iou` not below `geometry_iou` is refused with `INVALID_SUSPICION_THRESHOLDS` (422 over REST)
-before anything is read. Two predictions of one model with one id are a validation error.
+before anything is read. Two predictions of one model with one id, more than 100,000 predictions, or a `model` or
+`label_class` longer than 255 characters are a validation error (`VALIDATION_ERROR` over REST and
+MCP, a usage error from the CLI).
 
 A duplicate is reported once per pair: `annotation_id` is the pair's lower id and `related_id` the
 other. For `class` and `geometry`, `related_id` is the prediction's id and `unit_id` the unit it

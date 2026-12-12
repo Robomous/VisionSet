@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from visionset.kernel.domain.annotation import Annotation
 from visionset.kernel.domain.geometry import BboxGeometry
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.domain.prediction_comparison import (
     ComparedPrediction,
     GeometryMetric,
@@ -35,6 +36,9 @@ SUSPECT_ANNOTATIONS_VERSION: Final = 1
 """Bumped when a kind or a score is removed, renamed or changes meaning."""
 
 _METRIC: Final = GeometryMetric.BOX_IOU
+
+MAX_SUSPECT_PREDICTIONS: Final = 100_000
+"""Predictions one report weighs at most; more is refused before anything is read."""
 
 
 class SuspectKind(StrEnum):
@@ -109,11 +113,11 @@ class SuspectPrediction(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
 
     #: The model that made it, as the caller names it (a checkpoint id or a connection name).
-    model: str = Field(min_length=1)
+    model: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
     id: UUID
     #: A dataset member's asset id, or the id of a frame occurrence of one.
     unit_id: UUID
-    label_class: str = Field(min_length=1)
+    label_class: str = Field(min_length=1, max_length=NAME_MAX_LENGTH)
     bbox: BboxGeometry
     confidence: float | None = Field(default=None, ge=0.0, le=1.0)
 
@@ -123,7 +127,9 @@ class SuspectPredictions(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    predictions: tuple[SuspectPrediction, ...] = ()
+    predictions: tuple[SuspectPrediction, ...] = Field(
+        default=(), max_length=MAX_SUSPECT_PREDICTIONS
+    )
 
     @model_validator(mode="after")
     def _distinct_ids(self) -> SuspectPredictions:

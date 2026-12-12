@@ -755,14 +755,22 @@ def _reviewed_labels(
     for asset_id in asset_ids:
         kept: list[Annotation] = []
         for label in uow.annotations.list(asset_id):
-            if label.job_id is not None:
-                if label.job_id not in jobs:
-                    jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
-                job = jobs[label.job_id]
-                progress = None if job is None else job.progress.get(asset_id)
-                if job is not None and (progress is None or progress in KEYFRAME_WITHHOLDINGS):
-                    unreviewed += 1
-                    continue
+            if not _judged(uow, label, asset_id, jobs):
+                unreviewed += 1
+                continue
             kept.append(label)
         reviewed[asset_id] = kept
     return reviewed, unreviewed
+
+
+def _judged(
+    uow: UnitOfWork, label: Annotation, asset_id: UUID, jobs: dict[UUID, AnnotationJob | None]
+) -> bool:
+    """A job's judgment of the label's asset, or, with no job, a person's or an import's label."""
+    if label.job_id is None:
+        return label.provenance != "model"
+    if label.job_id not in jobs:
+        jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
+    job = jobs[label.job_id]
+    progress = None if job is None else job.progress.get(asset_id)
+    return progress is not None and progress not in KEYFRAME_WITHHOLDINGS
