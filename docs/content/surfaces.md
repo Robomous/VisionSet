@@ -195,7 +195,7 @@ A **pending** cell is unavailable: its delivering issue is in progress and not o
 [support matrix](support-matrix.md#categories) grades whole labeling tasks for a release; these
 tiers say which surface carries a capability.
 
-| Capability | Editor | SDK | REST | CLI | MCP | Notes |
+| Capability | Browser | SDK | REST | CLI | MCP | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | Propagate one object from confirmed keyframes through a sequence, then review and accept | unavailable ([#1759](https://github.com/Robomous/VisionSet/issues/1759), [#1760](https://github.com/Robomous/VisionSet/issues/1760), [#1761](https://github.com/Robomous/VisionSet/issues/1761), [#1762](https://github.com/Robomous/VisionSet/issues/1762)) | experimental: `SequenceLabeling` in `visionset.inference` | supported ([contract](#sequence-auto-labeling-over-rest)) | **pending**: [#1766](https://github.com/Robomous/VisionSet/issues/1766), not on `main` yet | **pending**: [#1767](https://github.com/Robomous/VisionSet/issues/1767), not on `main` yet | Supported on REST; CLI and MCP pending. Nothing is written before `accept`, which is all or none |
 | Recompute a propagation after a keyframe correction | unavailable ([#1763](https://github.com/Robomous/VisionSet/issues/1763)) | experimental: `SequenceLabeling.refresh` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | SDK only today |
