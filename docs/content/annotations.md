@@ -1182,6 +1182,74 @@ driving out where a hidden one is predicted, refused on appearance, held for rev
 the hidden car carries an embedding, and counted as a false merge on motion alone, which is why
 appearance evidence is worth supplying.
 
+### Discovering new objects and lost tracks
+
+`discover(proposals, parameters, *, eligible=None, reviewed=frozenset(), reidentifications=(),
+existing=(), frame_size=None)` (kernel only; no REST, CLI or MCP surface carries it yet) is an
+explicit step a caller runs over one `TrackProposalSet`, on the positions it names `eligible`
+(a collection of integers, each in the origin's range, repeats counted once, at most
+`MAX_DISCOVERY_POSITIONS`, 300; `None` names every position of the range, so a source with
+missing positions names the ones it holds). Only positions the run reached are read: a
+candidate starts, and a loss is found, before `stopped_at` or up to the range's end. With
+`eligible=None`, every object visible at the range's start is a new-object candidate unless a
+seed continues it or its box is supplied in `existing`. Nothing runs it implicitly, and a run's payload, origin, proposals and ids are the same whether or not it is
+called. Its answer, a `TrackDiscovery`, changes no proposal, track, annotation or id.
+
+- **New-object candidates.** A track whose first visible frame is at an eligible position is a
+  candidate unless something known explains it: it continues a seed, its id is in `reviewed`
+  (the proposals already accepted), or a re-identification answer of any status - ambiguous ones
+  included - names it as reappearing. A candidate names its proposal, its first frame's
+  occurrence and position, and the box the detector found there. Its `identity` is
+  `new_object_identity(source_id, label_class, first_annotation_id)`, a UUIDv5: a proposed box's
+  annotation id does not depend on the range or the association parameters, so two runs of one
+  job and model first seeing the object in the same box name it alike, and two objects never
+  alike. The annotation id is derived from the job, schema version, connection, model and prompt, so
+  the identity is stable within one job and model only; another job or model names the same object anew.
+- **Duplicates are gated, never dropped.** A candidate whose first box overlaps, by at least
+  `DiscoveryParameters.duplicate_iou` (default 0.7), a box of the same class at the same
+  position - a stored box the caller names in `existing` (at most `MAX_DISCOVERY_EXISTING`,
+  10000; one at a position no candidate starts at, in the range or not, is ignored), another
+  proposed track's visible frame, or a visible frame of a candidate kept before it - is
+  listed in `duplicates` with the box it overlaps most (`existing`, `track` or `candidate`, its
+  id, and the overlap; the lower id on a tie). Candidates are ranked by position, then the longest track,
+  the most confident first frame, and the proposal id, so the order of the set changes nothing. A
+  seed lies before every frame of its run, so no candidate can repeat one.
+- **Lost tracks, never extended.** A track is lost when an eligible position after its last frame
+  lies within the run (before `stopped_at`, or up to the range's end); `lost_position` is the
+  first. Its `reason` is, in this order: `reidentified` when an offered, not ambiguous, answer in
+  `reidentifications` names it as the lost candidate (`explained_by` the later track);
+  `left_frame_edge` when `frame_size` is given and its last box lies within `edge_margin`
+  (default 0.02 of the frame's width or height) of an edge its motion was carrying it out through
+  (strictly outward: a still box, or one moving along the edge, did not leave);
+  `occluded` when a track of another class has a visible box at `lost_position` covering
+  `occlusion_coverage` (default 0.5) of where the constant velocity of its latest `motion_window`
+  (default 2) observations, a seed included, places it (`explained_by` the one covering most, the
+  lower id on a tie, whatever the set's order); else `unexplained`. A box of its own class there
+  is no occluder: it is the object still in view under another track, an identity switch, and the
+  loss stays `unexplained`. A lost track names its
+  last visible frame and the position it was missed at, and carries no box, prediction or
+  annotation id for it or anything after it, so nothing past a loss can be accepted. A track seen
+  until the run's last position, or with no eligible position after it, is not lost.
+- **Refused.** A proposal not proposed against the set's origin is `PROPOSAL_MISMATCH`. A set of
+  more than `MAX_DISCOVERY_TRACKS` (1000) tracks or proposing one track id twice, too many stored
+  boxes, a `reviewed` that is not a set, or an `eligible` that is not a collection of integers
+  (a bool, float or string is not one), is empty, oversized or out of range is
+  `INVALID_SEQUENCE_RANGE`. A `reviewed` id or a re-identification naming a track the set does
+  not propose, a re-identification naming its own track as the lost candidate, or a `frame_size`
+  that is not a finite positive width and height, is a `ValueError`.
+
+The evaluation protocol is `tests/kernel/test_tracking_discovery.py`: two cars arriving together
+(two identities, the same across another range and other association parameters), a car detected
+twice in one box (gated against its track), two candidates of one box (the longer, then the more
+confident, kept), a stored box at the same position (gated) and at another position, class or
+overlap (not), a car hidden behind a wall (lost as `unexplained`, or `reidentified` when
+re-identification offers its continuation), a car driving off each of the four edges
+(`left_frame_edge`) but not one still at or moving along an edge, a car driving into a parked
+truck (`occluded`, the truck named whatever the order) but not into a parked car or a car that
+appears where it was lost (`unexplained`), a run stopped before later detections (nothing read
+past it), the ranking checked over every order of four tracks, and every box an answer names
+checked against the detector's.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel
