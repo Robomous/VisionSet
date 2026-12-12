@@ -49,7 +49,7 @@ import logging
 import os
 import threading
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
@@ -74,7 +74,12 @@ from visionset.inference.digests import (
     recorded_digests,
 )
 from visionset.inference.families import family_of
-from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.hub_cache import (
+    digest_records_dir,
+    hub_cache_dir,
+    local_only,
+    local_only_active,
+)
 from visionset.inference.integrity import recheck_standing_damage, repair_snapshot
 from visionset.inference.manifests import manifest_for
 from visionset.inference.pinned_artifacts import artifact_price, pinned_manifest
@@ -211,6 +216,7 @@ def fetch_weights(
     connection_id: UUID,
     *,
     repair: bool = False,
+    offline_only: bool = False,
     on_progress: Callable[[str], None] | None = None,
     on_bytes: Callable[[int, int | None], None] | None = None,
 ) -> InferenceConnection:
@@ -259,6 +265,11 @@ def fetch_weights(
     (``snapshot_guard``), so a download, a check and a repair from any workspace
     or process never overlap on one snapshot.
 
+    **``offline_only`` runs the same sequence as ``HF_HUB_OFFLINE=1`` would**, for
+    this call alone (``hub_cache.local_only``), and refuses rather than waits
+    while another operation holds the snapshot's lock. It is how a new
+    connection is set up from a snapshot the cache already holds complete.
+
     Raises:
         InferenceConnectionNotFound: no such connection in this workspace.
         InferenceConnectionNotDownloadable: it is a kind with no weights of its
@@ -275,8 +286,30 @@ def fetch_weights(
         WeightsDamaged: damage stands against the snapshot and this run was not a
             repair, or a repair's re-fetched files still do not match. The
             connection is ``not_set_up``.
-        WeightsUnverifiable: a repair had no digests to verify against.
+        WeightsUnverifiable: a repair had no digests to verify against, or
+            offline, nothing here lists every file of the revision.
+        WeightsIncomplete: offline, the cache holds only part of the revision.
     """
+    with local_only() if offline_only else nullcontext():
+        return _fetch_weights(
+            workspace,
+            connection_id,
+            repair=repair,
+            wait=not offline_only,
+            on_progress=on_progress,
+            on_bytes=on_bytes,
+        )
+
+
+def _fetch_weights(
+    workspace: WorkspaceService,
+    connection_id: UUID,
+    *,
+    repair: bool,
+    wait: bool,
+    on_progress: Callable[[str], None] | None,
+    on_bytes: Callable[[int, int | None], None] | None,
+) -> InferenceConnection:
     connections = InferenceConnectionService(workspace)
     connection = connections.require_downloadable(connection_id)
     say = on_progress or (lambda _: None)
@@ -298,7 +331,7 @@ def fetch_weights(
 
     require()
     source = weights_source_for(connection)
-    with snapshot_lock(connection.model_id, connection.model_revision, on_wait=say):
+    with snapshot_lock(connection.model_id, connection.model_revision, on_wait=say, wait=wait):
         _refuse_offline_without_evidence(connection, source)
         size = _size_if_it_can_be_read(connection, source)
         # What this run transfers, not what the revision weighs: bytes the shared
@@ -335,6 +368,30 @@ def fetch_weights(
         model_family=family,
         provider_id=_provider_that_served(connection, family),
     )
+
+
+class CachedSnapshotSetUp:
+    """``CachedSetUp`` over the shared cache: the explicit set-up, run offline.
+
+    Answers only for a source this distribution ships, because those are the
+    ones whose fetch is known to honour ``hub_cache.local_only``; a third-party
+    source is set up through the explicit action, as before.
+    """
+
+    def __init__(self, workspace: WorkspaceService) -> None:
+        self._workspace = workspace
+
+    def cached(self, connection: InferenceConnection) -> WeightsCache | None:
+        # The stand-in has no snapshot to find, and keeps the lifecycle the browser suite walks.
+        if connection.model_id == STUB_MODEL_ID:
+            return None
+        source = _source_if_it_can_be_resolved(connection)
+        if source is None or not type(source).__module__.startswith("visionset."):
+            return None
+        return _inventory_of(source, connection)
+
+    def set_up_offline(self, connection: InferenceConnection) -> InferenceConnection:
+        return fetch_weights(self._workspace, connection.id, offline_only=True)
 
 
 def _settle_damage(
@@ -863,6 +920,7 @@ def download(
                     cache_dir=str(cache),
                     ignore_patterns=list(NOT_FETCHED),
                     **exactly,
+                    **({"local_files_only": True} if local_only_active() else {}),
                 )
             )
     except Exception as exc:  # noqa: BLE001 — see below
@@ -1126,6 +1184,11 @@ def measure(model_id: str, model_revision: str) -> DownloadSize:
     local = _sized_locally(hub, model_id, model_revision)
     if local is not None:
         return local
+    if offline(hub):
+        raise LocalInferenceUnavailable(
+            f"the size of {model_id} at {model_revision} is not listed on this machine, and it "
+            "is offline"
+        )
     _logger.debug("reading the size of %s at %s", model_id, model_revision)
     try:
         info = hub.model_info(model_id, revision=model_revision, files_metadata=True)

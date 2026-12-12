@@ -35,7 +35,7 @@ from typing import IO, Final
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from visionset.inference.hub_cache import metadata_dir
+from visionset.inference.hub_cache import local_only_active, metadata_dir
 from visionset.inference.manifests import manifest_for
 from visionset.kernel.domain import (
     ArtifactFile,
@@ -278,4 +278,6 @@ def _open(url: str) -> IO[bytes]:
 
 
 def _offline() -> bool:
+    if local_only_active():
+        return True
     return os.environ.get(OFFLINE_VARIABLE, "").strip().lower() in {"1", "true", "yes", "on"}

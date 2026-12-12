@@ -30,6 +30,7 @@ from fastapi import Query, Response, status
 
 from visionset.inference import (
     STUB_MODEL_ID,
+    CachedSnapshotSetUp,
     ask_endpoint,
     detect,
     download_size,
@@ -110,6 +111,7 @@ def create_inference_connection(workspace: WorkspaceDep, body: ConnectionCreate)
         provider_id=body.provider_id,
         credential_env=body.credential_env,
         origin=body.origin,
+        set_up=CachedSnapshotSetUp(workspace),
     )
     return ConnectionOut.of(created, weights_cache=weights_cache_of(created))
 

@@ -10,8 +10,9 @@ when its host supplies a browser runtime.
 Two kinds exist today:
 
 - **`local`** - weights this machine runs. It carries a `device` and a `precision`, and it is
-  born **not set up**, because the weights are not here yet. Fetching them is an explicit action
-  you take later, with the size shown before you agree to it.
+  born **not set up**, because the weights are not here yet - or **ready**, set up offline, when
+  the shared cache already holds its pinned snapshot complete. Fetching is an explicit action,
+  with the size shown before you agree to it.
 - **`http`** - an endpoint that answers this project's own inference contract (below). It carries
   an `endpoint_url` and, when the endpoint wants a credential, the **name** of the environment
   variable holding it - see [Authenticating to an endpoint](#authenticating-to-an-endpoint). It
@@ -290,10 +291,10 @@ phase on stderr. Interrupting it is safe.
 **Where they land.** In the standard Hugging Face Hub cache of the user running the server or the
 CLI, resolved by the installed `huggingface_hub`: `HF_HUB_CACHE` if set, otherwise `$HF_HOME/hub`,
 otherwise `$XDG_CACHE_HOME/huggingface/hub`, otherwise `~/.cache/huggingface/hub`. Nothing is
-written inside a workspace. Every workspace, every connection and every other application using
-the same cache share one copy of a pinned revision, so a second workspace pinned to weights already
-cached sets up without transferring them again. A workspace records which model and revision a
-connection pins, not the weights: on another machine, set the connection up again there.
+written inside a workspace. Workspaces, connections and other applications using that cache share
+one copy of a pinned revision, so a second workspace pinned to it transfers nothing. A workspace
+records the model and revision a connection pins, not the weights: on another machine, set the
+connection up again there.
 
 **What is fetched.** The model id and the **pinned revision** the connection carries, from the
 original source. Never a branch name, and never a substitute: a pin that does not resolve is an
@@ -441,7 +442,7 @@ carries `weights_cache`, read offline and never stored:
 
 | `status` | Means | Remedy |
 | --- | --- | --- |
-| `available` | Every file the revision lists is present and no damage verdict stands | None; a connection not yet set up sets up from it with no transfer |
+| `available` | Every file the revision lists is present and no damage verdict stands | None; a new connection is born ready from it |
 | `unverified` | Files are present, but nothing on this machine lists every file of the revision | Set up where the hub can be reached |
 | `incomplete` | Some listed files are missing (`files_missing` of `files_expected`) | Set up again: fetches only what is missing |
 | `missing` | Nothing of this revision is in the cache | Set up again |
@@ -452,6 +453,9 @@ listing states it, the revision's size (`bytes_total`); a curated entry adds `by
 to fetch (`null` if unknown). It is `null` for an `http` connection, and where the
 server cannot look: no local runtime, or a driver that does not report its cache.
 The CLI shows it in `SETUP`, and in `inference providers`' `CACHE` column.
+
+**Creating a local connection reads it first:** at `available` it is set up offline and returned
+`ready`; otherwise it stays `not_set_up`.
 
 **A ready connection whose cache was evicted, emptied or changed says so, and recovers through
 explicit set-up.** Its `setup_state` stays `ready` - a connection is not edited behind its owner's
@@ -475,10 +479,9 @@ run as the same user, with the same cache variables, at the connection's pinned 
 hf download facebook/sam2.1-hiera-tiny --revision de431c4043854a71d8101e17995dfe596bf101a5
 ```
 
-**Download weights** then finds the files already there and fetches nothing it already has. With
-`HF_HUB_OFFLINE=1` it sets the connection up from those files alone, provided the snapshot is
-complete and listed (see the table above). Any number of workspaces on the machine then set up
-connections pinned to that revision from the same copy.
+A connection created afterwards at that revision, in any workspace, is born ready from that copy.
+**Download weights** fetches nothing already there, and with `HF_HUB_OFFLINE=1` it sets up from a
+complete, listed snapshot alone.
 
 Earlier pre-release builds kept weights in each workspace under `models/`. VisionSet no longer
 reads, migrates or deletes that directory. It holds nothing a workspace needs - backups already
@@ -489,7 +492,7 @@ Remove only that directory, never the workspace's other contents:
 rm -rf /path/to/workspace/models
 ```
 
-That directory is the only one to remove. The shared Hugging Face cache is yours and other
+The shared Hugging Face cache is yours and other
 workspaces and applications read it; VisionSet never prunes it, and it needs no cleanup for
 VisionSet's sake.
 
