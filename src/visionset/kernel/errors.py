@@ -1258,6 +1258,13 @@ class InvalidImageSignalThresholds(VisionSetError):
     """
 
 
+class InvalidSuspicionThresholds(VisionSetError):
+    """A suspect-annotation threshold is out of range, not finite, or contradicts another.
+
+    The message names the threshold and its allowed range. Nothing is weighed.
+    """
+
+
 class InvalidExportTarget(VisionSetError):
     """An exporter's target declaration is defective.
 

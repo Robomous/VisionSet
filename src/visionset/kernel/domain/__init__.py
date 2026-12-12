@@ -894,6 +894,16 @@ from visionset.kernel.domain.summary import (
     WorkspaceSummary,
     WorkspaceTotals,
 )
+from visionset.kernel.domain.suspect_annotations import (
+    MAX_SUSPECT_PREDICTIONS,
+    SUSPECT_ANNOTATIONS_VERSION,
+    SuspectAnnotationReport,
+    SuspectFinding,
+    SuspectKind,
+    SuspectPrediction,
+    SuspectPredictions,
+    SuspicionThresholds,
+)
 from visionset.kernel.domain.task import (
     ASSET_PROGRESS_TRANSITIONS,
     CONFIRMED_PROGRESS,
@@ -1531,6 +1541,14 @@ __all__ = [
     "ImageSignalEvidence",
     "ImageSignalReport",
     "ImageSignalThresholds",
+    "MAX_SUSPECT_PREDICTIONS",
+    "SUSPECT_ANNOTATIONS_VERSION",
+    "SuspectAnnotationReport",
+    "SuspectFinding",
+    "SuspectKind",
+    "SuspectPrediction",
+    "SuspectPredictions",
+    "SuspicionThresholds",
     "QualityScope",
     "QualitySeverity",
     "RecipeSpec",

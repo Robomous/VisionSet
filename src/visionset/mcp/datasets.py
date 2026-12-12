@@ -1,7 +1,7 @@
 # usage: from visionset.mcp import datasets
 """Dataset tools: what is in the trunk, and what was done to it.
 
-Three tools. The dataset is 1:1 with its project and is reached through it here,
+Four tools. The dataset is 1:1 with its project and is reached through it here,
 rather than by a ``dataset_id`` an agent would have to fetch and carry — which is
 also why ``get_dataset`` and ``get_project_dataset`` fold into ``get_project``.
 
@@ -23,12 +23,18 @@ from typing import Annotated, Final
 from pydantic import Field
 
 from visionset import wire
-from visionset.kernel.domain import ImageSignalThresholds
+from visionset.kernel.domain import (
+    ImageSignalThresholds,
+    SuspectPrediction,
+    SuspectPredictions,
+    SuspicionThresholds,
+)
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
     QualityService,
 )
+from visionset.mcp._errors import from_arguments
 from visionset.mcp._resolve import ProjectRef
 from visionset.mcp._workspace import opened_workspace
 from visionset.wire import shapes
@@ -96,6 +102,46 @@ def get_image_signals(
         dataset = ProjectService(workspace).get_dataset(resolved.id)
         report = QualityService(workspace).assess_image_signals(dataset.id, thresholds)
     return wire.image_signal_report(report)
+
+
+def get_suspect_annotations(
+    project: ProjectRef,
+    predictions: Annotated[
+        list[SuspectPrediction] | None,
+        Field(
+            description="Predictions a model already made, each naming a dataset asset or frame "
+            "occurrence as `unit_id`. Omit to weigh duplicates only."
+        ),
+    ] = None,
+    min_confidence: Annotated[
+        float | None, _limit("Predictions scoring below this are not evidence.")
+    ] = None,
+    match_iou: Annotated[float | None, _limit("Prediction-label pairing IoU.")] = None,
+    geometry_iou: Annotated[float | None, _limit("Same-class pair below this IoU.")] = None,
+    duplicate_iou: Annotated[float | None, _limit("Same-class labels overlapping this.")] = None,
+) -> shapes.SuspectAnnotationReport:
+    """Rank a project's reviewed dataset labels by evidence that they may be wrong.
+
+    Kinds: `class` (a confident prediction of another class overlaps the label), `geometry`
+    (same class, poor overlap), `duplicate` (two same-class labels overlap heavily). Each
+    finding has a reason, the model (null for a duplicate) and a score in [0, 1], highest
+    first, capped by `limits.evidence_per_issue`; `count` is exact. Every finding is a
+    suspicion, not a confirmed error: show it to the person and never edit or delete a label
+    on it alone. It runs no model and changes nothing.
+    """
+    with from_arguments():
+        given = SuspectPredictions(predictions=tuple(predictions or ()))
+    with opened_workspace() as workspace:
+        thresholds = SuspicionThresholds.overriding(
+            min_confidence=min_confidence,
+            match_iou=match_iou,
+            geometry_iou=geometry_iou,
+            duplicate_iou=duplicate_iou,
+        )
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        report = QualityService(workspace).assess_suspect_annotations(dataset.id, given, thresholds)
+    return wire.suspect_annotation_report(report)
 
 
 def list_dataset_changes(

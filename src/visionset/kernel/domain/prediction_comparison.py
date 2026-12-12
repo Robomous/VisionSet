@@ -72,6 +72,18 @@ _MEASURABLE: Final[Mapping[GeometryMetric, Callable[[Geometry], bool]]] = {
 }
 
 
+def overlap(metric: GeometryMetric, first: Geometry, second: Geometry) -> float | None:
+    """The metric's overlap of two geometries, ``None`` when either is not measurable under it."""
+    measurable = _MEASURABLE[metric]
+    if not (measurable(first) and measurable(second)):
+        return None
+    return _MEASURES[metric](first, second)
+
+
+def measurable(metric: GeometryMetric, geometry: Geometry) -> bool:
+    return _MEASURABLE[metric](geometry)
+
+
 class MatchCriteria(BaseModel):
     """The metric and thresholds a comparison is made under, all stated by the caller."""
 

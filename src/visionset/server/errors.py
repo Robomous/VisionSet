@@ -131,6 +131,7 @@ from visionset.kernel import (
     InvalidSchema,
     InvalidSequenceRange,
     InvalidSequenceRequest,
+    InvalidSuspicionThresholds,
     InvalidTransition,
     JobFinished,
     JobNotComplete,
@@ -593,6 +594,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     InvalidPartition: _Http(422),
     InvalidClassSelection: _Http(422),
     InvalidImageSignalThresholds: _Http(422),
+    InvalidSuspicionThresholds: _Http(422),
     # 422 rather than 404: the type is part of the *payload* a surface built, so
     # a request naming one nothing runs is a malformed request rather than a
     # reference to something missing. In practice a route never lets one through

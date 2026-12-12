@@ -99,6 +99,7 @@ visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
+visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset dataset show --project P
 visionset dataset stats --project P                      # the trunk, not the project
 visionset dataset assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]
@@ -886,6 +887,13 @@ an offset past the end is an empty page. `annotations ASSET_ID --project P` →
 `QualityService.assess_image_signals`: blur, exposure and resolution signals for every image in the
 trunk, each one `info` and never a defect (see [quality.md](quality.md#image-signals)). An omitted
 threshold takes its default; one out of range exits 1 with `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+`suspect-annotations --project P [--predictions FILE] [--min-confidence X] [--match-iou X]
+[--geometry-iou X] [--duplicate-iou X]` → `QualityService.assess_suspect_annotations`: the trunk's
+reviewed labels ranked by evidence that they may be wrong, each a suspicion and never a confirmed
+error (see [quality.md](quality.md#suspect-annotations)). `FILE` is a JSON document
+`{"predictions": [...]}` of predictions a model already made; without it only duplicates are
+weighed. A threshold out of range exits 1 with `INVALID_SUSPICION_THRESHOLDS`; a prediction naming no
+dataset asset or frame occurrence of one exits 1 with `ASSET_NOT_IN_DATASET`.
 
 ### `visionset release` and `visionset export`
 

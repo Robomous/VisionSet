@@ -1013,6 +1013,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/suspect-annotations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Dataset Suspect Annotations
+         * @description Rank the trunk's reviewed labels by evidence that they may be wrong. Changes nothing.
+         *
+         *     A POST because the body carries the predictions to weigh; no model runs. Each finding
+         *     is a suspicion, never a confirmed error. An unknown dataset is 404 `DATASET_NOT_FOUND`,
+         *     and a prediction naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;
+         *     a threshold out of range is 422 `INVALID_SUSPICION_THRESHOLDS`.
+         *     See `docs/content/quality.md#suspect-annotations`.
+         */
+        post: operations["dataset_suspect_annotations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/export-targets": {
         parameters: {
             query?: never;
@@ -10158,6 +10184,117 @@ export interface components {
             regions: components["schemas"]["SuggestedRegion"][];
         };
         /**
+         * SuspectAnnotationReportOut
+         * @description Suspect annotations of a dataset's trunk, highest score first. Read-only.
+         */
+        SuspectAnnotationReportOut: {
+            /** Annotations */
+            annotations: number;
+            /** Class Count */
+            class_count: number;
+            /** Count */
+            count: number;
+            /** Duplicate Count */
+            duplicate_count: number;
+            /** Findings */
+            findings: components["schemas"]["SuspectFindingOut"][];
+            /** Flagged */
+            flagged: number;
+            /** Geometry Count */
+            geometry_count: number;
+            limits: components["schemas"]["QualityLimitsOut"];
+            /** Models */
+            models: string[];
+            /** Predictions */
+            predictions: number;
+            /** Subject Id */
+            subject_id: string;
+            thresholds: components["schemas"]["SuspicionThresholdsOut"];
+            /** Truncated */
+            truncated: boolean;
+            /** Unmeasured */
+            unmeasured: number;
+            /** Unreviewed */
+            unreviewed: number;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SuspectFindingOut
+         * @description A suspicion about one reviewed label, with its evidence; never a confirmed error.
+         */
+        SuspectFindingOut: {
+            /** Annotation Id */
+            annotation_id: string;
+            /** Asset Id */
+            asset_id: string;
+            /** Confidence */
+            confidence: number | null;
+            /** Iou */
+            iou: number;
+            /** Kind */
+            kind: string;
+            /** Label Class */
+            label_class: string;
+            /** Model */
+            model: string | null;
+            /** Reason */
+            reason: string;
+            /** Related Class */
+            related_class: string;
+            /** Related Id */
+            related_id: string;
+            /** Score */
+            score: number;
+            /** Unit Id */
+            unit_id: string;
+        };
+        /**
+         * SuspectPrediction
+         * @description One prediction a model already made, at an asset or a frame occurrence.
+         */
+        SuspectPrediction: {
+            bbox: components["schemas"]["BboxGeometry"];
+            /** Confidence */
+            confidence?: number | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Label Class */
+            label_class: string;
+            /** Model */
+            model: string;
+            /**
+             * Unit Id
+             * Format: uuid
+             */
+            unit_id: string;
+        };
+        /**
+         * SuspectPredictions
+         * @description The predictions one report weighs; ids are distinct within a model.
+         */
+        SuspectPredictions: {
+            /**
+             * Predictions
+             * @default []
+             */
+            predictions: components["schemas"]["SuspectPrediction"][];
+        };
+        /** SuspicionThresholdsOut */
+        SuspicionThresholdsOut: {
+            /** Duplicate Iou */
+            duplicate_iou: number;
+            /** Geometry Iou */
+            geometry_iou: number;
+            /** Match Iou */
+            match_iou: number;
+            /** Min Confidence */
+            min_confidence: number;
+        };
+        /**
          * Task
          * @description A trainer-side task an export target accepts.
          *
@@ -12944,6 +13081,82 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetStatsOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_suspect_annotations: {
+        parameters: {
+            query?: {
+                min_confidence?: number | null;
+                match_iou?: number | null;
+                geometry_iou?: number | null;
+                duplicate_iou?: number | null;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuspectPredictions"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuspectAnnotationReportOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

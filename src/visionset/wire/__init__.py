@@ -188,6 +188,7 @@ from visionset.kernel.domain import (
     Step,
     StepCompatibility,
     StepDraw,
+    SuspectAnnotationReport,
     TextSpec,
     ThumbnailBackfill,
     TrackDetail,
@@ -1607,6 +1608,50 @@ def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
             "min_contrast": limits.min_contrast,
         },
         "signals": [signal(one) for one in value.signals],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def suspect_annotation_report(value: SuspectAnnotationReport) -> shapes.SuspectAnnotationReport:
+    """Reviewed labels evidence says may be wrong, ranked: suspicions, never confirmed errors."""
+    limits = value.thresholds
+    return {
+        "version": value.version,
+        "subject_id": value.subject_id,
+        "annotations": value.annotations,
+        "unreviewed": value.unreviewed,
+        "unmeasured": value.unmeasured,
+        "models": list(value.models),
+        "predictions": value.predictions,
+        "thresholds": {
+            "min_confidence": limits.min_confidence,
+            "match_iou": limits.match_iou,
+            "geometry_iou": limits.geometry_iou,
+            "duplicate_iou": limits.duplicate_iou,
+        },
+        "count": value.count,
+        "class_count": value.class_count,
+        "geometry_count": value.geometry_count,
+        "duplicate_count": value.duplicate_count,
+        "flagged": value.flagged,
+        "findings": [
+            {
+                "kind": one.kind.value,
+                "score": one.score,
+                "annotation_id": str(one.annotation_id),
+                "asset_id": str(one.asset_id),
+                "unit_id": str(one.unit_id),
+                "label_class": one.label_class,
+                "related_id": str(one.related_id),
+                "related_class": one.related_class,
+                "model": one.model,
+                "iou": one.iou,
+                "confidence": one.confidence,
+                "reason": one.reason,
+            }
+            for one in value.findings
+        ],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
     }

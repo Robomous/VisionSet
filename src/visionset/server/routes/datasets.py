@@ -27,7 +27,12 @@ from uuid import UUID
 
 from fastapi import Response, status
 
-from visionset.kernel.domain import DatasetActor, ImageSignalThresholds
+from visionset.kernel.domain import (
+    DatasetActor,
+    ImageSignalThresholds,
+    SuspectPredictions,
+    SuspicionThresholds,
+)
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
@@ -52,7 +57,7 @@ from visionset.server.models import (
     QualityReportOut,
     ReleaseFilterQuery,
 )
-from visionset.server.signal_models import ImageSignalReportOut
+from visionset.server.signal_models import ImageSignalReportOut, SuspectAnnotationReportOut
 
 project_router = protected_router(prefix="/projects/{project_id}/dataset", tags=["datasets"])
 router = protected_router(prefix="/datasets", tags=["datasets"])
@@ -134,6 +139,34 @@ def dataset_image_signals(
     )
     report = QualityService(workspace).assess_image_signals(dataset_id, thresholds)
     return ImageSignalReportOut.of(report)
+
+
+@router.post("/{dataset_id}/suspect-annotations", responses=documented(404))
+def dataset_suspect_annotations(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    body: SuspectPredictions,
+    min_confidence: float | None = None,
+    match_iou: float | None = None,
+    geometry_iou: float | None = None,
+    duplicate_iou: float | None = None,
+) -> SuspectAnnotationReportOut:
+    """Rank the trunk's reviewed labels by evidence that they may be wrong. Changes nothing.
+
+    A POST because the body carries the predictions to weigh; no model runs. Each finding
+    is a suspicion, never a confirmed error. An unknown dataset is 404 `DATASET_NOT_FOUND`,
+    and a prediction naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;
+    a threshold out of range is 422 `INVALID_SUSPICION_THRESHOLDS`.
+    See `docs/content/quality.md#suspect-annotations`.
+    """
+    thresholds = SuspicionThresholds.overriding(
+        min_confidence=min_confidence,
+        match_iou=match_iou,
+        geometry_iou=geometry_iou,
+        duplicate_iou=duplicate_iou,
+    )
+    report = QualityService(workspace).assess_suspect_annotations(dataset_id, body, thresholds)
+    return SuspectAnnotationReportOut.of(report)
 
 
 @router.get("/{dataset_id}/assets", responses=documented(404))

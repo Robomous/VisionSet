@@ -13,17 +13,27 @@ the log it appends to.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Annotated, Final
 from uuid import UUID
 
 import typer
+from pydantic import ValidationError
 
 from visionset import wire
+from visionset.cli._errors import validation_summary
 from visionset.cli._output import JsonOption, document, moment, note, table
-from visionset.cli._quality import print_image_signals, print_quality
+from visionset.cli._quality import print_image_signals, print_quality, print_suspects
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.domain import DatasetActor, DatasetChange, ImageSignalThresholds
+from visionset.kernel.domain import (
+    DatasetActor,
+    DatasetChange,
+    ImageSignalThresholds,
+    SuspectPredictions,
+    SuspicionThresholds,
+)
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
@@ -276,6 +286,61 @@ def dataset_image_signals(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_image_signals(dataset.id, thresholds)
     print_image_signals(report, json_out=json_out)
+
+
+def _predictions(path: Path | None) -> SuspectPredictions:
+    if path is None:
+        return SuspectPredictions()
+    try:
+        return SuspectPredictions.model_validate(json.loads(path.read_bytes().decode("utf-8")))
+    except (OSError, ValueError) as exc:
+        if isinstance(exc, ValidationError):
+            raise typer.BadParameter(validation_summary(exc)) from exc
+        raise typer.BadParameter(f"{path} is not readable JSON: {exc}") from exc
+
+
+@dataset_app.command("suspect-annotations")
+def dataset_suspect_annotations(
+    project: ProjectOption,
+    predictions: Annotated[
+        Path | None,
+        typer.Option(
+            help='A JSON file {"predictions": [{model, id, unit_id, label_class, bbox, '
+            "confidence}]} of predictions already made. Omit to weigh duplicates only."
+        ),
+    ] = None,
+    min_confidence: Annotated[
+        float | None, _threshold("Predictions scoring below this are not evidence.")
+    ] = None,
+    match_iou: Annotated[
+        float | None, _threshold("A prediction pairs with a label at this IoU or more.")
+    ] = None,
+    geometry_iou: Annotated[
+        float | None, _threshold("A same-class pair below this IoU is a geometry suspicion.")
+    ] = None,
+    duplicate_iou: Annotated[
+        float | None, _threshold("Same-class labels overlapping this much are duplicates.")
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Rank this dataset's reviewed labels by evidence that they may be wrong.
+
+    Each finding is a suspicion, not a confirmed error: look before you edit.
+    Nothing is changed and no model runs. Exits 0 whenever the report was produced.
+    """
+    given = _predictions(predictions)
+    with opened_workspace(workspace) as service:
+        thresholds = SuspicionThresholds.overriding(
+            min_confidence=min_confidence,
+            match_iou=match_iou,
+            geometry_iou=geometry_iou,
+            duplicate_iou=duplicate_iou,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).assess_suspect_annotations(dataset.id, given, thresholds)
+    print_suspects(report, json_out=json_out)
 
 
 @dataset_app.command("remove-asset")

@@ -382,6 +382,7 @@ CLI_JSON: dict[str, Any] = {
     "dataset image-signals": shapes.ImageSignalReport,
     "dataset quality": shapes.QualityReport,
     "dataset remove-asset": shapes.DatasetAssetRemoval,
+    "dataset suspect-annotations": shapes.SuspectAnnotationReport,
     "dataset show": shapes.Dataset,
     "dataset stats": shapes.DatasetStats,
     "depth clear": shapes.DepthRemoval,

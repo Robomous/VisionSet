@@ -21,7 +21,10 @@ from uuid import UUID
 
 from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSignalMeter
 from visionset.kernel.domain import (
+    KEYFRAME_WITHHOLDINGS,
     PROMOTABLE_PROGRESS,
+    Annotation,
+    AnnotationJob,
     ClassCount,
     ExportCompatibility,
     ExportTarget,
@@ -33,6 +36,10 @@ from visionset.kernel.domain import (
     QualityReport,
     QualityScope,
     QualitySeverity,
+    SuspectAnnotationReport,
+    SuspectPrediction,
+    SuspectPredictions,
+    SuspicionThresholds,
     UnreviewedBatch,
 )
 from visionset.kernel.domain.image_signals import (
@@ -41,8 +48,16 @@ from visionset.kernel.domain.image_signals import (
     judge,
     unmeasurable,
 )
+from visionset.kernel.domain.prediction_comparison import GeometryMetric, measurable
 from visionset.kernel.domain.quality import assemble, capped
+from visionset.kernel.domain.suspect_annotations import (
+    SuspectFinding,
+    assemble_suspects,
+    duplicate_suspects,
+    model_suspects,
+)
 from visionset.kernel.errors import (
+    AssetNotInDataset,
     CalibrationMissing,
     CalibrationResolutionMismatch,
     MediaError,
@@ -314,6 +329,68 @@ class QualityService:
             assets=len(members),
             measured=measured,
             skipped=len(members) - len(images),
+            thresholds=limits,
+            findings=findings,
+        )
+
+    def assess_suspect_annotations(
+        self,
+        dataset_id: UUID,
+        predictions: SuspectPredictions | None = None,
+        thresholds: SuspicionThresholds | None = None,
+    ) -> SuspectAnnotationReport:
+        """Rank the trunk's reviewed labels by evidence that they may be wrong.
+
+        Read-only: no label, progress or ``touched_at`` moves. Runs no model, so no runtime
+        admission is consulted: ``predictions`` are values the caller holds, each naming a
+        member's asset id or a frame occurrence of one as its ``unit_id``. Without them only
+        duplicates are weighed. A trunk label whose job holds its asset at ``unannotated``,
+        ``pre_labeled`` or ``skipped`` was judged by no one and is counted as ``unreviewed``.
+        Equal workspace state and inputs give an equal report, in any input order.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            AssetNotInDataset: a prediction's ``unit_id`` names neither a member nor a frame
+                occurrence of one.
+        """
+        limits = thresholds or SuspicionThresholds()
+        given = predictions.predictions if predictions is not None else ()
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
+            units = _prediction_units(uow, dataset_id, given, {one.id for one in members})
+            reviewed, unreviewed = _reviewed_labels(uow, [one.id for one in members])
+        findings: list[SuspectFinding] = []
+        for asset_id, labels in reviewed.items():
+            findings.extend(duplicate_suspects(asset_id, labels, limits))
+        grouped: dict[tuple[str, UUID], list[SuspectPrediction]] = {}
+        for one in given:
+            grouped.setdefault((one.model, one.unit_id), []).append(one)
+        for (model, unit_id), batch in sorted(grouped.items()):
+            asset_id = units[unit_id]
+            findings.extend(
+                model_suspects(
+                    model=model,
+                    unit_id=unit_id,
+                    asset_id=asset_id,
+                    labels=reviewed[asset_id],
+                    predictions=sorted(batch, key=lambda one: one.id),
+                    thresholds=limits,
+                )
+            )
+        return assemble_suspects(
+            subject_id=str(dataset.id),
+            annotations=sum(len(labels) for labels in reviewed.values()),
+            unreviewed=unreviewed,
+            unmeasured=sum(
+                1
+                for labels in reviewed.values()
+                for one in labels
+                if not measurable(GeometryMetric.BOX_IOU, one.geometry)
+            ),
+            models=[one.model for one in given],
+            predictions=len(given),
             thresholds=limits,
             findings=findings,
         )
@@ -645,3 +722,55 @@ def _listed(
     scope: QualityScope, code: str, ids: list[str], *, guard: str | None = None
 ) -> QualityIssue:
     return _issue(scope, code, len(set(ids)), evidence=ids, guard=guard)
+
+
+def _prediction_units(
+    uow: UnitOfWork,
+    dataset_id: UUID,
+    predictions: Sequence[SuspectPrediction],
+    members: Collection[UUID],
+) -> dict[UUID, UUID]:
+    """Each named unit's asset; a unit is a member's asset or a frame occurrence of one."""
+    units: dict[UUID, UUID] = {}
+    for unit_id in sorted({one.unit_id for one in predictions}):
+        if unit_id in members:
+            units[unit_id] = unit_id
+            continue
+        occurrence = uow.frame_occurrences.get(unit_id)
+        if occurrence is None or occurrence.asset_id not in members:
+            raise AssetNotInDataset(
+                f"dataset {dataset_id} holds no asset or frame occurrence {unit_id}"
+            )
+        units[unit_id] = occurrence.asset_id
+    return units
+
+
+def _reviewed_labels(
+    uow: UnitOfWork, asset_ids: Sequence[UUID]
+) -> tuple[dict[UUID, list[Annotation]], int]:
+    """Each member's labels a person judged, and how many trunk labels nobody did."""
+    jobs: dict[UUID, AnnotationJob | None] = {}
+    reviewed: dict[UUID, list[Annotation]] = {}
+    unreviewed = 0
+    for asset_id in asset_ids:
+        kept: list[Annotation] = []
+        for label in uow.annotations.list(asset_id):
+            if not _judged(uow, label, asset_id, jobs):
+                unreviewed += 1
+                continue
+            kept.append(label)
+        reviewed[asset_id] = kept
+    return reviewed, unreviewed
+
+
+def _judged(
+    uow: UnitOfWork, label: Annotation, asset_id: UUID, jobs: dict[UUID, AnnotationJob | None]
+) -> bool:
+    """A job's judgment of the label's asset, or, with no job, a person's or an import's label."""
+    if label.job_id is None:
+        return label.provenance != "model"
+    if label.job_id not in jobs:
+        jobs[label.job_id] = uow.annotation_jobs.get(label.job_id)
+    job = jobs[label.job_id]
+    progress = None if job is None else job.progress.get(asset_id)
+    return progress is not None and progress not in KEYFRAME_WITHHOLDINGS

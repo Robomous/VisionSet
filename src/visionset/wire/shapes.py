@@ -1143,6 +1143,50 @@ class ImageSignalReport(TypedDict):
 
 
 @closed
+class SuspectFinding(TypedDict):
+    kind: str
+    score: float
+    annotation_id: str
+    asset_id: str
+    unit_id: str
+    label_class: str
+    related_id: str
+    related_class: str
+    model: str | None
+    iou: float
+    confidence: float | None
+    reason: str
+
+
+@closed
+class SuspicionThresholds(TypedDict):
+    min_confidence: float
+    match_iou: float
+    geometry_iou: float
+    duplicate_iou: float
+
+
+@closed
+class SuspectAnnotationReport(TypedDict):
+    version: int
+    subject_id: str
+    annotations: int
+    unreviewed: int
+    unmeasured: int
+    models: list[str]
+    predictions: int
+    thresholds: SuspicionThresholds
+    count: int
+    class_count: int
+    geometry_count: int
+    duplicate_count: int
+    flagged: int
+    findings: list[SuspectFinding]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class ExportFormat(TypedDict):
     name: str
     lossy: bool

@@ -47,6 +47,8 @@ from visionset.kernel.domain import (
     ImportLossKind,
     LabelClass,
     SampleRange,
+    SuspectPredictions,
+    SuspicionThresholds,
     TimeRange,
     video_sampling,
 )
@@ -329,6 +331,30 @@ class Surface:
         return self.scratch / f"export-{uuid4().hex[:6]}"
 
 
+def _suspect_predictions(world: World, evidence: str) -> list[dict[str, Any]]:
+    """A class disagreement on asset 0 and a poor same-class box on asset 1, or one stray."""
+    box = {"x": 1.0, "y": 2.0, "width": 10.0, "height": 8.0}
+    said = [
+        ("stop", world.assets[0], box, 0.9),
+        ("sign", world.assets[1], {**box, "x": 5.0}, 0.8),
+    ]
+    if evidence == "none":
+        said = []
+    elif evidence == "stray":
+        said = [("sign", UUID(int=99), box, 0.9)]
+    return [
+        {
+            "model": "detector@1",
+            "id": str(UUID(int=n + 1)),
+            "unit_id": str(unit_id),
+            "label_class": label_class,
+            "bbox": bbox,
+            "confidence": confidence,
+        }
+        for n, (label_class, unit_id, bbox, confidence) in enumerate(said)
+    ]
+
+
 def _signals(report: dict[str, Any]) -> Outcome:
     """Evidence is sorted by asset id, which differs per world; compare it by scrubbed name."""
     for signal in report["signals"]:
@@ -578,6 +604,19 @@ class Sdk(Surface):
             limits = ImageSignalThresholds.overriding(min_short_edge=min_short_edge)
             report = QualityService(ws).assess_image_signals(self.world.dataset_id, limits)
             return _signals(self._scrub(plain(wire.image_signal_report(report))))
+
+        return self._try(act)
+
+    def suspect_annotations(self, evidence: str, min_confidence: float | None) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            given = SuspectPredictions.model_validate(
+                {"predictions": _suspect_predictions(self.world, evidence)}
+            )
+            limits = SuspicionThresholds.overriding(min_confidence=min_confidence)
+            report = QualityService(ws).assess_suspect_annotations(
+                self.world.dataset_id, given, limits
+            )
+            return ok(report=self._scrub(plain(wire.suspect_annotation_report(report))))
 
         return self._try(act)
 
@@ -841,6 +880,15 @@ class Rest(Surface):
             f"/datasets/{self.world.dataset_id}/image-signals", params=params
         )
         return self._fold(self._answer(response, 200), lambda body: _signals(self._scrub(body)))
+
+    def suspect_annotations(self, evidence: str, min_confidence: float | None) -> Outcome:
+        params = {} if min_confidence is None else {"min_confidence": min_confidence}
+        response = self.client.post(
+            f"/datasets/{self.world.dataset_id}/suspect-annotations",
+            params=params,
+            json={"predictions": _suspect_predictions(self.world, evidence)},
+        )
+        return self._fold(self._answer(response, 200), lambda body: ok(report=self._scrub(body)))
 
     def dataset_changes(self) -> Outcome:
         response = self.client.get(f"/datasets/{self.world.dataset_id}/changes")
@@ -1111,6 +1159,21 @@ class Cli(Surface):
         code, body = self._run("dataset", "image-signals", "--project", PROJECT, *extra)
         return self._fold(code, body, lambda document: _signals(self._scrub(document)))
 
+    def suspect_annotations(self, evidence: str, min_confidence: float | None) -> Outcome:
+        document = self.scratch / "predictions.json"
+        document.write_text(json.dumps({"predictions": _suspect_predictions(self.world, evidence)}))
+        extra = () if min_confidence is None else ("--min-confidence", str(min_confidence))
+        code, body = self._run(
+            "dataset",
+            "suspect-annotations",
+            "--project",
+            PROJECT,
+            "--predictions",
+            str(document),
+            *extra,
+        )
+        return self._fold(code, body, lambda found: ok(report=self._scrub(found)))
+
     def dataset_changes(self) -> Outcome:
         code, body = self._run("dataset", "changes", "--project", PROJECT)
         return self._fold(code, body, lambda document: _changes_fields(document, self.names))
@@ -1336,6 +1399,16 @@ class Mcp(Surface):
             "get_image_signals",
             lambda body: _signals(self._scrub(body)),
             project=PROJECT,
+            **extra,
+        )
+
+    def suspect_annotations(self, evidence: str, min_confidence: float | None) -> Outcome:
+        extra = {} if min_confidence is None else {"min_confidence": min_confidence}
+        return self._fold(
+            "get_suspect_annotations",
+            lambda body: ok(report=self._scrub(body)),
+            project=PROJECT,
+            predictions=_suspect_predictions(self.world, evidence),
             **extra,
         )
 

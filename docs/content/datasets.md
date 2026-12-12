@@ -289,6 +289,7 @@ DELETE /datasets/{id}/assets/{asset_id}              → 204
 GET    /datasets/{id}/changes                        → 200 DatasetChangePage
 GET    /datasets/{id}/quality                        → 200 QualityReportOut
 GET    /datasets/{id}/image-signals                  → 200 ImageSignalReportOut
+POST   /datasets/{id}/suspect-annotations            → 200 SuspectAnnotationReportOut
 POST   /batches/{id}/promote                         → 200 AssetPage
 ```
 
