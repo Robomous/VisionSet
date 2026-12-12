@@ -476,6 +476,12 @@ Every wheel job writes the size, ceiling, headroom and the largest directories t
 (`scripts/wheel_size_report.py`), and annotates a warning when the headroom falls under 1%. The
 report never fails the build.
 
+Measured at 0.2.0 (counted part, about 3.08 MB compressed): Python source is 1.83 MB, the compiled
+UI under `_static/` outside `ort/` is 1.17 MB (JavaScript 0.83 MB, fonts 0.29 MB, CSS 0.04 MB), and
+no source maps or JSON beyond a few small manifests ship. `openapi.json` is not in the wheel, and
+the fonts are already compressed. Nothing measured is avoidable at a size that would change the
+ceiling; re-measure before assuming otherwise.
+
 ### The release gate
 
 `30-minute flow (wheel, end to end)` is the check the beta cannot ship without: it takes the
