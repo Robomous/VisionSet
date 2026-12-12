@@ -2219,8 +2219,49 @@ def test_a_first_run_leaves_a_frame_another_open_batch_judged_unlabeled(
 
     count = len(fixture.assets)
     assert outcome.assets_protected == (count if protected else 0)
+    assert outcome.assets_considered == (0 if protected else count)
+    assert outcome.assets_skipped == 0
     for asset_id in fixture.assets:
         assert bool(fixture.annotations_on(asset_id)) is not protected
+
+
+def test_a_first_run_is_not_stopped_by_a_state_another_open_batch_only_seeded(
+    prelabel_fixture: Fixture,
+) -> None:
+    """#1801: nobody in an open batch stood behind a state its approval seeded."""
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    _seeded_annotated(fixture, asset_id, "seeded")
+    fixture.annotations.delete(fixture.job_id, [a.id for a in fixture.annotations_on(asset_id)])
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert outcome.assets_protected == 0
+    assert fixture.annotations_on(asset_id)
+
+
+def test_a_labeled_unannotated_frame_is_not_counted_as_protected(
+    prelabel_fixture: Fixture,
+) -> None:
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    other = _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED)
+    fixture.annotations.add(other, [_box(asset_id)])
+    assert fixture.jobs.get(fixture.job_id).progress[asset_id] is AssetProgress.UNANNOTATED
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert outcome.assets_protected == len(fixture.assets) - 1
 
 
 def test_the_door_refuses_a_first_write_on_a_frame_another_open_batch_judged(
