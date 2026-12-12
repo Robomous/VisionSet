@@ -2,8 +2,8 @@
 
 Status: **accepted** ([#1769](https://github.com/Robomous/VisionSet/issues/1769), amended by
 [#1747](https://github.com/Robomous/VisionSet/issues/1747)). The kernel half is in force: the
-domain, the port, the table and the service. No route, CLI command or MCP
-tool exposes it yet.
+domain, the port, the table and the service, the SigLIP 2 driver and the
+`visionset embed` commands. No route or MCP tool exposes it yet.
 
 The server may persist a float vector for an image asset, or for one region of it, and keep it
 beside the asset. A vector is a derived value, never a label: it is stored, never edited, and
@@ -100,6 +100,32 @@ never sent to a browser worker or derived from one.
   vectors are not assumed to be normalised. The absolute term is the repeat-parity bound the
   repository's scripts use. `embeddings_within_tolerance` compares two vectors. The service
   stays exact: a stored key is reused, never recomputed and compared.
+
+## The SigLIP 2 driver
+
+`SiglipEmbedder` (`visionset.inference`) implements the port for the one curated, admitted
+checkpoint, `google/siglip2-base-patch16-224` at its pinned commit. Any other id or revision, or an
+entry whose admission is not `admitted`, is refused before a file is read. It loads through the
+same local-cache-only path as classification, so missing weights are the usual not-set-up refusal
+and nothing is ever downloaded.
+
+- **The vector is the raw pooled image feature**, `get_image_features(...).pooler_output` in
+  float32, not L2-normalised: the stored value is the model's own output, cosine similarity does
+  not depend on its length, and a consumer wanting unit vectors divides by the norm. The model runs
+  in `eval` mode under `torch.inference_mode`, never in half precision, on the device asked for.
+- **What the model sees.** The image is decoded, turned upright by its EXIF orientation and
+  converted to RGB. A region is exactly `RegionTarget.crop`: where the crop carries mask runs the
+  pixels outside the region become mid grey (128), and a window that is not square is padded to a
+  square with the same grey, centred. The checkpoint's image processor then resizes to 224 px and
+  normalises. A whole asset reaches the processor as it is; decoding to 8-bit RGB clips 16-bit greyscale, as it
+  does for every provider. A window outside the image, a mask of
+  another size than its window and bytes that do not decode are refusals, not crashes.
+- **The preprocessing hash** is the SHA-256 of the canonical JSON of the rules above (with a
+  `scheme` version) and of the SHA-256 the curated manifest pins for the checkpoint's
+  `preprocessor_config.json`. It needs no weights, so `embed list` works on a machine without
+  them, and a changed rule or processor configuration is a new key.
+- **Same machine, same vector.** The tolerance above is the repeat-parity bound on one device;
+  vectors from another device or library version may differ by more and are not compared.
 
 ## Accepted limits
 

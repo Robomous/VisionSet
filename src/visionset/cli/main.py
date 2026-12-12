@@ -18,6 +18,7 @@ from visionset.cli.batches import batch_app
 from visionset.cli.calibration import calibration_app
 from visionset.cli.datasets import dataset_app
 from visionset.cli.depth import depth_app
+from visionset.cli.embed import embed_app
 from visionset.cli.export import export
 from visionset.cli.formats import format_app
 from visionset.cli.geometries import geometry_app
@@ -106,6 +107,7 @@ app.add_typer(asset_app, name="asset")
 app.command("import")(import_dataset)
 app.add_typer(calibration_app, name="calibration")
 app.add_typer(depth_app, name="depth")
+app.add_typer(embed_app, name="embed")
 app.add_typer(batch_app, name="batch")
 app.add_typer(job_app, name="job")
 app.add_typer(background_job_app, name="background-job")
