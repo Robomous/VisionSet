@@ -54,6 +54,7 @@ from visionset.kernel.domain import (
     TrackProposalSet,
     TrackSeed,
     associate_seeded,
+    association_algorithm,
     media_type_of,
     occurrences_in,
     open_run,
@@ -82,6 +83,9 @@ from visionset.kernel.services import (
 )
 
 _BOXES = frozenset({GeometryType.BBOX})
+
+Appearance = Callable[[Asset, bytes, Sequence[BboxGeometry]], Sequence[Sequence[float]]]
+"""Embeds an asset's boxes: the asset, its bytes, the boxes; one vector per box, in order."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,12 +224,18 @@ def propose_tracks(
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
     seeds: Sequence[Keyframe] = (),
+    appearance: Appearance | None = None,
 ) -> TrackProposalSet | None:
     """Tracks the connection's detector finds through the range, linked and written nowhere.
 
     ``seeds`` are reviewed keyframes the run continues: each is opened as a track
     before the first frame after the last seed, and a track continuing one names
     it and observes only frames after it. The origin records every seed.
+
+    ``appearance`` embeds the boxes the detector kept on one asset, one vector per
+    box in order, and is asked once per distinct asset, only when
+    ``parameters.gating`` is set; without it, gated association uses motion and
+    overlap alone. The origin does not record which model embedded.
 
     Every refusal of :func:`plan_tracks` comes before a runner is built. Each
     occurrence is reported as it is answered; ``should_stop`` is read between
@@ -238,6 +248,8 @@ def propose_tracks(
         LocalInferenceUnavailable, UnsupportedPlatform, UnsupportedRuntimeVersion,
         BrokenRuntimeDependency, InferenceSecurityRestricted,
         InferenceDeviceUnavailable.
+        ValueError: ``appearance`` answered another number of vectors than boxes,
+            or a vector :func:`~visionset.kernel.domain.associate` refuses.
     """
     chosen = parameters or AssociationParameters()
     resolved = pool or resident()
@@ -270,6 +282,7 @@ def propose_tracks(
             prompt=planned.plan.prompt,
             runtime=connection.recorded_runtime,
             mode=mode,
+            algorithm=association_algorithm(chosen),
             parameters=chosen,
             minimum_confidence=floor,
             seeds=planned.seeds,
@@ -338,6 +351,8 @@ def propose_tracks(
                         continue
                     kept.append(Candidate(label_class, region.geometry, region.confidence))
                     said.append(region.label)
+            if appearance is not None and chosen.gating is not None and kept:
+                kept = _embedded(kept, appearance(asset, content, [one.box for one in kept]))
             answered[occurrence.asset_id] = (kept, said, dropped, outside)
         kept, said, dropped, outside = answered[occurrence.asset_id]
         discarded += dropped
@@ -415,6 +430,17 @@ def propose_tracks(
         detections_out_of_bounds=out_of_bounds,
         detections_unlinked=found - linked_count,
     )
+
+
+def _embedded(candidates: list[Candidate], vectors: Sequence[Sequence[float]]) -> list[Candidate]:
+    if len(vectors) != len(candidates):
+        raise ValueError(
+            f"appearance answered {len(vectors)} embeddings for {len(candidates)} boxes"
+        )
+    return [
+        Candidate(one.label_class, one.box, one.confidence, tuple(float(v) for v in vector))
+        for one, vector in zip(candidates, vectors, strict=True)
+    ]
 
 
 def _unique(candidates: list[Candidate]) -> set[tuple[str, float, float, float, float, float]]:

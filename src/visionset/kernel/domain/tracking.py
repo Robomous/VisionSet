@@ -31,14 +31,23 @@ though the detector is asked about those bytes once.
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Any, Final
 from uuid import UUID, uuid5
 
-from pydantic import BaseModel, ConfigDict, Field, JsonValue, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    SerializerFunctionWrapHandler,
+    model_serializer,
+    model_validator,
+)
 
 from visionset.kernel.domain.geometry import BboxGeometry
 from visionset.kernel.domain.keyframe import Keyframe
@@ -49,6 +58,7 @@ from visionset.kernel.errors import (
     AnnotationAlreadyObserved,
     InvalidSequenceRange,
     KeyframeSourceMismatch,
+    ProposalMismatch,
     TrackingModeUnsupported,
 )
 
@@ -57,6 +67,12 @@ TRACK_PROPOSAL_NAMESPACE: Final = UUID("0b8f5d3e-4c1a-5e27-9f60-2a7d1c84e9b3")
 
 ASSOCIATION_ALGORITHM: Final = "greedy_iou_v1"
 """The association rule a proposal was linked by, recorded in its origin."""
+
+GATED_ASSOCIATION_ALGORITHM: Final = "greedy_gated_v1"
+"""The rule a run with :class:`AssociationGating` was linked by, recorded in its origin."""
+
+MAX_MOTION_WINDOW: Final = 8
+"""The most of a track's latest observations its velocity is estimated from."""
 
 MAX_TRACKING_OCCURRENCES: Final = 300
 """The most occurrences one run may cover, so its answer stays a bounded job result."""
@@ -203,17 +219,61 @@ def open_run(
     return RunFrames(frames=tuple(occurrences))
 
 
-class AssociationParameters(BaseModel):
-    """What links one frame's boxes to the next: every value replayable, all recorded."""
+class AssociationGating(BaseModel):
+    """Motion, appearance and ambiguity rules association adds to overlap. All recorded.
+
+    A track's next box is predicted at constant velocity from its latest
+    ``motion_window`` observations, and a candidate is scored against that
+    prediction: its overlap, or, when both the candidate and the track's latest
+    box carry an embedding, ``(1 - appearance_weight) * overlap +
+    appearance_weight * cosine similarity``. A pair is linked only when that score
+    beats every rival of its track and of its candidate by ``ambiguity_margin``.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    #: The least overlap with a track's last box that continues it.
+    #: The latest observations a track's velocity is estimated from; 1 predicts no motion.
+    motion_window: int = Field(default=2, ge=1, le=MAX_MOTION_WINDOW)
+    #: The farthest a candidate's centre may lie from the predicted centre, in units of
+    #: the predicted box's size, the square root of its area.
+    max_centre_distance: float = Field(default=1.0, gt=0.0, le=10.0)
+    #: The share of a pair's score appearance holds when both sides carry an embedding.
+    appearance_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+    #: The least cosine similarity of two embeddings that may link.
+    min_appearance_similarity: float = Field(default=0.5, ge=-1.0, le=1.0)
+    #: How far a pair's score must exceed its best rival's for it to be linked.
+    ambiguity_margin: float = Field(default=0.1, ge=0.0, le=1.0)
+
+
+class AssociationParameters(BaseModel):
+    """What links one frame's boxes to the next: every value replayable, all recorded.
+
+    ``gating`` absent is the overlap-only rule, and is dumped as it was before
+    gating existed, so an ungated run's payload, origin and ids are unchanged.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    #: The least overlap with a track's last box, or with its predicted box when
+    #: gated, that continues it.
     iou_threshold: float = Field(default=0.5, gt=0.0, le=1.0)
     #: How many positions a track may be missing from and still continue.
     max_gap: int = Field(default=2, ge=0, le=MAX_ASSOCIATION_GAP)
     #: Tracks observing fewer frames than this are not proposed.
     minimum_track_length: int = Field(default=1, ge=1, le=MAX_TRACKING_OCCURRENCES)
+    gating: AssociationGating | None = None
+
+    @model_serializer(mode="wrap")
+    def _ungated_as_before(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        dumped: dict[str, Any] = handler(self)
+        if self.gating is None:
+            dumped.pop("gating", None)
+        return dumped
+
+
+def association_algorithm(parameters: AssociationParameters) -> str:
+    """The rule ``parameters`` link by, as an origin records it."""
+    return ASSOCIATION_ALGORITHM if parameters.gating is None else GATED_ASSOCIATION_ALGORITHM
 
 
 @dataclass(frozen=True, slots=True)
@@ -223,21 +283,138 @@ class Candidate:
     label_class: str
     box: BboxGeometry
     confidence: float
+    #: What the candidate looks like, from an embedding model the caller ran. Read
+    #: only by gated association; ``None`` leaves the pair to motion and overlap.
+    embedding: tuple[float, ...] | None = None
+
+
+_Box = tuple[float, float, float, float]
+
+
+def _tuple(box: BboxGeometry) -> _Box:
+    return (box.x, box.y, box.width, box.height)
+
+
+def _iou(first: _Box, second: _Box) -> float:
+    fx, fy, fw, fh = first
+    sx, sy, sw, sh = second
+    width = min(fx + fw, sx + sw) - max(fx, sx)
+    height = min(fy + fh, sy + sh) - max(fy, sy)
+    if width <= 0.0 or height <= 0.0:
+        return 0.0
+    overlap = width * height
+    return overlap / (fw * fh + sw * sh - overlap)
 
 
 def box_iou(first: BboxGeometry, second: BboxGeometry) -> float:
     """Intersection over union of two axis-aligned boxes."""
-    width = min(first.x + first.width, second.x + second.width) - max(first.x, second.x)
-    height = min(first.y + first.height, second.y + second.height) - max(first.y, second.y)
-    if width <= 0.0 or height <= 0.0:
-        return 0.0
-    overlap = width * height
-    return overlap / (first.width * first.height + second.width * second.height - overlap)
+    return _iou(_tuple(first), _tuple(second))
+
+
+def _predict_box(history: Sequence[tuple[int, BboxGeometry]], position: int) -> _Box:
+    """A track's box at ``position``, moved at the constant velocity of its ``history``.
+
+    ``history`` is the track's observations in ascending position; the velocity is
+    the centre's displacement from the first to the last over their positions, and
+    the predicted box keeps the last box's size. One observation predicts no motion.
+    """
+    last_position, last = history[-1]
+    first_position, first = history[0]
+    if last_position == first_position:
+        return _tuple(last)
+    span = last_position - first_position
+    ahead = position - last_position
+    dx = (last.x + last.width / 2 - (first.x + first.width / 2)) / span
+    dy = (last.y + last.height / 2 - (first.y + first.height / 2)) / span
+    return (last.x + dx * ahead, last.y + dy * ahead, last.width, last.height)
+
+
+def _unit(embedding: tuple[float, ...], dimension: int | None) -> tuple[float, ...]:
+    if not embedding:
+        raise ValueError("an embedding holds at least one value")
+    if dimension is not None and len(embedding) != dimension:
+        raise ValueError(
+            f"embeddings of one run share one dimension: {len(embedding)} is not {dimension}"
+        )
+    if not all(math.isfinite(value) for value in embedding):
+        raise ValueError("an embedding's values are finite")
+    norm = math.sqrt(math.fsum(value * value for value in embedding))
+    if norm == 0.0:
+        raise ValueError("an embedding of zero length has no direction to compare")
+    return tuple(value / norm for value in embedding)
+
+
+def _gated_score(
+    gating: AssociationGating,
+    threshold: float,
+    predicted: _Box,
+    reference: tuple[float, ...] | None,
+    candidate: _Box,
+    embedding: tuple[float, ...] | None,
+) -> float | None:
+    overlap = _iou(predicted, candidate)
+    if overlap < threshold:
+        return None
+    px, py, pw, ph = predicted
+    cx, cy, cw, ch = candidate
+    distance = math.hypot(cx + cw / 2 - (px + pw / 2), cy + ch / 2 - (py + ph / 2))
+    if distance > gating.max_centre_distance * math.sqrt(pw * ph):
+        return None
+    if reference is None or embedding is None:
+        return overlap
+    similarity = math.fsum(a * b for a, b in zip(reference, embedding, strict=True))
+    if similarity < gating.min_appearance_similarity:
+        return None
+    weight = gating.appearance_weight
+    return (1.0 - weight) * overlap + weight * similarity
 
 
 def _canonical(candidate: Candidate) -> tuple[str, float, float, float, float, float]:
     box = candidate.box
     return (candidate.label_class, -candidate.confidence, box.x, box.y, box.width, box.height)
+
+
+def _greedy(
+    pairs: Sequence[tuple[float, int, int, int]], margin: float
+) -> tuple[list[tuple[int, int]], set[int]]:
+    """The ``(track, candidate)`` pairs linked from ``pairs``, and the candidates held back.
+
+    ``pairs`` are sorted ``(-score, track, rank, candidate)``. A pair is skipped
+    when its track or candidate is already linked, or when a rival pair sharing
+    either, whose other side is not yet linked, scores within ``margin`` of it.
+    A candidate skipped that way and never linked is held back: it starts no track.
+    """
+    by_track: dict[int, list[tuple[float, int]]] = {}
+    by_candidate: dict[int, list[tuple[float, int]]] = {}
+    for negative, track_index, _, index in pairs:
+        by_track.setdefault(track_index, []).append((-negative, index))
+        by_candidate.setdefault(index, []).append((-negative, track_index))
+    taken_tracks: set[int] = set()
+    taken: set[int] = set()
+    linked: list[tuple[int, int]] = []
+    contested: set[int] = set()
+    for negative, track_index, _, index in pairs:
+        if track_index in taken_tracks or index in taken:
+            continue
+        score = -negative
+        if margin > 0.0 and (
+            any(
+                score - rival < margin
+                for rival, other in by_track[track_index]
+                if other != index and other not in taken
+            )
+            or any(
+                score - rival < margin
+                for rival, other in by_candidate[index]
+                if other != track_index and other not in taken_tracks
+            )
+        ):
+            contested.add(index)
+            continue
+        taken_tracks.add(track_index)
+        taken.add(index)
+        linked.append((track_index, index))
+    return linked, contested - taken
 
 
 def associate(
@@ -257,6 +434,20 @@ def associate(
     Nothing is interpolated: a track observes only frames where a candidate was found.
     Tracks are returned in
     creation order, those shorter than ``minimum_track_length`` dropped.
+
+    With ``parameters.gating``, a pair's overlap is measured against the track's
+    predicted box, the pair must also pass the centre-distance and appearance gates,
+    the greedy order is by descending :class:`AssociationGating` score, and a pair
+    whose score is within ``ambiguity_margin`` of a rival - another candidate its
+    track could take, or another track its candidate could join, neither already
+    linked in this frame - is not linked: the track coasts, and the candidate,
+    unless another pair links it, is held back and starts no track. A track with
+    no embedding of its own, such as a seed before its first link, is scored on
+    motion and overlap alone even against a rival scored with appearance.
+
+    Raises:
+        ValueError: gated, and any candidate's embedding, linked or not, is empty,
+            not finite, of zero length, or of another dimension than the others'.
     """
     return associate_seeded((), frames, parameters)[1]
 
@@ -274,9 +465,25 @@ def associate_seeded(
     the order given, without the seed itself (empty when nothing continued it,
     or when it and its continuation are shorter than ``minimum_track_length``),
     then the unseeded tracks as :func:`associate` answers them.
+
+    Raises:
+        ValueError: as :func:`associate`.
     """
+    gating = parameters.gating
+    dimension: int | None = None
+
+    def unit(candidate: Candidate) -> tuple[float, ...] | None:
+        nonlocal dimension
+        if gating is None or candidate.embedding is None:
+            return None
+        made = _unit(candidate.embedding, dimension)
+        dimension = len(made)
+        return made
+
     tracks: list[list[tuple[int, int]]] = [[] for _ in seeds]
     last: list[tuple[int, Candidate]] = list(seeds)
+    history: list[list[tuple[int, BboxGeometry]]] = [[(p, c.box)] for p, c in seeds]
+    looks: list[tuple[float, ...] | None] = [unit(c) for _, c in seeds]
     still_open: list[int] = list(range(len(seeds)))
     for frame_index, (position, candidates) in enumerate(frames):
         confident = sorted(
@@ -291,34 +498,53 @@ def associate_seeded(
             if key not in seen:
                 seen.add(key)
                 unique.append(index)
+        every = [unit(candidate) for candidate in candidates]
+        embedded = {index: every[index] for index in unique}
         still_open = [
             one for one in still_open if position - last[one][0] - 1 <= parameters.max_gap
         ]
-        pairs = []
+        pairs: list[tuple[float, int, int, int]] = []
         for track_index in still_open:
             previous = last[track_index][1]
+            predicted = None if gating is None else _predict_box(history[track_index], position)
             for rank, index in enumerate(unique):
                 candidate = candidates[index]
                 if candidate.label_class != previous.label_class:
                     continue
-                overlap = box_iou(previous.box, candidate.box)
-                if overlap >= parameters.iou_threshold:
-                    pairs.append((-overlap, track_index, rank, index))
+                if gating is None or predicted is None:
+                    overlap = box_iou(previous.box, candidate.box)
+                    score = overlap if overlap >= parameters.iou_threshold else None
+                else:
+                    score = _gated_score(
+                        gating,
+                        parameters.iou_threshold,
+                        predicted,
+                        looks[track_index],
+                        _tuple(candidate.box),
+                        embedded[index],
+                    )
+                if score is not None:
+                    pairs.append((-score, track_index, rank, index))
         pairs.sort()
-        taken_tracks: set[int] = set()
         taken: set[int] = set()
-        for _, track_index, _, index in pairs:
-            if track_index in taken_tracks or index in taken:
-                continue
-            taken_tracks.add(track_index)
+        linked, held = _greedy(pairs, 0.0 if gating is None else gating.ambiguity_margin)
+        for track_index, index in linked:
             taken.add(index)
             tracks[track_index].append((frame_index, index))
             last[track_index] = (position, candidates[index])
+            if gating is not None:
+                history[track_index] = [
+                    *history[track_index],
+                    (position, candidates[index].box),
+                ][-gating.motion_window :]
+                looks[track_index] = embedded[index]
         for index in unique:
-            if index not in taken:
+            if index not in taken and index not in held:
                 still_open.append(len(tracks))
                 tracks.append([(frame_index, index)])
                 last.append((position, candidates[index]))
+                history.append([(position, candidates[index].box)])
+                looks.append(embedded[index])
     minimum = parameters.minimum_track_length
     seeded = tuple(
         tuple(track) if track and len(track) + 1 >= minimum else ()
@@ -419,7 +645,13 @@ def require_seeds_reach(
 
 
 class TrackProposalOrigin(BaseModel):
-    """Everything a track proposal was made against. A change to any of it makes it stale."""
+    """Everything a track proposal was made against. A change to any of it makes it stale.
+
+    Raises:
+        ProposalMismatch: ``algorithm`` names a rule this build links by, and not
+            the one ``parameters`` select. Coded, so no pydantic wrapper hides it.
+        Every refusal of :func:`require_seeds`.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -444,6 +676,16 @@ class TrackProposalOrigin(BaseModel):
     @model_validator(mode="after")
     def _seeds_fit(self) -> TrackProposalOrigin:
         require_seeds(self.sequence, self.seeds)
+        return self
+
+    @model_validator(mode="after")
+    def _algorithm_fits(self) -> TrackProposalOrigin:
+        known = (ASSOCIATION_ALGORITHM, GATED_ASSOCIATION_ALGORITHM)
+        if self.algorithm in known and self.algorithm != association_algorithm(self.parameters):
+            raise ProposalMismatch(
+                f"an origin linked by {self.algorithm!r} cannot carry parameters linked by "
+                f"{association_algorithm(self.parameters)!r}; send the origin back unchanged"
+            )
         return self
 
 
