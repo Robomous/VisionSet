@@ -108,7 +108,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
-| `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is not one source's ordered frames, seeded on them. |  |  |
+| `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is malformed, or not one source's ordered frames, seeded on them. |  |  |
 | `INVALID_SUSPICION_THRESHOLDS` | 422 | A suspect-annotation threshold is out of range, not finite, or contradicts another. |  |  |
 | `INVALID_TRANSITION` | 409 | A state machine was asked to make a move that is not in its table. |  |  |
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |
