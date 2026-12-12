@@ -539,26 +539,40 @@ are on record if one is ever designed for them.
 
 ### Video
 
-`sam2_video` is already resident: the published SAM 2.1 checkpoints declare it and
-the shipped point-prompt driver serves it, one image at a time. Tracker families such as
+`sam2_video` is served twice by the point-prompt driver: one image at a time through
+`Sam2Model`, and as a [sequence session](#a-sequence-session-carries-reviewed-seeds-through-frames)
+through `Sam2VideoModel` for the pinned revisions admitted to that path. Tracker families such as
 ByteTrack (MIT) pair with any detector rather than replacing one, so they are a pipeline
 question and not a family entry. The shipped answer to that question is
 [detection-based association](#a-sequence-is-tracked-by-linking-per-frame-detections), which
 adds no family and no dependency.
 
-**Prompted mask propagation is named and refused** (`TRACKING_MODE_UNSUPPORTED`). It was
-evaluated for [#1585](https://github.com/Robomous/VisionSet/issues/1585) and not built. The
-blockers are concrete:
+**Keyframe propagation runs on SAM 2.1** ([#1729](https://github.com/Robomous/VisionSet/issues/1729)).
+`SamProvider.build` returns `LocalSam2VideoProvider` for a `sam2` or `sam2_video` connection whose
+model id and revision are in `SEQUENCE_ADMITTED` (`inference/sam_video.py`). Any other revision,
+family or typed-in id is built as the single-image runner, which `require_sequence_segmenter`
+refuses with `SEQUENCE_SESSION_UNSUPPORTED`. Admission is per runtime path, so the point-prompt
+verdict does not carry over; the video path's own evidence and its limits are in
+[model admission](model-admission.md#sam-21-mask-propagation).
 
-- The locked `transformers` (5.26.0) has `Sam2VideoModel` with `propagate_in_video_iterator`.
-  The driver deliberately loads the same checkpoints into `Sam2Model`, the single-image class,
-  because `Sam2VideoModel.forward` takes an inference session and a frame index, not an image.
-- No admitted driver opens a sequence session. The port exists - see
-  [A sequence session carries reviewed seeds through frames](#a-sequence-session-carries-reviewed-seeds-through-frames) -
-  but no driver path serves it on the SAM 2.1 checkpoints.
-- A video session holds every frame's features on the device. No memory budget, parity check or
-  admission evidence exists for that path on the admitted SAM 2.1 checkpoints. Admission is per
-  runtime path, so the existing point-prompt verdict does not carry over.
+- **Loading.** A runtime the checkpoint was not admitted on is refused before anything loads.
+  Entering the session checks every frame decodes to its stated size, then loads
+  `Sam2VideoProcessor` and `Sam2VideoModel` offline, at the connection's revision, device and
+  precision. A frame is decoded and resized on the CPU only when the model reads it; the weights and
+  the tracking state live on the device. Leaving the session releases both on every path, an
+  exception or a cancellation included.
+- **Running.** Each seeded object runs alone in one inference session, reset between objects. Its
+  seeds are conditioned first, then it is carried forward from its earliest seed to the last frame
+  and backward to the first. A box seed is answered as the box around the mask, a mask seed as a
+  mask; a frame where the mask is empty answers no region for that object. The confidence is the
+  model's object score.
+- **Answers.** They are held as domain geometry until every object has run, then yielded in frame
+  order, so progress arrives at the end of the run. `cancel()` is honoured between frames.
+
+**The tracking mode `mask_propagation` is still refused** (`TRACKING_MODE_UNSUPPORTED`). It was
+evaluated for [#1585](https://github.com/Robomous/VisionSet/issues/1585) and not built: the track
+proposal path calls no sequence session, so admitting the driver for keyframe propagation does not
+change what a track proposal run accepts.
 
 ### The gate a gated model hits
 
@@ -708,8 +722,8 @@ the last stage's connection.
 `visionset.inference.propose_tracks` asks a detector's `(detect, *, bbox)` offer about each
 occurrence of a sequence range and links the boxes with the kernel's pure `associate`
 (`kernel/domain/tracking.py`). A tracking mode is not an offer: `TrackingMode` names
-`detection_association`, which runs on offers already declared, and `mask_propagation`, which no
-driver serves. `ServedCapability.modality` stays `image`, so no list of models gains a temporal
+`detection_association`, which runs on offers already declared, and `mask_propagation`, which stays
+refused. `ServedCapability.modality` stays `image`, so no list of models gains a temporal
 claim.
 
 ```mermaid
@@ -812,7 +826,7 @@ and every shipped runner are unchanged.
   about an unseeded object with `SEQUENCE_ANSWER_MISALIGNED`.
 - **Proposals only.** Answers are values; nothing on this path writes or edits an annotation,
   and a seed is read, never changed. Admitting a driver to this path is a separate runtime
-  admission; until one is admitted, `mask_propagation` stays refused.
+  admission; [SAM 2.1](#video) is the one admitted today.
 
 **Propagation from keyframes is the first caller.** `propose_propagation` plans with
 `PropagationService.plan` (seeds, range, direction, progress; no runner yet), builds the runner
@@ -822,7 +836,7 @@ each seed under its own `object_id` (`seed_object_id`), and ranks overlapping an
 kernel (`nearest_seed_v1`). Nothing on the path is model-specific: any driver satisfying the port
 serves it. The contract, its refusals and acceptance are in
 [Propagating from keyframes](../../annotations.md#propagating-from-keyframes). The tracking mode
-`mask_propagation` stays refused until a driver is admitted.
+`mask_propagation` stays refused: the track proposal path does not use this port.
 `refresh_propagation` reruns only the occurrences a keyframe correction affects, on the same
 connection through the same gate, and every run re-reads its seeds between answers so a superseded
 one is cancelled; see

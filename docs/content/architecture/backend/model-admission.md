@@ -630,11 +630,107 @@ in `bbox`, so every admitted detector above can be used, at the revision its man
 recorded run used `ustc-community/dfine-small-coco`
 ([evidence](../../inference.md#real-inference-on-demand)).
 
-Prompted mask propagation is **not admitted** on the SAM 2.1 checkpoints, although their point-prompt
-verdict is `admitted`. Admission covers a checkpoint on a runtime path. The video path
-(`Sam2VideoModel`, a per-sequence inference session) has no driver, no memory budget and no
-parity evidence, so it is refused with `TRACKING_MODE_UNSUPPORTED` rather than offered.
-[`inference.md`](inference.md#video) lists the blockers.
+The tracking mode `mask_propagation` stays refused with `TRACKING_MODE_UNSUPPORTED`: the track
+proposal path calls no sequence session ([why](inference.md#video)). Keyframe propagation, which
+does, runs on SAM 2.1 under the runtime admission below.
+
+### SAM 2.1 mask propagation
+
+Admission covers a checkpoint on a runtime path, so the point-prompt verdict on the SAM 2.1
+checkpoints did not carry over to their video path (`Sam2VideoModel`, a per-sequence inference
+session). [#1729](https://github.com/Robomous/VisionSet/issues/1729) measured that path on each
+pinned revision and admitted it where it passed. The licence axes are the point-prompt entries'
+(Apache-2.0 checkpoints, same revisions, same manifests); this adds the runtime evidence. The pairs
+and their runtimes are `SEQUENCE_ADMITTED` in
+[`inference/sam_video.py`](../../../../src/visionset/inference/sam_video.py); any other checkpoint
+opens no session (`SEQUENCE_SESSION_UNSUPPORTED`), and an admitted checkpoint refuses to open one on a
+runtime it was not admitted on.
+
+Each checkpoint at the revision the verdict table above pins:
+
+| Checkpoint | `cuda` | `cuda-fp16` | `cpu` |
+| --- | --- | --- | --- |
+| `facebook/sam2.1-hiera-tiny` | admitted | refused: parity | admitted |
+| `facebook/sam2.1-hiera-small` | admitted | admitted | admitted |
+| `facebook/sam2.1-hiera-base-plus` | admitted | admitted | admitted |
+| `facebook/sam2.1-hiera-large` | admitted | admitted | admitted |
+
+**How it was measured.** `scripts/verify_real_propagation.py`, on demand, never in CI, on
+2026-12-12 with `transformers` 5.26.0 and `torch` 2.15.0 (CUDA on an RTX 5070 Ti, CPU on the same
+machine). It runs the shipped driver on a generated 16-frame, 384 by 288 fixture (no media is
+committed) in two scenarios: *motion*, a striped ellipse moving and growing beside a look-alike
+distractor and a checkered square moving the other way; and *occluder*, the same with a grey pole
+the objects pass behind. Three objects are seeded: the ellipse by its box on frame 8 (answered as
+boxes, so it runs forward and backward), the square by its mask on frame 8, and the ellipse by its
+mask on frame 0. Point seeds are not part of the port. The reference is Meta's own
+`SAM2VideoPredictor` at `facebookresearch/sam2@2b90b9f5`, loading the `.pt` the same Hub revision
+publishes, fed the same pixels in fp32. A checkpoint passes a runtime when:
+
+- two runs answer identically, in both scenarios;
+- in *motion*, every object's IoU against ground truth averages at least 0.85 with no frame below
+  0.70;
+- the driver agrees with the reference to a mean IoU of at least 0.95 per object, in both
+  scenarios, and the video path's seed-frame mask agrees with the admitted single-image path's
+  (`Sam2Model`, the same box) to 0.95;
+- a run cancelled after three answers stops there;
+- on CUDA, device memory left after each of three sessions is the same and smaller than the weights.
+
+**The gate was revised once, after the first run, and the revision is recorded here.** As first
+written, the quality floor covered the *occluder* scenario too, and all four checkpoints failed it:
+an object a full-height occluder splits is lost, or followed only on its trailing side, from the
+frame it is split until the end of the run. The reference implementation fails identically
+(agreement 0.96 to 0.9999 per object in that scenario), so the failure is the model's, not the
+integration's. Quality is therefore gated on *motion*, and the occlusion result is published as a
+limitation, below, rather than hidden.
+
+| fp32, CUDA | tiny | small | base-plus | large |
+| --- | --- | --- | --- | --- |
+| Mean IoU, *motion* (box at 8 / mask at 8 / mask at 0) | 0.968 / 0.999 / 0.997 | 0.981 / 0.999 / 0.998 | 0.978 / 1.000 / 0.999 | 0.972 / 1.000 / 0.999 |
+| Lowest frame IoU, *motion* | 0.933 | 0.944 | 0.944 | 0.933 |
+| Mean agreement with the reference, lowest object, either scenario | 0.993 | 0.994 | 0.996 | 0.989 |
+| Seed-frame agreement with `Sam2Model` | 0.9996 | 0.9996 | 1.0 | 0.9996 |
+| Peak device memory, 16 frames | 627 MiB | 655 MiB | 840 MiB | 1,487 MiB |
+| Seconds per *motion* run (3 objects, 16 frames) | 4.0 | 4.3 | 5.2 | 9.1 |
+
+In fp16 on CUDA, small, base-plus and large passed every check with the same *motion* IoU to the
+third decimal (lowest frame 0.933 to 0.944), reference agreement of at least 0.991 per object, and
+peak device memory of 488, 554 and 871 MiB; a *motion* run took 1.7, 2.0 and 3.2 seconds.
+
+On the CPU, in fp32, all four passed every check with the same *motion* IoU as CUDA to the second
+decimal, reference agreement of at least 0.989 per object, and peak host memory of 2.5 to 3.5 GiB;
+a *motion* run took about 100 seconds for tiny and small, 125 for base-plus and 250 for large.
+
+**Real footage, not gated.** The generated fixture is what reproduces; real road footage was run as
+well, by hand, through the same driver and the same reference: 60 frames at 5 fps, 854 by 480, from a
+traffic-camera clip that is not in the repository (its frames were extracted to a scratch directory
+and deleted afterwards). A truck was seeded by its box on the first frame and a car by its box on the
+last, so one runs forward and one backward. There is no ground truth, so this measures agreement, not
+accuracy. Every checkpoint answered identically twice; the boxes agreed with the reference's to a mean
+IoU of 0.981 (tiny), 0.995 (small), 0.986 (base-plus) and 0.993 (large) for the truck, which every
+checkpoint kept on all 60 frames, and 0.983 to 0.9995 for the car, which the checkpoints carry back over its last 8 to
+17 frames. Peak device memory in fp32 was 835, 862, 1,047 and 1,698 MiB and a run took 19 to 33
+seconds; tiny and small in fp16 gave the same agreement to three decimals at 618 and 628 MiB.
+
+**Memory budget.** The weights and the tracking state are on the device; frames are decoded and
+resized on the CPU only when the model reads one, so host memory does not grow with the run. One
+box seed over 300 frames, the longest run a request allows, peaked on CUDA at 1,978 MiB for tiny and
+2,850 MiB for large in fp32 (1,372 and 1,781 MiB in fp16), with about 2.5 GiB of host memory for the
+process; tracking state grows with the frames a session has tracked, and an object is run alone, so
+seeds add time, not memory. After a session the device keeps `transformers`' own position-embedding
+cache, about 65 MiB, bounded and not growing.
+
+**Limits recorded, not gated.** In *occluder*, every checkpoint and the reference lose the ellipse
+seeded on frame 0 from frame 11 (IoU 0) except small, which keeps it (lowest frame 0.995), and every
+checkpoint follows only the trailing sliver of the square from frame 13 (IoU 0.09 on frame 15).
+Place a keyframe after an occluder: propagation stops at the next keyframe. Answers arrive once every
+seeded object has run, so a run reports progress at its end.
+
+**Blockers for the refused pair.** `sam2.1-hiera-tiny` in fp16 on CUDA passed every check but
+parity: in *occluder*, on frame 10, it finds the ellipse seeded on frame 0 again (IoU 0.994 against
+ground truth) where the fp32 reference has already lost it, and that one frame takes its mean
+agreement to 0.938, under the 0.95 bar. Being right where the reference is wrong is still a
+divergence the gate exists to catch, so the runtime is refused until a re-measurement passes; the
+same checkpoint in fp32 is admitted. MPS and every other runtime were not measured and are refused.
 
 ### Depth candidates
 
