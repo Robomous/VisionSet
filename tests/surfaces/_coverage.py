@@ -21,6 +21,7 @@ I_BATCH_CLI: Final = 1619
 I_MCP_GAPS: Final = 1622
 I_SEQUENCE_CLI: Final = 1766
 I_SEQUENCE_MCP: Final = 1767
+I_EMBEDDING_WIRE: Final = 1769
 
 
 @dataclass(frozen=True)
@@ -364,6 +365,24 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("depth estimate"), _o("estimate_depth"), _v("depth_estimate"), sdk=_OUTSIDE
     ),
     "clear_asset_depth": Operation(_o("depth clear"), _o("clear_depth"), _v("depth_clear")),
+    "embed_assets": Operation(
+        _o("embed run"),
+        _todo(I_EMBEDDING_WIRE),
+        Pending(I_EMBEDDING_WIRE),
+        rest=_todo(I_EMBEDDING_WIRE),
+    ),
+    "embed_confirmed_regions": Operation(
+        _o("embed run"),
+        _todo(I_EMBEDDING_WIRE),
+        Pending(I_EMBEDDING_WIRE),
+        rest=_todo(I_EMBEDDING_WIRE),
+    ),
+    "list_asset_embeddings": Operation(
+        _o("embed list"),
+        _todo(I_EMBEDDING_WIRE),
+        Pending(I_EMBEDDING_WIRE),
+        rest=_todo(I_EMBEDDING_WIRE),
+    ),
     "get_asset_depth_data": Operation(
         _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")
     ),

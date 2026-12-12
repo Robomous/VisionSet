@@ -191,6 +191,7 @@ from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider, 
 from visionset.inference.rtmpose_provider import RtmPoseEstimator, RtmPoseProvider
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
 from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
+from visionset.inference.siglip_embedder import SiglipEmbedder
 from visionset.inference.siglip_provider import SiglipClassifier, SiglipProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
@@ -249,6 +250,7 @@ __all__ = [
     "RfDetrSegmenter",
     "SamProvider",
     "SiglipClassifier",
+    "SiglipEmbedder",
     "SiglipProvider",
     "StubProvider",
     "Tipsv2DepthEstimator",

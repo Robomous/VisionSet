@@ -77,8 +77,9 @@ def _service(
 
 _IDS = "returns bare ids for in-process callers; every adapter pages or projects them instead"
 
-_EMBEDDING_NO_ADAPTER_YET = (
-    "dataset embeddings are kernel-only until their wire lands; no REST, CLI or MCP row exists yet"
+_EMBEDDING_NO_REST_OR_MCP_YET = (
+    "dataset embeddings are offered by the CLI's `embed` commands only until their wire lands; "
+    "no REST or MCP row exists yet"
 )
 
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
@@ -165,14 +166,16 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         orchestration="attach_estimate",
     ),
     "EmbeddingService": _service(
+        {
+            "embed": "embed_assets",
+            "embed_confirmed": "embed_confirmed_regions",
+            "listing": "list_asset_embeddings",
+        },
         only={
-            "current": _EMBEDDING_NO_ADAPTER_YET,
-            "embed": _EMBEDDING_NO_ADAPTER_YET,
-            "embed_confirmed": _EMBEDDING_NO_ADAPTER_YET,
-            "list": _EMBEDDING_NO_ADAPTER_YET,
-            "listing": _EMBEDDING_NO_ADAPTER_YET,
-            "read": _EMBEDDING_NO_ADAPTER_YET,
-        }
+            "current": _EMBEDDING_NO_REST_OR_MCP_YET,
+            "list": _EMBEDDING_NO_REST_OR_MCP_YET,
+            "read": _EMBEDDING_NO_REST_OR_MCP_YET,
+        },
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(

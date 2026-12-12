@@ -217,6 +217,10 @@ class SiglipClassifier:
     def model_ref(self) -> str:
         return f"{self._model_id}@{self._model_revision}"
 
+    def loaded(self) -> tuple[Any, Any, Any, str, bool]:
+        """The tokenizer, image processor and model, loaded once from the local Hub cache."""
+        return self._ready()
+
     def _ready(self) -> tuple[Any, Any, Any, str, bool]:
         if self._loaded is None:
             self._loaded = self._load()

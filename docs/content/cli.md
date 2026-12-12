@@ -52,6 +52,8 @@ visionset depth show|clear --project P --asset ASSET_ID
 visionset depth set FILE --project P --asset ASSET_ID [--convention z|ray] [--scale M --invalid-value N] [--source TEXT]
 visionset depth estimate CONNECTION --project P --asset ASSET_ID
 visionset depth export OUTPUT --project P --asset ASSET_ID
+visionset embed run --project P --batch BATCH_ID|--asset ASSET_ID... [--regions] [--assets] [--device DEVICE]
+visionset embed list --project P --batch BATCH_ID|--asset ASSET_ID...
 visionset batch list --project P
 visionset batch create --project P --name NAME [--asset ASSET_ID]...
 visionset batch show BATCH_ID
@@ -619,6 +621,23 @@ refused with `DEPTH_WOULD_REPLACE_SUPPLIED` unless `--replace-supplied` is passe
 a map, and clearing none is not an error. `export OUTPUT` never overwrites a file. A published
 release keeps the map it froze either way; `release publish --exclude-estimated-depth` leaves
 every estimated map out of the release.
+
+### `visionset embed`
+
+The SigLIP 2 vectors of a project's assets and confirmed regions, stored beside the asset (see
+[the decision](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
+`run` takes `--batch ID` or one or more `--asset ID`, not both. It embeds the 2D regions of the
+confirmed assets among them (`--regions`, the default), and with `--assets` each whole image too.
+Only a person's confirmation makes a region eligible; a region with no pixels to crop is reported
+`excluded` with `no_pixels`, and an asset nobody confirmed contributes no region. A vector already
+stored under the same content, model and region rule is `reused`; the output is the counts, and
+with `--json` the model identity and one outcome per subject. `--context-margin`, `--min-side`,
+`--no-square` and `--mask-outside` set the region rule, which is part of each region's key.
+`--device` is `cpu` by default; `--model` accepts only the curated `google/siglip2-base-patch16-224`.
+The weights are read from the local Hugging Face cache only, so a machine that has not run
+`visionset inference download` for that checkpoint is refused as not set up and nothing is stored.
+`list` prints each vector an asset carries as `current` or `stale` under the model and region rule
+given, the same flags as `run`; a stale vector stays stored. The commands print no vector values.
 
 ### `visionset source` and `visionset asset`
 

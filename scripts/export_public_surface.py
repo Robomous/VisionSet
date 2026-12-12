@@ -390,6 +390,8 @@ CLI_JSON: dict[str, Any] = {
     "depth export": shapes.AssetDepth,
     "depth set": shapes.DepthAttachment,
     "depth show": shapes.AssetDepth,
+    "embed list": cli_shapes.EmbeddingList,
+    "embed run": cli_shapes.EmbeddingRun,
     "export": shapes.ExportResult | shapes.ExportCompatibility,
     "format list": shapes.Page[shapes.ExportFormat],
     "format matrix": shapes.FormatMatrix,
