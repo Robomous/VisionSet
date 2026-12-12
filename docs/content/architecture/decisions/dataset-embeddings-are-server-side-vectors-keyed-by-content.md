@@ -129,8 +129,47 @@ and nothing is ever downloaded.
   `scheme` version) and of the SHA-256 the curated manifest pins for the checkpoint's
   `preprocessor_config.json`. It needs no weights, so `embed list` works on a machine without
   them, and a changed rule or processor configuration is a new key.
-- **Same machine, same vector.** The tolerance above is the repeat-parity bound on one device;
-  vectors from another device or library version may differ by more and are not compared.
+- **The device is not part of the key (#1845).** `EMBEDDING_TOLERANCE` is the repeat bound:
+  the same request on the same device gives the same bytes. Another device, or the same
+  subject in another batch on one GPU, gives a vector within a looser cross-device bound,
+  cosine distance at most 1e-4 and `|a - b| / |b|` at most 1e-2, that
+  `scripts/verify_real_embedding.py` measures on the real checkpoint and real photographs.
+  The drift is PyTorch's default TF32 for cuDNN convolutions, which the embedder does not
+  change: it reaches the patch embedding for some GPUs and batch shapes and not others, so a
+  device in the key would not separate it, and it is three orders of magnitude below the
+  distance between two different subjects. Vectors from another library version are not
+  compared.
+
+## Device drift, measured (#1845)
+
+On 2026-12-12, `scripts/verify_real_embedding.py` embedded twelve frames of a 854 x 480 video
+as 36 subjects (each frame whole, a box region under the default rule, a polygon region under
+a masking rule) on the CPU, an RTX 4070 (`cuda:0`) and an RTX 5070 Ti (`cuda:1`): torch
+2.15.0+cu132, CUDA 13.2, cuDNN 9.26, transformers 5.26.0, Python 3.13, float32, matmul
+precision `highest` (no matmul TF32), cuDNN TF32 on (PyTorch's default), `cudnn.benchmark`
+off. Each figure is the largest over the 36 vectors of 768 values; *tol used* is the largest
+share of `EMBEDDING_TOLERANCE` a component uses under its rule, and norm-relative is
+`|a - b| / |b|` over the whole vector.
+
+| Compared | Max abs | Max norm-relative | Max cosine distance | Tol used |
+| --- | --- | --- | --- | --- |
+| a repeat on any one device | 0 | 0 | 2.2e-16 (rounding) | 0 |
+| one image alone vs in the batch, CPU | 5.3e-6 | 7.7e-7 | 2.3e-13 | 0.18 |
+| one image alone vs in the batch, `cuda:0` | 4.0e-3 | 2.8e-3 | 3.8e-6 | 348 |
+| one image alone vs in the batch, `cuda:1` | 1.2e-5 | 5.8e-6 | 1.6e-11 | 0.72 |
+| CPU vs `cuda:0` | 1.8e-5 | 7.0e-6 | 2.3e-11 | 0.84 |
+| CPU vs `cuda:1` | 4.0e-3 | 2.8e-3 | 3.8e-6 | 349 |
+| `cuda:0` vs `cuda:1` | 4.0e-3 | 2.8e-3 | 3.8e-6 | 350 |
+
+The two closest different subjects were 8.3e-3 apart in cosine distance, and every vector's
+nearest neighbour on the other side of every comparison was itself. With
+`--cudnn-tf32 off` every row stays below 1.9e-5 absolute and 1e-10 in cosine distance, at most
+1.53 times the tolerance, which names TF32 convolution as the cause. The embedder keeps PyTorch's default and does not turn cuDNN TF32 off: that would change the
+vectors new GPU runs produce under unchanged keys, so it would need a preprocessing scheme bump
+and stale every stored vector, and the flag is global to the process, so it would also change
+every other model running in it. The opt-in test
+`tests/inference/test_siglip_embedder_real.py` runs the same check on four frames when
+`VISIONSET_REAL_WEIGHTS_CACHE` and `VISIONSET_EMBEDDING_FRAMES` are set.
 
 ## Accepted limits
 
