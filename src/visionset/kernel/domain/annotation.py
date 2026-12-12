@@ -204,12 +204,14 @@ class DerivationKind(StrEnum):
     TRACK_PROPOSAL = "track_proposal"
     #: Geometry interpolated between two keyframes, accepted by a person.
     INTERPOLATION = "interpolation"
+    #: A model's answer carried from confirmed keyframes, accepted through ``PropagationService``.
+    PROPAGATION = "propagation"
 
 
 #: Kinds a model answered for, whose model revision and runtime are the label's
 #: ``inference`` record.
 MODEL_DERIVATIONS: frozenset[DerivationKind] = frozenset(
-    {DerivationKind.MODEL_PROPOSAL, DerivationKind.TRACK_PROPOSAL}
+    {DerivationKind.MODEL_PROPOSAL, DerivationKind.TRACK_PROPOSAL, DerivationKind.PROPAGATION}
 )
 
 
@@ -263,6 +265,8 @@ class Derivation(BaseModel):
             raise ValueError(f"a {self.kind.value} derivation names its occurrence")
         if self.kind is DerivationKind.INTERPOLATION and len(self.seeds) != 2:
             raise ValueError("an interpolation is derived from exactly two keyframes")
+        if self.kind is DerivationKind.PROPAGATION and not self.seeds:
+            raise ValueError("a propagation is derived from at least one keyframe")
         return self
 
 

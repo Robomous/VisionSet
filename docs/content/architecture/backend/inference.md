@@ -803,6 +803,16 @@ and every shipped runner are unchanged.
   and a seed is read, never changed. Admitting a driver to this path is a separate runtime
   admission; until one is admitted, `mask_propagation` stays refused.
 
+**Propagation from keyframes is the first caller.** `propose_propagation` plans with
+`PropagationService.plan` (seeds, range, direction, progress; no runner yet), builds the runner
+through `ProviderPool.get`, so the runtime gate is never skipped, and narrows it with
+`require_sequence_segmenter`. It asks one session about the contiguous occurrences the seeds reach,
+each seed under its own `object_id` (`seed_object_id`), and ranks overlapping answers in the
+kernel (`nearest_seed_v1`). Nothing on the path is model-specific: any driver satisfying the port
+serves it. The contract, its refusals and acceptance are in
+[Propagating from keyframes](../../annotations.md#propagating-from-keyframes). The tracking mode
+`mask_propagation` stays refused until a driver is admitted.
+
 ## A detector's boxes prompt a pose model, and both stages are named
 
 `visionset.inference.propose_pose_pipeline` has the same two-stage shape, with a

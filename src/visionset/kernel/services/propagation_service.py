@@ -1,0 +1,815 @@
+# usage: from visionset.kernel.services.propagation_service import PropagationService
+"""One object carried from confirmed keyframes: planned, proposed as values, accepted by a person.
+
+``plan`` reads the seeds, the range, the job's progress and the frames' assets
+from one snapshot, refuses what cannot run, and writes nothing. It runs no model:
+``visionset.inference.propose_propagation`` builds the runner through the runtime
+gate, asks its sequence session, and hands the answers to ``proposals``, which is
+pure.
+
+``review`` reads the status of proposals already made, from one snapshot, and
+writes nothing: a stored label is ``accepted``; a proposal whose origin or frame
+no longer holds is ``stale``; one the caller holds as rejected is ``rejected``;
+the rest are ``pending``.
+
+``accept`` stores the selected proposals through ``add``, all or none, only if
+each is unchanged and still current. Seeds and every other stored label are never
+edited, replaced or deleted, and accepting the same proposal twice finds it there.
+
+Composition follows ``InterpolationService``: an open ``WorkspaceService`` and nothing
+else.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+from visionset.kernel.domain import (
+    MAX_SEQUENCE_SEEDS,
+    Annotation,
+    AnnotationJob,
+    AnnotationOperation,
+    Asset,
+    Batch,
+    BboxGeometry,
+    DerivationKind,
+    FrameOccurrence,
+    GeometryType,
+    InferenceConnection,
+    InferenceProvenance,
+    Keyframe,
+    MaskGeometry,
+    OccurrencePrediction,
+    PropagationDirection,
+    PropagationOrigin,
+    PropagationProposal,
+    PropagationProposalSet,
+    ProposalStatus,
+    ProposalVerdict,
+    SeedGeometry,
+    SequenceRange,
+    SkippedOccurrence,
+    SourceKind,
+    Task,
+    annotation_revision,
+    derived,
+    keyframe_seed,
+    occurrences_in,
+    propagation_proposal_id,
+    propagation_proposal_matches,
+    propagation_reach,
+    rank_seeds,
+    require_image,
+    seed_object_id,
+    seed_order,
+)
+from visionset.kernel.domain.geometry import geometry_intersects_asset
+from visionset.kernel.errors import (
+    AnnotationNotAtOccurrence,
+    AnnotationNotFound,
+    AssetNotInJob,
+    AssetNotJudged,
+    AssetNotWritable,
+    FrameOccurrenceNotFound,
+    InvalidSequenceRange,
+    InvalidSequenceRequest,
+    KeyframeClassMismatch,
+    KeyframeSourceMismatch,
+    ProposalMismatch,
+    ProposalStale,
+    SequenceLimitExceeded,
+    SourceNotFound,
+    SourceNotSequence,
+    UnsupportedMedia,
+    WorkspaceCorrupt,
+)
+from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.services._occurrence_judgment import (
+    require_judged_asset,
+    require_keyframe_at_occurrence,
+)
+from visionset.kernel.services.annotation_service import AnnotationService
+from visionset.kernel.services.job_service import JobService
+from visionset.kernel.services.workspace_service import WorkspaceService
+
+_SEEDABLE = frozenset({GeometryType.BBOX, GeometryType.MASK})
+_TASK_OF = {
+    GeometryType.BBOX: Task.DETECT,
+    GeometryType.MASK: Task.SEGMENT,
+    GeometryType.POLYGON: Task.SEGMENT,
+}
+_SEED_GONE = (
+    ProposalStale,
+    AnnotationNotFound,
+    AnnotationNotAtOccurrence,
+    AssetNotInJob,
+    AssetNotJudged,
+    AssetNotWritable,
+    FrameOccurrenceNotFound,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class PropagationPlan:
+    """Everything a session needs, resolved and refused before a model is built."""
+
+    job_id: UUID
+    sequence: SequenceRange
+    direction: PropagationDirection
+    schema_version: int
+    label_class: str
+    #: Ascending by position, then annotation id.
+    seeds: tuple[Keyframe, ...]
+    #: Each seed's annotation, by :func:`seed_object_id`.
+    seed_labels: Mapping[UUID, Annotation]
+    #: Each seed's box or mask, by :func:`seed_object_id`.
+    seed_geometries: Mapping[UUID, SeedGeometry]
+    admits: frozenset[GeometryType]
+    #: The contiguous occurrences the session is asked about; empty when nothing can be proposed.
+    frames: tuple[FrameOccurrence, ...]
+    #: The occurrences each seed proposes at, by :func:`seed_object_id`.
+    reach: Mapping[UUID, tuple[FrameOccurrence, ...]]
+    assets: Mapping[UUID, Asset]
+    #: Each frame asset's ``(width, height)``.
+    sizes: Mapping[UUID, tuple[int, int]]
+    skipped: tuple[SkippedOccurrence, ...]
+
+    @property
+    def running_seeds(self) -> tuple[Keyframe, ...]:
+        """The seeds that reach at least one occurrence."""
+        return tuple(seed for seed in self.seeds if self.reach[seed_object_id(seed)])
+
+
+@dataclass(frozen=True, slots=True)
+class PropagationAcceptance:
+    """What an acceptance wrote, and how many of the selected proposals were already stored."""
+
+    written: tuple[Annotation, ...]
+    already_accepted: int
+
+
+class PropagationService:
+    """Plan, review and accept one object propagated from confirmed keyframes."""
+
+    def __init__(self, workspace: WorkspaceService) -> None:
+        self._workspace = workspace
+        self._jobs = JobService(workspace)
+        self._annotations = AnnotationService(workspace)
+
+    def plan(
+        self,
+        job_id: UUID,
+        seeds: Sequence[Keyframe],
+        sequence: SequenceRange,
+        direction: PropagationDirection,
+    ) -> PropagationPlan:
+        """What carrying ``seeds`` through ``sequence`` in ``direction`` asks; nothing is written.
+
+        The seeds are keyframes as :class:`KeyframeService` read them, all of one
+        object: one class, one source, inside the range. Each is read again here.
+
+        Raises:
+            InvalidSequenceRequest: no seed, a seed named twice, or a seed that is
+                not a box or a mask.
+            SequenceLimitExceeded: more seeds than one session takes.
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            WorkspaceCorrupt: the job's task group is gone, the open batch has no
+                pinned schema version, or a frame's asset is missing or unsized.
+            SourceNotFound: no such source in the job's project.
+            SourceNotSequence: the source is not a video or an image sequence.
+            UnsupportedMedia: the source is a point-cloud sequence.
+            InvalidSequenceRange: an end is not a held position, the range is too
+                long, or a seed lies outside it.
+            FrameOccurrenceNotFound: a seed's occurrence is not in the job's project.
+            KeyframeSourceMismatch: a seed is an occurrence of another source.
+            AnnotationNotFound: a seed's annotation is gone.
+            AnnotationNotAtOccurrence: a seed's annotation sits on another asset.
+            AssetNotInJob: the job does not carry a seed's asset.
+            AssetNotJudged: a seed's asset is ``unannotated`` or ``pre_labeled``.
+            AssetNotWritable: a seed's asset was skipped.
+            ProposalStale: a seed's label changed since it was read.
+            KeyframeClassMismatch: the seeds are of two classes.
+        """
+        ordered = _require_seed_list(seeds)
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            job = self._jobs.require_job(uow, job_id)
+            batch = self._jobs.require_open_batch(uow, job)
+            self._jobs.require_open_job(job)
+            schema_version = _pinned(batch)
+            occurrences = _range(uow, batch.project_id, sequence)
+            labels = _seed_labels(uow, self._annotations, job, batch.project_id, sequence, ordered)
+            for seed in ordered:
+                if seed.occurrence_id not in {one.id for one in occurrences}:
+                    raise InvalidSequenceRange(
+                        f"seed {seed.occurrence_id} at position {seed.position} is outside "
+                        f"positions {sequence.start}..{sequence.end}"
+                    )
+            reached = propagation_reach(occurrences, ordered, direction)
+            reach: dict[UUID, tuple[FrameOccurrence, ...]] = {}
+            skipped: dict[UUID, SkippedOccurrence] = {}
+            for object_id, walk in reached.items():
+                proposable: list[FrameOccurrence] = []
+                for occurrence in walk:
+                    if _proposable(job, occurrence):
+                        proposable.append(occurrence)
+                    else:
+                        skipped[occurrence.id] = _skipped(job, occurrence)
+                reach[object_id] = tuple(proposable)
+            frames = _window(occurrences, ordered, reach)
+            assets = _assets(uow, frames)
+        schema = self._annotations.pinned_schema(batch)
+        label_class = ordered[0].label_class
+        admits = next(
+            (frozenset(one.geometries) for one in schema.classes if one.name == label_class),
+            frozenset(),
+        )
+        return PropagationPlan(
+            job_id=job.id,
+            sequence=sequence,
+            direction=direction,
+            schema_version=schema_version,
+            label_class=label_class,
+            seeds=ordered,
+            seed_labels=labels,
+            seed_geometries={key: _seed_geometry(label) for key, label in labels.items()},
+            admits=admits,
+            frames=frames,
+            reach=reach,
+            assets=assets,
+            sizes={key: _size(asset) for key, asset in assets.items()},
+            skipped=tuple(sorted(skipped.values(), key=lambda one: one.position)),
+        )
+
+    @staticmethod
+    def origin(
+        plan: PropagationPlan, connection: InferenceConnection, model_ref: str
+    ) -> PropagationOrigin:
+        """The origin a run of ``connection`` over ``plan`` is made against."""
+        return PropagationOrigin(
+            job_id=plan.job_id,
+            sequence=plan.sequence,
+            direction=plan.direction,
+            schema_version=plan.schema_version,
+            label_class=plan.label_class,
+            seeds=plan.seeds,
+            connection_id=connection.id,
+            model_id=connection.model_id,
+            model_revision=connection.model_revision,
+            model_ref=model_ref,
+            runtime=connection.recorded_runtime,
+        )
+
+    @staticmethod
+    def proposals(
+        plan: PropagationPlan,
+        origin: PropagationOrigin,
+        answers: Sequence[OccurrencePrediction],
+    ) -> PropagationProposalSet:
+        """The proposals ``answers`` give for ``plan``, ranked where seeds overlap; pure.
+
+        An answer about a seed is kept only at an occurrence that seed reaches, in a
+        geometry the class admits, touching the frame.
+        """
+        by_occurrence = {answer.occurrence_id: answer for answer in answers}
+        reaching: dict[UUID, list[Keyframe]] = {}
+        for seed in plan.seeds:
+            for occurrence in plan.reach[seed_object_id(seed)]:
+                reaching.setdefault(occurrence.id, []).append(seed)
+        proposals: list[PropagationProposal] = []
+        discarded = 0
+        for occurrence in plan.frames:
+            answer = by_occurrence.get(occurrence.id)
+            seeds = reaching.get(occurrence.id)
+            if answer is None or not seeds:
+                continue
+            asset = plan.assets[occurrence.asset_id]
+            regions = {one.object_id: one.region for one in answer.regions}
+            rank = 0
+            for seed in rank_seeds(occurrence.position, seeds):
+                region = regions.get(seed_object_id(seed))
+                if region is None:
+                    continue
+                geometry = region.geometry
+                if geometry.type not in plan.admits or not geometry_intersects_asset(
+                    geometry, width=asset.width, height=asset.height
+                ):
+                    discarded += 1
+                    continue
+                attributes = dict(plan.seed_labels[seed_object_id(seed)].attributes)
+                proposals.append(
+                    PropagationProposal(
+                        id=propagation_proposal_id(
+                            origin,
+                            occurrence_id=occurrence.id,
+                            position=occurrence.position,
+                            asset_id=occurrence.asset_id,
+                            content_hash=asset.content_hash,
+                            seed_annotation_id=seed.annotation_id,
+                            seed_occurrence_id=seed.occurrence_id,
+                            rank=rank,
+                            confidence=region.confidence,
+                            geometry=geometry,
+                            attributes=attributes,
+                        ),
+                        occurrence_id=occurrence.id,
+                        position=occurrence.position,
+                        asset_id=occurrence.asset_id,
+                        content_hash=asset.content_hash,
+                        seed_annotation_id=seed.annotation_id,
+                        seed_occurrence_id=seed.occurrence_id,
+                        rank=rank,
+                        confidence=region.confidence,
+                        geometry=geometry,
+                        attributes=attributes,
+                    )
+                )
+                rank += 1
+        return PropagationProposalSet(
+            origin=origin,
+            proposals=tuple(proposals),
+            skipped=plan.skipped,
+            discarded=discarded,
+            frames_run=len(answers),
+        )
+
+    def accept(
+        self,
+        job_id: UUID,
+        origin: PropagationOrigin,
+        proposals: Sequence[PropagationProposal],
+    ) -> PropagationAcceptance:
+        """Store the selected proposals as reviewed model labels on their assets, all or none.
+
+        Each proposal must be unchanged from what was proposed against ``origin``,
+        at an occurrence its seed reaches in the origin's range and direction, with
+        a rank no better than its seed's place there, at most one per asset, and
+        still current: every seed's label at the revision named, the batch's pinned
+        version, the connection's model, revision and recorded driver, each
+        occurrence and its asset's content, a frame progress that takes a label, and
+        no label already propagated onto the asset from any of the same seeds. Each
+        is written through ``add`` under its proposal id with ``provenance="model"``,
+        its inference record and its derivation (every seed, the occurrence, the
+        algorithm, the direction and the rank), so its asset lands ``annotated``.
+        One already stored counts as accepted and is not written again.
+
+        Raises:
+            ProposalMismatch: no proposal was selected, ``origin`` names another
+                job, a proposal is not, unchanged, one proposed against it, is not
+                where its seed reaches or claims a better rank than its seed has
+                there, or two are on one asset.
+            JobNotFound: no such job in this workspace.
+            WorkspaceCorrupt: the job's task group is gone, or the open batch has
+                no pinned schema version.
+            BatchNotFound: the batch is not in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+            ProposalStale: a seed's label, the pinned version, the connection, an
+                occurrence, an asset's content or a frame's progress moved, the
+                range no longer holds the seeds, or the asset already holds a label
+                propagated from one of these seeds.
+            FrameOccurrenceNotFound: a seed's occurrence is gone.
+            AnnotationNotFound: a seed's annotation is gone.
+            AnnotationNotAtOccurrence: a seed's annotation sits on another asset.
+            AssetNotInJob: the job does not carry a seed's asset.
+            AssetNotJudged: a seed's asset is ``unannotated`` or ``pre_labeled``.
+            AssetNotWritable: a seed's asset was skipped.
+            InvalidAnnotation: a proposal does not satisfy the pinned version.
+            StaleWrite: an asset moved between this call's read and its write.
+        """
+        selected = _distinct(proposals)
+        if not selected:
+            raise ProposalMismatch("no proposal was selected; select at least one to accept")
+        _require_recognised(job_id, origin, selected)
+        occupied: set[UUID] = set()
+        for proposal in selected:
+            if proposal.asset_id in occupied:
+                raise ProposalMismatch(
+                    f"two proposals are selected on asset {proposal.asset_id}; "
+                    "accept one answer per frame"
+                )
+            occupied.add(proposal.asset_id)
+
+        with self._workspace.unit_of_work() as uow:
+            job, batch = self._jobs.require_writable_job(uow, job_id)
+            self._jobs.hold_open_job(uow, job)
+            assets = {one.asset_id for one in selected} | {s.asset_id for s in origin.seeds}
+            job = self._jobs.with_progress(uow, job, assets)
+            _require_origin_current(uow, self._annotations, job, batch, origin)
+            _require_in_reach(uow, origin, selected)
+            stored = _stored_ids(uow, selected)
+            fresh = [one for one in selected if one.id not in stored]
+            for proposal in fresh:
+                _require_proposal_current(uow, job, origin, proposal)
+            labels = [_annotation(origin, one) for one in fresh]
+            written = self._annotations.add_accepted_in(uow, job, batch, labels) if labels else []
+
+        if written:
+            self._annotations.announce(job.id, batch.id, AnnotationOperation.ADD, written)
+        return PropagationAcceptance(
+            written=tuple(written), already_accepted=len(selected) - len(fresh)
+        )
+
+    def review(
+        self,
+        job_id: UUID,
+        origin: PropagationOrigin,
+        proposals: Sequence[PropagationProposal],
+        rejected: Collection[UUID] = (),
+    ) -> tuple[ProposalVerdict, ...]:
+        """Where each distinct proposal stands, in input order; nothing is written or stored.
+
+        ``accepted`` when a label is stored under the proposal's id, which wins over
+        every other status. Otherwise ``stale`` when anything :meth:`accept` would
+        refuse as ``PROPOSAL_STALE`` holds, or a seed is gone, moved or no longer
+        judged; ``rejected`` when its id is in ``rejected``; else ``pending``. A
+        rejection is the caller's and is never stored.
+
+        Raises:
+            ProposalMismatch: ``origin`` names another job, or a proposal is not,
+                unchanged, one proposed against it, or is not where its seed reaches.
+            JobNotFound: no such job in this workspace.
+            WorkspaceCorrupt: the job's task group is gone, or the open batch has
+                no pinned schema version.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+            JobFinished: the job is already completed.
+        """
+        distinct = _distinct(proposals)
+        _require_recognised(job_id, origin, distinct)
+        held = set(rejected)
+
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            job = self._jobs.require_job(uow, job_id)
+            batch = self._jobs.require_open_batch(uow, job)
+            self._jobs.require_open_job(job)
+            _pinned(batch)
+            stored = _stored_ids(uow, distinct)
+            try:
+                _require_in_reach(uow, origin, distinct)
+            except ProposalStale:
+                current_reach = False
+            else:
+                current_reach = True
+            current: set[UUID] = set()
+            try:
+                if not current_reach:
+                    raise ProposalStale("the range no longer holds the origin's seeds")
+                _require_origin_current(uow, self._annotations, job, batch, origin)
+            except _SEED_GONE:
+                pass
+            else:
+                for proposal in distinct:
+                    try:
+                        _require_proposal_current(uow, job, origin, proposal)
+                    except ProposalStale:
+                        continue
+                    current.add(proposal.id)
+
+        return tuple(
+            ProposalVerdict(one.id, _status(one.id, stored, current, held)) for one in distinct
+        )
+
+
+def _require_seed_list(seeds: Sequence[Keyframe]) -> tuple[Keyframe, ...]:
+    if not seeds:
+        raise InvalidSequenceRequest("a propagation is seeded by at least one keyframe")
+    if len(seeds) > MAX_SEQUENCE_SEEDS:
+        raise SequenceLimitExceeded(f"{len(seeds)} seeds is over the limit of {MAX_SEQUENCE_SEEDS}")
+    named = [(seed.occurrence_id, seed.annotation_id) for seed in seeds]
+    if len(set(named)) != len(named):
+        raise InvalidSequenceRequest("a keyframe is named twice among the seeds")
+    for seed in seeds:
+        if seed.geometry_type not in _SEEDABLE:
+            raise InvalidSequenceRequest(
+                f"a {seed.geometry_type.value} keyframe cannot seed a propagation; only a box "
+                "or a mask does"
+            )
+    return tuple(sorted(seeds, key=seed_order))
+
+
+def _pinned(batch: Batch) -> int:
+    if batch.schema_version is None:
+        raise WorkspaceCorrupt(f"open batch {batch.id} has no pinned schema version")
+    return batch.schema_version
+
+
+def _range(
+    uow: UnitOfWork, project_id: UUID, sequence: SequenceRange
+) -> tuple[FrameOccurrence, ...]:
+    source = uow.sources.get(sequence.source_id)
+    if source is None or source.project_id != project_id:
+        raise SourceNotFound(f"no source {sequence.source_id} in project {project_id}")
+    if source.kind is SourceKind.POINT_CLOUD_SEQUENCE:
+        raise UnsupportedMedia(
+            f"source {source.id} is a point-cloud sequence, and propagation reads pixels"
+        )
+    if source.kind not in (SourceKind.VIDEO, SourceKind.IMAGE_SEQUENCE):
+        raise SourceNotSequence(
+            f"source {source.id} is a {source.kind.value}, and only a video or an image "
+            "sequence has ordered frames to propagate through"
+        )
+    return occurrences_in(uow.frame_occurrences.list(source.id), sequence)
+
+
+def _occurrence(uow: UnitOfWork, project_id: UUID, occurrence_id: UUID) -> FrameOccurrence:
+    occurrence = uow.frame_occurrences.get(occurrence_id)
+    source = None if occurrence is None else uow.sources.get(occurrence.source_id)
+    if occurrence is None or source is None or source.project_id != project_id:
+        raise FrameOccurrenceNotFound(
+            f"no frame occurrence {occurrence_id} in project {project_id}"
+        )
+    return occurrence
+
+
+def _seed_label(
+    uow: UnitOfWork,
+    annotations: AnnotationService,
+    job: AnnotationJob,
+    project_id: UUID,
+    source_id: UUID,
+    seed: Keyframe,
+) -> Annotation:
+    occurrence = _occurrence(uow, project_id, seed.occurrence_id)
+    if occurrence.source_id != source_id:
+        raise KeyframeSourceMismatch(
+            f"seed occurrence {occurrence.id} belongs to source {occurrence.source_id}, and "
+            f"the range to source {source_id}; propagate through one sequence"
+        )
+    annotation = annotations.require_annotation(uow, seed.annotation_id)
+    require_keyframe_at_occurrence(job, occurrence, annotation)
+    if annotation_revision(annotation) != seed.revision:
+        raise ProposalStale(
+            f"annotation {annotation.id} changed since keyframe {seed.occurrence_id} was "
+            "read; read the keyframe again"
+        )
+    return annotation
+
+
+def _seed_labels(
+    uow: UnitOfWork,
+    annotations: AnnotationService,
+    job: AnnotationJob,
+    project_id: UUID,
+    sequence: SequenceRange,
+    seeds: Sequence[Keyframe],
+) -> dict[UUID, Annotation]:
+    labels: dict[UUID, Annotation] = {}
+    for seed in seeds:
+        label = _seed_label(uow, annotations, job, project_id, sequence.source_id, seed)
+        if label.label_class != seeds[0].label_class:
+            raise KeyframeClassMismatch(
+                f"annotation {label.id} is {label.label_class!r} and the first seed is "
+                f"{seeds[0].label_class!r}; propagate one object, of one class"
+            )
+        labels[seed_object_id(seed)] = label
+    return labels
+
+
+def _proposable(job: AnnotationJob, occurrence: FrameOccurrence) -> bool:
+    try:
+        require_judged_asset(job, occurrence.asset_id)
+    except (AssetNotInJob, AssetNotWritable, AssetNotJudged):
+        return False
+    return True
+
+
+def _skipped(job: AnnotationJob, occurrence: FrameOccurrence) -> SkippedOccurrence:
+    return SkippedOccurrence(
+        occurrence_id=occurrence.id,
+        position=occurrence.position,
+        asset_id=occurrence.asset_id,
+        progress=job.progress.get(occurrence.asset_id),
+    )
+
+
+def _window(
+    occurrences: Sequence[FrameOccurrence],
+    seeds: Sequence[Keyframe],
+    reach: Mapping[UUID, tuple[FrameOccurrence, ...]],
+) -> tuple[FrameOccurrence, ...]:
+    positions: list[int] = []
+    for seed in seeds:
+        walk = reach[seed_object_id(seed)]
+        if walk:
+            positions.extend((seed.position, walk[0].position, walk[-1].position))
+    if not positions:
+        return ()
+    low, high = min(positions), max(positions)
+    return tuple(one for one in occurrences if low <= one.position <= high)
+
+
+def _assets(uow: UnitOfWork, frames: Sequence[FrameOccurrence]) -> dict[UUID, Asset]:
+    assets: dict[UUID, Asset] = {}
+    for occurrence in frames:
+        if occurrence.asset_id in assets:
+            continue
+        asset = uow.assets.get(occurrence.asset_id)
+        if asset is None:
+            raise WorkspaceCorrupt(
+                f"occurrence {occurrence.id} points at asset {occurrence.asset_id}, "
+                "which does not exist"
+            )
+        assets[asset.id] = require_image(asset)
+    return assets
+
+
+def _size(asset: Asset) -> tuple[int, int]:
+    if asset.width is None or asset.height is None:
+        raise WorkspaceCorrupt(f"image asset {asset.id} records no pixel size")
+    return asset.width, asset.height
+
+
+def _seed_geometry(label: Annotation) -> SeedGeometry:
+    geometry = label.geometry
+    if not isinstance(geometry, BboxGeometry | MaskGeometry):
+        raise InvalidSequenceRequest(
+            f"a {geometry.type.value} keyframe cannot seed a propagation; only a box or a mask does"
+        )
+    return geometry
+
+
+def _distinct(proposals: Sequence[PropagationProposal]) -> list[PropagationProposal]:
+    return list({proposal.id: proposal for proposal in proposals}.values())
+
+
+def _require_recognised(
+    job_id: UUID, origin: PropagationOrigin, proposals: list[PropagationProposal]
+) -> None:
+    if origin.job_id != job_id:
+        raise ProposalMismatch(
+            f"these proposals were made for job {origin.job_id}, not job {job_id}; "
+            "accept them in the job they were proposed for"
+        )
+    seeds = {(seed.annotation_id, seed.occurrence_id) for seed in origin.seeds}
+    for proposal in proposals:
+        if (
+            proposal.seed_annotation_id,
+            proposal.seed_occurrence_id,
+        ) not in seeds or not propagation_proposal_matches(origin, proposal):
+            raise ProposalMismatch(
+                f"proposal {proposal.id} is not one that was proposed against this origin; "
+                "accept proposals unchanged and edit the labels afterwards, or propose again"
+            )
+
+
+def _stored_ids(uow: UnitOfWork, proposals: Sequence[PropagationProposal]) -> set[UUID]:
+    return {
+        annotation.id
+        for asset_id in {proposal.asset_id for proposal in proposals}
+        for annotation in uow.annotations.list(asset_id)
+    }
+
+
+def _require_origin_current(
+    uow: UnitOfWork,
+    annotations: AnnotationService,
+    job: AnnotationJob,
+    batch: Batch,
+    origin: PropagationOrigin,
+) -> None:
+    if batch.schema_version != origin.schema_version:
+        raise ProposalStale(
+            f"batch {batch.name!r} is pinned to schema version {batch.schema_version}, and "
+            f"these proposals were made against version {origin.schema_version}; propose again"
+        )
+    for seed in origin.seeds:
+        _seed_label(uow, annotations, job, batch.project_id, origin.sequence.source_id, seed)
+    connection = uow.inference_connections.get(origin.connection_id)
+    if connection is None:
+        raise ProposalStale(
+            f"connection {origin.connection_id} no longer exists, so the model these "
+            "proposals came from cannot be confirmed; propose again"
+        )
+    if (connection.model_id, connection.model_revision, connection.recorded_runtime) != (
+        origin.model_id,
+        origin.model_revision,
+        origin.runtime,
+    ):
+        raise ProposalStale(
+            f"connection {connection.name!r} no longer runs the model these proposals came "
+            f"from ({origin.model_id}@{origin.model_revision}); propose again"
+        )
+
+
+def _require_proposal_current(
+    uow: UnitOfWork, job: AnnotationJob, origin: PropagationOrigin, proposal: PropagationProposal
+) -> None:
+    occurrence = uow.frame_occurrences.get(proposal.occurrence_id)
+    asset = uow.assets.get(proposal.asset_id)
+    if (
+        occurrence is None
+        or occurrence.source_id != origin.sequence.source_id
+        or (occurrence.position, occurrence.asset_id) != (proposal.position, proposal.asset_id)
+        or asset is None
+        or asset.content_hash != proposal.content_hash
+    ):
+        raise ProposalStale(
+            f"occurrence {proposal.occurrence_id} is gone or its asset's content changed "
+            "since this proposal was made; propose again"
+        )
+    if not _proposable(job, occurrence):
+        raise ProposalStale(
+            f"the frame at position {proposal.position} no longer takes a label in this job; "
+            "propose again"
+        )
+    seeds = {seed.annotation_id for seed in origin.seeds}
+    for label in uow.annotations.list(proposal.asset_id):
+        record = label.derivation
+        if (
+            label.id != proposal.id
+            and record is not None
+            and record.kind is DerivationKind.PROPAGATION
+            and seeds & {seed.annotation_id for seed in record.seeds}
+        ):
+            raise ProposalStale(
+                f"asset {proposal.asset_id} already holds a label propagated from one of "
+                "these seeds; this answer stays a suggestion"
+            )
+
+
+def _require_in_reach(
+    uow: UnitOfWork, origin: PropagationOrigin, proposals: Sequence[PropagationProposal]
+) -> None:
+    """Refuse a proposal its seed does not reach in the origin's range and direction.
+
+    Raises:
+        ProposalStale: the range no longer holds its ends or the seeds' occurrences.
+        ProposalMismatch: a proposal is off its seed's reach, or claims a rank
+            better than its seed's place among the seeds reaching that occurrence.
+    """
+    sequence = origin.sequence
+    try:
+        occurrences = occurrences_in(uow.frame_occurrences.list(sequence.source_id), sequence)
+    except InvalidSequenceRange as error:
+        raise ProposalStale(f"the origin's range no longer holds: {error}") from error
+    held = {one.id for one in occurrences}
+    if any(seed.occurrence_id not in held for seed in origin.seeds):
+        raise ProposalStale("the origin's range no longer holds every seed; propose again")
+    reach = propagation_reach(occurrences, origin.seeds, origin.direction)
+    reaching: dict[UUID, list[Keyframe]] = {}
+    for seed in origin.seeds:
+        for occurrence in reach[seed_object_id(seed)]:
+            reaching.setdefault(occurrence.id, []).append(seed)
+    for proposal in proposals:
+        ranked = rank_seeds(proposal.position, reaching.get(proposal.occurrence_id, []))
+        place = next(
+            (
+                at
+                for at, seed in enumerate(ranked)
+                if (seed.annotation_id, seed.occurrence_id)
+                == (proposal.seed_annotation_id, proposal.seed_occurrence_id)
+            ),
+            None,
+        )
+        if place is None or proposal.rank > place:
+            raise ProposalMismatch(
+                f"proposal {proposal.id} at position {proposal.position} is not where its seed "
+                f"reaches {origin.direction.value} in positions {sequence.start}..{sequence.end}, "
+                "or claims a rank its seed does not hold there; propose again"
+            )
+
+
+def _status(
+    proposal_id: UUID, stored: set[UUID], current: set[UUID], rejected: set[UUID]
+) -> ProposalStatus:
+    if proposal_id in stored:
+        return ProposalStatus.ACCEPTED
+    if proposal_id not in current:
+        return ProposalStatus.STALE
+    if proposal_id in rejected:
+        return ProposalStatus.REJECTED
+    return ProposalStatus.PENDING
+
+
+def _annotation(origin: PropagationOrigin, proposal: PropagationProposal) -> Annotation:
+    label = Annotation(
+        id=proposal.id,
+        asset_id=proposal.asset_id,
+        label_class=origin.label_class,
+        schema_version=origin.schema_version,
+        geometry=proposal.geometry,
+        attributes=dict(proposal.attributes),
+        provenance="model",
+        model_ref=origin.model_ref,
+        confidence=proposal.confidence,
+        inference=InferenceProvenance(
+            model_id=origin.model_id,
+            model_revision=origin.model_revision,
+            task=_TASK_OF.get(proposal.geometry.type),
+            runtime=origin.runtime,
+        ),
+    )
+    return derived(
+        label,
+        kind=DerivationKind.PROPAGATION,
+        proposal_id=proposal.id,
+        occurrence_id=proposal.occurrence_id,
+        seeds=tuple(keyframe_seed(seed) for seed in origin.seeds),
+        algorithm=origin.algorithm,
+        parameters={"direction": origin.direction.value, "rank": proposal.rank},
+    )
