@@ -1122,6 +1122,66 @@ The fixtures are `tests/kernel/test_tracking_gaps.py` (a car passing behind a pa
 its track, a seed continued across an occlusion, a gap past `max_gap`, a trailing coast) and
 `tests/inference/test_track_gaps.py` (acceptance stores exactly the visible-only run's boxes).
 
+### Re-identifying an object that reappears
+
+An object hidden for longer than `max_gap` comes back as a second proposed track.
+`reidentify(proposals, gates, *, appearance=None, reviewed=frozenset())` (kernel only; no REST,
+CLI or MCP surface carries it yet) is an explicit step a caller runs over one `TrackProposalSet`:
+it says, for a track that starts later, which earlier track it may continue. Nothing runs it
+implicitly, and a run's payload, origin, proposals and ids are the same whether or not it is
+called.
+
+- **Bounded and gated.** A track is lost at its last frame and starts at its first, or at its
+  seed when it continues one; a seed lies before every frame of its run, so a seeded track is
+  never a reappearing one, and its seed counts toward its velocity when it is lost. A candidate
+  is an earlier track of the same class lost at most `ReidentificationGates.max_gap` positions
+  (default 30, at most 300) before the later track starts; `gap` is the positions between, and
+  `position` and `reappeared_at` are where the later track starts. The earlier track's box is
+  predicted there at the constant velocity of its latest `motion_window` observations; the motion
+  score is `1 - distance / (max_centre_distance * size)` (default 2.0 box sizes), and a farther
+  centre is refused. When `appearance`, a map from a proposed frame's `annotation_id` to an
+  embedding, holds the earlier track's last frame and the later one's first, their cosine
+  similarity must reach `min_appearance_similarity` (default 0.7) and the score is
+  `(1 - appearance_weight) * motion + appearance_weight * similarity`. A score under `min_score`
+  (default 0.5) is no candidate.
+- **Offered only when it clearly wins.** A pair is offered only when its score exceeds every
+  rival's - another pair sharing its earlier or its later track, whenever that rival's other
+  track occurs - by more than `margin` (default 0.1; a lead of exactly the margin, or an exact
+  tie at margin 0, is within it). A pair whose two sides do not both carry an embedding, or both
+  lack one, is never offered, and its score is never compared with another's: it holds every
+  rival it has for review. The one excused rival is the same object lost twice: a rival is not
+  counted when the offer of its track as this pair's continuation, or predecessor, stands, so an
+  object lost twice is offered link by link, and an offer skipping a track offered between its
+  two is dropped. Each track is offered at most once each way.
+- **Ambiguity is held, never resolved around.** A later track with a candidate whose earlier
+  track no offer took is `ambiguous`, and lists every candidate, best first; an earlier track
+  held that way is offered to no later track either.
+- **Never a merge.** Each answer, a `Reidentification`, names the later track, its status, and
+  its candidates, the offered one first and the rest best first, each with the occurrence it was
+  lost at, the gap, and its motion, appearance and total scores. It changes no proposal, track,
+  annotation or id. `unambiguous` offers one candidate; `extends_reviewed` offers one that would
+  extend a reviewed track - one continuing a seed, or one whose id is in `reviewed`, the
+  proposals already accepted - which only a person does. Two reviewed tracks are never
+  candidates of each other, and an offer that would join two through a chain of offers is held
+  as `ambiguous`. `needs_review` is true for every status but `unambiguous`.
+- **Refused.** A proposal not proposed against the set's origin is `PROPOSAL_MISMATCH`, and a set
+  of more than `MAX_REIDENTIFICATION_TRACKS` (1000) tracks is `INVALID_SEQUENCE_RANGE`. A
+  `reviewed` id the set does not propose, or an embedding keyed by no proposed frame, or empty,
+  non-finite, of zero length or of another dimension than the others, is a `ValueError`.
+
+The evaluation protocol is `tests/kernel/test_tracking_reidentification.py`.
+`measure_reidentification(proposals, answers, truth)` scores answers against each proposal's true
+object, reading tracks as `reidentify` does: `reappearances` (consecutive tracks of one object,
+the later starting after the earlier is lost), `recovered` (offers joining two tracks of one
+object), `false_merges` (offers joining two objects) and `held_for_review` (ambiguous answers),
+with `identity_recovery` the ratio of the first two. Truth missing a proposal, or an answer
+naming a track the set does not propose, is a `ValueError`. The fixtures are a car hidden for ten
+frames, two cars hidden together in separate lanes, a car reappearing halfway between two parked
+look-alikes - held for review on motion alone, recovered with embeddings - and a different car
+driving out where a hidden one is predicted, refused on appearance, held for review when only
+the hidden car carries an embedding, and counted as a false merge on motion alone, which is why
+appearance evidence is worth supplying.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel

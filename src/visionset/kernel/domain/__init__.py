@@ -758,6 +758,17 @@ from visionset.kernel.domain.recipe_assessment import (
     RecipeDepth,
     RecipeRefusal,
 )
+from visionset.kernel.domain.reidentification import (
+    MAX_REIDENTIFICATION_GAP,
+    MAX_REIDENTIFICATION_TRACKS,
+    Reidentification,
+    ReidentificationEvidence,
+    ReidentificationGates,
+    ReidentificationMeasure,
+    ReidentificationStatus,
+    measure_reidentification,
+    reidentify,
+)
 from visionset.kernel.domain.release import (
     CALIBRATED_MANIFEST_VERSION,
     CONSENT_MANIFEST_VERSION,
@@ -1606,6 +1617,15 @@ __all__ = [
     "associate",
     "associate_seeded",
     "associate_with_gaps",
+    "MAX_REIDENTIFICATION_GAP",
+    "MAX_REIDENTIFICATION_TRACKS",
+    "Reidentification",
+    "ReidentificationEvidence",
+    "ReidentificationGates",
+    "ReidentificationMeasure",
+    "ReidentificationStatus",
+    "measure_reidentification",
+    "reidentify",
     "association_algorithm",
     "box_iou",
     "observation_states",
