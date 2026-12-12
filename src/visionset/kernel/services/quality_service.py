@@ -422,7 +422,8 @@ class QualityService:
         under ``model`` and ``extraction``, the rule ``EmbeddingService.listing`` applies to
         one asset. Eligibility follows ``EmbeddingService.embed_confirmed``: a 2D region of
         a confirmed image with pixels to crop. One annotation read, and one observation read
-        per 2D annotation, for every member; members are walked one at a time.
+        per 2D annotation, for every member. Every member's ``Asset`` is loaded up front, so
+        memory grows with the number of members; annotations are read one member at a time.
 
         Raises:
             DatasetNotFound: no such dataset in this workspace.

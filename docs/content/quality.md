@@ -359,7 +359,7 @@ vector), `kind` and a `reason`, tried in this order:
 | Reason | Meaning |
 | --- | --- |
 | `model_changed` | the vector's model id, revision or preprocessing hash is not the model judged |
-| `content_changed` | a whole-asset vector of that model whose key differs: the asset's content is not what was embedded |
+| `content_changed` | a whole-asset vector of that model whose key differs. Defensive: an asset's content hash never changes once stored, so no current write path produces it |
 | `annotation_gone` | its annotation is deleted, or no longer has a 2D region |
 | `occurrence_changed` | its annotation is now observed at another occurrence, or at none |
 | `region_changed` | its geometry moved, or the region rule differs from the one it was computed under |
@@ -371,12 +371,14 @@ renaming or re-meaning one does.
 
 ### Cost
 
-The report reads descriptors and annotations, never a vector's bytes. Members are walked one at a
-time, in id order, and only 20 stale rows are kept between them, so memory does not grow with the
-number of annotations. The work does: one annotation read per member, one observation read per 2D
-annotation, and one crop computation per region of a confirmed image, so it takes time in
-proportion to the trunk's labels. No bound caps it yet; analytics that reuse this read over large
-datasets need a bounded query first (#1847). The browser does not show it.
+The report reads descriptors and annotations, never a vector's bytes. It loads every member's asset
+record up front, as the other dataset reports do, so its memory grows with the number of members.
+It then walks the members in id order, reading descriptors 500 members at a time and one member's
+annotations at a time, and keeps at most 40 stale rows between members, so memory does not grow
+with the number of annotations or stale vectors. The work does: one annotation read per member, one
+observation read per 2D annotation, and one crop computation per region of a confirmed image, so it
+takes time in proportion to the trunk's labels. No bound caps either yet; analytics that reuse this
+read over large datasets need a bounded query first (#1847). The browser does not show it.
 
 ## How it fits with publishing and exporting
 

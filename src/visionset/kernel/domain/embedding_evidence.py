@@ -38,6 +38,7 @@ class StaleReason(StrEnum):
     OCCURRENCE_CHANGED = "occurrence_changed"
     REGION_CHANGED = "region_changed"
     CONTENT_CHANGED = "content_changed"
+    """Defensive: an asset's content hash never changes once stored, so nothing produces it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,7 +150,7 @@ def assess_embedding_evidence(
     """Fold the members, one at a time, into the evidence; any order gives the same answer.
 
     At most twice :data:`EVIDENCE_CAP` stale rows are kept between members, so memory does
-    not grow with the dataset.
+    not grow with the number of stale vectors; what ``members`` holds is the caller's.
     """
     assets = assets_current = assets_stale_only = assets_without = 0
     regions_eligible = regions_current = vectors_stored = vectors_stale = 0

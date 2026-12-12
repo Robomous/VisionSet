@@ -37,6 +37,7 @@ from visionset.kernel.services import (
     JobService,
     ProjectService,
     QualityService,
+    quality_service,
 )
 
 RULE = RegionExtraction()
@@ -465,3 +466,23 @@ def test_a_region_with_no_pixels_to_crop_is_not_eligible(promoted: Promoted) -> 
         )
 
     assert promoted.evidence().regions_eligible == 3
+
+
+def test_walking_the_members_in_chunks_gives_the_same_evidence(
+    promoted: Promoted, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    regions = [EmbeddingSubject.of_region(box.id) for box in [*promoted.boxes, promoted.loose]]
+    for margin in (0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9):
+        promoted.embed(regions, extraction=RegionExtraction(context_margin=margin))
+    promoted.embed([EmbeddingSubject.of_asset(promoted.second.id)], model=OTHER)
+    whole = promoted.evidence()
+
+    monkeypatch.setattr(quality_service, "_CHUNK", 1)
+    chunked = promoted.evidence()
+
+    assert chunked == whole
+    assert (whole.stale_total, whole.truncated, len(whole.stale)) == (25, True, EVIDENCE_CAP)
+    assert [(row.asset_id, row.key) for row in whole.stale] == sorted(
+        (row.asset_id, row.key) for row in whole.stale
+    )
+    assert (whole.assets_stale_only, whole.regions_eligible) == (2, 3)
