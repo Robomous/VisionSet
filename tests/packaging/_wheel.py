@@ -30,6 +30,26 @@ OPT_IN_HINT = (
     f"nobody running the unit suite asked for."
 )
 
+#: Every format a model checkpoint ships in. VisionSet bundles no weights: the user fetches them
+#: under the admission policy, so none of these belongs in the repository's sources or the wheel.
+WEIGHT_SUFFIXES = (
+    ".safetensors",
+    ".bin",
+    ".ckpt",
+    ".pth",
+    ".pt",
+    ".onnx",
+    ".gguf",
+    ".npz",
+    ".h5",
+    ".pkl",
+    ".pickle",
+    ".msgpack",
+    ".engine",
+    ".tflite",
+    ".mlmodel",
+)
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
 VERSION = (REPO_ROOT / "VERSION").read_text(encoding="utf-8").strip()

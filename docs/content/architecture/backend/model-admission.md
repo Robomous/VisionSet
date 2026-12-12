@@ -791,6 +791,25 @@ download mechanism, and implements no adapter: `adapter` names the curated entry
 driver that already runs it, and a future adapter is named the same way with its own contract
 version.
 
+## What enforces it today
+
+Each rule below is held by a test, so a change that weakens one fails a build rather than a review.
+
+| Rule | Held by |
+| --- | --- |
+| A verdict is derived from evidence, never stored, and every axis (`implementation_license`, `weights_license`, `base_model`, `training_data`, `runtime_dependencies`, `redistribution`, `provenance`, `integrity`) must be stated: an empty axis leaves the checkpoint pending | `tests/kernel/test_admission.py`, parametrized over every axis |
+| One restricted axis denies and outranks an unknown one, whichever axis it is, `redistribution` included | `test_one_restricted_axis_denies_and_outranks_unknown` |
+| Weights-licence evidence read at another revision than the weights' own is stale and counts as unknown | `test_weights_evidence_read_at_another_revision_is_stale` |
+| A curated entry is admitted, or it is not curated; the only exception is a named list of pre-policy entries, to which nothing is added | `tests/inference/test_curated_admission.py` |
+| Integrity rests on a manifest: an entry whose files have no pinned size and SHA-256 cannot be admitted | `test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it` |
+| Only safetensors weights are fetched or loaded, and a pickle-only checkpoint is refused before anything is downloaded | `tests/inference/test_safetensors_only.py` |
+| Runtime licence evidence names the versions that are locked, so a dependency bump forces a re-read | `test_runtime_licence_evidence_names_the_versions_that_are_locked` |
+| No model weights are bundled: no tracked file has a checkpoint suffix, and no wheel contains one | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
+
+What is not held yet: a stored, listable admission record per model and runtime, a memory budget
+per checkpoint, and measured evidence of what a runtime can do. Those are not rules a test can
+hold today because the fields do not exist.
+
 ## Related
 
 - [inference](inference.md) - the curating rules and the shared weights checks.
