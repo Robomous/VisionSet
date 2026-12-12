@@ -847,6 +847,15 @@ def _add_asset_depth(connection: Connection) -> None:
     Base.metadata.tables["asset_depth"].create(connection, checkfirst=True)
 
 
+def _add_asset_embedding(connection: Connection) -> None:
+    """``asset_embedding``: the descriptor of each stored dataset embedding.
+
+    Created whole and empty, migration 36's kind. **Nothing to backfill**: no
+    earlier generation stored an embedding anywhere.
+    """
+    Base.metadata.tables["asset_embedding"].create(connection, checkfirst=True)
+
+
 #: A source a model's estimate was attached with: ``<model_id>@<revision>``, the
 #: revision a 40-character commit hash. Every estimate written before origins
 #: were recorded carried one, and nothing else wrote one by itself.
@@ -940,6 +949,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
     Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
+    Migration(version=39, name="asset_embedding", upgrade=_add_asset_embedding),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

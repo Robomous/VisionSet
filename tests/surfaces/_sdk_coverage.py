@@ -77,6 +77,10 @@ def _service(
 
 _IDS = "returns bare ids for in-process callers; every adapter pages or projects them instead"
 
+_EMBEDDING_NO_ADAPTER_YET = (
+    "dataset embeddings are kernel-only until their wire lands; no REST, CLI or MCP row exists yet"
+)
+
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnnotationService": _service(
         {
@@ -159,6 +163,13 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         guard="require_estimate_may_replace",
         orchestration="attach_estimate",
+    ),
+    "EmbeddingService": _service(
+        only={
+            "embed": _EMBEDDING_NO_ADAPTER_YET,
+            "list": _EMBEDDING_NO_ADAPTER_YET,
+            "read": _EMBEDDING_NO_ADAPTER_YET,
+        }
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(

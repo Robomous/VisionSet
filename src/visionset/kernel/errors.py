@@ -747,6 +747,20 @@ class DepthNotFound(VisionSetError):
     """The asset carries no depth map."""
 
 
+class EmbeddingInvalid(VisionSetError):
+    """An embedding request, subject, model identity or vector is not one this build can use.
+
+    An empty request, a blank model id, revision or preprocessing hash, a vector
+    that is empty, holds a NaN or an infinity, or does not match its stated
+    dimension, or a provider that answered other subjects than it was asked for.
+    The remedy is to correct the request, or the provider that produced the vector.
+    """
+
+
+class EmbeddingNotFound(VisionSetError):
+    """The asset holds no stored embedding under that key."""
+
+
 class DepthWouldReplaceSupplied(VisionSetError):
     """A model's estimate would replace a depth map that was supplied, measured or imported.
 

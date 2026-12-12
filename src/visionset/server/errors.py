@@ -85,6 +85,8 @@ from visionset.kernel import (
     DestructiveSchemaChange,
     DisallowedGeometry,
     DuplicateClassificationTag,
+    EmbeddingInvalid,
+    EmbeddingNotFound,
     EmptyBatch,
     EmptyRelease,
     EntityAlreadyExists,
@@ -312,6 +314,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     ProjectNotFound: _Http(404),
     SchemaNotFound: _Http(404),
     DepthNotFound: _Http(404),
+    EmbeddingNotFound: _Http(404),
     SchemaDraftNotFound: _Http(404),
     BatchNotFound: _Http(404),
     JobNotFound: _Http(404),
@@ -664,6 +667,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     CalibrationResolutionMismatch: _Http(422),
     DepthResolutionMismatch: _Http(422),
     DepthMapInvalid: _Http(422),
+    EmbeddingInvalid: _Http(422),
     # A source's kind and an occurrence's asset are fixed, so no state change
     # makes the same track request fit.
     SourceNotSequence: _Http(422),

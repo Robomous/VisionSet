@@ -311,6 +311,32 @@ class AssetDepthRow(Base):
     origin: Mapped[str] = mapped_column(String, nullable=False, server_default="imported")
 
 
+class AssetEmbeddingRow(Base):
+    """The descriptor of one stored embedding; the vector is the blob ``content_hash``.
+
+    Identified by ``(key, asset_id)``, since the key hashes content and two assets
+    with equal bytes share one. Cascades from the asset: a vector means nothing
+    without it. ``annotation_id`` has no foreign key: a region's vector outlives
+    the annotation it was taken from as a stale row, never as a deletion.
+    """
+
+    __tablename__ = "asset_embedding"
+
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    asset_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("asset.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    kind: Mapped[str] = mapped_column(String, nullable=False)
+    annotation_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    occurrence_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    model_id: Mapped[str] = mapped_column(String, nullable=False)
+    revision: Mapped[str] = mapped_column(String, nullable=False)
+    preprocessing_hash: Mapped[str] = mapped_column(String, nullable=False)
+    dimension: Mapped[int] = mapped_column(Integer, nullable=False)
+    content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    created_at: Mapped[str] = mapped_column(String, nullable=False)
+
+
 class AssetRow(Base):
     __tablename__ = "asset"
 

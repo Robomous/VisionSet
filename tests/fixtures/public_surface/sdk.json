@@ -124,6 +124,12 @@
     "DuplicateClassificationTag": [
       "InvalidAnnotation"
     ],
+    "EmbeddingInvalid": [
+      "VisionSetError"
+    ],
+    "EmbeddingNotFound": [
+      "VisionSetError"
+    ],
     "EmptyBatch": [
       "VisionSetError"
     ],
@@ -636,6 +642,8 @@
     "DestructiveSchemaChange": "DESTRUCTIVE_SCHEMA_CHANGE",
     "DisallowedGeometry": "DISALLOWED_GEOMETRY",
     "DuplicateClassificationTag": "DUPLICATE_CLASSIFICATION_TAG",
+    "EmbeddingInvalid": "EMBEDDING_INVALID",
+    "EmbeddingNotFound": "EMBEDDING_NOT_FOUND",
     "EmptyBatch": "EMPTY_BATCH",
     "EmptyRelease": "EMPTY_RELEASE",
     "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
@@ -945,6 +953,20 @@
         "read": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "DepthRaster"},
         "remove": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "bool"},
         "require_estimate_may_replace": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "bool", "default": "False", "kind": "KEYWORD_ONLY", "name": "replace_supplied"}], "returns": "None"}
+      }
+    },
+    "EmbeddingService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "embed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "Sequence[EmbeddingSubject]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "subjects"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "EmbeddingProvider", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "provider"}], "returns": "EmbeddingReport"},
+        "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "tuple[StoredEmbedding, ...]"},
+        "read": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "key"}], "returns": "EmbeddingVector"}
       }
     },
     "FinishedBatch": {

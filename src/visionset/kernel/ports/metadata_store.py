@@ -47,6 +47,7 @@ from visionset.kernel.domain import (
     Source,
     SourceOverlapTally,
     StagedFrame,
+    StoredEmbedding,
     TaskGroup,
     Token,
     Track,
@@ -114,6 +115,27 @@ class Repository(Protocol[T]):
 
     def delete(self, entity_id: UUID) -> bool:
         """Remove by id; returns False if it was not there."""
+        ...
+
+
+class EmbeddingRepository(Protocol):
+    """The descriptors of the embeddings an asset carries, addressed by the asset.
+
+    Additive: there is no update and no delete here. A vector whose key no longer
+    matches anything is stale, listed with the rest, and goes only with its asset.
+    Any write may raise ``ConstraintViolated`` when the asset is not stored.
+    """
+
+    def for_asset(self, asset_id: UUID) -> list[StoredEmbedding]:
+        """Every descriptor the asset carries, oldest first."""
+        ...
+
+    def for_assets(self, asset_ids: Sequence[UUID]) -> dict[UUID, list[StoredEmbedding]]:
+        """The descriptors of those assets that carry any, keyed by asset id, in one read."""
+        ...
+
+    def put(self, embedding: StoredEmbedding) -> StoredEmbedding:
+        """Store the descriptor; one already stored under the same key and asset is kept as is."""
         ...
 
 
@@ -222,6 +244,11 @@ class UnitOfWork(Protocol):
     @property
     def asset_depths(self) -> AssetDepthRepository:
         """Each image asset's depth map descriptor. Cascades from the asset."""
+        ...
+
+    @property
+    def embeddings(self) -> EmbeddingRepository:
+        """Each asset's stored embedding descriptors. Cascades from the asset."""
         ...
 
     @property

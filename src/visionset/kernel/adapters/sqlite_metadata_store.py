@@ -85,6 +85,7 @@ from visionset.kernel.domain import (
     ProgressHeld,
     RunFence,
     SourceOverlapTally,
+    StoredEmbedding,
     TrackObservation,
     VideoImportState,
 )
@@ -564,6 +565,40 @@ class SqlAssetDepthRepository:
         return True
 
 
+class SqlEmbeddingRepository:
+    """The ``asset_embedding`` descriptors, found by the asset they belong to."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def for_asset(self, asset_id: UUID) -> list[StoredEmbedding]:
+        return self.for_assets([asset_id]).get(asset_id, [])
+
+    def for_assets(self, asset_ids: Sequence[UUID]) -> dict[UUID, list[StoredEmbedding]]:
+        wanted = list(dict.fromkeys(asset_ids))
+        found: dict[UUID, list[StoredEmbedding]] = {}
+        for start in range(0, len(wanted), _IN_CLAUSE_LIMIT):
+            rows = self._session.scalars(
+                select(t.AssetEmbeddingRow)
+                .where(t.AssetEmbeddingRow.asset_id.in_(wanted[start : start + _IN_CLAUSE_LIMIT]))
+                .order_by(t.AssetEmbeddingRow.created_at, t.AssetEmbeddingRow.key)
+            )
+            for row in rows:
+                found.setdefault(row.asset_id, []).append(m.stored_embedding_to_domain(row))
+        return found
+
+    def put(self, embedding: StoredEmbedding) -> StoredEmbedding:
+        held = self._session.get(t.AssetEmbeddingRow, (embedding.key, embedding.asset_id))
+        if held is not None:
+            return m.stored_embedding_to_domain(held)
+        self._session.add(m.stored_embedding_to_row(embedding))
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            raise _constraint_violated(exc) from exc
+        return embedding
+
+
 class SqlUnitOfWork:
     """The repositories of one transaction, all sharing a single session."""
 
@@ -582,6 +617,7 @@ class SqlUnitOfWork:
         self.track_observations = SqlRepository(session, m.TRACK_OBSERVATIONS)
         self.assets = SqlRepository(session, m.ASSETS)
         self.asset_depths = SqlAssetDepthRepository(session)
+        self.embeddings = SqlEmbeddingRepository(session)
         self.batches = SqlRepository(session, m.BATCHES)
         self.task_groups = SqlRepository(session, m.TASK_GROUPS)
         self.annotation_jobs = SqlRepository(session, m.ANNOTATION_JOBS)
