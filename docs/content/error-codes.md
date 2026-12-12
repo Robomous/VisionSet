@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-185 codes, alphabetical.
+187 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -61,6 +61,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `DESTRUCTIVE_SCHEMA_CHANGE` | 409 | A proposed version narrows the contract and was not allowed to. | Re-run with --allow-destructive if narrowing the schema is what you meant. | `allow_destructive` |
 | `DISALLOWED_GEOMETRY` | 422 | The annotation's geometry is not one its class accepts. |  |  |
 | `DUPLICATE_CLASSIFICATION_TAG` | 422 | This asset already carries a tag of this class. |  |  |
+| `EMBEDDING_INVALID` | 422 | An embedding request, subject, model identity or vector is not one this build can use. |  |  |
+| `EMBEDDING_NOT_FOUND` | 404 | The asset holds no stored embedding under that key. |  |  |
 | `EMPTY_BATCH` | 409 | Approval was asked for on a batch with no assets. |  |  |
 | `EMPTY_RELEASE` | 409 | Publication was asked for on a dataset with nothing in it. | Nothing is in the dataset yet. Promote a completed batch with `promote_batch` (or `complete_batch` with `promote=true`), then publish. |  |
 | `ENTITY_ALREADY_EXISTS` | 500 | An insert collided with an existing primary key. |  |  |
