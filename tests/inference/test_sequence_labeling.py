@@ -18,6 +18,7 @@ from visionset.kernel.domain import (
     AcceptSequenceRequest,
     BackgroundJobSpec,
     BboxGeometry,
+    ConnectionType,
     PropagationDirection,
     ProposalStatus,
     ProposeSequenceRequest,
@@ -30,21 +31,33 @@ from visionset.kernel.domain import (
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
     BackgroundJobNotFound,
+    InferenceConnectionNotSetUp,
     InvalidSequenceRange,
     InvalidSequenceRequest,
     JobNotFound,
     ProposalStale,
     SequenceSessionUnsupported,
 )
+from visionset.kernel.services import InferenceConnectionService
 
 FORWARD = PropagationDirection.FORWARD
 
 
 @pytest.fixture
 def world(tmp_path: Path) -> Iterator[World]:
-    made = World(tmp_path)
+    made = ready(World(tmp_path))
     yield made
     made.workspace.close()
+
+
+def ready(world: World) -> World:
+    """``check`` asks the connection to be set up, as an ``http`` one is once it answered."""
+    world.connection = InferenceConnectionService(world.workspace).record_endpoint_answer(
+        world.connection.id,
+        model_family="sam2_video",
+        provider_id=world.connection.recorded_runtime or "http",
+    )
+    return world
 
 
 def contract(world: World) -> SequenceLabeling:
@@ -356,6 +369,15 @@ def test_check_plans_without_running_and_refuses_what_propose_refuses(world: Wor
         labeling.check(asked(world, runtime="another-driver"))
     with pytest.raises(InvalidSequenceRequest):
         labeling.check(asked(world, direction=...))
+    unasked = InferenceConnectionService(world.workspace).create(
+        "unasked",
+        connection_type=ConnectionType.HTTP,
+        model_id="acme/video",
+        model_revision="r1",
+        endpoint_url="http://localhost:9",
+    )
+    with pytest.raises(InferenceConnectionNotSetUp):
+        labeling.check(asked(world, connection_id=str(unasked.id)))
 
     assert checked.direction is FORWARD
     assert world.pool.built == 0

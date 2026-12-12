@@ -31,6 +31,7 @@ from visionset.inference import (
     propose,
     propose_pipeline,
     propose_pose_pipeline,
+    ready_connection,
     require_one_second_stage,
 )
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
@@ -73,7 +74,7 @@ from visionset.server.models import (
     TrackProposalRequest,
     TrackProposalSetOut,
 )
-from visionset.server.routes._prelabel import pre_label_parameters, ready_connection
+from visionset.server.routes._prelabel import pre_label_parameters
 from visionset.server.sequence_models import (
     SequenceAcceptRequest,
     SequenceProposalRequest,

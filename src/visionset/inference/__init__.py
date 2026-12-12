@@ -175,6 +175,7 @@ from visionset.inference.providers import (
     resident,
     resolve,
 )
+from visionset.inference.readiness import ready_connection
 from visionset.inference.recognition import recognition_admission_of, without_unadmitted_recognition
 from visionset.inference.registry import (
     GROUP,
@@ -394,6 +395,7 @@ __all__ = [
     "propose_pose_pipeline",
     "propagate_sequence",
     "SequenceLabeling",
+    "ready_connection",
     "keyframe_propose_request",
     "record_sequence_run",
     "propose_propagation",

@@ -1037,13 +1037,13 @@ writes all or none.
   Nothing is confirmed except by `accept`.
 - **Review is a state view.** `review` returns each distinct proposal with its `pending`,
   `accepted`, `rejected` or `stale` status, in input order.
-- **Queued runs.** `check(request)` validates and plans a propose request as `propose` would and
-  runs nothing, for a caller that queues the run as an `annotation.sequence_proposal` job;
+- **Queued runs.** `check(request)` refuses a connection that is not set up to run here, then
+  validates and plans a propose request as `propose` would, and runs nothing, for a caller that queues the run as an `annotation.sequence_proposal` job;
   `run(job_id, run_id)` reads that job's `SequenceRun`: state, progress, refusal code and result.
   `cancel(job_id, run_id)` asks it to stop through the queue's own cancel and reads it again.
   `visionset.inference.record_sequence_run(workspace, request)` runs a propose request inline on
   a row of the same type, written `running` after every refusal of `check`, so the CLI and MCP
-  record what they run; `keyframe_propose_request` builds the request from
+  record what they run, and answers the `SequenceRun` it settled from the result it holds; `keyframe_propose_request` builds the request from
   `(occurrence_id, annotation_id)` seeds as REST reads them.
 
 ### Gated association: motion, appearance and ambiguity

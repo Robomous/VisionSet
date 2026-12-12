@@ -17,6 +17,7 @@ from tests.server._api import served_app
 from tests.server._jobs import ManualDispatcher
 from tests.surfaces._world import World, _open, build
 
+import visionset.inference.readiness as readiness_module
 from visionset import wire
 from visionset.inference import planned
 from visionset.inference import prelabel as prelabel_module
@@ -30,7 +31,6 @@ from visionset.kernel.domain import (
     ServedFamily,
 )
 from visionset.kernel.services import BatchService, SchemaService, TokenService, WorkspaceService
-from visionset.server.routes import _prelabel as prelabel_routes
 
 Answer = tuple[str | None, dict[str, Any] | None]
 NOT_IN_ANNOTATION = "BATCH_NOT_IN_ANNOTATION"
@@ -147,7 +147,7 @@ LAUNCHES: dict[str, Callable[[World, UUID, UUID], str | None]] = {
 @pytest.fixture()
 def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     monkeypatch.setattr(prelabel_module, "resident", lambda: _Pool())
-    monkeypatch.setattr(prelabel_routes, "require_local_inference", lambda: None)
+    monkeypatch.setattr(readiness_module, "require_local_inference", lambda: None)
     built = build(tmp_path / "ws", "project")
     assert built.project_id is not None
     with WorkspaceService.open(built.root) as workspace:
