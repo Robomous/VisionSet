@@ -501,3 +501,125 @@ every dataset's characteristics, and the exact command. The generated data and w
 deleted at the end unless `--keep` is passed. `workspace-data/` is git-ignored, so it is a safe
 place for a work directory. A work directory on `tmpfs` gets a warning, because its disk numbers
 describe memory.
+
+## Measuring human correction effort
+
+`scripts/measure_correction_effort.py` turns recorded review sessions into a report comparing a
+**baseline** arm (the reviewer labels without suggestions) with an **assisted** arm (the reviewer
+corrects suggestions), and summarises inference runtime beside it. It reads the sessions it is
+given; nothing in VisionSet records them yet. **No improvement is claimed** until real sessions
+have been measured with it: the tests run on synthetic sessions only. Editor telemetry that would
+record sessions automatically belongs to the annotation editor
+([#1721](https://github.com/Robomous/VisionSet/issues/1721)) and browser inference
+([#1718](https://github.com/Robomous/VisionSet/issues/1718)), not to this tool.
+
+### The protocol
+
+- **Frame.** The unit reviewed and compared. Both arms review the same frame ids; a frame present
+  in only one arm is an input error, and frames are paired by id, never by position.
+- **Time.** Seconds from the frame being shown to the reviewer's accept or reject decision,
+  including any wait for suggestions. The runtime figures below explain that wait; they are not
+  subtracted from it.
+- **Interaction.** One discrete reviewer input: a pointer press-to-release (a drag counts once), a
+  keyboard command, a committed text entry, or one pan or zoom gesture.
+- **Correction.** A change the reviewer had to make beyond accepting what was shown, counted by
+  kind: `edit` (geometry or attribute changed), `delete`, `reclassify`, `add`. In the baseline arm
+  every drawn object is an `add`.
+- **Per accepted frame.** Time, interactions and corrections are totals over every reviewed frame,
+  rejected ones included, divided by the frames accepted.
+- **Accuracy and the quality bar.** Each accepted frame carries an accuracy in [0, 1] against a
+  reference annotation (for example mean IoU), higher is better. A frame **qualifies** in an arm
+  when it is accepted and meets the quality bar (default **0.9**). The paired comparison uses only
+  frames that qualify in both arms, and the report states how many each arm excluded.
+- **Minimum sample.** At least **30** matched frames and **3** sessions per arm before any claim; a
+  runtime group needs **30** values before it can hold a threshold.
+- **Uncertainty.** Every interval is a 95% percentile bootstrap over frames (2,000 resamples, fixed
+  seed 1786), so the same inputs give the same report byte for byte, from any directory. Frames are treated as independent, which
+  is optimistic when few reviewers took part; that is one reason for the session minimum. Fewer
+  resamples make the interval endpoints noisier and the test slightly anti-conservative.
+- **The claim.** `improvement` only when the primary metric's paired interval (default `seconds`,
+  assisted minus baseline) lies wholly below zero, both minimums hold, the lower end of the paired
+  accuracy interval is no more than **0.02** below zero, and the assisted arm fails the quality bar
+  on no more than **0.05** more of its frames than the baseline. Both margins must lie within
+  [0, 1]. Anything else is `no_claim` with every reason listed.
+- **Runtime.** Browser latency, server latency, cancellation latency (ms) and peak memory (MiB) are
+  separate samples, each with its own n, device, runtime and source (for example `bench/` in the
+  frontend or `scripts/bench_baseline.py`). They are summarised per group as median with interval,
+  p95 and maximum, and never folded into the human figures. Clocks are written down; only a
+  threshold derived as below gates them.
+
+### Input and report
+
+One or more input files, each of this shape; `sessions` and `runtime` are both optional, but an
+input set with neither is refused. Unknown keys, an unknown schema or arm, a negative or
+non-finite number, an accepted frame without accuracy and a frame listed twice in one session are
+refused with exit code 2 and a message naming the record.
+
+```json
+{
+  "schema": 1,
+  "sessions": [
+    {
+      "session": "s1",
+      "arm": "assisted",
+      "reviewer": "r1",
+      "device": "8-core laptop, integrated GPU",
+      "runtime": "browser WebGPU",
+      "frames": [
+        {
+          "frame": "clip-a/000120",
+          "seconds": 14.2,
+          "interactions": 6,
+          "corrections": {"edit": 2, "delete": 0, "reclassify": 1, "add": 0},
+          "accepted": true,
+          "accuracy": 0.93
+        }
+      ]
+    }
+  ],
+  "runtime": [
+    {
+      "metric": "cancellation_latency",
+      "unit": "ms",
+      "device": "8-core laptop, integrated GPU",
+      "runtime": "browser WebGPU",
+      "source": "manual",
+      "values": [31.0, 28.5, 40.2]
+    }
+  ]
+}
+```
+
+The report (`schema` 1) records the protocol, each input's name and SHA-256, devices and runtimes
+per arm, each arm's sample sizes, exclusions and per-accepted-frame figures with intervals, the
+paired deltas with intervals and direction, the runtime groups, the claim with its reasons, and
+the command that reproduces it, with every path reduced to its file name and every protocol
+setting spelled out. It is written as JSON and as a Markdown table, and neither may overwrite
+an input or the `--compare` file.
+
+### Thresholds from measured variance
+
+Release thresholds follow the same rule as [the ones above](#thresholds): derived from repeat
+measurements, never chosen. `thresholds` takes at least three reports of the same protocol and
+refuses fewer, mixed protocols, runs that disagree on which statistics had a sufficient
+sample, a run whose input files (by SHA-256) repeat another run's, and runs on different sets of
+devices and runtimes: thresholds are derived per setup, and a new setup needs its own runs. For each statistic it takes the worst run and widens it by the largest run-to-run spread
+observed: a ratio for time, counts and runtime, a difference for accuracy and the exclusion rate.
+`report --compare` exits 1 when a statistic passes its limit, and also when a statistic that has a
+limit lacks a sufficient sample in the new report, so measuring less cannot pass. A malformed
+input, report or thresholds file exits 2, never 1. No thresholds
+are recorded yet, because no real sessions have been measured.
+
+### Running the measurement
+
+```sh
+# a synthetic study with a known effect, to see the report shape
+uv run python scripts/measure_correction_effort.py synthesize --out sessions.json --seconds-effect -5
+
+# the report; --quality-bar, --min-pairs, --min-sessions and --primary set the protocol
+uv run python scripts/measure_correction_effort.py report sessions.json --out report
+
+# thresholds from three or more repeat reports, then a new run held to them
+uv run python scripts/measure_correction_effort.py thresholds r1.json r2.json r3.json --out thresholds.json
+uv run python scripts/measure_correction_effort.py report new.json --out new --compare thresholds.json
+```
