@@ -43,7 +43,8 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Cancel a pre-labeling run, wherever it was started | no | `POST /background-jobs/{id}/cancel`, with the id from `pre_label_run.job_id` | `job cancel-pre-label` | `cancel_pre_label`, or cancel the request |
 | Choose the task and prompt kind a run asks with, and read its plan first | no | `task`, `prompt` on the pre-label routes and `GET /batches/{id}/pre-label` | `--task`, `--prompt`; `inference plan` | `task`, `prompt`; `get_pre_label_plan` |
 | Propose labels for one asset without writing, then accept some | yes, from one model, a detector with a segmenter (detect and outline) or a detector with a pose model | `POST /jobs/{id}/assets/{asset_id}/proposals` (`segmenter_connection_id` or `pose_connection_id` for a pipeline), `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
-| Propagate one object from confirmed keyframes through a sequence, then review and accept | **no** | `POST /jobs/{id}/sequence-proposals`, `GET .../sequence-proposals/{run_id}`, `.../review`, `.../accept` ([contract](#sequence-auto-labeling-over-rest)) | not yet ([#1766](https://github.com/Robomous/VisionSet/issues/1766)) | not yet ([#1767](https://github.com/Robomous/VisionSet/issues/1767)) |
+| Propagate one object from confirmed keyframes through a sequence, then review and accept | **no** | `POST /jobs/{id}/sequence-proposals`, `GET .../sequence-proposals/{run_id}`, `.../review`, `.../accept` ([contract](#sequence-auto-labeling-over-rest)) | `sequence propose`, `sequence show`, `sequence review`, `sequence accept` ([CLI and MCP](#sequence-auto-labeling-on-the-cli-and-mcp)) | `propose_sequence`, `get_sequence_run`, `review_sequence_proposals`, `accept_sequence_proposals` |
+| Cancel a sequence propose run, wherever it was started | no | `POST /background-jobs/{run_id}/cancel` | `sequence cancel` | cancel the `propose_sequence` request |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
 | Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
 | Download a model's weights | yes | `POST /inference/connections/{id}/download` | `inference download` | `download_connection_weights` |
@@ -113,6 +114,33 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   since the run makes accept 409 `PROPOSAL_STALE`.
 - **Not over REST yet.** Refreshing a run after a keyframe correction stays SDK-only.
 
+### Sequence auto-labeling on the CLI and MCP
+
+The CLI's `sequence` commands and the four MCP tools are thin clients of the same
+`SequenceLabeling` contract, and answer the REST documents key for key: a run is what
+`GET .../sequence-proposals/{run_id}` answers, a review and an acceptance what their routes
+answer. The differences are transport only.
+
+- **Propose runs inline.** `sequence propose` and `propose_sequence` take a connection by name or
+  id, the source, `start`, `end`, the seeds (`--seed OCCURRENCE_ID:ANNOTATION_ID`, repeated, on
+  the CLI) and a required `direction`, and block until the run ends, reporting frames done on
+  stderr or as MCP progress. The run is recorded as the same `annotation.sequence_proposal`
+  background job REST queues, written `running` by the calling process, so its id reads back
+  with `sequence show` or `get_sequence_run`, and over REST. A request refused before running
+  records no run.
+- **Cancellation keeps the answered frames.** `sequence cancel` asks any run to stop, queued
+  over REST or running inline in another process, through the queue's own cancel. On the CLI,
+  Ctrl-C during `sequence propose` does the same for its own run; on MCP, cancelling the
+  `propose_sequence` request does. The run ends `cancelled` with the answered frames' proposals
+  readable, reviewable and acceptable, and nothing written. A cancelled `sequence propose`
+  prints that run and exits 1.
+- **Review and accept take the run back.** `sequence review FILE` and `sequence accept FILE`
+  read a `sequence propose` or `sequence show` `--json` document; `--only ID` narrows the
+  selection, and `review --rejected ID` marks the caller's rejections. The MCP tools take the
+  run's `proposals.origin` and `proposals.proposals` unchanged. Accept is never implied by
+  propose and stores all or none.
+- **Not on the CLI or MCP.** Refreshing a run after a keyframe correction stays SDK-only.
+
 ## Intended limits
 
 The [support matrix](support-matrix.md#surfaces) names the asymmetries a release is judged on.
@@ -130,7 +158,7 @@ Use the following routes when an operation is available through a different surf
 | **API tokens are CLI-only, and workspace creation is the CLI's or MCP's `init_workspace` alone.** | They act on the machine's own files and credentials, so REST and the browser have no route. MCP's `init_workspace` takes no path: it initializes only the workspace the server resolved at startup, and refuses a directory that holds anything. | `visionset init`, `visionset token ...`, or `init_workspace`. |
 | **No split preview over REST or in the browser.** | A preview is read only and has no browser consumer, so a route would grow the published API for nothing; the browser reads a cut only after a publish. | `visionset release split-preview` or `preview_split`. See [releases.md](releases.md#previewing-a-split). |
 | **No workspace backup, verify or restore over REST or in the browser.** | A backup is a host-level operation: it reads the workspace directory and writes another directory on the same machine, and a route that took a destination path would hand every token holder an arbitrary-directory write. | `visionset workspace backup` or the MCP tools on that machine. See [workspaces.md](workspaces.md#backup-verify-and-restore). |
-| **The CLI and MCP cancel only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row (an inline export and a tracking run still leave their own settled row, so recipe usage and `track proposals` see them). | Cancel over REST; the browser offers no cancel. |
+| **The CLI cancels only pre-labeling and sequence propose runs, and MCP only pre-labeling runs.** Other background jobs the REST API queues (an export, a weight download, an integrity check, an upload ingest) are cancelled with `POST /background-jobs/{id}/cancel` alone. | A pre-labeling run writes labels into an open job, and any surface may be the one that started it, so each surface can stop it by the job id it holds ([batches.md](batches.md#pre-labeling)). A sequence propose run is stopped by its run id: CLI `sequence cancel` reaches one running anywhere, and an MCP `propose_sequence` call stops its own when the request is cancelled. The other rows are work a browser or a REST client launched and follows; the CLI and MCP run those operations inline and block on them instead of queuing a row (an inline export and a tracking run still leave their own settled row, so recipe usage and `track proposals` see them). | Cancel over REST; the browser offers no cancel. |
 | **An integrity check is a background job over REST and a blocking call on the CLI and MCP.** `POST /inference/connections/{id}/check-integrity` answers `202` with a job; `inference check-integrity --json` and `check_connection_integrity` answer when the read is done. | The CLI and MCP have no worker to hand the job to. The document is the same either way: `{connection_id, files_checked, bytes_read}` is the REST job's `result` and the other two surfaces' answer, and a damaged snapshot is the same `WEIGHTS_DAMAGED` refusal. | Poll `GET /background-jobs/{id}` over REST, or read `integrity_check` on the connection. |
 | **MCP does not offer** a job assignee (`job assign` on the CLI), removing an asset from a dataset, release manifest and assignment reads, point-click suggestions, class detection, background-job tracking and a cancel for anything but a pre-labeling run, or abandoning a pre-labeling run whose owner cannot be shown alive. | Each is either a person's judgement, a read too large to hand an agent, or work a browser follows. [mcp.md](mcp.md#what-is-not-here-and-why) gives the reasoning per tool. | The REST route named there; an abandon is also `visionset job abandon-pre-label`. |
 | **The CLI offers no point-click suggestion and no class detection.** | Both are the annotation editor's preview (`POST /inference/suggest`, `POST /inference/detect`); `inference propose` and `inference accept` (and `pre-label`) are the terminal's way to ask a model for labels without a click or a class name. | Use the browser or REST, or propose and accept. See [inference](inference.md#suggesting-a-shape-from-a-click). |

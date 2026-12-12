@@ -94,6 +94,10 @@ visionset track set-class TRACK_ID --job JOB_ID --class C
 visionset track merge TRACK_ID ABSORBED_ID --job JOB_ID
 visionset track split TRACK_ID --job JOB_ID --occurrence OCCURRENCE_ID
 visionset track delete TRACK_ID --job JOB_ID [--with-annotations]
+visionset sequence propose JOB_ID --connection NAME_OR_ID --source SOURCE_ID --start N --end N --seed OCCURRENCE_ID:ANNOTATION_ID... --direction forward|backward|bidirectional [--runtime DRIVER]
+visionset sequence show|cancel JOB_ID RUN_ID              # show writes nothing; cancel stops a run anywhere
+visionset sequence review JOB_ID FILE|- [--only PROPOSAL_ID]... [--rejected PROPOSAL_ID]...   # writes nothing
+visionset sequence accept JOB_ID FILE|- [--only PROPOSAL_ID]...   # all or none
 
 visionset release publish --tag T --project P [--split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]]] [--allow-unreviewed]
 visionset release split-preview --project P --split TRAIN,VAL,TEST [--seed N] [--group-by group_label|sequence [--block-size N]] [--allow-unreviewed] [--json]
@@ -887,6 +891,31 @@ and prints `{kept, created}` with `--json`. `delete` keeps the annotations unles
 `--with-annotations` is given, and `--json` prints `{track_id, annotations_deleted}`; there is
 no confirmation flag, as there is none for deleting an annotation.
 
+### `visionset sequence`
+
+Keyframe propagation: one object carried from labels a person confirmed (its keyframes) through
+a range of a video or image sequence, by a model that opens a sequence session (see
+[surfaces.md](surfaces.md#sequence-auto-labeling-on-the-cli-and-mcp)). The commands call
+`visionset.inference.SequenceLabeling`, the contract REST and MCP call, and their `--json`
+documents are the REST answers.
+
+`propose` names the job acting, the connection, the source, the range and each seed as
+`--seed OCCURRENCE_ID:ANNOTATION_ID`; `--direction` is required and has no default. It runs
+inline, records its run under the id printed on stderr (`id` under `--json`), reports frames done
+on stderr, and writes nothing to the dataset. A request refused before running exits 1 with its
+code and records no run. `show` reads a run started by any surface; `cancel` stops one, queued or
+running in another process, through the queue's own cancel. Ctrl-C during `propose` cancels its
+own run; a second Ctrl-C interrupts it. A cancelled run keeps the answered frames' proposals, and
+`propose` then prints the run and exits 1.
+
+`review` and `accept` take a `propose` or `show` `--json` document, or `-` for stdin, and the
+proposals in it unchanged. `review` answers each proposal's `pending`, `accepted`, `rejected` or
+`stale` status and writes nothing; `--rejected` ids are yours and never stored. `accept` stores
+the document's proposals, or the `--only` ones, as reviewed labels, all or none; one already
+stored counts in `already_accepted`. Neither is run by `propose`. An edited proposal exits 1 with
+`PROPOSAL_MISMATCH`, one whose seed, pin, connection or frame moved since with `PROPOSAL_STALE`,
+and a document of another job or an `--only` id not in it exits 2.
+
 ### `visionset dataset`
 
 The dataset is 1:1 with its project, so each command takes `--project` where REST takes a dataset
@@ -1237,7 +1266,7 @@ Use the comparison below to find which surface offers an operation.
 | Model-suggested bounds | REST |
 | Ingest jobs, video imports, background-job cancellation, and the home summary | REST |
 
-`background-job` only reads: it lists, shows (`--json` is `visionset.wire.background_job`, the fields `GET /background-jobs/{id}` answers) and downloads the archive of a succeeded job through the same path check as `GET /background-jobs/{id}/artifact` (`visionset.jobs.artifacts`), and cancels nothing (`job cancel-pre-label` stops a pre-labeling run). `track proposals` reads a run recorded by REST, MCP or the CLI; `track propose` records its run inline like MCP's `propose_tracks` and prints the run id (the `run_id` key under `--json`). The CLI does not expose the rest. `job mark` moves progress and writes no labels; labels are
+`background-job` only reads: it lists, shows (`--json` is `visionset.wire.background_job`, the fields `GET /background-jobs/{id}` answers) and downloads the archive of a succeeded job through the same path check as `GET /background-jobs/{id}/artifact` (`visionset.jobs.artifacts`), and cancels nothing (`job cancel-pre-label` stops a pre-labeling run, `sequence cancel` a sequence propose run). `track proposals` reads a run recorded by REST, MCP or the CLI; `track propose` records its run inline like MCP's `propose_tracks` and prints the run id (the `run_id` key under `--json`). The CLI does not expose the rest. `job mark` moves progress and writes no labels; labels are
 written by `annotation` and `pre-label`.
 
 ### Not on REST or MCP

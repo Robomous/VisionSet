@@ -275,6 +275,10 @@ annotation already drawn at each (see
 | `propose_tracks` | Run a detector over a range of a sequence and link its boxes into tracks. Writes nothing to the dataset; the run is recorded as a job, as CLI `track propose` records its run. |
 | `get_track_proposals` | Read the proposals of a finished tracking run of a job, for a `propose_tracks` call whose answer was lost. Writes nothing. |
 | `accept_track_proposals` | Store proposed tracks as a person's acceptance, all or none. Only on a person's explicit say-so. |
+| `propose_sequence` | Carry one object from its confirmed keyframes through a range of a sequence, in a required `direction`. Writes nothing to the dataset and accepts nothing; the run is recorded as a job, as CLI `sequence propose` records its run, and cancelling the request keeps the answered frames' proposals. |
+| `get_sequence_run` | Read a propose run of a job: its state, `done` of `total` frames, and its proposals once it completed or was cancelled. Writes nothing. |
+| `review_sequence_proposals` | Read each proposal's `pending`, `accepted`, `rejected` or `stale` status. Writes nothing; `rejected` is the caller's and never stored. |
+| `accept_sequence_proposals` | Store proposals of a run as reviewed labels, all or none. Only on a person's explicit say-so. |
 
 Every write but `create_track` names the job acting, and the job must carry every observed asset
 the operation touches at a writable progress - a job holding some of a track's assets cannot
@@ -698,7 +702,7 @@ worse than no refusal. `backfill_thumbnails` is `POST /projects/{id}/thumbnail-b
 | `POST /inference/suggest` | Model-suggested bounds for the annotator. Not offered. |
 | `POST /inference/detect` | Every instance of one class, proposed for the annotator to choose from. Not offered. |
 | `POST /jobs/{job_id}/start` | Takes a pending job; see [below](#actions-with-no-matching-tool). |
-| `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered, except that `cancel_pre_label` cancels a job's pre-labeling run and `get_job` reads it. |
+| `GET /background-jobs`, `/background-jobs/{id}`, `/background-jobs/{id}/artifact`, `POST /background-jobs/{id}/cancel` | Long-running work the browser follows. Not offered, except that `cancel_pre_label` cancels a job's pre-labeling run and `get_job` reads it, and `get_sequence_run` reads a sequence propose run. **A sequence propose run is not cancelled by a tool**: cancelling the `propose_sequence` request stops the run it recorded; one started elsewhere is cancelled with CLI `sequence cancel` or over REST. |
 | `POST /projects/{id}/video-imports`, `/video-imports/{id}/frames`, `/video-imports/{id}/commit`, `GET` and `DELETE /video-imports/{id}` | Browser-side video import; see the dropped `register_video_source` above. |
 | `POST /projects/{id}/video-ingests` | Uploads a clip for the server to decode. Not offered: MCP reaches the same decoder through `ingest` with a video path on this machine. |
 | `GET /home` | The landing-page summary for the UI. Not offered. |

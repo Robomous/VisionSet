@@ -19,8 +19,6 @@ from typing import Final
 I_PARITY: Final = 1627
 I_BATCH_CLI: Final = 1619
 I_MCP_GAPS: Final = 1622
-I_SEQUENCE_CLI: Final = 1766
-I_SEQUENCE_MCP: Final = 1767
 
 
 @dataclass(frozen=True)
@@ -92,8 +90,14 @@ class Operation:
 LIMITS: Final[dict[str, Limit]] = {
     "cancel-pre-label-only": Limit(
         "surfaces.md",
-        "The CLI and MCP cancel only pre-labeling runs.",
+        "The CLI cancels only pre-labeling and sequence propose runs, and MCP only "
+        "pre-labeling runs.",
         "a pre-labeling run writes into an open job, so each surface stops it by the job id",
+    ),
+    "mcp-sequence-cancel": Limit(
+        "mcp.md",
+        "**A sequence propose run is not cancelled by a tool**",
+        "`propose_sequence` blocks, so cancelling its request stops the run it recorded",
     ),
     "split-preview-not-rest": Limit(
         "surfaces.md",
@@ -443,15 +447,27 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "accept_track_proposals": Operation(
         _o("track accept-proposals"), _o("accept_track_proposals"), _v("track_accept")
     ),
-    **{
-        key: Operation(_todo(I_SEQUENCE_CLI), _todo(I_SEQUENCE_MCP), sdk=_SEQUENCE_SDK)
-        for key in (
-            "propose_sequence_job",
-            "get_sequence_run",
-            "review_sequence_proposals",
-            "accept_sequence_proposals",
-        )
-    },
+    "propose_sequence_job": Operation(
+        _o("sequence propose"),
+        _o("propose_sequence"),
+        _v("sequence_propose"),
+        sdk=_SEQUENCE_SDK,
+    ),
+    "get_sequence_run": Operation(
+        _o("sequence show"), _o("get_sequence_run"), _v("sequence_run"), sdk=_SEQUENCE_SDK
+    ),
+    "review_sequence_proposals": Operation(
+        _o("sequence review"),
+        _o("review_sequence_proposals"),
+        _v("sequence_review"),
+        sdk=_SEQUENCE_SDK,
+    ),
+    "accept_sequence_proposals": Operation(
+        _o("sequence accept"),
+        _o("accept_sequence_proposals"),
+        _v("sequence_accept"),
+        sdk=_SEQUENCE_SDK,
+    ),
     "list_asset_annotations": Operation(
         _o("annotation list"), _o("list_asset_annotations"), _v("annotation_list")
     ),
@@ -658,6 +674,14 @@ OPERATIONS: Final[dict[str, Operation]] = {
         _o("job cancel-pre-label", "cancel-pre-label-only"),
         _o("cancel_pre_label", "cancel-pre-label-only"),
         _v("cancel_job", "cancel_pre_label"),
+    ),
+    # Not an operationId: REST stops a sequence run with `cancel_background_job` above.
+    "cancel_sequence_run": Operation(
+        _o("sequence cancel"),
+        _no("mcp-sequence-cancel"),
+        _v("sequence_cancel"),
+        rest=_o("cancel_background_job"),
+        sdk=_SEQUENCE_SDK,
     ),
     # Machine-local work with no REST route: the key is a name of ours, not an operationId.
     "import_dataset": Operation(

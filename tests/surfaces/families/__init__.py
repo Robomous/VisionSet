@@ -22,6 +22,7 @@ from tests.surfaces.families import (
     recipes,
     releases,
     schemas,
+    sequences,
     sources,
     tracks,
 )
@@ -37,6 +38,7 @@ MODULES = (
     jobs,
     labels,
     tracks,
+    sequences,
     datasets,
     analytics,
     releases,

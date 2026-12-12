@@ -1012,7 +1012,8 @@ and `superseded`.
 #### One contract for every operation
 
 `visionset.inference.SequenceLabeling(workspace)` (REST consumes it, see
-[surfaces.md](surfaces.md#sequence-auto-labeling-over-rest); the CLI and MCP will) asks propagation's four operations in typed requests from
+[surfaces.md](surfaces.md#sequence-auto-labeling-over-rest), and so do the CLI and MCP, see
+[surfaces.md](surfaces.md#sequence-auto-labeling-on-the-cli-and-mcp)) asks propagation's four operations in typed requests from
 `visionset.kernel.domain`: `propose(ProposeSequenceRequest)`, `refresh(RefreshSequenceRequest)`,
 `review(ReviewSequenceRequest)` and `accept(AcceptSequenceRequest)`. Each also takes a plain
 mapping of the same fields. It adds no rule of its own: it calls the `PropagationService` methods
@@ -1039,6 +1040,11 @@ writes all or none.
 - **Queued runs.** `check(request)` validates and plans a propose request as `propose` would and
   runs nothing, for a caller that queues the run as an `annotation.sequence_proposal` job;
   `run(job_id, run_id)` reads that job's `SequenceRun`: state, progress, refusal code and result.
+  `cancel(job_id, run_id)` asks it to stop through the queue's own cancel and reads it again.
+  `visionset.inference.record_sequence_run(workspace, request)` runs a propose request inline on
+  a row of the same type, written `running` after every refusal of `check`, so the CLI and MCP
+  record what they run; `keyframe_propose_request` builds the request from
+  `(occurrence_id, annotation_id)` seeds as REST reads them.
 
 ### Gated association: motion, appearance and ambiguity
 
