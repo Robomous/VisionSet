@@ -59,10 +59,10 @@ from visionset.kernel.domain import (
     TrackSeed,
     TrackStatus,
     annotation_revision,
+    derived,
     require_seed_count,
     require_seeds,
     seed_of,
-    derived,
     track_geometry_kind,
     track_proposal_matches,
 )
