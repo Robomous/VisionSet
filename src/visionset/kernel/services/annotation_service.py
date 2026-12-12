@@ -264,6 +264,22 @@ class AnnotationService:
                 calibration was measured at another size.
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
+        _require_underived(annotations)
+        return self.add_accepted_in(uow, job, batch, annotations)
+
+    def add_accepted_in(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        batch: Batch,
+        annotations: Sequence[Annotation],
+    ) -> list[Annotation]:
+        """:meth:`add_in` for a proposal acceptance, the one caller whose labels carry a
+        ``derivation`` record it built itself.
+
+        Raises:
+            As :meth:`add_in`.
+        """
         schema = self.pinned_schema(batch)
 
         # `job_id` is stamped exactly like `schema_version`, and for the same
@@ -401,6 +417,24 @@ class AnnotationService:
             StaleWrite: an asset moved between this call's read and its write.
             WorkspaceCorrupt: the open batch has no pinned schema version.
         """
+        _require_underived(annotations)
+        return self.enter_accepted_unreviewed_in(uow, job, batch, annotations, replacing=replacing)
+
+    def enter_accepted_unreviewed_in(
+        self,
+        uow: UnitOfWork,
+        job: AnnotationJob,
+        batch: Batch,
+        annotations: Sequence[Annotation],
+        *,
+        replacing: Collection[UUID] = (),
+    ) -> tuple[list[Annotation], list[Annotation]]:
+        """:meth:`enter_unreviewed_in` for a proposal acceptance, whose labels carry a
+        ``derivation`` record it built itself.
+
+        Raises:
+            As :meth:`enter_unreviewed_in`.
+        """
         schema = self.pinned_schema(batch)
 
         superseded = tuple(dict.fromkeys(replacing))
@@ -510,6 +544,7 @@ class AnnotationService:
         for index, annotation in enumerate(proposed):
             with _blaming(index):
                 _require_imported(annotation)
+                _require_underived((annotation,))
                 _require_held_only_here(annotation.asset_id, batch, members, trunk, elsewhere)
                 _validate(annotation, schema)
                 require_geometry_on_asset(uow, annotation, reads)
@@ -526,8 +561,9 @@ class AnnotationService:
         replacement carries: moving a label from one asset to another is not an
         edit, it is a delete and an add, and doing it silently would take an
         asset's last annotation away without anything saying so. ``provenance``,
-        ``model_ref``, ``confidence`` and ``inference`` are kept from the stored annotation the
-        same way: an edit changes what a label says, never who made it. A
+        ``model_ref``, ``confidence``, ``inference`` and ``derivation`` are kept
+        from the stored annotation the same way: an edit changes what a label
+        says, never who made it or what it was derived from. A
         replacement claiming a different ``provenance``, ``model_ref`` or
         ``confidence`` is refused rather than silently corrected, so a caller
         that meant to re-stamp hears about it; an :class:`AnnotationReplacement`
@@ -628,6 +664,7 @@ class AnnotationService:
                     confidence=current.confidence,
                     job_id=job.id,
                     inference=current.inference,
+                    derivation=current.derivation,
                 )
                 _require_track_class(uow, current, replacement)
                 _validate(replacement, schema)
@@ -1089,6 +1126,18 @@ def _require_model_made(annotation: Annotation) -> None:
             f"annotation {annotation.id} is {annotation.provenance!r}, and only a model's "
             f"labels enter unattended; a person's labels are written through add"
         )
+
+
+def _require_underived(annotations: Sequence[Annotation]) -> None:
+    """Refuse a caller-supplied derivation record: only an acceptance writes one."""
+    for index, annotation in enumerate(annotations):
+        if annotation.derivation is not None:
+            error = InvalidAnnotation(
+                f"annotation {annotation.id} carries a derivation record, which only accepting "
+                "a proposal writes; leave derivation out"
+            )
+            error.index = index
+            raise error
 
 
 def _require_imported(annotation: Annotation) -> None:

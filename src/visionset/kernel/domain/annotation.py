@@ -52,6 +52,27 @@ _FORBIDDEN_KEY_PARTS = (
 MAX_COMPONENT_PARAMETERS = 16
 
 
+def _whole_floats_as_ints(value: dict[str, ParameterValue]) -> dict[str, ParameterValue]:
+    return {
+        key: int(item)
+        if isinstance(item, float) and math.isfinite(item) and item.is_integer()
+        else item
+        for key, item in value.items()
+    }
+
+
+def _require_replayable(parameters: dict[str, ParameterValue]) -> None:
+    if len(parameters) > MAX_COMPONENT_PARAMETERS:
+        raise ValueError(f"at most {MAX_COMPONENT_PARAMETERS} parameters are recorded")
+    for key, value in parameters.items():
+        if not _PARAMETER_KEY.fullmatch(key) or any(p in key for p in _FORBIDDEN_KEY_PARTS):
+            raise ValueError(f"parameter {key!r} is not a recordable name")
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f"parameter {key!r} is not a finite number")
+        if isinstance(value, str) and not _PARAMETER_TEXT.fullmatch(value):
+            raise ValueError(f"parameter {key!r} must be a short token, not free text")
+
+
 class InferenceComponent(BaseModel):
     """One stage of a composite pipeline, recorded as a value like ``InferenceProvenance``.
 
@@ -73,24 +94,11 @@ class InferenceComponent(BaseModel):
     @field_validator("parameters", mode="after")
     @classmethod
     def _whole_floats_are_ints(cls, value: dict[str, ParameterValue]) -> dict[str, ParameterValue]:
-        return {
-            key: int(item)
-            if isinstance(item, float) and math.isfinite(item) and item.is_integer()
-            else item
-            for key, item in value.items()
-        }
+        return _whole_floats_as_ints(value)
 
     @model_validator(mode="after")
     def _parameters_are_replayable(self) -> InferenceComponent:
-        if len(self.parameters) > MAX_COMPONENT_PARAMETERS:
-            raise ValueError(f"at most {MAX_COMPONENT_PARAMETERS} parameters are recorded")
-        for key, value in self.parameters.items():
-            if not _PARAMETER_KEY.fullmatch(key) or any(p in key for p in _FORBIDDEN_KEY_PARTS):
-                raise ValueError(f"parameter {key!r} is not a recordable name")
-            if isinstance(value, float) and not math.isfinite(value):
-                raise ValueError(f"parameter {key!r} is not a finite number")
-            if isinstance(value, str) and not _PARAMETER_TEXT.fullmatch(value):
-                raise ValueError(f"parameter {key!r} must be a short token, not free text")
+        _require_replayable(self.parameters)
         return self
 
 
@@ -181,6 +189,80 @@ class SuggestionSource(BaseModel):
                 runtime=last.component.runtime,
                 components=tuple(stage.component for stage in self.components),
             )
+        return self
+
+
+REVISION_PATTERN = r"^[0-9a-f]{64}$"
+
+
+class DerivationKind(StrEnum):
+    """What turned a proposal into a stored label."""
+
+    #: A model's proposal for one image, accepted through ``ProposalService``.
+    MODEL_PROPOSAL = "model_proposal"
+    #: A box of a detector's proposed track, accepted through ``TrackService``.
+    TRACK_PROPOSAL = "track_proposal"
+    #: Geometry interpolated between two keyframes, accepted by a person.
+    INTERPOLATION = "interpolation"
+
+
+#: Kinds a model answered for, whose model revision and runtime are the label's
+#: ``inference`` record.
+MODEL_DERIVATIONS: frozenset[DerivationKind] = frozenset(
+    {DerivationKind.MODEL_PROPOSAL, DerivationKind.TRACK_PROPOSAL}
+)
+
+
+class DerivationSeed(BaseModel):
+    """An annotation a derived label was made from, as it read when it was used."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    #: Where in its sequence the seed was read, or ``None`` when it was not read at one.
+    occurrence_id: UUID | None = None
+    #: ``annotation_revision`` of the seed then, so a later edit is visible.
+    revision: str = Field(pattern=REVISION_PATTERN)
+
+
+class Derivation(BaseModel):
+    """How an accepted label was derived: a value written with the label, never rewritten.
+
+    Model revision and runtime are not repeated here: a kind in
+    :data:`MODEL_DERIVATIONS` requires the label's ``inference`` record, which
+    holds them by value. ``revision`` is the label's own ``annotation_revision``
+    as it was stored, so an edit since is visible without rewriting the record.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    kind: DerivationKind
+    #: The proposal the label was accepted from.
+    proposal_id: UUID
+    #: The frame occurrence the label was derived at, or ``None`` for a single image.
+    occurrence_id: UUID | None = None
+    seeds: tuple[DerivationSeed, ...] = ()
+    #: The rule that derived it (``linear_v1``, ``greedy_iou_v1``), or ``None`` for a model alone.
+    algorithm: str | None = Field(default=None, min_length=1, max_length=64)
+    #: The algorithm's configuration, replayable values only, as a component's are.
+    parameters: dict[str, ParameterValue] = Field(default_factory=dict)
+    revision: str = Field(pattern=REVISION_PATTERN)
+
+    @field_validator("parameters", mode="after")
+    @classmethod
+    def _whole_floats_are_ints(cls, value: dict[str, ParameterValue]) -> dict[str, ParameterValue]:
+        return _whole_floats_as_ints(value)
+
+    @model_validator(mode="after")
+    def _well_formed(self) -> Derivation:
+        _require_replayable(self.parameters)
+        keys = [(seed.annotation_id, seed.occurrence_id) for seed in self.seeds]
+        if len(set(keys)) != len(keys):
+            raise ValueError("a seed is named once")
+        if self.kind is not DerivationKind.MODEL_PROPOSAL and self.occurrence_id is None:
+            raise ValueError(f"a {self.kind.value} derivation names its occurrence")
+        if self.kind is DerivationKind.INTERPOLATION and len(self.seeds) != 2:
+            raise ValueError("an interpolation is derived from exactly two keyframes")
         return self
 
 
@@ -290,6 +372,9 @@ class Annotation(BaseModel):
     #: wrote through the annotation endpoints without naming the connection that
     #: suggested it (``SuggestionSource``).
     inference: InferenceProvenance | None = None
+    #: How the label was derived from a proposal. ``None`` means it was not
+    #: accepted from one, or was written before the record existed.
+    derivation: Derivation | None = None
 
     @model_validator(mode="after")
     def _model_provenance_requires_ref(self) -> Annotation:
@@ -297,6 +382,13 @@ class Annotation(BaseModel):
             raise ValueError("provenance='model' requires model_ref")
         if self.inference is not None and self.provenance != "model":
             raise ValueError("only a provenance='model' annotation carries an inference record")
+        if self.derivation is not None:
+            if self.provenance == "import":
+                raise ValueError("an imported annotation carries no derivation record")
+            if self.derivation.kind in MODEL_DERIVATIONS and self.inference is None:
+                raise ValueError(
+                    f"a {self.derivation.kind.value} derivation needs the inference record"
+                )
         return self
 
 

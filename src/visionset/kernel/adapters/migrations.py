@@ -883,6 +883,18 @@ def _add_depth_origin(connection: Connection) -> None:
         )
 
 
+def _add_annotation_derivation(connection: Connection) -> None:
+    """``annotation.derivation``: how a label accepted from a proposal was derived.
+
+    Nullable JSON, arriving by ``ALTER`` like migration 33's column. **Nothing to
+    backfill**: an accepted label kept its proposal id as its own id at most, and
+    the seeds, occurrence and configuration it was derived with were never
+    stored, so NULL - not recorded - is the truth for every existing row. No
+    release manifest carries the record, so no hash or verification moves.
+    """
+    _add_column(connection, "annotation", "derivation")
+
+
 MIGRATIONS: list[Migration] = [
     Migration(version=1, name="baseline_schema", upgrade=_create_baseline_schema),
     Migration(version=2, name="batch_lineage", upgrade=_add_batch_lineage),
@@ -927,6 +939,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
+    Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

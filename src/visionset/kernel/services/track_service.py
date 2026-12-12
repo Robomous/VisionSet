@@ -40,6 +40,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     BackgroundJobState,
     Batch,
+    DerivationKind,
     FrameOccurrence,
     InferenceProvenance,
     ObservedFrame,
@@ -53,6 +54,7 @@ from visionset.kernel.domain import (
     TrackProposalOrigin,
     TrackProposalSet,
     TrackStatus,
+    derived,
     track_geometry_kind,
     track_proposal_matches,
 )
@@ -768,7 +770,7 @@ class TrackService:
                     self._judge_proposed_frame(uow, job, source.id, frame)
                     stored = uow.annotations.get(frame.annotation_id)
                     if stored is None:
-                        box = _proposed_annotation(origin, proposal.label_class, frame)
+                        box = _proposed_annotation(origin, proposal, frame)
                         _require_unlabeled_since(uow, box)
                         fresh.append(box)
                         continue
@@ -787,7 +789,7 @@ class TrackService:
                             f"annotation {stored.id} is already observed by a track"
                         )
                 pending.append(proposal)
-            written = self._annotations.add_in(uow, job, batch, fresh) if fresh else []
+            written = self._annotations.add_accepted_in(uow, job, batch, fresh) if fresh else []
             accepted = []
             for proposal in pending:
                 track = Track(id=proposal.id, source_id=source.id, label_class=proposal.label_class)
@@ -1067,12 +1069,12 @@ def _require_origin_current(
 
 
 def _proposed_annotation(
-    origin: TrackProposalOrigin, label_class: str, frame: TrackProposalFrame
+    origin: TrackProposalOrigin, proposal: TrackProposal, frame: TrackProposalFrame
 ) -> Annotation:
-    return Annotation(
+    box = Annotation(
         id=frame.annotation_id,
         asset_id=frame.asset_id,
-        label_class=label_class,
+        label_class=proposal.label_class,
         schema_version=origin.schema_version,
         geometry=frame.geometry,
         provenance="model",
@@ -1085,6 +1087,18 @@ def _proposed_annotation(
             prompt=origin.prompt,
             runtime=origin.runtime,
         ),
+    )
+    return derived(
+        box,
+        kind=DerivationKind.TRACK_PROPOSAL,
+        proposal_id=proposal.id,
+        occurrence_id=frame.occurrence_id,
+        algorithm=origin.algorithm,
+        parameters=origin.parameters.model_dump()
+        | {
+            "mode": origin.mode.value,
+            "minimum_confidence": origin.minimum_confidence,
+        },
     )
 
 
