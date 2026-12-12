@@ -107,6 +107,25 @@ def test_a_seed_is_named_once() -> None:
         _interpolation(seeds=(seed, seed))
 
 
+def test_a_propagation_names_a_seed_and_needs_its_inference() -> None:
+    with pytest.raises(ValidationError, match="at least one keyframe"):
+        Derivation(
+            kind=DerivationKind.PROPAGATION,
+            proposal_id=uuid4(),
+            occurrence_id=uuid4(),
+            revision=REVISION,
+        )
+    record = Derivation(
+        kind=DerivationKind.PROPAGATION,
+        proposal_id=uuid4(),
+        occurrence_id=uuid4(),
+        seeds=(_seed(),),
+        revision=REVISION,
+    )
+    with pytest.raises(ValidationError, match="inference"):
+        _label(provenance="model", model_ref="acme/x@1", derivation=record)
+
+
 def test_an_import_carries_no_record_and_a_models_record_needs_its_inference() -> None:
     with pytest.raises(ValidationError, match="imported"):
         _label(provenance="import", derivation=_interpolation())

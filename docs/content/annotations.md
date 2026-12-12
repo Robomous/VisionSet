@@ -556,7 +556,7 @@ them. See [an import is a labeled batch](architecture/decisions/an-import-is-a-l
 
 `derivation` on an annotation (kernel only; no REST, CLI or MCP surface reads it yet) records how a
 label accepted from a proposal was derived. It is written in the same transaction as the label, by
-the three acceptances and nothing else; `add`, `enter_unreviewed` and an import refuse a label
+the four acceptances and nothing else; `add`, `enter_unreviewed` and an import refuse a label
 that brings its own `derivation` with `INVALID_ANNOTATION` and its `index`, and an edit ignores
 one:
 
@@ -565,12 +565,13 @@ one:
 | `model_proposal` | `ProposalService.accept` | `null` | none | none |
 | `track_proposal` | `TrackService.accept_proposals` | the box's occurrence | none | the run's rule (`greedy_iou_v1`), its association parameters, `mode` and `minimum_confidence` |
 | `interpolation` | `InterpolationService.accept` | the label's occurrence | both keyframes | `linear_v1`, the `timing` and the label's `fraction` |
+| `propagation` | `PropagationService.accept` | the label's occurrence | every seed of the run | `nearest_seed_v1`, the `direction` and the proposal's `rank` |
 
 Every record also names the `proposal_id` it was accepted from - for a track box the proposed
 track's id, which is not the box's own - and its own `revision`: the label's
 [`annotation_revision`](#keyframes-a-judged-annotation-at-an-occurrence) as stored. A seed names
 the annotation, the occurrence it was read at and the revision it had then. The model revision and
-runtime are not repeated: a `model_proposal` or `track_proposal` record cannot exist without the
+runtime are not repeated: a `model_proposal`, `track_proposal` or `propagation` record cannot exist without the
 label's `inference` record, which holds them by value. `parameters` follow a pipeline component's
 rules - replayable values under names that are not a prompt, a credential or free text.
 
@@ -921,6 +922,56 @@ the kernel and inference layer (`propose_tracks`, `record_tracking_run`) and in 
   another class than the proposal (`TRACK_CLASS_MISMATCH`); two selected proposals continuing one seed or a proposal
   stripped of its seed or given another class (`PROPOSAL_MISMATCH`), and every refusal of an
   unseeded acceptance - a frame that gained a label since the run is `PROPOSAL_STALE`.
+
+### Propagating from keyframes
+
+`visionset.inference.propose_propagation(workspace, job_id=, connection_id=, seeds=, sequence=,
+direction=)` (SDK only; no REST, CLI or MCP surface carries it yet) carries one object from one or
+more keyframes, as `KeyframeService` read them, through a bounded `SequenceRange` of one source,
+using the connection's [sequence session](architecture/backend/inference.md#a-sequence-session-carries-reviewed-seeds-through-frames).
+It writes nothing. `PropagationService.plan` reads each seed again under every keyframe rule and
+refuses before any runner is built; the runner is then built through the provider pool, so the
+runtime gate holds, and a model without a sequence session is `SEQUENCE_SESSION_UNSUPPORTED`.
+
+- **Direction is explicit.** `forward` carries each seed to later positions, `backward` to earlier
+  ones, `bidirectional` both ways. A seed's own occurrence is never proposed, and a walk stops
+  before any other seed's occurrence or any occurrence that decodes to a seed's asset: a confirmed
+  keyframe is a boundary no seed proposes across.
+  The session is asked only about the contiguous occurrences the seeds reach, within the range.
+- **Overlap is ranked, never merged.** Where two seeds reach one occurrence, each answer is its own
+  proposal. Rank `0` goes to the nearest seed by position, then the earlier seed, then the lower
+  annotation id (`nearest_seed_v1`); the rest keep rank `1` and up as suggestions. The same seeds,
+  range, direction and answers give the same proposals and ids in any input order.
+- **Seed geometry is kept.** A seed is a box or a whole-frame mask and is passed to the session
+  unchanged; the proposal carries the seed's class and attributes. An answer in a geometry the
+  pinned class does not admit, or off the frame, is counted in `discarded`.
+- **Only frames a person may still label.** As for interpolation, an occurrence whose asset is
+  `unannotated` or `annotated` gets a proposal beside whatever is there; any other progress is
+  listed in `skipped` and the walk continues past it.
+- **Refused before a runner is built:** no seed, a seed named twice, or one that is not a box or a
+  mask (`INVALID_SEQUENCE_REQUEST`); more than 32 seeds (`SEQUENCE_LIMIT_EXCEEDED`); seeds of two
+  classes (`KEYFRAME_CLASS_MISMATCH`) or another source (`KEYFRAME_SOURCE_MISMATCH`); a seed outside
+  the range, an end that is not a held position or a range of more than 300 occurrences
+  (`INVALID_SEQUENCE_RANGE`); a seed edited since it was read (`PROPOSAL_STALE`); and the job,
+  batch and source refusals a tracking run has. When no seed reaches a frame, no runner is built.
+
+The origin names the job, range, direction, pinned version, class, every seed (occurrence,
+annotation, revision), the connection, model, revision, `model_ref` and driver; a proposal's `id`
+is derived from it and from what the proposal says. `PropagationService.accept(job_id, origin,
+proposals)` stores the selected ones in one transaction, all or none, at most one per asset. It
+works the seeds' reach out again over the origin's range and direction, and refuses with
+`PROPOSAL_MISMATCH` a proposal off its seed's reach (a seed's frame, outside the range, the wrong
+direction) or ranked better than its seed's place there, as well as an edited proposal or two on
+one asset. It refuses with `PROPOSAL_STALE` when a seed changed, the pinned version or the
+connection's model, revision or driver moved, the range no longer holds the seeds, an occurrence
+or its asset's content changed, a frame's progress no longer takes a label, or the asset already
+holds a label propagated from any of the same seeds, whichever run made it. Each label is written through
+`add` under its proposal id with `provenance="model"`, its `inference` record and a `propagation`
+[derivation record](#an-accepted-proposal-says-what-it-was-derived-from), so its asset lands
+`annotated`. Seeds and every other stored label are never edited, replaced or deleted.
+`PropagationService.review(job_id, origin, proposals, rejected=())` reads `accepted`, `stale`,
+`rejected` or `pending` as interpolation's review does; a seed deleted, moved or no longer judged
+reads `stale` rather than refusing.
 
 ### Positive and negative examples
 

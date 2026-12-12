@@ -1,0 +1,211 @@
+# usage: from visionset.kernel.domain import PropagationDirection, PropagationProposal
+"""Carrying confirmed keyframes of one object through a bounded range, proposed and never stored.
+
+**One object, seeded on one or more keyframes.** Each seed is carried away from
+its own occurrence in the requested direction - forward to later positions,
+backward to earlier ones, or both - and stops before the next occurrence that is
+a seed's or shows a seed's asset, so a confirmed keyframe is a boundary no other
+seed proposes across. A seed's own frame is never proposed.
+
+**Overlap is ranked, never merged.** Where two seeds reach the same occurrence
+(bidirectional, or two seeds on one frame), each answer is its own proposal:
+rank ``0`` goes to the nearest seed by position, then the earlier seed, then the
+lower annotation id. The others stay suggestions at rank ``1`` and up; nothing
+averages or discards them.
+
+**A proposal carries its own proof**, as an interpolated one does: its id is
+derived from what it says and from :class:`PropagationOrigin`, which names every
+seed by occurrence, annotation and revision, and the model that answered.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping, Sequence
+from enum import StrEnum
+from typing import Final
+from uuid import UUID, uuid5
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from visionset.kernel.domain.geometry import Geometry
+from visionset.kernel.domain.interpolation import SkippedOccurrence
+from visionset.kernel.domain.keyframe import Keyframe
+from visionset.kernel.domain.occurrence import FrameOccurrence
+from visionset.kernel.domain.schema import AttributeValue
+from visionset.kernel.domain.tracking import SequenceRange
+
+PROPAGATION_NAMESPACE: Final = UUID("8f2c6d41-5a07-5e93-b1d8-2c74e9a0f615")
+"""The UUIDv5 namespace propagated proposal and seed object ids are derived in."""
+
+PROPAGATION_ALGORITHM: Final = "nearest_seed_v1"
+"""The rule overlapping seeds are ranked by, recorded in the origin."""
+
+
+class PropagationDirection(StrEnum):
+    """Which way from each seed its object is carried."""
+
+    FORWARD = "forward"
+    BACKWARD = "backward"
+    BIDIRECTIONAL = "bidirectional"
+
+
+class PropagationOrigin(BaseModel):
+    """Everything a propagation was made against. A change to any of it makes it stale."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    job_id: UUID
+    sequence: SequenceRange
+    direction: PropagationDirection
+    #: The schema version the job's batch was pinned to.
+    schema_version: int = Field(ge=1)
+    label_class: str
+    #: Ascending by position, then annotation id.
+    seeds: tuple[Keyframe, ...] = Field(min_length=1)
+    connection_id: UUID
+    model_id: str
+    model_revision: str
+    model_ref: str
+    runtime: str | None = None
+    algorithm: str = PROPAGATION_ALGORITHM
+
+
+class PropagationProposal(BaseModel):
+    """Where one seed's object is at one occurrence, as the model answered."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    #: The id the label is stored under when accepted.
+    id: UUID
+    occurrence_id: UUID
+    position: int = Field(ge=0)
+    asset_id: UUID
+    content_hash: str
+    #: The seed this answer was carried from.
+    seed_annotation_id: UUID
+    seed_occurrence_id: UUID
+    #: ``0`` for the nearest seed at this occurrence; higher ranks are the other seeds' answers.
+    rank: int = Field(ge=0)
+    confidence: float = Field(ge=0.0, le=1.0)
+    #: In the asset's native pixel frame, like every stored geometry.
+    geometry: Geometry
+    #: The seed's attributes, unchanged.
+    attributes: dict[str, AttributeValue] = Field(default_factory=dict)
+
+
+class PropagationProposalSet(BaseModel):
+    """What a propagation proposes, in position then rank order, and what it passed over."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    origin: PropagationOrigin
+    proposals: tuple[PropagationProposal, ...]
+    #: Reached occurrences whose progress takes no label from a model's proposal.
+    skipped: tuple[SkippedOccurrence, ...] = ()
+    #: Answers dropped for a geometry the class does not admit or that misses the frame.
+    discarded: int = Field(default=0, ge=0)
+    #: Occurrences the session was asked about.
+    frames_run: int = Field(default=0, ge=0)
+
+
+def seed_order(seed: Keyframe) -> tuple[int, str]:
+    """The order an origin holds its seeds in."""
+    return seed.position, str(seed.annotation_id)
+
+
+def seed_object_id(seed: Keyframe) -> UUID:
+    """The handle a session is given for ``seed``: one per occurrence and annotation."""
+    return uuid5(PROPAGATION_NAMESPACE, f"seed:{seed.occurrence_id}:{seed.annotation_id}")
+
+
+def propagation_reach(
+    occurrences: Sequence[FrameOccurrence],
+    seeds: Sequence[Keyframe],
+    direction: PropagationDirection,
+) -> dict[UUID, tuple[FrameOccurrence, ...]]:
+    """Each seed's object id, mapped to the occurrences it is carried to, ascending.
+
+    ``occurrences`` are ascending by position and hold every seed's occurrence. A
+    walk leaves the seed's occurrence and stops before any occurrence that is a
+    seed's or decodes to a seed's asset.
+    """
+    seeded = {seed.occurrence_id for seed in seeds} | {seed.asset_id for seed in seeds}
+    index = {one.id: at for at, one in enumerate(occurrences)}
+    reach: dict[UUID, tuple[FrameOccurrence, ...]] = {}
+    for seed in seeds:
+        at = index[seed.occurrence_id]
+        before: list[FrameOccurrence] = []
+        after: list[FrameOccurrence] = []
+        if direction is not PropagationDirection.FORWARD:
+            for one in reversed(occurrences[:at]):
+                if one.id in seeded or one.asset_id in seeded:
+                    break
+                before.append(one)
+        if direction is not PropagationDirection.BACKWARD:
+            for one in occurrences[at + 1 :]:
+                if one.id in seeded or one.asset_id in seeded:
+                    break
+                after.append(one)
+        reach[seed_object_id(seed)] = (*reversed(before), *after)
+    return reach
+
+
+def rank_seeds(position: int, seeds: Sequence[Keyframe]) -> list[Keyframe]:
+    """``seeds`` in the order their answers at ``position`` are ranked."""
+    return sorted(
+        seeds,
+        key=lambda seed: (abs(seed.position - position), seed.position, str(seed.annotation_id)),
+    )
+
+
+def propagation_proposal_id(
+    origin: PropagationOrigin,
+    *,
+    occurrence_id: UUID,
+    position: int,
+    asset_id: UUID,
+    content_hash: str,
+    seed_annotation_id: UUID,
+    seed_occurrence_id: UUID,
+    rank: int,
+    confidence: float,
+    geometry: Geometry,
+    attributes: Mapping[str, AttributeValue],
+) -> UUID:
+    """The id a propagated proposal with this content, made against this origin, has."""
+    canonical = json.dumps(
+        {
+            "origin": origin.model_dump(mode="json"),
+            "occurrence_id": str(occurrence_id),
+            "position": position,
+            "asset_id": str(asset_id),
+            "content_hash": content_hash,
+            "seed_annotation_id": str(seed_annotation_id),
+            "seed_occurrence_id": str(seed_occurrence_id),
+            "rank": rank,
+            "confidence": confidence,
+            "geometry": geometry.model_dump(mode="json"),
+            "attributes": dict(attributes),
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return uuid5(PROPAGATION_NAMESPACE, canonical)
+
+
+def propagation_proposal_matches(origin: PropagationOrigin, proposal: PropagationProposal) -> bool:
+    """Whether ``proposal`` is, unchanged, one that was proposed against ``origin``."""
+    return proposal.id == propagation_proposal_id(
+        origin,
+        occurrence_id=proposal.occurrence_id,
+        position=proposal.position,
+        asset_id=proposal.asset_id,
+        content_hash=proposal.content_hash,
+        seed_annotation_id=proposal.seed_annotation_id,
+        seed_occurrence_id=proposal.seed_occurrence_id,
+        rank=proposal.rank,
+        confidence=proposal.confidence,
+        geometry=proposal.geometry,
+        attributes=proposal.attributes,
+    )
