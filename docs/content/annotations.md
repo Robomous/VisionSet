@@ -1252,6 +1252,83 @@ appears where it was lost (`unexplained`), a run stopped before later detections
 past it), the ranking checked over every order of four tracks, and every box an answer names
 checked against the detector's.
 
+### Evaluating tracking identity
+
+`score_tracking(truth, predicted)` (kernel only; no REST, CLI or MCP surface carries it) scores
+predicted tracks against ground-truth tracks over one sequence and one class of boxes, following
+the definitions of the [TrackEval](https://github.com/JonathonLuiten/TrackEval) reference
+implementation. A track on either side is an `EvaluatedTrack`: a string `id` and its
+`TrackedBox`es, an integer `position` and an axis-aligned box, ascending by position, one per
+position. `evaluated_tracks(proposals, label_class=...)` turns the tracks of one class of a
+`TrackProposalSet` into predicted tracks, keyed by proposal id and holding only visible frames: an
+occluded gap's predicted box is never scored. `label_class` may be left out only when the set
+holds at most one class; a class the set does not hold gives no tracks. The answer is a
+`TrackingScore` value; nothing is read from or written to a workspace.
+
+- **Protocol.** Similarity is box IoU, computed as TrackEval does from the boxes' corners, so it
+  stays within 0 and 1 and a box matched with itself scores exactly 1; an IoU whose union is no
+  larger than machine epsilon is 0. Only positions some track holds are scored; a position neither
+  side holds changes nothing, as in TrackEval. Answers depend only on ids and boxes, never on the
+  order tracks are given in.
+- **Identity switches and fragmentations (CLEAR).** Each position is matched by the Hungarian
+  method over pairs with IoU at least `MATCH_IOU_THRESHOLD` (0.5), preferring the pair that
+  continues the previous position's match. A true track matched to another predicted id than its
+  last match - however long ago - is an identity switch. A fragmentation is a true track matched
+  again after a position where it went unmatched, counted after its first match. As in TrackEval,
+  a position where one side holds no box at all neither matches nor interrupts a match.
+  `mean_matched_iou` is the mean IoU of these matches.
+- **IDF1, IDP, IDR.** Whole tracks are matched one to one to maximize IDTP, the boxes a matched
+  pair holds at the same position with IoU at least 0.5; IDFN and IDFP are the true and predicted
+  boxes outside it, and `IDF1 = IDTP / (IDTP + (IDFP + IDFN) / 2)`.
+- **HOTA.** Each position is matched once, maximizing the pair's global alignment times its IoU.
+  At each alpha in `HOTA_ALPHAS` (0.05 to 0.95 in steps of 0.05) a match counts when its IoU
+  reaches alpha: `DetA = TP / (TP + FN + FP)`, `AssA` the mean over matches of the matched pair's
+  `TPA / (TPA + FNA + FPA)`, `LocA` the mean IoU of the matches, and `HOTA = sqrt(DetA * AssA)`.
+  `by_alpha` holds each alpha; `hota`, `detection_accuracy`, `association_accuracy` and
+  `localization_accuracy` are the means over alphas.
+- **Per position.** `frames` lists each scored position: the boxes on each side, the CLEAR
+  matches, the switches there, and their mean IoU.
+- **Empty sides.** As in TrackEval, with no boxes on a side IDF1, IDP, IDR, HOTA, DetA and AssA
+  are 0 and LocA is 1, even when both sides are empty; the mean IoUs are `None` where nothing
+  matched, where TrackEval's MOTP would report 0.
+- **Refused.** A box that is no finite rectangle - a `bool` or a string for a number, a float
+  position, a non-finite value, or a side that is not positive - an empty or over-long id, an
+  empty track, and boxes out of position order are validation errors. Two tracks of one side
+  sharing an id is a `ValueError`. `INVALID_SEQUENCE_RANGE` refuses a box beyond the measurable
+  range - a corner coordinate whose magnitude exceeds `MAX_BOX_COORDINATE` (1e7 pixels), or a side,
+  measured between the corners, shorter than `MIN_BOX_SIDE` (1e-6 pixels), so a box too small to
+  survive its own coordinates underflows to a refusal rather than a zero or overflowing IoU - more
+  than `MAX_EVALUATED_TRACKS` (50) tracks a side, which also bounds a side to 50 boxes at one
+  position, and more than `MAX_TRACKING_OCCURRENCES` (300) positions across both sides.
+  `evaluated_tracks` refuses with `INVALID_SEQUENCE_RANGE` a set of several classes without
+  `label_class`, two proposals sharing an id, and a proposed box or track the evaluation cannot
+  take.
+
+The evaluation protocol is `tests/kernel/test_tracking_metrics.py`. Each measure is checked on
+toy tracks with hand-derived values - perfect tracking, a single switch, fragmentation, a missed
+object, a false-positive track, identities swapped at a crossing, an occlusion gap, reappearance
+under a new id, a new object - and on seeded random scenes against an independent
+reimplementation of TrackEval's code that matches by brute force. Seeded synthetic fixtures for
+occlusion, crossing, reappearance and a new object pin the scores of the overlap and gated
+association baselines, and show `reidentify` recovering the identity a long gap switched.
+
+Limitations and failure cases:
+
+- **Synthetic only.** The fixtures are generated boxes with seeded jitter; no score here is a
+  claim about any detector, tracker or real video.
+- **Ties.** When several matchings score exactly the same, a fixed rule over the tracks' id order
+  picks one, where TrackEval leaves the choice to its solver: on exactly tied inputs, such as
+  identical boxes, the two may report different, equally scored matches and so different switch
+  counts.
+- **Scope.** One class and one sequence at a time, boxes only: no masks, no class-aware or
+  multi-sequence averaging, no crowd or distractor regions, and none of a benchmark's own
+  preprocessing. Scores of several sequences are not combined.
+- **Cost.** Matching is pure Python, cubic in the boxes it matches at once, and splits into
+  independent groups of overlapping boxes. The track cap holds the worst case: at 50 tracks a
+  side over 300 positions, a scene where every box overlaps every other at each position scored
+  in 4.1 to 4.9 seconds and one where identities are assigned at random in about 0.5 seconds,
+  measured on an x86-64 desktop under CPython 3.13. Seconds, not milliseconds.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel
