@@ -115,6 +115,41 @@ transaction boundary is the SDK's, and the routes add transport and status mappi
   since the run makes accept 409 `PROPOSAL_STALE`.
 - **Not over REST yet.** Refreshing a run after a keyframe correction stays SDK-only.
 
+The same workflow from a Python client: `client` is an HTTP client with `get` and `post`, such as an
+`httpx.Client` (installed separately) whose `base_url` is the server and whose headers carry
+`Authorization: Bearer <token>`. The ids are those of the [SDK example](annotations.md#example-propose-review-and-accept-on-the-sdk).
+`tests/docs/test_executable_examples.py` runs this block against a synthetic clip with a
+stand-in model.
+
+<!-- runnable-example: sequence-rest -->
+```python
+import time
+
+launched = client.post(
+    f"/jobs/{job_id}/sequence-proposals",
+    json={
+        "connection_id": connection_id,
+        "source_id": source_id,
+        "start": start,
+        "end": end,
+        "seeds": [{"occurrence_id": seed_occurrence_id, "annotation_id": seed_annotation_id}],
+        "direction": "forward",
+    },
+)
+launched.raise_for_status()  # a refusal before anything queues carries its code
+run_url = f"/jobs/{job_id}/sequence-proposals/{launched.json()['id']}"
+run = client.get(run_url).json()
+while run["state"] in ("queued", "running"):
+    time.sleep(1)
+    run = client.get(run_url).json()
+
+selection = {"origin": run["proposals"]["origin"], "proposals": run["proposals"]["proposals"]}
+review = client.post(f"/jobs/{job_id}/sequence-proposals/review", json=selection).json()
+statuses = [proposal["status"] for proposal in review["proposals"]]  # writes nothing
+accepted = client.post(f"/jobs/{job_id}/sequence-proposals/accept", json=selection)
+accepted.raise_for_status()  # 409 PROPOSAL_STALE: something moved since the run; propose again
+```
+
 ### Sequence auto-labeling on the CLI and MCP
 
 The CLI's `sequence` commands and the four MCP tools are thin clients of the same
@@ -141,6 +176,54 @@ answer. The differences are transport only.
   run's `proposals.origin` and `proposals.proposals` unchanged. Accept is never implied by
   propose and stores all or none.
 - **Not on the CLI or MCP.** Refreshing a run after a keyframe correction stays SDK-only.
+
+## Support tiers
+
+Each sequence and curation capability below is in one of three tiers on each surface. These are the
+only definitions; release notes and the [release runbook](releasing.md#acceptance-checklist) use
+the words with exactly these meanings.
+
+- **supported**: shipped on `main`, covered by tests, and part of the public contract in
+  [backwards compatibility](compatibility.md#what-is-public).
+- **experimental**: shipped on `main` and covered by tests, but its contract may change in any
+  release, because it sits outside the public snapshots or depends on a model whose behaviour is
+  still being evaluated.
+- **unavailable**: not on `main`. The cell names the open issue that will deliver it, or says
+  that no issue tracks it yet.
+
+A **pending** cell is unavailable: its delivering issue is in progress and not on `main` yet. The
+[support matrix](support-matrix.md#categories) grades whole labeling tasks for a release; these
+tiers say which surface carries a capability.
+
+| Capability | Editor | SDK | REST | CLI | MCP | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| Propagate one object from confirmed keyframes through a sequence, then review and accept | unavailable ([#1759](https://github.com/Robomous/VisionSet/issues/1759), [#1760](https://github.com/Robomous/VisionSet/issues/1760), [#1761](https://github.com/Robomous/VisionSet/issues/1761), [#1762](https://github.com/Robomous/VisionSet/issues/1762)) | experimental: `SequenceLabeling` in `visionset.inference` | supported ([contract](#sequence-auto-labeling-over-rest)) | **pending**: [#1766](https://github.com/Robomous/VisionSet/issues/1766), not on `main` yet | **pending**: [#1767](https://github.com/Robomous/VisionSet/issues/1767), not on `main` yet | Supported on REST; CLI and MCP pending. Nothing is written before `accept`, which is all or none |
+| Recompute a propagation after a keyframe correction | unavailable ([#1763](https://github.com/Robomous/VisionSet/issues/1763)) | experimental: `SequenceLabeling.refresh` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | SDK only today |
+| SAM 2.1 carrying keyframes through sequence proposals | unavailable ([#1760](https://github.com/Robomous/VisionSet/issues/1760)) | experimental | experimental | **pending**: [#1766](https://github.com/Robomous/VisionSet/issues/1766), not on `main` yet | **pending**: [#1767](https://github.com/Robomous/VisionSet/issues/1767), not on `main` yet | The four checkpoints [admitted for propagation](architecture/backend/model-admission.md#sam-21-mask-propagation); other models fail the run with `SEQUENCE_SESSION_UNSUPPORTED` |
+| SAM 2.1 mask propagation as a tracking mode (`mask_propagation`) | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Refused with `TRACKING_MODE_UNSUPPORTED` on every surface; the browser shows it withheld |
+| Tracks, track proposals by detection association, and their acceptance | supported | supported | supported | supported | supported | The overlap rule's `iou_threshold`, `max_gap` and `minimum_track_length` on every surface |
+| Gated association (motion, appearance, ambiguity) and occlusion `gaps` | unavailable ([#1759](https://github.com/Robomous/VisionSet/issues/1759)) | experimental: `AssociationParameters.gating` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | None of the six gating fields is carried by REST, the CLI or MCP; the CLI's `track accept-proposals` reads `gaps` from a proposals file. See [gated association](annotations.md#gated-association-motion-appearance-and-ambiguity) |
+| Re-identification after a long gap; new-object discovery and lost tracks | unavailable, no tracking issue yet | experimental: kernel functions `reidentify` and `discover` | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | Delivered as kernel code only; see [re-identifying](annotations.md#re-identifying-an-object-that-reappears) |
+| Tracking accuracy metrics and sequence auto-labeling benchmarks | unavailable ([#1784](https://github.com/Robomous/VisionSet/issues/1784), [#1785](https://github.com/Robomous/VisionSet/issues/1785)) | unavailable ([#1784](https://github.com/Robomous/VisionSet/issues/1784), [#1785](https://github.com/Robomous/VisionSet/issues/1785)) | unavailable ([#1784](https://github.com/Robomous/VisionSet/issues/1784), [#1785](https://github.com/Robomous/VisionSet/issues/1785)) | unavailable ([#1784](https://github.com/Robomous/VisionSet/issues/1784), [#1785](https://github.com/Robomous/VisionSet/issues/1785)) | unavailable ([#1784](https://github.com/Robomous/VisionSet/issues/1784), [#1785](https://github.com/Robomous/VisionSet/issues/1785)) |  |
+| Dataset embeddings of assets and confirmed regions, and their descriptors | unavailable, no tracking issue yet | supported | supported | supported | supported | Descriptors only on MCP, never the values |
+| A persisted vector index | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) | unavailable ([#1770](https://github.com/Robomous/VisionSet/issues/1770)) |  |
+| Similarity search by image or region | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) | unavailable ([#1771](https://github.com/Robomous/VisionSet/issues/1771)) |  |
+| Semantic text search | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) | unavailable ([#1772](https://github.com/Robomous/VisionSet/issues/1772)) |  |
+| Embedding projections | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) | unavailable ([#1773](https://github.com/Robomous/VisionSet/issues/1773)) |  |
+| Quality report of a dataset, a release or an export target | supported: draft and release reports, as a summary | supported | supported | supported | supported | The browser's summary is an [intended limit](#intended-limits) |
+| Image-quality signals (blur, exposure, resolution) | unavailable, no tracking issue yet | supported | supported | supported | supported | See [image signals](quality.md#image-signals) |
+| Embedding outliers | unavailable ([#1776](https://github.com/Robomous/VisionSet/issues/1776)) | unavailable ([#1776](https://github.com/Robomous/VisionSet/issues/1776)) | unavailable ([#1776](https://github.com/Robomous/VisionSet/issues/1776)) | unavailable ([#1776](https://github.com/Robomous/VisionSet/issues/1776)) | unavailable ([#1776](https://github.com/Robomous/VisionSet/issues/1776)) |  |
+| Suspect annotations from supplied predictions and duplicate labels | unavailable, no tracking issue yet | supported | supported | supported | supported | See [suspect annotations](quality.md#suspect-annotations) |
+| Embedding-based suspicion of incorrect annotations | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) | unavailable ([#1779](https://github.com/Robomous/VisionSet/issues/1779)) |  |
+| Split report of a release | unavailable, no tracking issue yet | supported | supported | supported | supported |  |
+| Compare predictions with confirmed annotations | unavailable, no tracking issue yet | experimental: `PredictionComparisonService`, not exported | unavailable, no tracking issue yet | unavailable, no tracking issue yet | unavailable, no tracking issue yet | See [comparing predictions](quality.md#comparing-predictions-with-confirmed-annotations) |
+| Near-duplicate detection | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) | unavailable ([#1774](https://github.com/Robomous/VisionSet/issues/1774)) |  |
+| Uniqueness and representativeness scores | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) | unavailable ([#1775](https://github.com/Robomous/VisionSet/issues/1775)) |  |
+| Diverse representative subsets | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) | unavailable ([#1777](https://github.com/Robomous/VisionSet/issues/1777)) |  |
+| Similarity-based split and sequence leakage | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) | unavailable ([#1778](https://github.com/Robomous/VisionSet/issues/1778)) |  |
+| Missing-annotation suggestions | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) | unavailable ([#1780](https://github.com/Robomous/VisionSet/issues/1780)) |  |
+| Active-learning review queues | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) | unavailable ([#1782](https://github.com/Robomous/VisionSet/issues/1782)) |  |
+| Saved curation views | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) | unavailable ([#1783](https://github.com/Robomous/VisionSet/issues/1783)) |  |
 
 ## Intended limits
 
