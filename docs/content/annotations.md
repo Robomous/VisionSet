@@ -1056,20 +1056,27 @@ every id are those of a run made before gating existed.
   0.5), and the pair scores `(1 - appearance_weight) * overlap + appearance_weight * similarity`
   (default weight 0.5); otherwise it scores its overlap, so a run without embeddings is the
   motion and overlap rule. An empty, non-finite or zero-length embedding, or one of another
-  dimension than the run's others, is a `ValueError`. Seeds carry none.
+  dimension than the run's others, is a `ValueError`, whether or not the candidate would be
+  linked. Seeds carry none: until its first link a seed's track is scored on motion and overlap
+  alone, even against rivals scored with appearance.
 - **Ambiguity stays uncommitted.** Pairs are taken by descending score, then track creation
   order, then candidate order, as before. A pair within `ambiguity_margin` (default 0.1) of a
   rival - another candidate its track could take, or another track its candidate could join,
   neither linked yet in this frame - is not linked: the track coasts, within `max_gap`, and the
-  candidate starts a track of its own. A person then merges, or not.
+  candidate, unless another pair links it, is held back and starts no track, so a doubled
+  detection of a parked car leaves its one track intact. It counts in `detections_unlinked`. A
+  candidate that no track scored starts a track as before.
 - **Recorded.** The origin's `algorithm` is `greedy_gated_v1` and its parameters carry every
-  gating value, so a track's id changes with any of them; a box's id does not.
+  gating value, so a track's id changes with any of them; a box's id does not. An origin naming
+  `greedy_iou_v1` or `greedy_gated_v1` against parameters that select the other rule is
+  `PROPOSAL_MISMATCH`.
 
 The evaluation protocol is `tests/kernel/test_tracking_gating.py`: two cars crossing at six pixels
 a frame, which the overlap rule swaps (two identity switches against the true identities) and
 gating does not; two overlapping look-alikes that swap places, told apart only by their
 embeddings; cars that never cross, linked alike by both rules; and a box equally close to two
-tracks, or a track equally close to two boxes, which gating leaves unlinked. The default values
+tracks, or a track equally close to two boxes, which gating leaves unlinked; and a parked car
+detected twice in one frame, which keeps one track. The default values
 are pinned there.
 
 ### Positive and negative examples

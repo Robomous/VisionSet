@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from pydantic import ValidationError
 
+from visionset.kernel import ProposalMismatch
 from visionset.kernel.domain import (
     ASSOCIATION_ALGORITHM,
     ASSOCIATION_KEY,
@@ -162,14 +163,14 @@ def test_a_track_between_two_equal_candidates_links_neither() -> None:
     frames = [(0, [at(5.0)]), (1, [at(0.0), at(10.0)])]
 
     assert associate(frames, BASELINE) == (((0, 0), (1, 0)), ((1, 1),))
-    assert associate(frames, GATED) == (((0, 0),), ((1, 0),), ((1, 1),))
+    assert associate(frames, GATED) == (((0, 0),),), "neither box starts a track"
 
 
 def test_a_candidate_between_two_equal_tracks_joins_neither() -> None:
     frames = [(0, [at(0.0), at(10.0)]), (1, [at(5.0)])]
 
     assert associate(frames, BASELINE) == (((0, 0), (1, 0)), ((0, 1),))
-    assert associate(frames, GATED) == (((0, 0),), ((0, 1),), ((1, 0),))
+    assert associate(frames, GATED) == (((0, 0),), ((0, 1),)), "the box starts no track"
 
 
 def test_the_margin_decides_how_close_is_ambiguous() -> None:
@@ -177,7 +178,7 @@ def test_the_margin_decides_how_close_is_ambiguous() -> None:
     narrow = GATED.model_copy(update={"gating": AssociationGating(ambiguity_margin=0.05)})
     greedy = GATED.model_copy(update={"gating": AssociationGating(ambiguity_margin=0.0)})
 
-    assert associate(frames, GATED) == (((0, 0),), ((1, 0),), ((1, 1),))
+    assert associate(frames, GATED) == (((0, 0),),)
     assert associate(frames, narrow) == (((0, 0), (1, 1)), ((1, 0),))
     assert associate(frames, greedy) == associate(frames, narrow)
 
@@ -267,6 +268,78 @@ def test_out_of_range_gating_is_refused(field: dict[str, object]) -> None:
         AssociationGating.model_validate(field)
 
 
+def test_a_parked_car_detected_twice_once_keeps_one_track() -> None:
+    frames = [(k, [at(100.0)]) for k in range(12)]
+    frames[3] = (3, [at(100.0), at(100.5)])
+    longer = GATED.model_copy(update={"minimum_track_length": 3})
+
+    assert associate(frames, longer) == (tuple((k, 0) for k in range(12) if k != 3),)
+    assert len(associate(frames, BASELINE)) == 2
+
+
+def test_motion_is_measured_over_the_positions_between_observations() -> None:
+    frames = [(0, [at(0.0)]), (1, [at(5.0)]), (4, [at(20.0)]), (5, [at(25.0)])]
+    loose = GATED.model_copy(update={"iou_threshold": 0.3})
+
+    assert associate(frames, loose) == (((0, 0), (1, 0), (2, 0), (3, 0)),)
+    assert len(associate(frames, BASELINE)) == 2
+
+
+def test_a_track_is_compared_with_its_latest_look() -> None:
+    frames = [
+        (0, [at(0.0, embedding=(1.0, 0.0))]),
+        (1, [at(0.0, embedding=(1.0, 1.0))]),
+        (2, [at(0.0, embedding=(0.0, 1.0))]),
+    ]
+
+    assert associate(frames, GATED) == (((0, 0), (1, 0), (2, 0)),)
+
+
+def test_a_seed_s_box_sets_its_track_s_velocity() -> None:
+    frames = [(1, [at(6.0)]), (2, [at(12.0)])]
+    loose = GATED.model_copy(update={"iou_threshold": 0.3})
+
+    continued, unseeded = associate_seeded([(0, at(1.0))], frames, loose)
+
+    assert continued == (((0, 0), (1, 0)),)
+    assert unseeded == ()
+
+
+def _flat(x: float, width: float) -> Candidate:
+    return Candidate("car", BboxGeometry(x=x, y=0.0, width=width, height=1.0), 0.9)
+
+
+def test_a_rival_exactly_the_margin_behind_is_not_ambiguous() -> None:
+    frames = [(0, [_flat(0.0, 4.0)]), (1, [_flat(0.0, 4.0), _flat(0.0, 2.0)])]
+    half = GATED.model_copy(update={"gating": AssociationGating(ambiguity_margin=0.5)})
+
+    assert associate(frames, half) == (((0, 0), (1, 0)), ((1, 1),))
+
+
+def test_a_similarity_exactly_at_the_floor_links() -> None:
+    frames = [(0, [at(0.0, embedding=(1.0, 0.0))]), (1, [at(1.0, embedding=(0.0, 1.0))])]
+    floor = GATED.model_copy(update={"gating": AssociationGating(min_appearance_similarity=0.0)})
+
+    assert associate(frames, floor) == (((0, 0), (1, 0)),)
+
+
+def test_a_centre_exactly_at_the_distance_links() -> None:
+    def square(x: float) -> Candidate:
+        return Candidate("car", BboxGeometry(x=x, y=0.0, width=4.0, height=4.0), 0.9)
+
+    frames = [(0, [square(0.0)]), (1, [square(2.0)])]
+    edge = GATED.model_copy(update={"gating": AssociationGating(max_centre_distance=0.5)})
+
+    assert associate(frames, edge) == (((0, 0), (1, 0)),)
+
+
+def test_a_dropped_duplicate_s_embedding_is_checked_too() -> None:
+    frames: Frames = [(0, [at(0.0, embedding=(1.0, 0.0)), at(0.0, embedding=(0.0, 0.0))])]
+
+    with pytest.raises(ValueError, match="zero length"):
+        associate(frames, GATED)
+
+
 # --- the default is the baseline ---------------------------------------------------
 
 
@@ -341,3 +414,20 @@ def test_the_job_payload_carries_gating_only_when_set() -> None:
 
     assert plain[ASSOCIATION_KEY] == {"iou_threshold": 0.5, "max_gap": 2, "minimum_track_length": 1}
     assert AssociationParameters.model_validate(gated[ASSOCIATION_KEY]) == parameters
+
+
+def test_an_origin_s_rule_must_be_the_one_its_parameters_select() -> None:
+    gated = AssociationParameters(gating=AssociationGating())
+    with pytest.raises(ProposalMismatch):
+        TrackProposalOrigin.model_validate(
+            {
+                **_origin(AssociationParameters()).model_dump(),
+                "algorithm": GATED_ASSOCIATION_ALGORITHM,
+            }
+        )
+    with pytest.raises(ProposalMismatch):
+        TrackProposalOrigin.model_validate(
+            {**_origin(gated).model_dump(), "algorithm": ASSOCIATION_ALGORITHM}
+        )
+    custom = {**_origin(gated).model_dump(), "algorithm": "someone_elses_v1"}
+    assert TrackProposalOrigin.model_validate(custom).algorithm == "someone_elses_v1"

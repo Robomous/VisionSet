@@ -58,6 +58,7 @@ from visionset.kernel.errors import (
     AnnotationAlreadyObserved,
     InvalidSequenceRange,
     KeyframeSourceMismatch,
+    ProposalMismatch,
     TrackingModeUnsupported,
 )
 
@@ -373,12 +374,15 @@ def _canonical(candidate: Candidate) -> tuple[str, float, float, float, float, f
     return (candidate.label_class, -candidate.confidence, box.x, box.y, box.width, box.height)
 
 
-def _greedy(pairs: Sequence[tuple[float, int, int, int]], margin: float) -> list[tuple[int, int]]:
-    """The ``(track, candidate)`` pairs linked from ``pairs``, sorted ``(-score, track, rank, _)``.
+def _greedy(
+    pairs: Sequence[tuple[float, int, int, int]], margin: float
+) -> tuple[list[tuple[int, int]], set[int]]:
+    """The ``(track, candidate)`` pairs linked from ``pairs``, and the candidates held back.
 
-    A pair is skipped when its track or candidate is already linked, or when a
-    rival pair sharing either, whose other side is not yet linked, scores within
-    ``margin`` of it.
+    ``pairs`` are sorted ``(-score, track, rank, candidate)``. A pair is skipped
+    when its track or candidate is already linked, or when a rival pair sharing
+    either, whose other side is not yet linked, scores within ``margin`` of it.
+    A candidate skipped that way and never linked is held back: it starts no track.
     """
     by_track: dict[int, list[tuple[float, int]]] = {}
     by_candidate: dict[int, list[tuple[float, int]]] = {}
@@ -388,6 +392,7 @@ def _greedy(pairs: Sequence[tuple[float, int, int, int]], margin: float) -> list
     taken_tracks: set[int] = set()
     taken: set[int] = set()
     linked: list[tuple[int, int]] = []
+    contested: set[int] = set()
     for negative, track_index, _, index in pairs:
         if track_index in taken_tracks or index in taken:
             continue
@@ -404,11 +409,12 @@ def _greedy(pairs: Sequence[tuple[float, int, int, int]], margin: float) -> list
                 if other != track_index and other not in taken_tracks
             )
         ):
+            contested.add(index)
             continue
         taken_tracks.add(track_index)
         taken.add(index)
         linked.append((track_index, index))
-    return linked
+    return linked, contested - taken
 
 
 def associate(
@@ -434,12 +440,14 @@ def associate(
     the greedy order is by descending :class:`AssociationGating` score, and a pair
     whose score is within ``ambiguity_margin`` of a rival - another candidate its
     track could take, or another track its candidate could join, neither already
-    linked in this frame - is not linked: the track coasts and the candidate starts
-    a track of its own.
+    linked in this frame - is not linked: the track coasts, and the candidate,
+    unless another pair links it, is held back and starts no track. A track with
+    no embedding of its own, such as a seed before its first link, is scored on
+    motion and overlap alone even against a rival scored with appearance.
 
     Raises:
-        ValueError: gated, and a candidate's embedding is empty, not finite, of
-            zero length, or of another dimension than the others'.
+        ValueError: gated, and any candidate's embedding, linked or not, is empty,
+            not finite, of zero length, or of another dimension than the others'.
     """
     return associate_seeded((), frames, parameters)[1]
 
@@ -490,7 +498,8 @@ def associate_seeded(
             if key not in seen:
                 seen.add(key)
                 unique.append(index)
-        embedded = {index: unit(candidates[index]) for index in unique}
+        every = [unit(candidate) for candidate in candidates]
+        embedded = {index: every[index] for index in unique}
         still_open = [
             one for one in still_open if position - last[one][0] - 1 <= parameters.max_gap
         ]
@@ -518,9 +527,8 @@ def associate_seeded(
                     pairs.append((-score, track_index, rank, index))
         pairs.sort()
         taken: set[int] = set()
-        for track_index, index in _greedy(
-            pairs, 0.0 if gating is None else gating.ambiguity_margin
-        ):
+        linked, held = _greedy(pairs, 0.0 if gating is None else gating.ambiguity_margin)
+        for track_index, index in linked:
             taken.add(index)
             tracks[track_index].append((frame_index, index))
             last[track_index] = (position, candidates[index])
@@ -531,7 +539,7 @@ def associate_seeded(
                 ][-gating.motion_window :]
                 looks[track_index] = embedded[index]
         for index in unique:
-            if index not in taken:
+            if index not in taken and index not in held:
                 still_open.append(len(tracks))
                 tracks.append([(frame_index, index)])
                 last.append((position, candidates[index]))
@@ -637,7 +645,13 @@ def require_seeds_reach(
 
 
 class TrackProposalOrigin(BaseModel):
-    """Everything a track proposal was made against. A change to any of it makes it stale."""
+    """Everything a track proposal was made against. A change to any of it makes it stale.
+
+    Raises:
+        ProposalMismatch: ``algorithm`` names a rule this build links by, and not
+            the one ``parameters`` select. Coded, so no pydantic wrapper hides it.
+        Every refusal of :func:`require_seeds`.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -662,6 +676,16 @@ class TrackProposalOrigin(BaseModel):
     @model_validator(mode="after")
     def _seeds_fit(self) -> TrackProposalOrigin:
         require_seeds(self.sequence, self.seeds)
+        return self
+
+    @model_validator(mode="after")
+    def _algorithm_fits(self) -> TrackProposalOrigin:
+        known = (ASSOCIATION_ALGORITHM, GATED_ASSOCIATION_ALGORITHM)
+        if self.algorithm in known and self.algorithm != association_algorithm(self.parameters):
+            raise ProposalMismatch(
+                f"an origin linked by {self.algorithm!r} cannot carry parameters linked by "
+                f"{association_algorithm(self.parameters)!r}; send the origin back unchanged"
+            )
         return self
 
 
