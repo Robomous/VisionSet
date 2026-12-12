@@ -844,8 +844,9 @@ revision), the timing and the algorithm (`linear_v1`). Leaving a proposal writes
 transaction, all or none. It refuses an edited proposal or another job's origin
 (`PROPOSAL_MISMATCH`), then derives the proposals again inside the transaction and refuses with
 `PROPOSAL_STALE` unless each selected one is exactly what the same keyframes give now: a keyframe
-edited, a pinned version changed, an occurrence gone, an asset's content changed or a frame's
-progress moved all make it stale. Each label is written through `add` under its proposal id, with
+edited or deleted, a pinned version changed, an occurrence gone, an asset's content changed or a
+frame's progress moved all make it stale. A stale acceptance is refused whole: no label is written
+and no progress moves. Each label is written through `add` under its proposal id, with
 the class, the pinned version, the proposal's geometry and attributes, so every rule of a person's
 write applies and its asset lands `annotated`. Accepting the same proposal again finds it stored
 and counts it in `already_accepted`. Nothing stored is replaced or deleted.
@@ -858,6 +859,21 @@ or not that proposal, `rejected` when its id is in the `rejected` the caller pas
 `pending`. A rejection is the caller's and is not persisted, so the unselected remainder of a
 partial acceptance is `pending` again unless the caller still holds it as rejected. It refuses an
 edited proposal or another job's origin as `accept` does (`PROPOSAL_MISMATCH`).
+
+**A pending proposal depends on its seeds.** Each interpolation proposal depends on both keyframes
+of its origin, recorded in the shape a stored label's derivation uses: annotation, occurrence and
+revision. Editing or deleting a keyframe's annotation makes `stale` exactly the proposals of the
+origins that name it - a keyframe two spans share invalidates both, and the spans on either side
+of an edited end stay `pending` - and `review` reports a deleted keyframe as `stale`, not as a
+missing annotation. Nothing stored moves: a label already accepted stays `accepted` and unchanged,
+and its record's [`changed_seeds`](#an-accepted-proposal-says-what-it-was-derived-from) names the
+seed that moved. The rule is the domain's: `stale_seeds(seeds, current)` compares seeds with the
+annotations as they are now, `stale_dependents(dependencies, current)` names the proposals that
+depend on one that moved, and `proposal_status` orders `accepted`, `stale`, `rejected`, `pending`.
+A proposal kind whose seeds have another shape maps each to a `DerivationSeed` (`keyframe_seed` for
+a keyframe) and asks the same functions. The other dependencies are checked where they were: the
+pinned schema version and the timing through the origin, an occurrence and its asset's content
+through the proposal's id, and a model's revision by the services that run one.
 
 **An accepted interpolation is a person's label.** It is written with `provenance="human"` and no
 `inference` record, because a person accepted it and no model made it. `Provenance` gains no value

@@ -39,6 +39,8 @@ from visionset.kernel.domain import (
     TimeRange,
     VideoMetadata,
     annotation_revision,
+    changed_seeds,
+    keyframe_seed,
 )
 from visionset.kernel.services import (
     AnnotationService,
@@ -649,3 +651,101 @@ def test_review_lists_each_distinct_proposal_once_in_input_order(world: World) -
 
     assert [v.proposal_id for v in verdicts] == [second.id, first.id]
     assert world.interpolation.review(job.id, proposed.origin, []) == ()
+
+
+class Chain:
+    """Three keyframes on one clip, at 0, 3 and 6, and the two spans between them."""
+
+    def __init__(self, world: World) -> None:
+        self.world = world
+        self.clip = world.clip(tuple(range(7)))
+        self.job = world.working(self.clip.batch_id)
+        self.first, self.middle, self.last = (
+            world.keyframe(self.job, self.clip.at(position), box)
+            for position, box in ((0, START_BOX), (3, END_BOX), (6, START_BOX))
+        )
+        self.left = world.interpolation.propose(self.job.id, self.first, self.middle)
+        self.right = world.interpolation.propose(self.job.id, self.middle, self.last)
+
+    def statuses(self, proposed: InterpolationProposalSet) -> list[ProposalStatus]:
+        return _statuses(self.world, self.job, proposed)
+
+    def edit(self, keyframe: Keyframe) -> None:
+        (label,) = self.world.stored(keyframe.asset_id)
+        self.world.annotations.update(
+            self.job.id,
+            [label.model_copy(update={"geometry": BboxGeometry(x=1, y=1, width=2, height=2)})],
+        )
+
+    def between(self) -> list[list[Annotation]]:
+        return [self.world.stored(self.clip.at(p).asset_id) for p in (1, 2, 4, 5)]
+
+    def progress(self) -> list[AssetProgress]:
+        return [self.world.progress(self.job, self.clip.at(p).asset_id) for p in (1, 2, 4, 5)]
+
+
+@pytest.fixture
+def chain(world: World) -> Chain:
+    return Chain(world)
+
+
+def test_editing_a_keyframe_makes_stale_only_the_proposals_that_depend_on_it(
+    chain: Chain,
+) -> None:
+    chain.edit(chain.first)
+
+    assert chain.statuses(chain.left) == [ProposalStatus.STALE] * 2
+    assert chain.statuses(chain.right) == [ProposalStatus.PENDING] * 2
+    accepted = chain.world.interpolation.accept(
+        chain.job.id, chain.right.origin, chain.right.proposals
+    )
+    assert [a.id for a in accepted.written] == [p.id for p in chain.right.proposals]
+
+
+def test_editing_a_keyframe_two_spans_share_makes_both_stale(chain: Chain) -> None:
+    chain.edit(chain.middle)
+
+    assert chain.statuses(chain.left) == [ProposalStatus.STALE] * 2
+    assert chain.statuses(chain.right) == [ProposalStatus.STALE] * 2
+
+
+def test_deleting_a_keyframe_makes_its_dependents_stale_not_missing(chain: Chain) -> None:
+    chain.world.annotations.delete(chain.job.id, [chain.last.annotation_id])
+
+    assert chain.statuses(chain.right) == [ProposalStatus.STALE] * 2
+    assert chain.statuses(chain.left) == [ProposalStatus.PENDING] * 2
+    with pytest.raises(ProposalStale, match=str(chain.last.annotation_id)):
+        chain.world.interpolation.accept(chain.job.id, chain.right.origin, chain.right.proposals)
+
+
+@pytest.mark.parametrize("change", ["edit", "delete"])
+def test_a_stale_acceptance_fails_whole_and_writes_nothing(chain: Chain, change: str) -> None:
+    if change == "edit":
+        chain.edit(chain.middle)
+    else:
+        chain.world.annotations.delete(chain.job.id, [chain.middle.annotation_id])
+    before = (chain.between(), chain.progress())
+
+    for proposed in (chain.left, chain.right):
+        with pytest.raises(ProposalStale):
+            chain.world.interpolation.accept(chain.job.id, proposed.origin, proposed.proposals)
+
+    assert (chain.between(), chain.progress()) == before
+    assert chain.between() == [[], [], [], []]
+
+
+def test_labels_accepted_before_a_seed_changes_are_left_as_they_were(chain: Chain) -> None:
+    kept, left = chain.left.proposals
+    chain.world.interpolation.accept(chain.job.id, chain.left.origin, [kept])
+    (label,) = chain.world.stored(kept.asset_id)
+
+    chain.edit(chain.first)
+
+    assert chain.statuses(chain.left) == [ProposalStatus.ACCEPTED, ProposalStatus.STALE]
+    assert chain.world.stored(kept.asset_id) == [label]
+    assert chain.world.progress(chain.job, kept.asset_id) is AssetProgress.ANNOTATED
+    assert chain.world.stored(left.asset_id) == []
+    assert label.derivation is not None
+    current = {a.id: a for a in chain.world.stored(chain.first.asset_id)}
+    current |= {a.id: a for a in chain.world.stored(chain.middle.asset_id)}
+    assert changed_seeds(label.derivation, current) == (keyframe_seed(chain.first),)

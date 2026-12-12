@@ -10,7 +10,9 @@ skipped. The keyframes themselves are never proposed, edited or moved.
 ``review`` reads the status of proposals already made, from one snapshot, and
 writes nothing: a stored label is ``accepted``, a proposal the keyframes no
 longer give is ``stale``, one the caller holds as rejected is ``rejected``, and
-the rest are ``pending``.
+the rest are ``pending``. Every proposal depends on both keyframes as seeds: one
+edited or deleted makes stale exactly the proposals of the origins that name it,
+and leaves every stored label as it is.
 
 ``accept`` derives the proposals again inside its own transaction and stores
 the selected ones only if each is still exactly what interpolating the same
@@ -36,12 +38,12 @@ from visionset.kernel.domain import (
     AnnotationJob,
     AnnotationOperation,
     DerivationKind,
+    DerivationSeed,
     FrameOccurrence,
     InterpolationOrigin,
     InterpolationProposal,
     InterpolationProposalSet,
     Keyframe,
-    ProposalStatus,
     ProposalVerdict,
     SequenceRange,
     SkippedOccurrence,
@@ -54,7 +56,10 @@ from visionset.kernel.domain import (
     interpolation_timing,
     keyframe_seed,
     occurrences_in,
+    proposal_status,
     require_interpolable,
+    stale_dependents,
+    stale_seeds,
 )
 from visionset.kernel.errors import (
     AssetNotInJob,
@@ -158,11 +163,11 @@ class InterpolationService:
             BatchNotFound: the batch is not in this workspace.
             BatchNotInAnnotation: the job's batch is not open for annotation.
             JobFinished: the job is already completed.
-            ProposalStale: interpolating the keyframes now gives another origin or
-                does not give a selected proposal: a keyframe's label, the pinned
-                version, an occurrence, an asset's content or a frame's progress moved.
+            ProposalStale: a keyframe's annotation was edited or deleted, or
+                interpolating the keyframes now gives another origin or does not
+                give a selected proposal: the pinned version, an occurrence, an
+                asset's content or a frame's progress moved.
             FrameOccurrenceNotFound: a keyframe's occurrence is gone.
-            AnnotationNotFound: a keyframe's annotation is gone.
             AnnotationNotAtOccurrence: a keyframe's annotation sits on another asset.
             AssetNotInJob: the job does not carry a keyframe's asset.
             AssetNotJudged: a keyframe's asset is ``unannotated`` or ``pre_labeled``.
@@ -183,6 +188,13 @@ class InterpolationService:
             self._jobs.hold_open_job(uow, job)
             if batch.schema_version is None:
                 raise WorkspaceCorrupt(f"open batch {batch.id} has no pinned schema version")
+            changed = stale_seeds(_seeds(origin), _current(uow, origin))
+            if changed:
+                names = ", ".join(str(seed.annotation_id) for seed in changed)
+                raise ProposalStale(
+                    f"keyframe annotation {names} was edited or deleted since these proposals "
+                    "were made; propose again"
+                )
             span = _span(uow, batch.project_id, origin.start, origin.end)
             job = self._jobs.with_progress(uow, job, {one.asset_id for one in span})
             current = _derive(
@@ -228,10 +240,11 @@ class InterpolationService:
 
         ``accepted`` when a label is already stored under the proposal's id, which
         wins over every other status and is never undone here. Otherwise ``stale``
-        when interpolating the same keyframes now gives another origin or does not
-        give the proposal, ``rejected`` when its id is in ``rejected``, else
-        ``pending``. A rejection is the caller's: ``rejected`` is never stored, so
-        a proposal left unselected by a partial acceptance is ``pending`` again.
+        when a keyframe's annotation was edited or deleted, or interpolating the
+        same keyframes now gives another origin or does not give the proposal,
+        ``rejected`` when its id is in ``rejected``, else ``pending``. A rejection
+        is the caller's: ``rejected`` is never stored, so a proposal left
+        unselected by a partial acceptance is ``pending`` again.
 
         Raises:
             ProposalMismatch: ``origin`` names another job, or a proposal is not,
@@ -245,7 +258,6 @@ class InterpolationService:
             KeyframeSourceMismatch: the keyframes are occurrences of two sources.
             InvalidSequenceRange: the origin's keyframes are not in order, or the
                 span covers more occurrences than one run may.
-            AnnotationNotFound: a keyframe's annotation is gone.
             AnnotationNotAtOccurrence: a keyframe's annotation sits on another asset.
             AssetNotInJob: the job does not carry a keyframe's asset.
             AssetNotJudged: a keyframe's asset is ``unannotated`` or ``pre_labeled``.
@@ -265,25 +277,36 @@ class InterpolationService:
             if batch.schema_version is None:
                 raise WorkspaceCorrupt(f"open batch {batch.id} has no pinned schema version")
             stored = _stored_ids(uow, distinct)
-            try:
-                current = _derive(
-                    uow,
-                    self._annotations,
-                    job,
-                    batch.project_id,
-                    batch.schema_version,
-                    origin.start,
-                    origin.end,
-                )
-            except ProposalStale:
-                derivable: set[UUID] = set()
-            else:
-                derivable = (
-                    {one.id for one in current.proposals} if current.origin == origin else set()
-                )
+            seeds = _seeds(origin)
+            stale = stale_dependents({one.id: seeds for one in distinct}, _current(uow, origin))
+            derivable: set[UUID] = set()
+            if not stale:
+                try:
+                    current = _derive(
+                        uow,
+                        self._annotations,
+                        job,
+                        batch.project_id,
+                        batch.schema_version,
+                        origin.start,
+                        origin.end,
+                    )
+                except ProposalStale:
+                    pass
+                else:
+                    if current.origin == origin:
+                        derivable = {one.id for one in current.proposals}
 
         return tuple(
-            ProposalVerdict(one.id, _status(one.id, stored, derivable, held)) for one in distinct
+            ProposalVerdict(
+                one.id,
+                proposal_status(
+                    accepted=one.id in stored,
+                    stale=one.id in stale or one.id not in derivable,
+                    rejected=one.id in held,
+                ),
+            )
+            for one in distinct
         )
 
 
@@ -299,16 +322,13 @@ def _stored_ids(uow: UnitOfWork, proposals: Sequence[InterpolationProposal]) -> 
     }
 
 
-def _status(
-    proposal_id: UUID, stored: set[UUID], derivable: set[UUID], rejected: set[UUID]
-) -> ProposalStatus:
-    if proposal_id in stored:
-        return ProposalStatus.ACCEPTED
-    if proposal_id not in derivable:
-        return ProposalStatus.STALE
-    if proposal_id in rejected:
-        return ProposalStatus.REJECTED
-    return ProposalStatus.PENDING
+def _seeds(origin: InterpolationOrigin) -> tuple[DerivationSeed, ...]:
+    return (keyframe_seed(origin.start), keyframe_seed(origin.end))
+
+
+def _current(uow: UnitOfWork, origin: InterpolationOrigin) -> dict[UUID, Annotation]:
+    found = (uow.annotations.get(seed.annotation_id) for seed in _seeds(origin))
+    return {annotation.id: annotation for annotation in found if annotation is not None}
 
 
 def _span(
@@ -483,7 +503,7 @@ def _annotation(origin: InterpolationOrigin, proposal: InterpolationProposal) ->
         kind=DerivationKind.INTERPOLATION,
         proposal_id=proposal.id,
         occurrence_id=proposal.occurrence_id,
-        seeds=(keyframe_seed(origin.start), keyframe_seed(origin.end)),
+        seeds=_seeds(origin),
         algorithm=origin.algorithm,
         parameters={"timing": origin.timing.value, "fraction": proposal.fraction},
     )

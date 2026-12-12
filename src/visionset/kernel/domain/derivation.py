@@ -1,4 +1,4 @@
-# usage: from visionset.kernel.domain import derived, changed_seeds, edited_since_derived
+# usage: from visionset.kernel.domain import derived, changed_seeds, stale_seeds
 """Recording how an accepted label was derived, and reading that record back later.
 
 The record (:class:`~visionset.kernel.domain.annotation.Derivation`) is written
@@ -9,7 +9,7 @@ Reading it against the store *now* is what these helpers do; they change nothing
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID
 
 from visionset.kernel.domain.annotation import (
@@ -76,9 +76,20 @@ def changed_seeds(
     ``current`` maps annotation ids to the annotations as they are now; an id
     missing from it is a seed that was deleted.
     """
+    return stale_seeds(derivation.seeds, current)
+
+
+def stale_seeds(
+    seeds: Iterable[DerivationSeed], current: Mapping[UUID, Annotation]
+) -> tuple[DerivationSeed, ...]:
+    """Of ``seeds``, those gone from ``current`` or no longer at the revision they were read at.
+
+    The one comparison every dependency on reviewed evidence goes through, for a
+    stored label's record and a pending proposal's seeds alike.
+    """
     return tuple(
         seed
-        for seed in derivation.seeds
+        for seed in seeds
         if (now := current.get(seed.annotation_id)) is None
         or annotation_revision(now) != seed.revision
     )
