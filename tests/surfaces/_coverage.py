@@ -371,6 +371,9 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "list_asset_embeddings": Operation(
         _o("embed list"), _o("list_asset_embeddings"), _v("embed_list")
     ),
+    "dataset_embedding_evidence": Operation(
+        _o("dataset embeddings"), _o("get_embedding_evidence"), _v("embed_evidence")
+    ),
     "get_asset_depth_data": Operation(
         _o("depth export"), _no("mcp-depth-samples"), _v("depth_data")
     ),

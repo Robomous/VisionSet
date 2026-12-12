@@ -237,6 +237,16 @@ from visionset.kernel.domain.embedding import (
     region_embedding_key,
     region_geometry_hash,
 )
+from visionset.kernel.domain.embedding_evidence import (
+    EMBEDDING_EVIDENCE_VERSION,
+    AssetNow,
+    EmbeddingEvidence,
+    EmbeddingProvenance,
+    RegionNow,
+    StaleEmbedding,
+    StaleReason,
+    assess_embedding_evidence,
+)
 from visionset.kernel.domain.embedding_region import (
     DEFAULT_REGION_EXTRACTION,
     RegionCrop,
@@ -1564,6 +1574,14 @@ __all__ = [
     "region_crop",
     "region_geometry_hash",
     "region_embedding_key",
+    "EMBEDDING_EVIDENCE_VERSION",
+    "AssetNow",
+    "EmbeddingEvidence",
+    "EmbeddingProvenance",
+    "RegionNow",
+    "StaleEmbedding",
+    "StaleReason",
+    "assess_embedding_evidence",
     "depth_dropped_by",
     "depth_resampled_by",
     "recipe_reads_donors",

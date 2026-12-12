@@ -14,18 +14,23 @@ bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from itertools import islice
 from typing import Final
 from uuid import UUID
 
 from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSignalMeter
 from visionset.kernel.domain import (
+    DEFAULT_REGION_EXTRACTION,
     KEYFRAME_WITHHOLDINGS,
     PROMOTABLE_PROGRESS,
     Annotation,
     AnnotationJob,
+    Asset,
+    AssetNow,
     ClassCount,
+    EmbeddingEvidence,
+    EmbeddingModel,
     ExportCompatibility,
     ExportTarget,
     ImageSignalReport,
@@ -36,11 +41,15 @@ from visionset.kernel.domain import (
     QualityReport,
     QualityScope,
     QualitySeverity,
+    RegionExtraction,
+    RegionNow,
     SuspectAnnotationReport,
     SuspectPrediction,
     SuspectPredictions,
     SuspicionThresholds,
     UnreviewedBatch,
+    assess_embedding_evidence,
+    asset_embedding_key,
 )
 from visionset.kernel.domain.image_signals import (
     Finding,
@@ -67,6 +76,11 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services.embedding_service import (
+    _confirmed,
+    _has_pixels,
+    current_regions,
+)
 from visionset.kernel.services.release_service import (
     ReleaseService,
     deleted_labels_refusal,
@@ -395,6 +409,36 @@ class QualityService:
             findings=findings,
         )
 
+    def assess_embeddings(
+        self,
+        dataset_id: UUID,
+        model: EmbeddingModel,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingEvidence:
+        """Which members carry vectors, and which stored vectors are stale under ``model``.
+
+        Read-only: reads descriptors and annotations, never a vector's bytes, and runs no
+        model. A vector is stale when its key is none its asset or annotation would get now
+        under ``model`` and ``extraction``, the rule ``EmbeddingService.listing`` applies to
+        one asset. Eligibility follows ``EmbeddingService.embed_confirmed``: a 2D region of
+        a confirmed image with pixels to crop. One annotation read, and one observation read
+        per 2D annotation, for every member; members are walked one at a time.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            WorkspaceCorrupt: a member names an asset that is not stored.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = sorted(assets_of(uow, dataset), key=lambda one: one.id)
+            return assess_embedding_evidence(
+                subject_id=str(dataset.id),
+                model=model,
+                extraction=extraction,
+                members=_members_now(uow, members, model, extraction),
+            )
+
     def _content(
         self,
         uow: UnitOfWork,
@@ -436,6 +480,36 @@ class QualityService:
                 )
             )
         return issues
+
+
+def _members_now(
+    uow: UnitOfWork,
+    members: Sequence[Asset],
+    model: EmbeddingModel,
+    extraction: RegionExtraction,
+) -> Iterator[AssetNow]:
+    for start in range(0, len(members), _CHUNK):
+        chunk = members[start : start + _CHUNK]
+        held = uow.embeddings.for_assets([one.id for one in chunk])
+        confirmed = _confirmed(uow, [one.id for one in chunk if one.modality == "image"])
+        for asset in chunk:
+            eligible = asset.id in confirmed
+            yield AssetNow(
+                asset_id=asset.id,
+                asset_key=asset_embedding_key(asset.content_hash, model),
+                regions=tuple(
+                    RegionNow(
+                        annotation_id=annotation.id,
+                        occurrence_id=occurrence_id,
+                        key=key,
+                        eligible=eligible and _has_pixels(asset, annotation, extraction),
+                    )
+                    for annotation, occurrence_id, key in current_regions(
+                        uow, asset, model, extraction
+                    )
+                ),
+                held=tuple(held.get(asset.id, ())),
+            )
 
 
 def _lacks_size(asset: ManifestAsset) -> bool:

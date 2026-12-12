@@ -843,6 +843,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/datasets/{dataset_id}/embeddings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Dataset Embedding Evidence
+         * @description Embedding coverage of the dataset's trunk, and which stored vectors are stale, and why.
+         *
+         *     Judged against the curated model and the region rule given here. Read-only: reads no
+         *     vector and no weights, and changes nothing. An unknown dataset is `DATASET_NOT_FOUND`.
+         *     See `docs/content/quality.md#embedding-evidence`.
+         */
+        get: operations["dataset_embedding_evidence"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/datasets/{dataset_id}/image-signals": {
         parameters: {
             query?: never;
@@ -7034,6 +7058,42 @@ export interface components {
             transcription: string;
         };
         /**
+         * EmbeddingEvidenceOut
+         * @description The trunk's stored vectors judged against one model and region rule. Changes nothing.
+         */
+        EmbeddingEvidenceOut: {
+            /** Assets */
+            assets: number;
+            /** Assets Current */
+            assets_current: number;
+            /** Assets Stale Only */
+            assets_stale_only: number;
+            /** Assets Without */
+            assets_without: number;
+            extraction: components["schemas"]["RegionExtractionOut"];
+            model: components["schemas"]["EmbeddingModelOut"];
+            /** Provenance */
+            provenance: components["schemas"]["EmbeddingProvenanceOut"][];
+            /** Regions Current */
+            regions_current: number;
+            /** Regions Eligible */
+            regions_eligible: number;
+            /** Stale */
+            stale: components["schemas"]["StaleEmbeddingOut"][];
+            /** Stale Total */
+            stale_total: number;
+            /** Subject Id */
+            subject_id: string;
+            /** Truncated */
+            truncated: boolean;
+            /** Vectors Stale */
+            vectors_stale: number;
+            /** Vectors Stored */
+            vectors_stored: number;
+            /** Version */
+            version: number;
+        };
+        /**
          * EmbeddingListOut
          * @description The vectors an asset carries, judged against the model and region rule asked.
          */
@@ -7112,6 +7172,20 @@ export interface components {
             reason: string | null;
             /** Status */
             status: string;
+        };
+        /**
+         * EmbeddingProvenanceOut
+         * @description How many stored vectors one model, revision and preprocessing produced.
+         */
+        EmbeddingProvenanceOut: {
+            /** Model Id */
+            model_id: string;
+            /** Preprocessing Hash */
+            preprocessing_hash: string;
+            /** Revision */
+            revision: string;
+            /** Vectors */
+            vectors: number;
         };
         /**
          * EmbeddingRunOut
@@ -9808,6 +9882,20 @@ export interface components {
             square: boolean;
         };
         /**
+         * RegionExtractionOut
+         * @description The region extraction rule the evidence was judged under.
+         */
+        RegionExtractionOut: {
+            /** Context Margin */
+            context_margin: number;
+            /** Mask Outside */
+            mask_outside: boolean;
+            /** Min Side */
+            min_side: number;
+            /** Square */
+            square: boolean;
+        };
+        /**
          * ReleaseCreate
          * @description What publishing a release needs.
          */
@@ -10631,6 +10719,27 @@ export interface components {
             code: string;
             /** Message */
             message: string;
+        };
+        /**
+         * StaleEmbeddingOut
+         * @description A stored vector whose key no subject would get now, and why.
+         */
+        StaleEmbeddingOut: {
+            /** Annotation Id */
+            annotation_id: string | null;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Key */
+            key: string;
+            /** Kind */
+            kind: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+            /** Reason */
+            reason: string;
         };
         /**
          * StepCompatibilityOut
@@ -13334,6 +13443,78 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DatasetChangePage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    dataset_embedding_evidence: {
+        parameters: {
+            query?: {
+                context_margin?: number;
+                min_side?: number;
+                square?: boolean;
+                mask_outside?: boolean;
+            };
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmbeddingEvidenceOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

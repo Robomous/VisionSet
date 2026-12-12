@@ -112,6 +112,10 @@ from visionset.kernel.domain import (
     BackupSummary,
     DatasetChange,
     DraftLabelClass,
+    EmbeddingEvidence,
+    EmbeddingModel,
+    EmbeddingProvenance,
+    EmbeddingSubjectKind,
     EnvironmentDifference,
     ExecutorStatus,
     ExecutorVariable,
@@ -143,11 +147,14 @@ from visionset.kernel.domain import (
     ProjectStats,
     Proposal,
     ProposalOrigin,
+    RegionExtraction,
     ReleaseDigest,
     ReplayOutcome,
     ReplayResult,
     RestoreSummary,
     SplitAssignment,
+    StaleEmbedding,
+    StaleReason,
     Task,
     Track,
     TrackDetail,
@@ -163,8 +170,41 @@ from visionset.kernel.domain import (
     recipe_presets,
 )
 from visionset.kernel.services import ProposalAcceptance
-from visionset.server import inference_models, models, signal_models
+from visionset.server import embedding_evidence_models, inference_models, models, signal_models
 from visionset.wire import shapes
+
+#: One stale region on a tracked occurrence and one provenance row, so every nested leaf,
+#: nullable or not, carries a value.
+EMBEDDING_EVIDENCE = EmbeddingEvidence(
+    subject_id=str(ASSET.id),
+    model=EmbeddingModel(model_id="siglip", revision="a" * 40, preprocessing_hash="p"),
+    extraction=RegionExtraction(context_margin=0.2, mask_outside=True),
+    assets=2,
+    assets_current=0,
+    assets_stale_only=1,
+    assets_without=1,
+    regions_eligible=1,
+    regions_current=0,
+    vectors_stored=1,
+    vectors_stale=1,
+    provenance=(
+        EmbeddingProvenance(
+            model_id="siglip", revision="a" * 40, preprocessing_hash="p", vectors=1
+        ),
+    ),
+    stale=(
+        StaleEmbedding(
+            key="k",
+            asset_id=ASSET.id,
+            annotation_id=uuid4(),
+            occurrence_id=uuid4(),
+            kind=EmbeddingSubjectKind.REGION,
+            reason=StaleReason.OCCURRENCE_CHANGED,
+        ),
+    ),
+    stale_total=1,
+    truncated=False,
+)
 
 #: A plan with both halves populated and one class carrying both reasons at
 #: once, so neither list nor either reason goes unprojected. It is derived from
@@ -584,6 +624,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         wire.suspect_annotation_report(SUSPECT_ANNOTATION_REPORT),
         signal_models.SuspectAnnotationReportOut,
     ),
+    (
+        "embedding_evidence",
+        wire.embedding_evidence(EMBEDDING_EVIDENCE),
+        embedding_evidence_models.EmbeddingEvidenceOut,
+    ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -709,6 +754,12 @@ def test_the_projection_matches_the_rest_contract(
     assert set(payload) == set(model.model_fields)
     model.model_validate(payload)
     json.dumps(payload)
+
+
+def test_embedding_evidence_agrees_value_for_value_with_the_rest_model() -> None:
+    served = embedding_evidence_models.EmbeddingEvidenceOut.of(EMBEDDING_EVIDENCE)
+
+    assert wire.embedding_evidence(EMBEDDING_EVIDENCE) == served.model_dump(mode="json")
 
 
 @pytest.mark.parametrize("has_depth", [False, True])
@@ -1117,6 +1168,7 @@ SHAPES: dict[str, Any] = {
     "quality_report": shapes.QualityReport,
     "image_signal_report": shapes.ImageSignalReport,
     "suspect_annotation_report": shapes.SuspectAnnotationReport,
+    "embedding_evidence": shapes.EmbeddingEvidence,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

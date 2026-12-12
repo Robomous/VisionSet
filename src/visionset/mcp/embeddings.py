@@ -16,7 +16,7 @@ from visionset import wire
 from visionset.inference import embedding_session, workspace_embedder
 from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
-from visionset.kernel.services import EmbeddingService, ProjectService
+from visionset.kernel.services import EmbeddingService, ProjectService, QualityService
 from visionset.mcp._errors import Refusal
 from visionset.mcp._resolve import ProjectRef, identifier
 from visionset.mcp._workspace import opened_workspace
@@ -146,3 +146,34 @@ def list_asset_embeddings(
             ),
         )
         return wire.embedding_list(model, found)
+
+
+def get_embedding_evidence(
+    project: ProjectRef,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingEvidence | Refusal:
+    """Report which dataset members carry vectors and which stored vectors are stale, and why.
+
+    Judged against the curated model and the region rule given here. `assets_current`,
+    `assets_stale_only` and `assets_without` partition the members; `stale` lists at most 20
+    vectors with a `reason` (`model_changed`, `annotation_gone`, `occurrence_changed`,
+    `region_changed`, `content_changed`), and `stale_total` is exact. A stale vector is
+    evidence, not a defect: nothing is recomputed or deleted. Reads no weights.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        dataset = ProjectService(workspace).get_dataset(resolved.id)
+        evidence = QualityService(workspace).assess_embeddings(
+            dataset.id,
+            workspace_embedder(workspace).model,
+            RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_evidence(evidence)

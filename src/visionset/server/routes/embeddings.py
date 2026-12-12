@@ -18,8 +18,9 @@ from fastapi import Query
 from visionset.inference import embedding_session, workspace_embedder
 from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
 from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
-from visionset.kernel.services import EmbeddingService
+from visionset.kernel.services import EmbeddingService, QualityService
 from visionset.server.dependencies import WorkspaceDep, protected_router
+from visionset.server.embedding_evidence_models import EmbeddingEvidenceOut
 from visionset.server.embedding_models import (
     AssetEmbedRequest,
     EmbeddingListOut,
@@ -29,6 +30,7 @@ from visionset.server.embedding_models import (
 from visionset.server.errors import documented
 
 router = protected_router(prefix="/projects/{project_id}", tags=["embeddings"])
+dataset_router = protected_router(prefix="/datasets/{dataset_id}", tags=["embeddings"])
 
 _DEFAULTS = DEFAULT_REGION_EXTRACTION
 
@@ -118,3 +120,33 @@ def list_asset_embeddings(
         ),
     )
     return EmbeddingListOut.of(model, list(found))
+
+
+@dataset_router.get("/embeddings", responses=documented(404))
+def dataset_embedding_evidence(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingEvidenceOut:
+    """Embedding coverage of the dataset's trunk, and which stored vectors are stale, and why.
+
+    Judged against the curated model and the region rule given here. Read-only: reads no
+    vector and no weights, and changes nothing. An unknown dataset is `DATASET_NOT_FOUND`.
+    See `docs/content/quality.md#embedding-evidence`.
+    """
+    evidence = QualityService(workspace).assess_embeddings(
+        dataset_id,
+        workspace_embedder(workspace).model,
+        RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingEvidenceOut.of(evidence)

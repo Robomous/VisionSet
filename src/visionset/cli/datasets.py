@@ -27,7 +27,16 @@ from visionset.cli._output import JsonOption, document, moment, note, table
 from visionset.cli._quality import print_image_signals, print_quality, print_suspects
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.cli.embed import (
+    ContextMarginOption,
+    MaskOutsideOption,
+    MinSideOption,
+    NoSquareOption,
+    _extraction,
+)
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
+    DEFAULT_REGION_EXTRACTION,
     DatasetActor,
     DatasetChange,
     ImageSignalThresholds,
@@ -286,6 +295,55 @@ def dataset_image_signals(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_image_signals(dataset.id, thresholds)
     print_image_signals(report, json_out=json_out)
+
+
+@dataset_app.command("embeddings")
+def dataset_embeddings(
+    project: ProjectOption,
+    context_margin: ContextMarginOption = DEFAULT_REGION_EXTRACTION.context_margin,
+    min_side: MinSideOption = DEFAULT_REGION_EXTRACTION.min_side,
+    no_square: NoSquareOption = False,
+    mask_outside: MaskOutsideOption = False,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Report embedding coverage of this dataset and which stored vectors are stale, and why.
+
+    Judged against the curated SigLIP 2 model and the region rule named here. Reads no
+    vector and no weights, and changes nothing; a stale vector stays stored.
+    """
+    extraction = _extraction(context_margin, min_side, no_square, mask_outside)
+    with opened_workspace(workspace) as service:
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        evidence = QualityService(service).assess_embeddings(
+            dataset.id, workspace_embedder(service).model, extraction
+        )
+    if json_out:
+        document(wire.embedding_evidence(evidence))
+        return
+    typer.echo(
+        f"Embedding evidence v{evidence.version}: {evidence.assets} asset(s), "
+        f"{evidence.assets_current} with a current vector, {evidence.assets_stale_only} with "
+        f"only stale ones, {evidence.assets_without} with none; "
+        f"{evidence.regions_current} of {evidence.regions_eligible} eligible region(s) current; "
+        f"{evidence.vectors_stale} of {evidence.vectors_stored} stored vector(s) stale."
+    )
+    table(
+        ["KEY", "KIND", "ASSET", "ANNOTATION", "REASON"],
+        [
+            [
+                one.key,
+                one.kind.value,
+                str(one.asset_id),
+                "-" if one.annotation_id is None else str(one.annotation_id),
+                one.reason.value,
+            ]
+            for one in evidence.stale
+        ],
+    )
+    if evidence.truncated:
+        note(f"{evidence.stale_total - len(evidence.stale)} more stale; --json has the count.")
 
 
 def _predictions(path: Path | None) -> SuspectPredictions:
