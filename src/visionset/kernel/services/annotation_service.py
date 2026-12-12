@@ -424,11 +424,14 @@ class AnnotationService:
             uow, {a.asset_id for a in proposed}, ignoring={a.id for a in outgoing}
         )
         reads = _AssetReads(uow)
+        entering = {a.asset_id for a in proposed}.difference(superseded)
+        judged_elsewhere = confirmed_elsewhere(uow, job, batch.id, entering, first_write=True)
         for index, annotation in enumerate(proposed):
             with _blaming(index):
                 _require_model_made(annotation)
                 if annotation.asset_id not in superseded:
                     _require_untouched(uow, job, annotation.asset_id)
+                    _require_not_judged_elsewhere(annotation.asset_id, judged_elsewhere)
                 _validate(annotation, schema)
                 require_geometry_on_asset(uow, annotation, reads)
                 _require_untagged(tagged, annotation)
@@ -1190,7 +1193,12 @@ def _require_outside_trunk(asset_ids: Iterable[UUID], trunk: frozenset[UUID]) ->
 
 
 def confirmed_elsewhere(
-    uow: UnitOfWork, job: AnnotationJob, batch_id: UUID, asset_ids: Collection[UUID]
+    uow: UnitOfWork,
+    job: AnnotationJob,
+    batch_id: UUID,
+    asset_ids: Collection[UUID],
+    *,
+    first_write: bool = False,
 ) -> frozenset[UUID]:
     """Those of ``asset_ids`` a confirmation in another batch protects from ``job``.
 
@@ -1206,16 +1214,24 @@ def confirmed_elsewhere(
     An unstamped one was seeded at approval or predates the stamp, so it is not
     a person's judgment of anything this job wrote. A tie, or a ``job`` with no
     stamp, protects.
+
+    ``first_write=True`` is the question for a frame ``job`` holds no model label
+    on (#1801). Only a batch still open counts: a completed one has promoted what
+    it judged, and a later correction may legitimately have emptied the frame. And
+    ``job``'s own stamp excuses nothing, since a person's delete here is a write
+    that says nothing about what the open batch judged.
     """
     held = uow.progress_held(asset_ids, progress=CONFIRMED_PROGRESS, outside_batch=batch_id)
     confirmations: dict[UUID, list[datetime | None]] = {}
     for each in held:
+        if first_write and each.batch_state in PROMOTABLE_STATES:
+            continue
         if each.touched_at is not None or each.batch_state in PROMOTABLE_STATES:
             confirmations.setdefault(each.asset_id, []).append(each.touched_at)
     return frozenset(
         asset_id
         for asset_id, stamps in confirmations.items()
-        if not _written_after(uow.asset_touched(job.id, asset_id), stamps)
+        if first_write or not _written_after(uow.asset_touched(job.id, asset_id), stamps)
     )
 
 
@@ -1223,6 +1239,14 @@ def _written_after(written: datetime | None, confirmations: Iterable[datetime | 
     return written is not None and all(
         confirmed is None or confirmed < written for confirmed in confirmations
     )
+
+
+def _require_not_judged_elsewhere(asset_id: UUID, judged: frozenset[UUID]) -> None:
+    if asset_id in judged:
+        raise AssetNotWritable(
+            f"asset {asset_id} was confirmed in another batch (annotated, under review or "
+            f"accepted there); a model's labels only enter an asset no other batch has judged"
+        )
 
 
 def _require_unconfirmed(asset_ids: Iterable[UUID], confirmed: frozenset[UUID]) -> None:

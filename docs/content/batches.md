@@ -505,6 +505,13 @@ job's record of when somebody last moved the frame (`touched_at`), which seeding
 open batch before that record existed (before 0.0.1b3) therefore reads as seeded until its batch
 completes.
 
+A model's **first** write is held to the same rule. A run, or the door behind it, refuses a bare
+frame that another batch **still open** holds `annotated`, `review_pending` or `accepted` by a
+person's confirmation (a completed batch has already promoted what it judged), and counts it in `assets_protected`: otherwise a label deleted in this batch lets a
+model's label land on a frame the other batch judged, and that batch would carry it to the trunk.
+This job's own earlier writes excuse nothing here (see
+[the decision](architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged.md)).
+
 A frame may sit in several open batches at once - `create` and `add_assets` do not refuse that,
 and this stays so: cutting overlapping batches is ordinary, and refusing it would push the same
 question onto membership instead. What the overlap must not do is let one batch delete the labels

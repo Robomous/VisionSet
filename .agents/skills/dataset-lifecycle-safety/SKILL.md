@@ -67,6 +67,10 @@ person confirmed in any other batch, open or completed — nor a seeded state it
 batch settled — except this job's own labels written after every such confirmation. Do not
 re-derive that rule; `confirmed_elsewhere` is its one implementation.
 
+A model's **first** write onto a bare frame is held to it as well (#1801): refused when another
+open batch holds the frame confirmed, with `first_write=True` so this job's own stamp excuses
+nothing and a completed batch does not count.
+
 Still not settled:
 
 - A **person** editing or deleting, in batch B, labels batch A already confirmed. Ordinary

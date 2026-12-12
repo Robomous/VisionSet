@@ -1549,7 +1549,7 @@ def _targets(
     replace_model_labels: bool,
 ) -> tuple[tuple[tuple[UUID, bool], ...], int]:
     """Every ``(asset, replacing)`` this run will reach, in a stable order, and
-    how many ``pre_labeled`` frames it passes over as confirmed.
+    how many frames it passes over as confirmed in another batch.
 
     Read off the job's own progress rather than off its batch's membership: a
     batch of any size is partitioned into several jobs, and only the one asked
@@ -1588,6 +1588,10 @@ def _targets(
             member_asset_ids_of(uow, ProjectService(workspace).require_dataset(uow, project_id))
             .intersection(replacing_ids)
             .union(confirmed_elsewhere(uow, job, batch_id, replacing_ids))
+        )
+        fresh_ids = [asset_id for asset_id, replacing in candidates if not replacing]
+        protected = protected.union(
+            confirmed_elsewhere(uow, job, batch_id, fresh_ids, first_write=True)
         )
         targets = tuple(
             (asset_id, replacing)

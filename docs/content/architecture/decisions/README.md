@@ -66,6 +66,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [A bulk confirmation is recorded as one](a-bulk-confirmation-is-recorded-as-one.md) | Confirming many pre-labeled frames unseen rides the per-frame `confirm` edge, never lands `accepted`, keeps the labels' model provenance, and marks each frame `bulk_confirmed` until its next move. |
+| [A model label never enters a frame another batch judged](a-model-label-never-enters-a-frame-another-batch-judged.md) | A model's first write onto a frame is refused while another batch holds it `annotated`, `review_pending` or `accepted`; this job's own earlier writes do not excuse it. |
 
 ## Three-dimensional labels
 
