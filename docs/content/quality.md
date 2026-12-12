@@ -400,13 +400,16 @@ already labeled opens `annotated` without anyone having looked again.
 asset id. With it, a frame occurrence of that source, and `unit_id` is the occurrence id: an asset
 shown at two occurrences is two units, and its labels are ground truth at each.
 
-**The protocol.** Every input is explicit: `metric` (only `box_iou` today), `iou_threshold` in
+**The protocol.** Every input is explicit: `metric` (`box_iou`, `mask_iou` or `polygon_iou`; the
+two pixel metrics count pixels, a polygon lit at pixel centres), `iou_threshold` in
 (0, 1], and an optional `min_confidence` in [0, 1]. Within each unit:
 
 1. A prediction scoring below `min_confidence`, or carrying no score when one is set, is listed in
    `below_confidence` and left out. A score equal to the minimum is kept.
-2. Geometry the metric does not measure - anything but a box under `box_iou`, and a box whose area
-   is not positive or is too large for two areas to be summed in floating point - is listed in
+2. Geometry the metric does not measure - anything but a box under `box_iou`, a mask under
+   `mask_iou` or a polygon under `polygon_iou`; a box whose area is not positive or is too large for
+   two areas to be summed in floating point; a mask with no foreground pixel; a polygon with no area
+   or too large to rasterize - is listed in
    `unsupported_annotations` or `unsupported_predictions`, never matched, never approximated, and
    never a miss or a false positive.
 3. Labels and predictions of the same class are paired greedily by descending IoU, then annotation

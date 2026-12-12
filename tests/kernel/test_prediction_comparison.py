@@ -298,7 +298,7 @@ def test_an_empty_comparison_scores_nothing() -> None:
         {"metric": "box_iou", "iou_threshold": float("nan")},
         {"metric": "box_iou", "iou_threshold": 0.5, "min_confidence": 1.5},
         {"metric": "box_iou", "iou_threshold": 0.5, "min_confidence": -0.1},
-        {"metric": "mask_iou", "iou_threshold": 0.5},
+        {"metric": "keypoint_oks", "iou_threshold": 0.5},
         {"iou_threshold": 0.5},
         {"metric": "box_iou"},
     ],
