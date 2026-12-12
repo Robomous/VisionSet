@@ -271,6 +271,9 @@ class BaselineComparison(BaseModel):
     deltas: tuple[MetricDelta, ...]
     #: Each headline score that fell by more than the tolerance, or went missing.
     regressions: tuple[str, ...]
+    #: Each arm measured on another model, revision, driver or precision than the baseline's:
+    #: its deltas compare two models, not one model against itself.
+    model_differences: tuple[str, ...] = ()
 
 
 class BenchmarkReport(BaseModel):
@@ -573,4 +576,35 @@ def compare_reports(
         tolerance=tolerance,
         deltas=tuple(deltas),
         regressions=tuple(regressions),
+        model_differences=_model_differences(baseline, current),
     )
+
+
+def _described(model: ModelRecord | None) -> str:
+    if model is None:
+        return "none"
+    return f"{model.model_id}@{model.revision} ({model.runtime}, {model.precision})"
+
+
+def _model_differences(baseline: BenchmarkReport, current: BenchmarkReport) -> tuple[str, ...]:
+    def models(report: BenchmarkReport) -> dict[tuple[str, str | None], ModelRecord | None]:
+        return {
+            (arm.arm, None if arm.seeded_with is None else arm.seeded_with.value): arm.model
+            for arm in report.arms
+        }
+
+    before, after = models(baseline), models(current)
+    found = []
+    for key in sorted(set(before) & set(after), key=lambda k: (k[0], k[1] or "")):
+        old, new = before[key], after[key]
+        fields = ("model_id", "revision", "runtime", "precision")
+        if (old is None) != (new is None) or (
+            old is not None
+            and new is not None
+            and any(getattr(old, f) != getattr(new, f) for f in fields)
+        ):
+            found.append(
+                f"{key[0]}[{key[1] or 'unseeded'}]: models differ, baseline "
+                f"{_described(old)} vs current {_described(new)}"
+            )
+    return tuple(found)

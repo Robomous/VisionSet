@@ -345,3 +345,52 @@ def test_bad_baselines_exit_2(tmp_path: Path) -> None:
     assert main(["compare", str(tmp_path), str(current)]) == 2
     stem = tmp_path / "current"
     assert main(["run", "--out", str(stem), "--baseline", str(current), *FLAGS]) == 2
+
+
+def test_compare_and_baseline_markdown_name_both_models_when_they_differ(tmp_path: Path) -> None:
+    from visionset.kernel.domain.sequence_benchmark import ModelRecord
+
+    base = _faked(arms=("detector",))
+    arm = base.arms[0]
+    assert arm.model is not None
+    upgraded = arm.model.model_copy(update={"revision": "newer", "precision": "fp16"})
+    current = base.model_copy(update={"arms": (arm.model_copy(update={"model": upgraded}),)})
+    assert isinstance(upgraded, ModelRecord)
+    _write(tmp_path / "base.json", report_json(base))
+    _write(tmp_path / "new.json", report_json(current))
+
+    assert (
+        main(
+            [
+                "compare",
+                str(tmp_path / "base.json"),
+                str(tmp_path / "new.json"),
+                "--out",
+                str(tmp_path / "cmp"),
+            ]
+        )
+        == 0
+    )
+    written = json.loads((tmp_path / "cmp.json").read_text())
+    (difference,) = written["model_differences"]
+    page = (tmp_path / "cmp.md").read_text()
+    for text in (difference, page):
+        assert "models differ" in text
+        assert f"{arm.model.model_id}@{arm.model.revision}" in text
+        assert f"{arm.model.model_id}@newer" in text and "fp16" in text
+    assert "not a like-for-like" in page
+
+    same = tmp_path / "same"
+    assert (
+        main(
+            [
+                "compare",
+                str(tmp_path / "base.json"),
+                str(tmp_path / "base.json"),
+                "--out",
+                str(same),
+            ]
+        )
+        == 0
+    )
+    assert "models differ" not in (tmp_path / "same.md").read_text()

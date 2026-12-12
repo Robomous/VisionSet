@@ -680,7 +680,22 @@ precision and admission verdict, the scores, frames scored, seed frames excluded
 counts. `--baseline` adds the delta of every headline score against an earlier report and exits 1
 when one falls by more than `--tolerance` (default 0) or goes missing. `compare` does the same for
 two existing reports. A report of another fixture, protocol or split is not comparable, and a
-malformed, non-finite or unknown-schema report exits 2.
+malformed, non-finite or unknown-schema report exits 2. When an arm's model id, revision,
+driver or precision differs from the baseline's, the comparison lists it under
+`model_differences`, naming both sides. Its deltas then compare two models and are not a
+like-for-like regression check. `compare --out <stem>` also writes the comparison as JSON and
+Markdown.
+
+### Limits
+
+- The leakage check matches frames by exact SHA-256 only. A re-encoded copy of a train frame in
+  an evaluation sequence would pass; catching it would need a perceptual hash.
+- Polygon scoring (`polygon_iou`) is covered only by kernel unit tests, because no arm returns
+  polygons.
+- The example-conditioned arm is not available
+  ([#1748](https://github.com/Robomous/VisionSet/issues/1748)) and is reported as such.
+- The detector arm's recall on the synthetic shapes is a limit of the fixture, not a measure of
+  the detector: a COCO detector has no class for a striped ellipse or a checkered square.
 
 ### Recorded numbers
 

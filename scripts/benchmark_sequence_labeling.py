@@ -853,11 +853,22 @@ def markdown(report: Any) -> str:
             seeded = "unseeded" if arm.seeded_with is None else arm.seeded_with.value
             lines.append(f"- {arm.arm} [{seeded}] {scored.geometry.value}: {cells}")
     if report.baseline is not None:
-        lines += ["", f"Against the baseline (tolerance {report.baseline.tolerance}):", ""]
-        lines += [f"- regression: {one}" for one in report.baseline.regressions] or [
-            "- no regression"
-        ]
+        lines += ["", *comparison_lines(report.baseline)]
     return "\n".join(lines) + "\n"
+
+
+def comparison_lines(comparison: Any) -> list[str]:
+    lines = [f"Against the baseline (tolerance {comparison.tolerance}):", ""]
+    if comparison.model_differences:
+        lines += [
+            "The models differ, so these deltas compare two models and are not a like-for-like "
+            "regression check:",
+            "",
+            *(f"- {one}" for one in comparison.model_differences),
+            "",
+        ]
+    lines += [f"- regression: {one}" for one in comparison.regressions] or ["- no regression"]
+    return lines
 
 
 def load_report(path: Path) -> Any:
@@ -934,6 +945,9 @@ def main(argv: list[str] | None = None) -> int:
     compare_cmd.add_argument("baseline", type=Path)
     compare_cmd.add_argument("current", type=Path)
     compare_cmd.add_argument("--tolerance", type=float, default=0.0)
+    compare_cmd.add_argument(
+        "--out", type=Path, help="also write the comparison as JSON and Markdown"
+    )
 
     from visionset.kernel.domain.sequence_benchmark import BenchmarkLeakage
     from visionset.kernel.errors import VisionSetError
@@ -944,6 +958,12 @@ def main(argv: list[str] | None = None) -> int:
             result = _comparison(
                 load_report(args.baseline), load_report(args.current), args.tolerance
             )
+            if args.out is not None:
+                args.out.parent.mkdir(parents=True, exist_ok=True)
+                Path(f"{args.out}.json").write_text(_dump(result.model_dump(mode="json")))
+                Path(f"{args.out}.md").write_text("\n".join(comparison_lines(result)) + "\n")
+            for one in result.model_differences:
+                print(f"note: {one}", file=sys.stderr)
             print(_dump(result.model_dump(mode="json")), end="")
             for one in result.regressions:
                 print(f"regression: {one}", file=sys.stderr)

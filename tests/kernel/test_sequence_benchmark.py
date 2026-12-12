@@ -27,6 +27,7 @@ from visionset.kernel.domain.sequence_benchmark import (
     BenchmarkSequence,
     BenchmarkSplit,
     FixtureRecord,
+    ModelRecord,
     ProtocolRecord,
     ScoredFrame,
     average_precision,
@@ -227,3 +228,32 @@ def test_compare_names_every_fall_and_refuses_another_fixture() -> None:
         compare_reports(_report(), _report(sha=8))
     with pytest.raises(ValueError, match="tolerance"):
         compare_reports(_report(), _report(), tolerance=2.0)
+
+
+def _with_model(report: BenchmarkReport, model_id: str, revision: str = "r1") -> BenchmarkReport:
+    arm = report.arms[0].model_copy(
+        update={
+            "model": ModelRecord(
+                model_id=model_id,
+                revision=revision,
+                runtime="sam",
+                precision="fp32",
+                admission="admitted",
+            )
+        }
+    )
+    return report.model_copy(update={"arms": (arm,)})
+
+
+def test_compare_says_plainly_when_the_models_differ() -> None:
+    tiny, small = _with_model(_report(), "sam-tiny"), _with_model(_report(recall=0.8), "sam-small")
+    compared = compare_reports(tiny, small)
+    (difference,) = compared.model_differences
+    assert "models differ" in difference
+    assert "sam-tiny@r1 (sam, fp32)" in difference and "sam-small@r1 (sam, fp32)" in difference
+    assert compared.regressions
+    assert compare_reports(tiny, _with_model(_report(), "sam-tiny")).model_differences == ()
+    (revised,) = compare_reports(tiny, _with_model(_report(), "sam-tiny", "r2")).model_differences
+    assert "sam-tiny@r2" in revised
+    (gone,) = compare_reports(tiny, _report()).model_differences
+    assert "current none" in gone
