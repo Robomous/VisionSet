@@ -66,6 +66,7 @@ from visionset.kernel.domain import (
     track_geometry_kind,
     track_proposal_matches,
 )
+from visionset.kernel.domain.annotation import ParameterValue
 from visionset.kernel.errors import (
     AnnotationAlreadyObserved,
     AnnotationNotAtOccurrence,
@@ -1307,12 +1308,21 @@ def _proposed_annotation(
         proposal_id=proposal.id,
         occurrence_id=frame.occurrence_id,
         algorithm=origin.algorithm,
-        parameters=origin.parameters.model_dump()
-        | {
-            "mode": origin.mode.value,
-            "minimum_confidence": origin.minimum_confidence,
-        },
+        parameters=_derivation_parameters(origin),
     )
+
+
+def _derivation_parameters(origin: TrackProposalOrigin) -> dict[str, ParameterValue]:
+    """The origin's settings as the flat scalars a derivation record holds."""
+    dumped = origin.parameters.model_dump()
+    gating = dumped.pop("gating", None)
+    flat: dict[str, ParameterValue] = dict(dumped)
+    if gating is not None:
+        flat.update({f"gating_{key}": value for key, value in gating.items()})
+    return flat | {
+        "mode": origin.mode.value,
+        "minimum_confidence": origin.minimum_confidence,
+    }
 
 
 def _require_unlabeled_since(uow: UnitOfWork, box: Annotation) -> None:
