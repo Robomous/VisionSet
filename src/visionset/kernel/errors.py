@@ -1031,6 +1031,27 @@ class ExampleNotEligible(VisionSetError):
     """
 
 
+class ExampleModelMismatch(VisionSetError):
+    """A bank's embeddings were made by another model, or another region rule, than the one asked.
+
+    A candidate is only comparable to an example embedded the same way. Nothing is
+    re-embedded to make them agree: ask with the bank's own model and extraction
+    rule, or rebuild the bank under the current ones.
+    """
+
+
+class ExampleBankNotEmbedded(VisionSetError):
+    """A class example bank holds no positive with a stored embedding to compare against.
+
+    Bank the positives again with an embedding model once their region vectors are
+    stored.
+    """
+
+
+class SuggestionCandidatesExceeded(VisionSetError):
+    """A suggestion request names more candidate regions than one call may score."""
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 

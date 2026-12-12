@@ -23,6 +23,7 @@ from visionset.kernel.services.dataset_service import DatasetService
 from visionset.kernel.services.depth_service import DepthService
 from visionset.kernel.services.embedding_service import EmbeddingService
 from visionset.kernel.services.example_bank_service import ExampleBankService
+from visionset.kernel.services.example_suggestion_service import ExampleSuggestionService
 from visionset.kernel.services.import_service import ImportService
 from visionset.kernel.services.inference_connection_service import InferenceConnectionService
 from visionset.kernel.services.ingest_service import IngestService
@@ -71,6 +72,7 @@ __all__ = [
     "DepthService",
     "EmbeddingService",
     "ExampleBankService",
+    "ExampleSuggestionService",
     "ImportService",
     "InferenceConnectionService",
     "IngestService",

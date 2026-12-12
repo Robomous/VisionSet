@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-190 codes, alphabetical.
+193 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -68,7 +68,9 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `EMPTY_RELEASE` | 409 | Publication was asked for on a dataset with nothing in it. | Nothing is in the dataset yet. Promote a completed batch with `promote_batch` (or `complete_batch` with `promote=true`), then publish. |  |
 | `ENTITY_ALREADY_EXISTS` | 500 | An insert collided with an existing primary key. |  |  |
 | `ENTITY_NOT_FOUND` | 500 | An operation addressed an entity id that is not in the store. |  |  |
+| `EXAMPLE_BANK_NOT_EMBEDDED` | 409 | A class example bank holds no positive with a stored embedding to compare against. |  |  |
 | `EXAMPLE_BANK_STALE` | 409 | A snapshot of a class example bank was asked while an entry's evidence has moved. |  |  |
+| `EXAMPLE_MODEL_MISMATCH` | 409 | A bank's embeddings were made by another model, or another region rule, than the one asked. |  |  |
 | `EXAMPLE_NOT_ELIGIBLE` | 409 | An example cannot be banked: no confirmation stands on its frame, or it is of another class. |  |  |
 | `EXPORT_BUDGET_EXCEEDED` | 409 | An export that runs a recipe would write more than its budget allows. | Lower variants_per_asset in the recipe, or raise VISIONSET_EXPORT_MAX_FILES or VISIONSET_EXPORT_MAX_BYTES. |  |
 | `EXPORT_BUDGET_INVALID` | 500 | ``VISIONSET_EXPORT_MAX_FILES`` or ``VISIONSET_EXPORT_MAX_BYTES`` is not a positive integer. |  |  |
@@ -168,6 +170,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `SOURCE_NOT_FOUND` | 404 | A source id does not belong to the project or workspace it was used in. |  |  |
 | `SOURCE_NOT_SEQUENCE` | 422 | A track was asked of a source that is not a sequence. |  |  |
 | `STALE_WRITE` | 409 | Something moved between the caller's read and the caller's write. |  |  |
+| `SUGGESTION_CANDIDATES_EXCEEDED` | 422 | A suggestion request names more candidate regions than one call may score. |  |  |
 | `THUMBNAIL_NOT_CACHED` | 404 | No preview has been rendered for this asset. | Call `backfill_thumbnails` for this project to render the missing previews, or ask for `full=true` to read the original bytes. |  |
 | `TOKEN_NAME_TAKEN` | 409 | Another token in this workspace already uses that name. |  |  |
 | `TOKEN_NOT_FOUND` | 404 | No API token with that id or name lives in this workspace. |  |  |

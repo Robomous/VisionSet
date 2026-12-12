@@ -145,7 +145,13 @@
     "EntityNotFound": [
       "VisionSetError"
     ],
+    "ExampleBankNotEmbedded": [
+      "VisionSetError"
+    ],
     "ExampleBankStale": [
+      "VisionSetError"
+    ],
+    "ExampleModelMismatch": [
       "VisionSetError"
     ],
     "ExampleNotEligible": [
@@ -451,6 +457,9 @@
     "StaleWrite": [
       "VisionSetError"
     ],
+    "SuggestionCandidatesExceeded": [
+      "VisionSetError"
+    ],
     "ThumbnailNotCached": [
       "VisionSetError"
     ],
@@ -658,7 +667,9 @@
     "EmptyRelease": "EMPTY_RELEASE",
     "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
     "EntityNotFound": "ENTITY_NOT_FOUND",
+    "ExampleBankNotEmbedded": "EXAMPLE_BANK_NOT_EMBEDDED",
     "ExampleBankStale": "EXAMPLE_BANK_STALE",
+    "ExampleModelMismatch": "EXAMPLE_MODEL_MISMATCH",
     "ExampleNotEligible": "EXAMPLE_NOT_ELIGIBLE",
     "ExportBudgetExceeded": "EXPORT_BUDGET_EXCEEDED",
     "ExportBudgetInvalid": "EXPORT_BUDGET_INVALID",
@@ -758,6 +769,7 @@
     "SourceNotFound": "SOURCE_NOT_FOUND",
     "SourceNotSequence": "SOURCE_NOT_SEQUENCE",
     "StaleWrite": "STALE_WRITE",
+    "SuggestionCandidatesExceeded": "SUGGESTION_CANDIDATES_EXCEEDED",
     "ThumbnailNotCached": "THUMBNAIL_NOT_CACHED",
     "TokenNameTaken": "TOKEN_NAME_TAKEN",
     "TokenNotFound": "TOKEN_NOT_FOUND",
@@ -998,6 +1010,18 @@
         "check": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "ExampleBankCheck"},
         "remove": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}, {"annotation": "Sequence[PositiveExampleRef]", "default": "()", "kind": "KEYWORD_ONLY", "name": "positives"}, {"annotation": "Sequence[NegativeExample]", "default": "()", "kind": "KEYWORD_ONLY", "name": "negatives"}], "returns": "ExampleBank"},
         "snapshot": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "ExampleBank"}
+      }
+    },
+    "ExampleSuggestionService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "suggest": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "ProposalOrigin", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "origin"}, {"annotation": "ExampleBank", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "bank"}, {"annotation": "Sequence[Geometry]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "candidates"}, {"annotation": "float", "default": null, "kind": "KEYWORD_ONLY", "name": "min_score"}, {"annotation": "EmbeddingModel", "default": null, "kind": "KEYWORD_ONLY", "name": "model"}, {"annotation": "EmbeddingProvider", "default": null, "kind": "KEYWORD_ONLY", "name": "provider"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "KEYWORD_ONLY", "name": "extraction"}], "returns": "ExampleSuggestions"}
       }
     },
     "FinishedBatch": {

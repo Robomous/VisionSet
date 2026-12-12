@@ -1413,6 +1413,62 @@ never mix.
   `EXAMPLE_BANK_STALE`. `remove` is the only way an entry leaves, and refreshing an edited positive
   is a `remove` then an `add`.
 
+### Suggesting objects from class examples
+
+`ExampleSuggestionService.suggest` (SDK and kernel only; no REST, CLI or MCP surface yet) scores
+the candidate regions a detector found on one asset against a class bank
+([the decision](architecture/decisions/examples-re-rank-and-gate-a-detectors-candidates.md)). The
+detector localizes; the bank decides which candidates are kept and in what order. Nothing is
+written: the answer is values, and a suggestion becomes a label only through `ProposalService.accept`.
+
+- **The call.** The `origin` the detector's candidates were made against (it names the asset and the
+  schema version, and the ids of the returned proposals are derived from it), a frozen `ExampleBank`
+  snapshot, the candidate geometries, a required `min_score`, the `EmbeddingModel` and
+  `RegionExtraction` the bank's positives were embedded with, and an `EmbeddingProvider`. It
+  re-reads the bank and raises `EXAMPLE_BANK_STALE` when an entry's evidence moved or the bank is
+  no longer the snapshot's.
+- **Same model, same rule, or refused.** Every positive's recorded model id, revision and
+  preprocessing hash must equal `model`, and its key must be the one `extraction` produces;
+  otherwise `EXAMPLE_MODEL_MISMATCH` is raised before anything is embedded. Bank vectors are never
+  re-embedded. A bank with no positive holding an embedding refuses with
+  `EXAMPLE_BANK_NOT_EMBEDDED`.
+- **Candidates.** At most `MAXIMUM_SUGGESTION_CANDIDATES` (100) per call, else
+  `SUGGESTION_CANDIDATES_EXCEEDED`. A repeated geometry, a shape the class does not admit in the
+  pinned schema, a region outside the asset and one with no pixels to crop are discarded and
+  counted. The rest are cropped by `region_crop` under `extraction` and embedded in one request;
+  nothing is stored.
+- **The score** is `max_positive_cosine_less_negative_excess`: `p` is the greatest cosine
+  similarity to a banked positive and `n` the greatest to a banked negative that has a region. The
+  score is `p` with no such negative, else `p - max(0, n - p)`, clamped to `[0, 1]` and rounded to
+  six decimals. **It is a similarity, not a probability, and it is not calibrated.** There is no
+  default threshold: a candidate scoring below `min_score` is dropped and counted. A whole-frame
+  negative has no region and is counted, not used.
+- **Ranking** is the score descending, then the top and left of the region's crop window, then the
+  hash of its geometry. No clock or randomness is read, so the same inputs give the same order.
+- **Never its own examples.** A bank entry, of either polarity, on the asset being scored or whose
+  asset has the origin's content hash is held out of the comparison by construction and counted in
+  `entries_excluded_same_asset`; otherwise a labeled asset would match its own label at about 1.0.
+  When that leaves no positive, the call refuses with `EXAMPLE_BANK_NOT_EMBEDDED`. Positives with no
+  embedding are skipped and counted in `positives_without_embedding`.
+- **A checked bank.** The passed bank must carry the revision of its own contents, and the stored
+  bank is read again inside one read snapshot and must have that revision, else
+  `EXAMPLE_BANK_STALE`; the stored bank is what is scored and recorded. A positive's vector is
+  read afterwards, so a vector that vanishes in that window is `EMBEDDING_NOT_FOUND` or
+  `WORKSPACE_CORRUPT`, never a silent skip. A vector of another dimension than the bank's is
+  `EXAMPLE_MODEL_MISMATCH`.
+- **Shape only.** A candidate is filtered by its shape against the pinned class. Keypoint count,
+  skeleton and attributes are not checked, so accepting a suggestion may still be refused.
+- **Provenance.** An accepted suggestion is an ordinary model label whose `confidence` is the bank
+  score and whose origin is the detector's; the bank revision and the embedding model are in the
+  suggestion record only, not on the label. Accepting both the detector's own proposal and the
+  suggestion for the same geometry writes the box twice, since the confidence is part of the id; the
+  caller picks one.
+- **The record** (`ExampleSuggestions`) holds the aggregation name, `min_score`, the bank revision,
+  the model identity, the extraction hash, the counts (candidates, each discard, embedded, below
+  `min_score`, kept, positives and negatives compared) and, per suggestion, the best positive's
+  occurrence, annotation and asset content hash with its similarity and the best negative
+  similarity. Each suggestion's `Proposal` carries the score as `confidence`.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.
