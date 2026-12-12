@@ -246,7 +246,7 @@ def test_the_entry_points_ship_so_the_command_and_the_plugins_exist(
 def test_nothing_enormous_came_along_for_the_ride(names: list[str]) -> None:
     for name in names:
         assert not any(part in name for part in FORBIDDEN), name
-        assert not name.endswith(FORBIDDEN_SUFFIXES), name
+        assert not name.lower().endswith(FORBIDDEN_SUFFIXES), name
 
 
 def test_the_wheel_stays_under_its_ceiling() -> None:
