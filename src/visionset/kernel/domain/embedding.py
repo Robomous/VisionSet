@@ -64,8 +64,11 @@ MAX_EMBEDDING_SUBJECTS: Final = 10_000
 EMBEDDING_TOLERANCE: Final = 1e-5
 """How far two vectors of one key may differ per component and still be the same embedding.
 
-The repeat-parity bound the repository's scripts hold a model to. The service itself is
-exact: a key already stored is reused, never recomputed and compared.
+Used as an absolute and as a relative bound at once, ``|a - b| <= tol + tol * |b|`` (the
+rule of ``numpy.isclose``), so vectors are not assumed to be normalised: a component of
+magnitude 100 may differ by 1e-3. The absolute term is the repeat-parity bound the
+repository's scripts hold a model to. The service itself is exact: a key already stored is
+reused, never recomputed and compared.
 """
 
 _PINNED_REVISION: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -215,9 +218,13 @@ def region_embedding_key(
 def embeddings_within_tolerance(
     left: EmbeddingVector, right: EmbeddingVector, *, tolerance: float = EMBEDDING_TOLERANCE
 ) -> bool:
-    """Whether two vectors have one dimension and no component further apart than ``tolerance``."""
+    """Whether two vectors have one dimension and every component is within ``tolerance``.
+
+    Absolute plus relative to ``right``: ``|a - b| <= tolerance + tolerance * |b|``.
+    """
     return left.dimension == right.dimension and all(
-        abs(a - b) <= tolerance for a, b in zip(left.values, right.values, strict=True)
+        abs(a - b) <= tolerance + tolerance * abs(b)
+        for a, b in zip(left.values, right.values, strict=True)
     )
 
 
@@ -358,6 +365,7 @@ class EmbeddingStatus(StrEnum):
 
 class EmbeddingExclusion(StrEnum):
     NOT_CONFIRMED = "not_confirmed"
+    NO_PIXELS = "no_pixels"
 
 
 class EmbeddingOutcome(BaseModel):

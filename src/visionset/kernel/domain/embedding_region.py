@@ -16,14 +16,16 @@ Resizing and normalising stay the driver's, declared by the model's ``preprocess
 
 **The window.** The geometry's extent grows by ``context_margin`` of its own width and
 height on each side, then to at least ``min_side`` pixels, then to a square when
-``square``. It is rounded outwards to whole pixels and kept inside the asset by sliding it
-inward, and only shrunk when it is larger than the asset, so a region at an edge keeps
-its size where the asset allows it. An asset smaller than a square window leaves the
+``square``, each time around the same centre. That span is rounded outwards to whole pixels,
+and the window is then slid inward to sit inside the asset, shrunk only when it is larger than
+the asset, so a region at an edge keeps its size where the asset allows it, though the slide can
+move the rounded edges. An asset smaller than a square window leaves the
 window non-square; the driver pads.
 
 **The mask** is the pixels of an area geometry (box, rotated box, polygon, mask), lit at
 pixel centres as :func:`~visionset.kernel.domain.raster_mask.rasterize_rings` does.
-Keypoints and polylines enclose no area, so they never carry one.
+Keypoints and polylines enclose no area, so they never carry one, and their unlabeled
+vertices (visibility 0) are not part of the extent.
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from visionset.kernel.domain.geometry import (
     ObbGeometry,
     PolygonGeometry,
     PolylineGeometry,
+    VertexVisibility,
     mask_enclosing_box,
     mask_fits_asset,
     mask_runs,
@@ -110,25 +113,36 @@ def region_crop(
             mask of another size than the asset, or a window too large to mask.
     """
     x0, y0, x1, y1 = _extent(geometry, width, height)
-    pad_x = (x1 - x0) * extraction.context_margin
-    pad_y = (y1 - y0) * extraction.context_margin
-    centre_x, centre_y = (x0 + x1) / 2, (y0 + y1) / 2
-    span_x = max(round(x1 - x0 + 2 * pad_x, _ROUNDING_DIGITS), float(extraction.min_side))
-    span_y = max(round(y1 - y0 + 2 * pad_y, _ROUNDING_DIGITS), float(extraction.min_side))
+    margin = extraction.context_margin
+    wanted_x = _wanted(x0 - (x1 - x0) * margin, x1 + (x1 - x0) * margin, extraction.min_side)
+    wanted_y = _wanted(y0 - (y1 - y0) * margin, y1 + (y1 - y0) * margin, extraction.min_side)
     if extraction.square:
-        span_x = span_y = max(span_x, span_y)
-    size_x, start_x = _axis(centre_x, span_x, width)
-    size_y, start_y = _axis(centre_y, span_y, height)
+        side = max(wanted_x[1] - wanted_x[0], wanted_y[1] - wanted_y[0])
+        wanted_x, wanted_y = _widened(wanted_x, side), _widened(wanted_y, side)
+    size_x, start_x = _axis(wanted_x, width)
+    size_y, start_y = _axis(wanted_y, height)
     runs = None
     if extraction.mask_outside:
         runs = _mask_runs(geometry, start_x, start_y, size_x, size_y)
     return RegionCrop(start_x, start_y, size_x, size_y, runs)
 
 
-def _axis(centre: float, span: float, limit: int) -> tuple[int, int]:
-    size = min(ceil(span), limit)
-    start = min(max(floor(centre - size / 2), 0), limit - size)
-    return size, start
+def _wanted(low: float, high: float, min_side: int) -> tuple[float, float]:
+    return _widened((low, high), max(high - low, float(min_side)))
+
+
+def _widened(span: tuple[float, float], side: float) -> tuple[float, float]:
+    centre = (span[0] + span[1]) / 2
+    return (
+        round(min(span[0], centre - side / 2), _ROUNDING_DIGITS),
+        round(max(span[1], centre + side / 2), _ROUNDING_DIGITS),
+    )
+
+
+def _axis(span: tuple[float, float], limit: int) -> tuple[int, int]:
+    start = floor(span[0])
+    size = min(ceil(span[1]) - start, limit)
+    return size, min(max(start, 0), limit - size)
 
 
 def _extent(geometry: Geometry, width: int, height: int) -> tuple[float, float, float, float]:
@@ -137,8 +151,10 @@ def _extent(geometry: Geometry, width: int, height: int) -> tuple[float, float, 
             return geometry.x, geometry.y, geometry.x + geometry.width, geometry.y + geometry.height
         case ObbGeometry():
             return _bounds(obb_corners(geometry))
-        case PolygonGeometry() | PolylineGeometry() | KeypointsGeometry():
+        case PolygonGeometry():
             return _bounds(geometry.points)
+        case PolylineGeometry() | KeypointsGeometry():
+            return _bounds(_placed(geometry.points, geometry.visibility))
         case MaskGeometry():
             if not mask_fits_asset(geometry, width=width, height=height):
                 raise EmbeddingInvalid(
@@ -154,7 +170,21 @@ def _extent(geometry: Geometry, width: int, height: int) -> tuple[float, float, 
             )
 
 
+def _placed(
+    points: Sequence[tuple[float, float]], visibility: Sequence[VertexVisibility] | None
+) -> list[tuple[float, float]]:
+    if visibility is None:
+        return list(points)
+    return [
+        point
+        for point, state in zip(points, visibility, strict=True)
+        if state is not VertexVisibility.UNLABELED
+    ]
+
+
 def _bounds(points: Sequence[tuple[float, float]]) -> tuple[float, float, float, float]:
+    if not points:
+        raise EmbeddingInvalid("a region with no labeled vertex has no pixels to embed")
     xs = [point[0] for point in points]
     ys = [point[1] for point in points]
     return min(xs), min(ys), max(xs), max(ys)

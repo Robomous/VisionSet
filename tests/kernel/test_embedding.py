@@ -16,6 +16,7 @@ from visionset.kernel import (
     AnnotationNotAtOccurrence,
     AnnotationNotFound,
     AssetNotFound,
+    BatchNotFound,
     EmbeddingInvalid,
     EmbeddingNotFound,
     ProjectNotFound,
@@ -30,7 +31,6 @@ from visionset.kernel.domain import (
     Annotation,
     Asset,
     AssetProgress,
-    AssetTarget,
     BboxGeometry,
     ClassificationGeometry,
     Cuboid3DGeometry,
@@ -50,7 +50,6 @@ from visionset.kernel.domain import (
     PointCloudMetadata,
     Polyline3DGeometry,
     RegionExtraction,
-    RegionTarget,
     Source,
     SourceKind,
     Track,
@@ -59,6 +58,7 @@ from visionset.kernel.domain import (
     decode_embedding,
     embeddings_within_tolerance,
     encode_embedding,
+    mask_from_bitmap,
     region_crop,
     region_embedding_key,
 )
@@ -187,7 +187,11 @@ class Rig:
         jobs.start(job.id)
         for step in steps:
             jobs.mark(job.id, asset_id, step)
+        self.batch_id = batch.id
         return job.id
+
+    def settle(self) -> None:
+        BatchService(self.workspace).finish(self.batch_id)
 
     def annotate(self, asset_id: UUID, provenance: str = "human") -> Annotation:
         with self.workspace.unit_of_work() as uow:
@@ -802,21 +806,62 @@ def test_only_excluded_subjects_never_reach_the_provider(rig: Rig) -> None:
 
 
 @pytest.mark.parametrize(
-    "steps",
+    ("labeled_first", "steps"),
     [
-        (),
-        (AssetProgress.SKIPPED,),
-        (AssetProgress.UNANNOTATED,),
+        (True, ()),
+        (False, (AssetProgress.SKIPPED,)),
+        (False, (AssetProgress.UNANNOTATED,)),
+        (True, (AssetProgress.SKIPPED,)),
     ],
-    ids=["seeded-not-moved", "skipped", "untouched"],
+    ids=["seeded-annotated-not-moved", "skipped", "untouched", "skipped-after-seeding"],
 )
-def test_assets_nobody_confirmed_are_not_eligible(rig: Rig, steps) -> None:
+def test_assets_nobody_confirmed_are_not_eligible(rig: Rig, labeled_first, steps) -> None:
+    label = rig.annotate(rig.second.id) if labeled_first else None
     rig.move(rig.second.id, *steps)
-    loose = rig.annotate(rig.second.id)
+    label = label or rig.annotate(rig.second.id)
 
-    report = rig.embed([EmbeddingSubject.of_region(loose.id)])
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
 
     assert report.outcomes[0].status is EmbeddingStatus.EXCLUDED
+
+
+def test_a_confirmation_a_completed_batch_settled_counts_without_a_stamp(rig: Rig) -> None:
+    label = rig.annotate(rig.second.id)
+    rig.move(rig.second.id)
+    rig.settle()
+
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+
+    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
+
+
+def test_a_person_moving_the_asset_is_a_confirmation(rig: Rig) -> None:
+    label = rig.annotate(rig.second.id)
+    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
+
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+
+    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
+
+
+def test_a_later_write_in_another_batch_withdraws_an_older_confirmation(rig: Rig) -> None:
+    label = rig.annotate(rig.second.id)
+    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
+    rig.move(rig.second.id, AssetProgress.SKIPPED)
+
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+
+    assert report.outcomes[0].status is EmbeddingStatus.EXCLUDED
+
+
+def test_a_confirmation_newer_than_the_other_batchs_write_stands(rig: Rig) -> None:
+    label = rig.annotate(rig.second.id)
+    rig.move(rig.second.id, AssetProgress.SKIPPED)
+    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
+
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+
+    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
 
 
 def test_a_pre_labeled_asset_is_not_eligible_until_a_person_confirms_it(rig: Rig) -> None:
@@ -852,12 +897,42 @@ def test_a_pre_labeled_asset_is_not_eligible_until_a_person_confirms_it(rig: Rig
     assert after.outcomes[0].status is EmbeddingStatus.COMPUTED
 
 
-def test_a_model_label_on_a_confirmed_asset_is_eligible(rig: Rig) -> None:
-    label = rig.annotate(rig.first.id, "model")
+def test_a_model_label_written_after_a_completed_confirmation_is_excluded(rig: Rig) -> None:
+    from visionset.kernel.services import AnnotationService
 
-    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+    confirmed = rig.annotate(rig.second.id)
+    rig.move(rig.second.id, AssetProgress.UNANNOTATED, AssetProgress.ANNOTATED)
+    rig.settle()
+    batches = BatchService(rig.workspace)
+    jobs = JobService(rig.workspace)
+    with rig.workspace.unit_of_work() as uow:
+        uow.annotations.delete(confirmed.id)
+    batch = batches.create(rig.project.id, "again", [rig.second.id])
+    batches.approve(batch.id)
+    batches.start(batch.id)
+    job = batches.jobs(batch.id)[0]
+    jobs.start(job.id)
+    (label,) = AnnotationService(rig.workspace).enter_unreviewed(
+        job.id,
+        [
+            Annotation(
+                asset_id=rig.second.id,
+                label_class="sign",
+                schema_version=1,
+                geometry=_box(),
+                provenance="model",
+                model_ref="acme/det@abc",
+            )
+        ],
+    )
+    subject = EmbeddingSubject.of_region(label.id)
 
-    assert report.outcomes[0].status is EmbeddingStatus.COMPUTED
+    unreviewed = rig.embed([subject])
+    jobs.mark(job.id, rig.second.id, AssetProgress.ANNOTATED)
+    reviewed = rig.embed([subject])
+
+    assert unreviewed.outcomes[0].status is EmbeddingStatus.EXCLUDED
+    assert reviewed.outcomes[0].status is EmbeddingStatus.COMPUTED
 
 
 def test_a_whole_asset_is_embedded_whether_or_not_it_was_confirmed(rig: Rig) -> None:
@@ -993,43 +1068,111 @@ def test_another_model_or_rule_makes_a_vector_stale(rig: Rig) -> None:
     assert sorted(i.current for i in under_rule) == [False, True]
 
 
-def test_the_tolerance_is_declared_and_compared_per_component() -> None:
-    base = EmbeddingVector.of([1.0, -2.0, 0.5])
+def test_the_tolerance_is_absolute_plus_relative() -> None:
+    base = EmbeddingVector.of([1.0, -2.0, 100.0])
+
+    def shifted(delta: float) -> EmbeddingVector:
+        return EmbeddingVector.of([1.0 + delta, -2.0, 100.0])
 
     assert EMBEDDING_TOLERANCE == 1e-5
-    assert embeddings_within_tolerance(base, EmbeddingVector.of([1.0 + 5e-6, -2.0, 0.5 - 5e-6]))
-    assert not embeddings_within_tolerance(base, EmbeddingVector.of([1.0, -2.0, 0.5 + 1e-4]))
+    assert embeddings_within_tolerance(shifted(1.9e-5), base)
+    assert not embeddings_within_tolerance(shifted(2.2e-5), base)
+    assert embeddings_within_tolerance(EmbeddingVector.of([1.0, -2.0, 100.0 + 9e-4]), base)
+    assert not embeddings_within_tolerance(EmbeddingVector.of([1.0, -2.0, 100.0 + 1.2e-3]), base)
     assert not embeddings_within_tolerance(base, EmbeddingVector.of([1.0, -2.0]))
-    assert embeddings_within_tolerance(base, EmbeddingVector.of([1.1, -2.0, 0.5]), tolerance=0.2)
+    assert embeddings_within_tolerance(shifted(0.1), base, tolerance=0.2)
 
 
-def test_identical_inputs_reproduce_the_vector_within_the_tolerance(rig: Rig) -> None:
+@pytest.mark.parametrize(("offset", "same"), [(0.9e-5, True), (3e-5, False)])
+def test_a_recomputed_vector_is_judged_by_the_declared_tolerance(
+    rig: Rig, offset: float, same: bool
+) -> None:
+    class Offset(FakeProvider):
+        def __init__(self, by: float) -> None:
+            super().__init__()
+            self.by = by
+
+        def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+            for key in request.expected_keys():
+                yield EmbeddingResult(
+                    key, EmbeddingVector.of(v + self.by for v in (0.25, 0.5, 0.75, 1.0))
+                )
+
     subject = EmbeddingSubject.of_region(rig.boxes[0].id)
-    first = rig.service.read(rig.project.id, rig.first.id, rig.embed([subject]).outcomes[0].key)
-    rig.provider = FakeProvider()
+    other = MODEL.model_copy(update={"revision": REV2})
+    rig.provider = Offset(0.0)
+    first = rig.embed([subject], MODEL).outcomes[0].key
+    rig.provider = Offset(offset)
+    second = rig.embed([subject], other).outcomes[0].key
+
+    left = rig.service.read(rig.project.id, rig.first.id, first)
+    right = rig.service.read(rig.project.id, rig.first.id, second)
+
+    assert left != right or offset == 0
+    assert embeddings_within_tolerance(right, left) is same
+
+
+def test_embed_confirmed_reports_a_region_without_pixels_and_embeds_the_rest(rig: Rig) -> None:
+    empty = mask_from_bitmap(bytes(400), height=20, width=20)
     with rig.workspace.unit_of_work() as uow:
-        stored = uow.embeddings.for_asset(rig.first.id)
-    assert len(stored) == 1
-
-    fresh = next(iter(FakeProvider().embed(_one_region_request(rig, stored[0].key))))
-
-    assert embeddings_within_tolerance(first, fresh.vector)
-
-
-def _one_region_request(rig: Rig, key: str) -> EmbeddingRequest:
-    crop = region_crop(_box(1.0), width=20, height=20, extraction=EXTRACTION)
-    return EmbeddingRequest(
-        model=MODEL,
-        assets=(
-            AssetTarget(
+        broken = uow.annotations.add(
+            Annotation(
                 asset_id=rig.first.id,
-                content_hash=rig.first.content_hash,
-                asset_key=None,
-                regions=(
-                    RegionTarget(
-                        EmbeddingKey(key), rig.boxes[0].id, rig.occurrences[0], _box(1.0), crop
-                    ),
-                ),
-            ),
-        ),
+                label_class="sign",
+                schema_version=1,
+                geometry=empty,
+                provenance="human",
+            )
+        )
+
+    report = rig.service.embed_confirmed(
+        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
     )
+
+    assert (report.computed, report.excluded) == (3, 1)
+    (bad,) = [o for o in report.outcomes if o.status is EmbeddingStatus.EXCLUDED]
+    assert bad.subject.annotation_id == broken.id and bad.key is None
+    assert bad.reason is EmbeddingExclusion.NO_PIXELS
+
+
+def test_embed_confirmed_makes_its_requests_in_turns(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("visionset.kernel.services.embedding_service.MAX_EMBEDDING_SUBJECTS", 2)
+
+    report = rig.service.embed_confirmed(
+        rig.project.id, MODEL, rig.provider, asset_ids=[rig.first.id]
+    )
+
+    assert report.computed == 3 and len(rig.provider.requests) == 2
+    assert [o.subject.annotation_id for o in report.outcomes] == [
+        *(box.id for box in rig.boxes),
+        rig.loose.id,
+    ]
+
+
+def test_embed_confirmed_refuses_the_batch_of_another_project(rig: Rig) -> None:
+    other = ProjectService(rig.workspace).create("other")
+    foreign = BatchService(rig.workspace).create(other.id, "foreign")
+
+    with pytest.raises(BatchNotFound):
+        rig.service.embed_confirmed(rig.project.id, MODEL, rig.provider, batch_id=foreign.id)
+    assert rig.provider.requests == []
+
+
+def test_a_batch_cut_over_a_promoted_model_label_holds_it_unreviewed(rig: Rig) -> None:
+    label = rig.annotate(rig.second.id, "model")
+    rig.move(rig.second.id, AssetProgress.ANNOTATED)
+    rig.settle()
+    batches = BatchService(rig.workspace)
+    again = batches.create(rig.project.id, "again", [rig.second.id])
+    batches.approve(again.id)
+    batches.start(again.id)
+    (job,) = batches.jobs(again.id)
+    assert (
+        JobService(rig.workspace).get(job.id).progress[rig.second.id] is AssetProgress.PRE_LABELED
+    )
+
+    report = rig.embed([EmbeddingSubject.of_region(label.id)])
+
+    assert report.outcomes[0].status is EmbeddingStatus.EXCLUDED

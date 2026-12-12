@@ -39,6 +39,7 @@ from visionset.kernel.domain import (
     THREE_DIMENSIONAL_GEOMETRIES,
     Annotation,
     Asset,
+    AssetProgress,
     AssetTarget,
     EmbeddingExclusion,
     EmbeddingKey,
@@ -52,6 +53,7 @@ from visionset.kernel.domain import (
     EmbeddingSubjectKind,
     EmbeddingVector,
     GeometryType,
+    ProgressHeld,
     RegionExtraction,
     RegionTarget,
     StoredEmbedding,
@@ -77,6 +79,8 @@ from visionset.kernel.ports import EmbeddingProvider, UnitOfWork
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NO_BATCH = UUID(int=0)
+
+_PROGRESS_CHUNK = 500
 
 _NO_REGION_GEOMETRIES = THREE_DIMENSIONAL_GEOMETRIES | {GeometryType.CLASSIFICATION_TAG}
 
@@ -175,9 +179,11 @@ class EmbeddingService:
 
         Name the assets, or a batch and so its members; not both. Assets nobody confirmed,
         and assets that are not images, are left out rather than reported, as are
-        annotations with no region of pixels (tags, 3D). The report lists the regions
-        embedded, in asset order and then annotation order, and is empty when there are
-        none. Requests past ``MAX_EMBEDDING_SUBJECTS`` are made in turns.
+        annotations with no region by kind (tags, 3D). A region that has no pixels to crop
+        (an empty mask, a mask of another size than its asset, an asset with no recorded
+        size, no labeled vertex) is reported ``excluded`` with ``no_pixels`` and does not stop
+        the rest. The report lists the regions in asset order and then annotation order, and is
+        empty when there are none. Requests past ``MAX_EMBEDDING_SUBJECTS`` are made in turns.
 
         Raises:
             EmbeddingInvalid: neither or both of ``asset_ids`` and ``batch_id``, or
@@ -192,18 +198,38 @@ class EmbeddingService:
             wanted = self._members(uow, project_id, asset_ids, batch_id)
             images = [a.id for a in wanted if a.modality == "image"]
             confirmed = _confirmed(uow, images)
-            subjects = [
-                EmbeddingSubject.of_region(annotation.id)
+            by_id = {asset.id: asset for asset in wanted}
+            found = [
+                (
+                    EmbeddingSubject.of_region(annotation.id),
+                    asset_id,
+                    _has_pixels(by_id[asset_id], annotation, extraction),
+                )
                 for asset_id in images
                 if asset_id in confirmed
                 for annotation in uow.annotations.list(asset_id)
                 if annotation.geometry.type not in _NO_REGION_GEOMETRIES
             ]
-        outcomes: list[EmbeddingOutcome] = []
+        subjects = [subject for subject, _, has_pixels in found if has_pixels]
+        done: dict[EmbeddingSubject, EmbeddingOutcome] = {}
         for start in range(0, len(subjects), MAX_EMBEDDING_SUBJECTS):
             chunk = subjects[start : start + MAX_EMBEDDING_SUBJECTS]
-            outcomes.extend(self.embed(project_id, chunk, model, provider, extraction).outcomes)
-        return EmbeddingReport(outcomes=tuple(outcomes))
+            for outcome in self.embed(project_id, chunk, model, provider, extraction).outcomes:
+                done[outcome.subject] = outcome
+        return EmbeddingReport(
+            outcomes=tuple(
+                done[subject]
+                if has_pixels
+                else EmbeddingOutcome(
+                    subject=subject,
+                    asset_id=asset_id,
+                    key=None,
+                    status=EmbeddingStatus.EXCLUDED,
+                    reason=EmbeddingExclusion.NO_PIXELS,
+                )
+                for subject, asset_id, has_pixels in found
+            )
+        )
 
     def list(self, project_id: UUID, asset_id: UUID) -> tuple[StoredEmbedding, ...]:
         """Every embedding the asset carries, current or stale, oldest first.
@@ -562,20 +588,57 @@ def _region(
 
 
 def _confirmed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
-    """Those of ``asset_ids`` a person has confirmed, in any batch.
+    """Those of ``asset_ids`` a person confirmed and nobody has written to since.
 
-    The reading of ``annotation_service.confirmed_elsewhere`` without a job to excuse: some
-    job holds the asset at a ``CONFIRMED_PROGRESS`` state that a person moved it to (its move
-    is stamped) or that its batch's completion settled. ``pre_labeled`` and ``skipped`` are
-    not confirmations, and a state seeded at approval and never moved is nobody's. It is
-    about the asset, not each label's provenance: a model's label a person confirmed counts,
-    and a person's label on an asset nobody has confirmed does not.
+    The reading of ``annotation_service.confirmed_elsewhere`` without a job to excuse. A
+    confirmation is a job holding the asset at a ``CONFIRMED_PROGRESS`` state that a person
+    moved it to (its move is stamped) or that its batch's completion settled. The asset is
+    eligible only when no job holds it ``pre_labeled`` and no other job's stamped move is at
+    least as new as every confirmation (an unstamped one counts as oldest, so a stamped
+    move after it wins). Annotations carry no timestamps, so a label added or edited in a
+    batch without moving the asset's progress is invisible here, and a seeded ``annotated``
+    state in a completed batch counts as confirmed, exactly as ``confirmed_elsewhere`` has it.
+    It is about the asset, not each label's provenance.
     """
-    if not asset_ids:
-        return frozenset()
-    held = uow.progress_held(asset_ids, progress=CONFIRMED_PROGRESS, outside_batch=_NO_BATCH)
-    return frozenset(
-        each.asset_id
-        for each in held
-        if each.touched_at is not None or each.batch_state in PROMOTABLE_STATES
+    ids = list(asset_ids)
+    held: dict[UUID, list[ProgressHeld]] = {}
+    for start in range(0, len(ids), _PROGRESS_CHUNK):
+        for each in uow.progress_held(
+            ids[start : start + _PROGRESS_CHUNK],
+            progress=tuple(AssetProgress),
+            outside_batch=_NO_BATCH,
+        ):
+            held.setdefault(each.asset_id, []).append(each)
+    return frozenset(asset_id for asset_id, rows in held.items() if _stands_confirmed(rows))
+
+
+def _stands_confirmed(rows: Sequence[ProgressHeld]) -> bool:
+    if any(each.progress is AssetProgress.PRE_LABELED for each in rows):
+        return False
+    confirmations = [
+        each
+        for each in rows
+        if each.progress in CONFIRMED_PROGRESS
+        and (each.touched_at is not None or each.batch_state in PROMOTABLE_STATES)
+    ]
+    if not confirmations:
+        return False
+    stamps = [each.touched_at for each in confirmations]
+    return not any(
+        each.touched_at is not None
+        and all(stamp is None or stamp < each.touched_at for stamp in stamps)
+        for each in rows
+        if each not in confirmations
     )
+
+
+def _has_pixels(asset: Asset, annotation: Annotation, extraction: RegionExtraction) -> bool:
+    if asset.width is None or asset.height is None:
+        return False
+    try:
+        region_crop(
+            annotation.geometry, width=asset.width, height=asset.height, extraction=extraction
+        )
+    except EmbeddingInvalid:
+        return False
+    return True

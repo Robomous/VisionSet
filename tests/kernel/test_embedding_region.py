@@ -13,6 +13,7 @@ from visionset.kernel.domain import (
     PolygonGeometry,
     PolylineGeometry,
     RegionExtraction,
+    VertexVisibility,
     mask_from_bitmap,
     region_crop,
 )
@@ -88,7 +89,30 @@ def test_a_region_hanging_off_the_asset_keeps_a_window_inside_it() -> None:
 def test_a_fractional_extent_is_rounded_outwards() -> None:
     crop = _crop(BboxGeometry(x=10.4, y=10.4, width=5.2, height=5.2))
 
-    assert crop.width == 6 and crop.height == 6
+    assert _window(crop) == (10, 10, 6, 6)
+
+
+def test_the_window_covers_the_edges_of_a_region_that_is_not_pixel_aligned() -> None:
+    crop = _crop(BboxGeometry(x=10.9, y=20.0, width=10.2, height=4.0))
+
+    assert (crop.x, crop.x + crop.width) == (10, 22)
+
+
+def test_unlabeled_vertices_do_not_stretch_the_window() -> None:
+    placed = KeypointsGeometry(
+        points=[(10, 10), (14, 12), (90, 90)], visibility=[2, 1, VertexVisibility.UNLABELED]
+    )
+    line = PolylineGeometry(points=[(5, 5), (0, 0), (15, 25)], visibility=[2, 0, 2])
+
+    assert _window(_crop(placed)) == (10, 10, 4, 2)
+    assert _window(_crop(line)) == (5, 5, 10, 20)
+
+
+def test_a_region_with_no_labeled_vertex_is_refused() -> None:
+    nothing = KeypointsGeometry(points=[(10, 10), (14, 12)], visibility=[0, 0])
+
+    with pytest.raises(EmbeddingInvalid, match="no labeled vertex"):
+        _crop(nothing)
 
 
 @pytest.mark.parametrize(

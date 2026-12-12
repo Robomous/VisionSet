@@ -64,31 +64,42 @@ never sent to a browser worker or derived from one.
   (default false). Its canonical hash is folded into the preprocessing identity of a region's key,
   so a changed rule is a new key and nothing stored is rewritten. Asset keys are unaffected.
 - **The crop is computed once, in the kernel.** `region_crop` is pure and deterministic. The
-  extent of the geometry grows by the margin, then to `min_side`, then to a square, is rounded
-  outwards to whole pixels, and slides inward to stay inside the asset, shrinking only when the
-  asset is smaller. `RegionTarget.crop` hands the provider that window and, when `mask_outside`
-  is set, the geometry's pixels inside it as column-major runs (first run background). Keypoints
-  and polylines enclose no area and carry no mask. A tag, an empty mask, a mask of another size
-  than its asset and an asset with no recorded size are refused with `EmbeddingInvalid`. Resizing
+  extent of the geometry grows by the margin, then to `min_side`, then to a square, each time
+  around its centre; that span is rounded outwards to whole pixels, and the window is then slid
+  inward to sit inside the asset (shrunk only when the asset is smaller), which can move the
+  rounded edges. `RegionTarget.crop` hands the provider that window and, when `mask_outside` is
+  set, the geometry's pixels inside it as column-major runs (first run background). Keypoints and
+  polylines enclose no area and carry no mask, and their unlabeled vertices (visibility 0) are not
+  part of the extent. A tag, an empty mask, a mask of another size than its asset, a path with no
+  labeled vertex and an asset with no recorded size are refused with `EmbeddingInvalid`. Resizing
   and normalising stay the driver's and are declared by the model's `preprocessing_hash`.
 - **Only confirmed labels are embedded.** A region is embedded only when a person confirmed the
-  asset it is drawn on: some job holds the asset at a `CONFIRMED_PROGRESS` state (`annotated`,
-  `review_pending`, `accepted`) that a person moved it to (the move is stamped) or that its batch's
-  completion settled, the reading `confirmed_elsewhere` gives. `pre_labeled`, `skipped`, `unannotated`
-  and a state seeded at approval and never moved are not confirmations. The rule is about the
-  asset, not each label's provenance: a model's label a person confirmed is eligible, a person's
-  label on an asset nobody confirmed is not. Any other region is reported `excluded` with reason
+  asset it is drawn on and nobody has written to it since. A confirmation is a job holding the
+  asset at a `CONFIRMED_PROGRESS` state (`annotated`, `review_pending`, `accepted`) that a person
+  moved it to (the move is stamped) or that its batch's completion settled. The asset is excluded
+  when any job holds it `pre_labeled`, or when another job's stamped move is at least as new as
+  every confirmation (an unstamped confirmation counts as oldest), the same ordering
+  `confirmed_elsewhere` applies with its `_written_after`. `skipped`, `unannotated` and a state
+  seeded at approval and never moved are not confirmations. The rule is about the asset, not each
+  label's provenance: a model's label on an asset a person confirmed and nobody wrote to since is
+  eligible. It inherits the unsettled gaps of the dataset-lifecycle-safety skill: annotations
+  carry no timestamps, so a label added or edited in a batch without moving the asset's progress
+  is invisible, and a seeded `annotated` state in a completed batch counts as confirmed, as it
+  does in `confirmed_elsewhere`. Any other region is reported `excluded` with reason
   `not_confirmed`, never reaches the provider and stores nothing, so a bulk request can mix both.
   A whole-asset subject reads no label and is not subject to it. `EmbeddingService.embed_confirmed`
-  embeds every eligible region of named assets or of a batch.
+  embeds every eligible region of named assets or of a batch, in turns of at most 10,000; a
+  region with no pixels to crop is reported `excluded` with reason `no_pixels` and does not stop
+  the rest.
 - **Invalidation is observable.** `listing` marks each stored vector of an asset `current` or
   stale against a model and an extraction rule: current means its key is one the asset or one of
   its annotations would get now. A moved box, a changed image, another model or rule and a deleted
   annotation all leave the old vector stale; it stays stored.
 - **The tolerance is declared.** Identical inputs reproduce a vector within `EMBEDDING_TOLERANCE`
-  (1e-5 absolute per component, the repeat-parity bound the repository's scripts use), compared by
-  `embeddings_within_tolerance`. The service stays exact: a stored key is reused, never recomputed
-  and compared.
+  (1e-5), applied as an absolute and a relative bound at once, `|a - b| <= tol + tol * |b|`, so
+  vectors are not assumed to be normalised. The absolute term is the repeat-parity bound the
+  repository's scripts use. `embeddings_within_tolerance` compares two vectors. The service
+  stays exact: a stored key is reused, never recomputed and compared.
 
 ## Accepted limits
 
