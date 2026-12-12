@@ -243,6 +243,22 @@ class AssociationGating(BaseModel):
     min_appearance_similarity: float = Field(default=0.5, ge=-1.0, le=1.0)
     #: How far a pair's score must exceed its best rival's for it to be linked.
     ambiguity_margin: float = Field(default=0.1, ge=0.0, le=1.0)
+    #: When set, a proposed track lists the occurrences inside its gaps: ``occluded``
+    #: where a box detected there covers at least this share of the track's predicted
+    #: box, else ``missing``. ``None`` lists none, and is dumped as before it existed.
+    occlusion_coverage: float | None = Field(default=None, gt=0.0, le=1.0)
+
+    @model_serializer(mode="wrap")
+    def _gapless_as_before(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        dumped: dict[str, Any] = handler(self)
+        if self.occlusion_coverage is None:
+            dumped.pop("occlusion_coverage", None)
+        return dumped
+
+
+def represents_gaps(parameters: AssociationParameters) -> bool:
+    """Whether a run linked by ``parameters`` lists the occurrences inside its tracks' gaps."""
+    return parameters.gating is not None and parameters.gating.occlusion_coverage is not None
 
 
 class AssociationParameters(BaseModel):
@@ -327,6 +343,17 @@ def _predict_box(history: Sequence[tuple[int, BboxGeometry]], position: int) -> 
     dx = (last.x + last.width / 2 - (first.x + first.width / 2)) / span
     dy = (last.y + last.height / 2 - (first.y + first.height / 2)) / span
     return (last.x + dx * ahead, last.y + dy * ahead, last.width, last.height)
+
+
+def _occluded(predicted: _Box, boxes: Sequence[BboxGeometry], share: float) -> bool:
+    """Whether one of ``boxes`` covers at least ``share`` of the ``predicted`` box's area."""
+    px, py, pw, ph = predicted
+    for box in boxes:
+        width = min(px + pw, box.x + box.width) - max(px, box.x)
+        height = min(py + ph, box.y + box.height) - max(py, box.y)
+        if width > 0.0 and height > 0.0 and width * height >= share * pw * ph:
+            return True
+    return False
 
 
 def _unit(embedding: tuple[float, ...], dimension: int | None) -> tuple[float, ...]:
@@ -469,7 +496,43 @@ def associate_seeded(
     Raises:
         ValueError: as :func:`associate`.
     """
+    seeded, unseeded = associate_with_gaps(seeds, frames, parameters)
+    return tuple(one.links for one in seeded), tuple(one.links for one in unseeded)
+
+
+@dataclass(frozen=True, slots=True)
+class AssociatedTrack:
+    """One track association linked: its ``(frame index, candidate index)`` links, and its gaps."""
+
+    links: tuple[tuple[int, int], ...]
+    #: ``(frame index, predicted box)`` of each frame between two of its links, or
+    #: between its seed and its first, where it was linked to nothing: the box is the
+    #: track's predicted box when the frame is occluded, ``None`` when it is missing.
+    #: Empty unless :func:`represents_gaps`.
+    gaps: tuple[tuple[int, BboxGeometry | None], ...] = ()
+
+
+def associate_with_gaps(
+    seeds: Sequence[tuple[int, Candidate]],
+    frames: Sequence[tuple[int, Sequence[Candidate]]],
+    parameters: AssociationParameters,
+) -> tuple[tuple[AssociatedTrack, ...], tuple[AssociatedTrack, ...]]:
+    """:func:`associate_seeded`, each track with the frames inside its gaps.
+
+    When :func:`represents_gaps`, a frame an open track is linked to nothing at
+    is held as a gap, and kept only once the track is linked again within
+    ``max_gap``: a gap the track never leaves, because it closed or the run
+    ended, is dropped, so no gap lies after a track's last link. A gap frame is
+    occluded when the track carries a velocity - at least two observations in its
+    ``motion_window``, a seed counting as one - and a candidate kept there, of any
+    class and not held back as ambiguous, covers at least ``occlusion_coverage`` of
+    the box predicted there; otherwise it is missing. Links are exactly :func:`associate_seeded`'s.
+
+    Raises:
+        ValueError: as :func:`associate`.
+    """
     gating = parameters.gating
+    coverage = None if gating is None else gating.occlusion_coverage
     dimension: int | None = None
 
     def unit(candidate: Candidate) -> tuple[float, ...] | None:
@@ -481,6 +544,8 @@ def associate_seeded(
         return made
 
     tracks: list[list[tuple[int, int]]] = [[] for _ in seeds]
+    gaps: list[list[tuple[int, BboxGeometry | None]]] = [[] for _ in seeds]
+    coasting: dict[int, list[tuple[int, BboxGeometry | None]]] = {}
     last: list[tuple[int, Candidate]] = list(seeds)
     history: list[list[tuple[int, BboxGeometry]]] = [[(p, c.box)] for p, c in seeds]
     looks: list[tuple[float, ...] | None] = [unit(c) for _, c in seeds]
@@ -530,6 +595,7 @@ def associate_seeded(
         linked, held = _greedy(pairs, 0.0 if gating is None else gating.ambiguity_margin)
         for track_index, index in linked:
             taken.add(index)
+            gaps[track_index].extend(coasting.pop(track_index, ()))
             tracks[track_index].append((frame_index, index))
             last[track_index] = (position, candidates[index])
             if gating is not None:
@@ -538,19 +604,35 @@ def associate_seeded(
                     (position, candidates[index].box),
                 ][-gating.motion_window :]
                 looks[track_index] = embedded[index]
+        if coverage is not None:
+            continuing = {track_index for track_index, _ in linked}
+            boxes = [candidates[index].box for index in unique if index not in held]
+            for track_index in still_open:
+                if track_index in continuing:
+                    continue
+                hidden: BboxGeometry | None = None
+                if len(history[track_index]) >= 2:
+                    x, y, width, height = _predict_box(history[track_index], position)
+                    if _occluded((x, y, width, height), boxes, coverage):
+                        hidden = BboxGeometry(x=x, y=y, width=width, height=height)
+                coasting.setdefault(track_index, []).append((frame_index, hidden))
         for index in unique:
             if index not in taken and index not in held:
                 still_open.append(len(tracks))
+                gaps.append([])
                 tracks.append([(frame_index, index)])
                 last.append((position, candidates[index]))
                 history.append([(position, candidates[index].box)])
                 looks.append(embedded[index])
     minimum = parameters.minimum_track_length
+    made = [
+        AssociatedTrack(tuple(track), tuple(gap)) for track, gap in zip(tracks, gaps, strict=True)
+    ]
     seeded = tuple(
-        tuple(track) if track and len(track) + 1 >= minimum else ()
-        for track in tracks[: len(seeds)]
+        one if one.links and len(one.links) + 1 >= minimum else AssociatedTrack(())
+        for one in made[: len(seeds)]
     )
-    return seeded, tuple(tuple(track) for track in tracks[len(seeds) :] if len(track) >= minimum)
+    return seeded, tuple(one for one in made[len(seeds) :] if len(one.links) >= minimum)
 
 
 class TrackSeed(BaseModel):
@@ -707,8 +789,52 @@ class TrackProposalFrame(BaseModel):
     label: str | None = None
 
 
+class ObservationState(StrEnum):
+    """What a run saw of a proposed track at one occurrence."""
+
+    #: The detector found it: a :class:`TrackProposalFrame`, which acceptance stores.
+    VISIBLE = "visible"
+    #: Found nowhere, while a detected box covers where its motion predicts it.
+    OCCLUDED = "occluded"
+    #: Found nowhere, and nothing explains why.
+    MISSING = "missing"
+
+
+class TrackProposalGap(BaseModel):
+    """An occurrence inside a proposed track's gap: metadata a person reads, never a label.
+
+    It has no annotation id and no ``geometry``: acceptance writes nothing for it.
+    An occluded gap carries the box the track's motion ``predicted`` there; a
+    missing one carries none.
+
+    Raises:
+        ValueError: the state is ``visible``, or ``predicted`` does not fit the state.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    occurrence_id: UUID
+    position: int = Field(ge=0)
+    state: ObservationState
+    #: Where the track's motion places it, never where it was found.
+    predicted: BboxGeometry | None = None
+
+    @model_validator(mode="after")
+    def _state_fits(self) -> TrackProposalGap:
+        if self.state is ObservationState.VISIBLE:
+            raise ValueError("a visible occurrence is a proposed frame, not a gap")
+        if (self.state is ObservationState.OCCLUDED) != (self.predicted is not None):
+            raise ValueError("an occluded gap carries its predicted box and a missing one none")
+        return self
+
+
 class TrackProposal(BaseModel):
-    """One object a run followed through the range, as a class and its frames in order."""
+    """One object a run followed through the range, as a class and its frames in order.
+
+    ``frames`` are the visible occurrences, the only ones acceptance writes;
+    ``gaps`` the occluded and missing ones between them, listed only when the
+    run :func:`represents_gaps`, and dumped only when there are some.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -717,13 +843,40 @@ class TrackProposal(BaseModel):
     frames: tuple[TrackProposalFrame, ...] = Field(min_length=1)
     #: The annotation id of the origin's seed this track continues, or ``None``.
     seed: UUID | None = None
+    gaps: tuple[TrackProposalGap, ...] = ()
 
     @model_validator(mode="after")
     def _frames_ascend(self) -> TrackProposal:
         positions = [frame.position for frame in self.frames]
         if any(after <= before for before, after in zip(positions, positions[1:], strict=False)):
             raise ValueError("a proposed track's frames ascend by position, each once")
+        held = [gap.position for gap in self.gaps]
+        if any(after <= before for before, after in zip(held, held[1:], strict=False)):
+            raise ValueError("a proposed track's gaps ascend by position, each once")
+        if set(held) & set(positions):
+            raise ValueError("an occurrence of a proposed track is visible or in a gap, not both")
+        if held and held[-1] > positions[-1]:
+            raise ValueError("a proposed track's gaps lie before its last visible frame")
+        if held and held[0] < positions[0] and self.seed is None:
+            raise ValueError("a gap before a track's first frame lies after the seed it continues")
         return self
+
+    @model_serializer(mode="wrap")
+    def _gapless_as_before(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        dumped: dict[str, Any] = handler(self)
+        if not self.gaps:
+            dumped.pop("gaps", None)
+        return dumped
+
+
+def observation_states(proposal: TrackProposal) -> tuple[tuple[int, ObservationState], ...]:
+    """Each position ``proposal`` lists, visible or in a gap, with its state, by position."""
+    return tuple(
+        sorted(
+            [(frame.position, ObservationState.VISIBLE) for frame in proposal.frames]
+            + [(gap.position, gap.state) for gap in proposal.gaps]
+        )
+    )
 
 
 class TrackProposalSet(BaseModel):
@@ -802,10 +955,12 @@ def track_proposal_id(
     label_class: str,
     annotation_ids: Sequence[UUID],
     seed: UUID | None = None,
+    gaps: Sequence[TrackProposalGap] = (),
 ) -> UUID:
     """The id a proposed track of these frames, made against this origin, is stored under.
 
-    An unseeded run's ids are those it had before seeds existed.
+    An unseeded run's ids are those it had before seeds existed, and a track
+    without gaps has the id it had before gaps were listed.
     """
     payload: dict[str, JsonValue] = {
         "origin": origin.model_dump(mode="json", exclude=None if origin.seeds else {"seeds"}),
@@ -814,6 +969,8 @@ def track_proposal_id(
     }
     if seed is not None:
         payload["seed"] = str(seed)
+    if gaps:
+        payload["gaps"] = [gap.model_dump(mode="json") for gap in gaps]
     return _digest(payload)
 
 
@@ -830,6 +987,8 @@ def track_proposal_matches(origin: TrackProposalOrigin, proposal: TrackProposal)
             return False
     after = seeded_after(origin.seeds)
     if after is not None and proposal.frames[0].position <= after:
+        return False
+    if proposal.gaps and not _gaps_fit(origin, proposal):
         return False
     for frame in proposal.frames:
         if frame.annotation_id != track_frame_annotation_id(
@@ -848,7 +1007,24 @@ def track_proposal_matches(origin: TrackProposalOrigin, proposal: TrackProposal)
         label_class=proposal.label_class,
         annotation_ids=[frame.annotation_id for frame in proposal.frames],
         seed=proposal.seed,
+        gaps=proposal.gaps,
     )
+
+
+def _gaps_fit(origin: TrackProposalOrigin, proposal: TrackProposal) -> bool:
+    """Whether the origin lists gaps, and each lies after the seed within ``max_gap``."""
+    if not represents_gaps(origin.parameters):
+        return False
+    seed = seed_of(origin, proposal)
+    anchors = [frame.position for frame in proposal.frames]
+    if seed is not None:
+        anchors.insert(0, seed.keyframe.position)
+    for gap in proposal.gaps:
+        before = max((one for one in anchors if one < gap.position), default=None)
+        after = min(one for one in anchors if one > gap.position)
+        if before is None or after - before - 1 > origin.parameters.max_gap:
+            return False
+    return True
 
 
 SOURCE_JOB_KEY: Final = "source_id"

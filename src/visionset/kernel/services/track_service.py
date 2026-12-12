@@ -844,7 +844,9 @@ class TrackService:
         same transaction. A track already stored under its id counts as accepted
         and is not written again; a box already stored under its id is observed
         rather than written again. Nothing stored is replaced or deleted, and a
-        frame a person has settled refuses the whole acceptance.
+        frame a person has settled refuses the whole acceptance. Only a proposal's
+        visible ``frames`` are written and observed: its occluded and missing
+        ``gaps`` are never stored, observed or counted.
 
         A proposal continuing a seed leaves the seed's label as it is. It is
         appended to the track that observed the seed when the run read it, whose

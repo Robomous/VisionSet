@@ -42,6 +42,7 @@ from visionset.kernel.domain import (
     InferenceConnection,
     Keyframe,
     ModelCapability,
+    ObservationState,
     PredictionRequest,
     PredictionTarget,
     SequenceRange,
@@ -50,10 +51,11 @@ from visionset.kernel.domain import (
     TrackingMode,
     TrackProposal,
     TrackProposalFrame,
+    TrackProposalGap,
     TrackProposalOrigin,
     TrackProposalSet,
     TrackSeed,
-    associate_seeded,
+    associate_with_gaps,
     association_algorithm,
     media_type_of,
     occurrences_in,
@@ -364,7 +366,7 @@ def propose_tracks(
 
     model_ref = model_refs[0] if model_refs else str(getattr(runner, "model_ref", ""))
     made = origin(model_ref)
-    continued, unseeded = associate_seeded(
+    continued, unseeded = associate_with_gaps(
         [
             (seed.keyframe.position, Candidate(seed.keyframe.label_class, seed.geometry, 1.0))
             for seed in planned.seeds
@@ -373,14 +375,14 @@ def propose_tracks(
         chosen,
     )
     linked = [
-        (seed.keyframe.annotation_id, seed.keyframe.label_class, links)
-        for seed, links in zip(planned.seeds, continued, strict=True)
-        if links
-    ] + [(None, frames[links[0][0]][1][links[0][1]].label_class, links) for links in unseeded]
+        (seed.keyframe.annotation_id, seed.keyframe.label_class, one)
+        for seed, one in zip(planned.seeds, continued, strict=True)
+        if one.links
+    ] + [(None, frames[one.links[0][0]][1][one.links[0][1]].label_class, one) for one in unseeded]
     tracks = []
-    for seed_id, label_class, links in linked:
+    for seed_id, label_class, associated in linked:
         proposed = []
-        for frame_index, index in links:
+        for frame_index, index in associated.links:
             occurrence = planned.frames[frame_index]
             candidate = frames[frame_index][1][index]
             content_hash = planned.assets[occurrence.asset_id].content_hash
@@ -405,6 +407,15 @@ def propose_tracks(
                     label=labels[frame_index][index],
                 )
             )
+        gaps = tuple(
+            TrackProposalGap(
+                occurrence_id=planned.frames[frame_index].id,
+                position=planned.frames[frame_index].position,
+                state=ObservationState.MISSING if predicted is None else ObservationState.OCCLUDED,
+                predicted=predicted,
+            )
+            for frame_index, predicted in associated.gaps
+        )
         tracks.append(
             TrackProposal(
                 id=track_proposal_id(
@@ -412,10 +423,12 @@ def propose_tracks(
                     label_class=label_class,
                     annotation_ids=[one.annotation_id for one in proposed],
                     seed=seed_id,
+                    gaps=gaps,
                 ),
                 label_class=label_class,
                 frames=tuple(proposed),
                 seed=seed_id,
+                gaps=gaps,
             )
         )
     linked_count = sum(len(track.frames) for track in tracks)
