@@ -49,6 +49,7 @@ from tests.fixtures.samples import (
     EXPORT_PREPROCESSING,
     EXPORT_RESULT,
     EXPORT_RESULT_WITH_RECIPE,
+    IMAGE_SIGNAL_REPORT,
     INFERENCE_CONNECTION,
     INGEST_FAILURE,
     INGEST_JOB,
@@ -161,7 +162,7 @@ from visionset.kernel.domain import (
     recipe_presets,
 )
 from visionset.kernel.services import ProposalAcceptance
-from visionset.server import inference_models, models
+from visionset.server import inference_models, models, signal_models
 from visionset.wire import shapes
 
 #: A plan with both halves populated and one class carrying both reasons at
@@ -572,6 +573,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
     ),
     ("split_report", wire.split_report(SPLIT_REPORT), models.SplitReportOut),
     ("quality_report", wire.quality_report(QUALITY_REPORT), models.QualityReportOut),
+    (
+        "image_signal_report",
+        wire.image_signal_report(IMAGE_SIGNAL_REPORT),
+        signal_models.ImageSignalReportOut,
+    ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
     # reader, and the third-party `dummy` with no evidence at all are all present.
@@ -1103,6 +1109,7 @@ SHAPES: dict[str, Any] = {
     "release_verification": shapes.ReleaseVerification,
     "split_report": shapes.SplitReport,
     "quality_report": shapes.QualityReport,
+    "image_signal_report": shapes.ImageSignalReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

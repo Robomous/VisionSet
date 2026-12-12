@@ -122,6 +122,8 @@ from visionset.kernel.domain import (
     ExportTarget,
     FrameOccurrence,
     Geometry,
+    ImageSignal,
+    ImageSignalReport,
     ImportedClass,
     ImportLoss,
     ImportPlan,
@@ -1565,6 +1567,46 @@ def quality_report(value: QualityReport) -> shapes.QualityReport:
             "info": value.counts.info,
         },
         "class_counts": [class_count(one) for one in value.class_counts],
+        "truncated": value.truncated,
+        "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
+    }
+
+
+def image_signal_report(value: ImageSignalReport) -> shapes.ImageSignalReport:
+    """The image signals of a dataset's trunk: measured facts, never defects."""
+
+    def signal(one: ImageSignal) -> shapes.ImageSignal:
+        return {
+            "code": one.code,
+            "severity": one.severity.value,
+            "message": one.message,
+            "remedy": one.remedy,
+            "count": one.count,
+            "evidence": [
+                {"asset_id": row.asset_id, "measured": row.measured, "threshold": row.threshold}
+                for row in one.evidence
+            ],
+            "truncated": one.truncated,
+        }
+
+    limits = value.thresholds
+    return {
+        "version": value.version,
+        "subject_id": value.subject_id,
+        "assets": value.assets,
+        "measured": value.measured,
+        "skipped": value.skipped,
+        "flagged": value.flagged,
+        "thresholds": {
+            "min_short_edge": limits.min_short_edge,
+            "max_aspect_ratio": limits.max_aspect_ratio,
+            "min_sharpness": limits.min_sharpness,
+            "min_brightness": limits.min_brightness,
+            "max_brightness": limits.max_brightness,
+            "max_clipped_fraction": limits.max_clipped_fraction,
+            "min_contrast": limits.min_contrast,
+        },
+        "signals": [signal(one) for one in value.signals],
         "truncated": value.truncated,
         "limits": {"evidence_per_issue": value.limits.evidence_per_issue},
     }

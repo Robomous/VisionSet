@@ -414,6 +414,24 @@ export const checkWorkspaceTotalsOut: Check<Schemas["WorkspaceTotalsOut"]> =
 export const checkHomeOut: Check<Schemas["HomeOut"]> =
   /*#__PURE__*/ object({ "activity": [true, arrayOf(checkActivityEntryOut)], "attention": [true, arrayOf(checkAttentionItemOut)], "projects": [true, arrayOf(checkProjectSummaryOut)], "resume": [true, either([checkResumeTargetOut, isNull] as const)], "totals": [true, checkWorkspaceTotalsOut] } as const);
 
+export const checkImageSignalEvidenceOut: Check<Schemas["ImageSignalEvidenceOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "measured": [true, either([isNumber, isNull] as const)], "threshold": [true, either([isNumber, isNull] as const)] } as const);
+
+export const checkQualitySeverity: Check<Schemas["QualitySeverity"]> =
+  /*#__PURE__*/ oneOf(["blocking", "warning", "info"] as const);
+
+export const checkImageSignalOut: Check<Schemas["ImageSignalOut"]> =
+  /*#__PURE__*/ object({ "code": [true, isString], "count": [true, isInteger], "evidence": [true, arrayOf(checkImageSignalEvidenceOut)], "message": [true, isString], "remedy": [true, isString], "severity": [true, checkQualitySeverity], "truncated": [true, isBoolean] } as const);
+
+export const checkImageSignalThresholdsOut: Check<Schemas["ImageSignalThresholdsOut"]> =
+  /*#__PURE__*/ object({ "max_aspect_ratio": [true, isNumber], "max_brightness": [true, isNumber], "max_clipped_fraction": [true, isNumber], "min_brightness": [true, isNumber], "min_contrast": [true, isNumber], "min_sharpness": [true, isNumber], "min_short_edge": [true, isInteger] } as const);
+
+export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
+  /*#__PURE__*/ object({ "evidence_per_issue": [true, isInteger] } as const);
+
+export const checkImageSignalReportOut: Check<Schemas["ImageSignalReportOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "flagged": [true, isInteger], "limits": [true, checkQualityLimitsOut], "measured": [true, isInteger], "signals": [true, arrayOf(checkImageSignalOut)], "skipped": [true, isInteger], "subject_id": [true, isString], "thresholds": [true, checkImageSignalThresholdsOut], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
+
 export const checkIngestFailureKind: Check<Schemas["IngestFailureKind"]> =
   /*#__PURE__*/ oneOf(["unsupported", "corrupt", "unreadable", "skipped"] as const);
 
@@ -567,14 +585,8 @@ export const checkQualityCountsOut: Check<Schemas["QualityCountsOut"]> =
 export const checkQualityScope: Check<Schemas["QualityScope"]> =
   /*#__PURE__*/ oneOf(["draft", "release", "target"] as const);
 
-export const checkQualitySeverity: Check<Schemas["QualitySeverity"]> =
-  /*#__PURE__*/ oneOf(["blocking", "warning", "info"] as const);
-
 export const checkQualityIssueOut: Check<Schemas["QualityIssueOut"]> =
   /*#__PURE__*/ object({ "code": [true, isString], "consent": [true, either([isString, isNull] as const)], "count": [true, isInteger], "enforced": [true, isBoolean], "evidence": [true, arrayOf(isString)], "evidence_total": [true, isInteger], "guard": [true, either([isString, isNull] as const)], "message": [true, isString], "remedy": [true, isString], "scope": [true, checkQualityScope], "severity": [true, checkQualitySeverity], "truncated": [true, isBoolean] } as const);
-
-export const checkQualityLimitsOut: Check<Schemas["QualityLimitsOut"]> =
-  /*#__PURE__*/ object({ "evidence_per_issue": [true, isInteger] } as const);
 
 export const checkQualityReportOut: Check<Schemas["QualityReportOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "class_counts": [true, arrayOf(checkClassCountOut)], "counts": [true, checkQualityCountsOut], "format": [true, either([isString, isNull] as const)], "issues": [true, arrayOf(checkQualityIssueOut)], "limits": [true, checkQualityLimitsOut], "scope": [true, checkQualityScope], "subject_id": [true, isString], "target": [true, either([isString, isNull] as const)], "truncated": [true, isBoolean], "version": [true, isInteger] } as const);
@@ -814,6 +826,7 @@ export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
 export const checkCreateTrack = checkTrackOut;
+export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
 export const checkDeleteAnnotations = checkNoContent;

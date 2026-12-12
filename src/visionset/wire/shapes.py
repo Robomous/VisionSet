@@ -1100,6 +1100,49 @@ class QualityReport(TypedDict):
 
 
 @closed
+class ImageSignalEvidence(TypedDict):
+    asset_id: str
+    measured: float | None
+    threshold: float | None
+
+
+@closed
+class ImageSignal(TypedDict):
+    code: str
+    severity: str
+    message: str
+    remedy: str
+    count: int
+    evidence: list[ImageSignalEvidence]
+    truncated: bool
+
+
+@closed
+class ImageSignalThresholds(TypedDict):
+    min_short_edge: int
+    max_aspect_ratio: float
+    min_sharpness: float
+    min_brightness: float
+    max_brightness: float
+    max_clipped_fraction: float
+    min_contrast: float
+
+
+@closed
+class ImageSignalReport(TypedDict):
+    version: int
+    subject_id: str
+    assets: int
+    measured: int
+    skipped: int
+    flagged: int
+    thresholds: ImageSignalThresholds
+    signals: list[ImageSignal]
+    truncated: bool
+    limits: QualityLimits
+
+
+@closed
 class ExportFormat(TypedDict):
     name: str
     lossy: bool

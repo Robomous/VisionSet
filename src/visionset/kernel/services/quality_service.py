@@ -19,11 +19,14 @@ from itertools import islice
 from typing import Final
 from uuid import UUID
 
+from visionset.kernel.adapters.pillow_image_signal_meter import PillowImageSignalMeter
 from visionset.kernel.domain import (
     PROMOTABLE_PROGRESS,
     ClassCount,
     ExportCompatibility,
     ExportTarget,
+    ImageSignalReport,
+    ImageSignalThresholds,
     ManifestAsset,
     QualityCode,
     QualityIssue,
@@ -32,15 +35,22 @@ from visionset.kernel.domain import (
     QualitySeverity,
     UnreviewedBatch,
 )
+from visionset.kernel.domain.image_signals import (
+    Finding,
+    assemble_signals,
+    judge,
+    unmeasurable,
+)
 from visionset.kernel.domain.quality import assemble, capped
 from visionset.kernel.errors import (
     CalibrationMissing,
     CalibrationResolutionMismatch,
+    MediaError,
     ReleaseHasDeletedLabels,
     ReleaseHasUnreviewedWork,
     WorkspaceCorrupt,
 )
-from visionset.kernel.ports import Exporter, UnitOfWork
+from visionset.kernel.ports import Exporter, ImageSignalMeter, UnitOfWork
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.release_service import (
     ReleaseService,
@@ -62,8 +72,11 @@ _CHUNK: Final = 500
 class QualityService:
     """The quality report over the live trunk, a frozen release, or a release for a target."""
 
-    def __init__(self, workspace: WorkspaceService) -> None:
+    def __init__(
+        self, workspace: WorkspaceService, *, meter: ImageSignalMeter | None = None
+    ) -> None:
         self._workspace = workspace
+        self._meter = meter or PillowImageSignalMeter()
         self._datasets = DatasetService(workspace)
         self._releases = ReleaseService(workspace)
         self._schemas = SchemaService(workspace)
@@ -263,6 +276,47 @@ class QualityService:
                 _export_issues(self._releases.check_export(release.id, exporter, target=target))
             )
         return done(len(manifest.assets), _class_counts(manifest.assets))
+
+    def assess_image_signals(
+        self, dataset_id: UUID, thresholds: ImageSignalThresholds | None = None
+    ) -> ImageSignalReport:
+        """Measure every image in the dataset's trunk and list the ones past a threshold.
+
+        Read-only: it decodes each image blob and changes nothing. A signal is never a defect,
+        and nothing is rejected on one. Media that is missing or does not decode is reported
+        as ``IMAGE_UNMEASURABLE``; members that are not images are counted as ``skipped``.
+
+        Raises:
+            DatasetNotFound: no such dataset in this workspace.
+            WorkspaceCorrupt: a member names an asset that is not stored.
+        """
+        limits = thresholds or ImageSignalThresholds()
+        with self._workspace.unit_of_work() as uow:
+            dataset = self._datasets.require_dataset(uow, dataset_id)
+            members = assets_of(uow, dataset)
+        images = sorted(
+            (str(one.id), one.content_hash) for one in members if one.modality == "image"
+        )
+        blobs = self._workspace.blob_store
+        findings: list[Finding] = []
+        measured = 0
+        for asset_id, content_hash in images:
+            try:
+                with blobs.get(content_hash) as stream:
+                    found = self._meter.measure(stream, name=asset_id)
+            except (OSError, MediaError):
+                findings.append(unmeasurable(asset_id))
+                continue
+            measured += 1
+            findings.extend(judge(asset_id, found, limits))
+        return assemble_signals(
+            subject_id=str(dataset.id),
+            assets=len(members),
+            measured=measured,
+            skipped=len(members) - len(images),
+            thresholds=limits,
+            findings=findings,
+        )
 
     def _content(
         self,

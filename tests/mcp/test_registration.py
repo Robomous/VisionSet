@@ -104,6 +104,7 @@ SHIPPED = {
     "clear_depth",
     "dataset_stats",
     "list_dataset_changes",
+    "get_image_signals",
     "publish_release",
     "list_releases",
     "list_release_assets",

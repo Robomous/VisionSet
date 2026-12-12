@@ -1,0 +1,103 @@
+# usage: from visionset.server.signal_models import ImageSignalReportOut
+"""The image-signal report on the wire.
+
+Beside ``models.py`` rather than in it, for the reason ``inference_models.py`` is: the
+module is at its size ceiling. A class docstring ships verbatim in ``openapi.json``.
+"""
+
+from __future__ import annotations
+
+from typing import Self
+
+from pydantic import BaseModel
+
+from visionset.kernel.domain import (
+    ImageSignal,
+    ImageSignalReport,
+    ImageSignalThresholds,
+    QualitySeverity,
+)
+from visionset.server.models import QualityLimitsOut
+
+
+class ImageSignalEvidenceOut(BaseModel):
+    """One flagged asset; `measured` and `threshold` are null when it could not be measured."""
+
+    asset_id: str
+    measured: float | None
+    threshold: float | None
+
+
+class ImageSignalOut(BaseModel):
+    """Every asset that raised one code. Always `info`: a signal, not a confirmed defect."""
+
+    code: str
+    severity: QualitySeverity
+    message: str
+    remedy: str
+    count: int
+    evidence: list[ImageSignalEvidenceOut]
+    truncated: bool
+
+    @classmethod
+    def of(cls, signal: ImageSignal) -> Self:
+        return cls(
+            code=signal.code,
+            severity=signal.severity,
+            message=signal.message,
+            remedy=signal.remedy,
+            count=signal.count,
+            evidence=[
+                ImageSignalEvidenceOut(
+                    asset_id=one.asset_id, measured=one.measured, threshold=one.threshold
+                )
+                for one in signal.evidence
+            ],
+            truncated=signal.truncated,
+        )
+
+
+class ImageSignalThresholdsOut(BaseModel):
+    """The thresholds a report was measured against."""
+
+    min_short_edge: int
+    max_aspect_ratio: float
+    min_sharpness: float
+    min_brightness: float
+    max_brightness: float
+    max_clipped_fraction: float
+    min_contrast: float
+
+    @classmethod
+    def of(cls, thresholds: ImageSignalThresholds) -> Self:
+        return cls(**thresholds.model_dump())
+
+
+class ImageSignalReportOut(BaseModel):
+    """Image signals of a dataset's trunk. Read-only, deterministic, and without time."""
+
+    version: int
+    subject_id: str
+    assets: int
+    measured: int
+    skipped: int
+    flagged: int
+    thresholds: ImageSignalThresholdsOut
+    signals: list[ImageSignalOut]
+    truncated: bool
+    limits: QualityLimitsOut
+
+    @classmethod
+    def of(cls, report: ImageSignalReport) -> Self:
+        return cls(
+            version=report.version,
+            subject_id=report.subject_id,
+            assets=report.assets,
+            measured=report.measured,
+            skipped=report.skipped,
+            flagged=report.flagged,
+            thresholds=ImageSignalThresholdsOut.of(report.thresholds),
+            signals=[ImageSignalOut.of(one) for one in report.signals],
+            truncated=report.truncated,
+            limits=QualityLimitsOut(evidence_per_issue=report.limits.evidence_per_issue),
+        )

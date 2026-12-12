@@ -242,7 +242,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     ),
     "ProposalService": _service({"accept": "accept_proposals"}),
     "QualityService": _service(
-        {"assess_dataset": "dataset_quality", "assess_release": "get_release_quality"}
+        {
+            "assess_dataset": "dataset_quality",
+            "assess_image_signals": "dataset_image_signals",
+            "assess_release": "get_release_quality",
+        }
     ),
     "ReleaseService": _service(
         {

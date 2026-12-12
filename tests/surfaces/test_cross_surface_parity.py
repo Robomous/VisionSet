@@ -390,6 +390,16 @@ _CORE: Final = (
         "dataset-remove-a-non-member", "promoted", "dataset_remove_asset", {"asset": None}, NO_MCP
     ),
     Scenario("quality-clean-draft", "promoted", "quality_dataset", {}, ALL),
+    Scenario("image-signals-defaults", "promoted", "image_signals", {"min_short_edge": None}, ALL),
+    Scenario("image-signals-configured", "messy", "image_signals", {"min_short_edge": 8}, ALL),
+    Scenario(
+        "image-signals-invalid-threshold",
+        "promoted",
+        "image_signals",
+        {"min_short_edge": 0},
+        ALL,
+        refusal="INVALID_IMAGE_SIGNAL_THRESHOLDS",
+    ),
     Scenario("quality-draft-with-open-work", "messy", "quality_dataset", {}, ALL),
     Scenario("quality-release", "messy", "quality_release", {"format_name": None}, ALL),
     Scenario(
