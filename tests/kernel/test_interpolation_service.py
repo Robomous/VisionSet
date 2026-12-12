@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Collection, Iterator, Sequence
 from io import BytesIO
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
@@ -29,11 +29,13 @@ from visionset.kernel.domain import (
     Geometry,
     GeometryType,
     IncomingFrame,
+    InterpolationProposalSet,
     InterpolationTiming,
     Keyframe,
     KeypointsGeometry,
     LabelClass,
     PolygonGeometry,
+    ProposalStatus,
     TimeRange,
     VideoMetadata,
     annotation_revision,
@@ -533,3 +535,117 @@ def test_an_edited_proposal_or_a_foreign_origin_is_a_mismatch(world: World) -> N
     with pytest.raises(ProposalMismatch):
         world.interpolation.accept(job.id, foreign, [proposal])
     assert world.stored(proposal.asset_id) == []
+
+
+def _statuses(
+    world: World, job: AnnotationJob, proposed: InterpolationProposalSet, **kwargs: Collection[UUID]
+) -> list[ProposalStatus]:
+    verdicts = world.interpolation.review(job.id, proposed.origin, proposed.proposals, **kwargs)
+    assert [v.proposal_id for v in verdicts] == [p.id for p in proposed.proposals]
+    return [v.status for v in verdicts]
+
+
+def test_review_reports_a_fresh_proposal_as_pending_and_writes_nothing(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    proposed = world.interpolation.propose(job.id, *world.boxes(job, clip, 0, 3))
+
+    assert _statuses(world, job, proposed) == [ProposalStatus.PENDING] * 2
+    for position in (1, 2):
+        assert world.stored(clip.at(position).asset_id) == []
+        assert world.progress(job, clip.at(position).asset_id) is AssetProgress.UNANNOTATED
+
+
+def test_a_partial_accept_leaves_the_rest_pending_and_repeating_it_is_idempotent(
+    world: World,
+) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    start, end = world.boxes(job, clip, 0, 3)
+    proposed = world.interpolation.propose(job.id, start, end)
+    kept, left = proposed.proposals
+    endpoints = [world.stored(clip.at(p).asset_id) for p in (0, 3)]
+
+    world.interpolation.accept(job.id, proposed.origin, [kept])
+    again = world.interpolation.accept(job.id, proposed.origin, [kept])
+
+    assert (again.written, again.already_accepted) == ((), 1)
+    assert _statuses(world, job, proposed) == [ProposalStatus.ACCEPTED, ProposalStatus.PENDING]
+    assert world.stored(left.asset_id) == []
+    assert [world.stored(clip.at(p).asset_id) for p in (0, 3)] == endpoints
+    assert world.keyframes.resolve(job.id, start.occurrence_id, start.annotation_id) == start
+
+
+def test_review_reports_proposals_stale_after_a_keyframe_is_edited(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    start, end = world.boxes(job, clip, 0, 3)
+    proposed = world.interpolation.propose(job.id, start, end)
+    world.annotations.update(
+        job.id,
+        [
+            Annotation(
+                id=start.annotation_id,
+                asset_id=start.asset_id,
+                label_class="car",
+                schema_version=1,
+                geometry=END_BOX,
+                attributes={"occluded": False},
+                provenance="human",
+            )
+        ],
+    )
+
+    assert _statuses(world, job, proposed) == [ProposalStatus.STALE] * 2
+    assert world.stored(clip.at(1).asset_id) == []
+
+
+def test_review_reports_the_callers_rejections_and_stores_nothing(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    proposed = world.interpolation.propose(job.id, *world.boxes(job, clip, 0, 3))
+    first, _ = proposed.proposals
+
+    assert _statuses(world, job, proposed, rejected={first.id}) == [
+        ProposalStatus.REJECTED,
+        ProposalStatus.PENDING,
+    ]
+    assert _statuses(world, job, proposed) == [ProposalStatus.PENDING] * 2
+    assert world.stored(first.asset_id) == []
+
+
+def test_a_stored_label_beats_a_rejection(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    proposed = world.interpolation.propose(job.id, *world.boxes(job, clip, 0, 3))
+    first, second = proposed.proposals
+    world.interpolation.accept(job.id, proposed.origin, [first])
+
+    assert _statuses(world, job, proposed, rejected={first.id, second.id}) == [
+        ProposalStatus.ACCEPTED,
+        ProposalStatus.REJECTED,
+    ]
+
+
+def test_review_refuses_an_edited_proposal_and_another_jobs_origin(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    proposed = world.interpolation.propose(job.id, *world.boxes(job, clip, 0, 3))
+    edited = proposed.proposals[0].model_copy(update={"geometry": END_BOX})
+
+    with pytest.raises(ProposalMismatch):
+        world.interpolation.review(job.id, proposed.origin, [edited])
+    with pytest.raises(ProposalMismatch):
+        world.interpolation.review(uuid4(), proposed.origin, proposed.proposals)
+
+
+def test_review_lists_each_distinct_proposal_once_in_input_order(world: World) -> None:
+    clip = world.clip((0, 1, 2, 3))
+    job = world.working(clip.batch_id)
+    proposed = world.interpolation.propose(job.id, *world.boxes(job, clip, 0, 3))
+    first, second = proposed.proposals
+
+    verdicts = world.interpolation.review(job.id, proposed.origin, [second, first, second])
+
+    assert [v.proposal_id for v in verdicts] == [second.id, first.id]
+    assert world.interpolation.review(job.id, proposed.origin, []) == ()

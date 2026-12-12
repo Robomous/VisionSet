@@ -635,6 +635,7 @@ from visionset.kernel.domain.project import (
     ProjectStats,
     ReleaseDigest,
 )
+from visionset.kernel.domain.proposal_review import ProposalStatus, ProposalVerdict
 from visionset.kernel.domain.proposals import (
     PROPOSAL_NAMESPACE,
     AcceptIntent,
@@ -1696,6 +1697,8 @@ __all__ = [
     "Proposal",
     "OriginComponent",
     "ProposalOrigin",
+    "ProposalStatus",
+    "ProposalVerdict",
     "proposal_matches",
     "proposal_id",
     "ThumbnailBackfill",
