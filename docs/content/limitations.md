@@ -28,6 +28,9 @@ server-side video ingest needs FFmpeg 6.1 or newer installed, there is no datase
 the CLI has no point-click suggestion or class detection. The list, with the reason and the route around each, is in
 [surfaces](surfaces.md#intended-limits). The browser's quality report lists findings but no
 evidence ids and no `target` report.
+Image-quality signals (blur, exposure, resolution) are measured on every surface but the
+browser, and embedding-outlier diagnostics are unavailable until dataset embeddings exist; see
+[image signals](quality.md#image-signals).
 
 ## Labels
 

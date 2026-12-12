@@ -133,6 +133,7 @@ GET    /datasets/{dataset_id}/assets/{asset_id}/annotations  the trunk's view of
 DELETE /datasets/{dataset_id}/assets/{asset_id}           curation, not deletion
 GET    /datasets/{dataset_id}/changes
 GET    /datasets/{dataset_id}/quality                     the quality report for what a publish would freeze
+GET    /datasets/{dataset_id}/image-signals               blur, exposure and resolution signals; thresholds as query parameters
 POST   /batches/{batch_id}/promote                        the one gate into the trunk
 POST   /datasets/{dataset_id}/releases                    exclude_estimated_depth leaves estimated depth maps out
 GET    /datasets/{dataset_id}/releases

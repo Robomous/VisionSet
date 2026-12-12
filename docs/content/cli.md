@@ -98,6 +98,7 @@ visionset release split-preview --project P --split TRAIN,VAL,TEST [--seed N] [-
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
+visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset show --project P
 visionset dataset stats --project P                      # the trunk, not the project
 visionset dataset assets --project P [--limit N] [--offset N] [--name Q] [--label-class C]... [--release TAG]
@@ -880,6 +881,11 @@ each member with its label summary, promotion and release tags; `total` counts t
 an offset past the end is an empty page. `annotations ASSET_ID --project P` →
 `DatasetService.annotations_for`: the **promoted** labels, never a batch's drafts (those are
 `annotation list`); an asset the dataset does not hold is `ASSET_NOT_IN_DATASET`.
+`image-signals --project P [--min-short-edge N] [--max-aspect-ratio X] [--min-sharpness X]
+[--min-brightness X] [--max-brightness X] [--max-clipped-fraction X] [--min-contrast X]` →
+`QualityService.assess_image_signals`: blur, exposure and resolution signals for every image in the
+trunk, each one `info` and never a defect (see [quality.md](quality.md#image-signals)). An omitted
+threshold takes its default; one out of range exits 1 with `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
 
 ### `visionset release` and `visionset export`
 
