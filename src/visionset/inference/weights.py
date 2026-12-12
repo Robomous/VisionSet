@@ -85,8 +85,9 @@ from visionset.inference.manifests import manifest_for
 from visionset.inference.pinned_artifacts import artifact_price, pinned_manifest
 from visionset.inference.registry import recorded, registered, serving
 from visionset.inference.snapshot_guard import snapshot_lock, standing_damage_message
-from visionset.inference.stub_provider import STUB_MODEL_ID, stub_family_of
+from visionset.inference.stub_provider import STUB_MODEL_ID, StubProvider, stub_family_of
 from visionset.kernel.domain import (
+    COMMIT_PATTERN,
     ArtifactManifest,
     ConnectionSetupState,
     ConnectionType,
@@ -373,20 +374,27 @@ def _fetch_weights(
 class CachedSnapshotSetUp:
     """``CachedSetUp`` over the shared cache: the explicit set-up, run offline.
 
-    Answers only for a source this distribution ships, because those are the
-    ones whose fetch is known to honour ``hub_cache.local_only``; a third-party
-    source is set up through the explicit action, as before.
+    Answers only for a revision pinned to a whole commit, since a branch or tag
+    the cache resolved earlier may have moved since, and only for a source this
+    distribution ships, whose fetch is known to honour ``hub_cache.local_only``.
+    Anything else is set up through the explicit action, as before.
     """
 
     def __init__(self, workspace: WorkspaceService) -> None:
         self._workspace = workspace
 
     def cached(self, connection: InferenceConnection) -> WeightsCache | None:
-        # The stand-in has no snapshot to find, and keeps the lifecycle the browser suite walks.
-        if connection.model_id == STUB_MODEL_ID:
+        if connection.model_id == STUB_MODEL_ID or not COMMIT_PATTERN.fullmatch(
+            connection.model_revision
+        ):
             return None
         source = _source_if_it_can_be_resolved(connection)
-        if source is None or not type(source).__module__.startswith("visionset."):
+        # The stand-in has no snapshot to find, and keeps the lifecycle the browser suite walks.
+        if (
+            source is None
+            or isinstance(source, StubProvider)
+            or not type(source).__module__.startswith("visionset.")
+        ):
             return None
         return _inventory_of(source, connection)
 

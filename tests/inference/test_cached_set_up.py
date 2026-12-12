@@ -11,6 +11,7 @@ from __future__ import annotations
 import importlib
 import json
 import socket
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -95,14 +96,21 @@ def complete(cache: Path) -> None:
     write_file(cache, "model.safetensors", WEIGHTS)
 
 
-def created(workspace: WorkspaceService, name: str = "local") -> InferenceConnection:
+def created(
+    workspace: WorkspaceService,
+    name: str = "local",
+    *,
+    revision: str = COMMIT,
+    provider_id: str | None = None,
+) -> InferenceConnection:
     return InferenceConnectionService(workspace).create(
         name,
         connection_type=ConnectionType.LOCAL,
         model_id=MODEL,
-        model_revision=COMMIT,
+        model_revision=revision,
         device="cpu",
         precision="fp32",
+        provider_id=provider_id,
         set_up=CachedSnapshotSetUp(workspace),
     )
 
@@ -217,11 +225,37 @@ def test_a_snapshot_another_operation_holds_is_not_waited_for(
     tmp_path: Path, hub_cache: Path
 ) -> None:
     complete(hub_cache)
-    with (
-        WorkspaceService.init(tmp_path / "ws", name="ws") as workspace,
-        snapshot_lock(MODEL, COMMIT),
-    ):
-        assert created(workspace).setup_state is ConnectionSetupState.NOT_SET_UP
+    made: list[InferenceConnection] = []
+    with WorkspaceService.init(tmp_path / "ws", name="ws") as workspace:
+        with snapshot_lock(MODEL, COMMIT):
+            creating = threading.Thread(target=lambda: made.append(created(workspace)))
+            creating.start()
+            creating.join(timeout=10)
+            waited = creating.is_alive()
+        creating.join()
+    assert not waited, "creation waited on a snapshot lock another operation held"
+    assert made[0].setup_state is ConnectionSetupState.NOT_SET_UP
+
+
+def test_a_model_served_by_the_stand_in_driver_is_never_born_ready(
+    tmp_path: Path, hub_cache: Path
+) -> None:
+    with WorkspaceService.init(tmp_path / "ws", name="ws") as workspace:
+        made = created(workspace, provider_id="stub")
+    assert made.setup_state is ConnectionSetupState.NOT_SET_UP
+
+
+@pytest.mark.parametrize("revision", ["dev", "v1.0", "refs/pr/3"])
+def test_a_revision_that_is_not_a_commit_keeps_the_explicit_download(
+    tmp_path: Path, hub_cache: Path, revision: str
+) -> None:
+    complete(hub_cache)
+    ref = repository(hub_cache) / "refs" / revision
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    ref.write_text(COMMIT)
+    with WorkspaceService.init(tmp_path / "ws", name="ws") as workspace:
+        made = created(workspace, revision=revision)
+    assert made.setup_state is ConnectionSetupState.NOT_SET_UP
 
 
 def test_without_a_cache_to_ask_a_local_connection_is_born_not_set_up(
@@ -251,6 +285,38 @@ class Refusing:
     def set_up_offline(self, connection: InferenceConnection) -> InferenceConnection:
         self.asked += 1
         raise LocalInferenceUnavailable("refused")
+
+
+class Broken:
+    def __init__(self, *, reading: bool) -> None:
+        self.reading = reading
+
+    def cached(self, connection: InferenceConnection) -> WeightsCache | None:
+        if self.reading:
+            raise OSError("the cache could not be read")
+        return WeightsCache(status=WeightsAvailability.AVAILABLE)
+
+    def set_up_offline(self, connection: InferenceConnection) -> InferenceConnection:
+        raise RuntimeError("an unexpected failure")
+
+
+@pytest.mark.parametrize("reading", [True, False], ids=["reading", "setting-up"])
+def test_an_unexpected_failure_after_the_row_is_written_still_creates_it(
+    tmp_path: Path, reading: bool
+) -> None:
+    with WorkspaceService.init(tmp_path / "ws", name="ws") as workspace:
+        connections = InferenceConnectionService(workspace)
+        made = connections.create(
+            "local",
+            connection_type=ConnectionType.LOCAL,
+            model_id=MODEL,
+            model_revision=COMMIT,
+            device="cpu",
+            precision="fp32",
+            set_up=Broken(reading=reading),
+        )
+        assert [one.id for one in connections.list()] == [made.id]
+    assert made.setup_state is ConnectionSetupState.NOT_SET_UP
 
 
 def test_the_kernel_asks_only_for_an_available_snapshot_and_survives_a_refusal(

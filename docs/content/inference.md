@@ -454,8 +454,8 @@ to fetch (`null` if unknown). It is `null` for an `http` connection, and where t
 server cannot look: no local runtime, or a driver that does not report its cache.
 The CLI shows it in `SETUP`, and in `inference providers`' `CACHE` column.
 
-**Creating a local connection reads it first:** at `available` it is set up offline and returned
-`ready`; otherwise it stays `not_set_up`.
+**Creating a local connection reads it first:** at `available`, pinned to a commit, it is set up
+offline and returned `ready`; otherwise it stays `not_set_up`.
 
 **A ready connection whose cache was evicted, emptied or changed says so, and recovers through
 explicit set-up.** Its `setup_state` stays `ready` - a connection is not edited behind its owner's

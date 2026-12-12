@@ -298,14 +298,16 @@ class InferenceConnectionService:
             created.setup_state, connection_type=created.connection_type
         ):
             return created
-        found = set_up.cached(created)
-        if found is None or found.status is not WeightsAvailability.AVAILABLE:
-            return created
         try:
+            found = set_up.cached(created)
+            if found is None or found.status is not WeightsAvailability.AVAILABLE:
+                return created
             return set_up.set_up_offline(created)
         except VisionSetError as exc:
             _logger.info("connection %s left not set up: %s", created.name, exc)
-            return self.get(created.id)
+        except Exception:  # noqa: BLE001 - the row is committed; its creation must not fail now
+            _logger.warning("connection %s left not set up", created.name, exc_info=True)
+        return self.get(created.id)
 
     def update(
         self,
