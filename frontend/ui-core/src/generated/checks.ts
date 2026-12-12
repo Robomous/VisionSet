@@ -693,6 +693,39 @@ export const checkSchemaPublicationOut: Check<Schemas["SchemaPublicationOut"]> =
 export const checkSchemaVersionPage: Check<Schemas["SchemaVersionPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkSchemaVersionOut)], "total": [true, isInteger] } as const);
 
+export const checkPropagationProposalBody: Check<Schemas["PropagationProposalBody"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "attributes": [false, mapOf(either([isBoolean, isNumber, isString] as const))], "confidence": [true, isNumber], "content_hash": [true, isString], "geometry": [true, tagged("type", { "bbox": checkBboxBody, "classification_tag": checkClassificationBody, "cuboid_3d": checkCuboid3DBody, "keypoints": checkKeypointsBody, "mask": checkMaskBody, "obb": checkObbBody, "polygon": checkPolygonBody, "polyline": checkPolylineBody, "polyline_3d": checkPolyline3DBody })], "id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "rank": [true, isInteger], "seed_annotation_id": [true, isString], "seed_occurrence_id": [true, isString] } as const);
+
+export const checkProposalStatus: Check<Schemas["ProposalStatus"]> =
+  /*#__PURE__*/ oneOf(["pending", "accepted", "rejected", "stale"] as const);
+
+export const checkSequenceProposalStateOut: Check<Schemas["SequenceProposalStateOut"]> =
+  /*#__PURE__*/ object({ "proposal": [true, checkPropagationProposalBody], "status": [true, checkProposalStatus] } as const);
+
+export const checkSequenceReviewOut: Check<Schemas["SequenceReviewOut"]> =
+  /*#__PURE__*/ object({ "proposals": [true, arrayOf(checkSequenceProposalStateOut)] } as const);
+
+export const checkKeyframeBody: Check<Schemas["KeyframeBody"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, isString], "asset_id": [true, isString], "geometry_type": [true, checkGeometryType], "label_class": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "revision": [true, isString], "source_id": [true, isString] } as const);
+
+export const checkPropagationDirection: Check<Schemas["PropagationDirection"]> =
+  /*#__PURE__*/ oneOf(["forward", "backward", "bidirectional"] as const);
+
+export const checkPropagationOriginBody: Check<Schemas["PropagationOriginBody"]> =
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "connection_id": [true, isString], "direction": [true, checkPropagationDirection], "end": [true, isInteger], "job_id": [true, isString], "known": [true, arrayOf(isString)], "label_class": [true, isString], "model_id": [true, isString], "model_ref": [true, isString], "model_revision": [true, isString], "runtime": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "seeds": [true, arrayOf(checkKeyframeBody)], "source_id": [true, isString], "start": [true, isInteger] } as const);
+
+export const checkSkippedOccurrenceOut: Check<Schemas["SkippedOccurrenceOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "progress": [true, either([checkAssetProgress, isNull] as const)] } as const);
+
+export const checkPropagationProposalSetOut: Check<Schemas["PropagationProposalSetOut"]> =
+  /*#__PURE__*/ object({ "discarded": [true, isInteger], "frames_run": [true, isInteger], "origin": [true, checkPropagationOriginBody], "proposals": [true, arrayOf(checkPropagationProposalBody)], "skipped": [true, arrayOf(checkSkippedOccurrenceOut)] } as const);
+
+export const checkSequenceOutcome: Check<Schemas["SequenceOutcome"]> =
+  /*#__PURE__*/ oneOf(["completed", "cancelled"] as const);
+
+export const checkSequenceRunOut: Check<Schemas["SequenceRunOut"]> =
+  /*#__PURE__*/ object({ "done": [true, either([isInteger, isNull] as const)], "error_code": [true, either([isString, isNull] as const)], "id": [true, isString], "outcome": [true, either([checkSequenceOutcome, isNull] as const)], "proposals": [true, either([checkPropagationProposalSetOut, isNull] as const)], "state": [true, checkBackgroundJobState], "total": [true, either([isInteger, isNull] as const)], "unanswered": [true, isInteger] } as const);
+
 export const checkSourceCalibrationOut: Check<Schemas["SourceCalibrationOut"]> =
   /*#__PURE__*/ object({ "calibration": [true, either([checkCalibrationOut, isNull] as const)], "source_id": [true, isString] } as const);
 
@@ -810,6 +843,7 @@ export const checkWorkspaceSettingsOut: Check<Schemas["WorkspaceSettingsOut"]> =
 export const checkAbandonPreLabelRun = checkJobOut;
 export const checkAbortVideoImport = checkNoContent;
 export const checkAcceptProposals = checkProposalAcceptanceOut;
+export const checkAcceptSequenceProposals = checkProposalAcceptanceOut;
 export const checkAcceptTrackProposals = checkTrackProposalAcceptanceOut;
 export const checkAddAnnotations = checkAnnotationPage;
 export const checkAddBatchAssets = checkBatchMembershipOut;
@@ -881,6 +915,7 @@ export const checkGetReleaseQuality = checkQualityReportOut;
 export const checkGetReleaseSplitReport = checkSplitReportOut;
 export const checkGetSchemaDraft = checkSchemaDraftOut;
 export const checkGetSchemaVersion = checkSchemaVersionOut;
+export const checkGetSequenceRun = checkSequenceRunOut;
 export const checkGetSource = checkSourceOut;
 export const checkGetSourceCalibration = checkSourceCalibrationOut;
 export const checkGetTrack = checkTrackOut;
@@ -930,6 +965,7 @@ export const checkPreviewPreprocessing = checkPreprocessingPreviewOut;
 export const checkPreviewSchemaChange = checkSchemaChangePreviewOut;
 export const checkPromoteBatch = checkAssetPage;
 export const checkProposeAnnotations = checkProposalSetOut;
+export const checkProposeSequenceJob = checkBackgroundJobOut;
 export const checkProposeTracksJob = checkBackgroundJobOut;
 export const checkPublishRelease = checkReleaseOut;
 export const checkPublishSchemaDraft = checkSchemaPublicationOut;
@@ -939,6 +975,7 @@ export const checkRemoveBatchAssets = checkBatchMembershipOut;
 export const checkRemoveDatasetAsset = checkNoContent;
 export const checkRepinBatch = checkBatchOut;
 export const checkResumeIngest = checkIngestJobOut;
+export const checkReviewSequenceProposals = checkSequenceReviewOut;
 export const checkSaveSchemaDraft = checkSchemaDraftOut;
 export const checkSetAssetCalibration = checkAssetCalibrationOut;
 export const checkSetAssetDepth = checkDepthAttachmentOut;

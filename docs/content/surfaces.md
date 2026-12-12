@@ -42,6 +42,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Cancel a pre-labeling run, wherever it was started | no | `POST /background-jobs/{id}/cancel`, with the id from `pre_label_run.job_id` | `job cancel-pre-label` | `cancel_pre_label`, or cancel the request |
 | Choose the task and prompt kind a run asks with, and read its plan first | no | `task`, `prompt` on the pre-label routes and `GET /batches/{id}/pre-label` | `--task`, `--prompt`; `inference plan` | `task`, `prompt`; `get_pre_label_plan` |
 | Propose labels for one asset without writing, then accept some | yes, from one model, a detector with a segmenter (detect and outline) or a detector with a pose model | `POST /jobs/{id}/assets/{asset_id}/proposals` (`segmenter_connection_id` or `pose_connection_id` for a pipeline), `.../proposals/accept` | `inference propose`, `inference accept` | `propose_annotations`, `accept_proposals` |
+| Propagate one object from confirmed keyframes through a sequence, then review and accept | **no** | `POST /jobs/{id}/sequence-proposals`, `GET .../sequence-proposals/{run_id}`, `.../review`, `.../accept` ([contract](#sequence-auto-labeling-over-rest)) | not yet ([#1766](https://github.com/Robomous/VisionSet/issues/1766)) | not yet ([#1767](https://github.com/Robomous/VisionSet/issues/1767)) |
 | Suggest a shape from a click | yes | `POST /inference/suggest` | **no** | **no** |
 | Detect every instance of a class | yes | `POST /inference/detect` | **no** | **no** |
 | Download a model's weights | yes | `POST /inference/connections/{id}/download` | `inference download` | `download_connection_weights` |
@@ -75,6 +76,39 @@ routes exist, and it lacks dataset import, backup and restore, workspace creatio
 `replay_export_report`, each a deliberate limit below. A dash means the step does not exist on that
 surface. The CLI and MCP columns name the command or tool. [cli.md](cli.md) and
 [mcp-tools.md](mcp-tools.md) are the complete listings.
+
+### Sequence auto-labeling over REST
+
+The four routes are a thin client of `visionset.inference.SequenceLabeling`
+([annotations.md](annotations.md#one-contract-for-every-operation)): every rule, refusal and
+transaction boundary is the SDK's, and the routes add transport and status mapping only.
+
+- **Propose.** `POST /jobs/{id}/sequence-proposals` takes `connection_id`, `source_id`, `start`,
+  `end`, `seeds` (each an `occurrence_id` and `annotation_id` of a confirmed label of one object)
+  and `direction` (`forward`, `backward` or `bidirectional`; required, no default), with an
+  optional `runtime` the connection must record. The request is validated and planned before
+  anything is queued, so a malformed or out-of-range request is refused with its code
+  (`INVALID_SEQUENCE_REQUEST`, `INVALID_SEQUENCE_RANGE`, `PROPOSAL_STALE` for another `runtime`)
+  and no row exists. A valid one answers 202 with an `annotation.sequence_proposal` background
+  job; nothing is written to the dataset.
+- **Progress and cancellation.** `GET /jobs/{id}/sequence-proposals/{run_id}` answers the run's
+  `state`, `done` and `total` frames, and, once it completed or was cancelled, its `outcome`,
+  `proposals` and `unanswered` count. `POST /background-jobs/{run_id}/cancel` stops it between
+  answers: the proposals of the frames already answered stay readable, reviewable and
+  acceptable; nothing is confirmed. A run cancelled before it starts proposes nothing.
+  After a server crash, a run left running is settled `failed` and queued again under a new
+  id, as a tracking run is, so polling the old `run_id` reads `failed`; the new row is listed
+  under `GET /background-jobs`, or launch again.
+- **Capability.** Whether a model opens a sequence session is known only once its runner is
+  built, so a model that answers one image at a time fails the run with
+  `error_code: SEQUENCE_SESSION_UNSUPPORTED` rather than refusing the request.
+- **Review and accept.** `.../review` and `.../accept` take the run's `origin` and the selected
+  `proposals` back unchanged. Review answers each proposal's `pending`, `accepted`, `rejected`
+  or `stale` status and writes nothing; `rejected` ids are the caller's and never stored.
+  Accept stores all or none and answers the same `written` / `already_accepted` shape as a
+  single-asset acceptance; repeating it writes nothing and counts the repeats. A seed edited
+  since the run makes accept 409 `PROPOSAL_STALE`.
+- **Not over REST yet.** Refreshing a run after a keyframe correction stays SDK-only.
 
 ## Intended limits
 

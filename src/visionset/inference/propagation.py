@@ -19,6 +19,8 @@ from uuid import UUID
 from visionset.inference.providers import ProviderPool, resident
 from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
 from visionset.kernel.domain import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_PROPOSALS_RESULT_KEY,
     AcceptSequenceRequest,
     InferenceConnection,
     Keyframe,
@@ -39,12 +41,13 @@ from visionset.kernel.domain import (
     SequenceRange,
     SequenceRefreshResult,
     SequenceRequest,
+    SequenceRun,
     SequenceSeed,
     media_type_of,
     seed_object_id,
     sequence_request,
 )
-from visionset.kernel.errors import ProposalStale
+from visionset.kernel.errors import BackgroundJobNotFound, ProposalStale
 from visionset.kernel.services import InferenceConnectionService, IngestService, WorkspaceService
 from visionset.kernel.services.propagation_service import (
     PropagationAcceptance,
@@ -158,21 +161,53 @@ class SequenceLabeling:
             SequenceSessionUnsupported: the connection's model opens no sequence session.
             Every other refusal of :func:`propose_propagation`.
         """
-        asked = sequence_request(ProposeSequenceRequest, request)
-        connection = InferenceConnectionService(self._workspace).get(asked.connection_id)
-        plan = self._service.plan(asked.job_id, asked.seeds, asked.sequence, asked.direction)
-        # Not _require_model_current: that holds a stored origin to its connection, and a
-        # request has no origin yet, only the driver its caller read.
-        if asked.runtime is not None and connection.recorded_runtime != asked.runtime:
-            raise ProposalStale(
-                f"the connection records driver {connection.recorded_runtime!r}, not "
-                f"{asked.runtime!r}; read the connection again"
-            )
+        asked, connection, plan = self._planned(request)
         run = self._run(plan, connection, on_progress, should_stop)
         return SequenceProposalResult(
             outcome=_outcome(run),
             proposals=_proposed(self._service, plan, connection, run.answers),
             unanswered=run.unanswered,
+        )
+
+    def check(self, request: ProposeSequenceRequest | Mapping[str, Any]) -> ProposeSequenceRequest:
+        """``request`` validated and planned as :meth:`propose` would, without running anything.
+
+        A caller that queues the run refuses here what the run would refuse before it
+        builds a runner.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``ProposeSequenceRequest``.
+            InferenceConnectionNotFound: no such connection.
+            ProposalStale: a seed changed since it was read, or the connection records
+                another driver than ``runtime``.
+            Every refusal of ``PropagationService.plan``.
+        """
+        return self._planned(request)[0]
+
+    def run(self, job_id: UUID, run_id: UUID) -> SequenceRun:
+        """Where the queued propose run ``run_id`` of ``job_id`` stands; nothing is written.
+
+        Raises:
+            BackgroundJobNotFound: ``run_id`` is not a propose run of this job.
+        """
+        row = self._workspace.job_queue.get(run_id)
+        if (
+            row is None
+            or row.type != SEQUENCE_PROPOSAL_JOB_TYPE
+            or row.payload.get("job_id") != str(job_id)
+        ):
+            raise BackgroundJobNotFound(f"no sequence propose run {run_id} of job {job_id}")
+        found = row.result.get(SEQUENCE_PROPOSALS_RESULT_KEY)
+        return SequenceRun(
+            id=row.id,
+            state=row.state,
+            progress=(
+                None
+                if row.total is None
+                else SequenceProgress(done=min(row.processed, row.total), total=row.total)
+            ),
+            error_code=row.error_code,
+            result=None if found is None else SequenceProposalResult.model_validate(found),
         )
 
     def refresh(
@@ -226,6 +261,21 @@ class SequenceLabeling:
         """
         asked = sequence_request(AcceptSequenceRequest, request)
         return self._service.accept(asked.job_id, asked.origin, asked.proposals)
+
+    def _planned(
+        self, request: ProposeSequenceRequest | Mapping[str, Any]
+    ) -> tuple[ProposeSequenceRequest, InferenceConnection, PropagationPlan]:
+        asked = sequence_request(ProposeSequenceRequest, request)
+        connection = InferenceConnectionService(self._workspace).get(asked.connection_id)
+        plan = self._service.plan(asked.job_id, asked.seeds, asked.sequence, asked.direction)
+        # Not _require_model_current: that holds a stored origin to its connection, and a
+        # request has no origin yet, only the driver its caller read.
+        if asked.runtime is not None and connection.recorded_runtime != asked.runtime:
+            raise ProposalStale(
+                f"the connection records driver {connection.recorded_runtime!r}, not "
+                f"{asked.runtime!r}; read the connection again"
+            )
+        return asked, connection, plan
 
     def _run(
         self,

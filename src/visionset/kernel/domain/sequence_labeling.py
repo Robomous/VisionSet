@@ -19,11 +19,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from enum import StrEnum
-from typing import Any, TypeVar
+from typing import Any, Final, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from visionset.kernel.domain.job import BackgroundJobState
 from visionset.kernel.domain.keyframe import Keyframe
 from visionset.kernel.domain.propagation import (
     PropagationDirection,
@@ -37,6 +38,11 @@ from visionset.kernel.domain.tracking import SequenceRange
 from visionset.kernel.errors import InvalidSequenceRequest
 
 _STRICT = ConfigDict(frozen=True, extra="forbid")
+
+#: A queued propose run: its payload is a ``ProposeSequenceRequest``, its result
+#: a ``SequenceProposalResult`` under :data:`SEQUENCE_PROPOSALS_RESULT_KEY`.
+SEQUENCE_PROPOSAL_JOB_TYPE: Final = "annotation.sequence_proposal"
+SEQUENCE_PROPOSALS_RESULT_KEY: Final = "sequence_proposals"
 
 
 class ProposeSequenceRequest(BaseModel):
@@ -149,6 +155,20 @@ class SequenceProposalState(BaseModel):
 
     proposal: PropagationProposal
     status: ProposalStatus
+
+
+class SequenceRun(BaseModel):
+    """A queued propose run as it stands; ``result`` is kept once it completed or was cancelled."""
+
+    model_config = _STRICT
+
+    id: UUID
+    state: BackgroundJobState
+    #: ``None`` until the run has counted the frames it asks.
+    progress: SequenceProgress | None = None
+    #: The stable code of a failed run's refusal, when it was a declared one.
+    error_code: str | None = None
+    result: SequenceProposalResult | None = None
 
 
 def sequence_request(

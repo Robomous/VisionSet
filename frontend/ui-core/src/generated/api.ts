@@ -2328,6 +2328,120 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/jobs/{job_id}/sequence-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose Sequence Job
+         * @description Carry one object from its confirmed keyframes through a sequence range in `direction`.
+         *
+         *     Nothing is written to the dataset: read the proposals from
+         *     `GET /jobs/{job_id}/sequence-proposals/{run_id}` and store some through
+         *     `.../sequence-proposals/accept`. `direction` is required.
+         *
+         *     **202.** Poll the run for `done` / `total` in frames; `POST /background-jobs/{id}/cancel`
+         *     stops it between answers, and a cancelled run keeps the answered frames' proposals.
+         *     A run fails with `SEQUENCE_SESSION_UNSUPPORTED` when the model opens no sequence
+         *     session, and `PROPOSAL_STALE` when a seed changes while it runs.
+         *
+         *     Refused before anything runs: 422 `INVALID_SEQUENCE_REQUEST` (no seed, a seed twice,
+         *     a seed neither box nor mask), `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`,
+         *     `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`,
+         *     `ANNOTATION_NOT_AT_OCCURRENCE`; 404 `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`,
+         *     `ANNOTATION_NOT_FOUND`, `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`;
+         *     409 `PROPOSAL_STALE` (the connection records another driver than `runtime`),
+         *     `KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+         *     `INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+         */
+        post: operations["propose_sequence_job"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/sequence-proposals/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept Sequence Proposals
+         * @description Store the selected proposals as reviewed model labels, all or none.
+         *
+         *     One already stored counts in `already_accepted`, so a repeat is harmless.
+         *     422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` (an origin or proposal that does
+         *     not parse, none selected, not as proposed against `origin`, out of reach, two on one
+         *     asset),
+         *     `ANNOTATION_NOT_AT_OCCURRENCE`, `INVALID_ANNOTATION`; 404 `JOB_NOT_FOUND`,
+         *     `BATCH_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
+         *     `ASSET_NOT_IN_JOB`; 409 `PROPOSAL_STALE` when a seed, the pinned version, the
+         *     connection, an occurrence, an asset or a frame's progress moved, `ASSET_NOT_JUDGED`,
+         *     `ASSET_NOT_WRITABLE`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`.
+         */
+        post: operations["accept_sequence_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/sequence-proposals/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Review Sequence Proposals
+         * @description Each proposal's status: `accepted`, `stale`, `rejected` or `pending`. Nothing is written.
+         *
+         *     422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` for an origin or proposal that is
+         *     not, unchanged, one made against `origin`; 404 `JOB_NOT_FOUND`; 409
+         *     `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+         */
+        post: operations["review_sequence_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/jobs/{job_id}/sequence-proposals/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Sequence Run
+         * @description A propose run's state and progress, and its proposals once it completed or was cancelled.
+         *
+         *     404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's propose run.
+         */
+        get: operations["get_sequence_run"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/jobs/{job_id}/start": {
         parameters: {
             query?: never;
@@ -7483,6 +7597,55 @@ export interface components {
         };
         JsonValue: unknown;
         /**
+         * KeyframeBody
+         * @description A seed as the run read it; `revision` is its label's content at that moment.
+         */
+        KeyframeBody: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            geometry_type: components["schemas"]["GeometryType"];
+            /** Label Class */
+            label_class: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Position */
+            position: number;
+            /** Revision */
+            revision: string;
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+        };
+        /**
+         * KeyframeRefBody
+         * @description A confirmed label at one occurrence, to seed the run from.
+         */
+        KeyframeRefBody: {
+            /**
+             * Annotation Id
+             * Format: uuid
+             */
+            annotation_id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+        };
+        /**
          * KeypointSpecBody
          * @description The named points of a keypoints class, in order, and the edges joining them.
          *
@@ -8850,6 +9013,116 @@ export interface components {
             name?: string | null;
         };
         /**
+         * PropagationDirection
+         * @description Which way from each seed its object is carried.
+         * @enum {string}
+         */
+        PropagationDirection: "forward" | "backward" | "bidirectional";
+        /**
+         * PropagationOriginBody
+         * @description What a run was made against. Sent back unchanged to review or accept from it.
+         */
+        PropagationOriginBody: {
+            /** Algorithm */
+            algorithm: string;
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            direction: components["schemas"]["PropagationDirection"];
+            /** End */
+            end: number;
+            /**
+             * Job Id
+             * Format: uuid
+             */
+            job_id: string;
+            /** Known */
+            known: string[];
+            /** Label Class */
+            label_class: string;
+            /** Model Id */
+            model_id: string;
+            /** Model Ref */
+            model_ref: string;
+            /** Model Revision */
+            model_revision: string;
+            /** Runtime */
+            runtime: string | null;
+            /** Schema Version */
+            schema_version: number;
+            /** Seeds */
+            seeds: components["schemas"]["KeyframeBody"][];
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Start */
+            start: number;
+        };
+        /**
+         * PropagationProposalBody
+         * @description Where one seed's object is at one occurrence. Sent back unchanged.
+         */
+        PropagationProposalBody: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Attributes */
+            attributes?: {
+                [key: string]: boolean | number | string;
+            };
+            /** Confidence */
+            confidence: number;
+            /** Content Hash */
+            content_hash: string;
+            /** Geometry */
+            geometry: components["schemas"]["BboxBody"] | components["schemas"]["ObbBody"] | components["schemas"]["PolygonBody"] | components["schemas"]["PolylineBody"] | components["schemas"]["KeypointsBody"] | components["schemas"]["Polyline3DBody"] | components["schemas"]["Cuboid3DBody"] | components["schemas"]["MaskBody"] | components["schemas"]["ClassificationBody"];
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Position */
+            position: number;
+            /** Rank */
+            rank: number;
+            /**
+             * Seed Annotation Id
+             * Format: uuid
+             */
+            seed_annotation_id: string;
+            /**
+             * Seed Occurrence Id
+             * Format: uuid
+             */
+            seed_occurrence_id: string;
+        };
+        /**
+         * PropagationProposalSetOut
+         * @description What a run proposed, in position then rank order. Nothing is stored.
+         */
+        PropagationProposalSetOut: {
+            /** Discarded */
+            discarded: number;
+            /** Frames Run */
+            frames_run: number;
+            origin: components["schemas"]["PropagationOriginBody"];
+            /** Proposals */
+            proposals: components["schemas"]["PropagationProposalBody"][];
+            /** Skipped */
+            skipped: components["schemas"]["SkippedOccurrenceOut"][];
+        };
+        /**
          * ProposalAcceptRequest
          * @description The proposals to store, the origin they were made against, and who stands behind them.
          */
@@ -9007,6 +9280,11 @@ export interface components {
             /** Regions Out Of Bounds */
             regions_out_of_bounds: number;
         };
+        /**
+         * ProposalStatus
+         * @enum {string}
+         */
+        ProposalStatus: "pending" | "accepted" | "rejected" | "stale";
         /**
          * ProviderOut
          * @description An installed inference driver: what it serves, and what it offers by name.
@@ -9848,6 +10126,92 @@ export interface components {
             ];
         };
         /**
+         * SequenceAcceptRequest
+         * @description The proposals a person selected, and the origin they were proposed against.
+         */
+        SequenceAcceptRequest: {
+            origin: components["schemas"]["PropagationOriginBody"];
+            /** Proposals */
+            proposals: components["schemas"]["PropagationProposalBody"][];
+        };
+        /**
+         * SequenceOutcome
+         * @description How a run ended.
+         * @enum {string}
+         */
+        SequenceOutcome: "completed" | "cancelled";
+        /**
+         * SequenceProposalRequest
+         * @description Carry one object from its keyframes through positions `start` to `end` of a sequence.
+         */
+        SequenceProposalRequest: {
+            /**
+             * Connection Id
+             * Format: uuid
+             */
+            connection_id: string;
+            direction: components["schemas"]["PropagationDirection"];
+            /** End */
+            end: number;
+            /** Runtime */
+            runtime?: string | null;
+            /** Seeds */
+            seeds: components["schemas"]["KeyframeRefBody"][];
+            /**
+             * Source Id
+             * Format: uuid
+             */
+            source_id: string;
+            /** Start */
+            start: number;
+        };
+        /** SequenceProposalStateOut */
+        SequenceProposalStateOut: {
+            proposal: components["schemas"]["PropagationProposalBody"];
+            status: components["schemas"]["ProposalStatus"];
+        };
+        /**
+         * SequenceReviewOut
+         * @description Each distinct proposal with its status, in the order sent.
+         */
+        SequenceReviewOut: {
+            /** Proposals */
+            proposals: components["schemas"]["SequenceProposalStateOut"][];
+        };
+        /**
+         * SequenceReviewRequest
+         * @description Proposals of one run to read the status of; `rejected` is the caller's, never stored.
+         */
+        SequenceReviewRequest: {
+            origin: components["schemas"]["PropagationOriginBody"];
+            /** Proposals */
+            proposals: components["schemas"]["PropagationProposalBody"][];
+            /** Rejected */
+            rejected?: string[];
+        };
+        /**
+         * SequenceRunOut
+         * @description A propose run as it stands. Its proposals are here once it completed or was cancelled.
+         */
+        SequenceRunOut: {
+            /** Done */
+            done: number | null;
+            /** Error Code */
+            error_code: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            outcome: components["schemas"]["SequenceOutcome"] | null;
+            proposals: components["schemas"]["PropagationProposalSetOut"] | null;
+            state: components["schemas"]["BackgroundJobState"];
+            /** Total */
+            total: number | null;
+            /** Unanswered */
+            unanswered: number;
+        };
+        /**
          * SingleJobBody
          * @description One job for the whole batch.
          */
@@ -9857,6 +10221,25 @@ export interface components {
              * @enum {string}
              */
             kind: "single";
+        };
+        /**
+         * SkippedOccurrenceOut
+         * @description A reached occurrence that got no proposal; `progress` is null when the job lacks it.
+         */
+        SkippedOccurrenceOut: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /**
+             * Occurrence Id
+             * Format: uuid
+             */
+            occurrence_id: string;
+            /** Position */
+            position: number;
+            progress: components["schemas"]["AssetProgress"] | null;
         };
         /**
          * SourceCalibrationOut
@@ -15637,6 +16020,314 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ProgressCounts"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    propose_sequence_job: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceProposalRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackgroundJobOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    accept_sequence_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalAcceptanceOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    review_sequence_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SequenceReviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceReviewOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_sequence_run: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SequenceRunOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

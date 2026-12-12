@@ -19,6 +19,8 @@ from typing import Final
 I_PARITY: Final = 1627
 I_BATCH_CLI: Final = 1619
 I_MCP_GAPS: Final = 1622
+I_SEQUENCE_CLI: Final = 1766
+I_SEQUENCE_MCP: Final = 1767
 
 
 @dataclass(frozen=True)
@@ -235,6 +237,7 @@ def _v(*verbs: str) -> Verified:
 
 _FOLDED = _no("mcp-folded-into-parent")
 _OUTSIDE = _na("implemented outside the governed SDK services; adapters call it directly")
+_SEQUENCE_SDK = _na("`SequenceLabeling` in `visionset.inference`, outside the governed services")
 _BROWSER_ONLY = _na("the browser's upload protocol; a clip on the machine is `ingest`")
 
 OPERATIONS: Final[dict[str, Operation]] = {
@@ -430,6 +433,15 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "accept_track_proposals": Operation(
         _o("track accept-proposals"), _o("accept_track_proposals"), _v("track_accept")
     ),
+    **{
+        key: Operation(_todo(I_SEQUENCE_CLI), _todo(I_SEQUENCE_MCP), sdk=_SEQUENCE_SDK)
+        for key in (
+            "propose_sequence_job",
+            "get_sequence_run",
+            "review_sequence_proposals",
+            "accept_sequence_proposals",
+        )
+    },
     "list_asset_annotations": Operation(
         _o("annotation list"), _o("list_asset_annotations"), _v("annotation_list")
     ),
