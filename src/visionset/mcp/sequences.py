@@ -84,9 +84,9 @@ class SequenceOriginInput(BaseModel):
     model_id: str
     model_revision: str
     model_ref: str
-    runtime: str | None = None
+    runtime: str | None
     algorithm: str
-    known: list[UUID] = Field(default_factory=list)
+    known: list[UUID]
 
 
 class SequenceProposalInput(BaseModel):
@@ -162,8 +162,9 @@ def propose_sequence(
     Cancelling the request stops the run at its next frame: the answered frames'
     proposals are kept, `outcome: cancelled`, and readable there.
 
-    Refused before anything runs: INVALID_SEQUENCE_REQUEST (no seed, a seed twice),
-    INVALID_SEQUENCE_RANGE, SEQUENCE_LIMIT_EXCEEDED, SOURCE_NOT_SEQUENCE,
+    Refused before anything runs: INFERENCE_CONNECTION_NOT_SET_UP (and the other
+    runtime refusals) for a connection that cannot run here, INVALID_SEQUENCE_REQUEST
+    (no seed, a seed twice), INVALID_SEQUENCE_RANGE, SEQUENCE_LIMIT_EXCEEDED, SOURCE_NOT_SEQUENCE,
     KEYFRAME_SOURCE_MISMATCH, KEYFRAME_CLASS_MISMATCH, ASSET_NOT_JUDGED for a seed nobody
     judged, PROPOSAL_STALE for another `runtime`. A model with no sequence session is
     SEQUENCE_SESSION_UNSUPPORTED.
@@ -190,15 +191,18 @@ def propose_sequence(
             direction=direction,
             runtime=runtime,
         )
-        run_id, result = record_sequence_run(
+        found = record_sequence_run(
             workspace,
             request,
             on_recorded=recorded,
             on_progress=lambda progress: report(progress.done, progress.total, message),
             should_stop=call_cancelled,
         )
-        found = SequenceLabeling(workspace).run(job, run_id)
-    if result.outcome is SequenceOutcome.CANCELLED and call_cancelled():
+    if (
+        found.result is not None
+        and found.result.outcome is SequenceOutcome.CANCELLED
+        and call_cancelled()
+    ):
         anyio.from_thread.check_cancelled()
     return wire_sequence.run(found)
 

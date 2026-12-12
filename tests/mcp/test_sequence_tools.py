@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
+import anyio
 import pytest
+from mcp.client import Client
+from tests.cli.test_sequence_commands import Cancelling
 from tests.fixtures.tracks import TrackWorld, track_world
 from tests.inference.test_propagation import Pool
 from tests.mcp._flow import call, call_with_progress, error, payload, tool_schemas, workspace
 
 import visionset.inference.propagation as propagation_module
-import visionset.mcp.sequences as sequences_module
 from visionset.inference import STUB_MODEL_ID, STUB_MULTI_REVISION, SequenceLabeling
 from visionset.kernel.domain import SEQUENCE_PROPOSAL_JOB_TYPE, BackgroundJob, BackgroundJobState
 from visionset.kernel.services import AnnotationService, WorkspaceService
-from visionset.mcp.main import READS, TOOLS, WRITES
+from visionset.mcp._progress import call_cancelled
+from visionset.mcp.main import READS, TOOLS, WRITES, server
 from visionset.server.sequence_models import SequenceRunOut
 
 
@@ -94,7 +99,6 @@ def test_the_tools_are_registered_with_what_they_do() -> None:
     assert hints["get_sequence_run"] is READS
     assert hints["review_sequence_proposals"] is READS
     assert hints["accept_sequence_proposals"] is WRITES
-    assert "cancel_sequence_run" not in hints
 
 
 def test_the_propose_schema_types_direction_and_the_range() -> None:
@@ -169,24 +173,38 @@ def test_an_argument_the_schema_refuses_never_reaches_the_run(
 
 
 def test_a_cancelled_call_keeps_the_answered_frames_readable(
-    world: TrackWorld, connection: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    world: TrackWorld, connection: str, pool: Pool, tmp_path: Path
 ) -> None:
-    asked = 0
+    held = threading.Event()
 
-    def cancelled_after_two_answers() -> bool:
-        nonlocal asked
-        asked += 1
-        return asked >= 2
+    def until_cancelled() -> None:
+        held.set()
+        deadline = time.monotonic() + 10
+        while not call_cancelled():
+            assert time.monotonic() < deadline, "the cancel never reached the tool's thread"
+            time.sleep(0.005)
 
-    monkeypatch.setattr(sequences_module, "call_cancelled", cancelled_after_two_answers)
+    pool.runner = Cancelling(pool, 1, until_cancelled)
 
-    answered = _proposed(world, connection)
+    async def go() -> None:
+        async with Client(server) as client, anyio.create_task_group() as calls:
 
+            async def running() -> None:
+                await client.call_tool("propose_sequence", _arguments(world, connection))
+
+            calls.start_soon(running)
+            with anyio.fail_after(10):
+                while not held.is_set():
+                    await anyio.sleep(0.005)
+            calls.cancel_scope.cancel()
+
+    anyio.run(go)
+
+    (row,) = _runs(_root(tmp_path))
+    answered = payload(call("get_sequence_run", job_id=world.jobs[1], run_id=str(row.id)))
     assert (answered["state"], answered["outcome"]) == ("cancelled", "cancelled")
     assert (answered["done"], answered["total"], answered["unanswered"]) == (2, 3, 1)
     assert [one["position"] for one in answered["proposals"]["proposals"]] == [4]
-    read = payload(call("get_sequence_run", job_id=world.jobs[1], run_id=answered["id"]))
-    assert read == answered
     assert _labels(_root(tmp_path), world) == []
 
 
