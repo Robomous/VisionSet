@@ -16,6 +16,11 @@ averages or discards them.
 **A proposal carries its own proof**, as an interpolated one does: its id is
 derived from what it says and from :class:`PropagationOrigin`, which names every
 seed by occurrence, annotation and revision, and the model that answered.
+
+**A correction reruns only what it changes.** Editing, deleting or adding a
+keyframe affects exactly the occurrences whose ranked seeds differ before and
+after it (:func:`affected_occurrences`); a confirmed keyframe the correction does
+not touch bounds that window, and every other proposal is carried unchanged.
 """
 
 from __future__ import annotations
@@ -69,6 +74,9 @@ class PropagationOrigin(BaseModel):
     model_ref: str
     runtime: str | None = None
     algorithm: str = PROPAGATION_ALGORITHM
+    #: Confirmed labels of the class in the range that were not seeds when the run was
+    #: planned, ascending; one confirmed since that changes a seed's reach makes it stale.
+    known: tuple[UUID, ...] = ()
 
 
 class PropagationProposal(BaseModel):
@@ -107,6 +115,21 @@ class PropagationProposalSet(BaseModel):
     discarded: int = Field(default=0, ge=0)
     #: Occurrences the session was asked about.
     frames_run: int = Field(default=0, ge=0)
+
+
+class PropagationRefresh(BaseModel):
+    """A propagation recomputed after a correction to its keyframes, against a new origin."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    #: Every proposal of the new origin: rerun inside the affected window, carried outside it.
+    proposals: PropagationProposalSet
+    #: The occurrences the correction changed, ascending by position.
+    affected: tuple[UUID, ...] = ()
+    #: Each carried proposal's old id, mapped to its id under the new origin.
+    carried: dict[UUID, UUID] = Field(default_factory=dict)
+    #: Old proposals neither carried nor already stored: no longer to be reviewed.
+    superseded: tuple[UUID, ...] = ()
 
 
 def seed_order(seed: Keyframe) -> tuple[int, str]:
@@ -149,6 +172,39 @@ def propagation_reach(
                 after.append(one)
         reach[seed_object_id(seed)] = (*reversed(before), *after)
     return reach
+
+
+def affected_occurrences(
+    occurrences: Sequence[FrameOccurrence],
+    before: Sequence[Keyframe],
+    after: Sequence[Keyframe],
+    direction: PropagationDirection,
+) -> tuple[FrameOccurrence, ...]:
+    """The occurrences whose proposals change when ``before``'s seeds become ``after``'s.
+
+    An occurrence is affected when the seeds reaching it, in rank order and at the
+    revisions they were read at, differ: an edited seed's reach, a deleted seed's
+    frame and the reach its neighbours gain, an added keyframe's frame and what it
+    takes over. ``occurrences`` are ascending and hold every seed of both.
+    """
+
+    def ranked(seeds: Sequence[Keyframe]) -> dict[UUID, tuple[tuple[UUID, UUID, str], ...]]:
+        reach = propagation_reach(occurrences, seeds, direction)
+        reaching: dict[UUID, list[Keyframe]] = {}
+        for seed in seeds:
+            for occurrence in reach[seed_object_id(seed)]:
+                reaching.setdefault(occurrence.id, []).append(seed)
+        return {
+            one.id: tuple(
+                (seed.annotation_id, seed.occurrence_id, seed.revision)
+                for seed in rank_seeds(one.position, reaching[one.id])
+            )
+            for one in occurrences
+            if one.id in reaching
+        }
+
+    old, new = ranked(before), ranked(after)
+    return tuple(one for one in occurrences if old.get(one.id, ()) != new.get(one.id, ()))
 
 
 def rank_seeds(position: int, seeds: Sequence[Keyframe]) -> list[Keyframe]:

@@ -973,6 +973,40 @@ holds a label propagated from any of the same seeds, whichever run made it. Each
 `rejected` or `pending` as interpolation's review does; a seed deleted, moved or no longer judged
 reads `stale` rather than refusing.
 
+#### Recomputing after a correction
+
+`visionset.inference.refresh_propagation(workspace, job_id=, origin=, proposals=, seeds=)` (SDK
+only) reruns a propagation after a person edits, deletes or adds one of its keyframes, and writes
+nothing. `seeds` are the object's keyframes as read after the correction; `origin` and `proposals`
+are the run being corrected. It returns a `PropagationRefresh`: a proposal set against a new
+origin, the `affected` occurrences, `carried` (each kept proposal's old id mapped to its new one)
+and `superseded`.
+
+- **Only the affected window reruns.** An occurrence is affected when the seeds reaching it, in
+  rank order and at their revisions, differ before and after (`affected_occurrences`): an edited
+  seed's reach, a deleted seed's frame and the reach its neighbours gain, an added keyframe's frame
+  and what it takes over. A keyframe the correction does not touch is a boundary the window does
+  not cross. The session is asked only from the seeds reaching an affected occurrence; when none
+  is affected no runner is built.
+- **Everything else is carried unchanged.** A proposal at an unaffected occurrence that its seed
+  still reaches keeps its geometry, confidence and rank under the new origin's id. A proposal
+  already accepted is neither carried nor superseded, and no stored label is edited, replaced or
+  deleted. A carried proposal never takes another model's name: when the rerun's `model_ref` is
+  not the run's and anything would be carried, the refresh is refused with `PROPOSAL_STALE`;
+  propose again over the whole range.
+- **Refused before a runner is built:** an origin of another job or an edited proposal
+  (`PROPOSAL_MISMATCH`), seeds of another class (`KEYFRAME_CLASS_MISMATCH`), a pinned version or a
+  connection model, revision or driver that moved (`PROPOSAL_STALE`), and every refusal of `plan`.
+- **A superseded run cannot commit.** The origin records `known`: the confirmed labels of its
+  class in the range that were not seeds when it was planned. A label of the class confirmed since
+  (drawn, or accepted from this run and then edited) is treated as a keyframe, and every
+  proposal whose occurrence it affects is refused by `accept` with `PROPOSAL_STALE` and reads
+  `stale` in `review`; so do all of a run's proposals once a seed is edited or deleted. Every run,
+  `propose_propagation` included, checks the same between answers and cancels its session with
+  `PROPOSAL_STALE`. The kernel cannot tell a second object of the class from a correction, so a
+  new label of another object reads as one too; a refresh that leaves it out of `seeds` carries
+  the proposals under an origin that knows it.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel
