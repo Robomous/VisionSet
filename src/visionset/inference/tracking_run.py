@@ -17,7 +17,7 @@ or the caller's own ``should_stop`` settles it ``cancelled``; a failure settles 
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 from uuid import UUID
@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     BackgroundJob,
     BackgroundJobOutcome,
     BackgroundJobState,
+    Keyframe,
     ModelCapability,
     SequenceRange,
     TrackingMode,
@@ -68,6 +69,7 @@ def record_tracking_run(
     on_recorded: Callable[[UUID], None] | None = None,
     on_progress: Callable[[int, int], None] | None = None,
     should_stop: Callable[[], bool] | None = None,
+    seeds: Sequence[Keyframe] = (),
 ) -> tuple[UUID, TrackProposalSet | None]:
     """Run :func:`propose_tracks` here on a row of its own; the run's id and its proposals.
 
@@ -90,6 +92,8 @@ def record_tracking_run(
         mode=mode,
         prompt=prompt,
         pool=resolved,
+        seeds=seeds,
+        parameters=chosen,
     )
     queue = workspace.job_queue
     row = queue.add_live(
@@ -103,6 +107,7 @@ def record_tracking_run(
                 mode=mode,
                 prompt=prompt,
                 minimum_confidence=minimum_confidence,
+                seeds=seeds,
             ),
             state=BackgroundJobState.RUNNING,
             # Not idempotent: a server's start-up sweep must settle a dead process's
@@ -146,6 +151,7 @@ def record_tracking_run(
             pool=resolved,
             on_progress=progress,
             should_stop=stop,
+            seeds=seeds,
         )
     except BaseException as exc:
         settle(

@@ -29,7 +29,9 @@ from visionset.kernel.domain import (
     TRACKING_CONFIDENCE_KEY,
     TRACKING_MODE_KEY,
     TRACKING_PROMPT_KEY,
+    TRACKING_SEEDS_KEY,
     AssociationParameters,
+    Keyframe,
     ModelCapability,
     SequenceRange,
     TrackingMode,
@@ -58,6 +60,7 @@ def run(
         return {}
     prompt = payload.get(TRACKING_PROMPT_KEY)
     confidence = payload.get(TRACKING_CONFIDENCE_KEY)
+    seeds = payload.get(TRACKING_SEEDS_KEY)
     proposed = propose_tracks(
         workspace_for(workspace_root),
         job_id=UUID(str(payload["job_id"])),
@@ -73,5 +76,6 @@ def run(
         minimum_confidence=None if confidence is None else float(str(confidence)),
         on_progress=lambda done, total: reporter.report(processed=done, total=total),
         should_stop=reporter.is_cancelled,
+        seeds=[Keyframe.model_validate(one) for one in seeds] if isinstance(seeds, list) else (),
     )
     return track_proposals_result(proposed)

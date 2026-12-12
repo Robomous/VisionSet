@@ -340,6 +340,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
         },
         transaction="add_imported_in",
         orchestration="delete_with_annotations",
+        lookup="seeds",
     ),
     "VideoImportService": _service(
         {
