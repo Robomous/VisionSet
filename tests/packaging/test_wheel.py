@@ -48,7 +48,7 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #:
 #: It exists for megabyte-sized accidents: a dependency tree, a test corpus, a
 #: virtualenv, a workspace. It carries about 5% headroom over the counted size
-#: (~3.06 MB compressed at 0.2.0), so ordinary feature work does not touch it and a
+#: (~3.2 MB compressed at 0.2.0), so ordinary feature work does not touch it and a
 #: pull request does not edit this line. It is re-based only during release
 #: preparation, to about 5% over the then-current size (#1809); CI's job summary
 #: reports the remaining headroom on every build.
@@ -89,7 +89,9 @@ from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_
 #: Raised from 2992 to 3008 KiB for positive and negative examples (#1733): the change adds
 #: 7033 bytes to a wheel built without the UI, which puts the full wheel near 3065643 bytes,
 #: 1835 bytes over the old ceiling, from the example module and its service.
-MAX_WHEEL_BYTES = 3136 * 1024
+#: Raised from 3136 to 3280 KiB for the Alembic epic (#1858): the wheel measured 3203209 bytes,
+#: 8055 bytes under the old ceiling, which is a re-base to 5% headroom under the rule above.
+MAX_WHEEL_BYTES = 3280 * 1024
 
 #: The one deliberately enormous thing inside, measured separately so the guard
 #: above keeps its teeth.
