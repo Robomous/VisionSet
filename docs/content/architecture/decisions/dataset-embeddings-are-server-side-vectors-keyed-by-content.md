@@ -119,16 +119,23 @@ and nothing is ever downloaded.
   not depend on its length, and a consumer wanting unit vectors divides by the norm. The model runs
   in `eval` mode under `torch.inference_mode`, never in half precision, on the device asked for.
 - **What the model sees.** The image is decoded, turned upright by its EXIF orientation and
-  converted to RGB. A region is exactly `RegionTarget.crop`: where the crop carries mask runs the
-  pixels outside the region become mid grey (128), and a window that is not square is padded to a
-  square with the same grey, centred. The checkpoint's image processor then resizes to 224 px and
-  normalises. A whole asset reaches the processor as it is; decoding to 8-bit RGB clips 16-bit greyscale, as it
-  does for every provider. A window outside the image, a mask of
-  another size than its window and bytes that do not decode are refusals, not crashes.
+  converted to RGB. A 16-bit greyscale PNG is first scaled to 8 bits over its full range,
+  `round(v / 257)`, so 65535 is white and a dark image stays dark; nothing is clipped, and there
+  is no per-image contrast stretch, so the vector depends on the pixels alone. A 16-bit RGB or
+  RGBA PNG is converted by Pillow itself, which drops the low byte. Bytes that decode to Pillow
+  mode `I` or `F` have no defined white and are refused with `UNSUPPORTED_MEDIA`, and the
+  request stores nothing; no stored asset decodes that way, so this is a safeguard. A region is exactly `RegionTarget.crop`, cut from that same 8-bit image: where the
+  crop carries mask runs the pixels outside the region become mid grey (128), and a window that
+  is not square is padded to a square with the same grey, centred. The checkpoint's image
+  processor then resizes to 224 px and normalises. A whole asset reaches the processor as it is.
+  A window outside the image, a mask of another size than its window and bytes that do not
+  decode are refusals, not crashes.
 - **The preprocessing hash** is the SHA-256 of the canonical JSON of the rules above (with a
   `scheme` version) and of the SHA-256 the curated manifest pins for the checkpoint's
   `preprocessor_config.json`. It needs no weights, so `embed list` works on a machine without
-  them, and a changed rule or processor configuration is a new key.
+  them, and a changed rule or processor configuration is a new key. Scaling 16-bit greyscale
+  instead of clipping it is scheme `visionset.siglip-embedder.v2`; a vector stored under v1 is
+  under another key, so a request under v2 never reuses it and computes the vector again.
 - **The device is not part of the key (#1845).** `EMBEDDING_TOLERANCE` is the repeat bound:
   the same request on the same device gives the same bytes. Another device, or the same
   subject in another batch on one GPU, gives a vector within a looser cross-device bound,
@@ -175,6 +182,12 @@ every other model running in it. The opt-in test
 
 Negative zero is written as zero and an equivalent run-length encoding of a mask is a different
 geometry hash, so a vector is recomputed for either; both are cheap and neither is wrong.
+
+Only a 16-bit greyscale PNG reaches the embedder with its 16 bits: ingest keeps PNG and JPEG as
+they are and converts every other format to JPEG, which clips a 16-bit TIFF, PGM or JPEG 2000 at
+ingest. Changing that conversion is out of scope here. Classification, the other providers and
+gallery thumbnails still clip 16-bit greyscale, so embedding and classification can see
+different pixels of the same 16-bit PNG.
 
 ## What it rules out
 
