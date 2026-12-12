@@ -132,10 +132,12 @@ class FakeProcessor:
         self, session: FakeInferenceSession, *, frame_idx: int, obj_ids: list[int], **prompt: Any
     ) -> None:
         self.world.prompts.append((session.resets, frame_idx, prompt))
+        if self.world.fail_prompt is not None:
+            raise self.world.fail_prompt
 
     def post_process_masks(self, masks: list[Any], **_: Any) -> list[Any]:
-        if self.world.fail_lift:
-            raise ValueError("a shape defect")
+        if self.world.fail_lift is not None:
+            raise self.world.fail_lift
         return [masks[0]]
 
 
@@ -169,7 +171,8 @@ class World:
         self.lost: set[int] = set()
         self.on_step: Callable[[int], None] | None = None
         self.fail_init: BaseException | None = None
-        self.fail_lift = False
+        self.fail_lift: BaseException | None = None
+        self.fail_prompt: BaseException | None = None
 
     def load(self) -> tuple[FakeProcessor, FakeModel, str, bool]:
         self.loads += 1
@@ -278,12 +281,15 @@ def test_each_object_runs_alone_and_an_object_with_two_seeds_is_conditioned_on_b
 
     answers = list(propagate_sequence(provider(), SequenceRequest(frames=frames, seeds=seeds)))
 
-    assert [(resets, at) for resets, at, _ in world.prompts] == [(1, 1), (1, 4), (2, 3)]
-    first = [step for step in world.steps if step[0] == 1]
-    assert first[:2] == [(1, 1, False), (1, 4, False)], "both seeds condition before tracking"
-    assert [at for _, at, reverse in first[2:] if not reverse] == [1, 2, 3, 4, 5]
-    assert [at for _, at, reverse in first[2:] if reverse] == [0]
-    assert all(len(answer.regions) == 2 for answer in answers)
+    assert [(resets, at) for resets, at, _ in world.prompts] == [(1, 3), (2, 1), (2, 4)]
+    second = [step for step in world.steps if step[0] == 2]
+    assert second[:2] == [(2, 1, False), (2, 4, False)], "both seeds condition before tracking"
+    assert [at for _, at, reverse in second[2:] if not reverse] == [1, 2, 3, 4, 5]
+    assert [at for _, at, reverse in second[2:] if reverse] == [0]
+    assert all(
+        [one.object_id for one in answer.regions] == [twice, seeds[2].object_id]
+        for answer in answers
+    ), "regions keep the request's object order whatever order the objects ran in"
 
 
 def test_no_frame_is_resized_until_the_model_reads_it(world: World) -> None:
@@ -356,7 +362,7 @@ def test_propagating_outside_the_with_block_is_refused(world: World) -> None:
         next(session.propagate())
 
 
-def test_a_cancel_while_tracking_ends_the_run_with_nothing_answered_and_releases(
+def test_a_cancel_while_tracking_ends_the_run_and_releases(
     world: World,
 ) -> None:
     frames = frames_of(6)
@@ -372,8 +378,28 @@ def test_a_cancel_while_tracking_ends_the_run_with_nothing_answered_and_releases
     runner.open_session = opening  # type: ignore[method-assign]
     world.on_step = lambda count: opened[0].cancel() if count == 3 else None
 
-    assert list(propagate_sequence(runner, request)) == []
+    answers = list(propagate_sequence(runner, request))
     assert len(world.steps) == 3, "no frame is tracked after the cancel"
+    assert [one.occurrence_id for one in answers] == [frames[0].occurrence.id]
+    assert world.released()
+
+
+def test_a_cancel_while_an_earlier_object_runs_stops_it_before_any_answer(world: World) -> None:
+    frames = frames_of(6)
+    request = SequenceRequest(frames=frames, seeds=(seed(frames, 3), seed(frames, 0)))
+    runner = provider()
+    opened: list[Sam2VideoSession] = []
+    original = runner.open_session
+
+    def opening(asked: SequenceRequest) -> Sam2VideoSession:
+        opened.append(original(asked))
+        return opened[-1]
+
+    runner.open_session = opening  # type: ignore[method-assign]
+    world.on_step = lambda count: opened[0].cancel() if count == 3 else None
+
+    assert list(propagate_sequence(runner, request)) == []
+    assert len(world.steps) == 3, "the running object stops, and the next never starts"
     assert world.released()
 
 
@@ -392,6 +418,25 @@ def test_a_caller_stopping_between_answers_stops_the_stream(world: World) -> Non
     )
 
     assert len(answers) == 2
+    assert world.steps == [(1, 0, False), (1, 0, False), (1, 1, False)], "no frame is tracked ahead"
+    assert world.released()
+
+
+def test_answers_stream_once_every_object_has_tracked_their_frame(world: World) -> None:
+    frames = frames_of(5)
+    later, earliest = seed(frames, 3), seed(frames, 0)
+
+    answers = list(
+        propagate_sequence(
+            provider(),
+            SequenceRequest(frames=frames, seeds=(later, earliest)),
+            should_stop=lambda: True,
+        )
+    )
+
+    assert len(answers) == 1 and len(answers[0].regions) == 2
+    assert [step for step in world.steps if step[0] == 2] == [(2, 0, False), (2, 0, False)]
+    assert len(world.steps) == 6 + 2, "the later-seeded object ran first, whole; the other did not"
     assert world.released()
 
 
@@ -436,11 +481,15 @@ def test_the_model_is_released_when_the_model_fails_mid_run(world: World) -> Non
     assert world.released()
 
 
-def test_the_model_is_released_while_a_failure_outside_it_is_still_held(world: World) -> None:
-    world.fail_lift = True
+def test_running_out_of_memory_lifting_a_mask_is_refused_and_releases_while_still_held(
+    world: World,
+) -> None:
+    import torch
+
+    world.fail_lift = torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
     frames = frames_of(2)
 
-    with pytest.raises(ValueError, match="shape defect") as caught:
+    with pytest.raises(InferenceOutOfMemory, match="ran out of memory") as caught:
         list(
             propagate_sequence(provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0),)))
         )
@@ -460,6 +509,25 @@ def test_running_out_of_memory_mid_run_is_refused_with_a_remedy_and_releases(wor
     with pytest.raises(InferenceOutOfMemory, match="ran out of memory"):
         list(
             propagate_sequence(provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0),)))
+        )
+    assert world.released()
+
+
+@pytest.mark.parametrize("kind", ["box", "mask"])
+def test_running_out_of_memory_placing_a_seed_is_refused_and_releases(
+    world: World, kind: str
+) -> None:
+    import torch
+
+    geometry = BOX if kind == "box" else a_mask()
+    world.fail_prompt = torch.OutOfMemoryError("CUDA out of memory. Tried to allocate 1.00 GiB")
+    frames = frames_of(2)
+
+    with pytest.raises(InferenceOutOfMemory, match="ran out of memory"):
+        list(
+            propagate_sequence(
+                provider(), SequenceRequest(frames=frames, seeds=(seed(frames, 0, geometry),))
+            )
         )
     assert world.released()
 

@@ -561,13 +561,17 @@ verdict does not carry over; the video path's own evidence and its limits are in
   precision. A frame is decoded and resized on the CPU only when the model reads it; the weights and
   the tracking state live on the device. Leaving the session releases both on every path, an
   exception or a cancellation included.
-- **Running.** Each seeded object runs alone in one inference session, reset between objects. Its
-  seeds are conditioned first, then it is carried forward from its earliest seed to the last frame
-  and backward to the first. A box seed is answered as the box around the mask, a mask seed as a
+- **Running.** Each seeded object runs alone in one inference session, reset between objects, the
+  earliest-seeded last. Its seeds are conditioned first, then it is carried forward from its
+  earliest seed to the last frame and backward to the first. A box seed is answered as the box around the mask, a mask seed as a
   mask; a frame where the mask is empty answers no region for that object. The confidence is the
   model's object score.
-- **Answers.** They are held as domain geometry until every object has run, then yielded in frame
-  order, so progress arrives at the end of the run. `cancel()` is honoured between frames.
+- **Answers.** A frame is answered, in frame order, as soon as every object has tracked it. When the
+  last object is seeded on the first frame, answers stream as it is tracked and a caller's stop
+  between answers stops the model; otherwise the earlier objects run whole, and the frames before
+  the last object's first seed wait for its backward pass. `cancel()` from another thread is
+  honoured between model steps. Running out of memory in a step, a seed's placement or a mask's
+  lift is `INFERENCE_OUT_OF_MEMORY`.
 
 **The tracking mode `mask_propagation` is still refused** (`TRACKING_MODE_UNSUPPORTED`). It was
 evaluated for [#1585](https://github.com/Robomous/VisionSet/issues/1585) and not built: the track

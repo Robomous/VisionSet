@@ -21,10 +21,12 @@ frame 0 (answered as masks). A checkpoint passes when two runs answer identicall
 scenarios; in *motion* every object's IoU against ground truth averages at least ``MEAN_IOU``
 with no frame below ``MIN_IOU``; the driver agrees with the official ``SAM2VideoPredictor``
 to a mean IoU of ``PARITY_IOU`` per object in both scenarios, and its seed-frame mask agrees
-with the single-image path's (``Sam2Model``, the same box) to the same bar; a run cancelled
-after three answers stops there; and on CUDA, device memory left after each session is the
-same and smaller than the weights. What is left is ``transformers``' own position-embedding
-cache (``maxsize=1``, about 65 MiB in fp32), which is bounded and does not grow. The
+with the single-image path's (``Sam2Model``, the same box, the run's precision) to the same
+bar; a caller stopping one forward-seeded object after three answers stops the model too, at
+one conditioning forward and three tracked; and on CUDA, device memory left after each
+session is the same and smaller than the weights. What is left is ``transformers``' own
+position-embedding cache (``maxsize=1``, about 65 MiB in fp32), which is bounded and does not
+grow. The
 *occluder* quality is recorded, not gated: the official implementation loses a split object
 too. One JSON record per checkpoint is written to ``--out``. Exit status 1 when any
 checkpoint failed.
@@ -186,40 +188,56 @@ def iou(answer: Any, truth: Any) -> float:
 
 
 def parity(
-    model_id: str, revision: str, frames: list[bytes], truth: dict[str, list[Any]], device: str
+    model_id: str,
+    revision: str,
+    frames: list[bytes],
+    truth: dict[str, list[Any]],
+    device: str,
+    precision: str | None,
 ) -> float:
-    """IoU of the video path's seed-frame mask and the single-image path's, from one box."""
+    """IoU of the video path's seed-frame mask and the single-image path's, from one box.
+
+    Both load through the shipped providers, at the run's device and precision, and run
+    inside the same ``forward_guard`` the drivers use.
+    """
     import numpy as np
     import torch
     from PIL import Image
-    from transformers import Sam2Model, Sam2Processor, Sam2VideoModel, Sam2VideoProcessor
+
+    from visionset.inference import _fp16
+    from visionset.inference.sam_provider import LocalSamProvider
 
     image = Image.open(BytesIO(frames[8])).convert("RGB")
     box = list(box_of(truth["ellipse"][8]))
-    common = {"revision": revision, "local_files_only": True}
+    loader = LocalSamProvider(
+        model_id, revision, family="sam2_video", device=device, precision=precision
+    )
     masks = []
-    with torch.inference_mode():
-        processor = Sam2Processor.from_pretrained(model_id, **common)
-        model = Sam2Model.from_pretrained(model_id, **common).to(device).eval()
-        inputs = processor(images=image, input_boxes=[[box]], return_tensors="pt").to(device)
+    processor, model, resolved, half = loader._load_pair("Sam2Processor", "Sam2Model")
+    guard = {"device_type": resolved.split(":")[0], "half": half}
+    with _fp16.forward_guard(torch, **guard):
+        inputs = processor(images=image, input_boxes=[[box]], return_tensors="pt").to(resolved)
         out = model(**inputs, multimask_output=False)
-        lifted = processor.post_process_masks(out.pred_masks.cpu(), inputs["original_sizes"].cpu())[
-            0
-        ]
-        masks.append(lifted.reshape(-1, HEIGHT, WIDTH)[0].numpy().astype(bool))
-        del model
-        video_processor = Sam2VideoProcessor.from_pretrained(model_id, **common)
-        video = Sam2VideoModel.from_pretrained(model_id, **common).to(device).eval()
-        session = video_processor.init_video_session(video=[image], inference_device=device)
-        video_processor.add_inputs_to_inference_session(
+        lifted = processor.post_process_masks(
+            out.pred_masks.float().cpu(), inputs["original_sizes"].cpu()
+        )[0]
+    masks.append(lifted.reshape(-1, HEIGHT, WIDTH)[0].numpy().astype(bool))
+    del processor, model, out
+    processor, video, resolved, half = loader._load_pair("Sam2VideoProcessor", "Sam2VideoModel")
+    dtype = torch.float16 if half else torch.float32
+    with _fp16.forward_guard(torch, **guard):
+        session = processor.init_video_session(
+            video=[image], inference_device=resolved, dtype=dtype
+        )
+        processor.add_inputs_to_inference_session(
             session, frame_idx=0, obj_ids=[1], input_boxes=[[box]]
         )
         out = video(inference_session=session, frame_idx=0)
-        lifted = video_processor.post_process_masks(
-            [out.pred_masks], original_sizes=[[HEIGHT, WIDTH]], binarize=False
+        lifted = processor.post_process_masks(
+            [out.pred_masks.float()], original_sizes=[[HEIGHT, WIDTH]], binarize=False
         )[0]
-        masks.append((lifted.reshape(-1, HEIGHT, WIDTH)[0] > 0).cpu().numpy())
-        del video, session
+    masks.append((lifted.reshape(-1, HEIGHT, WIDTH)[0] > 0).cpu().numpy())
+    del processor, video, session, out
     if device.startswith("cuda"):
         torch.cuda.empty_cache()
     a, b = masks
@@ -356,6 +374,44 @@ def scenario(
     }
 
 
+def stopped_after_three(provider: Any) -> int:
+    """Model forwards run when a caller stops after three answers: 1 conditioning + 3 tracked.
+
+    One object seeded on the first frame, so its answers stream as it is tracked.
+    """
+    from visionset.inference.sequence import propagate_sequence
+    from visionset.kernel.domain import SequenceRequest
+
+    full, objects = request(*fixture(False))
+    only = tuple(one for one in full.seeds if one.object_id == objects["ellipse@0"])
+    forwards = {"count": 0}
+    load = provider._load_video
+
+    def counting() -> Any:
+        loaded = load()
+        loaded[1].register_forward_pre_hook(
+            lambda *_: forwards.__setitem__("count", forwards["count"] + 1)
+        )
+        return loaded
+
+    provider._load_video = counting
+    told = {"answers": 0}
+
+    def stop() -> bool:
+        told["answers"] += 1
+        return told["answers"] >= 3
+
+    try:
+        answers = list(
+            propagate_sequence(
+                provider, SequenceRequest(frames=full.frames, seeds=only), should_stop=stop
+            )
+        )
+    finally:
+        del provider._load_video
+    return forwards["count"] if len(answers) == 3 else -1
+
+
 def measure(
     model_id: str, revision: str, device: str, precision: str | None, repo: Path | None = None
 ) -> dict[str, Any]:
@@ -379,21 +435,13 @@ def measure(
     left = [torch.cuda.memory_allocated(device) if cuda else 0]
     peak = torch.cuda.max_memory_allocated(device) if cuda else None
     first_seconds = round(time.perf_counter() - started, 2)
-    told = {"answers": 0}
-
-    def stop() -> bool:
-        told["answers"] += 1
-        return told["answers"] >= 3
-
-    cancelled = len(
-        list(propagate_sequence(provider, request(*fixture(False))[0], should_stop=stop))
-    )
+    forwards = stopped_after_three(provider)
     left.append(torch.cuda.memory_allocated(device) if cuda else 0)
     results = {}
     for name in SCENARIOS:
         results[name] = scenario(provider, model_id, revision, device, name == "occluder", repo)
         left.append(torch.cuda.memory_allocated(device) if cuda else 0)
-    seed_parity = parity(model_id, revision, *fixture(False), device)
+    seed_parity = parity(model_id, revision, *fixture(False), device, precision)
     weights = sum(p.numel() * p.element_size() for p in provider._load_video()[1].parameters())
     motion = results["motion"]
     agreed = [
@@ -409,7 +457,7 @@ def measure(
         "parity": seed_parity >= PARITY_IOU
         and bool(agreed)
         and all(sum(v) / len(v) >= PARITY_IOU for v in agreed),
-        "cancelled_after_three": cancelled == 3,
+        "stopped_after_three": forwards == 4,
         "released": (not cuda) or (len(set(left)) == 1 and left[0] - before < weights),
     }
     return {
@@ -424,6 +472,7 @@ def measure(
         "frames": FRAMES,
         "size": [WIDTH, HEIGHT],
         "first_run_seconds": first_seconds,
+        "forwards_when_stopped_after_three_answers": forwards,
         "peak_device_bytes": peak,
         "weights_bytes": weights,
         "device_bytes_before_and_after_each_session": [before, *left] if cuda else None,

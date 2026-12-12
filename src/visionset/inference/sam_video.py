@@ -9,9 +9,9 @@ other checkpoint gets the plain single-image runner, which ``require_sequence_se
 refuses; an admitted checkpoint on a runtime it was not admitted on refuses to open a session.
 
 Each seeded object runs alone in the one ``Sam2VideoInferenceSession``, reset between
-objects: its seeds are conditioned first, then it is carried forward from its earliest
-seed to the last frame and backward to the first. Answers are held as domain geometry
-and yielded in the request's order once every object has run.
+objects, the earliest-seeded last: its seeds are conditioned first, then it is carried
+forward from its earliest seed to the last frame and backward to the first. A frame is
+answered, in the request's order, as soon as every object has tracked it.
 """
 
 from __future__ import annotations
@@ -19,6 +19,7 @@ from __future__ import annotations
 import gc
 import threading
 from collections.abc import Iterator, Mapping
+from contextlib import AbstractContextManager
 from io import BytesIO
 from types import TracebackType
 from typing import Any, Final
@@ -167,7 +168,12 @@ class Sam2VideoSession:
             self._held.session.reset_inference_session()
 
     def propagate(self) -> Iterator[OccurrencePrediction]:
-        """One answer per frame, in order, after every seeded object has run.
+        """One answer per frame, in order, each as soon as every object has tracked it.
+
+        Objects run one at a time, the earliest-seeded last, so a run whose last object
+        is seeded on the first frame answers after each step and a caller's stop between
+        answers ends the tracking too. Frames before that object's first seed wait for
+        its backward pass.
 
         Raises:
             InvalidSequenceRequest: the session was not entered.
@@ -176,47 +182,63 @@ class Sam2VideoSession:
         held = self._held
         if held is None:
             raise InvalidSequenceRequest("a sequence session answers only once it is entered")
-        found: list[dict[UUID, PropagatedRegion]] = [{} for _ in self._request.frames]
-        for object_id, seeds in self._objects.items():
-            if not self._carry(held, object_id, seeds, found):
-                return
-        model_ref = self._provider.model_ref
-        for frame, regions in zip(self._request.frames, found, strict=True):
+        frames = self._request.frames
+        index = {frame.occurrence.id: at for at, frame in enumerate(frames)}
+        placed = {
+            object_id: sorted(((index[one.occurrence_id], one) for one in seeds), key=_first)
+            for object_id, seeds in self._objects.items()
+        }
+        found: list[dict[UUID, PropagatedRegion]] = [{} for _ in frames]
+        waiting = [len(placed)] * len(frames)
+        answered = 0
+        for object_id in sorted(placed, key=lambda one: -placed[one][0][0]):
+            for at in self._carry(held, object_id, placed[object_id], found):
+                waiting[at] -= 1
+                while answered < len(frames) and waiting[answered] == 0:
+                    if self.cancelled:
+                        return
+                    yield self._answer(answered, found[answered])
+                    answered += 1
             if self.cancelled:
                 return
-            yield OccurrencePrediction(
-                occurrence_id=frame.occurrence.id,
-                asset_id=frame.occurrence.asset_id,
-                model_ref=model_ref,
-                regions=tuple(regions.values()),
-            )
+
+    def _answer(self, at: int, regions: dict[UUID, PropagatedRegion]) -> OccurrencePrediction:
+        occurrence = self._request.frames[at].occurrence
+        return OccurrencePrediction(
+            occurrence_id=occurrence.id,
+            asset_id=occurrence.asset_id,
+            model_ref=self._provider.model_ref,
+            regions=tuple(regions[one] for one in self._objects if one in regions),
+        )
 
     def _carry(
         self,
         held: _Held,
         object_id: UUID,
-        seeds: list[SequenceSeed],
+        placed: list[tuple[int, SequenceSeed]],
         found: list[dict[UUID, PropagatedRegion]],
-    ) -> bool:
-        index = {frame.occurrence.id: at for at, frame in enumerate(self._request.frames)}
+    ) -> Iterator[int]:
         held.session.reset_inference_session()
-        placed = sorted(((index[one.occurrence_id], one) for one in seeds), key=lambda one: one[0])
         for at, seed in placed:
+            if self.cancelled:
+                return
             self._seeded(held, at, seed)
         start = placed[0][0]
         steps = [(at, False) for at in range(start, len(found))]
         steps += [(at, True) for at in range(start - 1, -1, -1)]
-        label, as_box = seeds[0].label, isinstance(seeds[0].geometry, BboxGeometry)
+        first = placed[0][1]
+        label, as_box = first.label, isinstance(first.geometry, BboxGeometry)
         for at, reverse in steps:
             if self.cancelled:
-                return False
+                return
             frame = self._request.frames[at]
             output = self._step(held, at, reverse=reverse)
-            region = _region(held, output, frame, label=label, as_box=as_box)
+            with self._translated(held):
+                region = _region(held, output, frame, label=label, as_box=as_box)
             del output
             if region is not None:
                 found[at][object_id] = PropagatedRegion(object_id=object_id, region=region)
-        return True
+            yield at
 
     def _seeded(self, held: _Held, at: int, seed: SequenceSeed) -> None:
         frame = self._request.frames[at]
@@ -229,22 +251,27 @@ class Sam2VideoSession:
         else:
             corners = [geometry.x, geometry.y, geometry.x + geometry.width]
             prompt = {"input_boxes": [[[*corners, geometry.y + geometry.height]]]}
-        held.processor.add_inputs_to_inference_session(
-            held.session,
-            frame_idx=at,
-            obj_ids=[1],
-            original_size=(frame.height, frame.width),
-            **prompt,
-        )
+        with self._translated(held):
+            held.processor.add_inputs_to_inference_session(
+                held.session,
+                frame_idx=at,
+                obj_ids=[1],
+                original_size=(frame.height, frame.width),
+                **prompt,
+            )
         self._step(held, at, reverse=False)
 
     def _step(self, held: _Held, at: int, *, reverse: bool) -> Any:
-        torch, device = held.torch, held.device
         with (
-            _memory.translated(torch, device=device, model_ref=self._provider.model_ref),
-            _fp16.forward_guard(torch, device_type=device.split(":")[0], half=held.half),
+            self._translated(held),
+            _fp16.forward_guard(held.torch, device_type=held.device.split(":")[0], half=held.half),
         ):
             return held.model(inference_session=held.session, frame_idx=at, reverse=reverse)
+
+    def _translated(self, held: _Held) -> AbstractContextManager[None]:
+        return _memory.translated(
+            held.torch, device=held.device, model_ref=self._provider.model_ref
+        )
 
 
 class _Frames:
@@ -279,6 +306,10 @@ class _Held:
 
     def empty(self) -> None:
         self.processor = self.model = self.session = None
+
+
+def _first(placed: tuple[int, SequenceSeed]) -> int:
+    return placed[0]
 
 
 def _by_object(seeds: tuple[SequenceSeed, ...]) -> dict[UUID, list[SequenceSeed]]:

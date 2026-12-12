@@ -671,8 +671,9 @@ publishes, fed the same pixels in fp32. A checkpoint passes a runtime when:
   0.70;
 - the driver agrees with the reference to a mean IoU of at least 0.95 per object, in both
   scenarios, and the video path's seed-frame mask agrees with the admitted single-image path's
-  (`Sam2Model`, the same box) to 0.95;
-- a run cancelled after three answers stops there;
+  (`Sam2Model`, the same box, loaded at the run's precision) to 0.95;
+- a caller stopping one object seeded on the first frame after three answers stops the model too:
+  one conditioning forward and three tracked, counted on the model, not on the answers;
 - on CUDA, device memory left after each of three sessions is the same and smaller than the weights.
 
 **The gate was revised once, after the first run, and the revision is recorded here.** As first
@@ -690,15 +691,20 @@ limitation, below, rather than hidden.
 | Mean agreement with the reference, lowest object, either scenario | 0.993 | 0.994 | 0.996 | 0.989 |
 | Seed-frame agreement with `Sam2Model` | 0.9996 | 0.9996 | 1.0 | 0.9996 |
 | Peak device memory, 16 frames | 627 MiB | 655 MiB | 840 MiB | 1,487 MiB |
-| Seconds per *motion* run (3 objects, 16 frames) | 4.0 | 4.3 | 5.2 | 9.1 |
+| Seconds per *motion* run (3 objects, 16 frames) | 4.0 | 4.2 | 5.2 | 9.1 |
 
 In fp16 on CUDA, small, base-plus and large passed every check with the same *motion* IoU to the
-third decimal (lowest frame 0.933 to 0.944), reference agreement of at least 0.991 per object, and
-peak device memory of 488, 554 and 871 MiB; a *motion* run took 1.7, 2.0 and 3.2 seconds.
+third decimal (lowest frame 0.933 to 0.944), reference agreement of at least 0.991 per object,
+seed-frame agreement with `Sam2Model` in fp16 of 0.9996, 1.0 and 0.9996, and peak device memory of
+488, 554 and 871 MiB; a *motion* run took 1.6, 2.0 and 3.1 seconds. The CUDA figures above are from
+the second run, after the stop check counted forwards and the seed-frame check ran at the run's
+precision; the first run's differed only in timings, by at most 0.1 seconds.
 
 On the CPU, in fp32, all four passed every check with the same *motion* IoU as CUDA to the second
 decimal, reference agreement of at least 0.989 per object, and peak host memory of 2.5 to 3.5 GiB;
-a *motion* run took about 100 seconds for tiny and small, 125 for base-plus and 250 for large.
+a *motion* run took about 100 seconds for tiny and small, 125 for base-plus and 250 for large. The
+CPU run predates the forward-counting stop check, which is the driver's logic, not the device's;
+it then counted answers only.
 
 **Real footage, not gated.** The generated fixture is what reproduces; real road footage was run as
 well, by hand, through the same driver and the same reference: 60 frames at 5 fps, 854 by 480, from a
@@ -716,14 +722,17 @@ resized on the CPU only when the model reads one, so host memory does not grow w
 box seed over 300 frames, the longest run a request allows, peaked on CUDA at 1,978 MiB for tiny and
 2,850 MiB for large in fp32 (1,372 and 1,781 MiB in fp16), with about 2.5 GiB of host memory for the
 process; tracking state grows with the frames a session has tracked, and an object is run alone, so
-seeds add time, not memory. After a session the device keeps `transformers`' own position-embedding
+seeds add time, not memory. The budget counts the video model alone: a connection that also answers
+point prompts loads `Sam2Model` for those separately, so a process serving both holds two copies
+of the weights (149 to 856 MiB each in fp32). After a session the device keeps `transformers`' own position-embedding
 cache, about 65 MiB, bounded and not growing.
 
 **Limits recorded, not gated.** In *occluder*, every checkpoint and the reference lose the ellipse
 seeded on frame 0 from frame 11 (IoU 0) except small, which keeps it (lowest frame 0.995), and every
 checkpoint follows only the trailing sliver of the square from frame 13 (IoU 0.09 on frame 15).
-Place a keyframe after an occluder: propagation stops at the next keyframe. Answers arrive once every
-seeded object has run, so a run reports progress at its end.
+Place a keyframe after an occluder: propagation stops at the next keyframe. Objects run one at a
+time, so a run with more than one object, or whose earliest seed is not on the first frame, does
+most of its work before its first answer, and a stop asked between answers saves only what is left.
 
 **Blockers for the refused pair.** `sam2.1-hiera-tiny` in fp16 on CUDA passed every check but
 parity: in *occluder*, on frame 10, it finds the ellipse seeded on frame 0 again (IoU 0.994 against
