@@ -931,7 +931,9 @@ more keyframes, as `KeyframeService` read them, through a bounded `SequenceRange
 using the connection's [sequence session](architecture/backend/inference.md#a-sequence-session-carries-reviewed-seeds-through-frames).
 It writes nothing. `PropagationService.plan` reads each seed again under every keyframe rule and
 refuses before any runner is built; the runner is then built through the provider pool, so the
-runtime gate holds, and a model without a sequence session is `SEQUENCE_SESSION_UNSUPPORTED`.
+runtime gate holds, and a model without a sequence session is `SEQUENCE_SESSION_UNSUPPORTED`. The
+SAM 2.1 checkpoints [admitted for propagation](architecture/backend/model-admission.md#sam-21-mask-propagation)
+open one; no other model does.
 
 - **Direction is explicit.** `forward` carries each seed to later positions, `backward` to earlier
   ones, `bidirectional` both ways. A seed's own occurrence is never proposed, and a walk stops

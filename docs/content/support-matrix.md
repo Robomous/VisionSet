@@ -246,8 +246,10 @@ is a gap a flag closes.
   no thing or stuff map ([review](architecture/backend/model-admission.md#mask2former-candidates)), and the browser brush refuses panoptic painting.
 - **Automatic point-cloud tracking.** Detection association reads pixels, so a point-cloud sequence
   is refused with `UNSUPPORTED_MEDIA`. Tracks on a scan sequence are made by hand.
-- **Temporal mask propagation.** `mask_propagation` is refused with `TRACKING_MODE_UNSUPPORTED`
-  on every surface and shown withheld in the browser ([blocker](architecture/backend/inference.md#video)).
+- **Temporal mask propagation as a tracking mode.** `mask_propagation` is refused with
+  `TRACKING_MODE_UNSUPPORTED` on every surface and shown withheld in the browser
+  ([why](architecture/backend/inference.md#video)). Carrying keyframes through frames runs on the
+  four SAM 2.1 checkpoints admitted for it ([propagating from keyframes](annotations.md#propagating-from-keyframes)).
 - **Any browser model other than EfficientSAM-Ti**, and EfficientSAM-Ti is not a curated model:
   its execution is verified in Chromium on WebAssembly and WebGPU ([evidence](inference.md#browser-execution-evidence)), but its admission is pending, so
   it is an explicit download that shows the verdict. The other registry entries are experimental

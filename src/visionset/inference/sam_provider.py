@@ -598,6 +598,9 @@ class LocalSamProvider:
         would hide the same sentence on the day a checkpoint genuinely does not
         match, and that day it is the only warning there is.
         """
+        return self._load_pair(*_CLASSES[self._family])
+
+    def _load_pair(self, processor_class: str, model_class: str) -> tuple[Any, Any, str, bool]:
         torch = imported("torch")
         transformers = imported("transformers")
         device, half = _device.resolved(
@@ -611,7 +614,6 @@ class LocalSamProvider:
             "cache_dir": str(hub_cache_dir()),
             "local_files_only": True,
         }
-        processor_class, model_class = _CLASSES[self._family]
         require_safetensors_snapshot(self._model_id, self._model_revision)
         try:
             with _memory.translated(torch, device=device, model_ref=self.model_ref):
@@ -807,9 +809,20 @@ class SamProvider:
         assert connection.device is not None
         # The family travels in because more than one architecture answers a
         # point and they do not load through the same runtime classes.
+        from visionset.inference import sam_video
+
+        pair = (connection.model_id, connection.model_revision)
+        if sam_video.opens_sessions(*pair, family):
+            return sam_video.LocalSam2VideoProvider(
+                *pair,
+                runtimes=sam_video.SEQUENCE_ADMITTED[pair],
+                family=family,
+                device=connection.device,
+                precision=connection.precision,
+                connection_name=connection.name,
+            )
         return LocalSamProvider(
-            connection.model_id,
-            connection.model_revision,
+            *pair,
             family=family,
             device=connection.device,
             precision=connection.precision,
