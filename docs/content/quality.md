@@ -199,6 +199,111 @@ Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the 
 The report decodes every image blob in the trunk, one at a time, so it takes longer than the draft
 quality report on a large dataset. The browser does not show it.
 
+## Suspect annotations
+
+The suspect-annotation report ranks the reviewed labels in a dataset's trunk by evidence that they
+may be wrong. It is a separate, read-only diagnostic beside the quality report, not part of it:
+**every finding is a suspicion, not a confirmed error**, and its `reason` says so. Nothing edits,
+deletes, relabels or demotes a label on a finding; a person looks and decides, through the ordinary
+correction-batch workflow.
+
+```python
+predictions = SuspectPredictions(predictions=(...))  # SuspectPrediction values
+quality.assess_suspect_annotations(dataset.id)  # duplicates only
+quality.assess_suspect_annotations(dataset.id, predictions, SuspicionThresholds(min_confidence=0.7))
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_suspect_annotations(dataset_id, predictions=None, thresholds=None)` |
+| REST | `POST /datasets/{id}/suspect-annotations?min_confidence=&match_iou=&...` with body `{"predictions": [...]}` |
+| CLI | `visionset dataset suspect-annotations -p PROJECT [--predictions FILE] [--min-confidence X ...] [--json]` |
+| MCP | `get_suspect_annotations(project, predictions?, min_confidence?, ...)` |
+
+All four return the same report for the same state, predictions and thresholds. REST uses `POST`
+only because the predictions travel in the body; it is a read. The CLI exits 0 whenever the report
+was produced.
+
+### Where the evidence comes from
+
+- **Predictions the caller passes in.** VisionSet stores no predictions apart from labels, and this
+  report runs no model, so no runtime admission is consulted: run a model however you already do
+  (pre-labeling into a scratch project, a script, another tool) and pass what it said. Each
+  prediction names its `model` (a checkpoint id or connection name, as you choose), a distinct `id`
+  within that model, a `unit_id`, a `label_class`, a `bbox` in the asset's pixels and an optional
+  `confidence` in [0, 1]. `unit_id` is a trunk member's asset id or the id of a frame occurrence of
+  one; anything else is refused with `ASSET_NOT_IN_DATASET` (404 over REST). Each model is weighed
+  on its own.
+- **The reviewed labels themselves**, for duplicates. This needs no predictions.
+- **Embeddings are not available.** Finding a label whose crop looks unlike the rest of its class
+  needs image embeddings, which VisionSet does not compute yet (#1723). Until it does, no finding is
+  embedding-based and none stands in for one.
+
+**What is reviewed.** Every label on a trunk member, except one whose job holds its asset at
+`unannotated`, `pre_labeled` or `skipped` (the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
+nobody judged it, so it is counted in `unreviewed` and never weighed. A typical case is a model's
+pre-label written by an open correction batch onto an asset already in the trunk. A label written
+with no job, such as an imported one, is reviewed.
+
+### The protocol
+
+Matching is [the prediction comparison](#comparing-predictions-with-confirmed-annotations)'s, per
+model and per unit, under `box_iou` with `iou_threshold = match_iou` and
+`min_confidence = min_confidence`: predictions below the minimum or without a score are not
+evidence, same-class pairs are matched first, and what is left is paired across classes.
+
+| Kind | When | Score | `model` |
+| --- | --- | --- | --- |
+| `class` | a prediction of another class is paired with the label (IoU at least `match_iou`) | confidence × IoU | the model |
+| `geometry` | a same-class prediction is matched, but at IoU below `geometry_iou` | confidence × (1 − IoU) | the model |
+| `duplicate` | two same-class labels on one asset overlap at IoU at least `duplicate_iou` | IoU | null |
+
+| Threshold | Default | Range |
+| --- | --- | --- |
+| `min_confidence` | 0.5 | 0 to 1 |
+| `match_iou` | 0.3 | above 0, at most 1, and below `geometry_iou` |
+| `geometry_iou` | 0.7 | above 0, at most 1 |
+| `duplicate_iou` | 0.8 | above 0, at most 1 |
+
+Every threshold is optional; an omitted one takes its default. A value out of range, not finite, or
+`match_iou` not below `geometry_iou` is refused with `INVALID_SUSPICION_THRESHOLDS` (422 over REST)
+before anything is read. Two predictions of one model with one id are a validation error.
+
+A duplicate is reported once per pair: `annotation_id` is the pair's lower id and `related_id` the
+other. For `class` and `geometry`, `related_id` is the prediction's id and `unit_id` the unit it
+named, so one asset shown at two occurrences keeps the occurrence each finding came from. Only
+boxes are measured: a reviewed label of any other geometry is counted in `unmeasured` and never
+flagged, and so is a box whose area is not positive or too large to sum.
+
+### What a suspect report carries
+
+`version` (currently 1), `subject_id` (the dataset's id), `annotations` (reviewed labels weighed),
+`unreviewed`, `unmeasured`, `models` (sorted, distinct), `predictions` (how many were passed),
+the `thresholds`, `count` and the exact per-kind `class_count`, `geometry_count` and
+`duplicate_count`, `flagged` (distinct `annotation_id`s), `findings`, `truncated` and `limits`.
+Each finding has `kind`, `score` (rounded to 4 places), `annotation_id`, `asset_id`, `unit_id`,
+`label_class`, `related_id`, `related_class`, `model`, `iou`, `confidence` and `reason`.
+
+Findings are ranked by score, highest first, then by kind, annotation id, related id, model and unit
+id, so equal workspace state and inputs give equal bytes in any input order. At most 20 are listed;
+the counts are exact and `truncated` says when the list was cut. The report carries no time.
+
+### Evaluating it
+
+A ranking is worth what it finds before a person runs out of time. To measure it on your data:
+
+1. Start from a dataset whose labels you trust, or a public licensed one, and copy it.
+2. Inject known errors into the copy: change the class of some labels, shift or resize some boxes,
+   and duplicate some labels with a small offset. Keep a list of what you changed.
+3. Run the model you want to use as evidence over the copy's images and pass its predictions in.
+4. Read the ranking and count how many injected errors appear in the top *k* (precision at *k*)
+   and how many of all injected errors appear at all (recall). Untouched labels that rank high are
+   either noise or real errors the source already had: look at them.
+
+The kernel's tests hold this on a fixed synthetic fixture: a wrong class, a shifted box and a
+duplicate rank above three clean controls, and the clean controls raise nothing under the default
+thresholds. A finding is only as good as the model behind it; a weak model raises weak suspicions.
+
 ## How it fits with publishing and exporting
 
 ```mermaid

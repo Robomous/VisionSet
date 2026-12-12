@@ -31,6 +31,10 @@ evidence ids and no `target` report.
 Image-quality signals (blur, exposure, resolution) are measured on every surface but the
 browser, and embedding-outlier diagnostics are unavailable until dataset embeddings exist; see
 [image signals](quality.md#image-signals).
+Suspect annotations are weighed from predictions the caller passes in and from duplicate labels;
+nothing stores predictions, no model runs to produce them, embedding-based suspicion is unavailable
+until dataset embeddings exist, and only boxes are measured; see
+[suspect annotations](quality.md#suspect-annotations).
 
 ## Labels
 
