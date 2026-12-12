@@ -5607,6 +5607,194 @@
         "title": "ImageFormat",
         "type": "string"
       },
+      "ImageSignalEvidenceOut": {
+        "description": "One flagged asset; `measured` and `threshold` are null when it could not be measured.",
+        "properties": {
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "measured": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measured"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "required": [
+          "asset_id",
+          "measured",
+          "threshold"
+        ],
+        "title": "ImageSignalEvidenceOut",
+        "type": "object"
+      },
+      "ImageSignalOut": {
+        "description": "Every asset that raised one code. Always `info`: a signal, not a confirmed defect.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/ImageSignalEvidenceOut"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "remedy": {
+            "title": "Remedy",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/QualitySeverity"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "severity",
+          "message",
+          "remedy",
+          "count",
+          "evidence",
+          "truncated"
+        ],
+        "title": "ImageSignalOut",
+        "type": "object"
+      },
+      "ImageSignalReportOut": {
+        "description": "Image signals of a dataset's trunk. Read-only, deterministic, and without time.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "integer"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QualityLimitsOut"
+          },
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "signals": {
+            "items": {
+              "$ref": "#/components/schemas/ImageSignalOut"
+            },
+            "title": "Signals",
+            "type": "array"
+          },
+          "skipped": {
+            "title": "Skipped",
+            "type": "integer"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/ImageSignalThresholdsOut"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "subject_id",
+          "assets",
+          "measured",
+          "skipped",
+          "flagged",
+          "thresholds",
+          "signals",
+          "truncated",
+          "limits"
+        ],
+        "title": "ImageSignalReportOut",
+        "type": "object"
+      },
+      "ImageSignalThresholdsOut": {
+        "description": "The thresholds a report was measured against.",
+        "properties": {
+          "max_aspect_ratio": {
+            "title": "Max Aspect Ratio",
+            "type": "number"
+          },
+          "max_brightness": {
+            "title": "Max Brightness",
+            "type": "number"
+          },
+          "max_clipped_fraction": {
+            "title": "Max Clipped Fraction",
+            "type": "number"
+          },
+          "min_brightness": {
+            "title": "Min Brightness",
+            "type": "number"
+          },
+          "min_contrast": {
+            "title": "Min Contrast",
+            "type": "number"
+          },
+          "min_sharpness": {
+            "title": "Min Sharpness",
+            "type": "number"
+          },
+          "min_short_edge": {
+            "title": "Min Short Edge",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "min_short_edge",
+          "max_aspect_ratio",
+          "min_sharpness",
+          "min_brightness",
+          "max_brightness",
+          "max_clipped_fraction",
+          "min_contrast"
+        ],
+        "title": "ImageSignalThresholdsOut",
+        "type": "object"
+      },
       "InferenceComponentBody": {
         "additionalProperties": false,
         "description": "One stage of a composite pipeline. `parameters` never hold a prompt's contents.",
@@ -15657,6 +15845,207 @@
           }
         ],
         "summary": "List Dataset Changes",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/image-signals": {
+      "get": {
+        "description": "Blur, exposure and resolution signals for every image in the dataset's trunk.\n\nRead-only; every signal is `info`, never a defect, and nothing is rejected. An omitted\nthreshold takes its default; one out of range is 422 `INVALID_IMAGE_SIGNAL_THRESHOLDS`.\nSee `docs/content/quality.md#image-signals`.",
+        "operationId": "dataset_image_signals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_short_edge",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Short Edge"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_aspect_ratio",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Aspect Ratio"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_sharpness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Sharpness"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_brightness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Brightness"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_brightness",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Brightness"
+            }
+          },
+          {
+            "in": "query",
+            "name": "max_clipped_fraction",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Max Clipped Fraction"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_contrast",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Contrast"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageSignalReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Image Signals",
         "tags": [
           "datasets"
         ]

@@ -86,7 +86,10 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "update": "update_annotations",
         },
         guard="require_annotation",
-        transaction="add_in delete_in update_in add_imported_in enter_unreviewed_in",
+        transaction=(
+            "add_in add_accepted_in delete_in update_in add_imported_in"
+            " enter_unreviewed_in enter_accepted_unreviewed_in"
+        ),
         lookup="get pinned_schema",
         orchestration="add_imported enter_unreviewed",
         infrastructure="announce",
@@ -242,7 +245,11 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     ),
     "ProposalService": _service({"accept": "accept_proposals"}),
     "QualityService": _service(
-        {"assess_dataset": "dataset_quality", "assess_release": "get_release_quality"}
+        {
+            "assess_dataset": "dataset_quality",
+            "assess_image_signals": "dataset_image_signals",
+            "assess_release": "get_release_quality",
+        }
     ),
     "ReleaseService": _service(
         {

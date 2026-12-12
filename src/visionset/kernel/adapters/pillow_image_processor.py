@@ -240,6 +240,11 @@ class PillowImageProcessor:
         canvas.save(buffer, format=_THUMBNAIL_PILLOW_NAME, **_THUMBNAIL_ENCODER)
         return buffer.getvalue()
 
+    def oriented(self, content: BinaryIO, *, name: str | None = None) -> Image.Image:
+        """The decoded image as ``probe`` sees it, orientation applied. The caller closes it."""
+        image, _ = self._decode(content, _stream_name(content, name))
+        return image
+
     def stills(self, content: BinaryIO, *, name: str | None = None) -> Iterator[DecodedStill]:
         """Every dataset-ready still in this file. See the port docstring.
 

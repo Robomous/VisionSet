@@ -35,6 +35,7 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationJob,
     AnnotationOperation,
+    DerivationKind,
     FrameOccurrence,
     InterpolationOrigin,
     InterpolationProposal,
@@ -45,11 +46,13 @@ from visionset.kernel.domain import (
     SequenceRange,
     SkippedOccurrence,
     annotation_revision,
+    derived,
     interpolate_geometry,
     interpolation_fraction,
     interpolation_proposal_id,
     interpolation_proposal_matches,
     interpolation_timing,
+    keyframe_seed,
     occurrences_in,
     require_interpolable,
 )
@@ -141,8 +144,10 @@ class InterpolationService:
         keyframes' labels, the batch's pinned version, each occurrence and its
         asset's content and progress are what they were. Each is written through
         ``add`` under its proposal id with ``provenance="human"``, so its asset
-        lands ``annotated``. A proposal already stored under its id counts as
-        accepted and is not written again.
+        lands ``annotated``, and records its derivation: both keyframes and their
+        revisions, the occurrence, the algorithm, the timing and the fraction. A
+        proposal already stored under its id counts as accepted and is not
+        written again.
 
         Raises:
             ProposalMismatch: no proposal was selected, ``origin`` names another
@@ -204,7 +209,7 @@ class InterpolationService:
                     )
             stored = _stored_ids(uow, selected)
             fresh = [_annotation(origin, one) for one in selected if one.id not in stored]
-            written = self._annotations.add_in(uow, job, batch, fresh) if fresh else []
+            written = self._annotations.add_accepted_in(uow, job, batch, fresh) if fresh else []
 
         if written:
             self._annotations.announce(job.id, batch.id, AnnotationOperation.ADD, written)
@@ -464,7 +469,7 @@ def _require_recognised(
 
 
 def _annotation(origin: InterpolationOrigin, proposal: InterpolationProposal) -> Annotation:
-    return Annotation(
+    label = Annotation(
         id=proposal.id,
         asset_id=proposal.asset_id,
         label_class=origin.label_class,
@@ -472,4 +477,13 @@ def _annotation(origin: InterpolationOrigin, proposal: InterpolationProposal) ->
         geometry=proposal.geometry,
         attributes=dict(proposal.attributes),
         provenance="human",
+    )
+    return derived(
+        label,
+        kind=DerivationKind.INTERPOLATION,
+        proposal_id=proposal.id,
+        occurrence_id=proposal.occurrence_id,
+        seeds=(keyframe_seed(origin.start), keyframe_seed(origin.end)),
+        algorithm=origin.algorithm,
+        parameters={"timing": origin.timing.value, "fraction": proposal.fraction},
     )

@@ -552,6 +552,37 @@ its asset and would otherwise appear in that work unreviewed. Approval then seed
 asset `annotated`, exactly as it seeds a correction batch, and a person reviews and promotes
 them. See [an import is a labeled batch](architecture/decisions/an-import-is-a-labeled-batch.md).
 
+### An accepted proposal says what it was derived from
+
+`derivation` on an annotation (kernel only; no REST, CLI or MCP surface reads it yet) records how a
+label accepted from a proposal was derived. It is written in the same transaction as the label, by
+the three acceptances and nothing else; `add`, `enter_unreviewed` and an import refuse a label
+that brings its own `derivation` with `INVALID_ANNOTATION` and its `index`, and an edit ignores
+one:
+
+| `kind` | Written by | `occurrence_id` | `seeds` | `algorithm` and `parameters` |
+| --- | --- | --- | --- | --- |
+| `model_proposal` | `ProposalService.accept` | `null` | none | none |
+| `track_proposal` | `TrackService.accept_proposals` | the box's occurrence | none | the run's rule (`greedy_iou_v1`), its association parameters, `mode` and `minimum_confidence` |
+| `interpolation` | `InterpolationService.accept` | the label's occurrence | both keyframes | `linear_v1`, the `timing` and the label's `fraction` |
+
+Every record also names the `proposal_id` it was accepted from - for a track box the proposed
+track's id, which is not the box's own - and its own `revision`: the label's
+[`annotation_revision`](#keyframes-a-judged-annotation-at-an-occurrence) as stored. A seed names
+the annotation, the occurrence it was read at and the revision it had then. The model revision and
+runtime are not repeated: a `model_proposal` or `track_proposal` record cannot exist without the
+label's `inference` record, which holds them by value. `parameters` follow a pipeline component's
+rules - replayable values under names that are not a prompt, a credential or free text.
+
+**History is read, never rewritten.** An edit keeps the stored record, as it keeps `inference`, so
+a label moved after acceptance still says what it was derived from, and `edited_since_derived`
+tells it changed by comparing its revision now with the recorded one. A keyframe edited or deleted
+afterwards does not touch the labels derived from it; `changed_seeds(record, current)` names the
+seeds whose annotation is gone or at another revision. A connection deleted or re-pointed leaves
+both records as they were. An import carries no record, and every label older than
+[migration 38](persistence.md#migrations-and-format_version), or not accepted from a proposal, has
+`derivation: None`; nothing is backfilled. The record is not part of a [release manifest](releases.md).
+
 ## `delete` has no `confirm=`
 
 The one exception to the rule in [projects.md](projects.md) and [batches.md](batches.md).
@@ -829,9 +860,10 @@ partial acceptance is `pending` again unless the caller still holds it as reject
 edited proposal or another job's origin as `accept` does (`PROPOSAL_MISMATCH`).
 
 **An accepted interpolation is a person's label.** It is written with `provenance="human"` and no
-`inference` record, because a person accepted it and no model made it. Nothing on the stored label
-says it was interpolated: `Provenance` has no such value, and adding one would change the wire
-contract. Linking the labels to a track is `TrackService.observe`, as for any label.
+`inference` record, because a person accepted it and no model made it. `Provenance` gains no value
+for it; its [derivation record](#an-accepted-proposal-says-what-it-was-derived-from) says it was
+interpolated, from which keyframes at which revisions. Linking the labels to a track is
+`TrackService.observe`, as for any label.
 
 ### Continuing reviewed boxes with a detector
 

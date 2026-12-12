@@ -20,10 +20,10 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import JsonOption, document, moment, note, table
-from visionset.cli._quality import print_quality
+from visionset.cli._quality import print_image_signals, print_quality
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
-from visionset.kernel.domain import DatasetActor, DatasetChange
+from visionset.kernel.domain import DatasetActor, DatasetChange, ImageSignalThresholds
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
@@ -223,6 +223,59 @@ def dataset_quality(
         dataset = ProjectService(service).get_dataset(resolved.id)
         report = QualityService(service).assess_dataset(dataset.id)
     print_quality(report, json_out=json_out)
+
+
+def _threshold(text: str) -> object:
+    return typer.Option(help=f"{text} Omit for the default.")
+
+
+@dataset_app.command("image-signals")
+def dataset_image_signals(
+    project: ProjectOption,
+    min_short_edge: Annotated[
+        int | None, _threshold("Flag images whose shorter edge is below this, in pixels.")
+    ] = None,
+    max_aspect_ratio: Annotated[
+        float | None, _threshold("Flag images whose long edge is more than this times the short.")
+    ] = None,
+    min_sharpness: Annotated[
+        float | None, _threshold("Flag images whose Laplacian variance is below this.")
+    ] = None,
+    min_brightness: Annotated[
+        float | None, _threshold("Flag images whose mean brightness (0-255) is below this.")
+    ] = None,
+    max_brightness: Annotated[
+        float | None, _threshold("Flag images whose mean brightness (0-255) is above this.")
+    ] = None,
+    max_clipped_fraction: Annotated[
+        float | None, _threshold("Flag images with more than this share of pure black or white.")
+    ] = None,
+    min_contrast: Annotated[
+        float | None, _threshold("Flag images whose brightness deviation is below this.")
+    ] = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Report blur, exposure and resolution signals for the images in this dataset.
+
+    Every signal is info: a measured fact, not a confirmed defect. Nothing is
+    rejected or changed. It decodes every image, so it takes a while on a large
+    dataset. Exits 0 whenever the report was produced.
+    """
+    with opened_workspace(workspace) as service:
+        thresholds = ImageSignalThresholds.overriding(
+            min_short_edge=min_short_edge,
+            max_aspect_ratio=max_aspect_ratio,
+            min_sharpness=min_sharpness,
+            min_brightness=min_brightness,
+            max_brightness=max_brightness,
+            max_clipped_fraction=max_clipped_fraction,
+            min_contrast=min_contrast,
+        )
+        resolved = ProjectService(service).resolve(project)
+        dataset = ProjectService(service).get_dataset(resolved.id)
+        report = QualityService(service).assess_image_signals(dataset.id, thresholds)
+    print_image_signals(report, json_out=json_out)
 
 
 @dataset_app.command("remove-asset")

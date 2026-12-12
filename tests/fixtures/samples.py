@@ -118,6 +118,7 @@ from visionset.kernel.domain import (
     rasterize_rings,
     sample_plan,
 )
+from visionset.kernel.domain.image_signals import ImageSignalThresholds, assemble_signals
 from visionset.kernel.domain.quality import assemble
 
 _HASH = "0" * 64
@@ -816,4 +817,17 @@ QUALITY_REPORT = assemble(
         ),
     ],
     class_counts=(ClassCount(label_class="sign", annotations=2, assets=1),),
+)
+
+IMAGE_SIGNAL_REPORT = assemble_signals(
+    subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+    assets=4,
+    measured=3,
+    skipped=1,
+    thresholds=ImageSignalThresholds(min_short_edge=100),
+    findings=[
+        ("a", "IMAGE_TOO_SMALL", 32.0, 100.0),
+        ("a", "IMAGE_BLURRY", 2.5, 25.0),
+        ("b", "IMAGE_UNMEASURABLE", None, None),
+    ],
 )

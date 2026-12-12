@@ -23,6 +23,7 @@ from visionset.kernel.ports.image_processor import (
     THUMBNAIL_FORMAT,
     ImageProcessor,
 )
+from visionset.kernel.ports.image_signal_meter import ImageSignalMeter
 from visionset.kernel.ports.importer import Importer, OpensPictures
 from visionset.kernel.ports.job_queue import JobQueue
 from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
@@ -74,6 +75,7 @@ __all__ = [
     "ContentReader",
     "Exporter",
     "ImageProcessor",
+    "ImageSignalMeter",
     "Importer",
     "KeypointEstimator",
     "JobQueue",

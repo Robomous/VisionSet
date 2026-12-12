@@ -27,7 +27,7 @@ from uuid import UUID
 
 from fastapi import Response, status
 
-from visionset.kernel.domain import DatasetActor
+from visionset.kernel.domain import DatasetActor, ImageSignalThresholds
 from visionset.kernel.services import (
     DatasetService,
     ProjectService,
@@ -52,6 +52,7 @@ from visionset.server.models import (
     QualityReportOut,
     ReleaseFilterQuery,
 )
+from visionset.server.signal_models import ImageSignalReportOut
 
 project_router = protected_router(prefix="/projects/{project_id}/dataset", tags=["datasets"])
 router = protected_router(prefix="/datasets", tags=["datasets"])
@@ -102,6 +103,37 @@ def dataset_quality(workspace: WorkspaceDep, dataset_id: UUID) -> QualityReportO
     detect are in the quality report guide (`docs/content/quality.md`).
     """
     return QualityReportOut.of(QualityService(workspace).assess_dataset(dataset_id))
+
+
+@router.get("/{dataset_id}/image-signals", responses=documented(404))
+def dataset_image_signals(
+    workspace: WorkspaceDep,
+    dataset_id: UUID,
+    min_short_edge: int | None = None,
+    max_aspect_ratio: float | None = None,
+    min_sharpness: float | None = None,
+    min_brightness: float | None = None,
+    max_brightness: float | None = None,
+    max_clipped_fraction: float | None = None,
+    min_contrast: float | None = None,
+) -> ImageSignalReportOut:
+    """Blur, exposure and resolution signals for every image in the dataset's trunk.
+
+    Read-only; every signal is `info`, never a defect, and nothing is rejected. An omitted
+    threshold takes its default; one out of range is 422 `INVALID_IMAGE_SIGNAL_THRESHOLDS`.
+    See `docs/content/quality.md#image-signals`.
+    """
+    thresholds = ImageSignalThresholds.overriding(
+        min_short_edge=min_short_edge,
+        max_aspect_ratio=max_aspect_ratio,
+        min_sharpness=min_sharpness,
+        min_brightness=min_brightness,
+        max_brightness=max_brightness,
+        max_clipped_fraction=max_clipped_fraction,
+        min_contrast=min_contrast,
+    )
+    report = QualityService(workspace).assess_image_signals(dataset_id, thresholds)
+    return ImageSignalReportOut.of(report)
 
 
 @router.get("/{dataset_id}/assets", responses=documented(404))

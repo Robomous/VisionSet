@@ -43,6 +43,9 @@ from visionset.kernel.domain.annotation import (
     AnnotationSummary,
     AnnotationTotals,
     ComponentRole,
+    Derivation,
+    DerivationKind,
+    DerivationSeed,
     InferenceComponent,
     InferenceProvenance,
     OriginComponent,
@@ -181,6 +184,12 @@ from visionset.kernel.domain.depth import (
     read_depth,
 )
 from visionset.kernel.domain.depth_transform import depth_carried
+from visionset.kernel.domain.derivation import (
+    changed_seeds,
+    derived,
+    edited_since_derived,
+    keyframe_seed,
+)
 from visionset.kernel.domain.events import (
     AnnotationOperation,
     AnnotationsWritten,
@@ -286,6 +295,16 @@ from visionset.kernel.domain.geometry import (
     obb_from_corners,
     obb_polygon,
     optional_visibility_field,
+)
+from visionset.kernel.domain.image_signals import (
+    IMAGE_SIGNALS_VERSION,
+    SIGNAL_EDGE,
+    ImageMeasurement,
+    ImageSignal,
+    ImageSignalCode,
+    ImageSignalEvidence,
+    ImageSignalReport,
+    ImageSignalThresholds,
 )
 from visionset.kernel.domain.importing import (
     ImportConsent,
@@ -1370,6 +1389,10 @@ __all__ = [
     "ObservedFrame",
     "Keyframe",
     "annotation_revision",
+    "changed_seeds",
+    "derived",
+    "edited_since_derived",
+    "keyframe_seed",
     "AnnotationExample",
     "ExampleChange",
     "ExampleChangeKind",
@@ -1479,6 +1502,14 @@ __all__ = [
     "QualityIssue",
     "QualityLimits",
     "QualityReport",
+    "IMAGE_SIGNALS_VERSION",
+    "SIGNAL_EDGE",
+    "ImageMeasurement",
+    "ImageSignal",
+    "ImageSignalCode",
+    "ImageSignalEvidence",
+    "ImageSignalReport",
+    "ImageSignalThresholds",
     "QualityScope",
     "QualitySeverity",
     "RecipeSpec",
@@ -1543,6 +1574,9 @@ __all__ = [
     "IngestState",
     "InferenceConnection",
     "ComponentRole",
+    "Derivation",
+    "DerivationKind",
+    "DerivationSeed",
     "InferenceComponent",
     "InferenceProvenance",
     "ItemFailure",

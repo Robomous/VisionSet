@@ -20,9 +20,11 @@ from visionset.kernel.domain import (
     Annotation,
     AnnotationOperation,
     Batch,
+    DerivationKind,
     InferenceProvenance,
     Proposal,
     ProposalOrigin,
+    derived,
     proposal_matches,
 )
 from visionset.kernel.errors import ProposalMismatch, ProposalStale
@@ -66,7 +68,8 @@ class ProposalService:
         writes nothing.
 
         Each label records how it was made — the origin's model and revision,
-        prompt kind and runtime, and the proposal's task — in the same write.
+        prompt kind and runtime, and the proposal's task — and the proposal it
+        was accepted from, in the same write.
 
         ``intent`` says who stands behind it. ``reviewed`` writes through
         ``add`` and the asset lands ``annotated``, beside whatever is already on
@@ -112,9 +115,9 @@ class ProposalService:
             fresh = [_annotation(origin, one) for one in selected if one.id not in stored]
             written: list[Annotation] = []
             if fresh and intent is AcceptIntent.REVIEWED:
-                written = self._annotations.add_in(uow, job, batch, fresh)
+                written = self._annotations.add_accepted_in(uow, job, batch, fresh)
             elif fresh:
-                written, _ = self._annotations.enter_unreviewed_in(uow, job, batch, fresh)
+                written, _ = self._annotations.enter_accepted_unreviewed_in(uow, job, batch, fresh)
 
         if written:
             self._annotations.announce(job.id, batch.id, AnnotationOperation.ADD, written)
@@ -197,7 +200,7 @@ def _require_current(uow: UnitOfWork, origin: ProposalOrigin, batch: Batch) -> N
 
 
 def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
-    return Annotation(
+    label = Annotation(
         id=proposal.id,
         asset_id=origin.asset_id,
         label_class=proposal.label_class,
@@ -215,3 +218,4 @@ def _annotation(origin: ProposalOrigin, proposal: Proposal) -> Annotation:
             components=tuple(stage.component for stage in origin.components),
         ),
     )
+    return derived(label, kind=DerivationKind.MODEL_PROPOSAL, proposal_id=proposal.id)

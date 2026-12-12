@@ -246,6 +246,9 @@
     "InvalidExportTarget": [
       "VisionSetError"
     ],
+    "InvalidImageSignalThresholds": [
+      "VisionSetError"
+    ],
     "InvalidName": [
       "VisionSetError"
     ],
@@ -670,6 +673,7 @@
     "InvalidAttributeValue": "INVALID_ATTRIBUTE_VALUE",
     "InvalidClassSelection": "INVALID_CLASS_SELECTION",
     "InvalidExportTarget": "INVALID_EXPORT_TARGET",
+    "InvalidImageSignalThresholds": "INVALID_IMAGE_SIGNAL_THRESHOLDS",
     "InvalidName": "INVALID_NAME",
     "InvalidPartition": "INVALID_PARTITION",
     "InvalidSchema": "INVALID_SCHEMA",
@@ -813,12 +817,14 @@
       },
       "members": {
         "add": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Sequence[SuggestionSource | None]", "default": "()", "kind": "KEYWORD_ONLY", "name": "suggested_by"}, {"annotation": "Callable[[str | None], Sequence[ServedCapability]] | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "offers_of"}], "returns": "list[Annotation]"},
+        "add_accepted_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "add_imported": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "add_imported_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "add_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}], "returns": "list[Annotation]"},
         "announce": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch_id"}, {"annotation": "AnnotationOperation", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "operation"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "written"}], "returns": "None"},
         "delete": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "int"},
         "delete_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Sequence[UUID]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotation_ids"}], "returns": "list[Annotation]"},
+        "enter_accepted_unreviewed_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "tuple[list[Annotation], list[Annotation]]"},
         "enter_unreviewed": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}, {"annotation": "RunFence | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "fence"}], "returns": "list[Annotation]"},
         "enter_unreviewed_in": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UnitOfWork", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "uow"}, {"annotation": "AnnotationJob", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job"}, {"annotation": "Batch", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "batch"}, {"annotation": "Sequence[Annotation]", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "annotations"}, {"annotation": "Collection[UUID]", "default": "()", "kind": "KEYWORD_ONLY", "name": "replacing"}], "returns": "tuple[list[Annotation], list[Annotation]]"},
         "for_asset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "job_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "list[Annotation]"},
@@ -1157,11 +1163,12 @@
         "object"
       ],
       "constructor": {
-        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}, {"annotation": "ImageSignalMeter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "meter"}],
         "returns": "None"
       },
       "members": {
         "assess_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "QualityReport"},
+        "assess_image_signals": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "ImageSignalThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "ImageSignalReport"},
         "assess_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}], "returns": "QualityReport"}
       }
     },

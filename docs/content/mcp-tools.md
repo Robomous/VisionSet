@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-114 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+115 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ error envelope, and the three gate words.
 | `create_correction_batch` | `batch_id`, `name`, `asset_ids`? | Start a draft batch that corrects a completed one. |
 | `dataset_stats` | `project` | Count what is in a project's dataset, class by class. |
 | `list_dataset_changes` | `project`, `limit`?, `offset`? | Read a project's dataset change log, oldest entry first. Writes nothing. |
+| `get_image_signals` | `project`, `min_short_edge`?, `max_aspect_ratio`?, `min_sharpness`?, `min_brightness`?, `max_brightness`?, `max_clipped_fraction`?, `min_contrast`? | Measure blur, exposure and resolution of every image in a project's dataset. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |
 | `list_release_assets` | `project`, `tag`, `split`?, `limit`?, `offset`? | List the assets a release froze, a page at a time, without its annotations. |

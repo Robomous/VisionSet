@@ -126,6 +126,79 @@ Overview or Classes where the remedy is made. A release's report is read only wh
 re-reads every blob. The browser has no `target` report; the Export panel's own preflight reads the
 same compatibility rows. It does not list evidence ids.
 
+## Image signals
+
+The image-signal report measures the pixels of every image in a dataset's trunk and lists the ones
+past a threshold. It is a separate, read-only report beside the quality report, not part of it:
+a **signal is a measured fact, not a confirmed defect**. A dark frame from a night drive or a
+blurred frame of a fast object can be exactly the training data you want, so nothing refuses,
+rejects, removes or relabels an image on a signal, and every signal has severity `info`.
+
+```python
+quality.assess_image_signals(dataset.id)  # the defaults below
+quality.assess_image_signals(dataset.id, ImageSignalThresholds(min_short_edge=320))
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_image_signals(dataset_id, thresholds=None)` |
+| REST | `GET /datasets/{id}/image-signals?min_short_edge=&max_aspect_ratio=&...` |
+| CLI | `visionset dataset image-signals -p PROJECT [--min-short-edge N ...] [--json]` |
+| MCP | `get_image_signals(project, min_short_edge?, ...)` |
+
+All four return the same report for the same state and thresholds. The CLI exits 0 whenever the
+report was produced.
+
+### What is measured
+
+Each image is decoded as ingest decodes it, with its EXIF orientation applied, so `width` and
+`height` are the size a viewer shows. The other measurements are taken on a grayscale copy no
+longer than 512 pixels on its long edge, so a threshold means the same thing at any resolution.
+
+| Code | Measured value | Threshold | Default | Range |
+| --- | --- | --- | --- | --- |
+| `IMAGE_TOO_SMALL` | the shorter edge, in pixels | below `min_short_edge` | 64 | 1 to 100000 |
+| `IMAGE_ASPECT_EXTREME` | long edge divided by short edge | above `max_aspect_ratio` | 4 | 1 to 1000 |
+| `IMAGE_BLURRY` | variance of the Laplacian (sharpness) | below `min_sharpness` | 25 | 0 to 16384 |
+| `IMAGE_UNDEREXPOSED` | mean brightness, 0 to 255 | below `min_brightness` | 40 | 0 to 255 |
+| `IMAGE_OVEREXPOSED` | mean brightness, 0 to 255 | above `max_brightness` | 215 | 0 to 255 |
+| `IMAGE_CLIPPED` | share of pixels at 0-2 or 253-255 | above `max_clipped_fraction` | 0.25 | 0 to 1 |
+| `IMAGE_LOW_CONTRAST` | standard deviation of brightness | below `min_contrast` | 10 | 0 to 128 |
+| `IMAGE_UNMEASURABLE` | none: the blob is missing or does not decode | | | |
+
+One image can raise several codes: a very dark frame is usually also low-contrast and soft. Every
+threshold is optional; an omitted one takes its default. A value outside its range, a value that is
+not finite, or `min_brightness` not below `max_brightness` is refused with
+`INVALID_IMAGE_SIGNAL_THRESHOLDS` (422 over REST) before anything is measured. The defaults are
+deliberately loose, so the report starts quiet; tighten them for the camera and task at hand.
+
+### What the report carries
+
+The report carries `version` (currently 1), `subject_id` (the dataset's id), `assets` (trunk
+members), `measured` (images decoded), `skipped` (members that are not images, such as point-cloud
+scans), `flagged` (distinct assets with at least one signal), the `thresholds` it was measured
+against, `signals`, `truncated` and `limits`. Each signal has a `code`, `severity` (always `info`),
+`message`, `remedy`, `count` (exact) and at most 20 `evidence` rows sorted by asset id, each with
+`asset_id`, `measured` and `threshold` (both null for `IMAGE_UNMEASURABLE`). Signals are ordered by
+code. The report carries no time, so the same images and thresholds give the same bytes. Adding a
+code does not change `version`; removing, renaming or re-meaning a code or a measurement does.
+
+Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the quality report's
+`MEDIA_MISSING` and `MEDIA_CORRUPT` are where that is a finding.
+
+### What image signals cannot tell you
+
+- **Embedding outliers are not available.** Finding images unlike the rest of a dataset needs image
+  embeddings, which VisionSet does not compute yet (#1723). Until it does, no surface offers an
+  outlier or near-duplicate diagnostic, and no signal stands in for one.
+- **Whether a signal matters.** A threshold is a number, not a judgment about the task.
+- **Local defects.** Every measurement is over the whole image, so a sharp background behind a
+  blurred subject reads as sharp.
+- **Noise and compression artefacts** raise the sharpness measurement rather than lowering it.
+
+The report decodes every image blob in the trunk, one at a time, so it takes longer than the draft
+quality report on a large dataset. The browser does not show it.
+
 ## How it fits with publishing and exporting
 
 ```mermaid
