@@ -7,7 +7,10 @@ effects are known exactly: assisted minus baseline, per frame, in expectation.
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
+import math
+import os
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +32,8 @@ FAST = Protocol(resamples=400)
 
 def _report(doc: dict[str, Any], protocol: Protocol = FAST) -> dict[str, Any]:
     sessions, runtime = parse_inputs([("study.json", doc)])
-    return analyse(sessions, runtime, protocol)
+    digest = hashlib.sha256(json.dumps(doc, sort_keys=True).encode()).hexdigest()
+    return analyse(sessions, runtime, protocol, [{"name": "study.json", "sha256": digest}])
 
 
 def _write(path: Path, doc: dict[str, Any]) -> Path:
@@ -110,6 +114,55 @@ def test_the_same_seed_writes_the_same_bytes_and_another_seed_does_not(tmp_path:
         other["paired"]["metrics"]["seconds"]["ci"] != again["paired"]["metrics"]["seconds"]["ci"]
     )
     assert synthesize(3) == synthesize(3) != synthesize(4)
+
+
+def test_a_report_is_the_same_bytes_from_any_directory_and_names_no_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    outputs = []
+    for place in ("one", "two/deeper"):
+        where = tmp_path / place
+        where.mkdir(parents=True)
+        _write(where / "study.json", synthesize(7, seconds_effect=-3))
+        monkeypatch.chdir(tmp_path)
+        args = ["report", str(where / "study.json"), "--out", str(where / "report")]
+        assert main([*args, "--resamples", "400"]) == 0
+        outputs.append((where / "report.json").read_bytes())
+    assert outputs[0] == outputs[1]
+    text = outputs[0].decode()
+    assert str(tmp_path) not in text and os.sep + "home" not in text
+    command = json.loads(text)["command"]
+    assert "report study.json --out report" in command
+
+
+def test_known_rejected_frames_give_exact_per_accepted_frame_values() -> None:
+    frames = [
+        _frame("f1", 10.0, interactions=2, corrections={"edit": 1}),
+        _frame("f2", 30.0, accuracy=None, interactions=4, corrections={"add": 2}),
+        _frame("f3", 20.0, interactions=6, corrections={}),
+        _frame("f4", 60.0, interactions=0, corrections={"delete": 3}),
+    ]
+    summary = _report({"schema": 1, "sessions": [_session("b", "baseline", frames)]})["arms"][
+        "baseline"
+    ]
+    assert (summary["accepted"], summary["rejected"]) == (3, 1)
+    assert summary["seconds_per_accepted_frame"]["value"] == 40
+    assert summary["interactions_per_accepted_frame"]["value"] == 4
+    assert summary["corrections_per_accepted_frame"]["value"] == 2
+    assert summary["corrections_by_kind_per_accepted_frame"] == {
+        "edit": round(1 / 3, 4),
+        "delete": 1,
+        "reclassify": 0,
+        "add": round(2 / 3, 4),
+    }
+    assert summary["median_seconds_accepted"] == 20
+
+
+@pytest.mark.parametrize(("shift", "direction"), [(-0.02, "unfavourable"), (0.02, "favourable")])
+def test_the_accuracy_direction_follows_higher_is_better(shift: float, direction: str) -> None:
+    doc = synthesize(5, frames=90, accuracy_shift=shift, reject_rate=0.0, runtime_samples=0)
+    paired = _report(doc, Protocol(resamples=400, quality_bar=0.8))["paired"]["metrics"]
+    assert paired["accuracy"]["direction"] == direction
 
 
 @pytest.mark.parametrize("effect", [-5.0, 0.0])
@@ -368,6 +421,35 @@ def test_a_report_too_small_to_measure_breaches_rather_than_passes() -> None:
     )
 
 
+def test_threshold_limits_are_the_worst_run_widened_by_the_spread() -> None:
+    limits = derive_thresholds(_runs())["limits"]
+    accuracy = limits["assisted.accuracy"]
+    low, high = min(accuracy["measured"]), max(accuracy["measured"])
+    assert high > low
+    assert accuracy["spread_kind"] == "difference"
+    assert accuracy["limit"] == pytest.approx(low - (high - low), abs=1e-4)
+    exclusion = limits["baseline.exclusion_rate"]
+    low, high = min(exclusion["measured"]), max(exclusion["measured"])
+    assert 0 < low < high
+    assert exclusion["spread_kind"] == "difference"
+    assert exclusion["limit"] == pytest.approx(high + (high - low), abs=1e-4)
+
+
+def test_thresholds_refuse_repeated_inputs_and_mixed_setups() -> None:
+    [(_, report)] = _runs(seeds=range(1, 2))
+    copies = [(f"copy{i}.json", copy.deepcopy(report)) for i in range(3)]
+    with pytest.raises(CorrectionEffortError, match="measured the same inputs as copy0.json"):
+        derive_thresholds(copies)
+    runs = _runs()
+    runs[2][1]["devices"][0]["device"] = "another-device"
+    with pytest.raises(CorrectionEffortError, match="different devices or runtimes"):
+        derive_thresholds(runs)
+    runs = _runs()
+    runs[1][1]["inputs"] = []
+    with pytest.raises(CorrectionEffortError, match="run2.json: records no input digests"):
+        derive_thresholds(runs)
+
+
 def test_thresholds_refuse_too_few_runs_and_mixed_protocols() -> None:
     with pytest.raises(CorrectionEffortError, match="at least 3 repeat runs"):
         derive_thresholds(_runs(seeds=range(1, 3)))
@@ -395,7 +477,7 @@ def test_compare_exits_1_past_a_threshold_and_0_within(
     assert main(["thresholds", *reports[:2], "--out", str(tmp_path / "t2.json")]) == 2
 
     def check(doc: dict[str, Any]) -> int:
-        study = _write(tmp_path / "new.json", doc)
+        study = _write(tmp_path / "candidate.json", doc)
         out = ["--out", str(tmp_path / "new"), "--resamples", "400", "--compare", str(limits)]
         return main(["report", str(study), *out])
 
@@ -407,5 +489,98 @@ def test_compare_exits_1_past_a_threshold_and_0_within(
     assert check(slow) == 1
     assert "over threshold: assisted.seconds_per_accepted_frame" in capsys.readouterr().out
     assert main(["report", reports[0], "--out", str(tmp_path / "x"), "--compare", str(limits)]) == 2
-    clash = ["report", str(tmp_path / "new.json"), "--out", str(limits.with_suffix(""))]
+    clash = ["report", str(tmp_path / "candidate.json"), "--out", str(limits.with_suffix(""))]
     assert main([*clash, "--compare", str(limits)]) == 2
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-0.1", "1.5"])
+@pytest.mark.parametrize("flag", ["--accuracy-margin", "--exclusion-margin"])
+def test_a_margin_that_would_switch_a_quality_gate_off_is_refused(
+    flag: str, value: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    study = tmp_path / "study.json"
+    synth = ["--frames", "150", "--seconds-effect", "-5", "--accuracy-shift", "-0.04"]
+    assert main(["synthesize", "--out", str(study), *synth]) == 0
+    out = ["--out", str(tmp_path / "r"), "--resamples", "400"]
+    assert main(["report", str(study), *out]) == 0
+    assert json.loads((tmp_path / "r.json").read_text())["claim"]["status"] == "no_claim"
+    assert main(["report", str(study), *out, flag, value]) == 2
+    assert "must be a finite number within [0, 1]" in capsys.readouterr().err
+    with pytest.raises(CorrectionEffortError):
+        Protocol(**{flag[2:].replace("-", "_"): float(value)}).check()
+    assert not math.isnan(Protocol().accuracy_margin)
+
+
+def test_no_output_may_overwrite_an_input(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    study = _write(tmp_path / "sessions.json", synthesize(1, frames=90, seconds_effect=-5))
+    before = study.read_bytes()
+    assert main(["report", str(study), "--out", str(tmp_path / "sessions")]) == 2
+    notes = _write(tmp_path / "notes.md", {"schema": 1})
+    assert main(["report", str(study), str(notes), "--out", str(tmp_path / "notes")]) == 2
+    assert study.read_bytes() == before
+
+    reports = []
+    for seed in (1, 2, 3):
+        doc = _write(tmp_path / f"s{seed}.json", synthesize(seed, frames=90, seconds_effect=-5))
+        stem = tmp_path / f"r{seed}"
+        assert main(["report", str(doc), "--out", str(stem), "--resamples", "400"]) == 0
+        reports.append(stem.with_suffix(".json"))
+    first = reports[0].read_bytes()
+    assert main(["thresholds", *map(str, reports), "--out", str(reports[0])]) == 2
+    assert reports[0].read_bytes() == first
+    limits = tmp_path / "limits.json"
+    assert main(["thresholds", *map(str, reports), "--out", str(limits)]) == 0
+    clash = ["report", str(tmp_path / "s1.json"), "--out", str(tmp_path / "limits")]
+    assert main([*clash, "--compare", str(limits)]) == 2
+    assert capsys.readouterr().err.count("would overwrite an input") == 4
+
+
+@pytest.mark.parametrize(
+    ("command", "content", "message"),
+    [
+        ("compare", {"schema": 1, "limits": {}}, "thresholds: has no protocol"),
+        ("compare", [], "not a schema 1 thresholds file"),
+        (
+            "compare",
+            {
+                "schema": 1,
+                "protocol": dict.fromkeys(
+                    ("quality_bar", "min_pairs", "min_sessions", "runtime_min_samples"), 1
+                ),
+                "limits": {"x": {"better": "lower"}},
+            },
+            "limit x needs better and a finite limit",
+        ),
+        ("thresholds", {"schema": 1}, "bad.json: has no protocol"),
+        ("thresholds", [], "bad.json: not a schema 1 report"),
+        ("input", "HUGE", "is too large to be a finite number"),
+    ],
+)
+def test_a_malformed_file_exits_2_not_1(
+    command: str, content: Any, message: str, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    study = _write(tmp_path / "s1.json", synthesize(1, frames=90, seconds_effect=-5))
+    bad = tmp_path / "bad.json"
+    if content == "HUGE":
+        doc = json.loads(study.read_text())
+        doc["sessions"][0]["frames"][0]["seconds"] = 10**400
+        bad.write_text(json.dumps(doc))
+    else:
+        _write(bad, content)
+    out = ["--out", str(tmp_path / "out"), "--resamples", "400"]
+    if command == "compare":
+        argv = ["report", str(study), *out, "--compare", str(bad)]
+    elif command == "thresholds":
+        reports = []
+        for seed in (2, 3):
+            doc = _write(tmp_path / f"s{seed}.json", synthesize(seed, frames=90, seconds_effect=-5))
+            stem = tmp_path / f"r{seed}"
+            assert main(["report", str(doc), "--out", str(stem), "--resamples", "400"]) == 0
+            reports.append(str(stem.with_suffix(".json")))
+        argv = ["thresholds", *reports, str(bad), "--out", str(tmp_path / "t.json")]
+    else:
+        argv = ["report", str(bad), *out]
+    assert main(argv) == 2
+    assert message in capsys.readouterr().err

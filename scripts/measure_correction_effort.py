@@ -86,8 +86,9 @@ class Protocol:
             raise CorrectionEffortError(
                 "minimum sample sizes must be at least 2 frames, 1 session and 2 runtime values"
             )
-        if self.accuracy_margin < 0 or self.exclusion_margin < 0:
-            raise CorrectionEffortError("margins must not be negative")
+        for name in ("accuracy_margin", "exclusion_margin"):
+            if not 0.0 <= getattr(self, name) <= 1.0:
+                raise CorrectionEffortError(f"{name} must be a finite number within [0, 1]")
 
 
 @dataclass(frozen=True)
@@ -136,9 +137,13 @@ def _text(value: Any, where: str) -> str:
 def _number(value: Any, where: str) -> float:
     if isinstance(value, bool) or not isinstance(value, int | float):
         raise CorrectionEffortError(f"{where} must be a number")
-    if not math.isfinite(value) or value < 0:
-        raise CorrectionEffortError(f"{where} must be finite and not negative, got {value}")
-    return float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise CorrectionEffortError(f"{where} is too large to be a finite number") from exc
+    if not math.isfinite(number) or number < 0:
+        raise CorrectionEffortError(f"{where} must be finite and not negative, got {number}")
+    return number
 
 
 def _count(value: Any, where: str) -> int:
@@ -530,6 +535,45 @@ def analyse(
 THRESHOLD_PROTOCOL_KEYS = ("quality_bar", "min_pairs", "min_sessions", "runtime_min_samples")
 
 
+def _protocol_of(name: str, document: Any) -> dict[str, Any]:
+    protocol = document.get("protocol") if isinstance(document, dict) else None
+    if not isinstance(protocol, dict) or any(k not in protocol for k in THRESHOLD_PROTOCOL_KEYS):
+        raise CorrectionEffortError(
+            f"{name}: has no protocol naming {', '.join(THRESHOLD_PROTOCOL_KEYS)}"
+        )
+    return {k: protocol[k] for k in THRESHOLD_PROTOCOL_KEYS}
+
+
+def _check_report(name: str, report: Any) -> dict[str, tuple[float, str]]:
+    if not isinstance(report, dict) or report.get("schema") != REPORT_SCHEMA:
+        raise CorrectionEffortError(f"{name}: not a schema {REPORT_SCHEMA} report")
+    _protocol_of(name, report)
+    try:
+        return gated_statistics(report)
+    except (KeyError, TypeError, AttributeError) as exc:
+        raise CorrectionEffortError(f"{name}: malformed report ({exc!r})") from exc
+
+
+def _check_thresholds(thresholds: Any) -> dict[str, Any]:
+    name = "thresholds"
+    if not isinstance(thresholds, dict) or thresholds.get("schema") != THRESHOLDS_SCHEMA:
+        raise CorrectionEffortError(f"{name}: not a schema {THRESHOLDS_SCHEMA} thresholds file")
+    _protocol_of(name, thresholds)
+    limits = thresholds.get("limits")
+    if not isinstance(limits, dict) or not limits:
+        raise CorrectionEffortError(f"{name}: has no limits")
+    for key, limit in limits.items():
+        if (
+            not isinstance(limit, dict)
+            or limit.get("better") not in ("lower", "higher")
+            or isinstance(limit.get("limit"), bool)
+            or not isinstance(limit.get("limit"), int | float)
+            or not math.isfinite(limit["limit"])
+        ):
+            raise CorrectionEffortError(f"{name}: limit {key} needs better and a finite limit")
+    return thresholds
+
+
 def gated_statistics(report: dict[str, Any]) -> dict[str, tuple[float, str]]:
     """What a release threshold may hold: sufficient arms and runtime groups only."""
     out: dict[str, tuple[float, str]] = {}
@@ -561,16 +605,40 @@ def derive_thresholds(
         raise CorrectionEffortError(
             f"{len(reports)} runs given; thresholds need at least {min_runs} repeat runs"
         )
-    for name, report in reports:
-        if report.get("schema") != REPORT_SCHEMA:
-            raise CorrectionEffortError(f"{name}: not a schema {REPORT_SCHEMA} report")
-    protocols = {
-        json.dumps({k: r["protocol"][k] for k in THRESHOLD_PROTOCOL_KEYS}, sort_keys=True)
-        for _, r in reports
-    }
+    stats = [(name, _check_report(name, report)) for name, report in reports]
+    protocols = {json.dumps(_protocol_of(n, r), sort_keys=True) for n, r in reports}
     if len(protocols) != 1:
         raise CorrectionEffortError("the runs were measured under different protocols")
-    stats = [(name, gated_statistics(report)) for name, report in reports]
+    seen: dict[frozenset[str], str] = {}
+    setups: set[str] = set()
+    for name, report in reports:
+        inputs = report.get("inputs")
+        digests = (
+            frozenset(
+                i["sha256"]
+                for i in inputs
+                if isinstance(i, dict) and isinstance(i.get("sha256"), str)
+            )
+            if isinstance(inputs, list)
+            else frozenset()
+        )
+        if not digests:
+            raise CorrectionEffortError(f"{name}: records no input digests")
+        if digests in seen:
+            raise CorrectionEffortError(
+                f"{name} measured the same inputs as {seen[digests]}; repeat runs need new sessions"
+            )
+        seen[digests] = name
+        devices = report.get("devices")
+        if not isinstance(devices, list) or not all(isinstance(d, dict) for d in devices):
+            raise CorrectionEffortError(f"{name}: malformed report (no devices)")
+        setups.add(
+            json.dumps(sorted({(d.get("arm"), d.get("device"), d.get("runtime")) for d in devices}))
+        )
+    if len(setups) != 1:
+        raise CorrectionEffortError(
+            "the runs were measured on different devices or runtimes; derive thresholds per setup"
+        )
     keys = set(stats[0][1])
     for name, measured in stats[1:]:
         if set(measured) != keys:
@@ -599,19 +667,17 @@ def derive_thresholds(
             "spread": round(spread, DIGITS),
             "spread_kind": "difference" if additive else "ratio",
         }
-    first = reports[0][1]["protocol"]
     return {
         "schema": THRESHOLDS_SCHEMA,
         "runs": len(reports),
-        "protocol": {k: first[k] for k in THRESHOLD_PROTOCOL_KEYS},
+        "protocol": _protocol_of(reports[0][0], reports[0][1]),
         "limits": limits,
     }
 
 
 def compare(report: dict[str, Any], thresholds: dict[str, Any]) -> list[str]:
     """Breaches of stored thresholds, including statistics the new report no longer measures."""
-    if thresholds.get("schema") != THRESHOLDS_SCHEMA or "limits" not in thresholds:
-        raise CorrectionEffortError(f"not a schema {THRESHOLDS_SCHEMA} thresholds file")
+    _check_thresholds(thresholds)
     for key in THRESHOLD_PROTOCOL_KEYS:
         if thresholds["protocol"].get(key) != report["protocol"][key]:
             raise CorrectionEffortError(
@@ -799,8 +865,21 @@ def _load(path: Path) -> Any:
         raise CorrectionEffortError(f"{path.name}: not JSON ({exc.msg})") from exc
 
 
-def _command(argv: Sequence[str]) -> str:
-    return shlex.join(["uv", "run", "python", "scripts/measure_correction_effort.py", *argv])
+def _command(args: argparse.Namespace, protocol: Protocol) -> str:
+    """The command that reproduces a report, with every path reduced to its file name."""
+    words = ["report", *(p.name for p in args.inputs), "--out", args.out.name]
+    if args.compare:
+        words += ["--compare", args.compare.name]
+    for key, value in asdict(protocol).items():
+        words += [f"--{key.replace('_', '-')}", str(value)]
+    return shlex.join(["uv", "run", "python", "scripts/measure_correction_effort.py", *words])
+
+
+def _refuse_overwrite(outputs: Sequence[Path], inputs: Sequence[Path]) -> None:
+    protected = {p.resolve() for p in inputs}
+    for out in outputs:
+        if out.resolve() in protected:
+            raise CorrectionEffortError(f"{out.name} would overwrite an input of this run")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -843,7 +922,6 @@ def main(argv: list[str] | None = None) -> int:
     synth_cmd.add_argument("--reject-rate", type=float, default=0.05)
 
     args = parser.parse_args(argv)
-    raw_argv = argv if argv is not None else sys.argv[1:]
     try:
         if args.command == "synthesize":
             if args.frames < 1 or args.sessions_per_arm < 1 or not 0 <= args.reject_rate < 1:
@@ -863,6 +941,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"synthetic sessions: {args.out}")
             return 0
         if args.command == "thresholds":
+            _refuse_overwrite([args.out], args.reports)
             loaded = [(p.name, _load(p)) for p in args.reports]
             derived = derive_thresholds(loaded, args.min_runs)
             args.out.write_text(_dump(derived), encoding="utf-8")
@@ -881,10 +960,13 @@ def main(argv: list[str] | None = None) -> int:
             resamples=args.resamples,
             seed=args.seed,
         )
+        protocol.check()
         out_json = args.out.with_suffix(".json")
-        if args.compare and args.compare.resolve() == out_json.resolve():
-            raise CorrectionEffortError("--compare names the file --out would overwrite")
-        thresholds = _load(args.compare) if args.compare else None
+        _refuse_overwrite(
+            [out_json, args.out.with_suffix(".md")],
+            [*args.inputs, *([args.compare] if args.compare else [])],
+        )
+        thresholds = _check_thresholds(_load(args.compare)) if args.compare else None
         documents = []
         inputs = []
         for path in args.inputs:
@@ -892,7 +974,7 @@ def main(argv: list[str] | None = None) -> int:
             raw = path.read_bytes()
             inputs.append({"name": path.name, "sha256": hashlib.sha256(raw).hexdigest()})
         sessions, runtime = parse_inputs(documents)
-        report = analyse(sessions, runtime, protocol, inputs, _command(raw_argv))
+        report = analyse(sessions, runtime, protocol, inputs, _command(args, protocol))
         breaches = compare(report, thresholds) if thresholds is not None else []
     except CorrectionEffortError as exc:
         print(f"error: {exc}", file=sys.stderr)
