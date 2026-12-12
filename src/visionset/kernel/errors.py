@@ -1006,6 +1006,31 @@ class NegativeExampleContradicted(VisionSetError):
     """
 
 
+class ClassExampleBankFull(VisionSetError):
+    """A class example bank already holds the most positives or negatives it may.
+
+    Nothing is evicted to make room: remove an entry the caller no longer wants,
+    then add again. An add that would pass the limit is refused whole.
+    """
+
+
+class ExampleBankStale(VisionSetError):
+    """A snapshot of a class example bank was asked while an entry's evidence has moved.
+
+    An entry was edited, deleted, withdrawn or contradicted since it was banked.
+    Read the check to see which, remove them, and add the current evidence.
+    """
+
+
+class ExampleNotEligible(VisionSetError):
+    """An example cannot be banked: no confirmation stands on its frame, or it is of another class.
+
+    A frame a model pre-labeled and nobody confirmed, one another batch wrote to
+    since, and an annotation of another class or schema version than the bank's
+    are not examples.
+    """
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 

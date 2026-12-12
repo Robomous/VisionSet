@@ -1377,6 +1377,42 @@ A label deleted and drawn again with the same content is `deleted` plus, for an 
 `added`: the annotation id is part of a positive's identity. `verify` reports and changes
 nothing; refusing or recomputing what was built from a stale set is the caller's.
 
+### Class example banks
+
+`ExampleBankService` (SDK and kernel only; no REST, CLI or MCP surface yet) keeps the examples a
+person chose to keep, one bank per `(project, schema_version, class)`, in the workspace
+([the decision](architecture/decisions/a-class-example-bank-holds-references-never-copies.md)).
+A schema change never carries entries over, and banks of other classes, versions and projects
+never mix.
+
+- **References only.** A positive entry is `PositiveExampleRef`-shaped: annotation, occurrence and
+  the annotation's revision, plus the asset's content hash and, when `embedding_model` is given and
+  the store holds one, the key and model identity of the region's embedding. A negative is explicit
+  only, keyed as above by occurrence and negative revision. Vectors stay in the embedding store.
+- **Eligible.** The frame's asset must be one a person confirmed and nobody wrote to since (the
+  embedding rule); a frame any job holds `pre_labeled` is excluded, as is an unjudged or skipped
+  one: `EXAMPLE_NOT_ELIGIBLE`, which also covers an annotation of another class or schema version.
+  A negative follows the `select` rules above.
+- **One per annotation.** An annotation already banked through another occurrence of its asset is
+  skipped, and a tracked annotation is banked only at the occurrence its track observes it at
+  (`ANNOTATION_NOT_AT_OCCURRENCE` otherwise).
+- **Known limit.** Negative contradiction is `select`'s: exactly equal geometry, or any label of
+  the class for a whole-frame negative, whatever its schema version. A box shifted by a hair or
+  contained in a labeled object is accepted.
+- **Limits.** `MAX_BANK_POSITIVES` and `MAX_BANK_NEGATIVES`, 50 each per class. An add that would
+  pass one is refused whole with `CLASS_EXAMPLE_BANK_FULL`; nothing is evicted. An example already
+  held is skipped, so adding it again keeps the revision. Checks and writes happen under the write
+  lock, so two adds at the limit cannot both succeed.
+- **Revision.** A sha256 over the scope and, per polarity, each entry's source, occurrence,
+  annotation id (empty for a negative), revision, asset hash and embedding key, sorted by source id,
+  position, occurrence id, then annotation id or negative revision. No clock or randomness is in it.
+- **Edits are reported, not followed.** `check` lists each entry that is `edited`, `deleted`,
+  `withdrawn` or `contradicted` (the kinds above; a frame whose asset or content hash changed is
+  `edited`, and a label's provenance alone changes nothing); `bank` returns the entries as stored, stale or
+  not; it, `check` and `snapshot` refuse an unknown project, schema version or class. `snapshot` returns the frozen `ExampleBank` only when none is stale and otherwise raises
+  `EXAMPLE_BANK_STALE`. `remove` is the only way an entry leaves, and refreshing an edited positive
+  is a `remove` then an `add`.
+
 ## Over HTTP
 
 The [API](api.md) is this service's four methods, under the job that owns the work.

@@ -85,6 +85,7 @@ browser runs. They were written together, and they are easiest to read in this o
 | Page | The rule |
 | --- | --- |
 | [Dataset embeddings are server-side vectors keyed by content](dataset-embeddings-are-server-side-vectors-keyed-by-content.md) | The server may persist a vector per asset or region, keyed by content hash, region identity and model identity, so only changed subjects are recomputed; it is additive, never a label, and separate from the browser worker's tensor. |
+| [A class example bank holds references, never copies](a-class-example-bank-holds-references-never-copies.md) | A per-class, per-schema-version bank of at most 50 positive and 50 negative examples kept by reference to confirmed labels; stale evidence is reported, never followed, and a snapshot refuses it. |
 
 ## Tracking across frames
 

@@ -88,6 +88,9 @@
     "CalibrationResolutionMismatch": [
       "VisionSetError"
     ],
+    "ClassExampleBankFull": [
+      "VisionSetError"
+    ],
     "ConfirmationRequired": [
       "VisionSetError"
     ],
@@ -140,6 +143,12 @@
       "VisionSetError"
     ],
     "EntityNotFound": [
+      "VisionSetError"
+    ],
+    "ExampleBankStale": [
+      "VisionSetError"
+    ],
+    "ExampleNotEligible": [
       "VisionSetError"
     ],
     "ExportBudgetExceeded": [
@@ -630,6 +639,7 @@
     "CalibrationMissing": "CALIBRATION_MISSING",
     "CalibrationNotApplicable": "CALIBRATION_NOT_APPLICABLE",
     "CalibrationResolutionMismatch": "CALIBRATION_RESOLUTION_MISMATCH",
+    "ClassExampleBankFull": "CLASS_EXAMPLE_BANK_FULL",
     "ConfirmationRequired": "CONFIRMATION_REQUIRED",
     "ConstraintViolated": "CONSTRAINT_VIOLATED",
     "CorruptMedia": "CORRUPT_MEDIA",
@@ -648,6 +658,8 @@
     "EmptyRelease": "EMPTY_RELEASE",
     "EntityAlreadyExists": "ENTITY_ALREADY_EXISTS",
     "EntityNotFound": "ENTITY_NOT_FOUND",
+    "ExampleBankStale": "EXAMPLE_BANK_STALE",
+    "ExampleNotEligible": "EXAMPLE_NOT_ELIGIBLE",
     "ExportBudgetExceeded": "EXPORT_BUDGET_EXCEEDED",
     "ExportBudgetInvalid": "EXPORT_BUDGET_INVALID",
     "ExportDestinationNotEmpty": "EXPORT_DESTINATION_NOT_EMPTY",
@@ -970,6 +982,22 @@
         "list": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}], "returns": "tuple[StoredEmbedding, ...]"},
         "listing": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "EmbeddingModel", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "model"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "POSITIONAL_OR_KEYWORD", "name": "extraction"}], "returns": "tuple[EmbeddingListing, ...]"},
         "read": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "asset_id"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "key"}], "returns": "EmbeddingVector"}
+      }
+    },
+    "ExampleBankService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "add": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}, {"annotation": "Sequence[PositiveExampleRef]", "default": "()", "kind": "KEYWORD_ONLY", "name": "positives"}, {"annotation": "Sequence[NegativeExample]", "default": "()", "kind": "KEYWORD_ONLY", "name": "negatives"}, {"annotation": "EmbeddingModel | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "embedding_model"}, {"annotation": "RegionExtraction", "default": "RegionExtraction(context_margin=0.1, min_side=32, square=True, mask_outside=False)", "kind": "KEYWORD_ONLY", "name": "extraction"}], "returns": "ExampleBank"},
+        "bank": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "ExampleBank"},
+        "check": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "ExampleBankCheck"},
+        "remove": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}, {"annotation": "Sequence[PositiveExampleRef]", "default": "()", "kind": "KEYWORD_ONLY", "name": "positives"}, {"annotation": "Sequence[NegativeExample]", "default": "()", "kind": "KEYWORD_ONLY", "name": "negatives"}], "returns": "ExampleBank"},
+        "snapshot": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "project_id"}, {"annotation": "int", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "schema_version"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "label_class"}], "returns": "ExampleBank"}
       }
     },
     "FinishedBatch": {

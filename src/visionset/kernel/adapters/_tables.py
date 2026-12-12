@@ -337,6 +337,39 @@ class AssetEmbeddingRow(Base):
     created_at: Mapped[str] = mapped_column(String, nullable=False)
 
 
+class ClassExampleBankEntryRow(Base):
+    """One entry of a class example bank, keyed by ``(project, schema_version, class)``.
+
+    Cascades from the project only. ``occurrence_id``, ``asset_id`` and
+    ``annotation_id`` have no foreign key: an edited or deleted label, frame or
+    asset must leave its entry in place to be reported stale, never delete it.
+    ``entry_key`` is the annotation id of a positive and the revision of a negative.
+    The embedding columns name a vector kept in ``asset_embedding``; none holds it.
+    """
+
+    __tablename__ = "class_example_bank_entry"
+
+    project_id: Mapped[UUID] = mapped_column(
+        SaUuid, ForeignKey("project.id", ondelete="CASCADE"), primary_key=True
+    )
+    schema_version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    label_class: Mapped[str] = mapped_column(String, primary_key=True)
+    polarity: Mapped[str] = mapped_column(String, primary_key=True)
+    occurrence_id: Mapped[UUID] = mapped_column(SaUuid, primary_key=True)
+    entry_key: Mapped[str] = mapped_column(String, primary_key=True)
+    source_id: Mapped[UUID] = mapped_column(SaUuid, nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    asset_id: Mapped[UUID] = mapped_column(SaUuid, nullable=False)
+    annotation_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    geometry: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    revision: Mapped[str] = mapped_column(String, nullable=False)
+    asset_content_hash: Mapped[str] = mapped_column(String, nullable=False)
+    embedding_key: Mapped[str | None] = mapped_column(String, nullable=True)
+    embedding_model_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    embedding_revision: Mapped[str | None] = mapped_column(String, nullable=True)
+    embedding_preprocessing_hash: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
 class AssetRow(Base):
     __tablename__ = "asset"
 

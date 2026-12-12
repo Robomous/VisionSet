@@ -223,11 +223,12 @@ MIGRATIONS: list[Migration] = [
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
     Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
     Migration(version=39, name="asset_embedding", upgrade=_add_asset_embedding),
+    Migration(version=40, name="class_example_bank_entry", upgrade=_add_class_example_bank_entry),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 39
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 40
 ```
 
-**Generation 1 is the baseline, and the thirty-eight entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-nine entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -381,6 +382,15 @@ under; staleness is judged by recomputing keys, so a moved box or a changed rule
 without any column changing. Rows are only ever added: a vector whose key stops matching is stale
 and stays listed
 ([the decision](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
+Migration 40 creates `class_example_bank_entry` whole and backfills nothing: no earlier generation
+kept a bank. A row is one entry of the bank of `(project_id, schema_version, label_class)`, identified
+by those, the polarity, the occurrence and an `entry_key` (a positive's annotation id, a negative's
+revision), and cascading from the project only. `occurrence_id`, `asset_id` and `annotation_id` have
+no foreign key, so a deleted label or frame leaves its entry to be reported stale. The row holds the
+example's source, position, geometry and revision, the asset content hash and the embedding key and
+model identity of a positive's region; no vector and no blob, so a workspace verify counts no blob
+for it and a backup carries it inside the database
+([the decision](architecture/decisions/a-class-example-bank-holds-references-never-copies.md)).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

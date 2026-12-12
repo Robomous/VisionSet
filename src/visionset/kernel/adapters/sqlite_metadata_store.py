@@ -76,6 +76,8 @@ from visionset.kernel.domain import (
     BackgroundJobState,
     Batch,
     BatchState,
+    ExampleBankEntry,
+    ExamplePolarity,
     FrameOccurrence,
     ItemFailure,
     Modality,
@@ -599,6 +601,69 @@ class SqlEmbeddingRepository:
         return embedding
 
 
+class SqlExampleBankRepository:
+    """The ``class_example_bank_entry`` rows of one bank, found by its three-part key."""
+
+    def __init__(self, session: Session) -> None:
+        self._session = session
+
+    def entries(
+        self, project_id: UUID, schema_version: int, label_class: str
+    ) -> list[ExampleBankEntry]:
+        rows = self._session.scalars(
+            select(t.ClassExampleBankEntryRow)
+            .where(t.ClassExampleBankEntryRow.project_id == project_id)
+            .where(t.ClassExampleBankEntryRow.schema_version == schema_version)
+            .where(t.ClassExampleBankEntryRow.label_class == label_class)
+            .order_by(
+                t.ClassExampleBankEntryRow.polarity,
+                t.ClassExampleBankEntryRow.source_id,
+                t.ClassExampleBankEntryRow.position,
+                t.ClassExampleBankEntryRow.occurrence_id,
+                t.ClassExampleBankEntryRow.entry_key,
+            )
+        )
+        return [m.example_bank_entry_to_domain(row) for row in rows]
+
+    def add(self, project_id: UUID, entry: ExampleBankEntry) -> bool:
+        row = m.example_bank_entry_to_row(project_id, entry)
+        key = (
+            project_id,
+            row.schema_version,
+            row.label_class,
+            row.polarity,
+            row.occurrence_id,
+            row.entry_key,
+        )
+        if self._session.get(t.ClassExampleBankEntryRow, key) is not None:
+            return False
+        self._session.add(row)
+        try:
+            self._session.flush()
+        except IntegrityError as exc:
+            raise _constraint_violated(exc) from exc
+        return True
+
+    def remove(
+        self,
+        project_id: UUID,
+        schema_version: int,
+        label_class: str,
+        polarity: ExamplePolarity,
+        occurrence_id: UUID,
+        entry_key: str,
+    ) -> bool:
+        row = self._session.get(
+            t.ClassExampleBankEntryRow,
+            (project_id, schema_version, label_class, polarity.value, occurrence_id, entry_key),
+        )
+        if row is None:
+            return False
+        self._session.delete(row)
+        self._session.flush()
+        return True
+
+
 class SqlUnitOfWork:
     """The repositories of one transaction, all sharing a single session."""
 
@@ -618,6 +683,7 @@ class SqlUnitOfWork:
         self.assets = SqlRepository(session, m.ASSETS)
         self.asset_depths = SqlAssetDepthRepository(session)
         self.embeddings = SqlEmbeddingRepository(session)
+        self.example_banks = SqlExampleBankRepository(session)
         self.batches = SqlRepository(session, m.BATCHES)
         self.task_groups = SqlRepository(session, m.TASK_GROUPS)
         self.annotation_jobs = SqlRepository(session, m.ANNOTATION_JOBS)
