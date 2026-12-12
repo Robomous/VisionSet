@@ -2474,8 +2474,8 @@ value - the model, the device, the precision - the card says the current one.
   carries its id, its line, the tasks it answers as quiet labels, the commit the driver that offers
   it pinned, and the id of that driver - a checkpoint serving two tasks is one row listing both,
   never two; and what the cache holds and set-up would fetch (`weights_cache`, `bytes_needed`):
-  *In the shared cache · 0 B to download* as a quiet badge, partial, unconfirmed or absent as muted
-  words, nothing where the server cannot look - from one listing. Picking an entry records its
+  *In the shared cache · 0 B to download* as a quiet badge, partial, unconfirmed, damaged or absent as
+  muted words, nothing if the server cannot look, from one listing. Picking an entry records its
   driver on the connection - a value that rides along with a choice somebody already made, so
   there is no control to operate. The list is one stop for the keyboard and the arrow keys move
   the choice, as radio buttons do. **Custom model...** is the last row and reveals the free model

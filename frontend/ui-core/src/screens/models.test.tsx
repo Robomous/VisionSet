@@ -2870,6 +2870,35 @@ it("a model not set up says what the shared cache holds of it, with the catalog'
   expect(screen.getByTestId("models-ready").textContent).toBe("0 ready");
 });
 
+it("a model not set up at a revision the catalog does not offer carries no size to fetch", async () => {
+  listing([
+    connection({ weights_cache: cacheOf("available") }),
+    connection({
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "sam3-old",
+      model_id: SAM3,
+      model_revision: "0".repeat(40),
+      weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
+    }),
+  ]);
+  catalog(
+    servedWithCache({
+      [SAM_BASE_PLUS]: { status: "available", needed: 0 },
+      [SAM3]: { status: "missing", needed: 3_100_000_000 },
+    }),
+  );
+  renderModels();
+
+  const cachedRow = await screen.findByTestId("connection-sam2-local");
+  // The catalog has arrived once the matching row shows its size.
+  await waitFor(() =>
+    expect(within(cachedRow).getByTestId("connection-cache-standing").textContent).toBe("In the shared cache · 0 B to download"),
+  );
+  const standing = within(screen.getByTestId("connection-sam3-old")).getByTestId("connection-cache-standing");
+  expect(standing.textContent).toBe("Not in the shared cache");
+  expect(standing.textContent).not.toContain("to download");
+});
+
 it("a ready model, or one whose cache the server cannot read, carries no cache standing in its row", async () => {
   listing([
     connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),

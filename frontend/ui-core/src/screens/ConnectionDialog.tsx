@@ -47,7 +47,7 @@
  *
  * The local form shows what a download would cost *before* somebody confirms,
  * for the selected model only — the catalog carries what the shared cache holds
- * and what is still to fetch, which every row shows, but not the published size,
+ * and what is still to fetch where the server can read it, but not the published size,
  * and asking the hub for every row would be one request per offer per opening. That is a query the
  * form makes about a published revision, not something the create response
  * could carry. The same query is what surfaces a missing local runtime, which is
