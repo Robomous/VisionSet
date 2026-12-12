@@ -26,6 +26,7 @@ SHIPPED = {
     "assets.backfill_thumbnails",
     "video.ingest",
     "annotation.track_proposal",
+    "annotation.sequence_proposal",
 }
 
 

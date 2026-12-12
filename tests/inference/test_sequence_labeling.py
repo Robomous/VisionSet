@@ -14,7 +14,9 @@ from tests.inference.test_propagation import ImageOnly, World
 import visionset.inference.propagation as propagation_module
 from visionset.inference import SequenceLabeling, propose_propagation
 from visionset.kernel.domain import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
     AcceptSequenceRequest,
+    BackgroundJobSpec,
     BboxGeometry,
     PropagationDirection,
     ProposalStatus,
@@ -27,6 +29,7 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.error_codes import error_code
 from visionset.kernel.errors import (
+    BackgroundJobNotFound,
     InvalidSequenceRange,
     InvalidSequenceRequest,
     JobNotFound,
@@ -343,3 +346,29 @@ def test_a_runtime_mismatch_does_not_hide_a_refusal_of_the_plan(world: World) ->
     with pytest.raises(JobNotFound):
         contract(world).propose(asked(world, job_id=str(uuid4()), runtime="transformers"))
     assert world.pool.built == 0
+
+
+def test_check_plans_without_running_and_refuses_what_propose_refuses(world: World) -> None:
+    labeling = contract(world)
+
+    checked = labeling.check(asked(world))
+    with pytest.raises(ProposalStale):
+        labeling.check(asked(world, runtime="another-driver"))
+    with pytest.raises(InvalidSequenceRequest):
+        labeling.check(asked(world, direction=...))
+
+    assert checked.direction is FORWARD
+    assert world.pool.built == 0
+
+
+def test_run_reads_only_a_propose_run_of_the_job(world: World) -> None:
+    request = contract(world).check(asked(world))
+    row = world.workspace.job_queue.enqueue(
+        BackgroundJobSpec(type=SEQUENCE_PROPOSAL_JOB_TYPE, payload=request.model_dump(mode="json"))
+    )
+
+    queued = contract(world).run(world.job.id, row.id)
+    with pytest.raises(BackgroundJobNotFound):
+        contract(world).run(uuid4(), row.id)
+
+    assert (queued.state.value, queued.progress, queued.result) == ("queued", None, None)

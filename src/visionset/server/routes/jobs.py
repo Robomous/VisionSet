@@ -22,6 +22,7 @@ from uuid import UUID
 from fastapi import Query, Response, status
 
 from visionset.inference import (
+    SequenceLabeling,
     enqueue_or_join,
     named_prompt,
     named_task,
@@ -35,6 +36,7 @@ from visionset.inference import (
 from visionset.jobs.track_proposal import JOB_TYPE as track_proposal_job_type
 from visionset.jobs.track_proposal import payload_for as track_proposal_payload_for
 from visionset.kernel.domain import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
     AssociationParameters,
     BackgroundJobSpec,
     LabelPolicy,
@@ -45,6 +47,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.services import JobService, ProposalService, TrackService
 from visionset.kernel.services.job_service import NEXT_PENDING_DEFAULT
+from visionset.kernel.services.keyframe_service import KeyframeService
 from visionset.server.dependencies import RunnerDep, WorkspaceDep, protected_router
 from visionset.server.errors import documented
 from visionset.server.models import (
@@ -71,6 +74,15 @@ from visionset.server.models import (
     TrackProposalSetOut,
 )
 from visionset.server.routes._prelabel import pre_label_parameters, ready_connection
+from visionset.server.sequence_models import (
+    SequenceAcceptRequest,
+    SequenceProposalRequest,
+    SequenceReviewOut,
+    SequenceReviewRequest,
+    SequenceRunOut,
+    acceptance_of,
+    selection,
+)
 
 router = protected_router(prefix="/jobs", tags=["jobs"])
 
@@ -618,3 +630,110 @@ def accept_track_proposals(
     return TrackProposalAcceptanceOut.of(
         TrackService(workspace).accept_proposals(job_id, origin, tracks)
     )
+
+
+@router.post(
+    "/{job_id}/sequence-proposals",
+    status_code=status.HTTP_202_ACCEPTED,
+    responses=documented(404, 409),
+)
+def propose_sequence_job(
+    workspace: WorkspaceDep,
+    runner: RunnerDep,
+    response: Response,
+    job_id: UUID,
+    body: SequenceProposalRequest,
+) -> BackgroundJobOut:
+    """Carry one object from its confirmed keyframes through a sequence range in `direction`.
+
+    Nothing is written to the dataset: read the proposals from
+    `GET /jobs/{job_id}/sequence-proposals/{run_id}` and store some through
+    `.../sequence-proposals/accept`. `direction` is required.
+
+    **202.** Poll the run for `done` / `total` in frames; `POST /background-jobs/{id}/cancel`
+    stops it between answers, and a cancelled run keeps the answered frames' proposals.
+    A run fails with `SEQUENCE_SESSION_UNSUPPORTED` when the model opens no sequence
+    session, and `PROPOSAL_STALE` when a seed changes while it runs.
+
+    Refused before anything runs: 422 `INVALID_SEQUENCE_REQUEST` (no seed, a seed twice,
+    a seed neither box nor mask), `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`,
+    `SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`,
+    `ANNOTATION_NOT_AT_OCCURRENCE`; 404 `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`,
+    `ANNOTATION_NOT_FOUND`, `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`;
+    409 `PROPOSAL_STALE` (the connection records another driver than `runtime`),
+    `KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,
+    `INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+    """
+    ready_connection(workspace, body.connection_id)
+    keyframes = KeyframeService(workspace)
+    seeds = [
+        keyframes.resolve(job_id, one.occurrence_id, one.annotation_id, source_id=body.source_id)
+        for one in body.seeds
+    ]
+    asked = SequenceLabeling(workspace).check(
+        {
+            "job_id": job_id,
+            "connection_id": body.connection_id,
+            "seeds": seeds,
+            "sequence": {"source_id": body.source_id, "start": body.start, "end": body.end},
+            "direction": body.direction,
+            "runtime": body.runtime,
+        }
+    )
+    row = workspace.job_queue.enqueue(
+        BackgroundJobSpec(
+            type=SEQUENCE_PROPOSAL_JOB_TYPE, payload=asked.model_dump(mode="json"), idempotent=True
+        )
+    )
+    runner.wake()
+    response.headers["Location"] = f"/background-jobs/{row.id}"
+    return BackgroundJobOut.of(row)
+
+
+@router.get("/{job_id}/sequence-proposals/{run_id}", responses=documented(404))
+def get_sequence_run(workspace: WorkspaceDep, job_id: UUID, run_id: UUID) -> SequenceRunOut:
+    """A propose run's state and progress, and its proposals once it completed or was cancelled.
+
+    404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's propose run.
+    """
+    return SequenceRunOut.of(SequenceLabeling(workspace).run(job_id, run_id))
+
+
+@router.post("/{job_id}/sequence-proposals/review", responses=documented(404, 409))
+def review_sequence_proposals(
+    workspace: WorkspaceDep, job_id: UUID, body: SequenceReviewRequest
+) -> SequenceReviewOut:
+    """Each proposal's status: `accepted`, `stale`, `rejected` or `pending`. Nothing is written.
+
+    422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` for an origin or proposal that is
+    not, unchanged, one made against `origin`; 404 `JOB_NOT_FOUND`; 409
+    `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.
+    """
+    origin, proposals = selection(body.origin, body.proposals)
+    states = SequenceLabeling(workspace).review(
+        {"job_id": job_id, "origin": origin, "proposals": proposals, "rejected": body.rejected}
+    )
+    return SequenceReviewOut.of(states)
+
+
+@router.post("/{job_id}/sequence-proposals/accept", responses=documented(404, 409))
+def accept_sequence_proposals(
+    workspace: WorkspaceDep, job_id: UUID, body: SequenceAcceptRequest
+) -> ProposalAcceptanceOut:
+    """Store the selected proposals as reviewed model labels, all or none.
+
+    One already stored counts in `already_accepted`, so a repeat is harmless.
+    422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` (an origin or proposal that does
+    not parse, none selected, not as proposed against `origin`, out of reach, two on one
+    asset),
+    `ANNOTATION_NOT_AT_OCCURRENCE`, `INVALID_ANNOTATION`; 404 `JOB_NOT_FOUND`,
+    `BATCH_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,
+    `ASSET_NOT_IN_JOB`; 409 `PROPOSAL_STALE` when a seed, the pinned version, the
+    connection, an occurrence, an asset or a frame's progress moved, `ASSET_NOT_JUDGED`,
+    `ASSET_NOT_WRITABLE`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`.
+    """
+    origin, proposals = selection(body.origin, body.proposals)
+    accepted = SequenceLabeling(workspace).accept(
+        {"job_id": job_id, "origin": origin, "proposals": proposals}
+    )
+    return acceptance_of(accepted)

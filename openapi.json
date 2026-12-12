@@ -6341,6 +6341,81 @@
         "type": "object"
       },
       "JsonValue": {},
+      "KeyframeBody": {
+        "additionalProperties": false,
+        "description": "A seed as the run read it; `revision` is its label's content at that moment.",
+        "properties": {
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "geometry_type": {
+            "$ref": "#/components/schemas/GeometryType"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_id",
+          "occurrence_id",
+          "position",
+          "asset_id",
+          "annotation_id",
+          "label_class",
+          "geometry_type",
+          "revision"
+        ],
+        "title": "KeyframeBody",
+        "type": "object"
+      },
+      "KeyframeRefBody": {
+        "additionalProperties": false,
+        "description": "A confirmed label at one occurrence, to seed the run from.",
+        "properties": {
+          "annotation_id": {
+            "format": "uuid",
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "annotation_id"
+        ],
+        "title": "KeyframeRefBody",
+        "type": "object"
+      },
       "KeypointSpecBody": {
         "additionalProperties": false,
         "description": "The named points of a keypoints class, in order, and the edges joining them.\n\n`names[i]` names point `i` of every keypoints annotation of the class, so an\nannotation carries exactly one point per name, in this order. Names are\nstripped, never blank, and unique ignoring case. `skeleton` lists undirected\nedges as pairs of indices into `names`: an edge joins two different points\nand no pair appears twice in either order. It says how the points are drawn\nand constrains no coordinate.",
@@ -8844,6 +8919,287 @@
         "title": "ProjectUpdate",
         "type": "object"
       },
+      "PropagationDirection": {
+        "description": "Which way from each seed its object is carried.",
+        "enum": [
+          "forward",
+          "backward",
+          "bidirectional"
+        ],
+        "title": "PropagationDirection",
+        "type": "string"
+      },
+      "PropagationOriginBody": {
+        "additionalProperties": false,
+        "description": "What a run was made against. Sent back unchanged to review or accept from it.",
+        "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/PropagationDirection"
+          },
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "known": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Known",
+            "type": "array"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "model_ref": {
+            "title": "Model Ref",
+            "type": "string"
+          },
+          "model_revision": {
+            "title": "Model Revision",
+            "type": "string"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "schema_version": {
+            "minimum": 1.0,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "seeds": {
+            "items": {
+              "$ref": "#/components/schemas/KeyframeBody"
+            },
+            "title": "Seeds",
+            "type": "array"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "job_id",
+          "source_id",
+          "start",
+          "end",
+          "direction",
+          "schema_version",
+          "label_class",
+          "seeds",
+          "connection_id",
+          "model_id",
+          "model_revision",
+          "model_ref",
+          "runtime",
+          "algorithm",
+          "known"
+        ],
+        "title": "PropagationOriginBody",
+        "type": "object"
+      },
+      "PropagationProposalBody": {
+        "additionalProperties": false,
+        "description": "Where one seed's object is at one occurrence. Sent back unchanged.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "attributes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ]
+            },
+            "title": "Attributes",
+            "type": "object"
+          },
+          "confidence": {
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Confidence",
+            "type": "number"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "geometry": {
+            "discriminator": {
+              "mapping": {
+                "bbox": "#/components/schemas/BboxBody",
+                "classification_tag": "#/components/schemas/ClassificationBody",
+                "cuboid_3d": "#/components/schemas/Cuboid3DBody",
+                "keypoints": "#/components/schemas/KeypointsBody",
+                "mask": "#/components/schemas/MaskBody",
+                "obb": "#/components/schemas/ObbBody",
+                "polygon": "#/components/schemas/PolygonBody",
+                "polyline": "#/components/schemas/PolylineBody",
+                "polyline_3d": "#/components/schemas/Polyline3DBody"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BboxBody"
+              },
+              {
+                "$ref": "#/components/schemas/ObbBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolygonBody"
+              },
+              {
+                "$ref": "#/components/schemas/PolylineBody"
+              },
+              {
+                "$ref": "#/components/schemas/KeypointsBody"
+              },
+              {
+                "$ref": "#/components/schemas/Polyline3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/Cuboid3DBody"
+              },
+              {
+                "$ref": "#/components/schemas/MaskBody"
+              },
+              {
+                "$ref": "#/components/schemas/ClassificationBody"
+              }
+            ],
+            "title": "Geometry"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "position": {
+            "minimum": 0.0,
+            "title": "Position",
+            "type": "integer"
+          },
+          "rank": {
+            "minimum": 0.0,
+            "title": "Rank",
+            "type": "integer"
+          },
+          "seed_annotation_id": {
+            "format": "uuid",
+            "title": "Seed Annotation Id",
+            "type": "string"
+          },
+          "seed_occurrence_id": {
+            "format": "uuid",
+            "title": "Seed Occurrence Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "occurrence_id",
+          "position",
+          "asset_id",
+          "content_hash",
+          "seed_annotation_id",
+          "seed_occurrence_id",
+          "rank",
+          "confidence",
+          "geometry"
+        ],
+        "title": "PropagationProposalBody",
+        "type": "object"
+      },
+      "PropagationProposalSetOut": {
+        "description": "What a run proposed, in position then rank order. Nothing is stored.",
+        "properties": {
+          "discarded": {
+            "title": "Discarded",
+            "type": "integer"
+          },
+          "frames_run": {
+            "title": "Frames Run",
+            "type": "integer"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/PropagationOriginBody"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PropagationProposalBody"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "skipped": {
+            "items": {
+              "$ref": "#/components/schemas/SkippedOccurrenceOut"
+            },
+            "title": "Skipped",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "proposals",
+          "skipped",
+          "discarded",
+          "frames_run"
+        ],
+        "title": "PropagationProposalSetOut",
+        "type": "object"
+      },
       "ProposalAcceptRequest": {
         "additionalProperties": false,
         "description": "The proposals to store, the origin they were made against, and who stands behind them.",
@@ -9362,6 +9718,16 @@
         ],
         "title": "ProposalSetOut",
         "type": "object"
+      },
+      "ProposalStatus": {
+        "enum": [
+          "pending",
+          "accepted",
+          "rejected",
+          "stale"
+        ],
+        "title": "ProposalStatus",
+        "type": "string"
       },
       "ProviderOut": {
         "description": "An installed inference driver: what it serves, and what it offers by name.",
@@ -11162,6 +11528,239 @@
         "title": "SensorExtrinsicsOut",
         "type": "object"
       },
+      "SequenceAcceptRequest": {
+        "additionalProperties": false,
+        "description": "The proposals a person selected, and the origin they were proposed against.",
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/PropagationOriginBody"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PropagationProposalBody"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "proposals"
+        ],
+        "title": "SequenceAcceptRequest",
+        "type": "object"
+      },
+      "SequenceOutcome": {
+        "description": "How a run ended.",
+        "enum": [
+          "completed",
+          "cancelled"
+        ],
+        "title": "SequenceOutcome",
+        "type": "string"
+      },
+      "SequenceProposalRequest": {
+        "additionalProperties": false,
+        "description": "Carry one object from its keyframes through positions `start` to `end` of a sequence.",
+        "properties": {
+          "connection_id": {
+            "format": "uuid",
+            "title": "Connection Id",
+            "type": "string"
+          },
+          "direction": {
+            "$ref": "#/components/schemas/PropagationDirection"
+          },
+          "end": {
+            "minimum": 0.0,
+            "title": "End",
+            "type": "integer"
+          },
+          "runtime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runtime"
+          },
+          "seeds": {
+            "items": {
+              "$ref": "#/components/schemas/KeyframeRefBody"
+            },
+            "title": "Seeds",
+            "type": "array"
+          },
+          "source_id": {
+            "format": "uuid",
+            "title": "Source Id",
+            "type": "string"
+          },
+          "start": {
+            "minimum": 0.0,
+            "title": "Start",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "connection_id",
+          "source_id",
+          "start",
+          "end",
+          "seeds",
+          "direction"
+        ],
+        "title": "SequenceProposalRequest",
+        "type": "object"
+      },
+      "SequenceProposalStateOut": {
+        "properties": {
+          "proposal": {
+            "$ref": "#/components/schemas/PropagationProposalBody"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProposalStatus"
+          }
+        },
+        "required": [
+          "proposal",
+          "status"
+        ],
+        "title": "SequenceProposalStateOut",
+        "type": "object"
+      },
+      "SequenceReviewOut": {
+        "description": "Each distinct proposal with its status, in the order sent.",
+        "properties": {
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/SequenceProposalStateOut"
+            },
+            "title": "Proposals",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "title": "SequenceReviewOut",
+        "type": "object"
+      },
+      "SequenceReviewRequest": {
+        "additionalProperties": false,
+        "description": "Proposals of one run to read the status of; `rejected` is the caller's, never stored.",
+        "properties": {
+          "origin": {
+            "$ref": "#/components/schemas/PropagationOriginBody"
+          },
+          "proposals": {
+            "items": {
+              "$ref": "#/components/schemas/PropagationProposalBody"
+            },
+            "title": "Proposals",
+            "type": "array"
+          },
+          "rejected": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Rejected",
+            "type": "array"
+          }
+        },
+        "required": [
+          "origin",
+          "proposals"
+        ],
+        "title": "SequenceReviewRequest",
+        "type": "object"
+      },
+      "SequenceRunOut": {
+        "description": "A propose run as it stands. Its proposals are here once it completed or was cancelled.",
+        "properties": {
+          "done": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Done"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SequenceOutcome"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposals": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PropagationProposalSetOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackgroundJobState"
+          },
+          "total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Total"
+          },
+          "unanswered": {
+            "title": "Unanswered",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "done",
+          "total",
+          "error_code",
+          "outcome",
+          "proposals",
+          "unanswered"
+        ],
+        "title": "SequenceRunOut",
+        "type": "object"
+      },
       "SingleJobBody": {
         "additionalProperties": false,
         "description": "One job for the whole batch.",
@@ -11176,6 +11775,43 @@
           "kind"
         ],
         "title": "SingleJobBody",
+        "type": "object"
+      },
+      "SkippedOccurrenceOut": {
+        "description": "A reached occurrence that got no proposal; `progress` is null when the job lacks it.",
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "format": "uuid",
+            "title": "Occurrence Id",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AssetProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "occurrence_id",
+          "position",
+          "asset_id",
+          "progress"
+        ],
+        "title": "SkippedOccurrenceOut",
         "type": "object"
       },
       "SourceCalibrationOut": {
@@ -20157,6 +20793,432 @@
           }
         ],
         "summary": "Get Job Progress",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/sequence-proposals": {
+      "post": {
+        "description": "Carry one object from its confirmed keyframes through a sequence range in `direction`.\n\nNothing is written to the dataset: read the proposals from\n`GET /jobs/{job_id}/sequence-proposals/{run_id}` and store some through\n`.../sequence-proposals/accept`. `direction` is required.\n\n**202.** Poll the run for `done` / `total` in frames; `POST /background-jobs/{id}/cancel`\nstops it between answers, and a cancelled run keeps the answered frames' proposals.\nA run fails with `SEQUENCE_SESSION_UNSUPPORTED` when the model opens no sequence\nsession, and `PROPOSAL_STALE` when a seed changes while it runs.\n\nRefused before anything runs: 422 `INVALID_SEQUENCE_REQUEST` (no seed, a seed twice,\na seed neither box nor mask), `INVALID_SEQUENCE_RANGE`, `SEQUENCE_LIMIT_EXCEEDED`,\n`SOURCE_NOT_SEQUENCE`, `UNSUPPORTED_MEDIA`, `KEYFRAME_SOURCE_MISMATCH`,\n`ANNOTATION_NOT_AT_OCCURRENCE`; 404 `JOB_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`,\n`ANNOTATION_NOT_FOUND`, `ASSET_NOT_IN_JOB`, `INFERENCE_CONNECTION_NOT_FOUND`;\n409 `PROPOSAL_STALE` (the connection records another driver than `runtime`),\n`KEYFRAME_CLASS_MISMATCH`, `ASSET_NOT_JUDGED`, `ASSET_NOT_WRITABLE`,\n`INFERENCE_CONNECTION_NOT_SET_UP`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.",
+        "operationId": "propose_sequence_job",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceProposalRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackgroundJobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Propose Sequence Job",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/sequence-proposals/accept": {
+      "post": {
+        "description": "Store the selected proposals as reviewed model labels, all or none.\n\nOne already stored counts in `already_accepted`, so a repeat is harmless.\n422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` (an origin or proposal that does\nnot parse, none selected, not as proposed against `origin`, out of reach, two on one\nasset),\n`ANNOTATION_NOT_AT_OCCURRENCE`, `INVALID_ANNOTATION`; 404 `JOB_NOT_FOUND`,\n`BATCH_NOT_FOUND`, `FRAME_OCCURRENCE_NOT_FOUND`, `ANNOTATION_NOT_FOUND`,\n`ASSET_NOT_IN_JOB`; 409 `PROPOSAL_STALE` when a seed, the pinned version, the\nconnection, an occurrence, an asset or a frame's progress moved, `ASSET_NOT_JUDGED`,\n`ASSET_NOT_WRITABLE`, `BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`, `STALE_WRITE`.",
+        "operationId": "accept_sequence_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceAcceptRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalAcceptanceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accept Sequence Proposals",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/sequence-proposals/review": {
+      "post": {
+        "description": "Each proposal's status: `accepted`, `stale`, `rejected` or `pending`. Nothing is written.\n\n422 `INVALID_SEQUENCE_REQUEST`, `PROPOSAL_MISMATCH` for an origin or proposal that is\nnot, unchanged, one made against `origin`; 404 `JOB_NOT_FOUND`; 409\n`BATCH_NOT_IN_ANNOTATION`, `JOB_FINISHED`.",
+        "operationId": "review_sequence_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SequenceReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceReviewOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Review Sequence Proposals",
+        "tags": [
+          "jobs"
+        ]
+      }
+    },
+    "/jobs/{job_id}/sequence-proposals/{run_id}": {
+      "get": {
+        "description": "A propose run's state and progress, and its proposals once it completed or was cancelled.\n\n404 `BACKGROUND_JOB_NOT_FOUND` for a run that is not this job's propose run.",
+        "operationId": "get_sequence_run",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SequenceRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Sequence Run",
         "tags": [
           "jobs"
         ]

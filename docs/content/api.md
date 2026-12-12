@@ -125,6 +125,10 @@ PUT    /jobs/{job_id}/tracks/{track_id}/class             the track and every an
 POST   /jobs/{job_id}/tracks/{track_id}/merge             absorbs body.track_id
 POST   /jobs/{job_id}/tracks/{track_id}/split             { kept, created }
 DELETE /jobs/{job_id}/tracks/{track_id}                   204; ?with_annotations=, no confirmation gate
+POST   /jobs/{job_id}/sequence-proposals                  202; propagate one object from keyframes; direction required
+GET    /jobs/{job_id}/sequence-proposals/{run_id}         state, done/total, and the proposals once completed or cancelled
+POST   /jobs/{job_id}/sequence-proposals/review           each proposal's status; writes nothing
+POST   /jobs/{job_id}/sequence-proposals/accept           all or none; a repeat counts already_accepted
 GET    /projects/{project_id}/dataset                     the one trunk
 GET    /datasets/{dataset_id}
 GET    /datasets/{dataset_id}/stats

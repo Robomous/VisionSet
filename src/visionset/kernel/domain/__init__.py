@@ -853,6 +853,8 @@ from visionset.kernel.domain.segmentation import (
     SegmentedMask,
 )
 from visionset.kernel.domain.sequence_labeling import (
+    SEQUENCE_PROPOSAL_JOB_TYPE,
+    SEQUENCE_PROPOSALS_RESULT_KEY,
     AcceptSequenceRequest,
     ProposeSequenceRequest,
     RefreshSequenceRequest,
@@ -862,6 +864,7 @@ from visionset.kernel.domain.sequence_labeling import (
     SequenceProposalResult,
     SequenceProposalState,
     SequenceRefreshResult,
+    SequenceRun,
     sequence_request,
 )
 from visionset.kernel.domain.sequence_session import (
@@ -1143,6 +1146,8 @@ __all__ = [
     "KEYPOINTS_MANIFEST_VERSION",
     "TRACKED_MANIFEST_VERSION",
     "OBB_MANIFEST_VERSION",
+    "SEQUENCE_PROPOSALS_RESULT_KEY",
+    "SEQUENCE_PROPOSAL_JOB_TYPE",
     "SEQUENCE_SPLIT_MANIFEST_VERSION",
     "SEQUENCED_MANIFEST_VERSION",
     "MASK_MANIFEST_VERSION",
@@ -1565,6 +1570,7 @@ __all__ = [
     "SequenceProposalResult",
     "SequenceProposalState",
     "SequenceRefreshResult",
+    "SequenceRun",
     "sequence_request",
     "SequenceFrame",
     "SequenceLimits",
