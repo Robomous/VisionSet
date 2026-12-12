@@ -229,14 +229,53 @@ def test_a_minimum_confidence_leaves_out_lower_and_unscored_predictions_but_keep
         _guess(11, "car", 0, 0, 10, 10, confidence=0.5),
         _guess(12, "car", 50, 50, 5, 5, confidence=0.49),
         _guess(13, "car", 70, 70, 5, 5, confidence=None),
+        _guess(14, "car", 0, 0, 1, 1, confidence=0.1).model_copy(
+            update={"geometry": PolygonGeometry(points=[(0.0, 0.0), (4.0, 0.0), (0.0, 4.0)])}
+        ),
     ]
     report = _compare([_truth(1, "car", 0, 0, 10, 10)], guesses, criteria)
     (unit,) = report.units
     assert [m.prediction_id for m in unit.matches] == [_id(11)]
-    assert unit.below_confidence == (_id(12), _id(13))
+    assert unit.below_confidence == (_id(12), _id(13), _id(14))
+    assert unit.unsupported_predictions == ()
     assert unit.false_positives == ()
-    assert report.below_confidence == 2
+    assert (report.below_confidence, report.unsupported_predictions) == (3, 0)
     assert report.totals.predictions == 1
+
+
+def test_a_prediction_matched_in_its_class_is_not_also_a_disagreement() -> None:
+    truths = [_truth(1, "car", 0, 0, 10, 10), _truth(2, "van", 0, 0, 10, 10)]
+    report = _compare(truths, [_guess(11, "car", 0, 0, 10, 10)])
+    (unit,) = report.units
+    assert [(m.annotation_id, m.prediction_id) for m in unit.matches] == [(_id(1), _id(11))]
+    assert unit.class_disagreements == ()
+    assert [(one.id, one.label_class) for one in unit.misses] == [(_id(2), "van")]
+    assert (report.totals.ground_truth, report.totals.predictions) == (2, 1)
+
+
+@pytest.mark.parametrize(
+    "box",
+    [
+        (0.0, 0.0, 1e308, 1e308),
+        (1e308, 0.0, 1e308, 1e-300),
+        (0.0, 0.0, 1e-200, 1e-200),
+    ],
+)
+def test_a_box_whose_iou_cannot_be_computed_finitely_is_unsupported(
+    box: tuple[float, float, float, float],
+) -> None:
+    report = _compare([_truth(1, "car", *box)], [_guess(11, "car", *box)])
+    (unit,) = report.units
+    assert unit.unsupported_annotations == (_id(1),)
+    assert unit.unsupported_predictions == (_id(11),)
+    assert (unit.matches, unit.misses, unit.false_positives) == ((), (), ())
+    assert report.totals.ground_truth == report.totals.predictions == 0
+
+
+def test_a_large_but_summable_box_still_matches_itself() -> None:
+    box = (0.0, 0.0, 1e150, 1e150)
+    (unit,) = _compare([_truth(1, "car", *box)], [_guess(11, "car", *box)]).units
+    assert [m.iou for m in unit.matches] == [1.0]
 
 
 def test_an_empty_comparison_scores_nothing() -> None:
@@ -508,3 +547,43 @@ def test_a_source_of_another_project_is_refused(world: World) -> None:
     _, foreign_source = world.clip([1], other.id)
     with pytest.raises(SourceNotFound):
         world.compare(job.id, PredictionSet(), BOX_IOU, source_id=foreign_source)
+
+
+def test_settled_progress_decides_ground_truth(world: World) -> None:
+    batch_id, source_id = world.clip([0, 1, 2])
+    skipped, pending, accepted = (one.asset_id for one in world.occurrences(source_id))
+    job = world.working(batch_id)
+    for asset_id in (skipped, pending, accepted):
+        world.label(job, asset_id)
+    world.jobs.mark(job.id, skipped, AssetProgress.SKIPPED)
+    world.jobs.mark(job.id, pending, AssetProgress.REVIEW_PENDING)
+    world.jobs.mark(job.id, accepted, AssetProgress.REVIEW_PENDING)
+    world.jobs.mark(job.id, accepted, AssetProgress.ACCEPTED)
+
+    report = world.compare(job.id, PredictionSet(), BOX_IOU)
+
+    assert {(u.asset_id, u.progress) for u in report.units} == {
+        (pending, AssetProgress.REVIEW_PENDING),
+        (accepted, AssetProgress.ACCEPTED),
+    }
+    assert [(one.asset_id, one.progress, one.annotations) for one in report.skipped] == [
+        (skipped, AssetProgress.SKIPPED, 1)
+    ]
+    assert (report.totals.ground_truth, report.skipped_annotations) == (2, 1)
+
+
+def test_an_occurrence_outside_the_job_is_skipped_without_progress(world: World) -> None:
+    batch_id, _ = world.clip([0])
+    job = world.working(batch_id)
+    _, other_source = world.clip([7])
+    (occurrence,) = world.occurrences(other_source)
+
+    report = world.compare(
+        job.id, PredictionSet(predictions=(_on(occurrence.id, 1),)), BOX_IOU, source_id=other_source
+    )
+
+    assert report.units == ()
+    assert [(one.unit_id, one.progress, one.predictions) for one in report.skipped] == [
+        (occurrence.id, None, 1)
+    ]
+    assert report.unscored_predictions == 1

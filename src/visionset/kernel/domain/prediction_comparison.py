@@ -16,6 +16,8 @@ most once. Geometry the metric cannot measure is reported apart, never matched.
 
 from __future__ import annotations
 
+import math
+import sys
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from enum import StrEnum
 from typing import Final, Literal
@@ -39,7 +41,8 @@ class GeometryMetric(StrEnum):
 METRIC_GEOMETRY: Final[Mapping[GeometryMetric, GeometryType]] = {
     GeometryMetric.BOX_IOU: GeometryType.BBOX,
 }
-"""The one geometry each metric measures; anything else is unsupported under it."""
+"""The one geometry each metric measures; anything else is unsupported under it, and so is a
+box whose area is not positive or so large that a sum of two areas would overflow."""
 
 
 def _box_iou(first: Geometry, second: Geometry) -> float:
@@ -49,6 +52,23 @@ def _box_iou(first: Geometry, second: Geometry) -> float:
 
 _MEASURES: Final[Mapping[GeometryMetric, Callable[[Geometry, Geometry], float]]] = {
     GeometryMetric.BOX_IOU: _box_iou,
+}
+
+
+def _box_measurable(geometry: Geometry) -> bool:
+    # Bounds that keep every sum and product box_iou forms finite and its union non-zero.
+    if not isinstance(geometry, BboxGeometry):
+        return False
+    area = geometry.width * geometry.height
+    return (
+        0.0 < area <= sys.float_info.max / 2
+        and math.isfinite(geometry.x + geometry.width)
+        and math.isfinite(geometry.y + geometry.height)
+    )
+
+
+_MEASURABLE: Final[Mapping[GeometryMetric, Callable[[Geometry], bool]]] = {
+    GeometryMetric.BOX_IOU: _box_measurable,
 }
 
 
@@ -234,9 +254,9 @@ def compare_unit(
     criteria: MatchCriteria,
 ) -> UnitComparison:
     """Match one judged unit's labels against its predictions under ``criteria``."""
-    measured = METRIC_GEOMETRY[criteria.metric]
+    measurable = _MEASURABLE[criteria.metric]
     measure = _MEASURES[criteria.metric]
-    truths = [one for one in ground_truth if one.geometry.type is measured]
+    truths = [one for one in ground_truth if measurable(one.geometry)]
     below = {
         one.id
         for one in predictions
@@ -244,7 +264,7 @@ def compare_unit(
         and (one.confidence is None or one.confidence < criteria.min_confidence)
     }
     scored = [one for one in predictions if one.id not in below]
-    candidates = [one for one in scored if one.geometry.type is measured]
+    candidates = [one for one in scored if measurable(one.geometry)]
 
     overlaps = [
         (measure(truth.geometry, prediction.geometry), truth, prediction)
@@ -301,10 +321,8 @@ def compare_unit(
         ),
         false_positives=_unmatched(one for one in candidates if one.id not in paired),
         misses=_unmatched(one for one in truths if one.id not in paired),
-        unsupported_annotations=_ids(
-            one for one in ground_truth if one.geometry.type is not measured
-        ),
-        unsupported_predictions=_ids(one for one in scored if one.geometry.type is not measured),
+        unsupported_annotations=_ids(one for one in ground_truth if not measurable(one.geometry)),
+        unsupported_predictions=_ids(one for one in scored if not measurable(one.geometry)),
         below_confidence=tuple(sorted(below)),
     )
 

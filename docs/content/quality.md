@@ -224,7 +224,8 @@ shown at two occurrences is two units, and its labels are ground truth at each.
 
 1. A prediction scoring below `min_confidence`, or carrying no score when one is set, is listed in
    `below_confidence` and left out. A score equal to the minimum is kept.
-2. Geometry the metric does not measure - anything but a box under `box_iou` - is listed in
+2. Geometry the metric does not measure - anything but a box under `box_iou`, and a box whose area
+   is not positive or is too large for two areas to be summed in floating point - is listed in
    `unsupported_annotations` or `unsupported_predictions`, never matched, never approximated, and
    never a miss or a false positive.
 3. Labels and predictions of the same class are paired greedily by descending IoU, then annotation
@@ -239,7 +240,8 @@ shown at two occurrences is two units, and its labels are ground truth at each.
 label's class and once on its prediction's. `precision` is matches over predictions, `recall`
 matches over ground truth, and `f1` their harmonic mean; each is `null` when its denominator is zero.
 
-**Refusals.** `JobNotFound`; `SourceNotFound` for a source outside the job's project;
+**Refusals.** `JobNotFound`; `BatchNotFound` or `WorkspaceCorrupt` when the job's batch or task
+group is gone; `SourceNotFound` for a source outside the job's project;
 `FrameOccurrenceNotFound` for a prediction naming an occurrence the source does not have, and
 `AssetNotInJob` for one naming an asset the job does not carry. Criteria out of range, a missing
 metric or threshold, and two predictions with one id are refused when they are built.
