@@ -54,7 +54,7 @@ from __future__ import annotations
 import re
 import signal
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Final
@@ -65,6 +65,7 @@ from pydantic import ValidationError
 
 from visionset import wire
 from visionset.cli._errors import validation_summary
+from visionset.cli._interrupt import interrupt_cancels
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -399,32 +400,6 @@ def _interrupt_settles() -> Iterator[None]:
         signal.signal(signal.SIGINT, previous)
 
 
-@contextmanager
-def _interrupt_cancels() -> Iterator[Callable[[], bool]]:
-    """``should_stop`` that turns the first Ctrl-C into a cancellation.
-
-    The second Ctrl-C gets the handler that was there before, so a decode that
-    will not stop can still be interrupted; the use case aborts the session on
-    that path too.
-    """
-    asked = threading.Event()
-    if threading.current_thread() is not threading.main_thread():
-        yield asked.is_set
-        return
-    previous = signal.getsignal(signal.SIGINT)
-
-    def cancel(signum: int, frame: object) -> None:
-        asked.set()
-        note("Cancelling; the import will be aborted. Press Ctrl-C again to interrupt now.")
-        signal.signal(signal.SIGINT, previous)
-
-    signal.signal(signal.SIGINT, cancel)
-    try:
-        yield asked.is_set
-    finally:
-        signal.signal(signal.SIGINT, previous)
-
-
 _RANGE: Final = re.compile(r"(?P<start>[^:@]*):(?P<end>[^:@]*)(?:@(?P<count>[^:@]*))?")
 
 
@@ -478,7 +453,9 @@ def _ingest_clip(
             else f"at {sampling.extraction_fps or DEFAULT_EXTRACTION_FPS:g} fps"
         )
         note(f"Decoding {clip.name} {cut} with the system video decoder…")
-        with _interrupt_cancels() as should_stop:
+        with interrupt_cancels(
+            "Cancelling; the import will be aborted. Press Ctrl-C again to interrupt now."
+        ) as should_stop:
             try:
                 result = VideoIngestService(service, default_decoder()).ingest(
                     resolved.id,
