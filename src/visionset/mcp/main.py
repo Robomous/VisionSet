@@ -56,6 +56,7 @@ from visionset.mcp import (
     calibration,
     datasets,
     depth,
+    embeddings,
     formats,
     imports,
     inference,
@@ -150,6 +151,9 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     # WRITES, not DESTROYS, on `delete_annotations`' terms: the map is measured
     # data the caller supplied, and a release keeps the copy it froze.
     (depth.clear_depth, WRITES),
+    (embeddings.embed_assets, WRITES),
+    (embeddings.embed_confirmed_regions, WRITES),
+    (embeddings.list_asset_embeddings, READS),
     (annotations.list_asset_annotations, READS),
     (annotations.add_annotations, WRITES),
     (annotations.update_annotations, WRITES),

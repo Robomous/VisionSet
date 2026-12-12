@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from collections.abc import Callable, Iterator, Sequence
+from contextlib import contextmanager
 from io import BytesIO
 from typing import Any, Final
 
@@ -61,6 +63,7 @@ from visionset.kernel.errors import (
     InferenceConnectionNotSetUp,
     WorkspaceCorrupt,
 )
+from visionset.kernel.services import WorkspaceService
 
 DEFAULT_MODEL_ID: Final = CURATED[0].model_id
 
@@ -299,3 +302,45 @@ class SiglipEmbedder:
             rows: list[list[float]] = features.cpu().tolist()
         for (key, _), row in zip(pending, rows, strict=True):
             yield EmbeddingResult(key=key, vector=EmbeddingVector.of(row))
+
+
+def blob_reader(workspace: WorkspaceService) -> Callable[[str], bytes]:
+    """An asset's own bytes by content hash, read from ``workspace``'s blob store."""
+
+    def read(content_hash: str) -> bytes:
+        with workspace.blob_store.get(content_hash) as stream:
+            return stream.read()
+
+    return read
+
+
+_CLASSIFIERS: dict[tuple[str, str, str], SiglipClassifier] = {}
+_RUN = threading.Lock()
+_RUN_GUARD = threading.Lock()
+
+
+def workspace_embedder(workspace: WorkspaceService, *, device: str = CPU) -> SiglipEmbedder:
+    """The curated embedder over ``workspace``'s blob store, sharing this process's one model.
+
+    Constructing it loads nothing. The shared classifier is not thread safe: run embeddings
+    inside :func:`embedding_session`.
+    """
+
+    key = (DEFAULT_MODEL_ID, DEFAULT_REVISION, device)
+    with _RUN_GUARD:
+        classifier = _CLASSIFIERS.get(key)
+        if classifier is None:
+            classifier = SiglipClassifier(
+                DEFAULT_MODEL_ID, DEFAULT_REVISION, device=device, precision=None
+            )
+            _CLASSIFIERS[key] = classifier
+    return SiglipEmbedder(blob_reader(workspace), device=device, classifier=classifier)
+
+
+@contextmanager
+def embedding_session(
+    workspace: WorkspaceService, *, device: str = CPU
+) -> Iterator[SiglipEmbedder]:
+    """The shared embedder, held by one run at a time so concurrent requests never load twice."""
+    with _RUN:
+        yield workspace_embedder(workspace, device=device)

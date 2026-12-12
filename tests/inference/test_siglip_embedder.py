@@ -8,6 +8,8 @@ reached it.
 from __future__ import annotations
 
 import io
+import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,10 +22,14 @@ from tests.inference.test_siglip_provider import MODEL_ID, REVISION, a_loaded_cl
 
 from visionset.inference import siglip_embedder
 from visionset.inference.siglip_embedder import (
+    DEFAULT_MODEL_ID,
+    DEFAULT_REVISION,
     IMAGE_BATCH,
     NEUTRAL,
     SiglipEmbedder,
+    embedding_session,
     preprocessing_hash,
+    workspace_embedder,
 )
 from visionset.inference.siglip_provider import SiglipClassifier
 from visionset.kernel.domain import (
@@ -48,6 +54,7 @@ from visionset.kernel.errors import (
     WorkspaceCorrupt,
 )
 from visionset.kernel.ports import EmbeddingProvider
+from visionset.kernel.services import WorkspaceService
 
 WIDTH, HEIGHT = 64, 48
 BOX = BboxGeometry(x=1.0, y=1.0, width=2.0, height=2.0)
@@ -411,3 +418,65 @@ def test_a_batch_is_flushed_once_the_pixels_held_reach_the_budget(
 
     assert [one.key for one in answers] == [f"a{i}" for i in range(5)]
     assert [len(call) for call in recording.calls] == [2, 2, 1]
+
+
+@pytest.fixture()
+def shared_classifier(monkeypatch: pytest.MonkeyPatch) -> SiglipClassifier:
+    classifier, model, tokenizer, processor = a_loaded_classifier()
+    classifier._loaded = (tokenizer, processor, model, "cpu", False)
+    monkeypatch.setitem(
+        siglip_embedder._CLASSIFIERS, (DEFAULT_MODEL_ID, DEFAULT_REVISION, "cpu"), classifier
+    )
+    return classifier
+
+
+def test_the_workspace_embedder_reads_asset_bytes_from_the_blob_store(
+    tmp_path: Path, shared_classifier: SiglipClassifier
+) -> None:
+    with WorkspaceService.init(tmp_path / "ws") as workspace:
+        content_hash = workspace.blob_store.put(io.BytesIO(png(a_picture())))
+        embedder = workspace_embedder(workspace)
+        asked = request(embedder, asset_key="asset", content_hash=content_hash)
+
+        (answer,) = run(embedder, asked)
+
+    assert answer.key == "asset"
+    assert embedder.model.model_id == DEFAULT_MODEL_ID
+    assert answer.vector.dimension == 16
+
+
+def test_every_workspace_embedder_shares_the_one_loaded_model(
+    tmp_path: Path, shared_classifier: SiglipClassifier
+) -> None:
+    with WorkspaceService.init(tmp_path / "ws") as workspace:
+        first = workspace_embedder(workspace)
+        second = workspace_embedder(workspace)
+
+    assert first._classifier is shared_classifier
+    assert second._classifier is shared_classifier
+
+
+def test_embedding_sessions_never_overlap(
+    tmp_path: Path, shared_classifier: SiglipClassifier
+) -> None:
+    active = peak = 0
+    guard = threading.Lock()
+    with WorkspaceService.init(tmp_path / "ws") as workspace:
+
+        def work() -> None:
+            nonlocal active, peak
+            with embedding_session(workspace):
+                with guard:
+                    active += 1
+                    peak = max(peak, active)
+                time.sleep(0.05)
+                with guard:
+                    active -= 1
+
+        threads = [threading.Thread(target=work) for _ in range(4)]
+        for one in threads:
+            one.start()
+        for one in threads:
+            one.join()
+
+    assert peak == 1

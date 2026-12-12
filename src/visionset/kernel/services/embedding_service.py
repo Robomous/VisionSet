@@ -183,17 +183,21 @@ class EmbeddingService:
         (an empty mask, a mask of another size than its asset, an asset with no recorded
         size, no labeled vertex) is reported ``excluded`` with ``no_pixels`` and does not stop
         the rest. The report lists the regions in asset order and then annotation order, and is
-        empty when there are none. Requests past ``MAX_EMBEDDING_SUBJECTS`` are made in turns.
+        empty when there are none. More than ``MAX_EMBEDDING_SUBJECTS`` regions to embed is
+        refused before any is computed.
 
         Raises:
-            EmbeddingInvalid: neither or both of ``asset_ids`` and ``batch_id``, or
-                whatever :meth:`embed` refuses.
+            EmbeddingInvalid: neither or both of ``asset_ids`` and ``batch_id``, no asset in
+                ``asset_ids``, more than
+                ``MAX_EMBEDDING_SUBJECTS`` regions to embed, or whatever :meth:`embed` refuses.
             ProjectNotFound: no such project in this workspace.
             BatchNotFound: no such batch in that project.
             AssetNotFound: an asset is not in that project.
         """
         if (asset_ids is None) == (batch_id is None):
             raise EmbeddingInvalid("name the assets to embed, or a batch, and not both")
+        if asset_ids is not None and not asset_ids:
+            raise EmbeddingInvalid("name at least one asset to embed, or a batch")
         with self._workspace.unit_of_work() as uow:
             wanted = self._members(uow, project_id, asset_ids, batch_id)
             images = [a.id for a in wanted if a.modality == "image"]
@@ -212,9 +216,8 @@ class EmbeddingService:
             ]
         subjects = [subject for subject, _, has_pixels in found if has_pixels]
         done: dict[EmbeddingSubject, EmbeddingOutcome] = {}
-        for start in range(0, len(subjects), MAX_EMBEDDING_SUBJECTS):
-            chunk = subjects[start : start + MAX_EMBEDDING_SUBJECTS]
-            for outcome in self.embed(project_id, chunk, model, provider, extraction).outcomes:
+        if subjects:
+            for outcome in self.embed(project_id, subjects, model, provider, extraction).outcomes:
                 done[outcome.subject] = outcome
         return EmbeddingReport(
             outcomes=tuple(

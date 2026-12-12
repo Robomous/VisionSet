@@ -1,0 +1,120 @@
+# usage: from visionset.server.routes import embeddings
+"""Dataset embeddings: compute the vectors SigLIP 2 gives images and regions, and list them.
+
+One process-wide embedder of the curated checkpoint serves every request, one run at a
+time, and reads its weights from the local Hugging Face cache only; a cache without them is 409
+`INFERENCE_CONNECTION_NOT_SET_UP`, never a download. The work runs inside the request.
+
+Handlers are ``def``, not ``async def``, for the reason ``projects.py`` gives.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import Query
+
+from visionset.inference import embedding_session, workspace_embedder
+from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
+from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
+from visionset.kernel.services import EmbeddingService
+from visionset.server.dependencies import WorkspaceDep, protected_router
+from visionset.server.embedding_models import (
+    AssetEmbedRequest,
+    EmbeddingListOut,
+    EmbeddingRunOut,
+    RegionEmbedRequest,
+)
+from visionset.server.errors import documented
+
+router = protected_router(prefix="/projects/{project_id}", tags=["embeddings"])
+
+_DEFAULTS = DEFAULT_REGION_EXTRACTION
+
+
+@router.post("/embeddings/assets", responses=documented(404, 409))
+def embed_assets(
+    workspace: WorkspaceDep, project_id: UUID, body: AssetEmbedRequest
+) -> EmbeddingRunOut:
+    """Embed each whole image named with SigLIP 2, storing a vector beside each asset.
+
+    A vector already stored under the same content, model and preprocessing is reused,
+    never recomputed. Refused with `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND` for one that is
+    not there, `UNSUPPORTED_MEDIA` for an asset that is not an image, and `EMBEDDING_INVALID`
+    for no asset, more than 10,000 or a vector the model got wrong, and `CORRUPT_MEDIA` for an
+    image that cannot be decoded. A failure part way can leave the vectors of earlier groups
+    stored. The service also knows
+    `ANNOTATION_NOT_FOUND` and `ANNOTATION_NOT_AT_OCCURRENCE`, which a request that names
+    only assets never raises. The weights must already be in the Hugging Face cache:
+    otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+    """
+    with embedding_session(workspace) as embedder:
+        report = EmbeddingService(workspace).embed(
+            project_id,
+            [EmbeddingSubject.of_asset(one) for one in body.asset_ids],
+            embedder.model,
+            embedder,
+        )
+        return EmbeddingRunOut.of(embedder.model, report)
+
+
+@router.post("/embeddings/regions", responses=documented(404, 409))
+def embed_confirmed_regions(
+    workspace: WorkspaceDep, project_id: UUID, body: RegionEmbedRequest
+) -> EmbeddingRunOut:
+    """Embed every 2D region of the confirmed images of a batch, or of images named.
+
+    A region is embedded only when a person has confirmed its asset; the regions of other
+    assets are left out and not reported. A region with no pixels to crop is reported
+    `excluded` with reason `no_pixels`. Name `batch_id` or `asset_ids`, not both: both or
+    neither, an empty `asset_ids` or more than 10,000 regions is `EMBEDDING_INVALID`, and an
+    image that cannot be decoded `CORRUPT_MEDIA`; a failure part way can leave the vectors of
+    earlier groups stored. Refused with `PROJECT_NOT_FOUND`, `BATCH_NOT_FOUND` or
+    `ASSET_NOT_FOUND` for one that is not there. The weights must already be in the Hugging
+    Face cache: otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+    """
+    with embedding_session(workspace) as embedder:
+        report = EmbeddingService(workspace).embed_confirmed(
+            project_id,
+            embedder.model,
+            embedder,
+            asset_ids=body.asset_ids,
+            batch_id=body.batch_id,
+            extraction=body.extraction(),
+        )
+        return EmbeddingRunOut.of(embedder.model, report)
+
+
+@router.get("/assets/{asset_id}/embeddings", responses=documented(404))
+def list_asset_embeddings(
+    workspace: WorkspaceDep,
+    project_id: UUID,
+    asset_id: UUID,
+    context_margin: Annotated[
+        float, Query(ge=0.0, le=MAX_CONTEXT_MARGIN)
+    ] = _DEFAULTS.context_margin,
+    min_side: Annotated[int, Query(ge=1, le=MAX_MIN_SIDE)] = _DEFAULTS.min_side,
+    square: bool = _DEFAULTS.square,
+    mask_outside: bool = _DEFAULTS.mask_outside,
+) -> EmbeddingListOut:
+    """The vectors the asset carries, oldest first, and whether each is still current.
+
+    A vector is current when its key is the one its asset or annotation would get now under
+    the curated model and the region rule given here; a moved box, a changed image or
+    another rule leaves it stale. A stale vector stays stored. Reads no weights. An unknown
+    project or asset is `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND`.
+    """
+    model = workspace_embedder(workspace).model
+    found = EmbeddingService(workspace).listing(
+        project_id,
+        asset_id,
+        model,
+        RegionExtraction(
+            context_margin=context_margin,
+            min_side=min_side,
+            square=square,
+            mask_outside=mask_outside,
+        ),
+    )
+    return EmbeddingListOut.of(model, list(found))

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Callable, Iterator
 from hashlib import sha256
 from pathlib import Path
@@ -167,6 +168,7 @@ def test_list_marks_a_vector_current_until_the_region_rule_changes(
         4,
         True,
     )
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{6})?Z", item["created_at"])
     (stale,) = other_rule["items"]
     assert stale["key"] == item["key"]
     assert stale["current"] is False

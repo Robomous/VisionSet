@@ -83,6 +83,9 @@ PUT    /projects/{project_id}/assets/{asset_id}/depth        multipart file + co
 POST   /projects/{project_id}/assets/{asset_id}/depth/estimate  {connection_id, replace_supplied}; origin estimated; source <model_id>@<revision>; UNSUPPORTED_TASK, DEPTH_WOULD_REPLACE_SUPPLIED
 GET    /projects/{project_id}/assets/{asset_id}/depth/data   VSDEPTH1 bytes
 DELETE /projects/{project_id}/assets/{asset_id}/depth        204, none too
+POST   /projects/{project_id}/embeddings/assets      {asset_ids}; embeds each whole image with SigLIP 2, reusing a stored vector; at most 10000 images; EMBEDDING_INVALID, CORRUPT_MEDIA, INFERENCE_CONNECTION_NOT_SET_UP when the weights are not cached; a failure part way can leave earlier groups stored
+POST   /projects/{project_id}/embeddings/regions     {batch_id | asset_ids (not empty), context_margin, min_side, square, mask_outside}; the 2D regions of confirmed images, at most 10000 per request; a region with no pixels is excluded with reason no_pixels
+GET    /projects/{project_id}/assets/{asset_id}/embeddings  descriptors, each current or stale for the rule in the query; no values
 POST   /projects/{project_id}/thumbnail-backfill-jobs     launch; renders missing previews
 GET    /projects/{project_id}/assets/{asset_id}/batches    which batches carry it
 GET    /projects/{project_id}/assets/{asset_id}/occurrences frame occurrences in every source it sits in

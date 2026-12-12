@@ -11,7 +11,7 @@ error envelope, and the three gate words.
 
 ## Always offered
 
-116 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
+119 tools, in the order an agent meets them: make a project, give it a schema, put images in it, work through them, promote, publish, export.
 
 | Tool | Takes | What it does |
 | --- | --- | --- |
@@ -64,6 +64,9 @@ error envelope, and the three gate words.
 | `set_depth` | `project`, `asset_id`, `path`, `convention`?, `scale`?, `invalid_value`?, `source`?, `measured`? | Attach the depth map of an image asset, replacing any it carried. |
 | `estimate_depth` | `project`, `asset_id`, `connection`, `replace_supplied`? | Attach the depth a model estimates for an image asset, recorded as `estimated`. |
 | `clear_depth` | `project`, `asset_id` | Remove an image asset's depth map. None is not an error: `removed` is false. |
+| `embed_assets` | `project`, `asset_ids` | Embed each whole image named with SigLIP 2, storing a vector beside each asset. |
+| `embed_confirmed_regions` | `project`, `batch_id`?, `asset_ids`?, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | Embed every 2D region of the confirmed images of a batch, or of images named. |
+| `list_asset_embeddings` | `project`, `asset_id`, `context_margin`?, `min_side`?, `square`?, `mask_outside`? | List the vectors an asset carries, and whether each is still current. |
 | `list_asset_annotations` | `job_id`, `asset_id` | List the annotations already written on one asset of a job. |
 | `add_annotations` | `job_id`, `annotations` | Write new annotations into a job. All succeed together or none are written. |
 | `update_annotations` | `job_id`, `annotations` | Replace existing annotations wholesale. All succeed together or none are written. |

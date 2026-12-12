@@ -706,6 +706,25 @@
         "title": "AssetDepthOut",
         "type": "object"
       },
+      "AssetEmbedRequest": {
+        "additionalProperties": false,
+        "description": "Embed each whole image named; a vector already stored under its key is reused.",
+        "properties": {
+          "asset_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Asset Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "asset_ids"
+        ],
+        "title": "AssetEmbedRequest",
+        "type": "object"
+      },
       "AssetOut": {
         "description": "One ingested item: a still image, or a single point-cloud scan.\n\nAn image carries ``width``, ``height`` and ``format``; a point cloud carries\n``point_cloud`` and null in all three.",
         "properties": {
@@ -4819,6 +4838,254 @@
           }
         },
         "title": "DraftTextSpecBody",
+        "type": "object"
+      },
+      "EmbeddingListOut": {
+        "additionalProperties": false,
+        "description": "The vectors an asset carries, judged against the model and region rule asked.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          }
+        },
+        "required": [
+          "model",
+          "items"
+        ],
+        "title": "EmbeddingListOut",
+        "type": "object"
+      },
+      "EmbeddingModelOut": {
+        "additionalProperties": false,
+        "description": "What produced a vector: the model, its pinned revision and its preprocessing hash.",
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "preprocessing_hash": {
+            "title": "Preprocessing Hash",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model_id",
+          "revision",
+          "preprocessing_hash"
+        ],
+        "title": "EmbeddingModelOut",
+        "type": "object"
+      },
+      "EmbeddingOut": {
+        "additionalProperties": false,
+        "description": "The descriptor of one stored vector and whether it is still the one its subject gets now.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "content_hash": {
+            "title": "Content Hash",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "title": "Current",
+            "type": "boolean"
+          },
+          "dimension": {
+            "title": "Dimension",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "preprocessing_hash": {
+            "title": "Preprocessing Hash",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "kind",
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "model_id",
+          "revision",
+          "preprocessing_hash",
+          "dimension",
+          "content_hash",
+          "created_at",
+          "current"
+        ],
+        "title": "EmbeddingOut",
+        "type": "object"
+      },
+      "EmbeddingOutcomeOut": {
+        "additionalProperties": false,
+        "description": "What became of one subject: `computed`, `reused` or `excluded`, and why when excluded.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "key",
+          "status",
+          "reason"
+        ],
+        "title": "EmbeddingOutcomeOut",
+        "type": "object"
+      },
+      "EmbeddingRunOut": {
+        "additionalProperties": false,
+        "description": "What an embedding request did, per subject in the order asked, with the counts.",
+        "properties": {
+          "computed": {
+            "title": "Computed",
+            "type": "integer"
+          },
+          "excluded": {
+            "title": "Excluded",
+            "type": "integer"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "outcomes": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingOutcomeOut"
+            },
+            "title": "Outcomes",
+            "type": "array"
+          },
+          "reused": {
+            "title": "Reused",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model",
+          "computed",
+          "reused",
+          "excluded",
+          "outcomes"
+        ],
+        "title": "EmbeddingRunOut",
         "type": "object"
       },
       "ErrorBody": {
@@ -10453,6 +10720,65 @@
           "format"
         ],
         "title": "RecipeUsageOut",
+        "type": "object"
+      },
+      "RegionEmbedRequest": {
+        "additionalProperties": false,
+        "description": "Embed the 2D regions of the confirmed assets of a batch, or of assets named.",
+        "properties": {
+          "asset_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asset Ids"
+          },
+          "batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "context_margin": {
+            "default": 0.1,
+            "maximum": 4.0,
+            "minimum": 0.0,
+            "title": "Context Margin",
+            "type": "number"
+          },
+          "mask_outside": {
+            "default": false,
+            "title": "Mask Outside",
+            "type": "boolean"
+          },
+          "min_side": {
+            "default": 32,
+            "maximum": 4096.0,
+            "minimum": 1.0,
+            "title": "Min Side",
+            "type": "integer"
+          },
+          "square": {
+            "default": true,
+            "title": "Square",
+            "type": "boolean"
+          }
+        },
+        "title": "RegionEmbedRequest",
         "type": "object"
       },
       "ReleaseCreate": {
@@ -24342,6 +24668,149 @@
         ]
       }
     },
+    "/projects/{project_id}/assets/{asset_id}/embeddings": {
+      "get": {
+        "description": "The vectors the asset carries, oldest first, and whether each is still current.\n\nA vector is current when its key is the one its asset or annotation would get now under\nthe curated model and the region rule given here; a moved box, a changed image or\nanother rule leaves it stale. A stale vector stays stored. Reads no weights. An unknown\nproject or asset is `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND`.",
+        "operationId": "list_asset_embeddings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "asset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Asset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingListOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Asset Embeddings",
+        "tags": [
+          "embeddings"
+        ]
+      }
+    },
     "/projects/{project_id}/assets/{asset_id}/occurrences": {
       "get": {
         "description": "Every frame occurrence of this asset, across every sequence source it sits in.\n\nIdentical bytes imported into two sequences are one asset at occurrences of\nboth, and each source keeps its own tracks. Ordered by source registration,\nthen position. An asset no sequence holds answers `{\"items\": [], \"total\": 0}`.\nAn unknown project is 404 `PROJECT_NOT_FOUND` and an unknown asset 404\n`ASSET_NOT_FOUND`.",
@@ -25030,6 +25499,224 @@
         "summary": "Get Project Dataset",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/projects/{project_id}/embeddings/assets": {
+      "post": {
+        "description": "Embed each whole image named with SigLIP 2, storing a vector beside each asset.\n\nA vector already stored under the same content, model and preprocessing is reused,\nnever recomputed. Refused with `PROJECT_NOT_FOUND` or `ASSET_NOT_FOUND` for one that is\nnot there, `UNSUPPORTED_MEDIA` for an asset that is not an image, and `EMBEDDING_INVALID`\nfor no asset, more than 10,000 or a vector the model got wrong, and `CORRUPT_MEDIA` for an\nimage that cannot be decoded. A failure part way can leave the vectors of earlier groups\nstored. The service also knows\n`ANNOTATION_NOT_FOUND` and `ANNOTATION_NOT_AT_OCCURRENCE`, which a request that names\nonly assets never raises. The weights must already be in the Hugging Face cache:\notherwise `INFERENCE_CONNECTION_NOT_SET_UP`.",
+        "operationId": "embed_assets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssetEmbedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Embed Assets",
+        "tags": [
+          "embeddings"
+        ]
+      }
+    },
+    "/projects/{project_id}/embeddings/regions": {
+      "post": {
+        "description": "Embed every 2D region of the confirmed images of a batch, or of images named.\n\nA region is embedded only when a person has confirmed its asset; the regions of other\nassets are left out and not reported. A region with no pixels to crop is reported\n`excluded` with reason `no_pixels`. Name `batch_id` or `asset_ids`, not both: both or\nneither, an empty `asset_ids` or more than 10,000 regions is `EMBEDDING_INVALID`, and an\nimage that cannot be decoded `CORRUPT_MEDIA`; a failure part way can leave the vectors of\nearlier groups stored. Refused with `PROJECT_NOT_FOUND`, `BATCH_NOT_FOUND` or\n`ASSET_NOT_FOUND` for one that is not there. The weights must already be in the Hugging\nFace cache: otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.",
+        "operationId": "embed_confirmed_regions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "project_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Project Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegionEmbedRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Embed Confirmed Regions",
+        "tags": [
+          "embeddings"
         ]
       }
     },

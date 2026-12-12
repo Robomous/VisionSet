@@ -1,0 +1,148 @@
+# usage: from visionset.mcp import embeddings
+"""Embedding tools: the vectors SigLIP 2 gives the images and confirmed regions of a project.
+
+The weights are read from the local Hugging Face cache only; a cache without them is
+refused with `INFERENCE_CONNECTION_NOT_SET_UP`, never a download. The vectors themselves
+are not returned: a descriptor names its stored blob by content hash.
+"""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from pydantic import Field
+
+from visionset import wire
+from visionset.inference import embedding_session, workspace_embedder
+from visionset.kernel.domain import DEFAULT_REGION_EXTRACTION, EmbeddingSubject, RegionExtraction
+from visionset.kernel.domain.embedding_region import MAX_CONTEXT_MARGIN, MAX_MIN_SIDE
+from visionset.kernel.services import EmbeddingService, ProjectService
+from visionset.mcp._errors import Refusal
+from visionset.mcp._resolve import ProjectRef, identifier
+from visionset.mcp._workspace import opened_workspace
+from visionset.wire import shapes
+
+_DEFAULTS = DEFAULT_REGION_EXTRACTION
+
+ContextMargin = Annotated[
+    float,
+    Field(
+        ge=0.0,
+        le=MAX_CONTEXT_MARGIN,
+        description="Share of a region's width and height added on each side of its window.",
+    ),
+]
+MinSide = Annotated[
+    int,
+    Field(ge=1, le=MAX_MIN_SIDE, description="The smallest side, in pixels, of a window."),
+]
+Square = Annotated[bool, Field(description="Grow the window to a square.")]
+MaskOutside = Annotated[
+    bool, Field(description="Hide the pixels of the window outside the region.")
+]
+
+
+def embed_assets(
+    project: ProjectRef,
+    asset_ids: Annotated[
+        list[str], Field(description="The image assets to embed whole, by id; at most 10000.")
+    ],
+) -> shapes.EmbeddingRun | Refusal:
+    """Embed each whole image named with SigLIP 2, storing a vector beside each asset.
+
+    A vector already stored under the same content, model and preprocessing is reused,
+    never recomputed. `outcomes` lists each asset in the order asked as `computed` or
+    `reused`. An asset that is not an image is refused with `UNSUPPORTED_MEDIA`, none or
+    too many with `EMBEDDING_INVALID`, an image that cannot be decoded with `CORRUPT_MEDIA`. A
+    failure part way can leave the vectors of earlier groups stored. The weights must already
+    be in the Hugging Face cache, otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        subjects = [
+            EmbeddingSubject.of_asset(identifier(one, what="asset_ids")) for one in asset_ids
+        ]
+        with embedding_session(workspace) as embedder:
+            report = EmbeddingService(workspace).embed(
+                resolved.id, subjects, embedder.model, embedder
+            )
+            return wire.embedding_run(embedder.model, report)
+
+
+def embed_confirmed_regions(
+    project: ProjectRef,
+    batch_id: Annotated[
+        str | None, Field(description="Every image of this batch, by id. Name this or asset_ids.")
+    ] = None,
+    asset_ids: Annotated[
+        list[str] | None, Field(description="Images by id. Name this or batch_id, not both.")
+    ] = None,
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingRun | Refusal:
+    """Embed every 2D region of the confirmed images of a batch, or of images named.
+
+    A region is embedded only when a person has confirmed its asset; the regions of other
+    assets are left out and not reported. A region with no pixels to crop is reported
+    `excluded` with reason `no_pixels`. Both or neither of `batch_id` and `asset_ids`, an empty
+    `asset_ids`, or more than 10000 regions to embed is refused with `EMBEDDING_INVALID`, an
+    image that cannot be decoded with `CORRUPT_MEDIA`; a failure part way can leave the vectors
+    of earlier groups stored. A vector already stored under the same content,
+    model and region rule is reused. The weights must already be in the Hugging Face
+    cache, otherwise `INFERENCE_CONNECTION_NOT_SET_UP`.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        batch = None if batch_id is None else identifier(batch_id, what="batch_id")
+        assets = (
+            None if asset_ids is None else [identifier(one, what="asset_ids") for one in asset_ids]
+        )
+        with embedding_session(workspace) as embedder:
+            report = EmbeddingService(workspace).embed_confirmed(
+                resolved.id,
+                embedder.model,
+                embedder,
+                asset_ids=assets,
+                batch_id=batch,
+                extraction=RegionExtraction(
+                    context_margin=context_margin,
+                    min_side=min_side,
+                    square=square,
+                    mask_outside=mask_outside,
+                ),
+            )
+            return wire.embedding_run(embedder.model, report)
+
+
+def list_asset_embeddings(
+    project: ProjectRef,
+    asset_id: Annotated[str, Field(description="The asset, by id.")],
+    context_margin: ContextMargin = _DEFAULTS.context_margin,
+    min_side: MinSide = _DEFAULTS.min_side,
+    square: Square = _DEFAULTS.square,
+    mask_outside: MaskOutside = _DEFAULTS.mask_outside,
+) -> shapes.EmbeddingList | Refusal:
+    """List the vectors an asset carries, and whether each is still current.
+
+    A vector is current when its key is the one its asset or annotation would get now
+    under the curated model and the region rule given here; a moved box, a changed image
+    or another rule leaves it stale. A stale vector stays stored. Reads no weights.
+    """
+    with opened_workspace() as workspace:
+        resolved = ProjectService(workspace).resolve(project)
+        aid = identifier(asset_id, what="asset_id")
+        model = workspace_embedder(workspace).model
+        found = EmbeddingService(workspace).listing(
+            resolved.id,
+            aid,
+            model,
+            RegionExtraction(
+                context_margin=context_margin,
+                min_side=min_side,
+                square=square,
+                mask_outside=mask_outside,
+            ),
+        )
+        return wire.embedding_list(model, found)
