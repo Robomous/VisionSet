@@ -41,7 +41,7 @@ from urllib.error import URLError
 from urllib.request import urlopen
 
 import pytest
-from tests.packaging._wheel import VERSION, clean_env, console_script, wheel_path
+from tests.packaging._wheel import VERSION, WEIGHT_SUFFIXES, clean_env, console_script, wheel_path
 
 #: The ceiling the counted part of a wheel may not cross, a guard rather than a
 #: budget. Everything but `ORT_PREFIX` is counted — see `MAX_ORT_BYTES`.
@@ -132,10 +132,9 @@ FORBIDDEN_SUFFIXES = (
     ".jpeg",
     ".tiff",
     ".bmp",
-    # Browser model weights belong to the explicit CDN/cache acquisition flow.
+    # Model weights are fetched by the user under the admission policy, never bundled.
     # ONNX Runtime's own `.wasm` payload remains the deliberately packaged exception.
-    ".onnx",
-    ".pt",
+    *WEIGHT_SUFFIXES,
 )
 
 #: How long the freshly installed server gets to bind a socket.
@@ -247,7 +246,7 @@ def test_the_entry_points_ship_so_the_command_and_the_plugins_exist(
 def test_nothing_enormous_came_along_for_the_ride(names: list[str]) -> None:
     for name in names:
         assert not any(part in name for part in FORBIDDEN), name
-        assert not name.endswith(FORBIDDEN_SUFFIXES), name
+        assert not name.lower().endswith(FORBIDDEN_SUFFIXES), name
 
 
 def test_the_wheel_stays_under_its_ceiling() -> None:
