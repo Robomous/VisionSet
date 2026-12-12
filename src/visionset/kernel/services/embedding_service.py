@@ -10,8 +10,14 @@ wanted.
 
 **Strictly additive.** This service writes descriptors and blobs and nothing else:
 it never changes, deletes or transfers an annotation, an asset or a stored vector.
-A changed asset, model revision, preprocessing or region geometry is a new key; the
-old vector stops matching and stays, listed by :meth:`list`.
+A changed asset, model revision, preprocessing, region extraction rule or region geometry
+is a new key; the old vector stops matching and stays, listed by :meth:`list`, and
+:meth:`listing` says which are still current.
+
+**Only confirmed labels are embedded.** A region is embedded only when a person has
+confirmed the asset it is drawn on (:func:`_confirmed`); every other region is reported
+``excluded`` and neither reaches the provider nor stores anything. A whole-asset subject
+reads no label and is not subject to it.
 
 Composition follows ``DepthService``: an open ``WorkspaceService`` and nothing else.
 The provider is passed to :meth:`embed` and runs outside any transaction.
@@ -20,16 +26,23 @@ The provider is passed to :meth:`embed` and runs outside any transaction.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
 from uuid import UUID
 
 from visionset.kernel.domain import (
+    CONFIRMED_PROGRESS,
+    DEFAULT_REGION_EXTRACTION,
     MAX_EMBEDDING_SUBJECTS,
+    PROMOTABLE_STATES,
     THREE_DIMENSIONAL_GEOMETRIES,
+    Annotation,
     Asset,
     AssetTarget,
+    EmbeddingExclusion,
     EmbeddingKey,
+    EmbeddingListing,
     EmbeddingModel,
     EmbeddingOutcome,
     EmbeddingReport,
@@ -38,11 +51,14 @@ from visionset.kernel.domain import (
     EmbeddingSubject,
     EmbeddingSubjectKind,
     EmbeddingVector,
+    GeometryType,
+    RegionExtraction,
     RegionTarget,
     StoredEmbedding,
     asset_embedding_key,
     decode_embedding,
     encode_embedding,
+    region_crop,
     region_embedding_key,
     require_image,
     sha256_hex,
@@ -51,6 +67,7 @@ from visionset.kernel.errors import (
     AnnotationNotAtOccurrence,
     AnnotationNotFound,
     AssetNotFound,
+    BatchNotFound,
     EmbeddingInvalid,
     EmbeddingNotFound,
     ProjectNotFound,
@@ -59,10 +76,25 @@ from visionset.kernel.errors import (
 from visionset.kernel.ports import EmbeddingProvider, UnitOfWork
 from visionset.kernel.services.workspace_service import WorkspaceService
 
-_Plan = tuple[
-    tuple[EmbeddingSubject, UUID, EmbeddingKey, RegionTarget | None],
-    ...,
-]
+_NO_BATCH = UUID(int=0)
+
+_NO_REGION_GEOMETRIES = THREE_DIMENSIONAL_GEOMETRIES | {GeometryType.CLASSIFICATION_TAG}
+
+
+@dataclass(frozen=True, slots=True)
+class _Item:
+    subject: EmbeddingSubject
+    asset_id: UUID
+    key: EmbeddingKey | None
+    region: RegionTarget | None
+    excluded: EmbeddingExclusion | None = None
+
+    @property
+    def identity(self) -> tuple[UUID, EmbeddingKey | None, EmbeddingExclusion | None]:
+        return self.asset_id, self.key, self.excluded
+
+
+_Plan = tuple[_Item, ...]
 
 
 class EmbeddingService:
@@ -77,16 +109,21 @@ class EmbeddingService:
         subjects: Sequence[EmbeddingSubject],
         model: EmbeddingModel,
         provider: EmbeddingProvider,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
     ) -> EmbeddingReport:
         """Make sure every subject has a vector under ``model``, computing only the missing.
 
         Duplicate subjects are one subject, reported once. The report lists each
         in the order first asked, ``reused`` when a vector was already stored
-        under its key and ``computed`` when the provider was asked for it.
+        under its key, ``computed`` when the provider was asked for it, and ``excluded``
+        for a region of an asset no person has confirmed. ``extraction`` is how each
+        region becomes model input and is part of its key.
 
         Raises:
             EmbeddingInvalid: no subjects, more than ``MAX_EMBEDDING_SUBJECTS``, a
-                region of a 3D geometry, an occurrence of another asset, the
+                region of a 3D geometry or a tag, a region with no pixels to crop
+                (an empty mask, a mask of another size than its asset, an asset
+                with no recorded size), an occurrence of another asset, the
                 provider answered other keys, or another number of them, than it
                 was asked, a vector it answered is not valid, or its vectors do
                 not share one dimension.
@@ -110,31 +147,63 @@ class EmbeddingService:
                 f"got {len(distinct)}"
             )
         with self._workspace.unit_of_work() as uow:
-            plan, assets, stored = self._plan(uow, project_id, distinct, model)
+            plan, assets, stored = self._plan(uow, project_id, distinct, model, extraction)
         missing = {
-            (asset_id, key)
-            for _, asset_id, key, _ in plan
-            if key not in stored.get(asset_id, frozenset())
+            (item.asset_id, item.key)
+            for item in plan
+            if item.key is not None and item.key not in stored.get(item.asset_id, frozenset())
         }
         request = _request(model, plan, assets, missing)
         computed = self._ask(provider, request) if request.assets else {}
         if computed:
-            self._store(project_id, distinct, model, computed, plan)
+            self._store(project_id, distinct, model, extraction, computed, plan)
         return EmbeddingReport(
-            outcomes=tuple(
-                EmbeddingOutcome(
-                    subject=subject,
-                    asset_id=asset_id,
-                    key=key,
-                    status=(
-                        EmbeddingStatus.COMPUTED
-                        if (asset_id, key) in missing
-                        else EmbeddingStatus.REUSED
-                    ),
-                )
-                for subject, asset_id, key, _ in plan
-            )
+            outcomes=tuple(_outcome(item, missing) for item in plan),
         )
+
+    def embed_confirmed(
+        self,
+        project_id: UUID,
+        model: EmbeddingModel,
+        provider: EmbeddingProvider,
+        *,
+        asset_ids: Sequence[UUID] | None = None,
+        batch_id: UUID | None = None,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> EmbeddingReport:
+        """Embed every 2D region of the confirmed assets among the ones named, via :meth:`embed`.
+
+        Name the assets, or a batch and so its members; not both. Assets nobody confirmed,
+        and assets that are not images, are left out rather than reported, as are
+        annotations with no region of pixels (tags, 3D). The report lists the regions
+        embedded, in asset order and then annotation order, and is empty when there are
+        none. Requests past ``MAX_EMBEDDING_SUBJECTS`` are made in turns.
+
+        Raises:
+            EmbeddingInvalid: neither or both of ``asset_ids`` and ``batch_id``, or
+                whatever :meth:`embed` refuses.
+            ProjectNotFound: no such project in this workspace.
+            BatchNotFound: no such batch in that project.
+            AssetNotFound: an asset is not in that project.
+        """
+        if (asset_ids is None) == (batch_id is None):
+            raise EmbeddingInvalid("name the assets to embed, or a batch, and not both")
+        with self._workspace.unit_of_work() as uow:
+            wanted = self._members(uow, project_id, asset_ids, batch_id)
+            images = [a.id for a in wanted if a.modality == "image"]
+            confirmed = _confirmed(uow, images)
+            subjects = [
+                EmbeddingSubject.of_region(annotation.id)
+                for asset_id in images
+                if asset_id in confirmed
+                for annotation in uow.annotations.list(asset_id)
+                if annotation.geometry.type not in _NO_REGION_GEOMETRIES
+            ]
+        outcomes: list[EmbeddingOutcome] = []
+        for start in range(0, len(subjects), MAX_EMBEDDING_SUBJECTS):
+            chunk = subjects[start : start + MAX_EMBEDDING_SUBJECTS]
+            outcomes.extend(self.embed(project_id, chunk, model, provider, extraction).outcomes)
+        return EmbeddingReport(outcomes=tuple(outcomes))
 
     def list(self, project_id: UUID, asset_id: UUID) -> tuple[StoredEmbedding, ...]:
         """Every embedding the asset carries, current or stale, oldest first.
@@ -146,6 +215,45 @@ class EmbeddingService:
         with self._workspace.unit_of_work() as uow:
             asset = self._require_asset(uow, project_id, asset_id)
             return tuple(uow.embeddings.for_asset(asset.id))
+
+    def listing(
+        self,
+        project_id: UUID,
+        asset_id: UUID,
+        model: EmbeddingModel,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> tuple[EmbeddingListing, ...]:
+        """:meth:`list`, each vector marked ``current`` or stale under ``model`` and ``extraction``.
+
+        A vector is current when its key is one the asset or one of its annotations would
+        get now, so a moved box, a changed image, another model or another extraction rule
+        leaves the old vector stale, and so does a deleted annotation. Eligibility is not
+        part of it: a current key says the vector still describes what is there, not that
+        :meth:`embed` would compute it today.
+
+        Raises:
+            ProjectNotFound: no such project in this workspace.
+            AssetNotFound: no such asset in that project.
+        """
+        with self._workspace.unit_of_work() as uow:
+            asset = self._require_asset(uow, project_id, asset_id)
+            held = uow.embeddings.for_asset(asset.id)
+            current = self._current_keys(uow, asset, model, extraction)
+        return tuple(EmbeddingListing(embedding=row, current=row.key in current) for row in held)
+
+    def current(
+        self,
+        project_id: UUID,
+        asset_id: UUID,
+        model: EmbeddingModel,
+        extraction: RegionExtraction = DEFAULT_REGION_EXTRACTION,
+    ) -> tuple[StoredEmbedding, ...]:
+        """The stored vectors of the asset that :meth:`listing` marks current."""
+        return tuple(
+            item.embedding
+            for item in self.listing(project_id, asset_id, model, extraction)
+            if item.current
+        )
 
     def read(self, project_id: UUID, asset_id: UUID, key: str) -> EmbeddingVector:
         """The vector stored under ``key`` for the asset, checked against its hash.
@@ -187,6 +295,7 @@ class EmbeddingService:
         project_id: UUID,
         subjects: tuple[EmbeddingSubject, ...],
         model: EmbeddingModel,
+        extraction: RegionExtraction,
     ) -> tuple[_Plan, dict[UUID, Asset], dict[UUID, frozenset[str]]]:
         project = uow.projects.get(project_id)
         if project is None or project.workspace_id != self._workspace.workspace_id:
@@ -194,13 +303,12 @@ class EmbeddingService:
                 f"no project {project_id} in workspace {self._workspace.workspace.name!r}"
             )
         assets: dict[UUID, Asset] = {}
-        plan: list[tuple[EmbeddingSubject, UUID, EmbeddingKey, RegionTarget | None]] = []
+        found: list[tuple[EmbeddingSubject, Asset, Annotation | None, UUID | None]] = []
         for subject in subjects:
             if subject.kind is EmbeddingSubjectKind.ASSET:
                 assert subject.asset_id is not None
-                asset = self._asset(uow, project_id, subject.asset_id, assets)
-                plan.append(
-                    (subject, asset.id, asset_embedding_key(asset.content_hash, model), None)
+                found.append(
+                    (subject, self._asset(uow, project_id, subject.asset_id, assets), None, None)
                 )
                 continue
             assert subject.annotation_id is not None
@@ -208,35 +316,98 @@ class EmbeddingService:
             if annotation is None:
                 raise AnnotationNotFound(f"no annotation {subject.annotation_id}")
             asset = self._asset(uow, project_id, annotation.asset_id, assets)
-            if annotation.geometry.type in THREE_DIMENSIONAL_GEOMETRIES:
+            if annotation.geometry.type in _NO_REGION_GEOMETRIES:
                 raise EmbeddingInvalid(
                     f"annotation {annotation.id} is a {annotation.geometry.type.value}, "
                     f"which has no region of pixels to embed"
                 )
-            occurrence_id = subject.occurrence_id
-            observation = uow.observation_of(annotation.id)
-            if occurrence_id is not None:
-                occurrence = uow.frame_occurrences.get(occurrence_id)
-                if occurrence is None or occurrence.asset_id != asset.id:
-                    raise EmbeddingInvalid(
-                        f"occurrence {occurrence_id} is not an occurrence of the asset "
-                        f"{asset.id} that annotation {annotation.id} is drawn on"
-                    )
-                if observation is None or observation.occurrence_id != occurrence_id:
-                    raise AnnotationNotAtOccurrence(
-                        f"no track observes annotation {annotation.id} at occurrence "
-                        f"{occurrence_id}"
-                    )
-            elif observation is not None:
-                occurrence_id = observation.occurrence_id
-            key = region_embedding_key(
-                asset.content_hash, annotation.id, occurrence_id, annotation.geometry, model
+            found.append(
+                (subject, asset, annotation, self._occurrence(uow, subject, annotation, asset))
             )
-            region = RegionTarget(key, annotation.id, occurrence_id, annotation.geometry)
-            plan.append((subject, asset.id, key, region))
+        confirmed = _confirmed(
+            uow, [asset.id for _, asset, annotation, _ in found if annotation is not None]
+        )
+        plan: list[_Item] = []
+        for subject, asset, annotation, occurrence_id in found:
+            if annotation is None:
+                key = asset_embedding_key(asset.content_hash, model)
+                plan.append(_Item(subject, asset.id, key, None))
+            elif asset.id not in confirmed:
+                plan.append(_Item(subject, asset.id, None, None, EmbeddingExclusion.NOT_CONFIRMED))
+            else:
+                region = _region(asset, annotation, occurrence_id, model, extraction)
+                plan.append(_Item(subject, asset.id, region.key, region))
         rows = uow.embeddings.for_assets(list(assets))
         stored = {asset_id: frozenset(row.key for row in held) for asset_id, held in rows.items()}
         return tuple(plan), assets, stored
+
+    def _occurrence(
+        self,
+        uow: UnitOfWork,
+        subject: EmbeddingSubject,
+        annotation: Annotation,
+        asset: Asset,
+    ) -> UUID | None:
+        occurrence_id = subject.occurrence_id
+        observation = uow.observation_of(annotation.id)
+        if occurrence_id is not None:
+            occurrence = uow.frame_occurrences.get(occurrence_id)
+            if occurrence is None or occurrence.asset_id != asset.id:
+                raise EmbeddingInvalid(
+                    f"occurrence {occurrence_id} is not an occurrence of the asset "
+                    f"{asset.id} that annotation {annotation.id} is drawn on"
+                )
+            if observation is None or observation.occurrence_id != occurrence_id:
+                raise AnnotationNotAtOccurrence(
+                    f"no track observes annotation {annotation.id} at occurrence {occurrence_id}"
+                )
+        elif observation is not None:
+            occurrence_id = observation.occurrence_id
+        return occurrence_id
+
+    def _current_keys(
+        self,
+        uow: UnitOfWork,
+        asset: Asset,
+        model: EmbeddingModel,
+        extraction: RegionExtraction,
+    ) -> frozenset[str]:
+        keys = {asset_embedding_key(asset.content_hash, model)}
+        for annotation in uow.annotations.list(asset.id):
+            if annotation.geometry.type in _NO_REGION_GEOMETRIES:
+                continue
+            observation = uow.observation_of(annotation.id)
+            keys.add(
+                region_embedding_key(
+                    asset.content_hash,
+                    annotation.id,
+                    None if observation is None else observation.occurrence_id,
+                    annotation.geometry,
+                    model,
+                    extraction,
+                )
+            )
+        return frozenset(keys)
+
+    def _members(
+        self,
+        uow: UnitOfWork,
+        project_id: UUID,
+        asset_ids: Sequence[UUID] | None,
+        batch_id: UUID | None,
+    ) -> tuple[Asset, ...]:
+        if batch_id is not None:
+            batch = uow.batches.get(batch_id)
+            project = uow.projects.get(project_id)
+            if project is None or project.workspace_id != self._workspace.workspace_id:
+                raise ProjectNotFound(f"no project {project_id}")
+            if batch is None or batch.project_id != project.id:
+                raise BatchNotFound(f"no batch {batch_id} in project {project.name!r}")
+            asset_ids = batch.asset_ids
+        assert asset_ids is not None
+        return tuple(
+            self._require_asset(uow, project_id, asset_id) for asset_id in dict.fromkeys(asset_ids)
+        )
 
     def _ask(
         self, provider: EmbeddingProvider, request: EmbeddingRequest
@@ -265,23 +436,23 @@ class EmbeddingService:
         project_id: UUID,
         subjects: tuple[EmbeddingSubject, ...],
         model: EmbeddingModel,
+        extraction: RegionExtraction,
         computed: dict[EmbeddingKey, EmbeddingVector],
         plan: _Plan,
     ) -> None:
         now = datetime.now(UTC)
         with self._workspace.unit_of_work() as uow:
             uow.hold_writes()
-            again, _, _ = self._plan(uow, project_id, subjects, model)
-            if [(asset_id, key) for _, asset_id, key, _ in again] != [
-                (asset_id, key) for _, asset_id, key, _ in plan
-            ]:
+            again, _, _ = self._plan(uow, project_id, subjects, model, extraction)
+            if [item.identity for item in again] != [item.identity for item in plan]:
                 raise EmbeddingInvalid(
                     "an asset, annotation or occurrence changed while its embedding was computed; "
                     "ask again"
                 )
-            for subject, asset_id, key, region in plan:
-                vector = computed.get(key)
-                if vector is None:
+            for item in plan:
+                subject, asset_id, key, region = item.subject, item.asset_id, item.key, item.region
+                vector = None if key is None else computed.get(key)
+                if key is None or vector is None:
                     continue
                 content_hash = self._workspace.blob_store.put(BytesIO(encode_embedding(vector)))
                 uow.embeddings.put(
@@ -327,8 +498,9 @@ def _request(
 ) -> EmbeddingRequest:
     wanted: dict[UUID, tuple[EmbeddingKey | None, list[RegionTarget]]] = {}
     asked: set[tuple[UUID, EmbeddingKey]] = set()
-    for _, asset_id, key, region in plan:
-        if (asset_id, key) not in missing or (asset_id, key) in asked:
+    for item in plan:
+        asset_id, key, region = item.asset_id, item.key, item.region
+        if key is None or (asset_id, key) not in missing or (asset_id, key) in asked:
             continue
         asked.add((asset_id, key))
         asset_key, regions = wanted.setdefault(asset_id, (None, []))
@@ -347,4 +519,63 @@ def _request(
             )
             for asset_id, (asset_key, regions) in wanted.items()
         ),
+    )
+
+
+def _outcome(item: _Item, missing: set[tuple[UUID, EmbeddingKey]]) -> EmbeddingOutcome:
+    if item.excluded is not None:
+        return EmbeddingOutcome(
+            subject=item.subject,
+            asset_id=item.asset_id,
+            key=None,
+            status=EmbeddingStatus.EXCLUDED,
+            reason=item.excluded,
+        )
+    return EmbeddingOutcome(
+        subject=item.subject,
+        asset_id=item.asset_id,
+        key=item.key,
+        status=(
+            EmbeddingStatus.COMPUTED
+            if (item.asset_id, item.key) in missing
+            else EmbeddingStatus.REUSED
+        ),
+    )
+
+
+def _region(
+    asset: Asset,
+    annotation: Annotation,
+    occurrence_id: UUID | None,
+    model: EmbeddingModel,
+    extraction: RegionExtraction,
+) -> RegionTarget:
+    if asset.width is None or asset.height is None:
+        raise EmbeddingInvalid(f"asset {asset.id} records no size, so a region cannot be cropped")
+    crop = region_crop(
+        annotation.geometry, width=asset.width, height=asset.height, extraction=extraction
+    )
+    key = region_embedding_key(
+        asset.content_hash, annotation.id, occurrence_id, annotation.geometry, model, extraction
+    )
+    return RegionTarget(key, annotation.id, occurrence_id, annotation.geometry, crop)
+
+
+def _confirmed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """Those of ``asset_ids`` a person has confirmed, in any batch.
+
+    The reading of ``annotation_service.confirmed_elsewhere`` without a job to excuse: some
+    job holds the asset at a ``CONFIRMED_PROGRESS`` state that a person moved it to (its move
+    is stamped) or that its batch's completion settled. ``pre_labeled`` and ``skipped`` are
+    not confirmations, and a state seeded at approval and never moved is nobody's. It is
+    about the asset, not each label's provenance: a model's label a person confirmed counts,
+    and a person's label on an asset nobody has confirmed does not.
+    """
+    if not asset_ids:
+        return frozenset()
+    held = uow.progress_held(asset_ids, progress=CONFIRMED_PROGRESS, outside_batch=_NO_BATCH)
+    return frozenset(
+        each.asset_id
+        for each in held
+        if each.touched_at is not None or each.batch_state in PROMOTABLE_STATES
     )
