@@ -11837,6 +11837,277 @@
         "title": "SuggestionOut",
         "type": "object"
       },
+      "SuspectAnnotationReportOut": {
+        "description": "Suspect annotations of a dataset's trunk, highest score first. Read-only.",
+        "properties": {
+          "annotations": {
+            "title": "Annotations",
+            "type": "integer"
+          },
+          "class_count": {
+            "title": "Class Count",
+            "type": "integer"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "duplicate_count": {
+            "title": "Duplicate Count",
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/SuspectFindingOut"
+            },
+            "title": "Findings",
+            "type": "array"
+          },
+          "flagged": {
+            "title": "Flagged",
+            "type": "integer"
+          },
+          "geometry_count": {
+            "title": "Geometry Count",
+            "type": "integer"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/QualityLimitsOut"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "predictions": {
+            "title": "Predictions",
+            "type": "integer"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/SuspicionThresholdsOut"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "unmeasured": {
+            "title": "Unmeasured",
+            "type": "integer"
+          },
+          "unreviewed": {
+            "title": "Unreviewed",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "subject_id",
+          "annotations",
+          "unreviewed",
+          "unmeasured",
+          "models",
+          "predictions",
+          "thresholds",
+          "count",
+          "class_count",
+          "geometry_count",
+          "duplicate_count",
+          "flagged",
+          "findings",
+          "truncated",
+          "limits"
+        ],
+        "title": "SuspectAnnotationReportOut",
+        "type": "object"
+      },
+      "SuspectFindingOut": {
+        "description": "A suspicion about one reviewed label, with its evidence; never a confirmed error.",
+        "properties": {
+          "annotation_id": {
+            "title": "Annotation Id",
+            "type": "string"
+          },
+          "asset_id": {
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "iou": {
+            "title": "Iou",
+            "type": "number"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "label_class": {
+            "title": "Label Class",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "related_class": {
+            "title": "Related Class",
+            "type": "string"
+          },
+          "related_id": {
+            "title": "Related Id",
+            "type": "string"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "score",
+          "annotation_id",
+          "asset_id",
+          "unit_id",
+          "label_class",
+          "related_id",
+          "related_class",
+          "model",
+          "iou",
+          "confidence",
+          "reason"
+        ],
+        "title": "SuspectFindingOut",
+        "type": "object"
+      },
+      "SuspectPrediction": {
+        "additionalProperties": false,
+        "description": "One prediction a model already made, at an asset or a frame occurrence.",
+        "properties": {
+          "bbox": {
+            "$ref": "#/components/schemas/BboxGeometry"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confidence"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "label_class": {
+            "minLength": 1,
+            "title": "Label Class",
+            "type": "string"
+          },
+          "model": {
+            "minLength": 1,
+            "title": "Model",
+            "type": "string"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "model",
+          "id",
+          "unit_id",
+          "label_class",
+          "bbox"
+        ],
+        "title": "SuspectPrediction",
+        "type": "object"
+      },
+      "SuspectPredictions": {
+        "additionalProperties": false,
+        "description": "The predictions one report weighs; ids are distinct within a model.",
+        "properties": {
+          "predictions": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SuspectPrediction"
+            },
+            "title": "Predictions",
+            "type": "array"
+          }
+        },
+        "title": "SuspectPredictions",
+        "type": "object"
+      },
+      "SuspicionThresholdsOut": {
+        "properties": {
+          "duplicate_iou": {
+            "title": "Duplicate Iou",
+            "type": "number"
+          },
+          "geometry_iou": {
+            "title": "Geometry Iou",
+            "type": "number"
+          },
+          "match_iou": {
+            "title": "Match Iou",
+            "type": "number"
+          },
+          "min_confidence": {
+            "title": "Min Confidence",
+            "type": "number"
+          }
+        },
+        "required": [
+          "min_confidence",
+          "match_iou",
+          "geometry_iou",
+          "duplicate_iou"
+        ],
+        "title": "SuspicionThresholdsOut",
+        "type": "object"
+      },
       "Task": {
         "description": "A trainer-side task an export target accepts.\n\nOpen on the wire because it travels only as a target's task list, which a\nclient renders member by member: a trainer gaining a task must not cost an\nolder client the whole catalog.",
         "enum": [
@@ -16420,6 +16691,169 @@
           }
         ],
         "summary": "Dataset Stats",
+        "tags": [
+          "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/suspect-annotations": {
+      "post": {
+        "description": "Rank the trunk's reviewed labels by evidence that they may be wrong. Changes nothing.\n\nA POST because the body carries the predictions to weigh; no model runs. Each finding\nis a suspicion, never a confirmed error. An unknown dataset is 404 `DATASET_NOT_FOUND`,\nand a prediction naming no member or frame occurrence of one 404 `ASSET_NOT_IN_DATASET`;\na threshold out of range is 422 `INVALID_SUSPICION_THRESHOLDS`.\nSee `docs/content/quality.md#suspect-annotations`.",
+        "operationId": "dataset_suspect_annotations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_confidence",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Min Confidence"
+            }
+          },
+          {
+            "in": "query",
+            "name": "match_iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Match Iou"
+            }
+          },
+          {
+            "in": "query",
+            "name": "geometry_iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Geometry Iou"
+            }
+          },
+          {
+            "in": "query",
+            "name": "duplicate_iou",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Duplicate Iou"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SuspectPredictions"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuspectAnnotationReportOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Suspect Annotations",
         "tags": [
           "datasets"
         ]

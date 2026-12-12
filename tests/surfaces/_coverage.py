@@ -467,6 +467,11 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "dataset_image_signals": Operation(
         _o("dataset image-signals"), _o("get_image_signals"), _v("image_signals")
     ),
+    "dataset_suspect_annotations": Operation(
+        _o("dataset suspect-annotations"),
+        _o("get_suspect_annotations"),
+        _v("suspect_annotations"),
+    ),
     "list_dataset_assets": Operation(
         _o("dataset assets"), _no("mcp-no-agent-caller"), _v("dataset_assets_read")
     ),

@@ -249,6 +249,7 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "assess_dataset": "dataset_quality",
             "assess_image_signals": "dataset_image_signals",
             "assess_release": "get_release_quality",
+            "assess_suspect_annotations": "dataset_suspect_annotations",
         }
     ),
     "ReleaseService": _service(

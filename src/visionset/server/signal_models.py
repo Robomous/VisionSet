@@ -1,5 +1,5 @@
-# usage: from visionset.server.signal_models import ImageSignalReportOut
-"""The image-signal report on the wire.
+# usage: from visionset.server.signal_models import ImageSignalReportOut, SuspectAnnotationReportOut
+"""The image-signal and suspect-annotation reports on the wire.
 
 Beside ``models.py`` rather than in it, for the reason ``inference_models.py`` is: the
 module is at its size ceiling. A class docstring ships verbatim in ``openapi.json``.
@@ -16,6 +16,8 @@ from visionset.kernel.domain import (
     ImageSignalReport,
     ImageSignalThresholds,
     QualitySeverity,
+    SuspectAnnotationReport,
+    SuspectFinding,
 )
 from visionset.server.models import QualityLimitsOut
 
@@ -101,3 +103,56 @@ class ImageSignalReportOut(BaseModel):
             truncated=report.truncated,
             limits=QualityLimitsOut(evidence_per_issue=report.limits.evidence_per_issue),
         )
+
+
+class SuspectFindingOut(BaseModel):
+    """A suspicion about one reviewed label, with its evidence; never a confirmed error."""
+
+    kind: str
+    score: float
+    annotation_id: str
+    asset_id: str
+    unit_id: str
+    label_class: str
+    related_id: str
+    related_class: str
+    model: str | None
+    iou: float
+    confidence: float | None
+    reason: str
+
+    @classmethod
+    def of(cls, finding: SuspectFinding) -> Self:
+        return cls.model_validate(finding.model_dump(mode="json"))
+
+
+class SuspicionThresholdsOut(BaseModel):
+    min_confidence: float
+    match_iou: float
+    geometry_iou: float
+    duplicate_iou: float
+
+
+class SuspectAnnotationReportOut(BaseModel):
+    """Suspect annotations of a dataset's trunk, highest score first. Read-only."""
+
+    version: int
+    subject_id: str
+    annotations: int
+    unreviewed: int
+    unmeasured: int
+    models: list[str]
+    predictions: int
+    thresholds: SuspicionThresholdsOut
+    count: int
+    class_count: int
+    geometry_count: int
+    duplicate_count: int
+    flagged: int
+    findings: list[SuspectFindingOut]
+    truncated: bool
+    limits: QualityLimitsOut
+
+    @classmethod
+    def of(cls, report: SuspectAnnotationReport) -> Self:
+        return cls.model_validate(report.model_dump(mode="json"))

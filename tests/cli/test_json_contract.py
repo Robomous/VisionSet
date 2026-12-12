@@ -78,6 +78,7 @@ from tests.fixtures.samples import (
     SOURCE,
     SPLIT,
     SPLIT_REPORT,
+    SUSPECT_ANNOTATION_REPORT,
     TEXT_CLASS,
     TEXT_SPEC,
     THUMBNAIL_BACKFILL,
@@ -577,6 +578,11 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         "image_signal_report",
         wire.image_signal_report(IMAGE_SIGNAL_REPORT),
         signal_models.ImageSignalReportOut,
+    ),
+    (
+        "suspect_annotation_report",
+        wire.suspect_annotation_report(SUSPECT_ANNOTATION_REPORT),
+        signal_models.SuspectAnnotationReportOut,
     ),
     ("export_format", wire.export_format(DummyExporter()), models.FormatOut),
     # Every installed plugin, so both directions, an external and a test-local
@@ -1110,6 +1116,7 @@ SHAPES: dict[str, Any] = {
     "split_report": shapes.SplitReport,
     "quality_report": shapes.QualityReport,
     "image_signal_report": shapes.ImageSignalReport,
+    "suspect_annotation_report": shapes.SuspectAnnotationReport,
     "export_format": shapes.ExportFormat,
     "format_matrix": shapes.FormatMatrix,
     "format_matrix_row_export": shapes.FormatMatrixRow,

@@ -1,5 +1,5 @@
 # usage: from visionset.cli._quality import print_quality
-"""Renderings of the quality report and of the image-signal report."""
+"""Renderings of the quality, image-signal and suspect-annotation reports."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ import typer
 
 from visionset import wire
 from visionset.cli._output import document, note
-from visionset.kernel.domain import ImageSignalReport, QualityReport
+from visionset.kernel.domain import ImageSignalReport, QualityReport, SuspectAnnotationReport
 
 
 def print_quality(report: QualityReport, *, json_out: bool) -> None:
@@ -61,3 +61,19 @@ def print_image_signals(report: ImageSignalReport, *, json_out: bool) -> None:
             typer.echo(f"         and {one.count - len(one.evidence)} more")
     if report.truncated:
         note("Evidence lists are cut; --json carries the counts and the cap.")
+
+
+def print_suspects(report: SuspectAnnotationReport, *, json_out: bool) -> None:
+    """The suspect annotations as one JSON document, or as text on stdout."""
+    if json_out:
+        document(wire.suspect_annotation_report(report))
+        return
+    typer.echo(
+        f"Suspect annotations v{report.version}: {report.annotations} reviewed label(s), "
+        f"{report.predictions} prediction(s), {report.count} suspicion(s) on {report.flagged} "
+        "label(s). Suspicions, not confirmed errors."
+    )
+    for one in report.findings:
+        typer.echo(f"{one.score:.4f}  {one.kind.value:<9} {one.annotation_id}  {one.reason}")
+    if report.truncated:
+        note("The list is cut; --json carries the counts and the cap.")

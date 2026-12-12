@@ -264,6 +264,9 @@
     "InvalidSequenceRequest": [
       "VisionSetError"
     ],
+    "InvalidSuspicionThresholds": [
+      "VisionSetError"
+    ],
     "InvalidTransition": [
       "VisionSetError"
     ],
@@ -679,6 +682,7 @@
     "InvalidSchema": "INVALID_SCHEMA",
     "InvalidSequenceRange": "INVALID_SEQUENCE_RANGE",
     "InvalidSequenceRequest": "INVALID_SEQUENCE_REQUEST",
+    "InvalidSuspicionThresholds": "INVALID_SUSPICION_THRESHOLDS",
     "InvalidTransition": "INVALID_TRANSITION",
     "JobFinished": "JOB_FINISHED",
     "JobNotComplete": "JOB_NOT_COMPLETE",
@@ -1169,7 +1173,8 @@
       "members": {
         "assess_dataset": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}], "returns": "QualityReport"},
         "assess_image_signals": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "ImageSignalThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "ImageSignalReport"},
-        "assess_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}], "returns": "QualityReport"}
+        "assess_release": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "release_id"}, {"annotation": "Exporter | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "exporter"}, {"annotation": "ExportTarget | None", "default": "None", "kind": "KEYWORD_ONLY", "name": "target"}], "returns": "QualityReport"},
+        "assess_suspect_annotations": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "UUID", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "dataset_id"}, {"annotation": "SuspectPredictions | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "predictions"}, {"annotation": "SuspicionThresholds | None", "default": "None", "kind": "POSITIONAL_OR_KEYWORD", "name": "thresholds"}], "returns": "SuspectAnnotationReport"}
       }
     },
     "ReleaseService": {

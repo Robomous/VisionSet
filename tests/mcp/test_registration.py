@@ -105,6 +105,7 @@ SHIPPED = {
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",
+    "get_suspect_annotations",
     "publish_release",
     "list_releases",
     "list_release_assets",

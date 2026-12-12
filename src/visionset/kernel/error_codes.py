@@ -125,6 +125,7 @@ ERROR_CODES: Final[Mapping[type[errors.VisionSetError], str]] = {
     errors.InvalidAttributeValue: "INVALID_ATTRIBUTE_VALUE",
     errors.InvalidClassSelection: "INVALID_CLASS_SELECTION",
     errors.InvalidImageSignalThresholds: "INVALID_IMAGE_SIGNAL_THRESHOLDS",
+    errors.InvalidSuspicionThresholds: "INVALID_SUSPICION_THRESHOLDS",
     errors.InvalidExportTarget: "INVALID_EXPORT_TARGET",
     errors.InvalidName: "INVALID_NAME",
     errors.InvalidPartition: "INVALID_PARTITION",

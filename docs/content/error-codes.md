@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-184 codes, alphabetical.
+185 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -107,6 +107,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
 | `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is not one source's ordered frames, seeded on them. |  |  |
+| `INVALID_SUSPICION_THRESHOLDS` | 422 | A suspect-annotation threshold is out of range, not finite, or contradicts another. |  |  |
 | `INVALID_TRANSITION` | 409 | A state machine was asked to make a move that is not in its table. |  |  |
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |
 | `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list what is left with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. |  |

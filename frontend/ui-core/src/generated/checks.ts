@@ -738,6 +738,15 @@ export const checkSuggestedRegion: Check<Schemas["SuggestedRegion"]> =
 export const checkSuggestionOut: Check<Schemas["SuggestionOut"]> =
   /*#__PURE__*/ object({ "applied": [true, checkAppliedParameters], "confidence": [true, isNumber], "model_ref": [true, isString], "parameters": [true, arrayOf(checkSuggestParameter)], "regions": [true, arrayOf(checkSuggestedRegion)] } as const);
 
+export const checkSuspectFindingOut: Check<Schemas["SuspectFindingOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, isString], "asset_id": [true, isString], "confidence": [true, either([isNumber, isNull] as const)], "iou": [true, isNumber], "kind": [true, isString], "label_class": [true, isString], "model": [true, either([isString, isNull] as const)], "reason": [true, isString], "related_class": [true, isString], "related_id": [true, isString], "score": [true, isNumber], "unit_id": [true, isString] } as const);
+
+export const checkSuspicionThresholdsOut: Check<Schemas["SuspicionThresholdsOut"]> =
+  /*#__PURE__*/ object({ "duplicate_iou": [true, isNumber], "geometry_iou": [true, isNumber], "match_iou": [true, isNumber], "min_confidence": [true, isNumber] } as const);
+
+export const checkSuspectAnnotationReportOut: Check<Schemas["SuspectAnnotationReportOut"]> =
+  /*#__PURE__*/ object({ "annotations": [true, isInteger], "class_count": [true, isInteger], "count": [true, isInteger], "duplicate_count": [true, isInteger], "findings": [true, arrayOf(checkSuspectFindingOut)], "flagged": [true, isInteger], "geometry_count": [true, isInteger], "limits": [true, checkQualityLimitsOut], "models": [true, arrayOf(isString)], "predictions": [true, isInteger], "subject_id": [true, isString], "thresholds": [true, checkSuspicionThresholdsOut], "truncated": [true, isBoolean], "unmeasured": [true, isInteger], "unreviewed": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkTrackObservationOut: Check<Schemas["TrackObservationOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, isString], "asset_id": [true, isString], "occurrence_id": [true, isString], "position": [true, isInteger], "timestamp": [true, either([isNumber, isNull] as const)] } as const);
 
@@ -829,6 +838,7 @@ export const checkCreateTrack = checkTrackOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;
+export const checkDatasetSuspectAnnotations = checkSuspectAnnotationReportOut;
 export const checkDeleteAnnotations = checkNoContent;
 export const checkDeleteBatch = checkNoContent;
 export const checkDeleteInferenceConnection = checkNoContent;

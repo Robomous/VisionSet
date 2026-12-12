@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from visionset.kernel.domain import (
     Annotation,
@@ -120,6 +120,12 @@ from visionset.kernel.domain import (
 )
 from visionset.kernel.domain.image_signals import ImageSignalThresholds, assemble_signals
 from visionset.kernel.domain.quality import assemble
+from visionset.kernel.domain.suspect_annotations import (
+    SuspectFinding,
+    SuspectKind,
+    SuspicionThresholds,
+    assemble_suspects,
+)
 
 _HASH = "0" * 64
 _WHEN = datetime(2026, 7, 28, 12, 34, 56, 789012, tzinfo=UTC)
@@ -829,5 +835,45 @@ IMAGE_SIGNAL_REPORT = assemble_signals(
         ("a", "IMAGE_TOO_SMALL", 32.0, 100.0),
         ("a", "IMAGE_BLURRY", 2.5, 25.0),
         ("b", "IMAGE_UNMEASURABLE", None, None),
+    ],
+)
+
+SUSPECT_ANNOTATION_REPORT = assemble_suspects(
+    subject_id="4a0e4f9e-8b9b-4a39-bb6f-4d54c7bb1d11",
+    annotations=3,
+    unreviewed=1,
+    unmeasured=0,
+    models=["detector@1"],
+    predictions=2,
+    thresholds=SuspicionThresholds(),
+    findings=[
+        SuspectFinding(
+            kind=SuspectKind.CLASS,
+            score=0.9,
+            annotation_id=UUID(int=1),
+            asset_id=UUID(int=10),
+            unit_id=UUID(int=10),
+            label_class="car",
+            related_id=UUID(int=20),
+            related_class="van",
+            model="detector@1",
+            iou=1.0,
+            confidence=0.9,
+            reason="Model detector@1 predicts van. A suspicion, not a confirmed error.",
+        ),
+        SuspectFinding(
+            kind=SuspectKind.DUPLICATE,
+            score=0.85,
+            annotation_id=UUID(int=2),
+            asset_id=UUID(int=11),
+            unit_id=UUID(int=11),
+            label_class="car",
+            related_id=UUID(int=3),
+            related_class="car",
+            model=None,
+            iou=0.85,
+            confidence=None,
+            reason="Another car label overlaps. A suspicion, not a confirmed error.",
+        ),
     ],
 )
