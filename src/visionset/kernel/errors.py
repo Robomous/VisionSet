@@ -1251,6 +1251,13 @@ class InvalidClassSelection(VisionSetError):
     """
 
 
+class InvalidImageSignalThresholds(VisionSetError):
+    """An image-signal threshold is out of range, not finite, or contradicts another.
+
+    The message names the threshold and its allowed range. Nothing is measured.
+    """
+
+
 class InvalidExportTarget(VisionSetError):
     """An exporter's target declaration is defective.
 
