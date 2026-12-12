@@ -82,6 +82,7 @@ export const sidebar = [
           { slug: "architecture/decisions/the-image-embedding-stays-in-the-worker" },
           { slug: "architecture/decisions/weights-belong-to-the-user-not-the-workspace" },
           { slug: "architecture/decisions/a-bulk-confirmation-is-recorded-as-one" },
+          { slug: "architecture/decisions/a-model-label-never-enters-a-frame-another-batch-judged" },
           { slug: "architecture/decisions/an-import-is-a-labeled-batch" },
           { slug: "architecture/decisions/a-transcription-is-an-attribute-of-a-text-region" },
           { slug: "architecture/decisions/three-dimensional-labels-are-calibrated-image-labels" },

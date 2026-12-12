@@ -2186,6 +2186,129 @@ def test_the_door_refuses_to_replace_labels_another_open_batch_confirmed(
     assert [x.id for x in fixture.annotations_on(asset_id)] == confirmed[asset_id]
 
 
+def _confirmed_in_a_batch_opened_over(fixture: Fixture, settled: AssetProgress) -> UUID:
+    _, other = _open_over(fixture, "A", fixture.assets)
+    for asset_id in fixture.assets:
+        for step in _SETTLE_BY[settled]:
+            fixture.jobs.mark(other, asset_id, step)
+    return other
+
+
+@pytest.mark.parametrize(
+    ("settled", "protected"),
+    [
+        (AssetProgress.ANNOTATED, True),
+        (AssetProgress.REVIEW_PENDING, True),
+        (AssetProgress.ACCEPTED, True),
+        (AssetProgress.SKIPPED, False),
+    ],
+)
+def test_a_first_run_leaves_a_frame_another_open_batch_judged_unlabeled(
+    prelabel_fixture: Fixture, settled: AssetProgress, protected: bool
+) -> None:
+    """#1801: a bare frame another batch judged must not receive a model's labels."""
+    fixture = prelabel_fixture
+    _confirmed_in_a_batch_opened_over(fixture, settled)
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    count = len(fixture.assets)
+    assert outcome.assets_protected == (count if protected else 0)
+    assert outcome.assets_considered == (0 if protected else count)
+    assert outcome.assets_skipped == 0
+    for asset_id in fixture.assets:
+        assert bool(fixture.annotations_on(asset_id)) is not protected
+
+
+def test_a_first_run_is_not_stopped_by_a_state_another_open_batch_only_seeded(
+    prelabel_fixture: Fixture,
+) -> None:
+    """#1801: nobody in an open batch stood behind a state its approval seeded."""
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    _seeded_annotated(fixture, asset_id, "seeded")
+    fixture.annotations.delete(fixture.job_id, [a.id for a in fixture.annotations_on(asset_id)])
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert outcome.assets_protected == 0
+    assert fixture.annotations_on(asset_id)
+
+
+def test_a_labeled_unannotated_frame_is_not_counted_as_protected(
+    prelabel_fixture: Fixture,
+) -> None:
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    other = _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED)
+    fixture.annotations.add(other, [_box(asset_id)])
+    assert fixture.jobs.get(fixture.job_id).progress[asset_id] is AssetProgress.UNANNOTATED
+
+    outcome = pre_label(
+        fixture.workspace,
+        job_id=fixture.job_id,
+        connection_id=fixture.connection.id,
+        pool=fixture.pool,
+    )
+
+    assert outcome.assets_protected == len(fixture.assets) - 1
+
+
+def test_the_door_refuses_a_first_write_on_a_frame_another_open_batch_judged(
+    prelabel_fixture: Fixture,
+) -> None:
+    fixture = prelabel_fixture
+    _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED)
+    asset_id = fixture.assets[0]
+    template = _box(asset_id, provenance="model", model_ref="acme/detector@abc123")
+
+    with pytest.raises(AssetNotWritable, match="no other batch has judged"):
+        fixture.annotations.enter_unreviewed(fixture.job_id, [template])
+
+    assert fixture.annotations_on(asset_id) == []
+
+
+def test_a_later_write_of_this_job_does_not_excuse_a_first_run(
+    prelabel_fixture: Fixture,
+) -> None:
+    """#1801: a delete here is stamped later than A's judgment, and says nothing about it."""
+    fixture = prelabel_fixture
+    asset_id = fixture.assets[0]
+    other = _confirmed_in_a_batch_opened_over(fixture, AssetProgress.ANNOTATED)
+    confirmed = _touched(fixture, other, asset_id)
+    assert confirmed is not None
+    with fixture.workspace.unit_of_work() as uow:
+        assert (
+            uow.set_asset_progress(
+                fixture.job_id,
+                asset_id,
+                expected=AssetProgress.UNANNOTATED,
+                progress=AssetProgress.UNANNOTATED,
+                touched_at=confirmed + timedelta(seconds=1),
+            )
+            is None
+        )
+
+    with fixture.workspace.unit_of_work() as uow:
+        excused = confirmed_elsewhere(uow, fixture.job(), fixture.batch.id, [asset_id])
+        judged = confirmed_elsewhere(
+            uow, fixture.job(), fixture.batch.id, [asset_id], first_write=True
+        )
+
+    assert asset_id not in excused
+    assert asset_id in judged
+
+
 def test_the_batch_that_confirmed_promotes_the_labels_it_judged(
     prelabel_fixture: Fixture,
 ) -> None:
