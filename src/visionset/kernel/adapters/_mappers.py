@@ -352,6 +352,7 @@ def _annotation_to_row(entity: Annotation) -> t.Base:
         inference_id=(
             None if entity.inference is None else inference_provenance_id(entity.inference)
         ),
+        derivation=None if entity.derivation is None else entity.derivation.model_dump(mode="json"),
     )
 
 
@@ -400,6 +401,7 @@ def _annotation_to_domain(session: Session, row: Any) -> Annotation:
         confidence=row.confidence,
         job_id=row.job_id,
         inference=_inference_of(session, row.inference_id),
+        derivation=row.derivation,
     )
 
 

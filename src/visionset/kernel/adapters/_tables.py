@@ -592,6 +592,14 @@ class AnnotationRow(Base):
     #: is all an older row ever said, and a task or prompt guessed from it would
     #: be invented.
     inference_id: Mapped[UUID | None] = mapped_column(SaUuid, nullable=True)
+    #: How the label was derived from a proposal, as JSON: kind, proposal id,
+    #: occurrence, seeds and their revisions, algorithm and its configuration.
+    #: One per label, so stored inline rather than shared like ``inference_id``.
+    #:
+    #: Declared **last** for ``job_id``'s reason. **NULL means not recorded**:
+    #: every label written before migration 38, and every one not accepted from
+    #: a proposal. Nothing is backfilled; a proposal id is a digest nobody kept.
+    derivation: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
 
 
 class InferenceProvenanceRow(Base):

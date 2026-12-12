@@ -221,11 +221,12 @@ MIGRATIONS: list[Migration] = [
     Migration(version=35, name="live_pre_label_run", upgrade=_add_live_pre_label_index),
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
+    Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 37
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 38
 ```
 
-**Generation 1 is the baseline, and the thirty-five entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-seven entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -361,6 +362,13 @@ origin over. It also adds `release.excluded_estimated_depth_count`, the read cac
 `excluded_estimated_depth`, with nothing to backfill: no earlier publish could leave a map out, so
 NULL reads as 0
 ([origin](architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation.md#origin-decided-in-1792)).
+Migration 38 appends a nullable JSON `annotation.derivation`: how a label accepted from a proposal
+was derived - its kind, proposal, occurrence, seeds and their revisions, algorithm and
+configuration
+([annotations.md](annotations.md#an-accepted-proposal-says-what-it-was-derived-from)). One record
+per label, so it is stored inline rather than shared like `inference_id`. It backfills nothing:
+the seeds and configuration a label was derived with were never stored, so NULL, read as not
+recorded, is the truth for every existing row, and no release manifest carries it.
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

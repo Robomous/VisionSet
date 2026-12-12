@@ -217,6 +217,7 @@ def _at_generation_one(path: Path) -> None:
     store.initialize()
     with store.engine.begin() as connection:
         connection.execute(text("ALTER TABLE batch DROP COLUMN parent_batch_id"))
+        connection.execute(text("ALTER TABLE annotation DROP COLUMN derivation"))
         connection.execute(text("ALTER TABLE annotation DROP COLUMN inference_id"))
         connection.execute(text("ALTER TABLE annotation DROP COLUMN job_id"))
         connection.execute(text("ALTER TABLE annotation_schema DROP COLUMN provenance"))
@@ -875,6 +876,7 @@ def test_a_generation_32_model_label_keeps_what_it_said_and_records_no_inference
     store.initialize()
     ids = {k: uuid4().hex for k in ("w", "p", "a", "n")}
     with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation DROP COLUMN derivation"))
         connection.execute(text("ALTER TABLE annotation DROP COLUMN inference_id"))
         connection.execute(text("DROP TABLE inference_provenance"))
         connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 32"))
@@ -1029,7 +1031,7 @@ _DECLARED_TAILS = {
     # ``create_all`` path from the migration path — which is exactly what the
     # docstring below says this exists to catch.
     "batch": ["parent_batch_id"],
-    "annotation": ["job_id", "inference_id"],
+    "annotation": ["job_id", "inference_id", "derivation"],
     "annotation_job_asset": ["touched_at", "began_labeled", "bulk_confirmed"],
     "annotation_job": ["assignee"],
     # Migration 7 then migration 11, in that order — the second appended column
@@ -1926,6 +1928,39 @@ def test_a_generation_33_record_reads_back_as_a_single_model_after_migration_34(
             text("select components from inference_provenance")
         ).one()
     assert components is None
+    migrated.close()
+
+
+def test_a_generation_37_label_reads_back_with_no_derivation_after_migration_38(
+    tmp_path: Path,
+) -> None:
+    """Migration 38 adds ``derivation`` as NULL: an older label records none."""
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    ids = {k: uuid4().hex for k in ("w", "p", "a", "n")}
+    with store.engine.begin() as connection:
+        connection.execute(text("ALTER TABLE annotation DROP COLUMN derivation"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
+        for statement in (
+            "insert into workspace (id, name) values (:w, 'ws')",
+            "insert into project (id, workspace_id, name) values (:p, :w, 'rig')",
+            "insert into asset (id, project_id, modality, content_hash, uri)"
+            " values (:a, :p, 'image', 'deadbeef', '/rig/a.png')",
+            "insert into annotation (id, asset_id, label_class, schema_version, geometry,"
+            " provenance) values (:n, :a, 'car', 1,"
+            ' \'{"type": "bbox", "x": 1, "y": 2, "width": 3, "height": 4}\', \'human\')',
+        ):
+            connection.execute(text(statement), ids)
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[37].name == "annotation_derivation"
+    assert migrated.format_version == FORMAT_VERSION
+    with migrated.unit_of_work() as uow:
+        (label,) = uow.annotations.list(UUID(ids["a"]))
+    assert (label.provenance, label.derivation) == ("human", None)
     migrated.close()
 
 

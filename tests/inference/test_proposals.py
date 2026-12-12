@@ -47,6 +47,7 @@ from visionset.kernel.domain import (
     ClassListPrompt,
     ComponentRole,
     ConnectionType,
+    DerivationKind,
     GeometryType,
     InferenceComponent,
     InferenceConnection,
@@ -61,6 +62,7 @@ from visionset.kernel.domain import (
     ServedFamily,
     Task,
     TextPrompt,
+    annotation_revision,
     pre_label_job_payload,
     proposal_id,
 )
@@ -402,6 +404,22 @@ def test_an_unreviewed_acceptance_enters_pre_labeled_once(closed_set: Fixture) -
     assert (again.written, again.already_accepted) == ((), 1)
 
 
+def test_an_accepted_label_records_the_proposal_it_came_from(closed_set: Fixture) -> None:
+    proposed = _proposed(closed_set)
+    ProposalService(closed_set.workspace).accept(
+        closed_set.job_id, proposed.origin, proposed.proposals
+    )
+
+    (stored,) = closed_set.annotations_on(closed_set.assets[0])
+    assert stored.derivation is not None
+    assert (stored.derivation.kind, stored.derivation.proposal_id) == (
+        DerivationKind.MODEL_PROPOSAL,
+        proposed.proposals[0].id,
+    )
+    assert stored.derivation.revision == annotation_revision(stored)
+    assert stored.inference == CLOSED_SET_BOX
+
+
 def test_a_reviewed_acceptance_lands_annotated_and_an_edit_keeps_how_it_was_made(
     closed_set: Fixture,
 ) -> None:
@@ -478,7 +496,7 @@ def test_a_failure_after_a_write_inside_the_acceptance_leaves_nothing_behind(
     closed_set: Fixture, monkeypatch: pytest.MonkeyPatch, intent: AcceptIntent
 ) -> None:
     proposed = _proposed(closed_set)
-    name = "add_in" if intent is AcceptIntent.REVIEWED else "enter_unreviewed_in"
+    name = "add_accepted_in" if intent is AcceptIntent.REVIEWED else "enter_accepted_unreviewed_in"
     original = getattr(AnnotationService, name)
 
     def written_then_failed(
