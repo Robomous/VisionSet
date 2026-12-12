@@ -37,8 +37,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from visionset.kernel.domain.geometry import Geometry, GeometryType
+from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.release import canonical_bytes, sha256_hex
+from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.errors import EmbeddingInvalid
 
 EMBEDDING_MAGIC: Final = b"VSEMBED1"
