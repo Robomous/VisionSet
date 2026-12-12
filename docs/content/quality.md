@@ -182,3 +182,69 @@ not mean the labels are right or the dataset is fit to use.
 - The schema violation check uses the project's active schema; a release is not re-validated against
   its schema, which publish already did.
 - A release whose manifest blob is gone is reported as `MANIFEST_ALTERED` alone.
+
+## Comparing predictions with confirmed annotations
+
+`PredictionComparisonService.compare` scores a model's predictions against the labels a person
+judged in one job. It is kernel-only: there is no REST, CLI, MCP or browser surface yet. It reads one
+snapshot and writes nothing - no annotation, progress or `touched_at` moves - and it runs no model, so
+no runtime admission is consulted. The predictions are values the caller already holds, such as the
+proposals a model returned for an image or a sequence.
+
+```python
+from visionset.kernel.domain.prediction_comparison import (
+    GeometryMetric,
+    MatchCriteria,
+    PredictionSet,
+)
+from visionset.kernel.services.prediction_comparison_service import PredictionComparisonService
+
+comparisons = PredictionComparisonService(workspace)
+criteria = MatchCriteria(metric=GeometryMetric.BOX_IOU, iou_threshold=0.5, min_confidence=0.3)
+predictions = PredictionSet(predictions=compared)  # ComparedPrediction values
+comparisons.compare(job.id, predictions, criteria)  # one unit per asset of the job
+comparisons.compare(job.id, predictions, criteria, source_id=source.id)  # one per occurrence
+```
+
+**What is ground truth.** The stored labels of a unit whose asset the job records a person judging:
+`annotated`, `review_pending` or `accepted`, the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence).
+Provenance does not decide it: a model's label a person confirmed is ground truth, and a
+`pre_labeled` asset's labels never are. A unit at `unannotated`, `pre_labeled` or `skipped`, or whose
+asset the job does not carry, is listed in `skipped` with its progress; its stored labels count in
+`skipped_annotations` and its predictions in `unscored_predictions`, and neither enters a score.
+A prediction is never ground truth. As with every progress reading, an asset a batch was cut over
+already labeled opens `annotated` without anyone having looked again.
+
+**What a unit is.** Without `source_id`, an asset the job carries, and a prediction's `unit_id` is the
+asset id. With it, a frame occurrence of that source, and `unit_id` is the occurrence id: an asset
+shown at two occurrences is two units, and its labels are ground truth at each.
+
+**The protocol.** Every input is explicit: `metric` (only `box_iou` today), `iou_threshold` in
+(0, 1], and an optional `min_confidence` in [0, 1]. Within each unit:
+
+1. A prediction scoring below `min_confidence`, or carrying no score when one is set, is listed in
+   `below_confidence` and left out. A score equal to the minimum is kept.
+2. Geometry the metric does not measure - anything but a box under `box_iou` - is listed in
+   `unsupported_annotations` or `unsupported_predictions`, never matched, never approximated, and
+   never a miss or a false positive.
+3. Labels and predictions of the same class are paired greedily by descending IoU, then annotation
+   id, then prediction id. A pair counts when its IoU is at least the threshold; each label and each
+   prediction pairs at most once. These are `matches`.
+4. What is left is paired the same way across classes. These are `class_disagreements`: the
+   geometry agrees, the class does not. They never count as matches.
+5. A prediction still unpaired is a false positive; a label still unpaired is a miss.
+
+**Scores.** Overall and per class, `ground_truth` is matches, disagreements and misses;
+`predictions` is matches, disagreements and false positives. A disagreement counts once on its
+label's class and once on its prediction's. `precision` is matches over predictions, `recall`
+matches over ground truth, and `f1` their harmonic mean; each is `null` when its denominator is zero.
+
+**Refusals.** `JobNotFound`; `SourceNotFound` for a source outside the job's project;
+`FrameOccurrenceNotFound` for a prediction naming an occurrence the source does not have, and
+`AssetNotInJob` for one naming an asset the job does not carry. Criteria out of range, a missing
+metric or threshold, and two predictions with one id are refused when they are built.
+
+**Determinism.** Units come in asset id order, or occurrence position order; every list is sorted by
+id. Equal workspace state and inputs give an equal report, whatever order the predictions came in.
+The report carries `version` (currently 1) and no time. A finished job or a closed batch can be
+compared, because it is a read.

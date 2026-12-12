@@ -1,0 +1,404 @@
+# usage: from visionset.kernel.domain.prediction_comparison import MatchCriteria, PredictionSet
+"""How a model's predictions compare with the labels a person stands behind.
+
+Read, never stored. Ground truth is the stored labels of a unit whose asset a
+person judged; predictions are values the caller holds, and none is ever ground
+truth. A unit is a frame occurrence when a sequence source is compared and an
+asset otherwise, so one asset shown at two occurrences is two units.
+
+Matching is per unit and in two passes, each greedy by descending overlap, then
+annotation id, then prediction id, so the answer never depends on input order.
+The first pass pairs labels and predictions of the same class; the second pairs
+what is left across classes, which is a class disagreement. A pair counts only
+when its overlap is at least the threshold. A prediction or label matches at
+most once. Geometry the metric cannot measure is reported apart, never matched.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from enum import StrEnum
+from typing import Final, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from visionset.kernel.domain.annotation import Annotation
+from visionset.kernel.domain.geometry import BboxGeometry, Geometry
+from visionset.kernel.domain.schema import GeometryType
+from visionset.kernel.domain.task import AssetProgress
+from visionset.kernel.domain.tracking import box_iou
+
+COMPARISON_VERSION: Final = 1
+
+
+class GeometryMetric(StrEnum):
+    BOX_IOU = "box_iou"
+
+
+METRIC_GEOMETRY: Final[Mapping[GeometryMetric, GeometryType]] = {
+    GeometryMetric.BOX_IOU: GeometryType.BBOX,
+}
+"""The one geometry each metric measures; anything else is unsupported under it."""
+
+
+def _box_iou(first: Geometry, second: Geometry) -> float:
+    assert isinstance(first, BboxGeometry) and isinstance(second, BboxGeometry)
+    return box_iou(first, second)
+
+
+_MEASURES: Final[Mapping[GeometryMetric, Callable[[Geometry, Geometry], float]]] = {
+    GeometryMetric.BOX_IOU: _box_iou,
+}
+
+
+class MatchCriteria(BaseModel):
+    """The metric and thresholds a comparison is made under, all stated by the caller."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    metric: GeometryMetric
+    #: A pair whose overlap equals the threshold matches.
+    iou_threshold: float = Field(gt=0.0, le=1.0)
+    #: Predictions scoring below this, or carrying no score, are left out of the metrics.
+    min_confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class ComparedPrediction(BaseModel):
+    """One unreviewed prediction at one unit."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid", allow_inf_nan=False)
+
+    id: UUID
+    #: The frame occurrence's id when a source is compared, the asset's id otherwise.
+    unit_id: UUID
+    label_class: str = Field(min_length=1)
+    geometry: Geometry
+    confidence: float | None = Field(default=None, ge=0.0, le=1.0)
+
+
+class PredictionSet(BaseModel):
+    """The predictions one comparison scores; their ids are distinct."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    predictions: tuple[ComparedPrediction, ...] = ()
+
+    @model_validator(mode="after")
+    def _distinct_ids(self) -> PredictionSet:
+        ids = [prediction.id for prediction in self.predictions]
+        if len(ids) != len(set(ids)):
+            raise ValueError("prediction ids must be distinct")
+        return self
+
+
+class Match(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    prediction_id: UUID
+    label_class: str
+    iou: float
+
+
+class ClassDisagreement(BaseModel):
+    """A prediction whose geometry matches a label of another class."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    annotation_id: UUID
+    prediction_id: UUID
+    annotated_class: str
+    predicted_class: str
+    iou: float
+
+
+class Unmatched(BaseModel):
+    """A label nothing predicted (a miss), or a prediction nothing matched (a false positive)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    id: UUID
+    label_class: str
+
+
+class UnitComparison(BaseModel):
+    """What one judged unit's labels and predictions came to. Id lists are sorted."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    unit_id: UUID
+    asset_id: UUID
+    position: int | None
+    progress: AssetProgress
+    matches: tuple[Match, ...]
+    class_disagreements: tuple[ClassDisagreement, ...]
+    false_positives: tuple[Unmatched, ...]
+    misses: tuple[Unmatched, ...]
+    unsupported_annotations: tuple[UUID, ...]
+    unsupported_predictions: tuple[UUID, ...]
+    below_confidence: tuple[UUID, ...]
+
+
+class SkippedUnit(BaseModel):
+    """A unit with no ground truth: nobody judged its labels in the job, or the job lacks it.
+
+    ``progress`` is the asset's progress in the job, ``None`` when the job does not
+    carry it. Its stored labels count as neither ground truth nor predictions, and
+    its predictions are not scored.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    unit_id: UUID
+    asset_id: UUID
+    position: int | None
+    progress: AssetProgress | None
+    annotations: int = Field(ge=0)
+    predictions: int = Field(ge=0)
+
+
+class ComparisonCounts(BaseModel):
+    """Counts and scores over scored items; a score is ``None`` when its denominator is zero."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    ground_truth: int = Field(ge=0)
+    predictions: int = Field(ge=0)
+    matches: int = Field(ge=0)
+    #: Class disagreements, counted on the label's side (part of ``ground_truth``).
+    disagreements_as_truth: int = Field(ge=0)
+    #: Class disagreements, counted on the prediction's side (part of ``predictions``).
+    disagreements_as_prediction: int = Field(ge=0)
+    false_positives: int = Field(ge=0)
+    misses: int = Field(ge=0)
+    precision: float | None
+    recall: float | None
+    f1: float | None
+
+
+class ClassComparison(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    label_class: str
+    counts: ComparisonCounts
+
+
+class PredictionComparison(BaseModel):
+    """A comparison of unreviewed predictions with one job's judged labels."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    version: Literal[1] = COMPARISON_VERSION
+    job_id: UUID
+    source_id: UUID | None
+    criteria: MatchCriteria
+    units: tuple[UnitComparison, ...]
+    skipped: tuple[SkippedUnit, ...]
+    totals: ComparisonCounts
+    classes: tuple[ClassComparison, ...]
+    #: Stored labels on skipped units: never ground truth.
+    skipped_annotations: int = Field(ge=0)
+    #: Predictions on skipped units: never scored.
+    unscored_predictions: int = Field(ge=0)
+    unsupported_annotations: int = Field(ge=0)
+    unsupported_predictions: int = Field(ge=0)
+    below_confidence: int = Field(ge=0)
+
+
+def _greedy(
+    pairs: list[tuple[float, Annotation, ComparedPrediction]],
+) -> list[tuple[float, Annotation, ComparedPrediction]]:
+    pairs.sort(key=lambda pair: (-pair[0], pair[1].id, pair[2].id))
+    taken_truth: set[UUID] = set()
+    taken_predictions: set[UUID] = set()
+    chosen: list[tuple[float, Annotation, ComparedPrediction]] = []
+    for pair in pairs:
+        _, truth, prediction = pair
+        if truth.id in taken_truth or prediction.id in taken_predictions:
+            continue
+        taken_truth.add(truth.id)
+        taken_predictions.add(prediction.id)
+        chosen.append(pair)
+    return chosen
+
+
+def compare_unit(
+    *,
+    unit_id: UUID,
+    asset_id: UUID,
+    position: int | None,
+    progress: AssetProgress,
+    ground_truth: Sequence[Annotation],
+    predictions: Sequence[ComparedPrediction],
+    criteria: MatchCriteria,
+) -> UnitComparison:
+    """Match one judged unit's labels against its predictions under ``criteria``."""
+    measured = METRIC_GEOMETRY[criteria.metric]
+    measure = _MEASURES[criteria.metric]
+    truths = [one for one in ground_truth if one.geometry.type is measured]
+    below = {
+        one.id
+        for one in predictions
+        if criteria.min_confidence is not None
+        and (one.confidence is None or one.confidence < criteria.min_confidence)
+    }
+    scored = [one for one in predictions if one.id not in below]
+    candidates = [one for one in scored if one.geometry.type is measured]
+
+    overlaps = [
+        (measure(truth.geometry, prediction.geometry), truth, prediction)
+        for truth in truths
+        for prediction in candidates
+    ]
+    overlaps = [pair for pair in overlaps if pair[0] >= criteria.iou_threshold]
+    same = _greedy([pair for pair in overlaps if pair[1].label_class == pair[2].label_class])
+    matched = {pair[1].id for pair in same} | {pair[2].id for pair in same}
+    crossed = _greedy(
+        [
+            pair
+            for pair in overlaps
+            if pair[1].label_class != pair[2].label_class
+            and pair[1].id not in matched
+            and pair[2].id not in matched
+        ]
+    )
+    paired = matched | {pair[1].id for pair in crossed} | {pair[2].id for pair in crossed}
+
+    return UnitComparison(
+        unit_id=unit_id,
+        asset_id=asset_id,
+        position=position,
+        progress=progress,
+        matches=tuple(
+            sorted(
+                (
+                    Match(
+                        annotation_id=truth.id,
+                        prediction_id=prediction.id,
+                        label_class=truth.label_class,
+                        iou=iou,
+                    )
+                    for iou, truth, prediction in same
+                ),
+                key=lambda one: one.annotation_id,
+            )
+        ),
+        class_disagreements=tuple(
+            sorted(
+                (
+                    ClassDisagreement(
+                        annotation_id=truth.id,
+                        prediction_id=prediction.id,
+                        annotated_class=truth.label_class,
+                        predicted_class=prediction.label_class,
+                        iou=iou,
+                    )
+                    for iou, truth, prediction in crossed
+                ),
+                key=lambda one: one.annotation_id,
+            )
+        ),
+        false_positives=_unmatched(one for one in candidates if one.id not in paired),
+        misses=_unmatched(one for one in truths if one.id not in paired),
+        unsupported_annotations=_ids(
+            one for one in ground_truth if one.geometry.type is not measured
+        ),
+        unsupported_predictions=_ids(one for one in scored if one.geometry.type is not measured),
+        below_confidence=tuple(sorted(below)),
+    )
+
+
+def _ids(items: Iterable[Annotation | ComparedPrediction]) -> tuple[UUID, ...]:
+    return tuple(sorted(one.id for one in items))
+
+
+def _unmatched(items: Iterable[Annotation | ComparedPrediction]) -> tuple[Unmatched, ...]:
+    return tuple(
+        sorted(
+            (Unmatched(id=one.id, label_class=one.label_class) for one in items),
+            key=lambda one: one.id,
+        )
+    )
+
+
+class _Tally:
+    def __init__(self) -> None:
+        self.matches = 0
+        self.disagreements_as_truth = 0
+        self.disagreements_as_prediction = 0
+        self.false_positives = 0
+        self.misses = 0
+
+    def counts(self) -> ComparisonCounts:
+        truth = self.matches + self.disagreements_as_truth + self.misses
+        predicted = self.matches + self.disagreements_as_prediction + self.false_positives
+        precision = None if predicted == 0 else self.matches / predicted
+        recall = None if truth == 0 else self.matches / truth
+        if precision is None or recall is None:
+            f1 = None
+        elif precision + recall == 0.0:
+            f1 = 0.0
+        else:
+            f1 = 2 * precision * recall / (precision + recall)
+        return ComparisonCounts(
+            ground_truth=truth,
+            predictions=predicted,
+            matches=self.matches,
+            disagreements_as_truth=self.disagreements_as_truth,
+            disagreements_as_prediction=self.disagreements_as_prediction,
+            false_positives=self.false_positives,
+            misses=self.misses,
+            precision=precision,
+            recall=recall,
+            f1=f1,
+        )
+
+
+def comparison_report(
+    *,
+    job_id: UUID,
+    source_id: UUID | None,
+    criteria: MatchCriteria,
+    units: Sequence[UnitComparison],
+    skipped: Sequence[SkippedUnit],
+) -> PredictionComparison:
+    """Total compared units into one report, overall and per class."""
+    total = _Tally()
+    by_class: dict[str, _Tally] = {}
+
+    def tally(label_class: str) -> _Tally:
+        return by_class.setdefault(label_class, _Tally())
+
+    for unit in units:
+        for match in unit.matches:
+            total.matches += 1
+            tally(match.label_class).matches += 1
+        for disagreement in unit.class_disagreements:
+            total.disagreements_as_truth += 1
+            total.disagreements_as_prediction += 1
+            tally(disagreement.annotated_class).disagreements_as_truth += 1
+            tally(disagreement.predicted_class).disagreements_as_prediction += 1
+        for prediction in unit.false_positives:
+            total.false_positives += 1
+            tally(prediction.label_class).false_positives += 1
+        for truth in unit.misses:
+            total.misses += 1
+            tally(truth.label_class).misses += 1
+    return PredictionComparison(
+        job_id=job_id,
+        source_id=source_id,
+        criteria=criteria,
+        units=tuple(units),
+        skipped=tuple(skipped),
+        totals=total.counts(),
+        classes=tuple(
+            ClassComparison(label_class=name, counts=by_class[name].counts())
+            for name in sorted(by_class)
+        ),
+        skipped_annotations=sum(one.annotations for one in skipped),
+        unscored_predictions=sum(one.predictions for one in skipped),
+        unsupported_annotations=sum(len(one.unsupported_annotations) for one in units),
+        unsupported_predictions=sum(len(one.unsupported_predictions) for one in units),
+        below_confidence=sum(len(one.below_confidence) for one in units),
+    )
