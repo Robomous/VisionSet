@@ -375,7 +375,15 @@ implementation beyond the contract above; each issue may meet a clause another w
     first revision's changes and both markers rolled back;
   - an import contract keeping `alembic`, and ideally `sqlalchemy`, inside the persistence
     adapter; today only the shared libraries are kept away from `sqlalchemy`;
-  - a check that no revision imports `_tables`, the mappers or the domain.
+  - a check that no revision imports `_tables`, the mappers or the domain;
+  - the wheel installs Alembic's own `alembic` console command into the user's environment. It
+    cannot reach a workspace without an `alembic.ini` or `env.py`, which VisionSet never provides;
+    "no Alembic command" means no VisionSet surface exposes or documents one;
+  - a revision that tries to end or escape the caller's transaction (`COMMIT`, `ROLLBACK`, `BEGIN`,
+    or `RELEASE` of the caller's savepoint), or to change `journal_mode`, `foreign_keys` or
+    `locking_mode`, is refused at run time by an authorizer on the caller's connection. After a
+    denied commit through SQLAlchemy the transaction is invalid, and the caller's next call must be
+    a rollback.
 - **#1861**
   - a test pinning L from the legacy list, never a literal, and the baseline at
     `MIGRATIONS[-1].version + 1`;
@@ -385,6 +393,8 @@ implementation beyond the contract above; each issue may meet a clause another w
   - classification tests for rules a to j and c2: several `_visionset_meta` rows (today an
     untranslated error), several `alembic_version` rows, zero or several `workspace` rows, an
     unknown revision at a known format, and a file without `alembic_version` stamped above L;
+  - given a revision the packaged chain does not know, the runner surfaces Alembic's own error;
+    classification (rule h) is what turns that into `WORKSPACE_SCHEMA_MISMATCH` before any write;
   - a test that a table rebuild keeps the expression and partial indexes.
 - **#1863**
   - **open point:** a way to detect, on SQLite, that another process has the workspace open, so
@@ -394,7 +404,8 @@ implementation beyond the contract above; each issue may meet a clause another w
   - the at-head schema check moved before the journal-mode switch, the schema check inside the
     transaction, and the `workspace`-row check moved into classification;
   - `init` requiring a table-less file under the lock, and a refused `init` removing nothing;
-  - optionally, the revision id recorded in the backup manifest beside the format.
+  - optionally, the revision id recorded in the backup manifest beside the format;
+  - Alembic logs `Context impl SQLiteImpl.` at `INFO`; keep it out of CLI output.
 - **#1864**: the transactional-DDL capability as a condition for any future engine.
 - **#1868**: the `migrations.py` module docstring and the persistence page, which say there is no
   Alembic, rewritten once the cutover lands.
