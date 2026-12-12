@@ -162,3 +162,124 @@ def test_the_packaged_chain_resolves_inside_the_installed_package(engine: Engine
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         assert upgrade(connection, chain) == expected
         connection.rollback()
+
+
+def _chain_with_second(tmp_path: Path, body: str) -> RevisionChain:
+    directory = write_chain(tmp_path / "chain-custom", through=1)
+    (directory / "t2_custom.py").write_text(
+        "from alembic import op\n\n"
+        'revision = "t2"\ndown_revision = "t1"\n\n\n'
+        f"def upgrade() -> None:\n    op.execute('CREATE TABLE half (id INTEGER)')\n{body}\n",
+        encoding="utf-8",
+    )
+    return RevisionChain(directory, FORMATS)
+
+
+_ENDS_OR_ESCAPES = {
+    "connection commit": "    op.get_bind().commit()",
+    "COMMIT text": "    op.execute('COMMIT')",
+    "END text": "    op.execute('END')",
+    "connection rollback": "    op.get_bind().rollback()",
+    "foreign_keys pragma": "    op.execute('PRAGMA foreign_keys = OFF')",
+    "journal_mode pragma": "    op.execute('PRAGMA journal_mode = DELETE')",
+    "locking_mode pragma": "    op.execute('PRAGMA locking_mode = EXCLUSIVE')",
+    "attach": "    op.execute(\"ATTACH DATABASE ':memory:' AS other\")",
+    "swallowed": "    try:\n        op.execute('COMMIT')\n    except Exception:\n        ...",
+}
+
+
+@pytest.mark.parametrize("body", _ENDS_OR_ESCAPES.values(), ids=_ENDS_OR_ESCAPES.keys())
+def test_a_revision_cannot_end_or_escape_the_callers_transaction(
+    engine: Engine, tmp_path: Path, body: str
+) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="may not"):
+            upgrade(connection, _chain_with_second(tmp_path, body))
+        assert _driver(connection).in_transaction
+        _driver(connection).execute("PRAGMA foreign_keys").fetchall()
+        connection.rollback()
+    assert _committed(engine) == (None, _STAMP, False)
+    with engine.connect() as connection:
+        assert not inspect(connection).has_table("half")
+
+
+def test_a_revision_cannot_release_a_savepoint_the_caller_opened(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("SAVEPOINT outer_work")
+        with pytest.raises(RuntimeError, match="may not"):
+            upgrade(
+                connection, _chain_with_second(tmp_path, "    op.execute('RELEASE outer_work')")
+            )
+        assert _driver(connection).in_transaction
+        connection.exec_driver_sql("ROLLBACK TO outer_work")
+        connection.exec_driver_sql("RELEASE outer_work")
+    assert _committed(engine) == (None, _STAMP, False)
+
+
+def test_a_transaction_sqlalchemy_does_not_know_about_is_refused(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.connect() as connection:
+        _driver(connection).execute("BEGIN IMMEDIATE")
+        assert not connection.in_transaction() and _driver(connection).in_transaction
+        with pytest.raises(RuntimeError, match="BEGIN"):
+            upgrade(connection, _chain(tmp_path))
+        assert (
+            not _driver(connection)
+            .execute("SELECT 1 FROM sqlite_master WHERE name = 'alembic_version'")
+            .fetchall()
+        )
+        _driver(connection).execute("ROLLBACK")
+
+
+def test_no_pending_revision_creates_no_version_table(engine: Engine, tmp_path: Path) -> None:
+    empty = tmp_path / "empty-chain"
+    empty.mkdir()
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        assert upgrade(connection, RevisionChain(empty, {})) is None
+        assert not inspect(connection).has_table("alembic_version")
+        connection.rollback()
+
+
+def test_a_format_without_a_revision_file_is_refused(engine: Engine, tmp_path: Path) -> None:
+    directory = write_chain(tmp_path / "chain", through=1)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="disagree"):
+            upgrade(connection, RevisionChain(directory, FORMATS))
+        assert not inspect(connection).has_table("widget")
+        connection.rollback()
+
+
+def test_a_meta_table_with_two_rows_is_refused_and_left_unchanged(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO _visionset_meta VALUES (2, 8)"))
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="rows"):
+            upgrade(connection, _chain(tmp_path))
+        connection.rollback()
+    with engine.connect() as connection:
+        rows = connection.execute(
+            text("SELECT id, format_version FROM _visionset_meta ORDER BY id")
+        )
+        assert [tuple(row) for row in rows] == [(1, _STAMP), (2, 8)]
+        assert not inspect(connection).has_table("alembic_version")
+
+
+def test_an_empty_meta_table_on_a_fresh_file_is_stamped(tmp_path: Path) -> None:
+    engine = create_engine(f"sqlite:///{tmp_path / 'fresh.db'}")
+    with engine.begin() as connection:
+        MetaRow.__table__.create(connection)
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        upgrade(connection, _chain(tmp_path))
+        connection.commit()
+    assert _committed(engine) == (["t2"], FORMATS["t2"], True)
+    engine.dispose()
