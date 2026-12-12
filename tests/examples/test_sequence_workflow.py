@@ -178,19 +178,26 @@ def _settle_a_proposed_frame(rig: Rig) -> None:
 
 
 @pytest.mark.parametrize(
-    ("change", "status", "code", "review"),
+    ("change", "status", "code", "review", "moved"),
     [
-        (_move_the_pin, 409, "PROPOSAL_STALE", ["stale", "stale"]),
-        (_settle_a_proposed_frame, 409, "PROPOSAL_STALE", ["stale", "pending"]),
-        (_delete_the_seed, 404, "ANNOTATION_NOT_FOUND", ["stale", "stale"]),
+        (_move_the_pin, 409, "PROPOSAL_STALE", ["stale", "stale"], {}),
+        (
+            _settle_a_proposed_frame,
+            409,
+            "PROPOSAL_STALE",
+            ["stale", "pending"],
+            {4: "review_pending"},
+        ),
+        (_delete_the_seed, 404, "ANNOTATION_NOT_FOUND", ["stale", "stale"], {3: "unannotated"}),
     ],
     ids=["pin-moved", "frame-settled", "seed-deleted"],
 )
 def test_a_change_between_propose_and_accept_writes_nothing(
-    rig: Rig, change: Any, status: int, code: str, review: list[str]
+    rig: Rig, change: Any, status: int, code: str, review: list[str], moved: dict[int, str]
 ) -> None:
     proposed = rig.finished()["proposals"]
     selection = {"origin": proposed["origin"], "proposals": proposed["proposals"]}
+    initial = workspace_state(rig)["progress"]
     change(rig)
     before = workspace_state(rig)
 
@@ -201,6 +208,11 @@ def test_a_change_between_propose_and_accept_writes_nothing(
     assert [one["status"] for one in reviewed.json()["proposals"]] == review
     _refused(accepted, status, code)
     assert workspace_state(rig) == before
+    expected = {
+        asset: (job, moved.get(rig.world.assets.index(asset), progress))
+        for asset, (job, progress) in initial.items()
+    }
+    assert before["progress"] == expected
 
 
 def test_one_edited_proposal_refuses_the_whole_selection(rig: Rig) -> None:
