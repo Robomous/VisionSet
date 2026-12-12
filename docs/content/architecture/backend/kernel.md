@@ -48,7 +48,7 @@ service against an object literal.
 | [`domain/`](../../../../src/visionset/kernel/domain/) | pydantic models, the transition tables, the capability tables | Pure values. Imports nothing from the rest of the kernel. |
 | [`ports/`](../../../../src/visionset/kernel/ports/) | `Protocol` declarations | Signatures name domain types and standard-library types. Nothing else. |
 | [`services/`](../../../../src/visionset/kernel/services/) | workspace operations and use cases | Services use an open `WorkspaceService` to reach its ports. |
-| [`adapters/`](../../../../src/visionset/kernel/adapters/) | SQLite, the filesystem, Pillow, the standard-library scan reader | Adapters implement the storage and processing protocols. |
+| [`adapters/`](../../../../src/visionset/kernel/adapters/) | SQLite, the filesystem, Pillow, the standard-library scan reader | Adapters implement the storage and processing protocols. The [dialect boundary](../../persistence.md#dialect-boundary) admits SQLite only. |
 
 ## The purity contract
 
