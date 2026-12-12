@@ -124,6 +124,8 @@ def test_list_providers_publishes_the_curated_catalog(root: Path) -> None:
             "access_url",
             "runtime",
             "admission",
+            "weights_cache",
+            "bytes_needed",
         }
         assert set(entry["admission"]) == {"state", "reason"}
         assert set(entry["runtime"]) == {"supported", "code", "reason"}

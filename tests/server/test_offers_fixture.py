@@ -4,9 +4,11 @@ Regenerate it with `uv run python tests/server/test_offers_fixture.py`.
 """
 
 import json
+import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from unittest import mock
 
 from visionset.inference import runtime
 from visionset.inference.registry import registered
@@ -16,6 +18,7 @@ from visionset.kernel.domain.inference import (
     InferenceConnection,
     Precision,
 )
+from visionset.server import inference_models
 from visionset.server.inference_models import ConnectionOut, ProviderOut
 
 FIXTURE = Path(__file__).parents[2] / "frontend/ui-core/src/testing/serverOffers.fixture.json"
@@ -40,7 +43,11 @@ def build() -> str:
         devices=("cpu",),
     )
     drivers = registered().providers.values()
-    providers = [ProviderOut.of(driver, profile) for driver in drivers]
+    # A cache reading depends on the runtime installed and on what was downloaded,
+    # and this fixture is rebuilt in environments with and without the runtime. It
+    # records the installation that cannot look, whose fields serialize as null.
+    with mock.patch.object(inference_models, "curated_cache_of", return_value=None):
+        providers = [ProviderOut.of(driver, profile) for driver in drivers]
     sam_revision = next(
         entry.model_revision
         for driver in drivers
@@ -96,6 +103,12 @@ def test_the_committed_offers_fixture_is_what_the_server_serializes() -> None:
     assert FIXTURE.read_text() == build(), (
         "regenerate with: uv run python tests/server/test_offers_fixture.py"
     )
+
+
+def test_the_fixture_builds_identically_without_the_hub_client() -> None:
+    absent = {name: None for name in ("huggingface_hub", "huggingface_hub.constants")}
+    with mock.patch.dict(sys.modules, absent):
+        assert FIXTURE.read_text() == build()
 
 
 if __name__ == "__main__":

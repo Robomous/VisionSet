@@ -217,6 +217,7 @@ from visionset.inference.weights import (
     ConnectionReading,
     DownloadSizes,
     HuggingFaceWeights,
+    curated_cache_of,
     download,
     download_size,
     fetch_weights,
@@ -407,6 +408,7 @@ __all__ = [
     "unsupported_prompt_message",
     "read_connection",
     "read_connections",
+    "curated_cache_of",
     "weights_cache_of",
     "with_families",
 ]

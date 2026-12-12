@@ -559,7 +559,7 @@ export const checkRuntimeDecisionOut: Check<Schemas["RuntimeDecisionOut"]> =
   /*#__PURE__*/ object({ "code": [true, either([isString, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "supported": [true, isBoolean] } as const);
 
 export const checkCuratedModelOut: Check<Schemas["CuratedModelOut"]> =
-  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "admission": [true, checkAdmissionOut], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut] } as const);
+  /*#__PURE__*/ object({ "access_note": [true, either([isString, isNull] as const)], "access_url": [true, either([isString, isNull] as const)], "admission": [true, checkAdmissionOut], "bytes_needed": [true, either([isInteger, isNull] as const)], "capability": [true, isString], "family": [true, isString], "hint": [true, isString], "model_id": [true, isString], "model_revision": [true, isString], "provider_id": [true, isString], "runtime": [true, checkRuntimeDecisionOut], "weights_cache": [true, either([checkWeightsCacheOut, isNull] as const)] } as const);
 
 export const checkProviderOut: Check<Schemas["ProviderOut"]> =
   /*#__PURE__*/ object({ "curated": [true, arrayOf(checkCuratedModelOut)], "families": [true, mapOf(isString)], "offers": [false, mapOf(arrayOf(checkOfferOut))], "provider_id": [true, isString], "runtime": [true, mapOf(checkRuntimeDecisionOut)] } as const);

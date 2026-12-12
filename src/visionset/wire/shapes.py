@@ -1285,6 +1285,16 @@ class Admission(TypedDict):
 
 
 @closed
+class WeightsCache(TypedDict):
+    status: str
+    files_expected: int | None
+    files_missing: int
+    files_damaged: int
+    bytes_cached: int
+    bytes_total: int | None
+
+
+@closed
 class CuratedModel(TypedDict):
     provider_id: str
     model_id: str
@@ -1296,6 +1306,8 @@ class CuratedModel(TypedDict):
     access_url: str | None
     runtime: RuntimeDecision
     admission: Admission
+    weights_cache: WeightsCache | None
+    bytes_needed: int | None
 
 
 @closed
@@ -1810,16 +1822,6 @@ class IntegrityCheck(TypedDict):
     files_total: int | None
     error: str | None
     error_code: str | None
-
-
-@closed
-class WeightsCache(TypedDict):
-    status: str
-    files_expected: int | None
-    files_missing: int
-    files_damaged: int
-    bytes_cached: int
-    bytes_total: int | None
 
 
 @closed

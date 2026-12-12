@@ -313,6 +313,7 @@ damage verdict")]
     Status["WeightsCache
 available · unverified · incomplete · missing · damaged"]
     Wire["ConnectionOut.weights_cache
+CuratedModelOut.weights_cache
 REST · CLI · MCP · browser"]
     Setup["fetch_weights
 pre- and post-condition"]
@@ -335,6 +336,13 @@ pre- and post-condition"]
   which the in-tree drivers delegate to `HuggingFaceWeights`). It changes no
   `allowed_actions`: a client labels the status, it does not derive legality
   from it.
+- **The catalog reads through the same entry point.** `weights.curated_cache_of`
+  asks the driver that declares a curated entry for the `inventory` a
+  connection on that pair would get, so `CuratedModelOut.weights_cache` (REST)
+  and `visionset.wire`'s curated entry (MCP, CLI) cannot disagree with the
+  connection created from it. `WeightsCache.bytes_needed` derives what a set-up
+  would still fetch. The work per entry is bounded by its revision's listed
+  files; nothing walks the rest of the cache, and nothing reaches the network.
 - **Set-up is gated on the same reading.** Offline, `fetch_weights` refuses a
   snapshot the evidence shows partial (`WeightsIncomplete`) or cannot list
   (`WeightsUnverifiable`) before anything runs; after any transfer it refuses

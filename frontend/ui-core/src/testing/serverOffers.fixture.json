@@ -98,6 +98,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "small \u2014 640 px input, COCO only, the fastest D-FINE here",
@@ -108,7 +109,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -117,6 +119,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "medium \u2014 640 px input, COCO only",
@@ -127,7 +130,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -136,6 +140,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "large \u2014 640 px input, COCO only",
@@ -146,7 +151,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -155,6 +161,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "d_fine",
           "hint": "xlarge \u2014 640 px input, COCO only, the most accurate D-FINE here",
@@ -165,7 +172,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -201,6 +209,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "text_detect",
           "family": "grounding-dino",
           "hint": "tiny \u2014 fastest, comfortable on a CPU",
@@ -211,7 +220,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -220,6 +230,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "text_detect",
           "family": "grounding-dino",
           "hint": "base \u2014 more accurate, wants a GPU",
@@ -230,7 +241,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -340,6 +352,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "text_detect",
           "family": "owlv2",
           "hint": "OWLv2 base \u2014 960 px padded input, open-vocabulary boxes from class names",
@@ -350,7 +363,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -359,6 +373,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "text_detect",
           "family": "owlvit",
           "hint": "OWL-ViT base \u2014 768 px input, the faster and less accurate open-vocabulary boxes",
@@ -369,7 +384,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -421,6 +437,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "nano \u2014 384 px input, the fastest COCO detector here",
@@ -431,7 +448,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -440,6 +458,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "small \u2014 512 px input",
@@ -450,7 +469,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -459,6 +479,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "medium \u2014 576 px input",
@@ -469,7 +490,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -478,6 +500,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr",
           "hint": "large \u2014 704 px input, the most accurate COCO detector here",
@@ -488,7 +511,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -497,6 +521,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg nano \u2014 312 px input, the fastest COCO instance masks here",
@@ -507,7 +532,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -516,6 +542,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg small \u2014 384 px input",
@@ -526,7 +553,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -535,6 +563,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg medium \u2014 432 px input",
@@ -545,7 +574,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -554,6 +584,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg large \u2014 504 px input",
@@ -564,7 +595,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -573,6 +605,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg xlarge \u2014 624 px input",
@@ -583,7 +616,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -592,6 +626,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "rf_detr.RfDetrForInstanceSegmentation",
           "hint": "seg 2xlarge \u2014 768 px input, the most accurate COCO instance masks here",
@@ -602,7 +637,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -654,6 +690,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "box_suggest",
           "family": "rtmpose",
           "hint": "medium \u2014 17 COCO body keypoints per person box, 256x192 input, ONNX Runtime",
@@ -664,7 +701,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -700,6 +738,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam",
           "hint": "SlimSAM \u2014 about 39 MB, the lightest point model here",
@@ -710,7 +749,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -719,6 +759,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "tiny \u2014 fastest, comfortable on a CPU",
@@ -729,7 +770,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -738,6 +780,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "small \u2014 a little more accurate, still light",
@@ -748,7 +791,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -757,6 +801,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "base-plus \u2014 the balanced default",
@@ -767,7 +812,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -776,6 +822,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam2_video",
           "hint": "large \u2014 the most accurate, wants a GPU",
@@ -786,7 +833,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": "Meta publishes these weights under the SAM License and grants access by request. Ask for it, then set HF_TOKEN before downloading.",
@@ -795,6 +843,7 @@
             "reason": "restricted: weights_license",
             "state": "denied"
           },
+          "bytes_needed": null,
           "capability": "point_suggest",
           "family": "sam3_video",
           "hint": "wants a GPU",
@@ -805,7 +854,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -945,6 +995,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "text_detect",
           "family": "siglip",
           "hint": "base \u2014 224 px input, zero-shot whole-image tags from class names",
@@ -955,7 +1006,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -1081,6 +1133,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "unprompted",
           "family": "tipsv2_dpt",
           "hint": "TIPSv2 B/14 DPT \u2014 metric depth in metres, trained indoors on NYU Depth V2 (0-10 m)",
@@ -1091,7 +1144,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {
@@ -1125,6 +1179,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "upernet.UperNetForSemanticSegmentation",
           "hint": "ConvNeXt tiny \u2014 512 px input, ADE20K's 150 scene classes as exclusive masks",
@@ -1135,7 +1190,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         },
         {
           "access_note": null,
@@ -1144,6 +1200,7 @@
             "reason": null,
             "state": "admitted"
           },
+          "bytes_needed": null,
           "capability": "class_list",
           "family": "upernet.UperNetForSemanticSegmentation",
           "hint": "ConvNeXt base \u2014 512 px input, the more accurate ADE20K semantic masks here",
@@ -1154,7 +1211,8 @@
             "code": null,
             "reason": null,
             "supported": true
-          }
+          },
+          "weights_cache": null
         }
       ],
       "families": {

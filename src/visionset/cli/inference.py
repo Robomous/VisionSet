@@ -64,7 +64,7 @@ inference_app = typer.Typer(
     no_args_is_help=True,
 )
 
-_PROVIDER_COLUMNS: Final = ("PROVIDER", "FAMILIES", "MODEL", "RUNTIME", "HINT")
+_PROVIDER_COLUMNS: Final = ("PROVIDER", "FAMILIES", "MODEL", "RUNTIME", "CACHE", "HINT")
 _SHORT_REVISION: Final = 12
 _GATED: Final = "[gated] "
 
@@ -288,21 +288,41 @@ def inference_size(
     typer.echo(str(size.total_bytes))
 
 
+def _cache_phrase(entry: shapes.CuratedModel) -> str:
+    """The shared-cache status, and what a set-up would still fetch where that is known."""
+    cache = entry["weights_cache"]
+    if cache is None:
+        return "-"
+    needed = entry["bytes_needed"]
+    if needed is None or needed == 0:
+        return cache["status"]
+    return f"{cache['status']} ({needed} bytes to fetch)"
+
+
 def _provider_rows(
     providers: list[shapes.Provider],
-) -> list[tuple[str, str, str, str, str]]:
+) -> list[tuple[str, str, str, str, str, str]]:
     """One row per curated model; a driver that curates nothing still gets its own row."""
-    rows: list[tuple[str, str, str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str, str]] = []
     for one in providers:
         families = ", ".join(f"{name}->{kind}" for name, kind in one["families"].items())
         if not one["curated"]:
-            rows.append((one["provider_id"], families, "-", "-", ""))
+            rows.append((one["provider_id"], families, "-", "-", "-", ""))
         for entry in one["curated"]:
             gate = _GATED if entry["access_note"] else ""
             model = f"{entry['model_id']}@{entry['model_revision'][:_SHORT_REVISION]}"
             verdict = entry["runtime"]
             runtime = "ok" if verdict["supported"] else str(verdict["code"])
-            rows.append((one["provider_id"], families, model, runtime, f"{gate}{entry['hint']}"))
+            rows.append(
+                (
+                    one["provider_id"],
+                    families,
+                    model,
+                    runtime,
+                    _cache_phrase(entry),
+                    f"{gate}{entry['hint']}",
+                )
+            )
     return rows
 
 
@@ -397,6 +417,11 @@ def inference_providers(
     The RUNTIME column is ``ok`` or the code a local run of that model would be
     refused with on this machine; the reasons, and this machine's runtime profile,
     are printed on stderr. ``--json`` carries both under ``runtime``.
+
+    The CACHE column is what the shared Hugging Face cache already holds of each
+    pinned revision (``available``, ``unverified``, ``incomplete``, ``missing`` or
+    ``damaged``) and the bytes a set-up would still fetch, read offline; ``--json``
+    carries ``weights_cache`` and ``bytes_needed`` on each entry.
 
     Devices are not probed unless ``--probe-devices`` is given, because that imports
     the local runtime and asks the GPU driver. The probe lists the ids a connection's

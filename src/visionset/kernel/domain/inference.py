@@ -759,6 +759,19 @@ class WeightsCache(BaseModel):
     #: The revision's size where local evidence states it, else ``None``.
     bytes_total: int | None = Field(default=None, ge=0)
 
+    @property
+    def bytes_needed(self) -> int | None:
+        """Bytes a set-up would still fetch, or ``None`` where local evidence cannot say.
+
+        ``None`` for a damaged snapshot too: a repair re-fetches files whose
+        published sizes the verdict does not record.
+        """
+        if self.status is WeightsAvailability.AVAILABLE:
+            return 0
+        if self.status is WeightsAvailability.DAMAGED or self.bytes_total is None:
+            return None
+        return max(self.bytes_total - self.bytes_cached, 0)
+
 
 COMMIT_PATTERN: Final = re.compile(r"^[0-9a-f]{40}$")
 """What a curated revision must be: a whole commit, in lower-case hex.

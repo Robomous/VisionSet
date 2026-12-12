@@ -32,6 +32,7 @@ from visionset.inference.registry import Discovery
 from visionset.inference.weights import (
     HuggingFaceWeights,
     _model_missing,
+    curated_cache_of,
     download,
     weights_source_for,
 )
@@ -44,6 +45,7 @@ from visionset.kernel.domain import (
     InferenceConnection,
     ModelCapability,
     ServedFamily,
+    WeightsCache,
 )
 from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
@@ -653,6 +655,31 @@ def test_a_missing_hub_client_names_the_install_command(tmp_path: Path) -> None:
     with pytest.raises(LocalInferenceUnavailable) as raised:
         download(made)
     assert "pip install --upgrade visionset" in str(raised.value)
+
+
+def test_a_catalog_entry_reads_as_null_where_the_hub_client_cannot_import(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Offering:
+        provider_id = "acme"
+        families = {
+            "acme_seg": ServedFamily(
+                capability=ModelCapability.POINT_SUGGEST,
+                produces=frozenset({GeometryType.POLYGON}),
+            )
+        }
+        curated = (
+            CuratedModel(
+                model_id="acme/segmenter", model_revision="a" * 40, family="acme_seg", hint="x"
+            ),
+        )
+
+        def inventory(self, connection: InferenceConnection) -> WeightsCache:
+            return HuggingFaceWeights().inventory(connection)
+
+    for name in ("huggingface_hub", "huggingface_hub.constants"):
+        monkeypatch.setitem(sys.modules, name, None)
+    assert curated_cache_of(Offering(), Offering.curated[0]) is None  # type: ignore[arg-type]
 
 
 def test_a_download_failure_arrives_in_the_kernels_vocabulary(

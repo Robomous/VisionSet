@@ -45,6 +45,8 @@ function entry(overrides: Partial<CuratedEntry> = {}): CuratedEntry {
     access_url: null,
     admission: { state: "admitted", reason: null },
     runtime: { supported: true, code: null, reason: null },
+    weights_cache: null,
+    bytes_needed: null,
     ...overrides,
   };
 }
