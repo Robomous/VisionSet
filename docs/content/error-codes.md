@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-179 codes, alphabetical.
+183 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -105,6 +105,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `INVALID_PARTITION` | 422 | The proposed segments are not an exact partition of the batch. |  |  |
 | `INVALID_SCHEMA` | 422 | A proposed schema version is not a valid schema. |  |  |
 | `INVALID_SEQUENCE_RANGE` | 422 | A sequence range does not start and end at held positions, or covers too many. |  |  |
+| `INVALID_SEQUENCE_REQUEST` | 422 | A sequence request is not one source's ordered frames, seeded on them. |  |  |
 | `INVALID_TRANSITION` | 409 | A state machine was asked to make a move that is not in its table. |  |  |
 | `JOB_FINISHED` | 409 | Work was attempted on a job that has already been completed. |  |  |
 | `JOB_NOT_COMPLETE` | 409 | A job was told to complete while one of its assets is still unsettled. | Every asset of the job must be annotated or skipped first: list what is left with `next_pending_assets`, settle each with `add_annotations` or `set_asset_progress`, then call `complete_job` again. |  |
@@ -153,6 +154,9 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `SCHEMA_NOT_FOUND` | 404 | The project has no schema at all, or not the version that was asked for. | Publish a first schema version with `create_schema_version` (or `set_schema_draft` then `publish_schema_draft`), then retry. |  |
 | `SCHEMA_VERSION_CONFLICT` | 409 | Two writers raced for the same next version number, and this one lost. |  |  |
 | `SEGMENTER_ANSWER_MISALIGNED` | 500 | A segmenter answered a box prompt without exactly one segment per box. |  |  |
+| `SEQUENCE_ANSWER_MISALIGNED` | 500 | A sequence session answered out of step with its frames. |  |  |
+| `SEQUENCE_LIMIT_EXCEEDED` | 422 | A sequence request carries more frames or seeds than one session may hold; send fewer. |  |  |
+| `SEQUENCE_SESSION_UNSUPPORTED` | 422 | The connection's runner opens no sequence session; use one that does. |  |  |
 | `SEQUENCE_SPLIT_REFUSED` | 409 | A recipe grouping by sequence cannot cut this release without leaking or emptying a fold. |  |  |
 | `SOURCE_NOT_FOUND` | 404 | A source id does not belong to the project or workspace it was used in. |  |  |
 | `SOURCE_NOT_SEQUENCE` | 422 | A track was asked of a source that is not a sequence. |  |  |

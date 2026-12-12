@@ -129,6 +129,7 @@ from visionset.kernel import (
     InvalidPartition,
     InvalidSchema,
     InvalidSequenceRange,
+    InvalidSequenceRequest,
     InvalidTransition,
     JobFinished,
     JobNotComplete,
@@ -177,6 +178,9 @@ from visionset.kernel import (
     SchemaNotFound,
     SchemaVersionConflict,
     SegmenterAnswerMisaligned,
+    SequenceAnswerMisaligned,
+    SequenceLimitExceeded,
+    SequenceSessionUnsupported,
     SequenceSplitRefused,
     SourceNotFound,
     SourceNotSequence,
@@ -636,6 +640,9 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     TrackingModeUnsupported: _Http(422),
     # A range whose ends are not held positions, or one too long. 422: the body is wrong.
     InvalidSequenceRange: _Http(422),
+    SequenceSessionUnsupported: _Http(422),
+    InvalidSequenceRequest: _Http(422),
+    SequenceLimitExceeded: _Http(422),
     # A tracking run read before it succeeded. 409: right request, wrong moment.
     TrackProposalsNotReady: _Http(409),
     # One connection named as both stages of a pipeline. 422: the body is what is
@@ -682,6 +689,7 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     SegmenterAnswerMisaligned: _Http(500),
     # The same contract break for a pose estimator: one pose per box, one point per joint.
     PoseAnswerMisaligned: _Http(500),
+    SequenceAnswerMisaligned: _Http(500),
     # Deployment conditions, not client errors, and neither is transient — the
     # only licence for a 503 in the kernel is WorkspaceBusy's "transient, unlike
     # WorkspaceCorrupt … where corruption gets a hard failure".

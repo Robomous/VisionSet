@@ -784,6 +784,17 @@ from visionset.kernel.domain.segmentation import (
     Mask,
     SegmentedMask,
 )
+from visionset.kernel.domain.sequence_session import (
+    MAX_SEQUENCE_FRAMES,
+    MAX_SEQUENCE_SEEDS,
+    OccurrencePrediction,
+    PropagatedRegion,
+    SeedGeometry,
+    SequenceFrame,
+    SequenceLimits,
+    SequenceRequest,
+    SequenceSeed,
+)
 from visionset.kernel.domain.settings import (
     ExecutorStatus,
     ExecutorVariable,
@@ -1402,6 +1413,15 @@ __all__ = [
     "TrackProposalOrigin",
     "TrackProposalSet",
     "TrackingMode",
+    "MAX_SEQUENCE_FRAMES",
+    "MAX_SEQUENCE_SEEDS",
+    "OccurrencePrediction",
+    "PropagatedRegion",
+    "SeedGeometry",
+    "SequenceFrame",
+    "SequenceLimits",
+    "SequenceRequest",
+    "SequenceSeed",
     "associate",
     "box_iou",
     "occurrences_in",

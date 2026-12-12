@@ -2093,6 +2093,22 @@ class InvalidSequenceRange(VisionSetError):
     """
 
 
+class SequenceSessionUnsupported(VisionSetError):
+    """The connection's runner opens no sequence session; use one that does."""
+
+
+class InvalidSequenceRequest(VisionSetError):
+    """A sequence request is not one source's ordered frames, seeded on them."""
+
+
+class SequenceLimitExceeded(VisionSetError):
+    """A sequence request carries more frames or seeds than one session may hold; send fewer."""
+
+
+class SequenceAnswerMisaligned(VisionSetError):
+    """A sequence session answered out of step with its frames."""
+
+
 class KeyframesNotInterpolable(VisionSetError):
     """Two keyframes carry geometry that cannot be interpolated into each other.
 

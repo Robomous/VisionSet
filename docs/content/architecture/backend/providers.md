@@ -149,6 +149,17 @@ implies - `point_suggest` a
 both prompts builds one runner satisfying both ports, and answers each prompt only in the shapes
 of the offers asked that way.
 
+A runner may also satisfy
+[`SequenceSegmenter`](../../../../src/visionset/kernel/ports/sequence_segmenter.py): it opens a
+bounded session over one source's frame occurrences, carries box or mask seeds from reviewed
+frames through them, and yields one `OccurrencePrediction` per frame in position order. No offer
+declares it; a caller negotiates it with `isinstance` through `require_sequence_segmenter`, and a
+runner without it is refused with `SEQUENCE_SESSION_UNSUPPORTED`. A session holds nothing until
+entered, releases everything when its `with` block ends on any path, takes a thread-safe
+cooperative `cancel()` and a `reset()`, and writes nothing. The full contract is in
+[A sequence session carries reviewed seeds through frames](inference.md#a-sequence-session-carries-reviewed-seeds-through-frames);
+satisfying the port does not admit a model to the path.
+
 **`WeightsSource`** is optional, and a driver whose model runs somewhere else simply is not one:
 
 | Method | What it is |

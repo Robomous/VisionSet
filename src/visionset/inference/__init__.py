@@ -185,6 +185,7 @@ from visionset.inference.registry import (
 from visionset.inference.rfdetr_provider import RfDetrDetector, RfDetrProvider, RfDetrSegmenter
 from visionset.inference.rtmpose_provider import RtmPoseEstimator, RtmPoseProvider
 from visionset.inference.sam_provider import LocalSamProvider, SamProvider
+from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
 from visionset.inference.siglip_provider import SiglipClassifier, SiglipProvider
 from visionset.inference.stub_provider import (
     STUB_FAMILY,
@@ -376,6 +377,8 @@ __all__ = [
     "TrackingPlan",
     "propose_pipeline",
     "propose_pose_pipeline",
+    "propagate_sequence",
+    "require_sequence_segmenter",
     "require_one_second_stage",
     "resolve_offers",
     "resolved_for",

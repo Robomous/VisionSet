@@ -545,9 +545,9 @@ blockers are concrete:
 - The locked `transformers` (5.26.0) has `Sam2VideoModel` with `propagate_in_video_iterator`.
   The driver deliberately loads the same checkpoints into `Sam2Model`, the single-image class,
   because `Sam2VideoModel.forward` takes an inference session and a frame index, not an image.
-- The `ModelProvider` port has no sequence prompt. A request names image targets and a point,
-  box, text or class prompt. Seeding a propagation from a reviewed keyframe's mask, and
-  receiving one mask per later frame, needs a new port method and a new driver path.
+- No admitted driver opens a sequence session. The port exists - see
+  [A sequence session carries reviewed seeds through frames](#a-sequence-session-carries-reviewed-seeds-through-frames) -
+  but no driver path serves it on the SAM 2.1 checkpoints.
 - A video session holds every frame's features on the device. No memory budget, parity check or
   admission evidence exists for that path on the admitted SAM 2.1 checkpoints. Admission is per
   runtime path, so the existing point-prompt verdict does not carry over.
@@ -771,6 +771,37 @@ run early is `TRACK_PROPOSALS_NOT_READY`. Acceptance refusals are `PROPOSAL_MISM
 `PROPOSAL_STALE`, `ASSET_NOT_WRITABLE`, `ASSET_NOT_JUDGED` and the write gate's. Not supported:
 mask propagation, seeding from an existing track or keyframe, extending an existing track,
 interpolation, and suppressing a detector's duplicate boxes.
+
+## A sequence session carries reviewed seeds through frames
+
+A single-image port cannot say *carry this object forward*, so propagation is a separate port,
+[`SequenceSegmenter`](../../../../src/visionset/kernel/ports/sequence_segmenter.py), beside
+`ModelProvider` and `PointSegmenter` rather than a widening of either. The single-image ports
+and every shipped runner are unchanged.
+
+- **Request.** A `SequenceRequest` is one source's `FrameOccurrence` values in strictly
+  increasing position, each with its bytes and pixel size, and one or more `SequenceSeed`
+  values: an object id, the occurrence it is placed on, a label, and a box or a whole-frame mask
+  in asset pixels. An object may be seeded on several frames, once on each. The request carries
+  `SequenceLimits`, at most `MAX_SEQUENCE_FRAMES` (the tracking run's 300) frames and
+  `MAX_SEQUENCE_SEEDS` (32) seeds. It refuses on construction, before anything loads:
+  `INVALID_SEQUENCE_REQUEST` (empty, unordered, repeated, two sources, a seed off the run or
+  repeated on a frame), `SEQUENCE_LIMIT_EXCEEDED`, and `PROMPT_POINT_OUT_OF_BOUNDS` for a seed
+  box past its frame or a seed mask of another size.
+- **Session.** `open_session(request)` returns a session that holds nothing until entered.
+  Inside the `with` block, `propagate()` yields one `OccurrencePrediction` per frame in
+  position order, each stamped with `model_ref`, about seeded objects only; `reset()` drops
+  what propagation accumulated and lifts a cancellation; `cancel()` is cooperative,
+  idempotent and the one method safe from another thread. Leaving the block releases
+  everything on every path - normal end, cancellation, or an exception on either side.
+- **Negotiation.** No offer and no `ModelCapability` implies a session. A caller narrows the
+  built `Runner` with `require_sequence_segmenter`, which refuses a single-image runner with
+  `SEQUENCE_SESSION_UNSUPPORTED`. `propagate_sequence` owns the session's lifetime, cancels it
+  when its `should_stop` says so, and refuses an answer out of order, missing, repeated or
+  about an unseeded object with `SEQUENCE_ANSWER_MISALIGNED`.
+- **Proposals only.** Answers are values; nothing on this path writes or edits an annotation,
+  and a seed is read, never changed. Admitting a driver to this path is a separate runtime
+  admission; until one is admitted, `mask_propagation` stays refused.
 
 ## A detector's boxes prompt a pose model, and both stages are named
 

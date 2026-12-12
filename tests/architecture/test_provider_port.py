@@ -36,6 +36,7 @@ from visionset.kernel.ports import (
     keypoint_estimator,
     model_provider,
     point_segmenter,
+    sequence_segmenter,
     text_recognizer,
 )
 from visionset.kernel.ports import provider as provider_port
@@ -88,6 +89,7 @@ def test_this_port_is_not_swept_as_a_model_port() -> None:
         "keypoint_estimator",
         "model_provider",
         "point_segmenter",
+        "sequence_segmenter",
         "text_recognizer",
     }
     assert PORT not in set(model_ports.PORTS.values())
@@ -116,6 +118,7 @@ def test_building_answers_with_one_of_the_runner_ports() -> None:
         keypoint_estimator.KeypointEstimator,
         depth_estimator.DepthEstimator,
         text_recognizer.TextRecognizer,
+        sequence_segmenter.SequenceSegmenter,
     }
 
 

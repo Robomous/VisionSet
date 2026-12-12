@@ -41,13 +41,16 @@ from visionset.kernel.domain import (
     AssetPrediction,
     AssetRecognition,
     AssetSegmentation,
+    OccurrencePrediction,
     PredictionRequest,
+    SequenceRequest,
 )
 from visionset.kernel.ports import (
     depth_estimator,
     keypoint_estimator,
     model_provider,
     point_segmenter,
+    sequence_segmenter,
     text_recognizer,
 )
 
@@ -57,6 +60,7 @@ PORTS = {
     "keypoint_estimator": Path(keypoint_estimator.__file__),
     "depth_estimator": Path(depth_estimator.__file__),
     "text_recognizer": Path(text_recognizer.__file__),
+    "sequence_segmenter": Path(sequence_segmenter.__file__),
 }
 """Every port a model is asked through. A new one is added here, not exempted."""
 
@@ -172,6 +176,16 @@ def test_the_text_recognizer_takes_the_same_request_and_yields_texts_with_their_
     assert signature["return"] == Iterator[AssetRecognition]
 
 
+def test_the_sequence_segmenter_opens_a_session_that_yields_one_answer_per_frame() -> None:
+    """A whole ordered run is the request, and answers stream rather than arrive as a list."""
+    opened = get_type_hints(sequence_segmenter.SequenceSegmenter.open_session)
+    assert opened["request"] is SequenceRequest
+    assert opened["return"] is sequence_segmenter.SequenceSession
+    propagated = get_type_hints(sequence_segmenter.SequenceSession.propagate)
+    assert propagated["return"] == Iterator[OccurrencePrediction]
+    assert getattr(sequence_segmenter.SequenceSession, "_is_runtime_protocol", False)
+
+
 @pytest.mark.parametrize(
     "protocol",
     [
@@ -180,6 +194,7 @@ def test_the_text_recognizer_takes_the_same_request_and_yields_texts_with_their_
         keypoint_estimator.KeypointEstimator,
         depth_estimator.DepthEstimator,
         text_recognizer.TextRecognizer,
+        sequence_segmenter.SequenceSegmenter,
     ],
     ids=list(PORTS),
 )
