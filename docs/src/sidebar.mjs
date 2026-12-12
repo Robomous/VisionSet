@@ -97,6 +97,7 @@ export const sidebar = [
           { slug: "architecture/decisions/the-mcp-server-starts-without-a-workspace" },
           { slug: "architecture/decisions/a-report-is-published-by-the-person" },
           { slug: "architecture/decisions/a-workspace-backup-is-a-verified-directory" },
+          { slug: "architecture/decisions/a-workspace-database-has-one-revision-and-one-format" },
         ],
       },
     ],
