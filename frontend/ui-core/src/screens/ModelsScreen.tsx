@@ -583,37 +583,57 @@ export function ConnectionRow({
         ) : isLive(check) && check !== null ? (
           <IntegrityProgress check={check} />
         ) : (
-          <span className="flex min-w-0 items-center gap-2">
-            <StateBadge connection={connection} />
-            {admission !== undefined && admission.state !== "admitted" && (
-              // The New model list's badge, beside the state it never changes; the sheet has the reason.
-              <Badge variant="quiet" className="shrink-0" title={admissionSentence(admission)} data-testid="connection-admission" data-state={admission.state}>
-                {admissionLabel(admission.state)}
-              </Badge>
-            )}
-            {runtimeRefusal !== null ? (
-              // The New model list's refusal, beside the state it qualifies: a Ready
-              // model this machine cannot run is not ready here. The sheet has the sentence whole.
-              <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
-                <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
-                <span className="truncate">Not supported here</span>
-                <span className="sr-only">. {runtimeRefusal}</span>
-              </span>
-            ) : note !== null ? (
-              <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
-                {note}
-              </span>
-            ) : cache !== null && (
-              // Before set-up, what the shared cache already holds; the state beside it still says Not set up.
-              <CacheStanding status={cache.status} bytesNeeded={bytesNeeded} testId="connection-cache-standing" />
-            )}
-          </span>
+          <SetupStanding connection={connection} admission={admission} runtimeRefusal={runtimeRefusal} cache={cache} bytesNeeded={bytesNeeded} note={note} />
         )}
       </td>
       <td className="text-right">
         <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground/60 group-hover:text-foreground" />
       </td>
     </tr>
+  );
+}
+
+function SetupStanding({
+  connection,
+  admission,
+  runtimeRefusal,
+  cache,
+  bytesNeeded,
+  note,
+}: {
+  readonly connection: Connection;
+  readonly admission: Admission | undefined;
+  readonly runtimeRefusal: string | null;
+  readonly cache: NonNullable<Connection["weights_cache"]> | null;
+  readonly bytesNeeded: number | null;
+  readonly note: string | null;
+}): JSX.Element {
+  return (
+      <span className="flex min-w-0 items-center gap-2">
+        <StateBadge connection={connection} />
+        {admission !== undefined && admission.state !== "admitted" && (
+          // The New model list's badge, beside the state it never changes; the sheet has the reason.
+          <Badge variant="quiet" className="shrink-0" title={admissionSentence(admission)} data-testid="connection-admission" data-state={admission.state}>
+            {admissionLabel(admission.state)}
+          </Badge>
+        )}
+        {runtimeRefusal !== null ? (
+          // The New model list's refusal, beside the state it qualifies: a Ready
+          // model this machine cannot run is not ready here. The sheet has the sentence whole.
+          <span className="flex min-w-0 items-center gap-1 text-xs text-warning" title={runtimeRefusal} data-testid="connection-runtime-refusal">
+            <TriangleAlert aria-hidden="true" className="size-3.5 shrink-0" />
+            <span className="truncate">Not supported here</span>
+            <span className="sr-only">. {runtimeRefusal}</span>
+          </span>
+        ) : note !== null ? (
+          <span className="truncate text-xs text-destructive" data-testid="connection-failed-note">
+            {note}
+          </span>
+        ) : cache !== null && (
+          // Before set-up, what the shared cache already holds; the state beside it still says Not set up.
+          <CacheStanding status={cache.status} bytesNeeded={bytesNeeded} testId="connection-cache-standing" />
+        )}
+      </span>
   );
 }
 

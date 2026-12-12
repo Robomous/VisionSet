@@ -922,6 +922,33 @@ function ModelList({
   );
 }
 
+function ModelOffers({ entry, dim }: { readonly entry: OfferedEntry; readonly dim: string | false }): JSX.Element {
+  const denied = entryUnavailable(entry);
+  return (
+    <>
+      {offersOf(entry).length > 0 && denied !== null ? (
+        // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
+        <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
+          Would offer: {offersOf(entry).map(offerLabel).join(", ")}
+        </span>
+      ) : offersOf(entry).length > 0 && (
+        <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
+          {offersOf(entry).map((offer) => (
+            <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
+              {offerLabel(offer)}
+            </Badge>
+          ))}
+        </span>
+      )}
+      {(denied !== null || (!isAdmitted(entry) && entry.admission.reason !== null)) && (
+        <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
+          {denied !== null ? unavailableProse(denied) : admissionProse(entry.admission.state, entry.admission.reason)}
+        </span>
+      )}
+    </>
+  );
+}
+
 /** One offer: where it comes from, its id, whether it is gated, and what it is for. */
 function ModelRow({
   entry,
@@ -969,25 +996,7 @@ function ModelRow({
           <CacheStanding status={entry.weights_cache.status} bytesNeeded={entry.bytes_needed} testId="model-cache" />
         </span>
       )}
-      {offersOf(entry).length > 0 && denied !== null ? (
-        // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
-        <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
-          Would offer: {offersOf(entry).map(offerLabel).join(", ")}
-        </span>
-      ) : offersOf(entry).length > 0 && (
-        <span className={cn("flex flex-wrap gap-1", dim)} data-testid="model-tasks">
-          {offersOf(entry).map((offer) => (
-            <Badge key={`${offer.task}:${offer.prompt}`} variant="quiet">
-              {offerLabel(offer)}
-            </Badge>
-          ))}
-        </span>
-      )}
-      {(denied !== null || (!isAdmitted(entry) && entry.admission.reason !== null)) && (
-        <span className="text-xs text-muted-foreground" data-testid="model-admission-reason">
-          {denied !== null ? unavailableProse(denied) : admissionProse(entry.admission.state, entry.admission.reason)}
-        </span>
-      )}
+      <ModelOffers entry={entry} dim={dim} />
       {/* Still selectable: the refusal is about running it on this machine, and an
           http connection or manual labeling does not depend on that. */}
       {!entry.runtime.supported && entry.runtime.reason != null && (
