@@ -136,6 +136,9 @@ jobs:
       - name: Tracked file sizes
         run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_tracked_file_sizes.py
 
+      - name: No bundled model weights
+        run: uvx --with pytest pytest -p no:cacheprovider tests/architecture/test_no_bundled_weights.py
+
       # On a pull request it also refuses a CHANGELOG edit outside release preparation, which
       # needs the base commit's tree beside the shallow merge commit; see CONTRIBUTING.md.
       - name: Release-note fragments
@@ -928,6 +931,11 @@ jobs:
       - name: Verify the distribution against its checksums
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
+
+      # Reports, never fails: the ceiling itself is `tests/packaging`'s to enforce.
+      - name: Report the wheel size against its ceiling
+        continue-on-error: true
+        run: python3 scripts/wheel_size_report.py dist/*.whl
 
       # The dev environment and the clean venvs `tests/packaging` builds leave the
       # inference runtime out: they prove the wheel installs and serves, and the

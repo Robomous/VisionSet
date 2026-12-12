@@ -1166,7 +1166,8 @@ def pre_label(
     supersedes those labels with this run's answer, one frame per transaction.
     A frame anyone edited, confirmed or skipped in this batch is never touched,
     flagged or not, and neither is one in the dataset or confirmed in another
-    batch (``PreLabelOutcome.assets_protected``). A frame the model now finds
+    batch (``PreLabelOutcome.assets_protected``); so is a bare frame another
+    open batch holds confirmed, even on a run that does not replace. A frame the model now finds
     nothing on loses its stale labels and reads untouched again;
     ``PreLabelOutcome.annotations_replaced`` says how many labels went.
 
@@ -1549,7 +1550,7 @@ def _targets(
     replace_model_labels: bool,
 ) -> tuple[tuple[tuple[UUID, bool], ...], int]:
     """Every ``(asset, replacing)`` this run will reach, in a stable order, and
-    how many ``pre_labeled`` frames it passes over as confirmed.
+    how many frames it passes over as confirmed in another batch.
 
     Read off the job's own progress rather than off its batch's membership: a
     batch of any size is partitioned into several jobs, and only the one asked
@@ -1589,10 +1590,18 @@ def _targets(
             .intersection(replacing_ids)
             .union(confirmed_elsewhere(uow, job, batch_id, replacing_ids))
         )
+        fresh_ids = [
+            asset_id
+            for asset_id, replacing in candidates
+            if not replacing and not uow.annotations.list(asset_id)
+        ]
+        protected = protected.union(
+            confirmed_elsewhere(uow, job, batch_id, fresh_ids, first_write=True)
+        )
         targets = tuple(
             (asset_id, replacing)
             for asset_id, replacing in candidates
-            if (asset_id not in protected if replacing else not uow.annotations.list(asset_id))
+            if asset_id not in protected and (replacing or not uow.annotations.list(asset_id))
         )
         return targets, len(protected)
 

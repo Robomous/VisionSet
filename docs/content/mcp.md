@@ -569,7 +569,7 @@ ordinary error. REST answers the same launch `202` with one row per job.
 
 `pre_label_job` reports unmappable model labels as `regions_discarded`, mapped regions
 without overlap with a measured asset as `regions_out_of_bounds`, the model labels a replacing
-run superseded as `annotations_replaced`, the `pre_labeled` frames it passed over because
+run superseded as `annotations_replaced`, the frames it passed over (`pre_labeled` ones, and bare ones on any run) because
 another batch confirmed their labels or they are in the dataset as `assets_protected`, and the prompt it ran under as `plan` —
 `asked_classes` beside `excluded_classes` and `produces`, and `statistics.classes`, the annotations the run
 committed per class with geometry counts and the model's own, uncalibrated confidence (`known`,
