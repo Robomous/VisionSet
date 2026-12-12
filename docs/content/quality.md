@@ -189,8 +189,8 @@ Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the 
 ### What image signals cannot tell you
 
 - **Embedding outliers are not available.** Finding images unlike the rest of a dataset needs image
-  embeddings, which VisionSet does not compute yet (#1723). Until it does, no surface offers an
-  outlier or near-duplicate diagnostic, and no signal stands in for one.
+  embeddings. VisionSet stores them (#1769) but no outlier or near-duplicate diagnostic reads them
+  yet (#1723), and no signal stands in for one.
 - **Whether a signal matters.** A threshold is a number, not a judgment about the task.
 - **Local defects.** Every measurement is over the whole image, so a sharp background behind a
   blurred subject reads as sharp.
@@ -236,8 +236,8 @@ was produced.
   on its own.
 - **The reviewed labels themselves**, for duplicates. This needs no predictions.
 - **Embeddings are not available.** Finding a label whose crop looks unlike the rest of its class
-  needs image embeddings, which VisionSet does not compute yet (#1723). Until it does, no finding is
-  embedding-based and none stands in for one.
+  needs image embeddings. VisionSet stores them (#1769) but no finding reads them yet (#1723), so none
+  is embedding-based and none stands in for one.
 
 **What is reviewed.** Every label on a trunk member, except one whose job holds its asset at
 `unannotated`, `pre_labeled` or `skipped` (the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
