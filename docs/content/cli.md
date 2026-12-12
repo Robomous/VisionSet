@@ -905,16 +905,17 @@ inline, records its run under the id printed on stderr (`id` under `--json`), re
 on stderr, and writes nothing to the dataset. A request refused before running exits 1 with its
 code and records no run. `show` reads a run started by any surface; `cancel` stops one, queued or
 running in another process, through the queue's own cancel. Ctrl-C during `propose` cancels its
-own run; a second Ctrl-C interrupts it. A cancelled run keeps the answered frames' proposals, and
+own run; a second Ctrl-C interrupts it, settles the run `failed` and drops its proposals. A
+connection that cannot run here is refused before any run is recorded. A cancelled run keeps the answered frames' proposals, and
 `propose` then prints the run and exits 1.
 
 `review` and `accept` take a `propose` or `show` `--json` document, or `-` for stdin, and the
 proposals in it unchanged. `review` answers each proposal's `pending`, `accepted`, `rejected` or
 `stale` status and writes nothing; `--rejected` ids are yours and never stored. `accept` stores
 the document's proposals, or the `--only` ones, as reviewed labels, all or none; one already
-stored counts in `already_accepted`. Neither is run by `propose`. An edited proposal exits 1 with
-`PROPOSAL_MISMATCH`, one whose seed, pin, connection or frame moved since with `PROPOSAL_STALE`,
-and a document of another job or an `--only` id not in it exits 2.
+stored counts in `already_accepted`. Neither is run by `propose`. An edited proposal or a document of
+another job exits 1 with `PROPOSAL_MISMATCH`, one whose seed, pin, connection or frame moved since
+with `PROPOSAL_STALE`, and an `--only` id not in the document exits 2.
 
 ### `visionset dataset`
 

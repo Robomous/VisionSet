@@ -344,18 +344,32 @@ def test_accept_refuses_a_document_of_another_job_or_selection(
 ) -> None:
     document = _document(tmp_path, payload(root, *_propose_argv(world)))
 
-    other_job = run(root, "sequence", "accept", world.jobs[0], document)
+    other_job = _refusal(root, "sequence", "accept", world.jobs[0], document)
     not_there = run(root, "sequence", "accept", _job(world), document, "--only", str(uuid4()))
 
-    assert other_job.exit_code == 2 and "proposed for job" in usage_error(other_job)
+    assert other_job["code"] == "PROPOSAL_MISMATCH"
     assert not_there.exit_code == 2 and "not in the document" in usage_error(not_there)
     assert _labels(root, world, 4, 5) == []
 
 
+def test_an_unparseable_origin_is_a_mismatch_not_a_usage_error(
+    root: Path, world: TrackWorld, tmp_path: Path
+) -> None:
+    proposed = payload(root, *_propose_argv(world))
+    proposed["proposals"]["origin"]["start"] = -1
+    document = _document(tmp_path, proposed)
+
+    assert _refusal(root, "sequence", "accept", _job(world), document)["code"] == (
+        "PROPOSAL_MISMATCH"
+    )
+
+
 def test_accept_never_runs_implicitly(root: Path, world: TrackWorld) -> None:
+    frames = (3, 4, 5)
+    before = _labels(root, world, *frames)
+
     payload(root, *_propose_argv(world))
 
-    result = run(root, "sequence", "accept", _job(world))
-
-    assert result.exit_code == 2
-    assert _labels(root, world, 4, 5) == []
+    assert _labels(root, world, *frames) == before
+    assert run(root, "sequence", "accept", _job(world)).exit_code == 2
+    assert _labels(root, world, *frames) == before

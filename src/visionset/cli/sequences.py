@@ -19,9 +19,8 @@ from typing import Annotated, Any, Final
 from uuid import UUID
 
 import typer
-from pydantic import ValidationError
 
-from visionset.cli._errors import domain_errors, validation_summary
+from visionset.cli._errors import domain_errors
 from visionset.cli._interrupt import interrupt_cancels
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
@@ -126,7 +125,7 @@ def sequence_propose(
             "Cancelling at the next frame; the proposals answered so far are kept. "
             "Press Ctrl-C again to interrupt now."
         ) as should_stop:
-            run_id, result = record_sequence_run(
+            run = record_sequence_run(
                 service,
                 request,
                 on_recorded=lambda run_id: note(f"Sequence run {run_id}."),
@@ -135,11 +134,10 @@ def sequence_propose(
                 ),
                 should_stop=should_stop,
             )
-        run = SequenceLabeling(service).run(job, run_id)
     _print_run(run, json_out=json_out)
-    if result.outcome is SequenceOutcome.CANCELLED:
+    if run.result is not None and run.result.outcome is SequenceOutcome.CANCELLED:
         note(
-            f"Cancelled: {result.unanswered} frame(s) unanswered; "
+            f"Cancelled: {run.result.unanswered} frame(s) unanswered; "
             "the answered frames' proposals are kept."
         )
         raise typer.Exit(code=EXIT_CANCELLED)
@@ -188,7 +186,7 @@ def sequence_review(
     workspace: WorkspaceOption = None,
 ) -> None:
     """Read each proposal's status: pending, accepted, rejected or stale. Writes nothing."""
-    origin, proposals = _selected(job, source, only)
+    origin, proposals = _selected(source, only)
     with opened_workspace(workspace) as service:
         states = SequenceLabeling(service).review(
             {"job_id": job, "origin": origin, "proposals": proposals, "rejected": rejected or []}
@@ -215,7 +213,7 @@ def sequence_accept(
     One made against a seed, a schema pin, a connection or a frame that has since
     changed is refused as stale; one already stored is not written twice.
     """
-    origin, proposals = _selected(job, source, only)
+    origin, proposals = _selected(source, only)
     with opened_workspace(workspace) as service:
         accepted = SequenceLabeling(service).accept(
             {"job_id": job, "origin": origin, "proposals": proposals}
@@ -260,7 +258,7 @@ def _print_run(run: SequenceRun, *, json_out: bool) -> None:
 
 
 def _selected(
-    job: UUID, source: str, only: list[UUID] | None
+    source: str, only: list[UUID] | None
 ) -> tuple[PropagationOrigin, list[PropagationProposal]]:
     try:
         text = sys.stdin.read() if source == "-" else Path(source).read_text(encoding="utf-8")
@@ -275,13 +273,9 @@ def _selected(
     try:
         origin = wire_sequence.origin_from(held.get("origin") or {})
         proposals = wire_sequence.proposals_from(held["proposals"])
-    except ValidationError as exc:
-        raise typer.BadParameter(validation_summary(exc)) from exc
-    except InvalidSequenceRange as exc:
+    except (ValueError, InvalidSequenceRange) as exc:
         with domain_errors():
             raise ProposalMismatch(f"the proposals do not parse as proposed: {exc}") from None
-    except ValueError as exc:
-        raise typer.BadParameter(str(exc)) from exc
     if only is not None:
         wanted = set(only)
         proposals = [one for one in proposals if one.id in wanted]
@@ -290,6 +284,4 @@ def _selected(
             raise typer.BadParameter(
                 f"not in the document: {', '.join(sorted(str(one) for one in missing))}"
             )
-    if origin.job_id != job:
-        raise typer.BadParameter(f"the document was proposed for job {origin.job_id}, not {job}")
     return origin, proposals
