@@ -126,8 +126,8 @@ answer. The differences are transport only.
   the CLI) and a required `direction`, and block until the run ends, reporting frames done on
   stderr or as MCP progress. The run is recorded as the same `annotation.sequence_proposal`
   background job REST queues, written `running` by the calling process, so its id reads back
-  with `sequence show` or `get_sequence_run`, and over REST. A request refused before running
-  records no run.
+  with `sequence show` or `get_sequence_run`, and over REST. A request refused before running,
+  including one on a connection not set up to run here, records no run.
 - **Cancellation keeps the answered frames.** `sequence cancel` asks any run to stop, queued
   over REST or running inline in another process, through the queue's own cancel. On the CLI,
   Ctrl-C during `sequence propose` does the same for its own run; on MCP, cancelling the

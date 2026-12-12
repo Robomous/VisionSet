@@ -28,7 +28,7 @@ from tests.surfaces.families.tracks import _detector, _done, _failed, _id, _is_r
 
 import visionset.inference.propagation as propagation_module
 from visionset.inference import SequenceLabeling, keyframe_propose_request, record_sequence_run
-from visionset.kernel.domain import SEQUENCE_PROPOSAL_JOB_TYPE, BackgroundJobSpec
+from visionset.kernel.domain import SEQUENCE_PROPOSAL_JOB_TYPE, BackgroundJobSpec, ConnectionType
 from visionset.kernel.services import InferenceConnectionService, WorkspaceService
 from visionset.wire import sequence as wire_sequence
 
@@ -63,8 +63,25 @@ def _proposed(world: World) -> None:
     _detector(world)
     request = _request(world)
     with WorkspaceService.open(world.root) as workspace:
-        run, _ = record_sequence_run(workspace, request, pool=Pool())  # type: ignore[arg-type]
-    world.named["run"] = run
+        run = record_sequence_run(workspace, request, pool=Pool())  # type: ignore[arg-type]
+    world.named["run"] = run.id
+
+
+def _unasked(world: World) -> None:
+    """Beside the set-up connection, an ``http`` one whose endpoint was never asked."""
+    _detector(world)
+    with WorkspaceService.open(world.root) as workspace:
+        world.named["unasked"] = (
+            InferenceConnectionService(workspace)
+            .create(
+                "unasked",
+                connection_type=ConnectionType.HTTP,
+                model_id="acme/video",
+                model_revision="r1",
+                endpoint_url="http://localhost:9",
+            )
+            .id
+        )
 
 
 def _queued(world: World) -> None:
@@ -383,6 +400,20 @@ SCENARIOS: tuple[Scenario, ...] = (
         refusal="INFERENCE_CONNECTION_NOT_FOUND",
     ),
     _scenario(
+        "propose-connection-not-set-up",
+        "sequence_propose",
+        _propose(connection="unasked"),
+        prepare=_unasked,
+        refusal="INFERENCE_CONNECTION_NOT_SET_UP",
+    ),
+    _scenario(
+        "propose-no-seed-connection-not-set-up",
+        "sequence_propose",
+        _propose(connection="unasked", seeds=[]),
+        prepare=_unasked,
+        refusal="INFERENCE_CONNECTION_NOT_SET_UP",
+    ),
+    _scenario(
         "run",
         "sequence_run",
         {"job": JOB, "run": "run"},
@@ -452,6 +483,13 @@ SCENARIOS: tuple[Scenario, ...] = (
         "accept-edited",
         "sequence_accept",
         {"job": JOB, "run": "run", "edit": "confidence"},
+        prepare=_proposed,
+        refusal="PROPOSAL_MISMATCH",
+    ),
+    _scenario(
+        "accept-other-job",
+        "sequence_accept",
+        {"job": "job-a", "run": "run", "edit": None},
         prepare=_proposed,
         refusal="PROPOSAL_MISMATCH",
     ),
