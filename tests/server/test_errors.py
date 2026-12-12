@@ -189,6 +189,8 @@ EXPECTED: dict[str, tuple[int, str]] = {
     "DepthNotFound": (404, "DEPTH_NOT_FOUND"),
     "DepthResolutionMismatch": (422, "DEPTH_RESOLUTION_MISMATCH"),
     "DepthWouldReplaceSupplied": (409, "DEPTH_WOULD_REPLACE_SUPPLIED"),
+    "EmbeddingInvalid": (422, "EMBEDDING_INVALID"),
+    "EmbeddingNotFound": (404, "EMBEDDING_NOT_FOUND"),
     # 422 — the payload itself is wrong
     "AnnotationNotFromModel": (422, "ANNOTATION_NOT_FROM_MODEL"),
     "InvalidName": (422, "INVALID_NAME"),

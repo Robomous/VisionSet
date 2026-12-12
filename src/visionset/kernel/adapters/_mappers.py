@@ -58,6 +58,7 @@ from visionset.kernel.domain import (
     DatasetChange,
     DatasetMember,
     DepthOrigin,
+    EmbeddingSubjectKind,
     FrameOccurrence,
     Geometry,
     ImageFormat,
@@ -78,6 +79,7 @@ from visionset.kernel.domain import (
     SourceKind,
     SplitRecipe,
     StagedFrame,
+    StoredEmbedding,
     TaskGroup,
     Token,
     Track,
@@ -891,6 +893,39 @@ def asset_depth_to_domain(row: Any) -> AssetDepth:
         max_depth_m=row.max_depth_m,
         source=row.source,
         origin=DepthOrigin(row.origin),
+        created_at=datetime.fromisoformat(row.created_at),
+    )
+
+
+def stored_embedding_to_row(embedding: StoredEmbedding) -> t.AssetEmbeddingRow:
+    """Hand-written for ``created_at``, for the reason ``_schema_to_row`` gives."""
+    return t.AssetEmbeddingRow(
+        key=embedding.key,
+        asset_id=embedding.asset_id,
+        kind=embedding.kind.value,
+        annotation_id=embedding.annotation_id,
+        occurrence_id=embedding.occurrence_id,
+        model_id=embedding.model_id,
+        revision=embedding.revision,
+        preprocessing_hash=embedding.preprocessing_hash,
+        dimension=embedding.dimension,
+        content_hash=embedding.content_hash,
+        created_at=embedding.created_at.isoformat(),
+    )
+
+
+def stored_embedding_to_domain(row: Any) -> StoredEmbedding:
+    return StoredEmbedding(
+        key=row.key,
+        kind=EmbeddingSubjectKind(row.kind),
+        asset_id=row.asset_id,
+        annotation_id=row.annotation_id,
+        occurrence_id=row.occurrence_id,
+        model_id=row.model_id,
+        revision=row.revision,
+        preprocessing_hash=row.preprocessing_hash,
+        dimension=row.dimension,
+        content_hash=row.content_hash,
         created_at=datetime.fromisoformat(row.created_at),
     )
 

@@ -42,7 +42,7 @@ def _drafts(
 
 
 def test_the_format_version_is_thirty_eight() -> None:
-    assert FORMAT_VERSION == 38
+    assert FORMAT_VERSION == 39
 
 
 def test_a_draft_round_trips_with_its_half_typed_classes_intact(tmp_path: Path) -> None:

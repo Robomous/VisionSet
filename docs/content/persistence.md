@@ -222,11 +222,12 @@ MIGRATIONS: list[Migration] = [
     Migration(version=36, name="asset_depth", upgrade=_add_asset_depth),
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
     Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
+    Migration(version=39, name="asset_embedding", upgrade=_add_asset_embedding),
 ]
-FORMAT_VERSION: int = MIGRATIONS[-1].version  # 38
+FORMAT_VERSION: int = MIGRATIONS[-1].version  # 39
 ```
 
-**Generation 1 is the baseline, and the thirty-seven entries after it are ordinary migrations.** An
+**Generation 1 is the baseline, and the thirty-eight entries after it are ordinary migrations.** An
 earlier numbering got this schema to its present shape before 0.0.1b3 and was collapsed into
 generation 1: `_tables.py` **is** generation 1, a fresh database is created directly at it, and
 the three rules below are in force for every entry appended after it. 0.0.1b1 and 0.0.1b2 were
@@ -369,6 +370,15 @@ configuration
 per label, so it is stored inline rather than shared like `inference_id`. It backfills nothing:
 the seeds and configuration a label was derived with were never stored, so NULL, read as not
 recorded, is the truth for every existing row, and no release manifest carries it.
+Migration 39 creates `asset_embedding` whole and backfills nothing: no earlier generation stored an
+embedding. A row is the descriptor of one stored vector of an asset or of a region of it, identified
+by `(key, asset_id)` and cascading from the asset (within one project an asset's content hash is
+unique, so two assets share a key only across projects), with the optional `annotation_id` and
+`occurrence_id` of a region, the model's id, revision and preprocessing hash, the dimension, and a
+`content_hash` that names the vector in the blob store, so a workspace verify and a backup count
+that blob as referenced. Rows are only ever added: a vector whose key stops matching is stale and
+stays listed
+([the decision](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the
 tests no longer do either. A downgrade is a compatibility promise and a promise is owed

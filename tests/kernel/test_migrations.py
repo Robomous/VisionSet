@@ -2127,3 +2127,50 @@ def test_a_generation_36_file_records_each_depth_map_origin_from_its_source(
         ).scalar_one()
     assert lidar == "measured"
     again.close()
+
+
+def test_a_generation_38_file_gains_an_empty_embedding_table_and_keeps_its_rows(
+    tmp_path: Path,
+) -> None:
+    fresh = SqliteMetadataStore(tmp_path / "fresh.db")
+    fresh.initialize()
+    expected = _schema(fresh)
+    fresh.close()
+
+    old = tmp_path / "old.db"
+    store = SqliteMetadataStore(old)
+    store.initialize()
+    asset_id = uuid4().hex
+    with store.engine.begin() as connection:
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        connection.execute(
+            text(
+                "insert into asset_depth (asset_id, content_hash, width, height,"
+                " valid_pixel_count, min_depth_m, max_depth_m, source, origin, created_at)"
+                " values (:a, :h, 2, 2, 0, null, null, null, 'imported',"
+                " '2026-12-10T00:00:00+00:00')"
+            ),
+            {"a": asset_id, "h": "d" * 64},
+        )
+        connection.execute(text("DROP TABLE asset_embedding"))
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
+    store.close()
+
+    migrated = SqliteMetadataStore(old)
+    migrated.initialize()
+    assert MIGRATIONS[38].name == "asset_embedding"
+    assert FORMAT_VERSION == 39
+    assert migrated.format_version == 39
+    assert _schema(migrated) == expected
+    with migrated.engine.connect() as connection:
+        assert connection.execute(text("select count(*) from asset_embedding")).scalar_one() == 0
+        kept = connection.execute(text("select asset_id from asset_depth")).scalar_one()
+    assert kept == asset_id
+    migrated.close()
+
+    with SqliteMetadataStore(old).engine.begin() as connection:
+        connection.execute(text(f"UPDATE {META_TABLE} SET format_version = 37"))
+    again = SqliteMetadataStore(old)
+    again.initialize()
+    assert _schema(again) == expected
+    again.close()

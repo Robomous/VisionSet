@@ -25,6 +25,7 @@ _BLOB_COLUMNS: Final = (
     (t.ReleaseRow.__tablename__, ("manifest_hash",)),
     (t.VideoImportFrameRow.__tablename__, ("content_hash", "thumbnail_hash")),
     (t.AssetDepthRow.__tablename__, ("content_hash",)),
+    (t.AssetEmbeddingRow.__tablename__, ("content_hash",)),
 )
 
 _ACTION: Final = "writing a backup"

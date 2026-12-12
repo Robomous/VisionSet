@@ -8,6 +8,7 @@ from visionset.kernel.ports.auth_provider import AuthProvider
 from visionset.kernel.ports.blob_store import BlobStore
 from visionset.kernel.ports.database_archive import DatabaseArchive
 from visionset.kernel.ports.depth_estimator import DepthEstimator
+from visionset.kernel.ports.embedding_provider import EmbeddingProvider
 from visionset.kernel.ports.event_bus import EventBus
 from visionset.kernel.ports.exporter import (
     ContentReader,
@@ -30,6 +31,7 @@ from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
 from visionset.kernel.ports.metadata_store import (
     UNINITIALIZED,
     AssetDepthRepository,
+    EmbeddingRepository,
     MetadataStore,
     Repository,
     UnitOfWork,
@@ -71,6 +73,7 @@ __all__ = [
     "BlobStore",
     "DatabaseArchive",
     "DepthEstimator",
+    "EmbeddingProvider",
     "EventBus",
     "ContentReader",
     "Exporter",
@@ -96,6 +99,7 @@ __all__ = [
     "ProgressReporter",
     "Provider",
     "AssetDepthRepository",
+    "EmbeddingRepository",
     "Repository",
     "Runner",
     "SequenceSegmenter",

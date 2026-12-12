@@ -80,6 +80,12 @@ browser runs. They were written together, and they are easiest to read in this o
 | --- | --- |
 | [A depth map is a per-asset raster, not an annotation](a-depth-map-is-a-per-asset-raster-not-an-annotation.md) | Depth is one dense metric raster per image asset, in metres along the sensor's forward axis, with non-finite pixels as the invalid value; it is never an annotation, a geometry kind or a modality. It is stored, shown, imported, exported and augmented nearest-neighbour; a quantising export asks consent, and only a checkpoint shown to be metric may estimate one. |
 
+## Dataset embeddings
+
+| Page | The rule |
+| --- | --- |
+| [Dataset embeddings are server-side vectors keyed by content](dataset-embeddings-are-server-side-vectors-keyed-by-content.md) | The server may persist a vector per asset or region, keyed by content hash, region identity and model identity, so only changed subjects are recomputed; it is additive, never a label, and separate from the browser worker's tensor. |
+
 ## Tracking across frames
 
 | Page | The rule |
