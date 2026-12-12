@@ -30,6 +30,8 @@ from visionset.kernel.domain import (
     Dataset,
     DatasetChange,
     DatasetMember,
+    ExampleBankEntry,
+    ExamplePolarity,
     FrameOccurrence,
     InferenceConnection,
     IngestJob,
@@ -136,6 +138,36 @@ class EmbeddingRepository(Protocol):
 
     def put(self, embedding: StoredEmbedding) -> StoredEmbedding:
         """Store the descriptor; one already stored under the same key and asset is kept as is."""
+        ...
+
+
+class ExampleBankRepository(Protocol):
+    """The entries of the class example banks, addressed by ``(project, schema_version, class)``.
+
+    No update: an entry is added once and removed explicitly. Entries cascade from the
+    project only, so an entry whose label, frame or asset is gone stays to be reported.
+    """
+
+    def entries(
+        self, project_id: UUID, schema_version: int, label_class: str
+    ) -> list[ExampleBankEntry]:
+        """Every entry of the bank, positives first, each in source, position and key order."""
+        ...
+
+    def add(self, project_id: UUID, entry: ExampleBankEntry) -> bool:
+        """Store the entry; ``False`` and nothing written when its key is already held."""
+        ...
+
+    def remove(
+        self,
+        project_id: UUID,
+        schema_version: int,
+        label_class: str,
+        polarity: ExamplePolarity,
+        occurrence_id: UUID,
+        entry_key: str,
+    ) -> bool:
+        """Delete one entry by its key; ``False`` when it was not there."""
         ...
 
 
@@ -249,6 +281,11 @@ class UnitOfWork(Protocol):
     @property
     def embeddings(self) -> EmbeddingRepository:
         """Each asset's stored embedding descriptors. Cascades from the asset."""
+        ...
+
+    @property
+    def example_banks(self) -> ExampleBankRepository:
+        """The class example banks' entries. Cascades from the project."""
         ...
 
     @property

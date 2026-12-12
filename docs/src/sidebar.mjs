@@ -88,6 +88,7 @@ export const sidebar = [
           { slug: "architecture/decisions/three-dimensional-labels-are-calibrated-image-labels" },
           { slug: "architecture/decisions/a-depth-map-is-a-per-asset-raster-not-an-annotation" },
           { slug: "architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content" },
+          { slug: "architecture/decisions/a-class-example-bank-holds-references-never-copies" },
           { slug: "architecture/decisions/a-track-observes-frame-occurrences" },
           { slug: "architecture/decisions/a-sequence-split-cuts-contiguous-blocks" },
           { slug: "architecture/decisions/a-server-decoder-is-an-optional-system-program" },

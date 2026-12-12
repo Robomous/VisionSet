@@ -16,7 +16,7 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-187 codes, alphabetical.
+190 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
@@ -49,6 +49,7 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `CALIBRATION_MISSING` | 409 | A 3D label or a ray depth map was offered for an asset with nothing to read it against. |  |  |
 | `CALIBRATION_NOT_APPLICABLE` | 409 | A camera calibration was stated for something that has no camera intrinsics. |  |  |
 | `CALIBRATION_RESOLUTION_MISMATCH` | 422 | A calibration was measured at a resolution the asset it would apply to does not have. |  |  |
+| `CLASS_EXAMPLE_BANK_FULL` | 409 | A class example bank already holds the most positives or negatives it may. |  |  |
 | `CONFIRMATION_REQUIRED` | 409 | A destructive operation was called without ``confirm=True``. |  | `confirm` |
 | `CONSTRAINT_VIOLATED` | 500 | The store refused a write that broke one of its constraints. |  |  |
 | `CORRUPT_MEDIA` | 422 | An accepted format whose bytes will not decode. |  |  |
@@ -67,6 +68,8 @@ and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md
 | `EMPTY_RELEASE` | 409 | Publication was asked for on a dataset with nothing in it. | Nothing is in the dataset yet. Promote a completed batch with `promote_batch` (or `complete_batch` with `promote=true`), then publish. |  |
 | `ENTITY_ALREADY_EXISTS` | 500 | An insert collided with an existing primary key. |  |  |
 | `ENTITY_NOT_FOUND` | 500 | An operation addressed an entity id that is not in the store. |  |  |
+| `EXAMPLE_BANK_STALE` | 409 | A snapshot of a class example bank was asked while an entry's evidence has moved. |  |  |
+| `EXAMPLE_NOT_ELIGIBLE` | 409 | An example cannot be banked: no confirmation stands on its frame, or it is of another class. |  |  |
 | `EXPORT_BUDGET_EXCEEDED` | 409 | An export that runs a recipe would write more than its budget allows. | Lower variants_per_asset in the recipe, or raise VISIONSET_EXPORT_MAX_FILES or VISIONSET_EXPORT_MAX_BYTES. |  |
 | `EXPORT_BUDGET_INVALID` | 500 | ``VISIONSET_EXPORT_MAX_FILES`` or ``VISIONSET_EXPORT_MAX_BYTES`` is not a positive integer. |  |  |
 | `EXPORT_DESTINATION_NOT_EMPTY` | 409 | The export directory already holds files, and the caller has not said that is fine. | Choose an empty --out, or re-run with --allow-non-empty to write beside what is there. | `allow_non_empty` |

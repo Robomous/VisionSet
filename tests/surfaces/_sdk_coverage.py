@@ -82,6 +82,8 @@ _EMBEDDING_READS_STAY_IN_PROCESS = (
     "that serves descriptors only"
 )
 
+_EXAMPLE_BANK_NO_ADAPTER_YET = "no REST, CLI or MCP surface carries class example banks yet (#1748)"
+
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
     "AnnotationService": _service(
         {
@@ -176,6 +178,12 @@ SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
             "list": _EMBEDDING_READS_STAY_IN_PROCESS,
             "read": _EMBEDDING_READS_STAY_IN_PROCESS,
         },
+    ),
+    "ExampleBankService": _service(
+        only={
+            name: _EXAMPLE_BANK_NO_ADAPTER_YET
+            for name in ("add", "bank", "check", "remove", "snapshot")
+        }
     ),
     "ImportService": _service({"commit": "import_dataset", "inspect": "inspect_import"}),
     "InferenceConnectionService": _service(

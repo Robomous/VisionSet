@@ -856,6 +856,15 @@ def _add_asset_embedding(connection: Connection) -> None:
     Base.metadata.tables["asset_embedding"].create(connection, checkfirst=True)
 
 
+def _add_class_example_bank_entry(connection: Connection) -> None:
+    """``class_example_bank_entry``: the entries of each class example bank.
+
+    Created whole and empty, migration 36's kind. **Nothing to backfill**: no
+    earlier generation kept a bank of examples.
+    """
+    Base.metadata.tables["class_example_bank_entry"].create(connection, checkfirst=True)
+
+
 #: A source a model's estimate was attached with: ``<model_id>@<revision>``, the
 #: revision a 40-character commit hash. Every estimate written before origins
 #: were recorded carried one, and nothing else wrote one by itself.
@@ -950,6 +959,7 @@ MIGRATIONS: list[Migration] = [
     Migration(version=37, name="depth_origin", upgrade=_add_depth_origin),
     Migration(version=38, name="annotation_derivation", upgrade=_add_annotation_derivation),
     Migration(version=39, name="asset_embedding", upgrade=_add_asset_embedding),
+    Migration(version=40, name="class_example_bank_entry", upgrade=_add_class_example_bank_entry),
 ]
 
 FORMAT_VERSION: int = MIGRATIONS[-1].version

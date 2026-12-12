@@ -267,6 +267,16 @@ from visionset.kernel.domain.example import (
     example_set_revision,
     negative_revision,
 )
+from visionset.kernel.domain.example_bank import (
+    MAX_BANK_NEGATIVES,
+    MAX_BANK_POSITIVES,
+    BankEmbeddingRef,
+    ExampleBank,
+    ExampleBankCheck,
+    ExampleBankEntry,
+    bank_entry_order,
+    example_bank_revision,
+)
 from visionset.kernel.domain.export_budget import (
     DEFAULT_EXPORT_BUDGET,
     DEFAULT_EXPORT_MAX_BYTES,
@@ -1563,6 +1573,14 @@ __all__ = [
     "edited_since_derived",
     "keyframe_seed",
     "stale_seeds",
+    "MAX_BANK_NEGATIVES",
+    "MAX_BANK_POSITIVES",
+    "BankEmbeddingRef",
+    "ExampleBank",
+    "ExampleBankCheck",
+    "ExampleBankEntry",
+    "bank_entry_order",
+    "example_bank_revision",
     "AnnotationExample",
     "ExampleChange",
     "ExampleChangeKind",

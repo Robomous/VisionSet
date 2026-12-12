@@ -43,6 +43,7 @@ from sqlalchemy.orm import Session
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.domain import (
     Annotation,
+    AnnotationExample,
     AnnotationJob,
     AnnotationSchema,
     Asset,
@@ -50,6 +51,7 @@ from visionset.kernel.domain import (
     AssetProgress,
     BackgroundJob,
     BackgroundJobState,
+    BankEmbeddingRef,
     Batch,
     Calibration,
     ConnectionSetupState,
@@ -59,6 +61,8 @@ from visionset.kernel.domain import (
     DatasetMember,
     DepthOrigin,
     EmbeddingSubjectKind,
+    ExampleBankEntry,
+    ExamplePolarity,
     FrameOccurrence,
     Geometry,
     ImageFormat,
@@ -927,6 +931,64 @@ def stored_embedding_to_domain(row: Any) -> StoredEmbedding:
         dimension=row.dimension,
         content_hash=row.content_hash,
         created_at=datetime.fromisoformat(row.created_at),
+    )
+
+
+def example_bank_entry_to_row(
+    project_id: UUID, entry: ExampleBankEntry
+) -> t.ClassExampleBankEntryRow:
+    example, embedding = entry.example, entry.embedding
+    _, entry_key = example.key
+    return t.ClassExampleBankEntryRow(
+        project_id=project_id,
+        schema_version=example.schema_version,
+        label_class=example.label_class,
+        polarity=example.polarity.value,
+        occurrence_id=example.occurrence_id,
+        entry_key=entry_key,
+        source_id=example.source_id,
+        position=example.position,
+        asset_id=example.asset_id,
+        annotation_id=example.annotation_id,
+        geometry=None if example.geometry is None else example.geometry.model_dump(mode="json"),
+        revision=example.revision,
+        asset_content_hash=entry.asset_content_hash,
+        embedding_key=None if embedding is None else embedding.key,
+        embedding_model_id=None if embedding is None else embedding.model_id,
+        embedding_revision=None if embedding is None else embedding.revision,
+        embedding_preprocessing_hash=None if embedding is None else embedding.preprocessing_hash,
+    )
+
+
+def example_bank_entry_to_domain(row: Any) -> ExampleBankEntry:
+    embedding = None
+    if row.embedding_key is not None:
+        embedding = BankEmbeddingRef(
+            key=row.embedding_key,
+            model_id=row.embedding_model_id,
+            revision=row.embedding_revision,
+            preprocessing_hash=row.embedding_preprocessing_hash,
+        )
+    geometry = (
+        None
+        if row.geometry is None
+        else _geometry_adapter.validate_python(row.geometry, context={STORED_CANONICAL: True})
+    )
+    return ExampleBankEntry(
+        example=AnnotationExample(
+            polarity=ExamplePolarity(row.polarity),
+            source_id=row.source_id,
+            occurrence_id=row.occurrence_id,
+            position=row.position,
+            asset_id=row.asset_id,
+            annotation_id=row.annotation_id,
+            label_class=row.label_class,
+            schema_version=row.schema_version,
+            geometry=geometry,
+            revision=row.revision,
+        ),
+        asset_content_hash=row.asset_content_hash,
+        embedding=embedding,
     )
 
 
