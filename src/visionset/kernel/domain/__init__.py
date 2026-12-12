@@ -189,6 +189,7 @@ from visionset.kernel.domain.derivation import (
     derived,
     edited_since_derived,
     keyframe_seed,
+    stale_seeds,
 )
 from visionset.kernel.domain.events import (
     AnnotationOperation,
@@ -654,7 +655,12 @@ from visionset.kernel.domain.project import (
     ProjectStats,
     ReleaseDigest,
 )
-from visionset.kernel.domain.proposal_review import ProposalStatus, ProposalVerdict
+from visionset.kernel.domain.proposal_review import (
+    ProposalStatus,
+    ProposalVerdict,
+    proposal_status,
+    stale_dependents,
+)
 from visionset.kernel.domain.proposals import (
     PROPOSAL_NAMESPACE,
     AcceptIntent,
@@ -1393,6 +1399,7 @@ __all__ = [
     "derived",
     "edited_since_derived",
     "keyframe_seed",
+    "stale_seeds",
     "AnnotationExample",
     "ExampleChange",
     "ExampleChangeKind",
@@ -1751,6 +1758,8 @@ __all__ = [
     "ProposalOrigin",
     "ProposalStatus",
     "ProposalVerdict",
+    "proposal_status",
+    "stale_dependents",
     "proposal_matches",
     "proposal_id",
     "ThumbnailBackfill",

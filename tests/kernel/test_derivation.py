@@ -21,10 +21,13 @@ from visionset.kernel.domain import (
     DerivationKind,
     DerivationSeed,
     InferenceProvenance,
+    ProposalStatus,
     annotation_revision,
     changed_seeds,
     derived,
     edited_since_derived,
+    proposal_status,
+    stale_dependents,
 )
 from visionset.kernel.services import AnnotationService, TrackService, WorkspaceService
 
@@ -303,3 +306,41 @@ def test_an_edit_cannot_attach_a_derivation(world: World) -> None:
 
     (stored,) = world.stored(clip.at(0).asset_id)
     assert stored.derivation is None
+
+
+def test_only_the_proposals_naming_an_edited_or_deleted_seed_are_stale() -> None:
+    shared, edited, deleted, untouched = (_label() for _ in range(4))
+
+    def seed_of(label: Annotation) -> DerivationSeed:
+        return _seed(annotation_id=label.id, revision=annotation_revision(label))
+
+    dependencies = {
+        "on_edited": (seed_of(shared), seed_of(edited)),
+        "on_deleted": (seed_of(deleted),),
+        "unaffected": (seed_of(shared), seed_of(untouched)),
+        "no_seeds": (),
+    }
+    ids = {name: uuid4() for name in dependencies}
+    current = {
+        label.id: label
+        for label in (shared, untouched, edited.model_copy(update={"geometry": START_BOX}))
+    }
+
+    stale = stale_dependents({ids[name]: seeds for name, seeds in dependencies.items()}, current)
+
+    assert stale == {ids["on_edited"], ids["on_deleted"]}
+
+
+@pytest.mark.parametrize(
+    ("accepted", "stale", "rejected", "status"),
+    [
+        (True, True, True, ProposalStatus.ACCEPTED),
+        (False, True, True, ProposalStatus.STALE),
+        (False, False, True, ProposalStatus.REJECTED),
+        (False, False, False, ProposalStatus.PENDING),
+    ],
+)
+def test_a_stored_label_wins_then_staleness_then_a_rejection(
+    accepted: bool, stale: bool, rejected: bool, status: ProposalStatus
+) -> None:
+    assert proposal_status(accepted=accepted, stale=stale, rejected=rejected) is status
