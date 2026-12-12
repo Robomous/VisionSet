@@ -12,6 +12,12 @@ writes nothing: a stored label is ``accepted``; a proposal whose origin or frame
 no longer holds is ``stale``; one the caller holds as rejected is ``rejected``;
 the rest are ``pending``.
 
+``plan_refresh`` reads a correction to a run's keyframes - a seed edited, deleted
+or added - and narrows a new plan to the occurrences it affects; ``refreshed``
+reruns nothing and is pure: it ranks the new answers and carries every other
+proposal under the new origin. ``superseded`` is what a run polls so it stops once
+a seed it was planned against moves.
+
 ``accept`` stores the selected proposals through ``add``, all or none, only if
 each is unchanged and still current. Seeds and every other stored label are never
 edited, replaced or deleted, and accepting the same proposal twice finds it there.
@@ -23,7 +29,7 @@ else.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from visionset.kernel.domain import (
@@ -46,6 +52,7 @@ from visionset.kernel.domain import (
     PropagationOrigin,
     PropagationProposal,
     PropagationProposalSet,
+    PropagationRefresh,
     ProposalStatus,
     ProposalVerdict,
     SeedGeometry,
@@ -53,8 +60,10 @@ from visionset.kernel.domain import (
     SkippedOccurrence,
     SourceKind,
     Task,
+    affected_occurrences,
     annotation_revision,
     derived,
+    edited_since_derived,
     keyframe_seed,
     occurrences_in,
     propagation_proposal_id,
@@ -88,6 +97,7 @@ from visionset.kernel.errors import (
 from visionset.kernel.ports import UnitOfWork
 from visionset.kernel.services._occurrence_judgment import (
     require_judged_asset,
+    require_keyframe_asset,
     require_keyframe_at_occurrence,
 )
 from visionset.kernel.services.annotation_service import AnnotationService
@@ -135,11 +145,26 @@ class PropagationPlan:
     #: Each frame asset's ``(width, height)``.
     sizes: Mapping[UUID, tuple[int, int]]
     skipped: tuple[SkippedOccurrence, ...]
+    #: Confirmed labels of the class in the range that are not seeds, ascending.
+    known: tuple[UUID, ...] = ()
 
     @property
     def running_seeds(self) -> tuple[Keyframe, ...]:
         """The seeds that reach at least one occurrence."""
         return tuple(seed for seed in self.seeds if self.reach[seed_object_id(seed)])
+
+
+@dataclass(frozen=True, slots=True)
+class PropagationRefreshPlan:
+    """A correction to a run's keyframes, resolved and refused before a model is built."""
+
+    #: The new seeds, with each seed's reach narrowed to the affected occurrences.
+    plan: PropagationPlan
+    model_ref: str
+    affected: tuple[FrameOccurrence, ...]
+    #: The old proposals outside the affected window that still stand.
+    carried: tuple[PropagationProposal, ...]
+    superseded: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -222,8 +247,12 @@ class PropagationService:
                 reach[object_id] = tuple(proposable)
             frames = _window(occurrences, ordered, reach)
             assets = _assets(uow, frames)
+            label_class = ordered[0].label_class
+            known = sorted(
+                {one.annotation_id for one in _others(uow, job, occurrences, label_class, ordered)},
+                key=str,
+            )
         schema = self._annotations.pinned_schema(batch)
-        label_class = ordered[0].label_class
         admits = next(
             (frozenset(one.geometries) for one in schema.classes if one.name == label_class),
             frozenset(),
@@ -243,6 +272,7 @@ class PropagationService:
             assets=assets,
             sizes={key: _size(asset) for key, asset in assets.items()},
             skipped=tuple(sorted(skipped.values(), key=lambda one: one.position)),
+            known=tuple(known),
         )
 
     @staticmethod
@@ -262,6 +292,7 @@ class PropagationService:
             model_revision=connection.model_revision,
             model_ref=model_ref,
             runtime=connection.recorded_runtime,
+            known=plan.known,
         )
 
     @staticmethod
@@ -337,6 +368,154 @@ class PropagationService:
             frames_run=len(answers),
         )
 
+    def superseded(self, plan: PropagationPlan) -> bool:
+        """Whether ``plan`` no longer holds: a seed is gone, moved or no longer judged, or a
+        label of the class confirmed since it was made changes where a seed reaches.
+
+        Raises:
+            JobNotFound: no such job in this workspace.
+            BatchNotInAnnotation: the job's batch is not open for annotation.
+        """
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            job = self._jobs.require_job(uow, plan.job_id)
+            batch = self._jobs.require_open_batch(uow, job)
+            try:
+                for seed in plan.seeds:
+                    _seed_label(
+                        uow, self._annotations, job, batch.project_id, plan.sequence.source_id, seed
+                    )
+                overtaken = _overtaken(
+                    uow,
+                    job,
+                    plan.sequence,
+                    plan.direction,
+                    plan.label_class,
+                    plan.seeds,
+                    plan.known,
+                )
+            except (*_SEED_GONE, InvalidSequenceRange):
+                return True
+        return any(one.id in overtaken for walk in plan.reach.values() for one in walk)
+
+    def plan_refresh(
+        self,
+        job_id: UUID,
+        origin: PropagationOrigin,
+        proposals: Sequence[PropagationProposal],
+        seeds: Sequence[Keyframe],
+    ) -> PropagationRefreshPlan:
+        """What rerunning ``origin`` after a correction asks; nothing is written.
+
+        ``seeds`` are the object's keyframes now, as :class:`KeyframeService` read
+        them after the correction, carried over the origin's range and direction.
+        The affected occurrences are those whose ranked seeds differ from the
+        origin's; each seed's reach is narrowed to them, so a session is asked only
+        from a seed that reaches one to the farthest it reaches. Of ``proposals``,
+        one already stored is left out, one at an unaffected occurrence its seed
+        still reaches is carried, and the rest are superseded.
+
+        Raises:
+            ProposalMismatch: ``origin`` names another job, or a proposal is not,
+                unchanged, one proposed against it.
+            KeyframeClassMismatch: the seeds are of another class than the origin's.
+            ProposalStale: the pinned version or the connection's model, revision
+                or driver moved since the origin was made, or the range no longer
+                holds one of the origin's seeds.
+            Every refusal of :meth:`plan` for ``seeds``.
+        """
+        distinct = _distinct(proposals)
+        _require_recognised(job_id, origin, distinct)
+        plan = self.plan(job_id, seeds, origin.sequence, origin.direction)
+        if plan.label_class != origin.label_class:
+            raise KeyframeClassMismatch(
+                f"the seeds are {plan.label_class!r} and the run was {origin.label_class!r}; "
+                "recompute one object, of one class"
+            )
+        if plan.schema_version != origin.schema_version:
+            raise ProposalStale(
+                f"the batch is pinned to schema version {plan.schema_version}, and the run was "
+                f"made against version {origin.schema_version}; propose again"
+            )
+        with self._workspace.unit_of_work() as uow:
+            uow.read_snapshot()
+            _require_model_current(uow, origin)
+            occurrences = occurrences_in(
+                uow.frame_occurrences.list(origin.sequence.source_id), origin.sequence
+            )
+            stored = _stored_ids(uow, distinct)
+        held = {one.id for one in occurrences}
+        if any(seed.occurrence_id not in held for seed in origin.seeds):
+            raise ProposalStale("the run's range no longer holds every seed it had; propose again")
+
+        affected = affected_occurrences(occurrences, origin.seeds, plan.seeds, origin.direction)
+        changed = {one.id for one in affected}
+        reach = {
+            key: tuple(one for one in walk if one.id in changed) for key, walk in plan.reach.items()
+        }
+        reachable = {
+            (seed.annotation_id, seed.occurrence_id): {
+                one.id for one in plan.reach[seed_object_id(seed)]
+            }
+            for seed in plan.seeds
+        }
+        carried: list[PropagationProposal] = []
+        superseded: list[UUID] = []
+        for proposal in distinct:
+            if proposal.id in stored:
+                continue
+            seed = (proposal.seed_annotation_id, proposal.seed_occurrence_id)
+            if proposal.occurrence_id not in changed and proposal.occurrence_id in reachable.get(
+                seed, set()
+            ):
+                carried.append(proposal)
+            else:
+                superseded.append(proposal.id)
+        return PropagationRefreshPlan(
+            plan=replace(plan, reach=reach, frames=_window(occurrences, plan.seeds, reach)),
+            model_ref=origin.model_ref,
+            affected=affected,
+            carried=tuple(carried),
+            superseded=tuple(superseded),
+        )
+
+    @classmethod
+    def refreshed(
+        cls,
+        refresh: PropagationRefreshPlan,
+        origin: PropagationOrigin,
+        answers: Sequence[OccurrencePrediction],
+    ) -> PropagationRefresh:
+        """The rerun's proposals and the carried ones, all against ``origin``; pure.
+
+        Raises:
+            ProposalStale: a proposal is carried and the rerun's model reference is not
+                the one the carried proposals were made by.
+        """
+        if refresh.carried and origin.model_ref != refresh.model_ref:
+            raise ProposalStale(
+                f"the connection now resolves to {origin.model_ref!r} and the run was made by "
+                f"{refresh.model_ref!r}, so the frames not rerun cannot keep their answers; "
+                "propose again"
+            )
+        fresh = cls.proposals(refresh.plan, origin, answers)
+        carried = {old.id: _reissued(origin, old) for old in refresh.carried}
+        return PropagationRefresh(
+            proposals=fresh.model_copy(
+                update={
+                    "proposals": tuple(
+                        sorted(
+                            (*fresh.proposals, *carried.values()),
+                            key=lambda one: (one.position, one.rank),
+                        )
+                    )
+                }
+            ),
+            affected=tuple(one.id for one in refresh.affected),
+            carried={old: new.id for old, new in carried.items()},
+            superseded=refresh.superseded,
+        )
+
     def accept(
         self,
         job_id: UUID,
@@ -403,8 +582,9 @@ class PropagationService:
             _require_in_reach(uow, origin, selected)
             stored = _stored_ids(uow, selected)
             fresh = [one for one in selected if one.id not in stored]
+            overtaken = _origin_overtaken(uow, job, origin) if fresh else set()
             for proposal in fresh:
-                _require_proposal_current(uow, job, origin, proposal)
+                _require_proposal_current(uow, job, origin, proposal, overtaken)
             labels = [_annotation(origin, one) for one in fresh]
             written = self._annotations.add_accepted_in(uow, job, batch, labels) if labels else []
 
@@ -463,9 +643,10 @@ class PropagationService:
             except _SEED_GONE:
                 pass
             else:
+                overtaken = _origin_overtaken(uow, job, origin)
                 for proposal in distinct:
                     try:
-                        _require_proposal_current(uow, job, origin, proposal)
+                        _require_proposal_current(uow, job, origin, proposal, overtaken)
                     except ProposalStale:
                         continue
                     current.add(proposal.id)
@@ -679,6 +860,10 @@ def _require_origin_current(
         )
     for seed in origin.seeds:
         _seed_label(uow, annotations, job, batch.project_id, origin.sequence.source_id, seed)
+    _require_model_current(uow, origin)
+
+
+def _require_model_current(uow: UnitOfWork, origin: PropagationOrigin) -> None:
     connection = uow.inference_connections.get(origin.connection_id)
     if connection is None:
         raise ProposalStale(
@@ -697,7 +882,11 @@ def _require_origin_current(
 
 
 def _require_proposal_current(
-    uow: UnitOfWork, job: AnnotationJob, origin: PropagationOrigin, proposal: PropagationProposal
+    uow: UnitOfWork,
+    job: AnnotationJob,
+    origin: PropagationOrigin,
+    proposal: PropagationProposal,
+    overtaken: set[UUID],
 ) -> None:
     occurrence = uow.frame_occurrences.get(proposal.occurrence_id)
     asset = uow.assets.get(proposal.asset_id)
@@ -716,6 +905,11 @@ def _require_proposal_current(
         raise ProposalStale(
             f"the frame at position {proposal.position} no longer takes a label in this job; "
             "propose again"
+        )
+    if proposal.occurrence_id in overtaken:
+        raise ProposalStale(
+            f"a label of {origin.label_class!r} confirmed since this run changes where its seeds "
+            f"reach at position {proposal.position}; recompute with the keyframes as they are now"
         )
     seeds = {seed.annotation_id for seed in origin.seeds}
     for label in uow.annotations.list(proposal.asset_id):
@@ -772,6 +966,97 @@ def _require_in_reach(
                 f"reaches {origin.direction.value} in positions {sequence.start}..{sequence.end}, "
                 "or claims a rank its seed does not hold there; propose again"
             )
+
+
+def _others(
+    uow: UnitOfWork,
+    job: AnnotationJob,
+    occurrences: Sequence[FrameOccurrence],
+    label_class: str,
+    seeds: Sequence[Keyframe],
+) -> list[Keyframe]:
+    """Confirmed labels of ``label_class`` at ``occurrences`` that are not ``seeds``.
+
+    A label propagated from one of the seeds and not edited since is the run's own
+    answer, not a correction, and is left out.
+    """
+    seed_ids = {seed.annotation_id for seed in seeds}
+    labels: dict[UUID, list[Annotation]] = {}
+    found: list[Keyframe] = []
+    for occurrence in occurrences:
+        try:
+            require_keyframe_asset(job, occurrence.asset_id)
+        except (AssetNotInJob, AssetNotJudged, AssetNotWritable):
+            continue
+        if occurrence.asset_id not in labels:
+            labels[occurrence.asset_id] = uow.annotations.list(occurrence.asset_id)
+        for label in labels[occurrence.asset_id]:
+            record = label.derivation
+            if label.label_class != label_class or label.id in seed_ids:
+                continue
+            if (
+                record is not None
+                and record.kind is DerivationKind.PROPAGATION
+                and seed_ids & {seed.annotation_id for seed in record.seeds}
+                and not edited_since_derived(label)
+            ):
+                continue
+            found.append(
+                Keyframe(
+                    source_id=occurrence.source_id,
+                    occurrence_id=occurrence.id,
+                    position=occurrence.position,
+                    asset_id=occurrence.asset_id,
+                    annotation_id=label.id,
+                    label_class=label.label_class,
+                    geometry_type=label.geometry.type,
+                    revision=annotation_revision(label),
+                )
+            )
+    return found
+
+
+def _overtaken(
+    uow: UnitOfWork,
+    job: AnnotationJob,
+    sequence: SequenceRange,
+    direction: PropagationDirection,
+    label_class: str,
+    seeds: Sequence[Keyframe],
+    known: Collection[UUID],
+) -> set[UUID]:
+    """The occurrences whose reach a label confirmed since ``known`` was read changes.
+
+    Raises:
+        InvalidSequenceRange: the range no longer holds its ends.
+    """
+    occurrences = occurrences_in(uow.frame_occurrences.list(sequence.source_id), sequence)
+    job = JobService.with_progress(uow, job, {one.asset_id for one in occurrences})
+    added = [
+        one
+        for one in _others(uow, job, occurrences, label_class, seeds)
+        if one.annotation_id not in known
+    ]
+    if not added:
+        return set()
+    return {one.id for one in affected_occurrences(occurrences, seeds, [*seeds, *added], direction)}
+
+
+def _origin_overtaken(uow: UnitOfWork, job: AnnotationJob, origin: PropagationOrigin) -> set[UUID]:
+    return _overtaken(
+        uow,
+        job,
+        origin.sequence,
+        origin.direction,
+        origin.label_class,
+        origin.seeds,
+        set(origin.known),
+    )
+
+
+def _reissued(origin: PropagationOrigin, proposal: PropagationProposal) -> PropagationProposal:
+    fields = {name: getattr(proposal, name) for name in type(proposal).model_fields if name != "id"}
+    return proposal.model_copy(update={"id": propagation_proposal_id(origin, **fields)})
 
 
 def _status(

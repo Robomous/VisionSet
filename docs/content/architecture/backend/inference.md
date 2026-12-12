@@ -812,6 +812,10 @@ kernel (`nearest_seed_v1`). Nothing on the path is model-specific: any driver sa
 serves it. The contract, its refusals and acceptance are in
 [Propagating from keyframes](../../annotations.md#propagating-from-keyframes). The tracking mode
 `mask_propagation` stays refused until a driver is admitted.
+`refresh_propagation` reruns only the occurrences a keyframe correction affects, on the same
+connection through the same gate, and every run re-reads its seeds between answers so a superseded
+one is cancelled; see
+[Recomputing after a correction](../../annotations.md#recomputing-after-a-correction).
 
 ## A detector's boxes prompt a pose model, and both stages are named
 
