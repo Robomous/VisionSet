@@ -162,7 +162,11 @@ from visionset.inference.prelabel_run import (
     prepare_selection_launch,
     run_launch,
 )
-from visionset.inference.propagation import propose_propagation, refresh_propagation
+from visionset.inference.propagation import (
+    SequenceLabeling,
+    propose_propagation,
+    refresh_propagation,
+)
 from visionset.inference.proposals import ProposalSet, propose
 from visionset.inference.providers import (
     ProviderPool,
@@ -379,6 +383,7 @@ __all__ = [
     "propose_pipeline",
     "propose_pose_pipeline",
     "propagate_sequence",
+    "SequenceLabeling",
     "propose_propagation",
     "refresh_propagation",
     "require_sequence_segmenter",

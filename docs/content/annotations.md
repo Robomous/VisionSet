@@ -1007,6 +1007,34 @@ and `superseded`.
   new label of another object reads as one too; a refresh that leaves it out of `seeds` carries
   the proposals under an origin that knows it.
 
+#### One contract for every operation
+
+`visionset.inference.SequenceLabeling(workspace)` (SDK only; the REST, CLI and MCP surfaces will
+consume it) asks propagation's four operations in typed requests from
+`visionset.kernel.domain`: `propose(ProposeSequenceRequest)`, `refresh(RefreshSequenceRequest)`,
+`review(ReviewSequenceRequest)` and `accept(AcceptSequenceRequest)`. Each also takes a plain
+mapping of the same fields. It adds no rule of its own: it calls the `PropagationService` methods
+above, so every read comes from one snapshot, nothing is written before `accept`, and `accept`
+writes all or none.
+
+- **One validation boundary.** Every request passes through `sequence_request`: a field missing,
+  unknown or of the wrong type, or another operation's request, is `INVALID_SEQUENCE_REQUEST`
+  before anything is read. `direction` (`forward`, `backward` or `bidirectional`) has no default.
+  A reversed range stays `INVALID_SEQUENCE_RANGE`.
+- **Typed refusals.** Every refusal is a kernel error with a stable code: a model without a
+  sequence session is `SEQUENCE_SESSION_UNSUPPORTED`; a seed changed since it was read, or a
+  connection that records another driver than the request's optional `runtime`, is
+  `PROPOSAL_STALE`. `runtime` is compared after the plan's own refusals and before any runner is
+  built; an instance built without validation is validated again.
+- **Progress and cancellation.** A run reports `SequenceProgress(done, total)`; `done` never
+  decreases. `should_stop` cancels the session between answers. The result's `outcome` is
+  `completed` or `cancelled`: a cancelled run keeps the proposals for the frames already answered,
+  reviewable and acceptable like any others, discards the rest and counts them in `unanswered`.
+  A seed that changed by the time the run stops makes it `PROPOSAL_STALE`, cancelled or not.
+  Nothing is confirmed except by `accept`.
+- **Review is a state view.** `review` returns each distinct proposal with its `pending`,
+  `accepted`, `rejected` or `stale` status, in input order.
+
 ### Positive and negative examples
 
 `ExampleService.select(job_id, source_id, label_class, positives=None, negatives=())` (kernel

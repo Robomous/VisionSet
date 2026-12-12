@@ -2126,7 +2126,7 @@ class SequenceSessionUnsupported(VisionSetError):
 
 
 class InvalidSequenceRequest(VisionSetError):
-    """A sequence request is not one source's ordered frames, seeded on them."""
+    """A sequence request is malformed, or not one source's ordered frames, seeded on them."""
 
 
 class SequenceLimitExceeded(VisionSetError):

@@ -1,21 +1,25 @@
-# usage: from visionset.inference import propose_propagation, refresh_propagation
+# usage: from visionset.inference import SequenceLabeling, propose_propagation
 """One object carried from confirmed keyframes by a sequence session, proposed and never written.
 
 Every refusal of :meth:`~visionset.kernel.services.propagation_service.PropagationService.plan`
 comes before a runner is built. The runner is built through the provider pool, so the
 runtime gate holds, and is then negotiated as a sequence session. Nothing is stored until
 :meth:`~visionset.kernel.services.propagation_service.PropagationService.accept` is called
-with the proposals a person selected.
+with the proposals a person selected. :class:`SequenceLabeling` asks every operation in
+one typed contract (:mod:`visionset.kernel.domain.sequence_labeling`).
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from visionset.inference.providers import ProviderPool, resident
 from visionset.inference.sequence import propagate_sequence, require_sequence_segmenter
 from visionset.kernel.domain import (
+    AcceptSequenceRequest,
     InferenceConnection,
     Keyframe,
     OccurrencePrediction,
@@ -24,16 +28,30 @@ from visionset.kernel.domain import (
     PropagationProposal,
     PropagationProposalSet,
     PropagationRefresh,
+    ProposeSequenceRequest,
+    RefreshSequenceRequest,
+    ReviewSequenceRequest,
     SequenceFrame,
+    SequenceOutcome,
+    SequenceProgress,
+    SequenceProposalResult,
+    SequenceProposalState,
     SequenceRange,
+    SequenceRefreshResult,
     SequenceRequest,
     SequenceSeed,
     media_type_of,
     seed_object_id,
+    sequence_request,
 )
 from visionset.kernel.errors import ProposalStale
 from visionset.kernel.services import InferenceConnectionService, IngestService, WorkspaceService
-from visionset.kernel.services.propagation_service import PropagationPlan, PropagationService
+from visionset.kernel.services.propagation_service import (
+    PropagationAcceptance,
+    PropagationPlan,
+    PropagationRefreshPlan,
+    PropagationService,
+)
 
 
 def propose_propagation(
@@ -70,11 +88,10 @@ def propose_propagation(
     connection = InferenceConnectionService(workspace).get(connection_id)
     service = PropagationService(workspace)
     plan = service.plan(job_id, seeds, sequence, direction)
-    answers = _run(workspace, service, plan, connection, pool, on_progress, should_stop)
-    if answers is None:
+    run = _run(workspace, service, plan, connection, pool, on_progress, should_stop)
+    if run.unanswered:
         return None
-    model_ref = answers[0].model_ref if answers else ""
-    return service.proposals(plan, service.origin(plan, connection, model_ref), answers)
+    return _proposed(service, plan, connection, run.answers)
 
 
 def refresh_propagation(
@@ -102,11 +119,159 @@ def refresh_propagation(
     connection = InferenceConnectionService(workspace).get(origin.connection_id)
     service = PropagationService(workspace)
     refresh = service.plan_refresh(job_id, origin, proposals, seeds)
-    answers = _run(workspace, service, refresh.plan, connection, pool, on_progress, should_stop)
-    if answers is None:
+    run = _run(workspace, service, refresh.plan, connection, pool, on_progress, should_stop)
+    if run.unanswered:
         return None
+    return _refreshed(service, refresh, connection, run.answers)
+
+
+class SequenceLabeling:
+    """Sequence auto-labeling, asked in one typed contract for every operation.
+
+    Each method passes its request through :func:`sequence_request` and then
+    through the same ``PropagationService`` calls :func:`propose_propagation` and
+    :func:`refresh_propagation` make, so the refusals and the transaction
+    boundary are theirs: every read comes from one snapshot, nothing is written
+    until :meth:`accept`, which writes all or none. Every refusal is a kernel
+    error with a stable code.
+    """
+
+    def __init__(self, workspace: WorkspaceService, *, pool: ProviderPool | None = None) -> None:
+        self._workspace = workspace
+        self._pool = pool
+        self._service = PropagationService(workspace)
+
+    def propose(
+        self,
+        request: ProposeSequenceRequest | Mapping[str, Any],
+        *,
+        on_progress: Callable[[SequenceProgress], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> SequenceProposalResult:
+        """Run ``request``; a cancelled run keeps the answered frames' proposals.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``ProposeSequenceRequest``.
+            ProposalStale: a seed changed before or during the run, a cancelled
+                one included; or, once the plan holds, the connection records another
+                driver than ``runtime``.
+            SequenceSessionUnsupported: the connection's model opens no sequence session.
+            Every other refusal of :func:`propose_propagation`.
+        """
+        asked = sequence_request(ProposeSequenceRequest, request)
+        connection = InferenceConnectionService(self._workspace).get(asked.connection_id)
+        plan = self._service.plan(asked.job_id, asked.seeds, asked.sequence, asked.direction)
+        # Not _require_model_current: that holds a stored origin to its connection, and a
+        # request has no origin yet, only the driver its caller read.
+        if asked.runtime is not None and connection.recorded_runtime != asked.runtime:
+            raise ProposalStale(
+                f"the connection records driver {connection.recorded_runtime!r}, not "
+                f"{asked.runtime!r}; read the connection again"
+            )
+        run = self._run(plan, connection, on_progress, should_stop)
+        return SequenceProposalResult(
+            outcome=_outcome(run),
+            proposals=_proposed(self._service, plan, connection, run.answers),
+            unanswered=run.unanswered,
+        )
+
+    def refresh(
+        self,
+        request: RefreshSequenceRequest | Mapping[str, Any],
+        *,
+        on_progress: Callable[[SequenceProgress], None] | None = None,
+        should_stop: Callable[[], bool] | None = None,
+    ) -> SequenceRefreshResult:
+        """Rerun ``request``'s affected window; a cancelled run keeps what it answered.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``RefreshSequenceRequest``.
+            Every refusal of :func:`refresh_propagation`.
+        """
+        asked = sequence_request(RefreshSequenceRequest, request)
+        connection = InferenceConnectionService(self._workspace).get(asked.origin.connection_id)
+        refresh = self._service.plan_refresh(
+            asked.job_id, asked.origin, asked.proposals, asked.seeds
+        )
+        run = self._run(refresh.plan, connection, on_progress, should_stop)
+        return SequenceRefreshResult(
+            outcome=_outcome(run),
+            refresh=_refreshed(self._service, refresh, connection, run.answers),
+            unanswered=run.unanswered,
+        )
+
+    def review(
+        self, request: ReviewSequenceRequest | Mapping[str, Any]
+    ) -> tuple[SequenceProposalState, ...]:
+        """Each distinct proposal with its status, in input order; nothing is written.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``ReviewSequenceRequest``.
+            Every refusal of ``PropagationService.review``.
+        """
+        asked = sequence_request(ReviewSequenceRequest, request)
+        verdicts = self._service.review(asked.job_id, asked.origin, asked.proposals, asked.rejected)
+        by_id = {one.id: one for one in asked.proposals}
+        return tuple(
+            SequenceProposalState(proposal=by_id[one.proposal_id], status=one.status)
+            for one in verdicts
+        )
+
+    def accept(self, request: AcceptSequenceRequest | Mapping[str, Any]) -> PropagationAcceptance:
+        """Store the selected proposals, all or none.
+
+        Raises:
+            InvalidSequenceRequest: ``request`` is not a valid ``AcceptSequenceRequest``.
+            Every refusal of ``PropagationService.accept``.
+        """
+        asked = sequence_request(AcceptSequenceRequest, request)
+        return self._service.accept(asked.job_id, asked.origin, asked.proposals)
+
+    def _run(
+        self,
+        plan: PropagationPlan,
+        connection: InferenceConnection,
+        on_progress: Callable[[SequenceProgress], None] | None,
+        should_stop: Callable[[], bool] | None,
+    ) -> _Answers:
+        def report(done: int, total: int) -> None:
+            if on_progress is not None:
+                on_progress(SequenceProgress(done=done, total=total))
+
+        return _run(
+            self._workspace, self._service, plan, connection, self._pool, report, should_stop
+        )
+
+
+def _outcome(run: _Answers) -> SequenceOutcome:
+    return SequenceOutcome.CANCELLED if run.unanswered else SequenceOutcome.COMPLETED
+
+
+def _proposed(
+    service: PropagationService,
+    plan: PropagationPlan,
+    connection: InferenceConnection,
+    answers: Sequence[OccurrencePrediction],
+) -> PropagationProposalSet:
+    model_ref = answers[0].model_ref if answers else ""
+    return service.proposals(plan, service.origin(plan, connection, model_ref), answers)
+
+
+def _refreshed(
+    service: PropagationService,
+    refresh: PropagationRefreshPlan,
+    connection: InferenceConnection,
+    answers: Sequence[OccurrencePrediction],
+) -> PropagationRefresh:
     model_ref = answers[0].model_ref if answers else refresh.model_ref
     return service.refreshed(refresh, service.origin(refresh.plan, connection, model_ref), answers)
+
+
+@dataclass(frozen=True, slots=True)
+class _Answers:
+    answers: list[OccurrencePrediction]
+    #: Frames a stopped run was asked about and never answered.
+    unanswered: int
 
 
 def _run(
@@ -117,10 +282,10 @@ def _run(
     pool: ProviderPool | None,
     on_progress: Callable[[int, int], None] | None,
     should_stop: Callable[[], bool] | None,
-) -> list[OccurrencePrediction] | None:
+) -> _Answers:
     running = plan.running_seeds
     if not running:
-        return []
+        return _Answers([], 0)
 
     resolved = pool or resident()
     segmenter = require_sequence_segmenter(resolved.get(connection, workspace_root=workspace.root))
@@ -163,7 +328,7 @@ def _run(
     def stop() -> bool:
         nonlocal stopped, superseded
         stopped = should_stop is not None and should_stop()
-        superseded = not stopped and service.superseded(plan)
+        superseded = service.superseded(plan)
         return stopped or superseded
 
     answers: list[OccurrencePrediction] = []
@@ -176,6 +341,4 @@ def _run(
             "a keyframe this run was seeded from changed while it ran, so its answers are "
             "superseded; read the keyframes again and recompute"
         )
-    if stopped and len(answers) < total:
-        return None
-    return answers
+    return _Answers(answers, total - len(answers) if stopped else 0)
