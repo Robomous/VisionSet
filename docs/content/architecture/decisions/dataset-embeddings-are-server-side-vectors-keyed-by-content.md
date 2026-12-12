@@ -1,7 +1,8 @@
 # Dataset embeddings are server-side vectors keyed by content
 
-Status: **accepted** ([#1769](https://github.com/Robomous/VisionSet/issues/1769)). The kernel
-half is in force: the domain, the port, the table and the service. No route, CLI command or MCP
+Status: **accepted** ([#1769](https://github.com/Robomous/VisionSet/issues/1769), amended by
+[#1747](https://github.com/Robomous/VisionSet/issues/1747)). The kernel half is in force: the
+domain, the port, the table and the service. No route, CLI command or MCP
 tool exposes it yet.
 
 The server may persist a float vector for an image asset, or for one region of it, and keep it
@@ -54,6 +55,51 @@ never sent to a browser worker or derived from one.
 - **The kernel has no numpy.** Values are held in a stdlib `array` of `float32`.
 - **The row is `(key, asset_id)`.** Within one project an asset's content hash is unique, so two
   assets share a key only across projects, and each keeps its own descriptor.
+
+## Region embeddings from confirmed labels (#1747)
+
+- **The extraction rule is declared and keyed.** A `RegionExtraction` says how a region becomes
+  model input: `context_margin` (a share of the region's width and height added on each side,
+  default 0.1), `min_side` (pixels, default 32), `square` (default true) and `mask_outside`
+  (default false). Its canonical hash is folded into the preprocessing identity of a region's key,
+  so a changed rule is a new key and nothing stored is rewritten. Asset keys are unaffected.
+- **The crop is computed once, in the kernel.** `region_crop` is pure and deterministic. The
+  extent of the geometry grows by the margin, then to `min_side`, then to a square, each time
+  around its centre; that span is rounded outwards to whole pixels, and the window is then slid
+  inward to sit inside the asset (shrunk only when the asset is smaller), which can move the
+  rounded edges. `RegionTarget.crop` hands the provider that window and, when `mask_outside` is
+  set, the geometry's pixels inside it as column-major runs (first run background). Keypoints and
+  polylines enclose no area and carry no mask, and their unlabeled vertices (visibility 0) are not
+  part of the extent. A tag, an empty mask, a mask of another size than its asset, a path with no
+  labeled vertex and an asset with no recorded size are refused with `EmbeddingInvalid`. Resizing
+  and normalising stay the driver's and are declared by the model's `preprocessing_hash`.
+- **Only confirmed labels are embedded.** A region is embedded only when a person confirmed the
+  asset it is drawn on and nobody has written to it since. A confirmation is a job holding the
+  asset at a `CONFIRMED_PROGRESS` state (`annotated`, `review_pending`, `accepted`) that a person
+  moved it to (the move is stamped) or that its batch's completion settled. The asset is excluded
+  when any job holds it `pre_labeled`, or when another job's stamped move is at least as new as
+  every confirmation (an unstamped confirmation counts as oldest), the same ordering
+  `confirmed_elsewhere` applies with its `_written_after`. `skipped`, `unannotated` and a state
+  seeded at approval and never moved are not confirmations. The rule is about the asset, not each
+  label's provenance: a model's label on an asset a person confirmed and nobody wrote to since is
+  eligible. It inherits the unsettled gaps of the dataset-lifecycle-safety skill: annotations
+  carry no timestamps, so a label added or edited in a batch without moving the asset's progress
+  is invisible, and a seeded `annotated` state in a completed batch counts as confirmed, as it
+  does in `confirmed_elsewhere`. Any other region is reported `excluded` with reason
+  `not_confirmed`, never reaches the provider and stores nothing, so a bulk request can mix both.
+  A whole-asset subject reads no label and is not subject to it. `EmbeddingService.embed_confirmed`
+  embeds every eligible region of named assets or of a batch, in turns of at most 10,000; a
+  region with no pixels to crop is reported `excluded` with reason `no_pixels` and does not stop
+  the rest.
+- **Invalidation is observable.** `listing` marks each stored vector of an asset `current` or
+  stale against a model and an extraction rule: current means its key is one the asset or one of
+  its annotations would get now. A moved box, a changed image, another model or rule and a deleted
+  annotation all leave the old vector stale; it stays stored.
+- **The tolerance is declared.** Identical inputs reproduce a vector within `EMBEDDING_TOLERANCE`
+  (1e-5), applied as an absolute and a relative bound at once, `|a - b| <= tol + tol * |b|`, so
+  vectors are not assumed to be normalised. The absolute term is the repeat-parity bound the
+  repository's scripts use. `embeddings_within_tolerance` compares two vectors. The service
+  stays exact: a stored key is reused, never recomputed and compared.
 
 ## Accepted limits
 

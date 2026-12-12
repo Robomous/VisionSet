@@ -376,8 +376,10 @@ by `(key, asset_id)` and cascading from the asset (within one project an asset's
 unique, so two assets share a key only across projects), with the optional `annotation_id` and
 `occurrence_id` of a region, the model's id, revision and preprocessing hash, the dimension, and a
 `content_hash` that names the vector in the blob store, so a workspace verify and a backup count
-that blob as referenced. Rows are only ever added: a vector whose key stops matching is stale and
-stays listed
+that blob as referenced. A row does not record the region extraction rule its key was computed
+under; staleness is judged by recomputing keys, so a moved box or a changed rule leaves a row stale
+without any column changing. Rows are only ever added: a vector whose key stops matching is stale
+and stays listed
 ([the decision](architecture/decisions/dataset-embeddings-are-server-side-vectors-keyed-by-content.md)).
 
 **There are no downgrade paths, deliberately.** Nothing walks a file backwards and the

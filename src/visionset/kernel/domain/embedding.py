@@ -37,6 +37,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from visionset.kernel.domain.embedding_region import RegionCrop, RegionExtraction
 from visionset.kernel.domain.geometry import Geometry
 from visionset.kernel.domain.release import canonical_bytes, sha256_hex
 from visionset.kernel.domain.schema import GeometryType
@@ -59,6 +60,16 @@ MAX_EMBEDDING_FIELD_LENGTH: Final = 200
 MAX_EMBEDDING_DIMENSION: Final = 16_384
 
 MAX_EMBEDDING_SUBJECTS: Final = 10_000
+
+EMBEDDING_TOLERANCE: Final = 1e-5
+"""How far two vectors of one key may differ per component and still be the same embedding.
+
+Used as an absolute and as a relative bound at once, ``|a - b| <= tol + tol * |b|`` (the
+rule of ``numpy.isclose``), so vectors are not assumed to be normalised: a component of
+magnitude 100 may differ by 1e-3. The absolute term is the repeat-parity bound the
+repository's scripts hold a model to. The service itself is exact: a key already stored is
+reused, never recomputed and compared.
+"""
 
 _PINNED_REVISION: Final = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
@@ -181,7 +192,17 @@ def region_embedding_key(
     occurrence_id: UUID | None,
     geometry: Geometry,
     model: EmbeddingModel,
+    extraction: RegionExtraction,
 ) -> EmbeddingKey:
+    """The key of a region: its extraction rule is folded into the model's preprocessing."""
+    identity = model.model_dump()
+    identity["preprocessing_hash"] = sha256_hex(
+        EMBEDDING_KEY_DOMAIN
+        + b"region-preprocessing\x00"
+        + model.preprocessing_hash.encode()
+        + b"\x00"
+        + extraction.canonical_hash().encode()
+    )
     return _key(
         _KeyMaterial(
             kind=EmbeddingSubjectKind.REGION,
@@ -189,8 +210,21 @@ def region_embedding_key(
             annotation_id=annotation_id,
             occurrence_id=occurrence_id,
             geometry_hash=region_geometry_hash(geometry),
-            **model.model_dump(),
+            **identity,
         )
+    )
+
+
+def embeddings_within_tolerance(
+    left: EmbeddingVector, right: EmbeddingVector, *, tolerance: float = EMBEDDING_TOLERANCE
+) -> bool:
+    """Whether two vectors have one dimension and every component is within ``tolerance``.
+
+    Absolute plus relative to ``right``: ``|a - b| <= tolerance + tolerance * |b|``.
+    """
+    return left.dimension == right.dimension and all(
+        abs(a - b) <= tolerance + tolerance * abs(b)
+        for a, b in zip(left.values, right.values, strict=True)
     )
 
 
@@ -326,17 +360,28 @@ class StoredEmbedding(BaseModel):
 class EmbeddingStatus(StrEnum):
     COMPUTED = "computed"
     REUSED = "reused"
+    EXCLUDED = "excluded"
+
+
+class EmbeddingExclusion(StrEnum):
+    NOT_CONFIRMED = "not_confirmed"
+    NO_PIXELS = "no_pixels"
 
 
 class EmbeddingOutcome(BaseModel):
-    """What happened to one requested subject."""
+    """What happened to one requested subject.
+
+    An ``excluded`` subject has no ``key``: it never reached the provider and nothing was
+    stored for it. ``reason`` is set only then.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     subject: EmbeddingSubject
     asset_id: UUID
-    key: str
+    key: str | None
     status: EmbeddingStatus
+    reason: EmbeddingExclusion | None = None
 
 
 class EmbeddingReport(BaseModel):
@@ -354,15 +399,38 @@ class EmbeddingReport(BaseModel):
     def reused(self) -> int:
         return sum(item.status is EmbeddingStatus.REUSED for item in self.outcomes)
 
+    @property
+    def excluded(self) -> int:
+        return sum(item.status is EmbeddingStatus.EXCLUDED for item in self.outcomes)
+
+
+class EmbeddingListing(BaseModel):
+    """A stored vector and whether its key is still the one its subject would get now.
+
+    ``current`` is judged against a model and a region extraction: a vector of another
+    model or rule, of an asset or annotation that changed, or of an annotation that is
+    gone, is not current. It stays stored either way.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    embedding: StoredEmbedding
+    current: bool
+
 
 @dataclass(frozen=True, slots=True)
 class RegionTarget:
-    """A region a provider is asked to embed: its key, its annotation and its geometry."""
+    """A region a provider is asked to embed: its key, annotation, geometry and crop.
+
+    ``crop`` is the window of the asset to read, and the mask inside it when the extraction
+    masks; a driver applies it and does not derive another.
+    """
 
     key: EmbeddingKey
     annotation_id: UUID
     occurrence_id: UUID | None
     geometry: Geometry
+    crop: RegionCrop
 
 
 @dataclass(frozen=True, slots=True)
