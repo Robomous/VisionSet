@@ -2447,9 +2447,9 @@ named for the noun the page catalogues - the models a workspace can run - rather
 use of them, because the same list serves the editor's suggest tool, pre-labeling, and whatever
 asks next.
 
-A workspace with none says so and offers one thing - the toolbar's **New** (named *New
-model*), which opens the *New model* dialog. It opens on the models this installation can run,
-because the model is the decision. The browser creates **local** connections only - weights this
+A workspace with none says so (a cached model is listed once connected) and offers one thing -
+the toolbar's **New** (named *New model*), which opens the dialog. It opens on the models this
+installation can run, because the model is the decision. The browser creates **local** connections only - weights this
 machine downloads and runs - so there is no switch to where it runs. A **remote** connection (the
 `http` kind, an endpoint that answers VisionSet's inference contract) is still made through the
 API and the CLI, and one that exists is still edited in this dialog, on its endpoint form. The kind
@@ -2473,8 +2473,9 @@ value - the model, the device, the precision - the card says the current one.
   which question its model answers and never how that question is named on screen. Each entry
   carries its id, its line, the tasks it answers as quiet labels, the commit the driver that offers
   it pinned, and the id of that driver - a checkpoint serving two tasks is one row listing both,
-  never two; no size, because what a download costs is read live for the exact pair, and asking for
-  every row would be a request per entry each time the dialog opens. Picking an entry records its
+  never two; and what the cache holds and set-up would fetch (`weights_cache`, `bytes_needed`):
+  *In the shared cache · 0 B to download* as a quiet badge, partial, unconfirmed or absent as muted
+  words, nothing where the server cannot look - from one listing. Picking an entry records its
   driver on the connection - a value that rides along with a choice somebody already made, so
   there is no control to operate. The list is one stop for the keyboard and the arrow keys move
   the choice, as radio buttons do. **Custom model...** is the last row and reveals the free model
@@ -2486,11 +2487,9 @@ value - the model, the device, the precision - the card says the current one.
   picking Apple GPU leaves `fp32` as the only precision offered. One line above the buttons says
   what creating it commits to: that it downloads nothing, what fetching the chosen pair would
   cost, read while you are still deciding, and - for a gated entry - that access has to be
-  requested first, with a link to the page where it is, so the requirement is read while the
-  model is being chosen rather than met as a refused download later. If this machine's runtime cannot
-  read it the size is not shown, and the form says why, in the server's own
-  words. **It stays usable**: creating a connection downloads nothing,
-  so not knowing the size is information rather than a barrier.
+  requested first, with a link to the page where it is, read while choosing rather than met as a
+  refused download. If this machine's runtime cannot read it the size is not shown, and the form says why, in the server's own
+  words. **It stays usable**: creating a connection downloads nothing.
 - **Remote**, when an existing one is edited, asks for the endpoint URL, the model id and revision the endpoint runs and,
   optionally, the **Credential variable** - the name of an environment variable holding the
   endpoint's credential, never the secret itself, which the field's info card says. The model id
@@ -2505,9 +2504,8 @@ ignoring case; a name another connection already has is said under the field and
 back, and the server's own refusal of a clash still renders as prose.
 
 Because that list is a request rather than a constant, the model field has four states and says
-which one it is in. While the answer is in flight it says it is reading, and puts nothing else in
-that space: a disabled grey list is a question the interface refuses to answer, and a free model
-id field would be asking somebody to answer one the server has not answered yet. A refusal is
+which one it is in. While the answer is in flight it says it is reading and shows nothing else
+there: neither a disabled grey list nor a free model id field the server has not answered. A refusal is
 rendered as prose, in the server's own words, with another attempt beside it. An installation that
 offers nothing by name is invited to install a driver rather than shown an empty list. Those last
 two leave the free model id and revision fields on screen, because a model id typed by hand needs
@@ -2557,7 +2555,8 @@ matches a name substring.
 **A row is read; its sheet is where a model is managed.** The row's State cell is the state's
 word or, while a download or a check runs, the run itself - its name, its amounts and a bar - at
 the cell's width, so a run starting or ending moves nothing else in the grid; a run that failed
-adds a short note beside the word (*Download failed*), and the row never grows a line. Pressing a
+adds a short note beside the word (*Download failed*), one not set up says what the shared cache
+holds and set-up would fetch, and the row never grows a line. Pressing a
 row opens the model's **sheet**, over the page from the right and as wide as you drag its left
 edge. A slim bar along its top closes it, walks to the previous or next model (**K** / **J**) and
 says where this one sits among the rows shown, and carries every action the connection declares as

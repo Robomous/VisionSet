@@ -388,7 +388,7 @@ it("invites a first connection rather than apologising for having none", async (
   expect(await screen.findByText("Connect a model to enable auto-labeling")).not.toBeNull();
   expect(
     screen.getByText(
-      "VisionSet never downloads models on its own — you choose what runs and where. Start with New.",
+      "VisionSet never downloads models on its own — you choose what runs and where. Models already in the shared Hugging Face cache are listed here once connected. Start with New, which marks them.",
     ),
   ).not.toBeNull();
   // No button of its own: the header's New is the one way in.
@@ -1670,7 +1670,7 @@ it("shows the download size before anything is confirmed", async () => {
 });
 
 it("asks for the size of the selected model only, never one per row", async () => {
-  // The catalog carries no size, and asking the hub for every offer would be a
+  // The catalog carries no published size, and asking the hub for every offer would be a
   // request per row per opening. The size is the selected model's.
   listing([]);
   catalog();
@@ -1859,6 +1859,72 @@ it("marks only the gated offers in the model list", async () => {
   const gated = screen.getAllByTestId("gated-badge");
   expect(gated).toHaveLength(1);
   expect(modelRow(SAM3).contains(gated[0]!)).toBe(true);
+});
+
+/** The served catalog with each entry's shared-cache reading as the wire states it. */
+function servedWithCache(
+  readings: Readonly<Record<string, { status: NonNullable<Connection["weights_cache"]>["status"]; needed: number | null } | null>>,
+): unknown {
+  const served = structuredClone(SERVED) as {
+    items: { curated: { model_id: string; weights_cache: unknown; bytes_needed: number | null }[] }[];
+  };
+  for (const item of served.items)
+    for (const entry of item.curated) {
+      const reading = readings[entry.model_id];
+      if (reading == null) continue;
+      entry.weights_cache = cacheOf(reading.status);
+      entry.bytes_needed = reading.needed;
+    }
+  return served;
+}
+
+it("marks the offers already in the shared cache apart from the rest, with what each would still fetch", async () => {
+  listing([]);
+  catalog(
+    servedWithCache({
+      [SAM_BASE_PLUS]: { status: "available", needed: 0 },
+      [SAM3]: { status: "incomplete", needed: 2_400_000_000 },
+      [DINO_TINY]: { status: "unverified", needed: null },
+    }),
+  );
+  renderModels();
+
+  await openNew();
+  await screen.findByTestId("connection-model");
+
+  const cached = within(modelRow(SAM_BASE_PLUS)).getByTestId("model-cache");
+  expect(cached.dataset.cache).toBe("available");
+  expect(cached.textContent).toBe("In the shared cache · 0 B to download");
+  expect(cached.querySelector("svg")).not.toBeNull();
+
+  const partial = within(modelRow(SAM3)).getByTestId("model-cache");
+  expect(partial.dataset.cache).toBe("incomplete");
+  expect(partial.textContent).toBe("Partly in the shared cache · 2.4 GB to download");
+  expect(partial.querySelector("svg")).toBeNull();
+  expect(partial.className).not.toBe(cached.className);
+
+  const unknown = within(modelRow(DINO_TINY)).getByTestId("model-cache");
+  expect(unknown.textContent).toBe("In the shared cache, not confirmed complete");
+  expect(unknown.querySelector("svg")).toBeNull();
+
+  // No row's words call a model ready: only a set-up makes one so.
+  expect(within(screen.getByTestId("connection-model")).queryByText(/ready/i)).toBeNull();
+  // One catalog read serves every row; nothing is asked per entry.
+  expect(sent.filter((one) => new URL(one.url).pathname.endsWith("/inference/providers"))).toHaveLength(1);
+});
+
+it("says nothing of the cache for an offer the server could not look for, and names a missing one with its size", async () => {
+  listing([]);
+  catalog(servedWithCache({ [SAM3]: { status: "missing", needed: 3_100_000_000 } }));
+  renderModels();
+
+  await openNew();
+  await screen.findByTestId("connection-model");
+
+  expect(within(modelRow(SAM_BASE_PLUS)).queryByTestId("model-cache")).toBeNull();
+  const missing = within(modelRow(SAM3)).getByTestId("model-cache");
+  expect(missing.dataset.cache).toBe("missing");
+  expect(missing.textContent).toBe("Not in the shared cache · 3.1 GB to download");
 });
 
 it("shows why an offer cannot run here and keeps it selectable", async () => {
@@ -2766,6 +2832,54 @@ it("a ready connection whose cache was evicted reads as needing setup, with the 
   const recover = button(sheet, "download-weights");
   expect(nameOf(recover)).toBe("Set up again");
   expect(within(sheet).queryByTestId("action-verify-weights")).toBeNull();
+});
+
+it("a model not set up says what the shared cache holds of it, with the catalog's size still to fetch", async () => {
+  listing([
+    connection({ weights_cache: cacheOf("available") }),
+    connection({
+      id: "22222222-2222-4222-8222-222222222222",
+      name: "sam3-local",
+      model_id: SAM3,
+      model_revision: SAM3_COMMIT,
+      weights_cache: cacheOf("missing", { files_missing: 3, bytes_cached: 0 }),
+    }),
+  ]);
+  catalog(
+    servedWithCache({
+      [SAM_BASE_PLUS]: { status: "available", needed: 0 },
+      [SAM3]: { status: "missing", needed: 3_100_000_000 },
+    }),
+  );
+  renderModels();
+
+  const cachedRow = await screen.findByTestId("connection-sam2-local");
+  await waitFor(() =>
+    expect(within(cachedRow).getByTestId("connection-cache-standing").textContent).toBe("In the shared cache · 0 B to download"),
+  );
+  const cached = within(cachedRow).getByTestId("connection-cache-standing");
+  expect(cached.dataset.cache).toBe("available");
+  expect(cached.querySelector("svg")).not.toBeNull();
+  // Cached is not set up: the state's word is unchanged beside it.
+  expect(within(cachedRow).getByTestId("connection-status").textContent).toBe("Not set up");
+
+  const missing = within(screen.getByTestId("connection-sam3-local")).getByTestId("connection-cache-standing");
+  expect(missing.dataset.cache).toBe("missing");
+  expect(missing.textContent).toBe("Not in the shared cache · 3.1 GB to download");
+  expect(missing.querySelector("svg")).toBeNull();
+  expect(screen.getByTestId("models-ready").textContent).toBe("0 ready");
+});
+
+it("a ready model, or one whose cache the server cannot read, carries no cache standing in its row", async () => {
+  listing([
+    connection({ setup_state: "ready", allowed_actions: READY_BOTH, weights_cache: cacheOf("available") }),
+    connection({ id: "22222222-2222-4222-8222-222222222222", name: "unread", weights_cache: null }),
+  ]);
+  catalog();
+  renderModels();
+
+  await screen.findByTestId("connection-unread");
+  expect(screen.queryAllByTestId("connection-cache-standing")).toHaveLength(0);
 });
 
 it("offers a connection whose snapshot is already cached as a set-up that downloads nothing", async () => {

@@ -402,6 +402,7 @@ test("a workspace with no connection invites the first one", async ({ page }) =>
   );
   await openModels(page);
   await expect(page.getByText("Connect a model to enable auto-labeling")).toBeVisible();
+  await expect(page.getByText(/already in the shared Hugging Face cache are listed here once connected/)).toBeVisible();
   await expect(page.getByTestId("models-grid")).toHaveCount(0);
   await expect(page.getByTestId("model-filters")).toHaveCount(0);
 });
@@ -768,4 +769,58 @@ test("damage in the shared cache is repaired by an explicit repair, never a plai
   await sheet.getByTestId("action-repair-weights").click();
   await expect.poll(() => posted.length).toBe(1);
   expect(new URL(posted[0]).searchParams.get("repair")).toBe("true");
+});
+
+/** The installation's catalog as a machine whose shared cache holds some of it would serve it. */
+function seededCatalog(
+  readings: Readonly<Record<string, readonly [NonNullable<Wire["ConnectionOut"]["weights_cache"]>, number | null]>>,
+): unknown {
+  return {
+    ...PROVIDERS,
+    items: PROVIDERS.items.map((item) => ({
+      ...item,
+      curated: item.curated.map((entry) => {
+        const reading = readings[entry.model_id];
+        return reading === undefined ? entry : { ...entry, weights_cache: reading[0], bytes_needed: reading[1] };
+      }),
+    })),
+  };
+}
+
+test("a seeded shared cache marks the cached models on the page and in the picker, and none reads as ready", async ({ page }) => {
+  const BASE_PLUS_REVISION = "b7320756a13354e7530a63935656d35b2f91a290";
+  await serveApi(page, () => ({
+    ...connection("not_set_up", null, null, [], cacheOf("available")),
+    model_revision: BASE_PLUS_REVISION,
+  }));
+  await page.route("**/api/inference/providers*", (route) =>
+    route.fulfill({
+      status: 200,
+      json: seededCatalog({
+        "facebook/sam2.1-hiera-base-plus": [cacheOf("available"), 0],
+        "facebook/sam3": [cacheOf("incomplete", { files_missing: 1, bytes_cached: 0.4 * GIGABYTE }), 1.2 * GIGABYTE],
+        "IDEA-Research/grounding-dino-tiny": [cacheOf("missing", { files_missing: 3, bytes_cached: 0 }), 0.7 * GIGABYTE],
+      }),
+    }),
+  );
+  await openModels(page);
+
+  const row = page.getByTestId("connection-sam2-local");
+  await expect(row.getByTestId("connection-status")).toHaveText("Not set up");
+  await expect(row.getByTestId("connection-cache-standing")).toHaveText("In the shared cache · 0 B to download");
+  await expect(row.getByTestId("connection-cache-standing")).toHaveAttribute("data-cache", "available");
+
+  await page.getByTestId("new-connection").click();
+  const list = page.getByTestId("connection-model");
+  const cached = list.getByTestId("model-option-facebook/sam2.1-hiera-base-plus").getByTestId("model-cache");
+  await expect(cached).toHaveText("In the shared cache · 0 B to download");
+  await expect(cached).toHaveAttribute("data-cache", "available");
+  await expect(list.getByTestId("model-option-facebook/sam3").getByTestId("model-cache")).toHaveText(
+    "Partly in the shared cache · 1.2 GB to download",
+  );
+  await expect(list.getByTestId("model-option-IDEA-Research/grounding-dino-tiny").getByTestId("model-cache")).toHaveText(
+    "Not in the shared cache · 700.0 MB to download",
+  );
+  await expect(list.getByTestId("model-option-facebook/sam2.1-hiera-tiny").getByTestId("model-cache")).toHaveCount(0);
+  await expect(list.getByText(/ready/i)).toHaveCount(0);
 });

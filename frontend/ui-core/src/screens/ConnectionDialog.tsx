@@ -46,8 +46,9 @@
  * ## The size is asked for before the connection exists
  *
  * The local form shows what a download would cost *before* somebody confirms,
- * for the selected model only — the catalog carries no size, and asking the hub
- * for every row would be one request per offer per opening. That is a query the
+ * for the selected model only — the catalog carries what the shared cache holds
+ * and what is still to fetch, which every row shows, but not the published size,
+ * and asking the hub for every row would be one request per offer per opening. That is a query the
  * form makes about a published revision, not something the create response
  * could carry. The same query is what surfaces a missing local runtime, which is
  * why the form stays usable and shows the install command instead of disabling
@@ -115,6 +116,7 @@ import {
   type Precision,
 } from "./inferenceCatalog";
 import { bytes, offerLabel } from "./modelCopy";
+import { CacheStanding } from "./modelRuns";
 import { OriginLogo } from "./OriginLogo";
 
 /**
@@ -962,6 +964,11 @@ function ModelRow({
       <span className={cn("truncate text-xs text-muted-foreground", dim)} data-testid="model-hint">
         {entry.hint}
       </span>
+      {entry.weights_cache != null && (
+        <span className={cn("flex min-w-0 py-0.5", dim)}>
+          <CacheStanding status={entry.weights_cache.status} bytesNeeded={entry.bytes_needed} testId="model-cache" />
+        </span>
+      )}
       {offersOf(entry).length > 0 && denied !== null ? (
         // Not chips: a denied entry offers nothing, so what it would answer is a fact in words.
         <span className={cn("text-xs text-muted-foreground", dim)} data-testid="model-tasks" data-denied="">
