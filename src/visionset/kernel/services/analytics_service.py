@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final
@@ -46,6 +46,8 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    Annotation,
+    AnnotationJob,
     EmbeddingVector,
     Geometry,
     OccurrencePage,
@@ -65,7 +67,9 @@ from visionset.kernel.errors import (
     AnalyticsTokenInvalid,
     NoSplitRecipe,
 )
-from visionset.kernel.services._analytics_composition import MEASURES, answer
+from visionset.kernel.services import _analytics_review as review
+from visionset.kernel.services._analytics_composition import MEASURES as COMPOSITION
+from visionset.kernel.services._analytics_composition import Measured, answer
 from visionset.kernel.services._analytics_curation import (
     compares_vectors,
     curation_algorithm,
@@ -76,7 +80,7 @@ from visionset.kernel.services._analytics_curation import (
 )
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.embedding_service import EmbeddingService
-from visionset.kernel.services.quality_service import QualityService
+from visionset.kernel.services.quality_service import QualityService, _judged
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
@@ -94,7 +98,6 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         AnalyticsMetricInfo(name=metric, unit=unit, group_by=(), available=False, reason=_NOT_YET)
         for metric, unit in (
             (AnalyticsMetric.GEOMETRY_DISTRIBUTION, "annotations"),
-            (AnalyticsMetric.DISAGREEMENT, "annotations"),
             (AnalyticsMetric.COMPARISON, "annotations"),
         )
     ),
@@ -134,6 +137,31 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         group_by=(AnalyticsGroupBy.SIMILARITY,),
         available=True,
     ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.LABEL_VERIFICATION,
+        unit="labels",
+        group_by=(AnalyticsGroupBy.CLASS, AnalyticsGroupBy.PROVENANCE),
+        available=True,
+    ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.CONFIDENCE_DISTRIBUTION,
+        unit=review.CONFIDENCE_UNIT,
+        group_by=(),
+        available=True,
+    ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.REVIEW_QUEUE, unit="review priority", group_by=(), available=True
+    ),
+    *(
+        AnalyticsMetricInfo(
+            name=metric, unit=unit, group_by=(), available=False, reason=review.NEEDS_PREDICTIONS
+        )
+        for metric, unit in (
+            (AnalyticsMetric.DISAGREEMENT, "annotations"),
+            (AnalyticsMetric.CLASS_CONFUSION, "annotations"),
+            (AnalyticsMetric.PRECISION_RECALL, "ratio"),
+        )
+    ),
 )
 _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
     info.name: info for info in CATALOGUE
@@ -142,11 +170,20 @@ _ALGORITHM_VERSION: Final = 1
 _NO_SPLITS = "the scope has no split folds; query a release published with a split recipe"
 
 
+_Line = tuple[str, str, str, float | None, bool | None]
+
+
 @dataclass(frozen=True)
 class _Label:
     label_class: str
     geometry_kind: str
     geometry: Geometry
+    provenance: str
+    confidence: float | None
+    #: Whether a person judged it; ``None`` over a release, which does not record it.
+    reviewed: bool | None = None
+    #: The live label, over a dataset only.
+    source: Annotation | None = None
 
 
 @dataclass(frozen=True)
@@ -166,6 +203,14 @@ class _Evidence:
     members: tuple[_Member, ...]
     has_folds: bool
     project_id: UUID
+
+
+MEASURES: Final[
+    Mapping[
+        AnalyticsMetric,
+        Callable[[Sequence[_Member], AnalyticsFilters, AnalyticsGroupBy | None, int], Measured],
+    ]
+] = {**COMPOSITION, **review.MEASURES}
 
 
 class _Window(BaseModel):
@@ -256,6 +301,8 @@ class AnalyticsService:
         if _needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(_NO_SPLITS)
         if refusal := curation_refusal(group_by, query.mode, model):
+            return unavailable(refusal)
+        if refusal := review.unanswerable(query.metric, scope.kind):
             return unavailable(refusal)
 
         compared: str | None = None
@@ -388,7 +435,7 @@ class AnalyticsService:
         info = _INFO[payload.metric]
         group_by = payload.group_by
         answerable = group_by in info.group_by if info.group_by else group_by is None
-        if not info.available or not answerable:
+        if not info.available or not answerable or review.unanswerable(info.name, payload.kind):
             raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
         evidence = self._evidence(scope)
@@ -448,17 +495,28 @@ class AnalyticsService:
 
     def _dataset_evidence(self, dataset_id: UUID) -> _Evidence:
         members: list[_Member] = []
-        lines: list[tuple[str, str, list[int | str | None], list[list[str]]]] = []
+        lines: list[tuple[str, str, list[int | str | None], list[_Line]]] = []
+        jobs: dict[UUID, AnnotationJob | None] = {}
         with self._workspace.unit_of_work() as uow:
             dataset = self._datasets.require_dataset(uow, dataset_id)
             for asset in assets_of(uow, dataset):
                 found = uow.annotations.list(asset.id)
+                labels = tuple(
+                    _Label(
+                        a.label_class,
+                        str(a.geometry.type),
+                        a.geometry,
+                        a.provenance,
+                        a.confidence,
+                        reviewed=_judged(uow, a, asset.id, jobs),
+                        source=a,
+                    )
+                    for a in found
+                )
                 members.append(
                     _Member(
                         asset_id=asset.id,
-                        labels=tuple(
-                            _Label(a.label_class, str(a.geometry.type), a.geometry) for a in found
-                        ),
+                        labels=labels,
                         fold=None,
                         width=asset.width,
                         height=asset.height,
@@ -471,10 +529,17 @@ class AnalyticsService:
                         str(asset.id),
                         asset.content_hash,
                         [asset.width, asset.height, asset.modality],
-                        sorted([str(a.id), annotation_revision(a)] for a in found),
+                        sorted(
+                            (
+                                (str(one.id), annotation_revision(one))
+                                + (one.provenance, one.confidence, label.reviewed)
+                                for one, label in zip(found, labels, strict=True)
+                            ),
+                            key=lambda line: line[0],
+                        ),
                     )
                 )
-        document = {"dataset": str(dataset.id), "members": sorted(lines)}
+        document = {"dataset": str(dataset.id), "members": sorted(lines, key=lambda line: line[0])}
         revision = hashlib.sha256(
             json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
@@ -501,7 +566,9 @@ class AnalyticsService:
             _Member(
                 asset_id=asset.asset_id,
                 labels=tuple(
-                    _Label(a.label_class, str(a.geometry.type), a.geometry)
+                    _Label(
+                        a.label_class, str(a.geometry.type), a.geometry, a.provenance, a.confidence
+                    )
                     for a in asset.annotations
                 ),
                 fold=folds.get(asset.asset_id),

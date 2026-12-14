@@ -16,7 +16,7 @@ import json
 import re
 from collections.abc import Iterator
 from typing import Any, Final
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pydantic import ValidationError
 from tests.cli._flow import run as cli_run
@@ -182,6 +182,54 @@ def seeded_with_vectors(world: World) -> None:
             model,
             _Chosen(by_key),
         )
+
+
+#: Fixed ids, so every surface's workspace names the review labels alike.
+REVIEW_IDS: Final = {
+    "low": UUID(int=1),
+    "lane-model": UUID(int=2),
+    "unscored": UUID(int=3),
+    "imported": UUID(int=4),
+}
+
+
+def _stored(name: str, asset_id: Any, label_class: str, provenance: str, score: Any) -> Annotation:
+    geometry: Any = (
+        PolygonGeometry(points=[(30.0, 30.0), (40.0, 30.0), (35.0, 38.0)])
+        if label_class == "lane"
+        else BboxGeometry(x=30.0, y=30.0, width=10.0, height=8.0)
+    )
+    return Annotation(
+        id=REVIEW_IDS[name],
+        asset_id=asset_id,
+        label_class=label_class,
+        schema_version=1,
+        geometry=geometry,
+        provenance=provenance,
+        model_ref="detector@1" if provenance == "model" else None,
+        confidence=score,
+    )
+
+
+def store_review_labels(world: World) -> None:
+    """Four labels no job holds, so a model's are unreviewed and the import's is verified.
+
+    Asset 0: a `sign` the model scored 0.3. Asset 1: a `lane` it scored 0.8. Asset 2: a `sign`
+    it wrote with no score, and an imported `sign` on the same box (a duplicate pair).
+    """
+    a0, a1, a2 = world.assets
+    with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
+        uow.annotations.add(_stored("low", a0, "sign", "model", 0.3))
+        uow.annotations.add(_stored("lane-model", a1, "lane", "model", 0.8))
+        uow.annotations.add(_stored("unscored", a2, "sign", "model", None))
+        uow.annotations.add(_stored("imported", a2, "sign", "import", None))
+    world.named.update({f"label-{k}": v for k, v in REVIEW_IDS.items()})
+
+
+def reviewed(world: World) -> None:
+    """`seeded`, then `store_review_labels`. The trunk holds 9 labels: 6 verified, 3 not."""
+    seeded(world)
+    store_review_labels(world)
 
 
 def seeded_with_another_dataset(world: World) -> None:
@@ -723,6 +771,143 @@ COMPOSED: tuple[Scenario, ...] = (
 )
 
 
+def _rows(*rows: tuple[str, str | None, Any, int]) -> dict[str, Any]:
+    """The `expected` paths of each bucket's key, facet, value and asset count, and how many."""
+    found: dict[str, Any] = {}
+    for index, (key, facet, value, assets) in enumerate(rows):
+        found |= {
+            f"buckets.{index}.key": key,
+            f"buckets.{index}.facet": facet,
+            f"buckets.{index}.value": value,
+            f"buckets.{index}.assets": assets,
+        }
+    return found
+
+
+def _review(name: str, verb: str = "analytics_query", **arguments: Any) -> Scenario:
+    expected = arguments.pop("expected", {})
+    return Scenario(name, "promoted", verb, arguments, ALL, expected=expected, prepare=reviewed)
+
+
+_PREDICTIONS: Final = (
+    "needs predictions supplied by an explicit evaluation (job and predictions); none are stored"
+)
+
+REVIEW_SCENARIOS: tuple[Scenario, ...] = (
+    _review(
+        "analytics-label-verification-by-class",
+        metric="label_verification",
+        expected={
+            **_rows(
+                ("lane", "unreviewed", 1, 1),
+                ("lane", "verified", 2, 2),
+                ("sign", "unreviewed", 2, 2),
+                ("sign", "verified", 4, 3),
+            ),
+            "denominator.value": 9,
+            "everything.assets": 3,
+            "unit": "labels",
+        },
+    ),
+    _review(
+        "analytics-label-verification-by-provenance",
+        metric="label_verification",
+        group_by="provenance",
+        expected=_rows(
+            ("human", "verified", 5, 3),
+            ("import", "verified", 1, 1),
+            ("model", "unreviewed", 3, 3),
+        ),
+    ),
+    _review(
+        "analytics-confidence-distribution",
+        metric="confidence_distribution",
+        bins=4,
+        expected={
+            **_rows(("0", None, 0, 0), ("1", None, 1, 1), ("2", None, 0, 0), ("3", None, 1, 1)),
+            "histogram.counts": [0, 1, 0, 1],
+            "coverage.total": 3,
+            "coverage.measured": 2,
+            "coverage.missing": 1,
+            "denominator.value": 2,
+            "unit": "model labels by reported confidence, not a calibrated probability",
+        },
+    ),
+    _review(
+        "analytics-review-queue",
+        metric="review_queue",
+        expected={
+            **_rows(
+                ("<label-unscored>", "duplicate", 3.0, 1),
+                ("<label-imported>", "duplicate", 3.0, 1),
+                ("<label-low>", "low_confidence", 1.7, 1),
+                ("<label-unscored>", "unreviewed_model", 1.0, 1),
+                ("<label-lane-model>", "unreviewed_model", 0.2, 1),
+            ),
+            "denominator.value": 5,
+            "everything.assets": 3,
+        },
+    ),
+    _review(
+        "analytics-review-queue-first-page",
+        metric="review_queue",
+        limit=2,
+        expected=_rows(
+            ("<label-unscored>", "duplicate", 3.0, 1), ("<label-imported>", "duplicate", 3.0, 1)
+        ),
+    ),
+    _review(
+        "analytics-review-queue-next-page",
+        metric="review_queue",
+        limit=2,
+        cursor="next",
+        expected={
+            **_rows(
+                ("<label-low>", "low_confidence", 1.7, 1),
+                ("<label-unscored>", "unreviewed_model", 1.0, 1),
+            ),
+            "cursor.after": "unreviewed_model/<label-unscored>",
+        },
+    ),
+    Scenario(
+        "analytics-review-queue-stale-cursor",
+        "promoted",
+        "analytics_query",
+        {"metric": "review_queue", "limit": 2, "cursor": "stale"},
+        ALL,
+        refusal="ANALYTICS_SELECTION_STALE",
+        prepare=reviewed,
+    ),
+    _review(
+        "analytics-confidence-of-a-release",
+        "analytics_query_release",
+        metric="confidence_distribution",
+        expected={
+            "denominator.value": 0,
+            "coverage.total": 0,
+            "histogram.counts": [0] * 20,
+            "rows": [[str(index), 0, 0] for index in range(20)],
+        },
+    ),
+    *(
+        _review(
+            f"analytics-{metric.replace('_', '-')}-of-a-release-is-unavailable",
+            "analytics_query_release",
+            metric=metric,
+            expected={"status": "unavailable", "buckets": []},
+        )
+        for metric in ("label_verification", "review_queue")
+    ),
+    *(
+        _review(
+            f"analytics-{metric.replace('_', '-')}-needs-predictions",
+            metric=metric,
+            expected={"status": "unavailable", "reason": _PREDICTIONS, "buckets": []},
+        )
+        for metric in ("disagreement", "class_confusion", "precision_recall")
+    ),
+)
+
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
     Scenario(
@@ -870,4 +1055,5 @@ SCENARIOS: tuple[Scenario, ...] = (
         )
     ),
     *COMPOSED,
+    *REVIEW_SCENARIOS,
 )

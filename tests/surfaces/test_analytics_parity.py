@@ -21,7 +21,12 @@ from tests.cli._flow import run as cli_run
 from tests.mcp._flow import call as mcp_call
 from tests.surfaces import _world as world_
 from tests.surfaces._scenario import ALL
-from tests.surfaces.families.analytics import relabel, seeded
+from tests.surfaces.families.analytics import (
+    REVIEW_IDS,
+    relabel,
+    seeded,
+    store_review_labels,
+)
 from tests.surfaces.test_cross_surface_parity import _surface
 
 from visionset.kernel.services import ReleaseService, WorkspaceService
@@ -154,6 +159,10 @@ def test_a_release_query_on_every_surface_leaves_the_release_untouched(
             body = _body(surface._a_query("release", {"metric": "class_counts", "mode": mode}))
             page = surface._a_occurrences(body["selection"]["token"], None, None)
             assert page["body"]["total"] == 3, (surface.name, page)
+            for metric in ("label_verification", "confidence_distribution", "review_queue"):
+                body = _body(surface._a_query("release", {"metric": metric, "mode": mode}))
+                if body["selection"] is not None:
+                    surface._a_occurrences(body["selection"]["token"], None, None)
 
     _everywhere(surfaces, read)
 
@@ -189,11 +198,11 @@ def test_the_cli_summary_names_unit_denominator_coverage_revision_and_buckets(
 
 def test_the_cli_prints_why_a_metric_is_unavailable_and_exits_zero(world: world_.World) -> None:
     result = cli_run(
-        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "disagreement"
+        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "geometry_distribution"
     )
 
     assert result.exit_code == 0, result.output
-    assert "disagreement over dataset " in result.stdout
+    assert "geometry_distribution over dataset " in result.stdout
     assert ": unavailable (evidence revision " in result.stdout
     assert "unit: annotations" in result.stdout
     assert "reason: not computed by this build yet" in result.stdout
@@ -305,3 +314,89 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
         ["1", "[32.5,", "33.0]", "0", "0"],
     ]
     assert "reason: review progress is per-job evidence" in reviewed.stdout
+
+
+REVIEW_QUERIES = [
+    ("dataset", {"metric": "label_verification"}),
+    ("dataset", {"metric": "label_verification", "group_by": "provenance"}),
+    ("dataset", {"metric": "confidence_distribution", "bins": 4}),
+    ("dataset", {"metric": "review_queue"}),
+    ("dataset", {"metric": "review_queue", "limit": 2}),
+    ("release", {"metric": "confidence_distribution"}),
+    ("release", {"metric": "review_queue"}),
+    ("dataset", {"metric": "class_confusion"}),
+]
+
+
+@pytest.mark.parametrize(("scope", "knobs"), REVIEW_QUERIES)
+def test_a_review_metric_reads_and_resolves_identically_through_every_surface(
+    world: world_.World, surfaces: dict[str, Any], scope: str, knobs: dict[str, Any]
+) -> None:
+    store_review_labels(world)
+
+    answers = _everywhere(surfaces, lambda surface: _body(surface._a_query(scope, knobs)))
+
+    reference = answers["sdk"]
+    for name, body in answers.items():
+        assert body == reference, f"{name} differs from sdk"
+    tokens = [one["selection"]["token"] for one in reference["buckets"]]
+    if reference["selection"] is not None:
+        tokens.append(reference["selection"]["token"])
+    pages = _everywhere(
+        surfaces, lambda surface: [surface._a_occurrences(token, None, None) for token in tokens]
+    )
+    for name, found in pages.items():
+        assert found == pages["sdk"], f"{name} resolves differently from sdk"
+
+
+def test_each_review_queue_entry_drills_down_to_its_own_asset_on_every_surface(
+    world: world_.World, surfaces: dict[str, Any]
+) -> None:
+    store_review_labels(world)
+    a0, a1, a2 = (str(one) for one in world.assets)
+    low, lane, unscored, imported = (str(REVIEW_IDS[k]) for k in REVIEW_IDS)
+    expected = [
+        ((unscored, "duplicate"), a2),
+        ((imported, "duplicate"), a2),
+        ((low, "low_confidence"), a0),
+        ((unscored, "unreviewed_model"), a2),
+        ((lane, "unreviewed_model"), a1),
+    ]
+
+    def drill(surface: Any) -> list[Any]:
+        body = _body(surface._a_query("dataset", {"metric": "review_queue"}))
+        return [
+            (
+                (one["key"], one["facet"]),
+                [
+                    ref["asset_id"]
+                    for ref in surface._a_occurrences(one["selection"]["token"], None, None)[
+                        "body"
+                    ]["items"]
+                ],
+            )
+            for one in body["buckets"]
+        ]
+
+    for name, found in _everywhere(surfaces, drill).items():
+        assert found == [(entry, [asset]) for entry, asset in expected], name
+
+
+def test_the_cli_prints_a_facet_column_and_an_unavailable_reason(world: world_.World) -> None:
+    store_review_labels(world)
+    argv = ("analytics", "query", "-p", world_.PROJECT, "--metric")
+
+    shown = cli_run(world.root, *argv, "label_verification")
+    missing = cli_run(world.root, *argv, "precision_recall")
+    binned = cli_run(world.root, *argv, "confidence_distribution", "--bins", "4")
+
+    assert shown.exit_code == 0, shown.output
+    lines = shown.stdout.splitlines()
+    assert ["CLASS", "FACET", "VALUE", "ASSETS"] in [line.split() for line in lines]
+    assert ["sign", "unreviewed", "2", "2"] in [line.split() for line in lines]
+    assert missing.exit_code == 0, missing.output
+    assert binned.exit_code == 0, binned.output
+    assert ["1", "[0.25,", "0.5)", "1", "1"] in [
+        line.split() for line in binned.stdout.splitlines()
+    ]
+    assert "reason: needs predictions supplied by an explicit evaluation" in missing.stdout

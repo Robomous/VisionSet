@@ -87,6 +87,7 @@ class AnalyticsBucket(TypedDict):
     assets: int
     per_asset: float | None
     selection: SelectionRef
+    facet: str | None
 
 
 @closed
@@ -160,6 +161,7 @@ def bucket(value: domain.AnalyticsBucket) -> AnalyticsBucket:
         "assets": value.assets,
         "per_asset": value.per_asset,
         "selection": selection_ref(value.selection),
+        "facet": value.facet,
     }
 
 

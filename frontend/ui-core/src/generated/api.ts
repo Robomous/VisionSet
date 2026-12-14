@@ -5185,10 +5185,15 @@ export interface components {
             /** State */
             state: string;
         };
-        /** AnalyticsBucketOut */
+        /**
+         * AnalyticsBucketOut
+         * @description `facet` is a metric's second key: a review state, or a review-queue reason; else null.
+         */
         AnalyticsBucketOut: {
             /** Assets */
             assets: number;
+            /** Facet */
+            facet: string | null;
             /** Key */
             key: string;
             /** Per Asset */
@@ -5247,7 +5252,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity" | "provenance";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5260,7 +5265,7 @@ export interface components {
          * @description A metric in the analytics catalogue.
          * @enum {string}
          */
-        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison" | "class_distribution" | "split_breakdown" | "image_dimensions" | "object_count_histogram" | "spatial_distribution" | "review_status_breakdown" | "reviewed_negatives";
+        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison" | "class_distribution" | "split_breakdown" | "image_dimensions" | "object_count_histogram" | "spatial_distribution" | "review_status_breakdown" | "reviewed_negatives" | "label_verification" | "confidence_distribution" | "review_queue" | "class_confusion" | "precision_recall";
         /** AnalyticsMetricInfoOut */
         AnalyticsMetricInfoOut: {
             /** Available */

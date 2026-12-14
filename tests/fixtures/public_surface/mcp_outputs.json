@@ -1,7 +1,7 @@
 {
   "$defs": {
     "Admission": {"additionalProperties": false, "properties": {"reason": {"anyOf": [{"type": "null"}, {"type": "string"}]}, "state": {"type": "string"}}, "required": ["reason", "state"], "type": "object"},
-    "AnalyticsBucket": {"additionalProperties": false, "properties": {"assets": {"type": "integer"}, "key": {"type": "string"}, "per_asset": {"anyOf": [{"type": "null"}, {"type": "number"}]}, "selection": {"$ref": "#/$defs/SelectionRef"}, "value": {"anyOf": [{"type": "integer"}, {"type": "number"}]}}, "required": ["assets", "key", "per_asset", "selection", "value"], "type": "object"},
+    "AnalyticsBucket": {"additionalProperties": false, "properties": {"assets": {"type": "integer"}, "facet": {"anyOf": [{"type": "null"}, {"type": "string"}]}, "key": {"type": "string"}, "per_asset": {"anyOf": [{"type": "null"}, {"type": "number"}]}, "selection": {"$ref": "#/$defs/SelectionRef"}, "value": {"anyOf": [{"type": "integer"}, {"type": "number"}]}}, "required": ["assets", "facet", "key", "per_asset", "selection", "value"], "type": "object"},
     "AnalyticsCoverage": {"additionalProperties": false, "properties": {"measured": {"type": "integer"}, "missing": {"type": "integer"}, "stale": {"type": "integer"}, "total": {"type": "integer"}}, "required": ["measured", "missing", "stale", "total"], "type": "object"},
     "AnalyticsDenominator": {"additionalProperties": false, "properties": {"name": {"type": "string"}, "value": {"type": "integer"}}, "required": ["name", "value"], "type": "object"},
     "AnalyticsHistogram": {"additionalProperties": false, "properties": {"counts": {"items": {"type": "integer"}, "type": "array"}, "edges": {"items": {"type": "number"}, "type": "array"}}, "required": ["counts", "edges"], "type": "object"},

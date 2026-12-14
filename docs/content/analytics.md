@@ -60,7 +60,7 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, `provenance`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
 | `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
@@ -82,7 +82,8 @@ A result carries `schema_version`, the `scope` with its `evidence_revision` and 
 vectors it compared, each null when it has none), `buckets` in the metric's order, an optional
 `histogram`, `next_cursor`, and a `selection` for everything counted. A bucket has a `key`, a
 `value`, the distinct `assets` behind it, a `per_asset` mean where the metric defines one (null
-when its population is empty), and its own `selection`, which resolves to exactly those assets.
+when its population is empty), a `facet` (a second key some metrics split a bucket by, null
+otherwise), and its own `selection`, which resolves to exactly those assets.
 An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
@@ -106,6 +107,9 @@ three frames is three objects on three assets.
 | `quality_issue_counts` | `issue` | Images with the signal, or shared content hashes | Assets behind them | Assets the filters keep | Assets |
 | `split_leakage` | `split_pair` | Groups shared across the two folds, by content hash or, with a model, by vector | Their assets in those folds | Distinct content hashes | Assets, or vectors with a model |
 | `diversity` | `similarity` | Near-duplicate groups, or singletons | Their assets | Vectors compared | Vectors |
+| `label_verification` | `class`, `provenance` | Labels, with `facet` `verified` or `unreviewed` | Assets carrying them | Labels | Assets |
+| `confidence_distribution` | none | Model labels whose reported confidence is in the bin | Assets carrying them | Scored model labels | Model labels |
+| `review_queue` | none | The entry's score | The label's asset | Queued labels | Assets |
 
 `class_counts` agrees with `GET /datasets/{dataset_id}/stats` over a dataset.
 
@@ -237,7 +241,59 @@ narrow it with class, geometry or split filters`, and a drill-down over it is
 drill-downs read no vector. The scope's members themselves are still read whole, one annotation
 read per member as for every metric, and held in memory for the query; that read is not bounded.
 
+`label_verification` and `review_queue` answer `unavailable` over a release. The review metrics
+below read stored labels only: they take no predictions and never run a model.
+
 Every other catalogued metric not listed above answers `unavailable` in this build.
+
+### Verified and unreviewed labels
+
+A label is **verified** when a person judged it: its job holds its asset at a judged progress,
+or it has no job and is not a model's (a person's or an import's label). Every other label is
+**unreviewed**. This is the rule the suspect-annotation report uses. Model labels in a
+pre-labeled, unannotated or skipped asset stay unreviewed until someone reviews them.
+
+`label_verification` puts each class (or each provenance: `human`, `model`, `import`) in two
+buckets, with `facet` `verified` or `unreviewed`. A bucket's `value` counts labels (objects)
+and its `assets` counts the distinct assets (images) that carry them. The `denominator` is
+every label counted. A release does not record who judged its labels, so this metric and
+`review_queue` answer `unavailable` over a release.
+
+### Reported confidence
+
+`confidence_distribution` is a histogram of the confidence a model reported on its own labels
+(`provenance` `model`). It is the model's reported score, **not a calibrated probability**. Human
+and imported labels are never counted. A model label with no score is counted in
+`coverage.missing`, not in a bin, so `coverage` counts model labels here, not assets.
+
+Unlike `image_dimensions`, the range is fixed: the `bins` bins split [0, 1] evenly, with
+`edge[i] = i / bins`. Each bin includes its lower edge and excludes its upper edge, except the
+last bin, which includes 1. Bucket keys are the bin indexes `0` to `bins - 1`, every bin listed,
+and `histogram.counts` holds the same values.
+
+### Review queue
+
+`review_queue` ranks labels worth a look, from stored signals only. Each entry is a bucket: its
+`key` is the annotation id, `facet` is the reason, `value` is the score, and its selection
+resolves to the label's asset and frame occurrences.
+
+| Reason | Which labels | Score |
+| --- | --- | --- |
+| `duplicate` | Each of two same-class labels on one asset whose boxes overlap at IoU 0.8 or more (the suspect-annotation duplicate rule) | 2 + IoU |
+| `low_confidence` | An unreviewed model label reporting a confidence below 0.5 | 2 - confidence |
+| `unreviewed_model` | Any other unreviewed model label | 1 - confidence, or 1 with no score |
+
+The ranges do not overlap, so a duplicate always ranks first. A label can appear once per
+reason. Entries are ordered by score, highest first, then by annotation id, then by reason,
+and are paged by `limit` and `next_cursor` like any other buckets. Reading the queue changes
+nothing: it never accepts, edits or deletes a label.
+
+### Metrics that need predictions
+
+`disagreement` (labels that a model's predictions suggest are missing or wrong),
+`class_confusion` and `precision_recall` compare labels with predictions. VisionSet stores no
+predictions for a dataset or a release; they come only from an explicit evaluation that names
+a job and supplies them. These metrics always answer `unavailable` with that reason.
 
 ## Evidence revisions and selection tokens
 
@@ -246,10 +302,13 @@ digest of its members, their content hashes, recorded sizes and modalities, and 
 it moves whenever the trunk does. A query that compared stored vectors appends `+` and a digest
 of which vectors were current, so storing or replacing one moves the revision even of a release;
 a query that read no vector keeps the plain revision.
+It covers each label's provenance, its confidence and whether a person judged it, so a
+confidence edit or a withdrawn review moves it too.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
 grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,
-`image_dimensions`, `object_count_histogram` and `spatial_distribution`, the bins, plus a digest
+`image_dimensions`, `object_count_histogram`, `spatial_distribution` and the three review
+metrics, the bins, plus a digest
 of the thresholds and algorithm version for `quality_issue_counts`, and for a query that compared
 vectors the model and a digest of which stored vectors were current, with a digest over them, and
 is at most 8192 characters. A vector stored or replaced since then makes a token that compared

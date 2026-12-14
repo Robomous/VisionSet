@@ -37,10 +37,10 @@ import type { components, operations } from "./api";
 type Schemas = components["schemas"];
 
 export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity"] as const);
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair", "similarity", "provenance"] as const);
 
 export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
-  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives"] as const);
+  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives", "label_verification", "confidence_distribution", "review_queue", "class_confusion", "precision_recall"] as const);
 
 export const checkAnalyticsMetricInfoOut: Check<Schemas["AnalyticsMetricInfoOut"]> =
   /*#__PURE__*/ object({ "available": [true, isBoolean], "group_by": [true, arrayOf(checkAnalyticsGroupBy)], "name": [true, checkAnalyticsMetric], "reason": [true, either([isString, isNull] as const)], "unit": [true, isString] } as const);
@@ -52,7 +52,7 @@ export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
 
 export const checkAnalyticsBucketOut: Check<Schemas["AnalyticsBucketOut"]> =
-  /*#__PURE__*/ object({ "assets": [true, isInteger], "key": [true, isString], "per_asset": [true, either([isNumber, isNull] as const)], "selection": [true, checkSelectionRefOut], "value": [true, either([isInteger, isNumber] as const)] } as const);
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "facet": [true, either([isString, isNull] as const)], "key": [true, isString], "per_asset": [true, either([isNumber, isNull] as const)], "selection": [true, checkSelectionRefOut], "value": [true, either([isInteger, isNumber] as const)] } as const);
 
 export const checkAnalyticsCoverageOut: Check<Schemas["AnalyticsCoverageOut"]> =
   /*#__PURE__*/ object({ "measured": [true, isInteger], "missing": [true, isInteger], "stale": [true, isInteger], "total": [true, isInteger] } as const);

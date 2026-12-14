@@ -73,6 +73,11 @@ class AnalyticsMetric(StrEnum):
     SPATIAL_DISTRIBUTION = "spatial_distribution"
     REVIEW_STATUS_BREAKDOWN = "review_status_breakdown"
     REVIEWED_NEGATIVES = "reviewed_negatives"
+    LABEL_VERIFICATION = "label_verification"
+    CONFIDENCE_DISTRIBUTION = "confidence_distribution"
+    REVIEW_QUEUE = "review_queue"
+    CLASS_CONFUSION = "class_confusion"
+    PRECISION_RECALL = "precision_recall"
 
 
 class AnalyticsGroupBy(StrEnum):
@@ -87,6 +92,7 @@ class AnalyticsGroupBy(StrEnum):
     ISSUE = "issue"
     SPLIT_PAIR = "split_pair"
     SIMILARITY = "similarity"
+    PROVENANCE = "provenance"
 
 
 class AnalyticsMode(StrEnum):
@@ -243,6 +249,8 @@ class SelectionRef(BaseModel):
 
 
 class AnalyticsBucket(BaseModel):
+    """One bucket. ``facet`` is a second key a metric splits buckets by, null when it has none."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str
@@ -251,6 +259,7 @@ class AnalyticsBucket(BaseModel):
     #: ``value`` per asset of the population the metric's documentation names, when it has one.
     per_asset: float | None = None
     selection: SelectionRef
+    facet: str | None = None
 
 
 class AnalyticsResult(BaseModel):
