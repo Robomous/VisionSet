@@ -109,8 +109,8 @@ def analytics_query(
         str | None,
         typer.Option(
             "--group-by",
-            help="The bucket dimension: class, geometry_kind or split, as `metrics` lists "
-            "per metric; its first when omitted.",
+            help="The bucket dimension: class, geometry_kind, split, width, height or "
+            "aspect_ratio, as `metrics` lists per metric; its first when omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -130,7 +130,7 @@ def analytics_query(
     """Measure one metric over a project's dataset trunk, or over a release with --release.
 
     Read-only whatever the mode. Prints the unit, denominator, coverage, evidence
-    revision and buckets in key order; --json carries each bucket's selection token
+    revision and buckets in the metric's order; --json carries each bucket's selection token
     for `analytics occurrences`. A metric this build does not compute prints its
     reason and exits 0.
     """
@@ -174,6 +174,8 @@ def _print_result(result: AnalyticsResult) -> None:
         return
     if result.denominator is not None:
         typer.echo(f"denominator: {result.denominator.value} {result.denominator.name}")
+    for extra in result.denominators[1:]:
+        typer.echo(f"denominator: {extra.value} {extra.name}")
     if result.coverage is not None:
         c = result.coverage
         typer.echo(
@@ -182,11 +184,30 @@ def _print_result(result: AnalyticsResult) -> None:
         )
     if result.provenance is not None:
         typer.echo(f"algorithm: {result.provenance.algorithm} v{result.provenance.version}")
-    group = result.group_by.value.upper() if result.group_by is not None else "KEY"
-    table(
-        (group, "VALUE", "ASSETS"),
-        [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
-    )
+    if result.reason is not None:
+        typer.echo(f"note: {result.reason}")
+    if result.histogram is not None:
+        edges = result.histogram.edges
+        last = len(edges) - 2
+        table(
+            ("BIN", "RANGE", "VALUE", "ASSETS"),
+            [
+                [
+                    one.key,
+                    f"[{edges[int(one.key)]!r}, {edges[int(one.key) + 1]!r}"
+                    + ("]" if int(one.key) == last else ")"),
+                    str(one.value),
+                    str(one.assets),
+                ]
+                for one in result.buckets
+            ],
+        )
+    else:
+        group = result.group_by.value.upper() if result.group_by is not None else "KEY"
+        table(
+            (group, "VALUE", "ASSETS"),
+            [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
+        )
     if result.selection is not None:
         typer.echo(f"selection ({result.selection.assets} asset(s)): {result.selection.token}")
     if result.next_cursor is not None:

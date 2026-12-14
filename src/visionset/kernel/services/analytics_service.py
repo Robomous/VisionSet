@@ -28,6 +28,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
     ANALYTICS_MAX_LIMIT,
     AnalyticsBucket,
@@ -44,6 +45,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    Geometry,
     OccurrencePage,
     OccurrenceRef,
     SelectionPayload,
@@ -60,11 +62,13 @@ from visionset.kernel.errors import (
     AnalyticsTokenInvalid,
     NoSplitRecipe,
 )
+from visionset.kernel.services._analytics_composition import MEASURES, answer
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 _NOT_YET = "not computed by this build yet"
+_JOB = "review progress is per-job evidence that neither a dataset's trunk nor a release records"
 
 CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
     AnalyticsMetricInfo(
@@ -84,6 +88,24 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
             (AnalyticsMetric.COMPARISON, "annotations"),
         )
     ),
+    *(
+        AnalyticsMetricInfo(name=metric, unit=unit, group_by=group_by, available=True)
+        for metric, unit, group_by in (
+            (AnalyticsMetric.CLASS_DISTRIBUTION, "annotations", (AnalyticsGroupBy.CLASS,)),
+            (AnalyticsMetric.SPLIT_BREAKDOWN, "annotations", (AnalyticsGroupBy.SPLIT,)),
+            (
+                AnalyticsMetric.IMAGE_DIMENSIONS,
+                "assets",
+                (AnalyticsGroupBy.WIDTH, AnalyticsGroupBy.HEIGHT, AnalyticsGroupBy.ASPECT_RATIO),
+            ),
+            (AnalyticsMetric.OBJECT_COUNT_HISTOGRAM, "assets", ()),
+            (AnalyticsMetric.SPATIAL_DISTRIBUTION, "annotations", ()),
+        )
+    ),
+    *(
+        AnalyticsMetricInfo(name=metric, unit="assets", group_by=(), available=False, reason=_JOB)
+        for metric in (AnalyticsMetric.REVIEW_STATUS_BREAKDOWN, AnalyticsMetric.REVIEWED_NEGATIVES)
+    ),
 )
 _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
     info.name: info for info in CATALOGUE
@@ -96,6 +118,7 @@ _NO_SPLITS = "the scope has no split folds; query a release published with a spl
 class _Label:
     label_class: str
     geometry_kind: str
+    geometry: Geometry
 
 
 @dataclass(frozen=True)
@@ -103,6 +126,9 @@ class _Member:
     asset_id: UUID
     labels: tuple[_Label, ...]
     fold: str | None
+    width: int | None
+    height: int | None
+    modality: str
 
 
 @dataclass(frozen=True)
@@ -182,16 +208,10 @@ class AnalyticsService:
 
         if not info.available:
             return unavailable(info.reason or _NOT_YET)
-        if group_by is None or group_by not in info.group_by:
+        if query.group_by is not None and query.group_by not in info.group_by:
             return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
         if _needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(_NO_SPLITS)
-
-        counts, assets = _tally(evidence.members, query.filters, group_by)
-        keys = sorted(counts)
-        remaining = [key for key in keys if after is None or key > after]
-        page = remaining[: query.limit]
-        more = len(remaining) > len(page)
 
         def selection(bucket: str | None, asset_count: int) -> SelectionRef:
             payload = SelectionPayload(
@@ -202,8 +222,31 @@ class AnalyticsService:
                 group_by=group_by,
                 bucket=bucket,
                 filters=query.filters,
+                bins=query.bins if query.metric in MEASURES else None,
             )
             return SelectionRef(token=selection_token(payload), assets=asset_count)
+
+        measure = MEASURES.get(query.metric)
+        if measure is not None:
+            return answer(
+                measure(evidence.members, query.filters, group_by, query.bins),
+                scope=scope,
+                metric=query.metric,
+                unit=info.unit,
+                group_by=group_by,
+                provenance=AnalyticsProvenance(
+                    algorithm=str(query.metric), version=_ALGORITHM_VERSION, params_hash=params
+                ),
+                after=after,
+                limit=query.limit,
+                selection=selection,
+                cursor=lambda last: _cursor(last, bound, evidence.revision),
+            )
+        counts, assets = _tally(evidence.members, query.filters, group_by)
+        keys = sorted(counts)
+        remaining = [key for key in keys if after is None or key > after]
+        page = remaining[: query.limit]
+        more = len(remaining) > len(page)
 
         everything = set[UUID]().union(*assets.values())
         return AnalyticsResult(
@@ -259,7 +302,8 @@ class AnalyticsService:
         _refuse_reserved(payload.kind)
         info = _INFO[payload.metric]
         group_by = payload.group_by
-        if not info.available or group_by is None or group_by not in info.group_by:
+        answerable = group_by in info.group_by if info.group_by else group_by is None
+        if not info.available or not answerable:
             raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
         evidence = self._evidence(scope)
@@ -269,11 +313,17 @@ class AnalyticsService:
             raise AnalyticsSelectionStale(
                 f"the {payload.kind}'s evidence changed since this selection was made; query again"
             )
-        _, assets = _tally(evidence.members, payload.filters, group_by)
+        measure = MEASURES.get(payload.metric)
+        if measure is not None:
+            bins = payload.bins or ANALYTICS_DEFAULT_BINS
+            measured = measure(evidence.members, payload.filters, group_by, bins)
+            assets: Mapping[str, Iterable[UUID]] = measured.assets
+        else:
+            _, assets = _tally(evidence.members, payload.filters, group_by)
         if payload.bucket is None:
             chosen = set[UUID]().union(*assets.values())
         else:
-            chosen = assets.get(payload.bucket, set())
+            chosen = set(assets.get(payload.bucket, ()))
         refs = sorted(
             self._occurrences(chosen),
             key=lambda ref: (str(ref.asset_id), str(ref.occurrence_id or "")),
@@ -289,7 +339,7 @@ class AnalyticsService:
 
     def _dataset_evidence(self, dataset_id: UUID) -> _Evidence:
         members: list[_Member] = []
-        lines: list[tuple[str, str, list[list[str]]]] = []
+        lines: list[tuple[str, str, list[int | str | None], list[list[str]]]] = []
         with self._workspace.unit_of_work() as uow:
             dataset = self._datasets.require_dataset(uow, dataset_id)
             for asset in assets_of(uow, dataset):
@@ -297,14 +347,20 @@ class AnalyticsService:
                 members.append(
                     _Member(
                         asset_id=asset.id,
-                        labels=tuple(_Label(a.label_class, str(a.geometry.type)) for a in found),
+                        labels=tuple(
+                            _Label(a.label_class, str(a.geometry.type), a.geometry) for a in found
+                        ),
                         fold=None,
+                        width=asset.width,
+                        height=asset.height,
+                        modality=asset.modality,
                     )
                 )
                 lines.append(
                     (
                         str(asset.id),
                         asset.content_hash,
+                        [asset.width, asset.height, asset.modality],
                         sorted([str(a.id), annotation_revision(a)] for a in found),
                     )
                 )
@@ -330,9 +386,13 @@ class AnalyticsService:
             _Member(
                 asset_id=asset.asset_id,
                 labels=tuple(
-                    _Label(a.label_class, str(a.geometry.type)) for a in asset.annotations
+                    _Label(a.label_class, str(a.geometry.type), a.geometry)
+                    for a in asset.annotations
                 ),
                 fold=folds.get(asset.asset_id),
+                width=asset.width,
+                height=asset.height,
+                modality=asset.modality,
             )
             for asset in manifest.assets
         )
@@ -357,7 +417,7 @@ class AnalyticsService:
         ]
 
 
-def _needs_folds(group_by: AnalyticsGroupBy, filters: AnalyticsFilters) -> bool:
+def _needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
     return group_by is AnalyticsGroupBy.SPLIT or bool(filters.splits)
 
 
@@ -367,7 +427,7 @@ def _refuse_reserved(kind: AnalyticsScopeKind) -> None:
 
 
 def _tally(
-    members: Iterable[_Member], filters: AnalyticsFilters, group_by: AnalyticsGroupBy
+    members: Iterable[_Member], filters: AnalyticsFilters, group_by: AnalyticsGroupBy | None
 ) -> tuple[dict[str, int], dict[str, set[UUID]]]:
     classes = set(filters.classes)
     kinds = {str(kind) for kind in filters.geometry_kinds}

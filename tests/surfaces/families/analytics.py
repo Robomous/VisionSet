@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     Annotation,
     BboxGeometry,
+    ClassificationGeometry,
     LabelClass,
     PolygonGeometry,
     SelectionPayload,
@@ -108,6 +109,31 @@ def seeded(world: World) -> None:
                 uow.annotations.add(_polygon(asset_id))
 
 
+def composed(world: World) -> None:
+    """`seeded`, then the trunk mixed: sizes 32x24, 64x48 and unknown, a tag, an unlabelled asset.
+
+    The first asset carries a sign, a lane and a whole-image `scene` tag; the second a sign and a
+    lane at 64x48; the third, whose size is no longer recorded, nothing. The release is untouched.
+    """
+    seeded(world)
+    with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
+        for asset_id, size in zip(world.assets[1:], ((64, 48), (None, None)), strict=True):
+            asset = uow.assets.get(asset_id)
+            assert asset is not None
+            uow.assets.update(asset.model_copy(update={"width": size[0], "height": size[1]}))
+        for annotation in uow.annotations.list(world.assets[2]):
+            uow.annotations.delete(annotation.id)
+        uow.annotations.add(
+            Annotation(
+                asset_id=world.assets[0],
+                label_class="scene",
+                schema_version=1,
+                geometry=ClassificationGeometry(),
+                provenance="human",
+            )
+        )
+
+
 def seeded_with_another_dataset(world: World) -> None:
     """`seeded`, and a second project whose promoted trunk has a `lane` and a `sign`."""
     seeded(world)
@@ -173,6 +199,7 @@ def _result(surface: Any, body: dict[str, Any]) -> Outcome:
                 "next_cursor": None,
             }
         ),
+        rows=[[one["key"], one["value"], one["assets"]] for one in body["buckets"]],
         tokens=[_decoded(surface, one["selection"]["token"]) for one in body["buckets"]],
         everything=None
         if body["selection"] is None
@@ -261,18 +288,18 @@ class _Analytics:
     def analytics_query_release(self: Any, **knobs: Any) -> Outcome:
         return self._an_answer("release", knobs)
 
-    def _an_token(self: Any, token: str, scope: str) -> str:
+    def _an_token(self: Any, token: str, scope: str, knobs: dict[str, Any], bucket: int) -> str:
         if token == "garbage":
             return "not-a-token"
         if token == "long":
             return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
         if token == "view":
             return _view_token()
-        body = self._an_first(scope, {"metric": "class_counts"})
+        body = self._an_first(scope, knobs)
         minted = (
             body["selection"]["token"]
             if token != "bucket"
-            else body["buckets"][-1]["selection"]["token"]
+            else body["buckets"][bucket]["selection"]["token"]
         )
         if token == "stale":
             relabel(self.world)
@@ -288,8 +315,11 @@ class _Analytics:
         scope: str = "dataset",
         limit: int | None = None,
         offset: int | None = None,
+        bucket: int = -1,
+        **knobs: Any,
     ) -> Outcome:
-        answer = self._a_occurrences(self._an_token(token, scope), limit, offset)
+        minted = self._an_token(token, scope, {"metric": "class_counts", **knobs}, bucket)
+        answer = self._a_occurrences(minted, limit, offset)
         if "body" not in answer:
             return _validation(answer)
         page = self._scrub(answer["body"])
@@ -476,6 +506,155 @@ def _query(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
     )
 
 
+def _composed(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
+    expected = knobs.pop("expected", {})
+    verb = "analytics_query_release" if knobs.pop("release", False) else "analytics_query"
+    return Scenario(
+        name, "promoted", verb, knobs, ALL, refusal=refusal, expected=expected, prepare=composed
+    )
+
+
+_NO_SPLITS: Final = "the scope has no split folds; query a release published with a split recipe"
+_SIZES_MISSING: Final = "1 image(s) with no recorded width and height"
+_UNAVAILABLE: Final = {"status": "unavailable", "rows": [], "selection": None}
+
+COMPOSED: tuple[Scenario, ...] = (
+    _composed(
+        "analytics-class-distribution",
+        metric="class_distribution",
+        expected={
+            "rows": [["lane", 2, 2], ["scene", 1, 1], ["sign", 2, 2]],
+            "denominator": {"name": "annotations", "value": 5},
+            "denominators": [
+                {"name": "annotations", "value": 5},
+                {"name": "assets", "value": 3},
+            ],
+            "buckets.0.per_asset": 2 / 3,
+        },
+    ),
+    _composed(
+        "analytics-image-widths",
+        metric="image_dimensions",
+        bins=2,
+        expected={
+            "group_by": "width",
+            "rows": [["0", 1, 1], ["1", 1, 1]],
+            "histogram": {"edges": [32.0, 48.0, 64.0], "counts": [1, 1]},
+            "coverage": {"total": 3, "measured": 2, "missing": 1, "stale": 0},
+            "reason": _SIZES_MISSING,
+        },
+    ),
+    _composed(
+        "analytics-image-aspect-ratios",
+        metric="image_dimensions",
+        group_by="aspect_ratio",
+        bins=2,
+        expected={"rows": [["0", 2, 2], ["1", 0, 0]], "histogram.edges.0": 32 / 24},
+    ),
+    _composed(
+        "analytics-object-counts",
+        metric="object_count_histogram",
+        expected={"group_by": None, "rows": [["0", 1, 1], ["2", 1, 1], ["3", 1, 1]]},
+    ),
+    _composed(
+        "analytics-object-counts-next-page",
+        metric="object_count_histogram",
+        limit=2,
+        cursor="next",
+        expected={"rows": [["3", 1, 1]], "cursor": None},
+    ),
+    _composed(
+        "analytics-object-counts-stale-cursor",
+        "ANALYTICS_SELECTION_STALE",
+        metric="object_count_histogram",
+        limit=1,
+        cursor="stale",
+    ),
+    _composed(
+        "analytics-spatial-grid",
+        metric="spatial_distribution",
+        bins=8,
+        expected={
+            "rows": [["0,0", 1, 1], ["0,1", 1, 1], ["1,1", 1, 1], ["1,2", 1, 1]],
+            "coverage": {"total": 5, "measured": 4, "missing": 1, "stale": 0},
+            "reason": "1 classification_tag annotation(s) with no image-plane extent",
+        },
+    ),
+    _composed(
+        "analytics-split-breakdown",
+        metric="split_breakdown",
+        release=True,
+        expected={
+            "rows": [["train", 3, 3], ["val", 0, 0], ["test", 0, 0]],
+            "denominators": [
+                {"name": "annotations", "value": 3},
+                {"name": "assets", "value": 3},
+            ],
+        },
+    ),
+    _composed(
+        "analytics-release-image-widths",
+        metric="image_dimensions",
+        release=True,
+        bins=2,
+        expected={"rows": [["0", 3, 3], ["1", 0, 0]], "coverage.missing": 0},
+    ),
+    _composed(
+        "analytics-split-breakdown-of-a-trunk",
+        metric="split_breakdown",
+        expected={**_UNAVAILABLE, "reason": _NO_SPLITS},
+    ),
+    _composed(
+        "analytics-object-counts-by-class",
+        metric="object_count_histogram",
+        group_by="class",
+        expected=_UNAVAILABLE,
+    ),
+    *(
+        _composed(f"analytics-{metric}", metric=metric, expected=_UNAVAILABLE)
+        for metric in ("review_status_breakdown", "reviewed_negatives")
+    ),
+    *(
+        Scenario(
+            f"analytics-occurrences-{name}",
+            "promoted",
+            "analytics_occurrences",
+            arguments,
+            ALL,
+            refusal=code,
+            expected=expected,
+            prepare=composed,
+        )
+        for name, arguments, code, expected in (
+            (
+                "of-a-grid-cell",
+                {"token": "bucket", "bucket": 3, "metric": "spatial_distribution", "bins": 8},
+                None,
+                {"total": 1, "items": [{"asset_id": "<asset-0>", "occurrence_id": None}]},
+            ),
+            (
+                "of-the-unannotated",
+                {"token": "bucket", "bucket": 0, "metric": "object_count_histogram"},
+                None,
+                {"total": 1, "items": [{"asset_id": "<asset-2>", "occurrence_id": None}]},
+            ),
+            (
+                "of-a-fold",
+                {"token": "bucket", "bucket": 0, "metric": "split_breakdown", "scope": "release"},
+                None,
+                {"total": 3},
+            ),
+            (
+                "of-a-stale-size-bin",
+                {"token": "stale", "metric": "image_dimensions"},
+                "ANALYTICS_SELECTION_STALE",
+                {},
+            ),
+        )
+    ),
+)
+
+
 SCENARIOS: tuple[Scenario, ...] = (
     Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
     Scenario(
@@ -574,4 +753,5 @@ SCENARIOS: tuple[Scenario, ...] = (
             ("negative-offset", {"offset": -1}, "VALIDATION_ERROR"),
         )
     ),
+    *COMPOSED,
 )

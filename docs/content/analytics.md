@@ -33,7 +33,8 @@ visionset analytics occurrences TOKEN --limit 20 --offset 20
 ```
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
-buckets, then the selection token for everything counted and the next cursor. An unavailable
+buckets (a histogram's as `BIN` and its exact `RANGE`), then the selection token for everything
+counted and the next cursor. An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
@@ -48,7 +49,7 @@ different points:
   exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true). REST
   answers 422 `VALIDATION_ERROR`.
 - Everything else is judged by the SDK: `bins`, `limit`, `offset`, the class filter, an unknown
-  `group_by` (`class`, `geometry_kind` or `split`), and tokens and cursors. Its refusal is
+  `group_by`, and tokens and cursors. Its refusal is
   `VALIDATION_ERROR` or an analytics code, at CLI exit 1 or in the MCP error result.
 
 ## A query
@@ -57,8 +58,8 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split` | At most one; the metric's first grouping when omitted |
-| `bins` | Histogram bins, for metrics that have a histogram | 2 to 64, default 20 |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
@@ -72,26 +73,82 @@ so paging through a large dataset reads it once per page.
 ## A result
 
 A result carries `schema_version`, the `scope` with its `evidence_revision` and `computed_at`,
-`status`, `unit`, a `denominator`, `coverage` (`total`, `measured`, `missing`, `stale`),
-`provenance` (`algorithm`, `version`, `params_hash`), `buckets` in key order, an optional
-`histogram`, `next_cursor`, and a `selection` for everything counted. Each bucket has its own
-`selection` too.
+`status`, `unit`, a `denominator`, `denominators` when a metric has more than one (the first is
+`denominator`), `coverage` (`total`, `measured`, `missing`, `stale`), `provenance` (`algorithm`,
+`version`, `params_hash`), `buckets` in the metric's order, an optional `histogram`,
+`next_cursor`, and a `selection` for everything counted. A bucket has a `key`, a `value`, the
+distinct `assets` behind it, a `per_asset` mean where the metric defines one (null when its population is empty), and its own
+`selection`, which resolves to exactly those assets. An available result may still carry a
+`reason`: it names what `coverage.missing` counts.
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, or a
 split grouping or filter over a scope without split folds, answers `unavailable` with a `reason`.
 That is a normal result, not an error.
 
-`class_counts` counts annotations per class (or per geometry kind, or per split for a release
-published with a split recipe), and the distinct assets that carry them. Over a dataset it
-agrees with `GET /datasets/{dataset_id}/stats`.
+## Metrics
+
+An object is one annotation on one asset. A track is never a unit: a tracked object seen on
+three frames is three objects on three assets.
+
+| Metric | Group by | `value` | `assets` | Denominators | Coverage counts |
+| --- | --- | --- | --- | --- | --- |
+| `class_counts` | `class`, `geometry_kind`, `split` | Annotations | Assets carrying them | Annotations | Assets |
+| `class_distribution` | `class` | Annotations of the class | Assets with at least one | Annotations, then assets | Assets |
+| `split_breakdown` | `split` | Annotations in the fold | Every asset in the fold | Annotations, then assets | Assets |
+| `image_dimensions` | `width`, `height`, `aspect_ratio` | Assets in the bin | The same assets | Measured assets | Assets |
+| `object_count_histogram` | none | Assets with that many annotations | The same assets | Assets | Assets |
+| `spatial_distribution` | none | Annotations centred in the cell | Assets carrying them | Placed annotations | Annotations |
+
+`class_counts` agrees with `GET /datasets/{dataset_id}/stats` over a dataset.
+
+`class_distribution` reports objects and images side by side and never mixes them: `value` is
+over the annotations denominator and `assets` over the assets denominator, every asset in scope.
+`per_asset` is the class's annotations divided by that asset denominator.
+
+`split_breakdown` lists `train`, `val` and `test` in that order, empty folds included, for a
+release published with a split recipe. A fold's `assets` counts its unannotated assets too, and
+`per_asset` is the fold's annotations per asset, null for an empty fold. With a class or geometry
+filter, a fold's `assets`, and its selection, are only the assets carrying a matching annotation.
+Over a dataset, or a release without a split recipe, it is `unavailable`.
+
+`image_dimensions` bins each asset's recorded width, height, or width divided by height. With
+`bins` = n, the n + 1 `histogram.edges` are equal-width from the smallest measured value to the
+largest, `edge[i] = min + (max - min) * i / n`, with both ends exact. If every value is equal the
+range is `[v, v + 1]`. A value `x` falls in bin `i` when `edge[i] <= x < edge[i + 1]`, and the
+largest value falls in the last bin. Bucket keys are the bin indexes `0` to `n - 1`, every bin
+listed, and `histogram.counts` holds the same values. An image with no recorded size, or a
+point-cloud asset, is never guessed: `coverage.missing` counts it and `reason` says which. With a
+class or geometry filter, only assets carrying a matching annotation are binned.
+
+`object_count_histogram` keys are annotation counts in numeric order. `0` means no stored
+annotation matching the filters. It is not a reviewed-negative claim: whether anyone reviewed
+an asset and found nothing is job evidence, which a trunk or release does not keep.
+
+`spatial_distribution` places each annotation's centre, the middle of its axis-aligned extent,
+divided by the asset's width and height, on an n by n grid. Cell `i` spans `[i / n, (i + 1) / n)`
+on each axis, the last cell closed; the cell is computed in exact arithmetic, so a centre on a
+boundary lands in the cell it opens. Keys are `x,y` cell indexes from the top-left, ordered by row
+then column, and only non-empty cells are listed. The extent is exact for `bbox`, `obb`,
+`polygon`, `polyline` and `keypoints` (unlabelled vertices excluded) and is a `mask`'s enclosing
+box. These are never placed, and land in `coverage.missing` with a `reason` naming them:
+`classification_tag`, `cuboid_3d` and `polyline_3d`, which have no extent on the image; anything
+on an asset with no recorded size; an empty mask or a skeleton with no labelled vertex; a mask
+whose size is not the asset's; and a centre outside the image.
+
+`review_status_breakdown` and `reviewed_negatives` are catalogued and always `unavailable`: review
+progress is per-job evidence that neither a dataset's trunk nor a release records.
+
+Every other catalogued metric not listed above answers `unavailable` in this build.
 
 ## Evidence revisions and selection tokens
 
 A release's evidence revision is its own id, because a release never changes. A dataset's is a
-digest of its members, their content hashes and their labels, so it moves whenever the trunk does.
+digest of its members, their content hashes, recorded sizes and modalities, and their labels, so
+it moves whenever the trunk does.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
-grouping, the bucket and the filters, with a digest over them, and is at most 8192 characters. It is not an authorization, and it is not secret.
+grouping, the bucket, the filters and, for the metrics above other than `class_counts`, the bins,
+with a digest over them, and is at most 8192 characters. It is not an authorization, and it is not secret.
 Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.

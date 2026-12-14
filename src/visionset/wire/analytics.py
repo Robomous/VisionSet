@@ -82,6 +82,7 @@ class AnalyticsBucket(TypedDict):
     key: str
     value: int | float
     assets: int
+    per_asset: float | None
     selection: SelectionRef
 
 
@@ -95,6 +96,7 @@ class AnalyticsResult(TypedDict):
     unit: str | None
     group_by: str | None
     denominator: AnalyticsDenominator | None
+    denominators: list[AnalyticsDenominator]
     coverage: AnalyticsCoverage | None
     provenance: AnalyticsProvenance | None
     buckets: list[AnalyticsBucket]
@@ -153,6 +155,7 @@ def bucket(value: domain.AnalyticsBucket) -> AnalyticsBucket:
         "key": value.key,
         "value": value.value,
         "assets": value.assets,
+        "per_asset": value.per_asset,
         "selection": selection_ref(value.selection),
     }
 
@@ -180,6 +183,7 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
         "denominator": None
         if denominator is None
         else {"name": denominator.name, "value": denominator.value},
+        "denominators": [{"name": one.name, "value": one.value} for one in value.denominators],
         "coverage": None
         if coverage is None
         else {

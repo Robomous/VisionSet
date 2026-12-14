@@ -117,6 +117,17 @@
             "title": "Key",
             "type": "string"
           },
+          "per_asset": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Asset"
+          },
           "selection": {
             "$ref": "#/components/schemas/SelectionRefOut"
           },
@@ -136,6 +147,7 @@
           "key",
           "value",
           "assets",
+          "per_asset",
           "selection"
         ],
         "title": "AnalyticsBucketOut",
@@ -234,7 +246,10 @@
         "enum": [
           "class",
           "geometry_kind",
-          "split"
+          "split",
+          "width",
+          "height",
+          "aspect_ratio"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -272,7 +287,14 @@
           "diversity",
           "split_leakage",
           "disagreement",
-          "comparison"
+          "comparison",
+          "class_distribution",
+          "split_breakdown",
+          "image_dimensions",
+          "object_count_histogram",
+          "spatial_distribution",
+          "review_status_breakdown",
+          "reviewed_negatives"
         ],
         "title": "AnalyticsMetric",
         "type": "string"
@@ -464,6 +486,13 @@
               }
             ]
           },
+          "denominators": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsDenominatorOut"
+            },
+            "title": "Denominators",
+            "type": "array"
+          },
           "group_by": {
             "anyOf": [
               {
@@ -560,6 +589,7 @@
           "unit",
           "group_by",
           "denominator",
+          "denominators",
           "coverage",
           "provenance",
           "buckets",

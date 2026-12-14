@@ -64,6 +64,11 @@ QUERIES = [
     ("dataset", {"metric": "class_counts", "classes": ["lane"], "geometry_kinds": ["polygon"]}),
     ("release", {"metric": "class_counts", "group_by": "split"}),
     ("release", {"metric": "class_counts", "splits": ["train"]}),
+    ("dataset", {"metric": "class_distribution"}),
+    ("release", {"metric": "split_breakdown"}),
+    ("dataset", {"metric": "image_dimensions", "group_by": "aspect_ratio", "bins": 3}),
+    ("dataset", {"metric": "object_count_histogram"}),
+    ("dataset", {"metric": "spatial_distribution", "bins": 4}),
 ]
 
 
@@ -76,9 +81,10 @@ def test_the_same_query_reads_identically_through_every_surface(
     reference = answers["sdk"]
     assert reference["status"] == "available"
     assert reference["buckets"], reference
-    assert [one["key"] for one in reference["buckets"]] == sorted(
-        one["key"] for one in reference["buckets"]
-    )
+    if knobs["metric"] == "class_counts":
+        assert [one["key"] for one in reference["buckets"]] == sorted(
+            one["key"] for one in reference["buckets"]
+        )
     if reference["next_cursor"] is None:
         assert reference["denominator"]["value"] == sum(
             one["value"] for one in reference["buckets"]
@@ -278,3 +284,24 @@ def test_the_cli_page_note_counts_what_it_shows(
 
     assert result.exit_code == 0
     assert note in result.stderr
+
+
+def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
+    world: world_.World,
+) -> None:
+    argv = ["analytics", "query", "-p", world_.PROJECT, "--metric"]
+    shares = cli_run(world.root, *argv, "class_distribution")
+    widths = cli_run(world.root, *argv, "image_dimensions", "--bins", "2")
+    reviewed = cli_run(world.root, *argv, "reviewed_negatives")
+
+    assert shares.exit_code == widths.exit_code == reviewed.exit_code == 0
+    lines = shares.stdout.splitlines()
+    assert "denominator: 5 annotations" in lines and "denominator: 3 assets" in lines
+    assert [
+        line.split() for line in widths.stdout.splitlines() if line.startswith(("BIN", "0 ", "1 "))
+    ] == [
+        ["BIN", "RANGE", "VALUE", "ASSETS"],
+        ["0", "[32.0,", "32.5)", "3", "3"],
+        ["1", "[32.5,", "33.0]", "0", "0"],
+    ]
+    assert "reason: review progress is per-job evidence" in reviewed.stdout

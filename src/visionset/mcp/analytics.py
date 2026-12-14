@@ -85,8 +85,9 @@ def query_analytics(
         str | None,
         Field(
             description=(
-                "The bucket dimension: `class`, `geometry_kind` or `split`, as "
-                "`list_analytics_metrics` lists per metric; its first when omitted. Any "
+                "The bucket dimension: `class`, `geometry_kind`, `split`, `width`, `height` or "
+                "`aspect_ratio`, as `list_analytics_metrics` lists per metric; its first when "
+                "omitted, and none for a metric that lists none. Any "
                 "other value is `VALIDATION_ERROR`."
             )
         ),
@@ -107,7 +108,7 @@ def query_analytics(
 
     Read-only whatever the mode: nothing runs a model or writes. The result names its
     `unit`, `denominator`, `coverage`, `provenance` and the scope's `evidence_revision`;
-    `buckets` come in key order, at most `limit` per page, with `next_cursor` for the
+    `buckets` come in the metric's order, at most `limit` per page, with `next_cursor` for the
     rest. Each bucket's `selection.token`, and the result's own, resolves with
     `list_selection_occurrences`. A metric this build does not compute, or a split
     grouping over a scope without folds, is `status=unavailable` with a `reason`.

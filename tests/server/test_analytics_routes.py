@@ -38,9 +38,15 @@ def test_the_catalogue_lists_every_metric(client: TestClient, dataset: str) -> N
     body = response.json()
     assert body["total"] == len(AnalyticsMetric)
     served = {item["name"]: item["available"] for item in body["items"]}
-    assert served == {
-        metric.value: metric is AnalyticsMetric.CLASS_COUNTS for metric in AnalyticsMetric
+    built = {
+        "class_counts",
+        "class_distribution",
+        "split_breakdown",
+        "image_dimensions",
+        "object_count_histogram",
+        "spatial_distribution",
     }
+    assert served == {metric.value: metric.value in built for metric in AnalyticsMetric}
     assert client.get(f"/datasets/{uuid4()}/analytics/metrics").json()["code"] == (
         "DATASET_NOT_FOUND"
     )
