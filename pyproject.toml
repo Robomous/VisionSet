@@ -33,6 +33,9 @@ dependencies = [
     "typer>=0.12",
     "mcp>=2.0.0",
     "sqlalchemy>=2.0",
+    # Workspace schema revisions (#1860), run only inside the persistence adapter's own
+    # transaction: decisions/a-workspace-database-has-one-revision-and-one-format.md.
+    "alembic>=1.20.1",
     # Image decoding for the media processor (#16). A third-party library, not a framework,
     # so it is allowed inside kernel/adapters/ and needs no import-linter change. The 11.0
     # floor is the first release with Python 3.13 wheels, which the classifiers promise.
@@ -511,6 +514,32 @@ type = "forbidden"
 source_modules = ["visionset.wire", "visionset.formats", "visionset.preprocessing", "visionset.tracking", "visionset.video"]
 forbidden_modules = ["sqlalchemy"]
 allow_indirect_imports = true
+
+# The persistence adapter owns the engine, the connection and the transaction, so the
+# database libraries are imported nowhere else. See
+# docs/content/architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md.
+[[tool.importlinter.contracts]]
+name = "SQLAlchemy stays inside the persistence adapter"
+type = "protected"
+protected_modules = ["sqlalchemy"]
+allowed_importers = [
+    "visionset.kernel.adapters._dialect",
+    "visionset.kernel.adapters._tables",
+    "visionset.kernel.adapters._mappers",
+    "visionset.kernel.adapters.migrations",
+    "visionset.kernel.adapters.sqlite_metadata_store",
+    "visionset.kernel.adapters.revision_runner",
+    "visionset.kernel.adapters.revisions",
+]
+
+[[tool.importlinter.contracts]]
+name = "Alembic stays inside the revision runner and its revisions"
+type = "protected"
+protected_modules = ["alembic"]
+allowed_importers = [
+    "visionset.kernel.adapters.revision_runner",
+    "visionset.kernel.adapters.revisions",
+]
 
 # A format plugin reads or writes files and returns a value; it never reaches a
 # workspace. See docs/content/architecture/decisions/an-import-is-a-labeled-batch.md.

@@ -1,0 +1,146 @@
+"""Alembic revisions, run inside a transaction the persistence adapter already holds.
+
+The contract is the decision record "A workspace database has one revision and one format".
+Nothing here begins, commits or rolls back. The caller issues ``BEGIN`` first, so Alembic
+finds an external transaction and leaves it alone, and the caller's ``COMMIT`` or
+``ROLLBACK`` decides every revision and both markers at once. There is no ``alembic.ini``,
+no ``env.py`` and no engine of Alembic's own.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+from collections.abc import Mapping
+from dataclasses import dataclass
+from importlib.resources import as_file, files
+from importlib.resources.abc import Traversable
+from typing import Any, cast
+
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext, MigrationStep
+from alembic.script import ScriptDirectory
+from sqlalchemy import Connection
+
+from visionset.kernel.adapters.revisions import FORMATS
+
+#: What a revision may not do inside the caller's transaction: end it, release or roll back a
+#: savepoint, reach another file, or set what SQLite ignores or refuses mid-transaction.
+_UNSAFE_PRAGMAS = frozenset({"journal_mode", "foreign_keys", "locking_mode"})
+
+
+@dataclass(frozen=True)
+class RevisionChain:
+    """A directory of revision files and the format each revision maps to."""
+
+    directory: Traversable
+    formats: Mapping[str, int]
+
+
+def packaged_chain() -> RevisionChain:
+    return RevisionChain(files("visionset.kernel.adapters.revisions"), dict(FORMATS))
+
+
+def upgrade(connection: Connection, chain: RevisionChain) -> str | None:
+    """Apply the chain's pending revisions on ``connection``; return the revision it is at.
+
+    ``alembic_version`` is Alembic's to write, and ``format_version`` follows it after every
+    revision, so both markers name the same revision at any point of the transaction.
+    Nothing pending writes nothing.
+
+    Raises:
+        RuntimeError: ``connection`` holds no SQLite transaction yet, a revision in the
+            directory and the chain's formats disagree, a revision tried to end the
+            transaction or issue a statement it may not, or ``_visionset_meta`` does not hold
+            exactly the one row the stamp replaces.
+    """
+    _require_transaction(connection)
+    driver = _driver(connection)
+    root = connection.get_transaction()
+    denied: list[str] = []
+
+    def authorize(action: int, first: str | None, _second: str | None, *_: object) -> int:
+        if (
+            action in (sqlite3.SQLITE_TRANSACTION, sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH)
+            or (action == sqlite3.SQLITE_SAVEPOINT and first != "BEGIN")
+            or (action == sqlite3.SQLITE_PRAGMA and (first or "").lower() in _UNSAFE_PRAGMAS)
+        ):
+            denied.append(f"{action}:{first}")
+            return sqlite3.SQLITE_DENY
+        return sqlite3.SQLITE_OK
+
+    driver.set_authorizer(authorize)
+    try:
+        head = _run(connection, chain, root)
+    except Exception as exc:
+        if denied:
+            raise _refusal(denied) from exc
+        raise
+    finally:
+        # sqlite3 cannot read an authorizer back; this adapter never installs another.
+        driver.set_authorizer(None)
+    if denied:
+        raise _refusal(denied)
+    return head
+
+
+def _run(connection: Connection, chain: RevisionChain, root: object) -> str | None:
+    with as_file(chain.directory) as directory:
+        script = ScriptDirectory(directory, version_locations=[directory])
+        found = {revision.revision for revision in script.walk_revisions()}
+        if found != set(chain.formats):
+            raise RuntimeError(
+                f"the revision chain and its formats disagree: revisions {sorted(found)}, "
+                f"formats {sorted(chain.formats)}"
+            )
+
+        def stamp(*, heads: set[str], **_: Any) -> None:
+            if not _driver(connection).in_transaction or connection.get_transaction() is not root:
+                raise RuntimeError("a revision ended the caller's transaction")
+            (head,) = heads
+            ids = connection.exec_driver_sql("SELECT id FROM _visionset_meta").scalars().all()
+            # An empty table is a fresh file's, created by the chain's own first revision.
+            if not ids and not current:
+                sql = "INSERT INTO _visionset_meta (id, format_version) VALUES (1, ?)"
+            elif ids == [1]:
+                sql = "UPDATE _visionset_meta SET format_version = ? WHERE id = 1"
+            else:
+                raise RuntimeError(f"_visionset_meta holds rows {ids}, not the one row id = 1")
+            connection.exec_driver_sql(sql, (chain.formats[head],))
+
+        steps: list[MigrationStep] = []
+        context = MigrationContext.configure(
+            connection,
+            opts={
+                "script": script,
+                "fn": lambda _heads, _context: steps,
+                "on_version_apply": [stamp],
+            },
+        )
+        current = context.get_current_heads()
+        steps.extend(
+            MigrationStep.upgrade_from_script(script.revision_map, revision)
+            for revision in reversed(list(script.iterate_revisions("head", current)))
+        )
+        if steps:
+            with Operations.context(context):
+                context.run_migrations()
+        return context.get_current_revision()
+
+
+def _refusal(denied: list[str]) -> RuntimeError:
+    return RuntimeError(
+        f"a revision tried what it may not inside the caller's transaction (authorizer "
+        f"action:argument {denied}); the transaction is still open for the caller to roll back"
+    )
+
+
+def _driver(connection: Connection) -> sqlite3.Connection:
+    return cast(sqlite3.Connection, connection.connection.dbapi_connection)
+
+
+def _require_transaction(connection: Connection) -> None:
+    if not (connection.in_transaction() and _driver(connection).in_transaction):
+        raise RuntimeError(
+            "revisions run only inside the caller's BEGIN: without it Alembic would commit "
+            "each revision on its own"
+        )
