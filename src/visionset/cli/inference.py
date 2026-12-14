@@ -35,6 +35,7 @@ from visionset.cli._errors import domain_errors
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
 from visionset.inference import (
+    CachedSnapshotSetUp,
     ask_endpoint,
     check_integrity,
     download_size,
@@ -49,6 +50,7 @@ from visionset.jobs import weights as weights_job
 from visionset.jobs.inline import Surface, tracked_run
 from visionset.kernel import ConfirmationRequired
 from visionset.kernel.domain import (
+    ConnectionSetupState,
     ConnectionType,
     InferenceConnection,
     ModelOrigin,
@@ -159,11 +161,16 @@ def inference_create(
             provider_id=provider_id,
             credential_env=credential_env,
             origin=origin,
+            set_up=CachedSnapshotSetUp(service),
         )
     if json_out:
         document(wire.connection(created, cache=weights_cache_of(created)))
         return
     note(f"Created {created.connection_type.value} connection {created.name!r}.")
+    if created.connection_type is ConnectionType.LOCAL and (
+        created.setup_state is ConnectionSetupState.READY
+    ):
+        note("Ready: its pinned snapshot was already complete in the shared cache.")
     typer.echo(str(created.id))
 
 

@@ -348,6 +348,20 @@ pre- and post-condition"]
   (`WeightsUnverifiable`) before anything runs; after any transfer it refuses
   rather than records ready over the same two readings. A complete snapshot
   sets up offline with no transfer.
+- **Creation sets up from an available snapshot.** `InferenceConnectionService.create`
+  takes a `CachedSetUp` port; every surface passes `weights.CachedSnapshotSetUp`.
+  The kernel asks only when the connection may download weights and `cached`
+  reads `available`, then calls `set_up_offline`: `fetch_weights(offline_only=True)`,
+  the same sequence under `hub_cache.local_only`, a context variable that makes
+  `offline()` true for that call alone (so `snapshot_download` runs
+  `local_files_only`, and sizing and digest recording ask no hub) without
+  touching the process-wide `HF_HUB_OFFLINE` a concurrent download relies on.
+  It refuses rather than waits on a held snapshot lock. Any refusal leaves the
+  connection `not_set_up`; creation itself never fails over it, even on an
+  unexpected error. Only a revision pinned to a whole commit is asked: a branch
+  or tag the cache resolved earlier may have moved, so it keeps the explicit
+  download. The stand-in driver and third-party weights sources are not asked,
+  since only shipped sources are known to honour the scope.
 - **Progress counts the transfer, not the revision.** The size is the published
   (or locally listed) total less what the cache held when the run began, and
   the byte sampler subtracts the repository's bytes at its start, so a cache hit

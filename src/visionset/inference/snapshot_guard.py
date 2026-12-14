@@ -40,7 +40,7 @@ from visionset.inference.checkpoints import fetched
 from visionset.inference.digests import PublishedDigest, as_entry, from_entry
 from visionset.inference.hub_cache import metadata_dir
 from visionset.inference.pinned_artifacts import pinned_manifest
-from visionset.kernel.errors import RuntimeRefusal
+from visionset.kernel.errors import LocalInferenceUnavailable, RuntimeRefusal
 
 _logger: Final = logging.getLogger(__name__)
 
@@ -69,13 +69,20 @@ def verdict_path(model_id: str, revision: str) -> Path:
 
 @contextmanager
 def snapshot_lock(
-    model_id: str, revision: str, *, on_wait: Callable[[str], None] | None = None
+    model_id: str,
+    revision: str,
+    *,
+    on_wait: Callable[[str], None] | None = None,
+    wait: bool = True,
 ) -> Iterator[None]:
     """Hold the VisionSet lock for that snapshot while the block runs.
 
     Not re-entrant: a holder that asks again in the same process waits for itself.
     Where the lock file cannot be created or the file system cannot lock, the block
     runs unlocked and a warning is logged, as a cache without the lock always did.
+
+    Raises:
+        LocalInferenceUnavailable: ``wait`` is false and another operation holds it.
     """
     try:
         target = lock_path(model_id, revision)
@@ -91,11 +98,20 @@ def snapshot_lock(
         yield
         return
     try:
-        _acquire(fd, target, on_wait)
+        _acquire(fd, target, on_wait if wait else _refuse_to_wait(model_id, revision))
         yield
     finally:
         _release(fd)
         os.close(fd)
+
+
+def _refuse_to_wait(model_id: str, revision: str) -> Callable[[str], None]:
+    def refuse(_: str) -> None:
+        raise LocalInferenceUnavailable(
+            f"another VisionSet operation holds {model_id} at {revision}; nothing was waited for"
+        )
+
+    return refuse
 
 
 if sys.platform == "win32":  # pragma: no cover - CI runs Linux only

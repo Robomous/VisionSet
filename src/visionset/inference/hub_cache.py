@@ -11,6 +11,9 @@ from __future__ import annotations
 
 import hashlib
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Final
 
@@ -18,6 +21,28 @@ from visionset.inference._extra import imported
 
 METADATA_DIRNAME: Final = "visionset-meta"
 """VisionSet's own records, beside the Hub cache and never inside a ``models--*`` folder."""
+
+_LOCAL_ONLY: Final[ContextVar[bool]] = ContextVar("visionset_local_only", default=False)
+
+
+@contextmanager
+def local_only() -> Iterator[None]:
+    """Run the block as ``HF_HUB_OFFLINE=1`` would, for this context alone.
+
+    A context variable rather than the library's process-wide flag, so a server
+    thread setting a connection up from the cache never takes the network away
+    from a download running beside it.
+    """
+    token = _LOCAL_ONLY.set(True)
+    try:
+        yield
+    finally:
+        _LOCAL_ONLY.reset(token)
+
+
+def local_only_active() -> bool:
+    """Whether the current context runs inside :func:`local_only`."""
+    return _LOCAL_ONLY.get()
 
 
 def hub_cache_dir() -> Path:

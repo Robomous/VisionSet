@@ -54,7 +54,7 @@ from visionset.kernel.ports.preprocessing import (
     driver_version,
 )
 from visionset.kernel.ports.progress_reporter import ProgressReporter
-from visionset.kernel.ports.provider import Provider, Runner, WeightsSource
+from visionset.kernel.ports.provider import CachedSetUp, Provider, Runner, WeightsSource
 from visionset.kernel.ports.sequence_segmenter import SequenceSegmenter, SequenceSession
 from visionset.kernel.ports.text_recognizer import TextRecognizer
 from visionset.kernel.ports.video_decoder import (
@@ -72,6 +72,7 @@ __all__ = [
     "UNINITIALIZED",
     "AuthProvider",
     "BlobStore",
+    "CachedSetUp",
     "DatabaseArchive",
     "DepthEstimator",
     "EmbeddingProvider",

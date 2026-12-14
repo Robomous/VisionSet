@@ -31,7 +31,7 @@ from visionset.inference.checkpoints import (
     require_safetensors,
 )
 from visionset.inference.digests import recorded_digests
-from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir
+from visionset.inference.hub_cache import digest_records_dir, hub_cache_dir, local_only_active
 from visionset.inference.manifests import manifest_for
 from visionset.inference.snapshot_guard import recorded_damage
 from visionset.kernel.domain import WeightsAvailability, WeightsCache
@@ -47,7 +47,9 @@ class ListedFile:
 
 
 def offline(hub: Any) -> bool:
-    """Whether the installed library is in offline mode (``HF_HUB_OFFLINE``)."""
+    """Whether the library is in offline mode (``HF_HUB_OFFLINE``), or this context is."""
+    if local_only_active():
+        return True
     check = getattr(hub, "is_offline_mode", None)
     if callable(check):
         return bool(check())

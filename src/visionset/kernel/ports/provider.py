@@ -33,6 +33,7 @@ from visionset.kernel.domain import (
     DownloadSize,
     InferenceConnection,
     ServedFamily,
+    WeightsCache,
 )
 from visionset.kernel.ports.depth_estimator import DepthEstimator
 from visionset.kernel.ports.keypoint_estimator import KeypointEstimator
@@ -182,5 +183,29 @@ class WeightsSource(Protocol):
 
         Raises:
             VisionSetError: the weights could not be fetched.
+        """
+        ...
+
+
+class CachedSetUp(Protocol):
+    """Sets a new local connection up from the shared cache alone, never from a network.
+
+    Handed to ``InferenceConnectionService.create`` by a surface that can read the
+    cache. The kernel decides from :meth:`cached` whether to ask; the implementation
+    runs the ordinary set-up with no network.
+    """
+
+    def cached(self, connection: InferenceConnection) -> WeightsCache | None:
+        """What the cache holds of the connection's pinned snapshot, read offline.
+
+        ``None`` where nothing here can answer without a network.
+        """
+        ...
+
+    def set_up_offline(self, connection: InferenceConnection) -> InferenceConnection:
+        """Run the explicit set-up with no network, and return the connection as it stands.
+
+        Raises:
+            VisionSetError: the set-up refused; the connection is not ``ready``.
         """
         ...

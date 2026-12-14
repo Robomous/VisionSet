@@ -49,6 +49,7 @@ from typing_extensions import TypedDict
 
 from visionset import wire
 from visionset.inference import (
+    CachedSnapshotSetUp,
     ask_endpoint,
     check_integrity,
     download_size,
@@ -141,9 +142,11 @@ def create_inference_connection(
 ) -> shapes.Connection:
     """Configure a connection. Nothing is downloaded and nothing is contacted.
 
-    A `local` connection lands at `not_set_up` with `download_weights` among its
-    `allowed_actions`; call `model_download_size` first so fetching is an
-    informed decision, then `download_connection_weights` to make it `ready`.
+    A `local` connection lands at `ready` when its pinned snapshot is already
+    complete in the shared cache, set up offline. Otherwise it lands at
+    `not_set_up` with `download_weights` among its `allowed_actions`; call
+    `model_download_size` first so fetching is an informed decision, then
+    `download_connection_weights` to make it `ready`.
     Refuses parameters that do not match the kind — an endpoint on a local
     connection, a device on an HTTP one — and a name already taken.
     """
@@ -159,6 +162,7 @@ def create_inference_connection(
             provider_id=provider_id,
             credential_env=credential_env,
             origin=origin,
+            set_up=CachedSnapshotSetUp(workspace),
         )
     return wire.connection(created, cache=weights_cache_of(created))
 

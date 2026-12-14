@@ -27,6 +27,7 @@ Composition follows ``docs/content/workspaces.md``: this service takes an open
 
 from __future__ import annotations
 
+import logging
 import os
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -54,6 +55,7 @@ from visionset.kernel.domain import (
     IntegrityCheck,
     ModelOrigin,
     WeightDownload,
+    WeightsAvailability,
     connection_actions,
     credential_env_problem,
     endpoint_host_problem,
@@ -71,14 +73,17 @@ from visionset.kernel.errors import (
     InferenceConnectionNotDownloadable,
     InferenceConnectionNotFound,
     InferenceConnectionNotTestable,
+    VisionSetError,
 )
-from visionset.kernel.ports import UnitOfWork
+from visionset.kernel.ports import CachedSetUp, UnitOfWork
 from visionset.kernel.services.workspace_service import WorkspaceService
 
 #: SQLite's own wording when ``uq_inference_connection_name`` refuses a write.
 #: The adapter hands the message through verbatim, and it is the only way to tell
 #: a name collision apart from any other constraint — see ``_as_name_collision``.
 _NAME_INDEX_MESSAGE = "inference_connection.name"
+
+_logger = logging.getLogger(__name__)
 
 
 class InferenceConnectionService:
@@ -216,6 +221,7 @@ class InferenceConnectionService:
         provider_id: str | None = None,
         credential_env: str | None = None,
         origin: ModelOrigin | None = None,
+        set_up: CachedSetUp | None = None,
     ) -> InferenceConnection:
         """Configure a connection. Nothing is fetched and nothing is contacted.
 
@@ -223,7 +229,17 @@ class InferenceConnectionService:
         from the caller, because it is a fact about what the kind needs: a
         ``local`` connection is born ``not_set_up`` because its weights are not
         here yet, and an ``http`` one is born ``ready`` because there is nothing
-        to set up locally at all. Whether it has *declared* what it answers is a
+        to set up locally at all.
+
+        **Unless they already are.** Given ``set_up``, a connection that may
+        download weights and whose pinned snapshot the shared cache holds
+        complete (``available``) is set up from that cache alone, with no
+        network, and returned ``ready``. Any other reading - partial,
+        unverified, damaged, missing, or nobody here able to say - leaves it
+        ``not_set_up``, and so does a set-up that refuses: creating a
+        connection never fails because the cache could not complete it.
+
+        Whether an ``http`` connection has *declared* what it answers is a
         separate fact, carried by ``model_family`` and written by
         ``test_endpoint``. Whether that endpoint *answers* is a different
         question with a fresh answer every time it is asked — see
@@ -261,7 +277,7 @@ class InferenceConnectionService:
         try:
             with self._workspace.unit_of_work() as uow:
                 resolved = self._require_name_free(uow, name)
-                return uow.inference_connections.add(
+                created = uow.inference_connections.add(
                     _built(
                         name=resolved,
                         connection_type=connection_type,
@@ -278,6 +294,20 @@ class InferenceConnectionService:
                 )
         except ConstraintViolated as exc:
             raise self._as_name_collision(exc, name) from exc
+        if set_up is None or ConnectionAction.DOWNLOAD_WEIGHTS not in connection_actions(
+            created.setup_state, connection_type=created.connection_type
+        ):
+            return created
+        try:
+            found = set_up.cached(created)
+            if found is None or found.status is not WeightsAvailability.AVAILABLE:
+                return created
+            return set_up.set_up_offline(created)
+        except VisionSetError as exc:
+            _logger.info("connection %s left not set up: %s", created.name, exc)
+        except Exception:  # noqa: BLE001 - the row is committed; its creation must not fail now
+            _logger.warning("connection %s left not set up", created.name, exc_info=True)
+        return self.get(created.id)
 
     def update(
         self,

@@ -218,6 +218,7 @@ from visionset.inference.transformers_provider import (
 from visionset.inference.upernet_provider import UperNetProvider, UperNetSegmenter
 from visionset.inference.weights import (
     DEFAULT_SIZE_CAPACITY,
+    CachedSnapshotSetUp,
     ConnectionReading,
     DownloadSizes,
     HuggingFaceWeights,
@@ -414,6 +415,7 @@ __all__ = [
     "read_connection",
     "read_connections",
     "curated_cache_of",
+    "CachedSnapshotSetUp",
     "weights_cache_of",
     "with_families",
     "workspace_embedder",
