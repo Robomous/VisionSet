@@ -138,7 +138,7 @@ def test_this_chains_twelve_migrates_without_the_converter(
     def never(_: Connection) -> None:
         raise AssertionError("a generation-12 file of this chain was converted")
 
-    monkeypatch.setattr(store_module, "convert_pre_baseline", never)
+    monkeypatch.setattr(chain, "convert_pre_baseline", never)
     WorkspaceService.init(tmp_path / "fresh").close()
     db = tmp_path / "twelve.db"
     _this_chains_twelve(db)
@@ -197,7 +197,7 @@ def test_a_migration_that_loses_a_row_fails_the_conversion(
         )
 
     tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="lossy", upgrade=lossy)]
-    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    monkeypatch.setattr(chain, "MIGRATIONS", tampered)
     _refused(old, "rows of annotation changed")
 
     before = _dump(old)
@@ -222,7 +222,7 @@ def test_a_rebuild_that_cascades_into_children_fails_the_conversion(
         connection.execute(text("DROP TABLE kept_dataset"))
 
     tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="rebuild", upgrade=rebuild)]
-    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    monkeypatch.setattr(chain, "MIGRATIONS", tampered)
     _refused(old, "rows of dataset_member changed")
 
 
@@ -233,7 +233,7 @@ def test_a_migration_that_renames_a_blob_fails_the_conversion(
         connection.execute(text("UPDATE asset SET content_hash = 'x' || substr(content_hash, 2)"))
 
     tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="renaming", upgrade=renaming)]
-    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    monkeypatch.setattr(chain, "MIGRATIONS", tampered)
     _refused(old, "rows of asset changed")
 
 
@@ -328,7 +328,7 @@ def test_a_fault_of_the_migration_itself_is_not_blamed_on_the_file(
         connection.execute(text(statement))
 
     tampered = [*MIGRATIONS, Migration(version=FORMAT_VERSION, name="broken", upgrade=broken)]
-    monkeypatch.setattr(store_module, "MIGRATIONS", tampered)
+    monkeypatch.setattr(chain, "MIGRATIONS", tampered)
     _refused(_beta_three(tmp_path), named, WorkspaceCorrupt)
 
 
