@@ -52,6 +52,7 @@ from sqlalchemy.orm import Session, aliased
 
 from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
+from visionset.kernel.adapters._dialect import require as require_dialect
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
 from visionset.kernel.adapters.migrations import (
     BASELINE_VERSION,
@@ -1563,13 +1564,16 @@ class SqliteMetadataStore:
     """
 
     def __init__(self, db_path: Path, *, busy_timeout_ms: int = DEFAULT_BUSY_TIMEOUT_MS) -> None:
-        db_path.parent.mkdir(parents=True, exist_ok=True)
-        self._db_path = db_path
-        self._busy_timeout_ms = busy_timeout_ms
         #: Built through ``URL.create`` rather than an f-string: a path containing
         #: ``#`` or ``?`` parses as a URL fragment or query and the engine would
         #: silently target a *different* file (a truncated sibling of this one).
-        self._engine: Engine = create_engine(URL.create("sqlite", database=str(db_path)))
+        url = URL.create("sqlite", database=str(db_path))
+        #: Before the mkdir and before ``create_engine``, which imports the driver.
+        require_dialect(url)
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._db_path = db_path
+        self._busy_timeout_ms = busy_timeout_ms
+        self._engine: Engine = create_engine(url)
         #: Registered on this engine, never on the ``Engine`` class: a global
         #: listener would reach engines this store knows nothing about.
         event.listen(self._engine, "connect", _connection_posture(busy_timeout_ms))

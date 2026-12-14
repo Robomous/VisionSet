@@ -543,6 +543,39 @@ What remains is what a second migration will be judged against:
   tail of `annotation_schema` so that the first migration to append a column there has a
   recorded order to extend rather than a schema only ever compared to itself.
 
+## Dialect boundary
+
+The database engine is chosen in one place, the private module
+[`kernel/adapters/_dialect.py`](../../src/visionset/kernel/adapters/_dialect.py).
+`SqliteMetadataStore` builds its URL and asks that module to admit it **before** it creates the
+parent directory and before `create_engine`, which imports the driver. A refused engine
+therefore leaves no directory, no file and no imported driver behind. Selection reads the URL
+string alone. The refusal is an adapter-level `NotImplementedError` that no surface reaches,
+because the only URL the store builds is a SQLite one.
+
+SQLite is the only supported runtime in 0.3.0. PostgreSQL and MySQL support, their drivers, and
+moving data between engines are out of scope; the boundary only says where a second engine would
+plug in and what it would have to provide:
+
+- **Transactional DDL.** A hard condition of the
+  [revision and format contract](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md):
+  an interrupted upgrade must roll back. MySQL commits DDL implicitly and can never meet it, so
+  it is refused outright; so is any dialect record without transactional DDL.
+- **A write lock equivalent to `BEGIN IMMEDIATE`**, which `hold_writes` and the marker re-check
+  rely on, and **snapshot reads** for `read_snapshot`.
+- **Foreign keys always enforced**, with no per-connection switch to forget.
+- **Partial and expression indexes**, **JSON path functions** and an **upsert vocabulary**.
+- **Explicit ordering keys** in place of SQLite's `rowid`.
+- **Error translation by SQLSTATE** instead of SQLite's error names.
+- **Mappings for UUIDs, timestamps and booleans**, which SQLite stores as text and integers.
+- **Catalog reads** in place of `sqlite_master` and `PRAGMA`.
+- **No file lifecycle.** Backup, the upgrade rehearsal on a copy, WAL and its sidecar files all
+  assume the database is one file; a server engine needs its own answer to each.
+
+A connection option - a URL, credentials, a server address - would be a separate decision about
+the public surface, not part of this boundary. Note that `SqliteMetadataStore.engine` is public
+and exposes the SQLAlchemy engine; this boundary does not change that.
+
 ## When a write fails: disk full and permissions
 
 Both failures leave the workspace undamaged, and neither is `WORKSPACE_CORRUPT`.
