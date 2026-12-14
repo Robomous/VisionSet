@@ -72,6 +72,8 @@ from visionset.kernel.adapters import (
     StdlibPointCloudProcessor,
     StoredTokenAuthProvider,
 )
+from visionset.kernel.adapters.directory_reservation import DirectoryInUse, hold_alone
+from visionset.kernel.adapters.storage_faults import storage_faults
 from visionset.kernel.domain import Workspace, normalize_name
 from visionset.kernel.domain.layout import (
     BACKUP_MANIFEST_FILENAME,
@@ -85,6 +87,7 @@ from visionset.kernel.errors import (
     ProjectNameTaken,
     VisionSetError,
     WorkspaceAlreadyExists,
+    WorkspaceBusy,
     WorkspaceCorrupt,
     WorkspaceNotEmpty,
 )
@@ -289,6 +292,8 @@ class WorkspaceService:
             WorkspaceAlreadyExists: ``path`` already holds a workspace.
             WorkspaceNotEmpty: ``path`` holds something else, or is not a
                 directory.
+            WorkspaceBusy: another VisionSet holds the directory, such as a
+                second ``init`` of it.
         """
         root = _resolved(path)
         db_path = root / DB_FILENAME
@@ -320,20 +325,26 @@ class WorkspaceService:
         initialized = False
         try:
             metadata_store = metadata_store_factory(db_path)
-            metadata_store.initialize(creating=True)
-            initialized = True
-            blob_store = blob_store_factory(blobs_dir)
-            workspace = Workspace(name=name or root.name, root_dir=str(root))
-            with metadata_store.unit_of_work() as uow:
-                uow.workspaces.add(workspace)
+            # Held until any undo is done, so no other init starts on what this one removes.
+            with _alone(root):
+                try:
+                    metadata_store.initialize(creating=True)
+                    initialized = True
+                    blob_store = blob_store_factory(blobs_dir)
+                    workspace = Workspace(name=name or root.name, root_dir=str(root))
+                    with metadata_store.unit_of_work() as uow:
+                        uow.workspaces.add(workspace)
+                except BaseException:
+                    metadata_store.close()
+                    # A failed initialize() has already removed a database of its own, and
+                    # the database may be another init's that won the race.
+                    if initialized:
+                        _undo_init(root, created_root=created_root)
+                    raise
         except BaseException:
             if metadata_store is not None:
                 metadata_store.close()
-            # A failed initialize() has already removed a database of its own, and the
-            # database may be another init's that won the race.
-            if initialized:
-                _undo_init(root, created_root=created_root)
-            elif created_root:
+            if created_root:
                 _remove_if_empty(root)
             raise
         # The three remaining factories cannot touch the disk — two take no
@@ -726,6 +737,20 @@ def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive)
             f"{stored} to {latest}, and that backup failed, so the workspace was left "
             f"unchanged: {exc}"
         ) from exc
+
+
+@contextmanager
+def _alone(root: Path) -> Iterator[None]:
+    try:
+        with storage_faults("creating the workspace", "directory"):
+            held = hold_alone(root)
+    except DirectoryInUse as exc:
+        raise WorkspaceBusy(
+            f"{root} is in use by another VisionSet, so no workspace was created there. "
+            f"Nothing was changed; try again once the other one is done"
+        ) from exc
+    with held:
+        yield
 
 
 def _remove_if_empty(root: Path) -> None:

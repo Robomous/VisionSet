@@ -8,6 +8,7 @@ legacy steps, the bridge and the revisions, and checks the schema before ``COMMI
 
 from __future__ import annotations
 
+import errno
 import sqlite3
 import subprocess
 import sys
@@ -34,11 +35,13 @@ from visionset.kernel import (
     WorkspaceCorrupt,
     WorkspaceDiskFull,
     WorkspaceFormatTooNew,
+    WorkspaceNotWritable,
     WorkspaceSchemaMismatch,
 )
 from visionset.kernel.adapters import SqliteDatabaseArchive, SqliteMetadataStore, migrations
 from visionset.kernel.adapters import sqlite_metadata_store as store_module
 from visionset.kernel.adapters import workspace_bridge as bridge
+from visionset.kernel.adapters.directory_reservation import hold_alone
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.migrations import MIGRATIONS, Migration
 from visionset.kernel.adapters.revisions import FORMATS
@@ -883,6 +886,28 @@ def test_an_init_that_fails_after_committing_the_schema_removes_it(
     with pytest.raises(RuntimeError, match="injected"):
         WorkspaceService.init(root)
     assert list(root.iterdir()) == []
+
+
+def test_init_is_refused_busy_while_another_visionset_holds_the_directory(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    with hold_alone(root), pytest.raises(WorkspaceBusy, match="in use by another VisionSet"):
+        WorkspaceService.init(root)
+    assert list(root.iterdir()) == []
+
+
+def _unopenable(directory: Path) -> Any:
+    raise PermissionError(errno.EACCES, "Permission denied", str(directory))
+
+
+def test_init_refuses_a_directory_it_cannot_lock_as_not_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    monkeypatch.setattr(workspace_module, "hold_alone", _unopenable)
+    with pytest.raises(WorkspaceNotWritable):
+        WorkspaceService.init(root)
+    assert not root.exists()
 
 
 def test_init_leaves_a_table_less_file_it_did_not_create(tmp_path: Path) -> None:

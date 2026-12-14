@@ -151,6 +151,7 @@ place.
 | `visionset.db` present | `WorkspaceAlreadyExists` |
 | directory is not empty | `WorkspaceNotEmpty`, naming up to three entries it found |
 | path missing | created, with parents |
+| another VisionSet holds the directory, such as a second `init` of it | `WorkspaceBusy`, and nothing is written; the directory is locked exclusively from here until `init` returns or has undone its work |
 | all clear | database → `initialize()` → `blobs/` → one `workspace` row |
 | the database has tables when `initialize()` classifies it, or gained them before it took the write lock | `WorkspaceAlreadyExists`, and nothing is removed: the file is the other creator's |
 
