@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import logging
 import sqlite3
 from collections.abc import Iterator
 from pathlib import Path
 from typing import cast
 
 import pytest
+from alembic.runtime.migration import MigrationContext
 from sqlalchemy import Connection, Engine, create_engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from tests.fixtures.revision_chain import FORMATS, formats_through, write_chain
@@ -361,3 +363,17 @@ def test_a_baseline_stamp_without_the_callers_begin_is_refused(
     with engine.connect() as connection, pytest.raises(RuntimeError, match="BEGIN"):
         stamp_baseline(connection, _chain(tmp_path))
     assert _committed(engine) == (None, _UNSTAMPED, False)
+
+
+def test_alembic_logs_nothing_at_info_during_a_run_and_as_usual_outside_one(
+    engine: Engine, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.DEBUG, logger="alembic"), engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN")
+        upgrade(connection, _chain(tmp_path))
+        connection.commit()
+    assert [record for record in caplog.records if record.levelno <= logging.INFO] == []
+
+    with caplog.at_level(logging.INFO, logger="alembic"), engine.connect() as connection:
+        MigrationContext.configure(connection)
+    assert "Context impl SQLiteImpl." in caplog.text
