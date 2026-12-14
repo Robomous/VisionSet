@@ -623,3 +623,107 @@ uv run python scripts/measure_correction_effort.py report sessions.json --out re
 uv run python scripts/measure_correction_effort.py thresholds r1.json r2.json r3.json --out thresholds.json
 uv run python scripts/measure_correction_effort.py report new.json --out new --compare thresholds.json
 ```
+
+## Benchmarking sequence auto-labeling
+
+`scripts/benchmark_sequence_labeling.py` scores the ways VisionSet can label a sequence against
+held-out ground truth and writes a JSON report and a Markdown table. It is a script, not a
+surface: there is no REST, CLI, MCP or browser entry point. The scoring is kernel code
+(`visionset.kernel.domain.sequence_benchmark`) and reuses the prediction comparison's matching;
+`GeometryMetric` gains `mask_iou` and `polygon_iou` beside `box_iou` for it.
+
+### The protocol
+
+- **Fixture.** Synthetic and generated at run time, never committed: the
+  [#1729](https://github.com/Robomous/VisionSet/issues/1729) propagation scene (a striped ellipse
+  `car` and a checkered square `sign` moving over blurred noise, beside a static ellipse nobody
+  labels), drawn per sequence from seed **1784**. The default is 2 train and 4 evaluation
+  sequences of 16 frames at 384 x 288. Each object's ground truth is its visible pixels, as a box,
+  a mask and a traced polygon.
+- **Split.** Sequences are the unit. Train and evaluation sequences share no name, no source and
+  no frame content hash; any overlap is refused (exit 2) before anything runs, and a report whose
+  split leaks does not load. No arm on this build reads the train split.
+- **Seeds.** Each evaluation sequence is imported into a scratch workspace and each object is
+  labeled on that sequence's own first and middle frames, as a person would. Seed frames are never
+  scored. Every other frame is scored, with its distance from the nearest seed.
+- **Arms.** `detector`: the connection's detector on every frame, linked by
+  `propose_tracks`, run before any seed exists. `interpolation`: between the two seeds, boxes only;
+  it proposes nothing past the middle seed, and that counts as misses. `propagation`:
+  `SequenceLabeling` from both seeds, bidirectional, scoring each frame's nearest-seed answer
+  (`nearest_seed_v1`), once seeded with boxes and once with masks. `example_conditioned` is
+  reported `not_available`: no generator exists on this build
+  ([#1748](https://github.com/Robomous/VisionSet/issues/1748)).
+- **Metrics.** Per geometry, under that geometry's IoU: precision, recall, F1 and mean matched IoU
+  at 0.5, and COCO mAP over IoU 0.50:0.95 (101 recall points) with AP50, only when every
+  prediction carries a score. Each is reported overall, per class, per distance from the nearest
+  seed and per frame, with unsupported and skipped counts.
+- **Integrity.** Nothing is accepted. Every stored label is compared before and after each arm,
+  and an arm that changed one fails the run. Frames are scored by occurrence, and the imported
+  frames must hash to the fixture's bytes.
+- **Admission.** Without `--real`, the detector is this build's stand-in and propagation is
+  refused by it (`SequenceSessionUnsupported`), which the report records. `--real` runs D-FINE
+  small and a SAM 2.1 checkpoint at their pinned revisions through the provider pool, so the
+  runtime gate and the sequence-session admission hold. The process is put offline first:
+  nothing is downloaded, and a revision the Hub cache cannot show complete is refused.
+- **Reproducibility.** Two runs of the same command write identical bytes. The report carries no
+  clock, path or random id.
+
+Identity and temporal tracking metrics are not measured here. The report's `tracking` section is
+reserved for them and stays empty until the tracking metrics in
+[#1785](https://github.com/Robomous/VisionSet/issues/1785) land.
+
+### The report
+
+`schema` 1 records the fixture's id, SHA-256 and seed, the protocol, the split manifest (every
+sequence's source and frame hashes), and per arm its status, model id, revision, family, driver,
+precision and admission verdict, the scores, frames scored, seed frames excluded and skipped
+counts. `--baseline` adds the delta of every headline score against an earlier report and exits 1
+when one falls by more than `--tolerance` (default 0) or goes missing. `compare` does the same for
+two existing reports. A report of another fixture, protocol or split is not comparable, and a
+malformed, non-finite or unknown-schema report exits 2. When an arm's model id, revision,
+driver or precision differs from the baseline's, the comparison lists it under
+`model_differences`, naming both sides. Its deltas then compare two models and are not a
+like-for-like regression check. `compare --out <stem>` also writes the comparison as JSON and
+Markdown.
+
+### Limits
+
+- The leakage check matches frames by exact SHA-256 only. A re-encoded copy of a train frame in
+  an evaluation sequence would pass; catching it would need a perceptual hash.
+- Polygon scoring (`polygon_iou`) is covered only by kernel unit tests, because no arm returns
+  polygons.
+- The example-conditioned arm is not available
+  ([#1748](https://github.com/Robomous/VisionSet/issues/1748)) and is reported as such.
+- The detector arm's recall on the synthetic shapes is a limit of the fixture, not a measure of
+  the detector: a COCO detector has no class for a striped ellipse or a checkered square.
+
+### Recorded numbers
+
+One `--real` run with SAM 2.1 tiny (fp32, `cuda`) on an RTX 5070 Ti (torch 2.15.0, transformers
+5.26.0) took about 2.5 minutes. A second run wrote identical bytes. 56 frames were scored per arm.
+
+| arm | seeded with | precision | recall | mean IoU | mAP |
+| --- | --- | --- | --- | --- | --- |
+| detector (D-FINE small) | — | — | 0.000 | — | 0.000 |
+| interpolation | box | 1.000 | 0.500 | 0.976 | — |
+| propagation (SAM 2.1 tiny) | box | 1.000 | 1.000 | 0.982 | 0.986 |
+| propagation (SAM 2.1 tiny) | mask | 1.000 | 1.000 | 0.991 | 1.000 |
+
+These say the pipeline measures what it claims on an easy synthetic scene. They do not predict
+accuracy on real footage. D-FINE is a COCO detector and finds nothing in these shapes.
+Interpolation's recall is half because nothing lies beyond its second seed.
+
+### Running the benchmark
+
+```sh
+# the fixture's frames and labels, to look at (keep them out of the repository)
+uv run python scripts/benchmark_sequence_labeling.py fixtures --out ~/.cache/visionset-bench/fixture
+
+# stand-in models: interpolation measured, propagation refused, nothing downloaded
+uv run python scripts/benchmark_sequence_labeling.py run --out report
+
+# real weights from the Hub cache, compared with an earlier report
+uv run python scripts/benchmark_sequence_labeling.py run --real --device cuda:0 \
+    --sam-model facebook/sam2.1-hiera-tiny --out real --baseline report-before.json
+uv run python scripts/benchmark_sequence_labeling.py compare report-before.json real.json
+```

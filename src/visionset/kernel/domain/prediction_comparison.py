@@ -26,7 +26,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from visionset.kernel.domain.annotation import Annotation
-from visionset.kernel.domain.geometry import BboxGeometry, Geometry
+from visionset.kernel.domain.geometry import BboxGeometry, Geometry, MaskGeometry, PolygonGeometry
+from visionset.kernel.domain.raster_mask import mask_rows, rasterize_polygon
+from visionset.kernel.domain.rle import MAX_MASK_PIXELS, MAX_MASK_SIDE, decode_counts, runs_area
 from visionset.kernel.domain.schema import GeometryType
 from visionset.kernel.domain.task import AssetProgress
 from visionset.kernel.domain.tracking import box_iou
@@ -36,13 +38,20 @@ COMPARISON_VERSION: Final = 1
 
 class GeometryMetric(StrEnum):
     BOX_IOU = "box_iou"
+    #: Pixel IoU of two masks; pixel ``(x, y)`` of one is pixel ``(x, y)`` of the other.
+    MASK_IOU = "mask_iou"
+    #: Pixel IoU of two polygons, each lit at pixel centres as ``rasterize_polygon`` lights it.
+    POLYGON_IOU = "polygon_iou"
 
 
 METRIC_GEOMETRY: Final[Mapping[GeometryMetric, GeometryType]] = {
     GeometryMetric.BOX_IOU: GeometryType.BBOX,
+    GeometryMetric.MASK_IOU: GeometryType.MASK,
+    GeometryMetric.POLYGON_IOU: GeometryType.POLYGON,
 }
 """The one geometry each metric measures; anything else is unsupported under it, and so is a
-box whose area is not positive or so large that a sum of two areas would overflow."""
+box whose area is not positive or so large that a sum of two areas would overflow, a mask with
+no foreground pixel, and a polygon with no area or too large to rasterize beside another."""
 
 
 def _box_iou(first: Geometry, second: Geometry) -> float:
@@ -50,8 +59,52 @@ def _box_iou(first: Geometry, second: Geometry) -> float:
     return box_iou(first, second)
 
 
+def _padded_rows(mask: MaskGeometry, height: int, width: int) -> int:
+    rows = mask_rows(mask)
+    blank = b"\x00" * width
+    padded = [row.ljust(width, b"\x00") for row in rows] + [blank] * (height - len(rows))
+    return int.from_bytes(b"".join(padded), "big")
+
+
+def _pixel_iou(first: int, second: int) -> float:
+    union = (first | second).bit_count()
+    return 0.0 if union == 0 else (first & second).bit_count() / union
+
+
+def _mask_iou(first: Geometry, second: Geometry) -> float:
+    assert isinstance(first, MaskGeometry) and isinstance(second, MaskGeometry)
+    height = max(first.size[0], second.size[0])
+    width = max(first.size[1], second.size[1])
+    return _pixel_iou(_padded_rows(first, height, width), _padded_rows(second, height, width))
+
+
+def _extent(polygon: PolygonGeometry) -> tuple[float, float, float, float]:
+    xs = [x for x, _ in polygon.points]
+    ys = [y for _, y in polygon.points]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _polygon_iou(first: Geometry, second: Geometry) -> float:
+    assert isinstance(first, PolygonGeometry) and isinstance(second, PolygonGeometry)
+    a, b = _extent(first), _extent(second)
+    if a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1]:
+        return 0.0
+    left, top = math.floor(min(a[0], b[0])), math.floor(min(a[1], b[1]))
+    width = math.ceil(max(a[2], b[2])) - left + 1
+    height = math.ceil(max(a[3], b[3])) - top + 1
+
+    def lit(polygon: PolygonGeometry) -> int:
+        moved = PolygonGeometry(points=[(x - left, y - top) for x, y in polygon.points])
+        bits = mask_rows(rasterize_polygon(moved, height=height, width=width))
+        return int.from_bytes(b"".join(bits), "big")
+
+    return _pixel_iou(lit(first), lit(second))
+
+
 _MEASURES: Final[Mapping[GeometryMetric, Callable[[Geometry, Geometry], float]]] = {
     GeometryMetric.BOX_IOU: _box_iou,
+    GeometryMetric.MASK_IOU: _mask_iou,
+    GeometryMetric.POLYGON_IOU: _polygon_iou,
 }
 
 
@@ -67,8 +120,37 @@ def _box_measurable(geometry: Geometry) -> bool:
     )
 
 
+def _mask_measurable(geometry: Geometry) -> bool:
+    if not isinstance(geometry, MaskGeometry):
+        return False
+    height, width = geometry.size
+    return runs_area(decode_counts(geometry.counts, height, width)) > 0
+
+
+def _polygon_measurable(geometry: Geometry) -> bool:
+    # Two overlapping polygons rasterize over their joint extent, at most twice each one's.
+    if not isinstance(geometry, PolygonGeometry):
+        return False
+    points = geometry.points
+    if not all(math.isfinite(x) and math.isfinite(y) for x, y in points):
+        return False
+    left, top, right, bottom = _extent(geometry)
+    width, height = right - left + 2, bottom - top + 2
+    if 2 * width > MAX_MASK_SIDE or 2 * height > MAX_MASK_SIDE:
+        return False
+    if 4 * width * height > MAX_MASK_PIXELS:
+        return False
+    twice_area = sum(
+        x0 * y1 - x1 * y0
+        for (x0, y0), (x1, y1) in zip(points, points[1:] + points[:1], strict=True)
+    )
+    return twice_area != 0.0
+
+
 _MEASURABLE: Final[Mapping[GeometryMetric, Callable[[Geometry], bool]]] = {
     GeometryMetric.BOX_IOU: _box_measurable,
+    GeometryMetric.MASK_IOU: _mask_measurable,
+    GeometryMetric.POLYGON_IOU: _polygon_measurable,
 }
 
 
