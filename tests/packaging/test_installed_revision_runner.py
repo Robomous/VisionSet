@@ -32,7 +32,6 @@ chain_dir, db, formats = Path(sys.argv[1]), Path(sys.argv[2]), json.loads(sys.ar
 engine = create_engine(f"sqlite:///{db}")
 with engine.begin() as connection:
     MetaRow.__table__.create(connection)
-    connection.execute(text("INSERT INTO _visionset_meta VALUES (1, 7)"))
 
 
 def markers(connection):
@@ -42,8 +41,8 @@ def markers(connection):
         if "alembic_version" in names
         else None
     )
-    stamp = connection.execute(text("SELECT format_version FROM _visionset_meta")).scalar_one()
-    return [revision, stamp, "widget" in names]
+    stamps = connection.execute(text("SELECT format_version FROM _visionset_meta")).scalars()
+    return [revision, list(stamps), "widget" in names]
 
 
 def committed():
@@ -108,13 +107,13 @@ def test_the_installed_runner_applies_a_test_chain_on_an_injected_connection(
     assert Path(report["packaged"]).resolve() == runner.parent / "revisions"
 
     assert report["head"] == "t2"
-    assert report["inside"] == ["t2", FORMATS["t2"], True]
+    assert report["inside"] == ["t2", [FORMATS["t2"]], True]
     assert report["still_in_transaction"] is True
-    assert report["before_commit"] == [None, 7, False]
-    assert report["after_rollback"] == [None, 7, False]
+    assert report["before_commit"] == [None, [], False]
+    assert report["after_rollback"] == [None, [], False]
     head, head_format = revisions.FORMATS[-1]
     assert report["packaged_head"] == head
-    assert report["packaged_markers"] == [head, head_format]
-    assert report["after_commit"] == ["t2", FORMATS["t2"], True]
+    assert report["packaged_markers"] == [head, [head_format]]
+    assert report["after_commit"] == ["t2", [FORMATS["t2"]], True]
     assert not [value for value in report["entry_points"] if "alembic" in value]
     assert list(foreign_cwd.iterdir()) == []

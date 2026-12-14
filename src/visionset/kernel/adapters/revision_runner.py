@@ -58,7 +58,8 @@ def upgrade(connection: Connection, chain: RevisionChain) -> str | None:
         RuntimeError: ``connection`` holds no SQLite transaction yet, a revision in the
             directory and the chain's formats disagree, a revision tried to end the
             transaction or issue a statement it may not, or ``_visionset_meta`` does not hold
-            exactly the one row the stamp replaces.
+            exactly the one row the stamp replaces, or holds any row while no revision is
+            recorded.
     """
     _require_transaction(connection)
     driver = _driver(connection)
@@ -130,6 +131,13 @@ def _run(connection: Connection, chain: RevisionChain, root: object) -> str | No
             for revision in reversed(list(script.iterate_revisions("head", current)))
         )
         if steps:
+            if not current and _has_meta_table(connection):
+                ids = connection.exec_driver_sql("SELECT id FROM _visionset_meta").scalars().all()
+                if ids:
+                    raise RuntimeError(
+                        f"_visionset_meta holds rows {ids} but no revision is recorded, "
+                        "so the runner will not restamp it"
+                    )
             with Operations.context(context):
                 context.run_migrations()
         return context.get_current_revision()
