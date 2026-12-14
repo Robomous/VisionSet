@@ -93,6 +93,7 @@ run_python() {
   # narrower one is a subset, so running the wider one covers both.
   step "mypy" uv run mypy src/visionset
   step "import contracts" uv run lint-imports
+  step "alembic history and schema drift" uv run python scripts/check_revisions.py
 }
 
 # A precondition rather than a step, because the failure it prevents does not

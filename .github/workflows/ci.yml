@@ -242,6 +242,20 @@ jobs:
         if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run lint-imports
 
+      - name: Alembic history and schema drift gate
+        if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
+        run: uv run python scripts/check_revisions.py
+
+      # `--against` reads the base branch's manifest, so a pull request cannot edit a
+      # released revision and rewrite its recorded hash in the same change.
+      - name: Released revisions stay append-only against the base branch
+        if: github.event_name == 'pull_request' && matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          uv run python scripts/check_revisions.py --against FETCH_HEAD
+
       - name: MCP tool reference drift gate
         if: matrix.gates && (needs.changes.result != 'success' || needs.changes.outputs.python == 'true')
         run: uv run python scripts/export_mcp_tools.py --check
@@ -944,6 +958,8 @@ jobs:
       - name: Sync environment
         uses: ./.github/actions/sync-without-runtime
 
+      # Includes `test_installed_revision_chain.py`: the installed wheel's packaged chain,
+      # upgraded from an empty file, against the released manifest and the declared schema.
       - name: Install it in a clean venv and serve the app
         run: uv run pytest tests/packaging -q
 

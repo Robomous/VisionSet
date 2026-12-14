@@ -534,6 +534,71 @@ why `asset.source_id` is the one reference in this schema that is not a foreign 
 around it - directories, the blob-store root, what makes a directory a workspace at all -
 belongs to `WorkspaceService`; see [workspaces.md](workspaces.md).
 
+### Changing the schema after the baseline
+
+Every schema change after the baseline is a revision file in
+`src/visionset/kernel/adapters/revisions/`, one row in `FORMATS` beside it, and a matching change
+to `_tables`. `uv run python scripts/check_revisions.py` is the gate; CI runs it in the `python`
+job, `scripts/check.sh python` runs it locally, and `tests/scripts/test_check_revisions.py` breaks
+each rule on a real copy of the chain. It reads the files and never edits one.
+
+| It fails on | How |
+| --- | --- |
+| More than one head, a merge revision, a second root, a cycle | The revision graph is read from each file's literal `revision` and `down_revision`. The chain is linear, so two revisions written in parallel are resolved by re-parenting the one merged second, never by a merge revision. |
+| A missing ancestor, an id declared twice | A `down_revision` no file declares names the file and the id; a deleted parent leaves its child dangling. |
+| A format table that is not total, in chain order, one above the legacy chain's last format and rising by one | `FORMATS` against the revision files and `MIGRATIONS[-1].version`. |
+| An edited or removed released revision | `scripts/released_revisions.json` records each revision's file name and SHA-256. Line endings and trailing whitespace are normalised away; indentation and every other character count. |
+| Schema drift | The chain is run from an empty file and compared with `_tables`, in the two layers below. |
+
+**A revision that merged to `main` is recorded, and a recorded one is frozen.** Whoever merges
+or releases a revision appends it with `uv run python scripts/check_revisions.py --record <id>`.
+`--record` only appends: a recorded id whose text changed is refused, and nothing rewrites an
+entry. Editing a recorded revision and its hash together would defeat the check, so CI also runs
+`--against` with the base branch, which fails when the base branch's manifest has an entry the pull
+request removed or changed. A revision not yet recorded is still yours to edit while it is in
+review.
+
+**Schema drift is compared twice, because SQLite hides things from reflection.** The first layer
+is Alembic's own autogenerate comparison over reflection, with type and server-default
+comparison on, and its differences read as operations (`remove_table`, `add_column`). The second
+compares the `CREATE` text SQLite stores for every object, whitespace collapsed, against a file
+built from `_tables` with `create_all`; nothing in it depends on what reflection can show. The
+only objects excluded are Alembic's own `alembic_version` table and its key, named in the
+script. These are the reflection gaps, each held by a test that builds the difference, shows
+reflection silent and shows the stored text failing:
+
+- an expression index, which reflection skips with a warning;
+- the `WHERE` predicate of a partial index;
+- a `CHECK` constraint, which autogenerate never compares;
+- an unnamed constraint, which has no name to match on;
+- a type spelling inside one affinity, such as `VARCHAR(30)` against `VARCHAR`.
+
+A server default is not a gap: both layers see it. A comparison that depends on column order is
+deliberate, so a column added by `ALTER` is declared last on its row class in `_tables`.
+
+**Reviewed autogeneration.** There is no `alembic.ini` and no `env.py`, so there is no
+`alembic revision --autogenerate`. Change `_tables`, run the gate, and read the
+autogenerate differences it prints as a draft of the revision. Write the revision by hand from
+that draft, as explicit `op` calls or SQL that pin the schema, importing nothing from
+`visionset` (a rule `tests/architecture/test_revision_sources.py` holds), then run the gate again
+until it is silent. A reviewer reads the revision, not the draft: SQLite cannot alter most
+things in place, and a generated rebuild of a populated table does not count the children
+`ON DELETE CASCADE` would delete.
+
+**Data migrations** are statements in the revision, inside the transaction the caller already
+holds: no `commit`, no `PRAGMA`, no `batch_alter_table` without `copy_from`. The drift gate sees
+schema only, so a data migration needs its own test: a database at the previous revision
+holding rows, upgraded, then read back. Count what a rebuild would cascade away before it runs.
+
+**Concurrent revision branches.** Two pull requests that each add a revision on the current head
+are two heads once the second meets the first, and the gate fails with both named. The second to
+merge rebases: set its `down_revision` to the head now on `main`, move its `FORMATS` row after
+the first, and run the gate. No merge revision is written.
+
+The `wheel` job installs the built wheel and runs `tests/packaging`, which includes
+`test_installed_revision_chain.py`: the installed package's chain is upgraded from an empty file,
+its revision files are checked against the manifest and its schema against `_tables`.
+
 ### What the tests still guard
 
 `tests/kernel/test_migrations.py` kept the machinery and dropped the per-generation cases.
