@@ -909,17 +909,21 @@ Each rule below is held by a test, so a change that weakens one fails a build ra
 | Integrity rests on a manifest: an entry whose files have no pinned size and SHA-256 cannot be admitted | `test_an_admitted_entry_has_a_manifest_and_integrity_rests_on_it` |
 | A Hub checkpoint is fetched and loaded as safetensors only, and a pickle-only one is refused before anything is downloaded; an ONNX conversion is held by its pinned manifest instead | `tests/inference/test_safetensors_only.py`, `test_curated_admission.py` |
 | Runtime licence evidence names the versions that are locked, so a dependency bump forces a re-read | `test_runtime_licence_evidence_names_the_versions_that_are_locked` |
+| Every admitted curated entry's [admission record](admission-record.md) has a manifest, every file pinned by SHA-256, only `safetensors` or `onnx` weights beside `json`, `txt` and `model` data files, and a non-zero weight footprint; a runtime with no recorded run is stated as having no evidence, never assumed to pass | `tests/inference/test_admission_records.py` |
 | No model weights are bundled: no tracked file has a checkpoint suffix, and no wheel contains one, whatever the case of the name. The first runs on every pull request | `tests/architecture/test_no_bundled_weights.py` and `tests/packaging/test_wheel.py` (`WEIGHT_SUFFIXES`) |
 
-What is not held yet: a per-runtime admission record that can be listed (the evidence is stored per
-checkpoint and only the verdict is derived), a memory budget per checkpoint, and measured figures
-for what a runtime can do. A manifest's `runtimes` says where its offers were verified on real
-weights, but it carries no latency or memory measurement. The budget and the figures are not rules
-a test can hold today, because the fields do not exist.
+The [admission record](admission-record.md) lists, per curated checkpoint and runtime, what the
+evidence and the manifest already state; it is derived, and the evidence is still stored per
+checkpoint. What is not held yet: a memory budget per checkpoint, and measured figures for what a
+runtime can do. A manifest's `runtimes` says where its offers were verified on real weights, but it
+carries no latency or memory measurement, and the record's weight bytes are the manifest's listed
+sizes, not a measurement. The budget and the figures are not rules a test can hold today, because
+the fields do not exist.
 
 ## Related
 
 - [inference](inference.md) - the curating rules and the shared weights checks.
+- [admission record](admission-record.md) - the per-runtime record derived from the evidence and the manifest.
 - [Browser model licences](../../inference.md#licence-and-integrity-of-the-browser-models).
 - [A model is offered as tuples, never as sets](../decisions/a-model-is-offered-as-tuples-never-as-sets.md).
 - [The Models page](../../inference.md#the-models-page) - where a verdict reaches the New model list: badge, disabled when denied, never the default.

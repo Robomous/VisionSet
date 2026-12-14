@@ -50,6 +50,7 @@ export const sidebar = [
           { slug: "architecture/backend/jobs" },
           { slug: "architecture/backend/inference" },
           { slug: "architecture/backend/model-admission" },
+          { slug: "architecture/backend/admission-record" },
           { slug: "architecture/backend/providers" },
           { slug: "architecture/backend/formats" },
           { slug: "architecture/backend/preprocessing-drivers" },
