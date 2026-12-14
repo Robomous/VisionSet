@@ -54,12 +54,17 @@ from visionset.kernel.adapters import _mappers as m
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._dialect import require as require_dialect
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
-from visionset.kernel.adapters.migrations import (
-    FORMAT_VERSION,
-    pending_legacy_steps,
-    run_legacy_steps,
-)
+from visionset.kernel.adapters.directory_reservation import DirectoryInUse, hold_alone
+from visionset.kernel.adapters.revision_runner import packaged_chain, upgrade
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
+from visionset.kernel.adapters.workspace_bridge import (
+    Classification,
+    Evidence,
+    WorkspaceState,
+    decide,
+    read_evidence,
+    upgrade_workspace,
+)
 from visionset.kernel.domain import (
     AnnotationJob,
     AnnotationJobState,
@@ -94,10 +99,10 @@ from visionset.kernel.errors import (
     EntityNotFound,
     PreLabelRunSuperseded,
     VisionSetError,
+    WorkspaceAlreadyExists,
     WorkspaceBusy,
     WorkspaceCorrupt,
     WorkspaceDiskFull,
-    WorkspaceFormatTooNew,
     WorkspaceNotWritable,
     WorkspaceSchemaMismatch,
 )
@@ -300,42 +305,18 @@ def _stored_format_version(connection: Connection) -> int | None:
     return connection.execute(select(MetaRow.format_version)).scalar_one_or_none()
 
 
-def _refuse_if_too_new(stored: int | None) -> None:
-    if stored is not None and stored > FORMAT_VERSION:
-        raise WorkspaceFormatTooNew(
-            f"workspace format_version {stored} is newer than this VisionSet "
-            f"understands (max {FORMAT_VERSION}); it was written either by a "
-            f"later VisionSet, which opening it needs, or by one whose "
-            f"generations were numbered differently, which no build will open"
-        )
+def _markers(evidence: Evidence) -> tuple[object, ...]:
+    return (evidence.meta, evidence.versions)
 
 
-def _upgrade(connection: Connection, db_path: Path) -> None:
-    """Migrate the file behind ``connection`` and stamp it, in one transaction."""
-    stored = _stored_format_version(connection)
-    _refuse_if_too_new(stored)
-    if not pending_legacy_steps(connection, stored):
-        return
-    # pysqlite opens a transaction only before DML, so DDL would run in
-    # autocommit and a failed migration could not roll its schema back.
-    connection.exec_driver_sql("BEGIN")
-    run_legacy_steps(connection, stored, db_path)
-    _stamp(connection, FORMAT_VERSION)
-
-
-def _refuse_a_gap(connection: Connection, db_path: Path) -> None:
+def _refuse_a_gap(connection: Connection, db_path: Path, head: int) -> None:
     gap = _first_gap(connection)
     if gap is not None:
         raise WorkspaceSchemaMismatch(
-            f"{db_path} is stamped at format_version {FORMAT_VERSION}, which this "
+            f"{db_path} is stamped at format_version {head}, which this "
             f"VisionSet understands, but {gap}. It was written by a different build. "
-            f"Recreate the workspace, or use the build that wrote it"
+            f"Nothing was changed. Recreate the workspace, or use the build that wrote it"
         )
-
-
-def _stamp(connection: Connection, version: int) -> None:
-    connection.execute(delete(MetaRow))
-    connection.execute(insert(MetaRow).values(id=1, format_version=version))
 
 
 def _first_gap(connection: Connection) -> str | None:
@@ -1525,6 +1506,9 @@ class SqliteMetadataStore:
         #: Registered on this engine, never on the ``Engine`` class: a global
         #: listener would reach engines this store knows nothing about.
         event.listen(self._engine, "connect", _connection_posture(busy_timeout_ms))
+        self._chain = packaged_chain()
+        self._classified: Evidence | None = None
+        self._presence: sqlite3.Connection | None = None
 
     @property
     def engine(self) -> Engine:
@@ -1537,68 +1521,75 @@ class SqliteMetadataStore:
             stored = _stored_format_version(connection)
         return UNINITIALIZED if stored is None else stored
 
-    def initialize(self) -> None:
-        """Create or migrate the storage schema. Idempotent.
+    def initialize(self, *, began: Callable[[], None] | None = None) -> None:
+        """Create or upgrade the storage schema. Idempotent.
 
-        A fresh file gets every migration and is stamped at ``FORMAT_VERSION``;
-        an existing one gets only what it is missing. A file stamped ahead of
-        this build raises rather than being opened on a guess.
+        The file is classified from one read-only snapshot first, and a file this build
+        cannot account for is refused before anything is written; see the decision
+        record "A workspace database has one revision and one format".
 
-        What the stamp cannot answer is checked afterwards, every time. The
-        stamp is a claim about the schema, and it is only as good as the rule
-        that every schema change arrives with a version — a rule this file
-        states and nothing enforces. Migration 1 is ``create_all`` of *today's*
-        ``_tables``, and ``create_all`` creates missing tables while leaving an
-        existing one exactly as it found it, so a file that missed a column
-        stays stamped at the current generation forever and opens as current.
-        Comparing the schema against what is declared costs one reflection per
-        open and turns that into ``WorkspaceSchemaMismatch`` here, rather than
-        an opaque 500 out of whichever route reaches the column first.
+        A file at the head is compared, still read-only, with the head's tables before
+        the journal mode is set, which is the only write such an open makes: switching
+        to WAL rewrites the header, and it has to happen outside any transaction.
 
-        The stamp is read, and a too-new file refused, **before** the journal mode
-        is touched: reading changes nothing, while switching to WAL rewrites the
-        header, so a too-new file still in rollback-journal mode is refused
-        unchanged. A too-new file already in WAL mode may have leftover ``-wal``
-        content, which the read itself checkpoints.
+        Every other file is written in one transaction: ``BEGIN IMMEDIATE`` in exclusive
+        locking mode, so no other connection can hold the file meanwhile; the markers
+        read again; the pending legacy steps, the bridge and the revisions, or on a
+        table-less file every revision from the baseline; the schema compared with the
+        head's inside the transaction; ``COMMIT``. ``began`` is called once that
+        transaction has confirmed a table-less file is still table-less, so a failure
+        after it is this call's own.
 
-        Journal mode is set here rather than on every connection, and the reason
-        is an invariant one file up: ``WorkspaceService.open`` creates nothing
-        when it refuses. Switching a database to WAL *writes its header* — an
-        empty file grows to a full page — so a connect-time pragma would leave a
-        4 KB mark on any stranger's file merely inspected by ``format_version``.
-        By the time this method runs, the caller has established that the file is
-        ours to write to. WAL is recorded in the header and persists, so setting
-        it once is what it takes, and re-running it is how a workspace written
-        before WAL converts on its next open. It also has to sit outside the
-        migration transaction: SQLite refuses to change journal mode inside one.
+        Raises:
+            WorkspaceAlreadyExists: a table-less file gained tables before the write lock.
+            WorkspaceBusy: another connection holds the file open, or its markers are
+                not the ones :meth:`check_upgrade` classified and rehearsed.
+            WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
+                classification, a legacy step or the schema comparison refuses it.
         """
-        with _readable(self._db_path), self._engine.connect() as connection:
-            _refuse_if_too_new(_stored_format_version(connection))
-        with _readable(self._db_path), self._engine.connect() as connection:
-            connection.exec_driver_sql("PRAGMA journal_mode = WAL")
-        with _readable(self._db_path), self._engine.begin() as connection:
-            _upgrade(connection, self._db_path)
-        # Its own connection, after the migrations have committed: a gap found
-        # here raises, and inside that block the raise would roll back the very
-        # schema a fresh file had just been given.
-        with _readable(self._db_path), self._engine.connect() as connection:
-            _refuse_a_gap(connection, self._db_path)
+        expected, self._classified = self._classified, None
+        # The workspace row is the caller's: ``init`` writes it after this returns, and
+        # ``open`` has :meth:`check_upgrade` require it before anything is written.
+        evidence, found = self._classify(workspace_row=False)
+        if expected is not None and _markers(evidence) != _markers(expected):
+            raise self._changed()
+        if found.state is WorkspaceState.EMPTY:
+            self._set_wal()
+            self._write(evidence, creating=True, began=began)
+        elif found.refusal is not None:
+            raise found.refusal
+        elif found.at_head:
+            with _readable(self._db_path), self._engine.connect() as connection:
+                _refuse_a_gap(connection, self._db_path, self._chain.head_format)
+            self._set_wal()
+        else:
+            self._set_wal()
+            self._write(evidence, creating=False, began=began)
+        self._hold_presence()
 
-    def check_upgrade(self) -> None:
-        """Raise what :meth:`initialize` would raise for this file, writing nothing to it.
+    def check_upgrade(self, *, workspace_row: bool = False) -> bool:
+        """Refuse what :meth:`initialize` would refuse, writing nothing; say if it upgrades.
 
-        A file that is fresh or current returns at once. Otherwise the database is
-        copied, under a read lock and this store's busy timeout, into a temporary
-        directory outside the workspace, and the copy is initialized and thrown away.
+        The file is classified, with rule c2 when ``workspace_row`` says the caller
+        needs the one ``workspace`` row, and at the head compared with the head's tables.
+        A file behind the head is copied, under a read lock and this store's busy timeout,
+        into a temporary directory outside the workspace, and the copy is upgraded and
+        thrown away. A table-less file returns ``False``: creating is not upgrading.
 
         Raises:
             WorkspaceDiskFull: the temporary directory lacks room for the rehearsal.
             WorkspaceNotWritable: the temporary directory cannot be written.
         """
-        with _readable(self._db_path), self._engine.connect() as connection:
-            stored = _stored_format_version(connection)
-        if stored is None or stored >= FORMAT_VERSION:
-            return
+        evidence, found = self._classify(workspace_row=workspace_row)
+        if found.state is WorkspaceState.EMPTY:
+            return False
+        if found.refusal is not None:
+            raise found.refusal
+        if found.at_head:
+            with _readable(self._db_path), self._engine.connect() as connection:
+                _refuse_a_gap(connection, self._db_path, self._chain.head_format)
+            self._classified = evidence
+            return False
         with storage_faults(_REHEARSAL, "temporary directory", outside=True):
             scratch = Path(tempfile.mkdtemp(prefix="visionset-upgrade-check-"))
         elsewhere = f"the temporary directory {scratch.parent}"
@@ -1617,6 +1608,160 @@ class SqliteMetadataStore:
                 rehearsal.close()
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
+        self._classified = evidence
+        return True
+
+    @contextmanager
+    def writer_exclusion(self) -> Iterator[None]:
+        """Hold the workspace against every other opener until the upgrade has committed.
+
+        The directory holding the database is locked exclusively, so a second
+        VisionSet that would upgrade, or reserves a directory inside it, is refused.
+        Then the file itself is asked whether any other connection has it open: every
+        connection to a WAL database keeps a shared lock on it while it is open, idle or
+        not, whichever build opened it, so an exclusive lock taken within the busy
+        timeout says none does. The markers :meth:`check_upgrade` classified are read
+        again last.
+
+        Raises:
+            WorkspaceBusy: another VisionSet holds the directory, another connection has
+                the database open, or the markers changed since they were classified.
+        """
+        where = self._db_path.parent
+        try:
+            held = hold_alone(where)
+        except DirectoryInUse as exc:
+            raise WorkspaceBusy(
+                f"{where} is in use by another VisionSet, so it was not upgraded. Nothing "
+                f"was changed; close the other one and open it again"
+            ) from exc
+        try:
+            self._engine.dispose()
+            self._require_sole_opener()
+            if self._classified is not None and _markers(self._evidence()) != _markers(
+                self._classified
+            ):
+                self._classified = None
+                raise self._changed()
+            yield
+        finally:
+            held.release()
+
+    def _classify(self, *, workspace_row: bool) -> tuple[Evidence, Classification]:
+        evidence = self._evidence()
+        found = decide(evidence, self._chain.formats, self._db_path, workspace_row=workspace_row)
+        return evidence, found
+
+    def _evidence(self) -> Evidence:
+        """One snapshot, on a read-write connection that ``query_only`` keeps from writing.
+
+        Never ``mode=ro``, which leaves the WAL sidecars behind, nor ``immutable``,
+        which skips what the write-ahead log holds.
+        """
+        with _readable(self._db_path), self._engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA query_only = ON")
+            try:
+                connection.exec_driver_sql("BEGIN")
+                return read_evidence(connection)
+            finally:
+                connection.rollback()
+                connection.exec_driver_sql("PRAGMA query_only = OFF")
+
+    def _require_sole_opener(self) -> None:
+        with _readable(self._db_path), self._engine.connect() as connection:
+            try:
+                connection.exec_driver_sql("PRAGMA locking_mode = EXCLUSIVE")
+                connection.exec_driver_sql("BEGIN")
+                connection.exec_driver_sql("SELECT count(*) FROM sqlite_master").all()
+                connection.rollback()
+            except OperationalError as exc:
+                if _is_busy(exc):
+                    raise self._held_elsewhere() from exc
+                raise
+            finally:
+                # Exclusive locking mode keeps the lock past the transaction; only
+                # closing the connection lets it go.
+                connection.invalidate()
+
+    def _set_wal(self) -> None:
+        with _readable(self._db_path), self._engine.connect() as connection:
+            connection.exec_driver_sql("PRAGMA journal_mode = WAL")
+
+    def _write(
+        self, classified: Evidence, *, creating: bool, began: Callable[[], None] | None
+    ) -> None:
+        # The engine's idle connections would hold the shared lock exclusive mode needs.
+        self._engine.dispose()
+        with _readable(self._db_path), self._engine.connect() as connection:
+            try:
+                try:
+                    connection.exec_driver_sql("PRAGMA locking_mode = EXCLUSIVE")
+                    # pysqlite opens a transaction only before DML, so DDL would run in
+                    # autocommit and a failed upgrade could not roll its schema back.
+                    connection.exec_driver_sql("BEGIN IMMEDIATE")
+                    again = read_evidence(connection)
+                except OperationalError as exc:
+                    if _is_busy(exc):
+                        raise self._held_elsewhere() from exc
+                    raise
+                if creating:
+                    if again.tables:
+                        raise WorkspaceAlreadyExists(
+                            f"{self._db_path} was given a schema by someone else while this "
+                            f"one was being created; it is theirs, and nothing was removed"
+                        )
+                    if began is not None:
+                        began()
+                    upgrade(connection, self._chain)
+                elif _markers(again) != _markers(classified):
+                    now = decide(again, self._chain.formats, self._db_path, workspace_row=False)
+                    if not (now.refusal is None and now.at_head):
+                        raise self._changed()
+                else:
+                    upgrade_workspace(connection, self._chain, workspace_row=False)
+                _refuse_a_gap(connection, self._db_path, self._chain.head_format)
+                connection.commit()
+            except BaseException:
+                connection.rollback()
+                raise
+            finally:
+                connection.invalidate()
+
+    def _hold_presence(self) -> None:
+        """Keep one idle connection open, whose shared lock tells an upgrader this file is open.
+
+        Read-write so that, closed last, it checkpoints and removes the WAL sidecars;
+        ``query_only`` keeps it from writing anything else.
+        """
+        if self._presence is not None:
+            return
+        presence = sqlite3.connect(
+            self._db_path, timeout=self._busy_timeout_ms / 1000, check_same_thread=False
+        )
+        try:
+            with _readable(self._db_path):
+                try:
+                    presence.execute("PRAGMA query_only = ON")
+                    presence.execute("SELECT count(*) FROM sqlite_master").fetchone()
+                except sqlite3.Error as exc:
+                    raise OperationalError("holding the workspace open", None, exc) from exc
+        except BaseException:
+            presence.close()
+            raise
+        self._presence = presence
+
+    def _held_elsewhere(self) -> WorkspaceBusy:
+        return WorkspaceBusy(
+            f"{self._db_path} is open in another process or handle, and a workspace is only "
+            f"upgraded while nothing else has it open, so it was not upgraded. Nothing was "
+            f"changed; close the other one and open it again"
+        )
+
+    def _changed(self) -> WorkspaceBusy:
+        return WorkspaceBusy(
+            f"{self._db_path} changed while it was being opened, so what would be upgraded "
+            f"is not what was checked. Nothing was changed; open it again"
+        )
 
     def _require_room(self, scratch: Path, elsewhere: str) -> None:
         size = sum(
@@ -1664,5 +1809,9 @@ class SqliteMetadataStore:
                 raise _translated(exc, self._db_path) from exc
 
     def close(self) -> None:
-        """Dispose the engine, which checkpoints and removes the WAL sidecars."""
+        """Dispose the engine, then the presence connection, which closed last
+        checkpoints and removes the WAL sidecars."""
         self._engine.dispose()
+        presence, self._presence = self._presence, None
+        if presence is not None:
+            presence.close()

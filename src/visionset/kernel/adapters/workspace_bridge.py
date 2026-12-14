@@ -98,11 +98,14 @@ def read_evidence(connection: Connection) -> Evidence:
     return Evidence(tables, meta, versions, workspaces)
 
 
-def decide(evidence: Evidence, formats: Mapping[str, int], where: object) -> Classification:
+def decide(
+    evidence: Evidence, formats: Mapping[str, int], where: object, *, workspace_row: bool = True
+) -> Classification:
     """Rules a to j and c2, in order; the first that matches decides.
 
     The record's table puts c2 before d, so a later build's file whose ``workspace`` no
-    longer holds one row is refused as corrupt rather than as too new; #1863 may revisit.
+    longer holds one row is refused as corrupt rather than as too new. ``workspace_row``
+    false skips c2, for a store whose caller writes that row itself after creating it.
     """
     if not evidence.tables:
         return _refused(
@@ -132,7 +135,7 @@ def decide(evidence: Evidence, formats: Mapping[str, int], where: object) -> Cla
                 f"holds cannot be told. Nothing was changed. Restore it from a backup"
             ),
         )
-    if evidence.workspaces != 1:
+    if workspace_row and evidence.workspaces != 1:
         return _refused(
             WorkspaceState.INCONSISTENT,
             "c2",
@@ -215,17 +218,24 @@ def decide(evidence: Evidence, formats: Mapping[str, int], where: object) -> Cla
     )
 
 
-def classify(connection: Connection, chain: RevisionChain) -> Classification:
+def classify(
+    connection: Connection, chain: RevisionChain, *, workspace_row: bool = True
+) -> Classification:
     """The state of the file behind ``connection``, from one snapshot. Writes nothing."""
-    return decide(read_evidence(connection), chain.formats, _where(connection))
+    return decide(
+        read_evidence(connection), chain.formats, _where(connection), workspace_row=workspace_row
+    )
 
 
-def upgrade_workspace(connection: Connection, chain: RevisionChain) -> str | None:
+def upgrade_workspace(
+    connection: Connection, chain: RevisionChain, *, workspace_row: bool = True
+) -> str | None:
     """Bring the file to the chain's head inside the caller's transaction.
 
     A legacy file runs only its missing legacy steps, is compared with the frozen
     generation-L schema, and is stamped at the base revision; then every file runs the
-    revisions it is behind. A file at the head writes nothing.
+    revisions it is behind. A file at the head writes nothing. ``workspace_row`` false
+    skips rule c2, as :func:`decide` does.
 
     Raises:
         RuntimeError: ``connection`` holds no SQLite transaction, or reads
@@ -242,7 +252,7 @@ def upgrade_workspace(connection: Connection, chain: RevisionChain) -> str | Non
             "the bridge runs only with PRAGMA foreign_keys = ON, which the legacy steps' "
             "cascading deletes need: set it on the connection before BEGIN"
         )
-    found = classify(connection, chain)
+    found = classify(connection, chain, workspace_row=workspace_row)
     if found.refusal is not None:
         raise found.refusal
     if found.state is WorkspaceState.LEGACY:

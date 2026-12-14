@@ -55,7 +55,7 @@ from __future__ import annotations
 import os
 import shutil
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from pathlib import Path
 from types import TracebackType
@@ -317,17 +317,28 @@ class WorkspaceService:
         created_root = not root.exists()
         root.mkdir(parents=True, exist_ok=True)
         metadata_store: MetadataStore | None = None
+        creating = False
+
+        def began() -> None:
+            nonlocal creating
+            creating = True
+
         try:
-            blob_store = blob_store_factory(blobs_dir)
             metadata_store = metadata_store_factory(db_path)
-            metadata_store.initialize()
+            metadata_store.initialize(began=began)
+            blob_store = blob_store_factory(blobs_dir)
             workspace = Workspace(name=name or root.name, root_dir=str(root))
             with metadata_store.unit_of_work() as uow:
                 uow.workspaces.add(workspace)
         except BaseException:
             if metadata_store is not None:
                 metadata_store.close()
-            _undo_init(root, created_root=created_root)
+            # Before its own transaction began creating, the database may be another
+            # init's that won the race, so nothing but an empty directory is removed.
+            if creating:
+                _undo_init(root, created_root=created_root)
+            elif created_root:
+                _remove_if_empty(root)
             raise
         # The three remaining factories cannot touch the disk — two take no
         # arguments at all, and the auth provider only stores the two references
@@ -437,18 +448,22 @@ class WorkspaceService:
 
         metadata_store = metadata_store_factory(db_path)
         try:
-            # Before initialize(), which would otherwise create a schema inside
-            # any unrelated file that happens to be named visionset.db.
+            # Classified and rehearsed before anything is written, and before
+            # initialize(), which would otherwise create a schema inside any
+            # unrelated file that happens to be named visionset.db.
+            upgrading = metadata_store.check_upgrade(workspace_row=True)
             stored = metadata_store.format_version
             if stored == UNINITIALIZED:
                 raise WorkspaceCorrupt(
                     f"{db_path} exists but carries no VisionSet schema; open never creates one"
                 )
             archive = database_archive_factory()
-            if stored < archive.latest_format_version:
-                metadata_store.check_upgrade()
-                _back_up_before_migrating(root, stored, archive)
-            metadata_store.initialize()
+            if upgrading:
+                with metadata_store.writer_exclusion():
+                    _back_up_before_migrating(root, stored, archive)
+                    metadata_store.initialize()
+            else:
+                metadata_store.initialize()
             with metadata_store.unit_of_work() as uow:
                 rows = uow.workspaces.list()
             if len(rows) != 1:
@@ -715,6 +730,11 @@ def _back_up_before_migrating(root: Path, stored: int, archive: DatabaseArchive)
             f"{stored} to {latest}, and that backup failed, so the workspace was left "
             f"unchanged: {exc}"
         ) from exc
+
+
+def _remove_if_empty(root: Path) -> None:
+    with suppress(OSError):
+        root.rmdir()
 
 
 def _undo_init(root: Path, *, created_root: bool) -> None:

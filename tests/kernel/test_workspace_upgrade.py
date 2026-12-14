@@ -33,7 +33,7 @@ from visionset.kernel import (
 )
 from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.adapters._tables import META_TABLE
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BboxGeometry
 from visionset.kernel.services import (
     BACKUPS_DIRNAME,
@@ -57,11 +57,13 @@ RELEASED_TAGS = (
     "v0.2.0",
 )
 
+HEAD_FORMAT = FORMATS[-1][1]
+
 RELEASE_TAG = re.compile(r"v\d+\.\d+\.\d+(-beta\.\d+)?")
 
 FIXTURES = {fixture.tag: fixture for fixture in released_workspaces()}
 EVERY = [pytest.param(FIXTURES[tag], id=tag) for tag in RELEASED_TAGS]
-BEHIND = [param for param in EVERY if param.values[0].format_version < FORMAT_VERSION]
+BEHIND = [param for param in EVERY if param.values[0].format_version < HEAD_FORMAT]
 
 
 @pytest.fixture(autouse=True)
@@ -213,8 +215,8 @@ def test_a_beta_workspace_opens_current_with_its_data_intact(
     blobs = _blob_hashes(root)
 
     with WorkspaceService.open(root) as workspace:
-        assert workspace.format_version == FORMAT_VERSION
-    assert _stamp(root) == FORMAT_VERSION
+        assert workspace.format_version == HEAD_FORMAT
+    assert _stamp(root) == HEAD_FORMAT
     assert _read_back(root) == _expected(fixture)
     assert _blob_hashes(root) == blobs
     assert all(path.endswith(digest) for path, digest in blobs.items())
@@ -233,7 +235,7 @@ def test_a_beta_left_in_wal_mode_upgrades_and_its_backup_holds_the_log(
     assert (root / "visionset.db-wal").stat().st_size > 0
 
     with WorkspaceService.open(root) as workspace:
-        assert workspace.format_version == FORMAT_VERSION
+        assert workspace.format_version == HEAD_FORMAT
     assert _read_back(root) == _expected(fixture)
     (taken,) = _backups(root)
     assert WorkspaceService.backups().verify(taken).ok
@@ -248,11 +250,11 @@ def test_a_pre_migration_backup_is_taken_exactly_when_the_beta_is_behind(
     root = materialize(fixture)
     WorkspaceService.open(root).close()
 
-    if fixture.format_version == FORMAT_VERSION:
+    if fixture.format_version == HEAD_FORMAT:
         assert not (root / BACKUPS_DIRNAME).exists()
         return
     (taken,) = _backups(root)
-    assert taken.name.startswith(f"pre-migration-v{fixture.format_version}-to-v{FORMAT_VERSION}-")
+    assert taken.name.startswith(f"pre-migration-v{fixture.format_version}-to-v{HEAD_FORMAT}-")
     report = WorkspaceService.backups().verify(taken)
     assert report.ok, report
     assert report.format_version == fixture.format_version
@@ -276,7 +278,7 @@ def test_the_pre_migration_backup_restores_the_beta_workspace(
     assert _blob_hashes(restored) == _blob_hashes(original)
 
     assert _read_back(restored) == _expected(fixture)
-    assert _stamp(restored) == FORMAT_VERSION
+    assert _stamp(restored) == HEAD_FORMAT
     assert len(_backups(restored)) == 1
 
 
@@ -302,7 +304,7 @@ def test_an_upgraded_beta_takes_new_writes_and_reopens_without_another_backup(
         assert not filled.missing and not filled.unreadable
 
     with WorkspaceService.open(root) as workspace:
-        assert workspace.format_version == FORMAT_VERSION
+        assert workspace.format_version == HEAD_FORMAT
     assert _backups(root) == backups
     assert WorkspaceService.backups().verify(root).ok
 
@@ -333,7 +335,7 @@ def test_a_workspace_stamped_ahead_is_refused_unchanged_and_unbacked_up(
     root = materialize(fixture)
     connection = sqlite3.connect(root / "visionset.db")
     with connection:
-        connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (FORMAT_VERSION + 1,))
+        connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (HEAD_FORMAT + 1,))
     connection.close()
     before = {path: path.read_bytes() for path in sorted(root.rglob("*")) if path.is_file()}
 

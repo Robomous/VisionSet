@@ -17,9 +17,9 @@ from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.schema import CreateIndex, CreateTable
+from tests.fixtures.legacy_workspace import legacy_at_l
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
-from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.adapters._legacy_tables import LEGACY
 from visionset.kernel.adapters.migrations import MIGRATIONS
 from visionset.kernel.adapters.revision_runner import packaged_chain, upgrade
@@ -110,12 +110,7 @@ def _managed(path: Path) -> Path:
 
 
 def _legacy(path: Path) -> Path:
-    store = SqliteMetadataStore(path)
-    try:
-        store.initialize()
-    finally:
-        store.close()
-    return path
+    return legacy_at_l(path)
 
 
 def _markers(path: Path) -> tuple[list[tuple[object, ...]], list[tuple[object, ...]]]:

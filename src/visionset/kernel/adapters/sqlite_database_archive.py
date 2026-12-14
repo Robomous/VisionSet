@@ -13,7 +13,7 @@ from typing import Final
 
 from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._tables import META_TABLE
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
 from visionset.kernel.errors import WorkspaceBusy, WorkspaceCorrupt
 
@@ -74,7 +74,7 @@ def _tables(connection: sqlite3.Connection) -> set[str]:
 class SqliteDatabaseArchive:
     @property
     def latest_format_version(self) -> int:
-        return FORMAT_VERSION
+        return max(format_version for _, format_version in FORMATS)
 
     def format_version(self, db_path: Path) -> int | None:
         try:

@@ -24,7 +24,6 @@ from visionset.kernel import (
 )
 from visionset.kernel.adapters import SqliteMetadataStore
 from visionset.kernel.adapters import migrations as chain
-from visionset.kernel.adapters import sqlite_metadata_store as store_module
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.migrations import (
     FORMAT_VERSION,
@@ -33,6 +32,8 @@ from visionset.kernel.adapters.migrations import (
     Migration,
     is_pre_baseline,
 )
+from visionset.kernel.adapters.revisions import FORMATS
+from visionset.kernel.adapters.workspace_bridge import Evidence
 from visionset.kernel.services import BACKUPS_DIRNAME, WorkspaceService
 
 FIXTURES = {fixture.tag: fixture for fixture in released_workspaces()}
@@ -144,7 +145,7 @@ def test_this_chains_twelve_migrates_without_the_converter(
     _this_chains_twelve(db)
     store = SqliteMetadataStore(db)
     store.initialize()
-    assert store.format_version == FORMAT_VERSION
+    assert store.format_version == FORMATS[-1][1]
     store.close()
     assert _schema(db) == _schema(tmp_path / "fresh" / "visionset.db")
 
@@ -279,6 +280,7 @@ def test_this_chains_twelve_without_its_newest_column_is_not_blamed_on_the_betas
     db = root / "visionset.db"
     _execute(
         db,
+        "DROP TABLE alembic_version",
         "ALTER TABLE asset DROP COLUMN ingested_at",
         f"UPDATE {META_TABLE} SET format_version = 12",
     )
@@ -385,14 +387,14 @@ def test_a_rehearsal_behind_a_writer_is_busy_rather_than_stuck(
 ) -> None:
     db = _beta_three(tmp_path)
     holder = sqlite3.connect(db, isolation_level=None, check_same_thread=False)
-    real = store_module._stored_format_version
+    real = SqliteMetadataStore._evidence
 
-    def then_lock(connection: Connection) -> int | None:
-        stored = real(connection)
+    def then_lock(self: SqliteMetadataStore) -> Evidence:
+        evidence = real(self)
         holder.execute("BEGIN EXCLUSIVE")
-        return stored
+        return evidence
 
-    monkeypatch.setattr(store_module, "_stored_format_version", then_lock)
+    monkeypatch.setattr(SqliteMetadataStore, "_evidence", then_lock)
     store = SqliteMetadataStore(db, busy_timeout_ms=200)
     outcome: list[BaseException] = []
 

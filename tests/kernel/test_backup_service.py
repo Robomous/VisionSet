@@ -37,7 +37,7 @@ from visionset.kernel import (
 )
 from visionset.kernel.adapters import SqliteDatabaseArchive
 from visionset.kernel.adapters._tables import META_TABLE
-from visionset.kernel.adapters.migrations import FORMAT_VERSION
+from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BACKUP_MANIFEST_FILENAME, VerificationSubject
 from visionset.kernel.services import (
     BACKUPS_DIRNAME,
@@ -55,6 +55,8 @@ from visionset.kernel.services import workspace_service as workspace_module
 
 STALE_VERSION = 24
 """A generation whose migration forward only adds tables, so a file is cheap to roll back."""
+
+HEAD_FORMAT = FORMATS[-1][1]
 
 
 def _tree(base: Path) -> dict[str, bytes]:
@@ -151,7 +153,7 @@ def test_a_live_workspace_restores_to_the_same_releases_exports_and_rows(
 
     backup = tmp_path / "backup"
     assert summary.path == str(backup)
-    assert summary.format_version == FORMAT_VERSION
+    assert summary.format_version == HEAD_FORMAT
     assert sorted(path.name for path in backup.iterdir()) == [
         BACKUP_MANIFEST_FILENAME,
         "blobs",
@@ -186,7 +188,7 @@ def test_a_backup_leaves_out_what_is_not_workspace_content(backup: Path) -> None
 def test_the_manifest_names_the_build_and_every_file(backup: Path) -> None:
     manifest = _manifest(backup)
     assert manifest["manifest_version"] == 1
-    assert manifest["format_version"] == FORMAT_VERSION
+    assert manifest["format_version"] == HEAD_FORMAT
     on_disk = {path for path in _tree(backup) if path != BACKUP_MANIFEST_FILENAME}
     assert {entry["path"] for entry in manifest["files"]} == on_disk
 
@@ -329,7 +331,7 @@ def test_restore_refuses_a_backup_that_does_not_match_its_manifest(
 
 def test_restore_refuses_a_backup_from_a_later_visionset(backup: Path, tmp_path: Path) -> None:
     manifest = _manifest(backup)
-    manifest["format_version"] = FORMAT_VERSION + 1
+    manifest["format_version"] = HEAD_FORMAT + 1
     _write_manifest(backup, manifest)
     with pytest.raises(WorkspaceFormatTooNew):
         WorkspaceService.backups().restore(backup, tmp_path / "restored")
@@ -412,9 +414,10 @@ def test_a_full_destination_disk_is_reported_as_such(
 
 
 def _roll_back_to(root: Path, version: int) -> None:
-    """Undo migrations 25 and 26: their tables go, and the stamp says ``version``."""
+    """Undo the revisions and migrations 25 and 26: their tables go, the stamp says ``version``."""
     connection = sqlite3.connect(root / "visionset.db")
     with connection:
+        connection.execute("DROP TABLE alembic_version")
         connection.execute("DROP TABLE track_observation")
         connection.execute("DROP TABLE track")
         connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (version,))
@@ -439,11 +442,11 @@ def test_opening_a_stale_workspace_backs_it_up_before_migrating(stale: Path) -> 
     WorkspaceService.open(stale).close()
 
     (taken,) = _pre_migration_backups(stale)
-    assert taken.name.startswith(f"pre-migration-v{STALE_VERSION}-to-v{FORMAT_VERSION}-")
+    assert taken.name.startswith(f"pre-migration-v{STALE_VERSION}-to-v{HEAD_FORMAT}-")
     report = WorkspaceService.backups().verify(taken)
     assert report.ok, report
     assert report.format_version == STALE_VERSION
-    assert SqliteDatabaseArchive().format_version(stale / "visionset.db") == FORMAT_VERSION
+    assert SqliteDatabaseArchive().format_version(stale / "visionset.db") == HEAD_FORMAT
 
     blob = _a_blob(taken)
     original = stale / blob.relative_to(taken)
@@ -462,7 +465,7 @@ def test_a_pre_migration_backup_restores_and_migrates_again_on_open(
     assert restored.migrates_on_open is True
     root = tmp_path / "restored"
     with WorkspaceService.open(root) as reopened:
-        assert reopened.format_version == FORMAT_VERSION
+        assert reopened.format_version == HEAD_FORMAT
     assert len(_pre_migration_backups(root)) == 1
     assert _releases(root) == _releases(stale)
 
@@ -474,6 +477,8 @@ def test_a_backup_from_before_inference_records_restores_with_its_labels_unknown
     shutil.rmtree(workspace_copy / BACKUPS_DIRNAME)
     connection = sqlite3.connect(workspace_copy / "visionset.db")
     with connection:
+        connection.execute("DROP TABLE alembic_version")
+        connection.execute("ALTER TABLE annotation DROP COLUMN derivation")
         connection.execute("ALTER TABLE annotation DROP COLUMN inference_id")
         connection.execute("DROP TABLE inference_provenance")
         connection.execute(
@@ -495,7 +500,7 @@ def test_a_backup_from_before_inference_records_restores_with_its_labels_unknown
 
     root = tmp_path / "restored"
     with WorkspaceService.open(root) as reopened:
-        assert reopened.format_version == FORMAT_VERSION
+        assert reopened.format_version == HEAD_FORMAT
         with reopened.unit_of_work() as uow:
             (label,) = uow.annotations.list(UUID(asset_id))
         releases = ReleaseService(reopened)
@@ -753,7 +758,7 @@ def test_opening_a_too_new_workspace_takes_no_backup(workspace_copy: Path) -> No
     shutil.rmtree(workspace_copy / BACKUPS_DIRNAME)
     connection = sqlite3.connect(workspace_copy / "visionset.db")
     with connection:
-        connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (FORMAT_VERSION + 1,))
+        connection.execute(f"UPDATE {META_TABLE} SET format_version = ?", (HEAD_FORMAT + 1,))
     connection.close()
     with pytest.raises(WorkspaceFormatTooNew):
         WorkspaceService.open(workspace_copy)
