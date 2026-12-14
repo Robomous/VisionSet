@@ -531,6 +531,7 @@ allowed_importers = [
     "visionset.kernel.adapters.sqlite_metadata_store",
     "visionset.kernel.adapters.revision_runner",
     "visionset.kernel.adapters.revisions",
+    "visionset.kernel.adapters.workspace_bridge",
 ]
 
 # The legacy chain is frozen at its last generation and builds its schema only from its own
