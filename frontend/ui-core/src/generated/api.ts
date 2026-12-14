@@ -5204,7 +5204,7 @@ export interface components {
         };
         /**
          * AnalyticsCoverageOut
-         * @description In the metric's unit: assets, or annotations (spatial) or model labels (confidence).
+         * @description Assets for most metrics; annotations, model labels or vectors where a metric says so.
          */
         AnalyticsCoverageOut: {
             /** Measured */

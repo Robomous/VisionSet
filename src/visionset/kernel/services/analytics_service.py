@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final
@@ -69,7 +69,7 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.services import _analytics_review as review
 from visionset.kernel.services._analytics_composition import MEASURES as COMPOSITION
-from visionset.kernel.services._analytics_composition import Measured, answer
+from visionset.kernel.services._analytics_composition import Measure, answer
 from visionset.kernel.services._analytics_curation import (
     compares_vectors,
     curation_algorithm,
@@ -205,12 +205,7 @@ class _Evidence:
     project_id: UUID
 
 
-MEASURES: Final[
-    Mapping[
-        AnalyticsMetric,
-        Callable[[Sequence[_Member], AnalyticsFilters, AnalyticsGroupBy | None, int], Measured],
-    ]
-] = {**COMPOSITION, **review.MEASURES}
+MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {**COMPOSITION, **review.MEASURES}
 
 
 class _Window(BaseModel):

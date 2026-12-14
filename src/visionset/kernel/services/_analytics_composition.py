@@ -31,6 +31,7 @@ from visionset.kernel.domain import (
     AnalyticsResult,
     AnalyticsScope,
     AnalyticsStatus,
+    Annotation,
     BboxGeometry,
     Geometry,
     GeometryType,
@@ -60,6 +61,16 @@ class LabelEvidence(Protocol):
     def geometry_kind(self) -> str: ...
     @property
     def geometry(self) -> Geometry: ...
+    @property
+    def provenance(self) -> str: ...
+    @property
+    def confidence(self) -> float | None: ...
+    #: Whether a person judged the label; ``None`` where the scope does not record it.
+    @property
+    def reviewed(self) -> bool | None: ...
+    #: The live label, where the scope has one.
+    @property
+    def source(self) -> Annotation | None: ...
 
 
 class MemberEvidence(Protocol):

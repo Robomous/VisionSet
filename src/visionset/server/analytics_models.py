@@ -114,7 +114,7 @@ class AnalyticsDenominatorOut(BaseModel):
 
 
 class AnalyticsCoverageOut(BaseModel):
-    """In the metric's unit: assets, or annotations (spatial) or model labels (confidence)."""
+    """Assets for most metrics; annotations, model labels or vectors where a metric says so."""
 
     total: int
     measured: int

@@ -202,15 +202,15 @@ class AnalyticsDenominator(BaseModel):
 
 
 class AnalyticsCoverage(BaseModel):
-    """Of what a metric considered, in its unit: how many were measured, missing or stale.
+    """Of what a metric considered: how many were measured, missing or stale.
 
-    That is the scope's assets for most metrics, annotations for `spatial_distribution`, which
-    can fail to place one, model labels for `confidence_distribution`, and vectors for
-    `diversity` and for `split_leakage` with a model.
-    ``total`` is every asset in the scope, whatever the filters. ``measured`` is every asset
-    for a metric read from labels, folds or content hashes; for ``quality_issue_counts`` it is
-    the images decoded among the assets the filters keep, and ``missing`` the images there
-    whose media is missing or does not decode.
+    It counts assets for most metrics, annotations for `spatial_distribution`, model labels for
+    `confidence_distribution`, and vectors for `diversity` and for `split_leakage` with a model,
+    whatever the metric's `unit` says.
+    Where it counts assets, ``total`` is every asset in the scope, whatever the filters.
+    ``measured`` is every asset for a metric read from labels, folds or content hashes; for
+    ``quality_issue_counts`` it is the images decoded among the assets the filters keep, and
+    ``missing`` the images there whose media is missing or does not decode.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")

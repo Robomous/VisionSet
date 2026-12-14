@@ -86,9 +86,9 @@ when its population is empty), a `facet` (a second key some metrics split a buck
 otherwise), and its own `selection`, which resolves to exactly those assets.
 An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
-`coverage` counts in the metric's own unit: assets for most metrics, annotations for
-`spatial_distribution`, model labels for `confidence_distribution`, and vectors for `diversity`
-and for `split_leakage` with a model.
+`coverage` counts assets for most metrics, annotations for `spatial_distribution`, model labels
+for `confidence_distribution`, and vectors for `diversity` and for `split_leakage` with a model,
+independently of the metric's `unit`.
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
 split grouping or filter over a scope without split folds, `quality_issue_counts` in `read` mode
@@ -312,7 +312,8 @@ it moves whenever the trunk does. A query that compared stored vectors appends `
 of which vectors were current, so storing or replacing one moves the revision even of a release;
 a query that read no vector keeps the plain revision.
 It covers each label's provenance, its confidence and whether a person judged it, so a
-confidence edit or a withdrawn review moves it too.
+confidence edit or a withdrawn review moves it too. Since this release it covers them for every
+metric, so a dataset token or cursor minted by an earlier release is refused as stale: query again.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
 grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,

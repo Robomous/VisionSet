@@ -11,8 +11,8 @@ record who judged its labels, so the metrics that need it are answered over a da
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping, Sequence
-from typing import TYPE_CHECKING, Final
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Final
 from uuid import UUID
 
 from visionset.kernel.domain import (
@@ -25,10 +25,15 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
 )
 from visionset.kernel.domain.suspect_annotations import SuspicionThresholds, duplicate_suspects
-from visionset.kernel.services._analytics_composition import Measured, _bin
-
-if TYPE_CHECKING:
-    from visionset.kernel.services.analytics_service import _Label, _Member
+from visionset.kernel.services._analytics_composition import (
+    LabelEvidence,
+    Measure,
+    Measured,
+    MemberEvidence,
+    _bin,
+    _in_splits,
+    _matching,
+)
 
 VERIFIED: Final = "verified"
 UNREVIEWED: Final = "unreviewed"
@@ -63,28 +68,19 @@ def confidence_edges(bins: int) -> tuple[float, ...]:
 
 
 def _kept(
-    members: Sequence[_Member], filters: AnalyticsFilters
-) -> Iterator[tuple[_Member, _Label]]:
-    classes = set(filters.classes)
-    kinds = {str(kind) for kind in filters.geometry_kinds}
-    splits = set(filters.splits)
-    for member in members:
-        if splits and member.fold not in splits:
-            continue
-        for label in member.labels:
-            if classes and label.label_class not in classes:
-                continue
-            if kinds and label.geometry_kind not in kinds:
-                continue
+    members: Sequence[MemberEvidence], filters: AnalyticsFilters
+) -> Iterator[tuple[MemberEvidence, LabelEvidence]]:
+    for member in _in_splits(members, filters):
+        for label in _matching(member, filters):
             yield member, label
 
 
-def _whole(members: Sequence[_Member]) -> AnalyticsCoverage:
+def _whole(members: Sequence[MemberEvidence]) -> AnalyticsCoverage:
     return AnalyticsCoverage(total=len(members), measured=len(members), missing=0, stale=0)
 
 
 def label_verification(
-    members: Sequence[_Member],
+    members: Sequence[MemberEvidence],
     filters: AnalyticsFilters,
     group_by: AnalyticsGroupBy | None,
     bins: int,
@@ -109,7 +105,7 @@ def label_verification(
 
 
 def confidence_distribution(
-    members: Sequence[_Member],
+    members: Sequence[MemberEvidence],
     filters: AnalyticsFilters,
     group_by: AnalyticsGroupBy | None,
     bins: int,
@@ -142,7 +138,7 @@ def confidence_distribution(
 
 
 def review_queue(
-    members: Sequence[_Member],
+    members: Sequence[MemberEvidence],
     filters: AnalyticsFilters,
     group_by: AnalyticsGroupBy | None,
     bins: int,
@@ -155,7 +151,7 @@ def review_queue(
         if held is None or rounded > held[0]:
             scores[reason, annotation_id] = (rounded, asset_id)
 
-    grouped: dict[UUID, list[_Label]] = {}
+    grouped: dict[UUID, list[LabelEvidence]] = {}
     for member, label in _kept(members, filters):
         grouped.setdefault(member.asset_id, []).append(label)
     for asset_id, labels in grouped.items():
@@ -184,12 +180,7 @@ def review_queue(
     )
 
 
-MEASURES: Final[
-    Mapping[
-        AnalyticsMetric,
-        Callable[[Sequence[_Member], AnalyticsFilters, AnalyticsGroupBy | None, int], Measured],
-    ]
-] = {
+MEASURES: Final[Mapping[AnalyticsMetric, Measure]] = {
     AnalyticsMetric.LABEL_VERIFICATION: label_verification,
     AnalyticsMetric.CONFIDENCE_DISTRIBUTION: confidence_distribution,
     AnalyticsMetric.REVIEW_QUEUE: review_queue,

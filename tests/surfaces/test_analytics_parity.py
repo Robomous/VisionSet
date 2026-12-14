@@ -337,8 +337,13 @@ def test_a_review_metric_reads_and_resolves_identically_through_every_surface(
     answers = _everywhere(surfaces, lambda surface: _body(surface._a_query(scope, knobs)))
 
     reference = answers["sdk"]
+    serialized = json.dumps(reference, sort_keys=True)
     for name, body in answers.items():
         assert body == reference, f"{name} differs from sdk"
+        # `==` holds 3 == 3.0; the serialized form tells an int from a float.
+        assert json.dumps(body, sort_keys=True) == serialized, f"{name} serializes differently"
+    kind = float if knobs["metric"] == "review_queue" else int
+    assert all(type(one["value"]) is kind for one in reference["buckets"]), reference["buckets"]
     tokens = [one["selection"]["token"] for one in reference["buckets"]]
     if reference["selection"] is not None:
         tokens.append(reference["selection"]["token"])
