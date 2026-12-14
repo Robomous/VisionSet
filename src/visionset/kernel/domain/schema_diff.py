@@ -80,6 +80,12 @@ class OrphanGuard(BaseModel):
     option: str | None = None
     unset: bool = False
 
+    @model_validator(mode="after")
+    def _unset_names_no_option(self) -> OrphanGuard:
+        if self.unset and self.option is not None:
+            raise ValueError("a guard for an unset attribute cannot name an option")
+        return self
+
     def matches(self, annotation: Annotation) -> bool:
         if annotation.label_class != self.label_class:
             return False

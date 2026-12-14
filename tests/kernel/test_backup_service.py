@@ -628,6 +628,25 @@ def test_a_snapshot_that_fails_its_quick_check_is_not_kept(source: Path, tmp_pat
     assert list(tmp_path.iterdir()) == []
 
 
+def test_a_backup_takes_the_quick_check_and_a_verify_takes_the_full_one(
+    source: Path, tmp_path: Path
+) -> None:
+    asked: list[tuple[str, bool]] = []
+
+    class Recording(SqliteDatabaseArchive):
+        def integrity(self, db_path: Path, *, quick: bool = False) -> str:
+            asked.append((db_path.parent.name, quick))
+            return super().integrity(db_path, quick=quick)
+
+    service = BackupService(Recording())
+    destination = tmp_path / "backup"
+    service.backup(source, destination)
+    assert [quick for _, quick in asked] == [True]
+    asked.clear()
+    service.verify(destination)
+    assert asked == [("backup", False)]
+
+
 def test_a_backup_of_a_closed_workspace_leaves_no_sidecars_behind(
     workspace_copy: Path, tmp_path: Path
 ) -> None:
