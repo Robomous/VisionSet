@@ -14,6 +14,8 @@ from pathlib import Path
 from tests.fixtures.revision_chain import FORMATS, write_chain
 from tests.packaging._wheel import REPO_ROOT, clean_env, interpreter, wheel_path
 
+from visionset.kernel.adapters import revisions
+
 wheel_path()
 
 PROBE = """
@@ -51,9 +53,15 @@ def committed():
 
 chain = runner.RevisionChain(chain_dir, formats)
 report = {"runner": runner.__file__, "packaged": str(runner.packaged_chain().directory)}
-with engine.connect() as connection:
+fresh = create_engine(f"sqlite:///{db.with_name('packaged.db')}")
+with fresh.connect() as connection:
     connection.exec_driver_sql("BEGIN IMMEDIATE")
     report["packaged_head"] = runner.upgrade(connection, runner.packaged_chain())
+    report["packaged_markers"] = markers(connection)[:2]
+    connection.rollback()
+fresh.dispose()
+with engine.connect() as connection:
+    connection.exec_driver_sql("BEGIN IMMEDIATE")
     report["head"] = runner.upgrade(connection, chain)
     report["inside"] = markers(connection)
     report["still_in_transaction"] = connection.in_transaction()
@@ -104,7 +112,9 @@ def test_the_installed_runner_applies_a_test_chain_on_an_injected_connection(
     assert report["still_in_transaction"] is True
     assert report["before_commit"] == [None, 7, False]
     assert report["after_rollback"] == [None, 7, False]
-    assert report["packaged_head"] is None
+    head, head_format = revisions.FORMATS[-1]
+    assert report["packaged_head"] == head
+    assert report["packaged_markers"] == [head, head_format]
     assert report["after_commit"] == ["t2", FORMATS["t2"], True]
     assert not [value for value in report["entry_points"] if "alembic" in value]
     assert list(foreign_cwd.iterdir()) == []
