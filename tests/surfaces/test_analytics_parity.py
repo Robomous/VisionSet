@@ -18,6 +18,7 @@ from typing import Any
 
 import pytest
 from tests.cli._flow import run as cli_run
+from tests.mcp._flow import call as mcp_call
 from tests.surfaces import _world as world_
 from tests.surfaces._scenario import ALL
 from tests.surfaces.families.analytics import relabel, seeded
@@ -145,7 +146,8 @@ def test_a_release_query_on_every_surface_leaves_the_release_untouched(
     def read(surface: Any) -> None:
         for mode in ("read", "compute"):
             body = _body(surface._a_query("release", {"metric": "class_counts", "mode": mode}))
-            surface._a_occurrences(body["selection"]["token"], None, None)
+            page = surface._a_occurrences(body["selection"]["token"], None, None)
+            assert page["body"]["total"] == 3, (surface.name, page)
 
     _everywhere(surfaces, read)
 
@@ -198,7 +200,8 @@ def test_the_cli_refuses_a_stale_token_with_a_sentence_and_exit_one(world: world
     token = json.loads(minted.stdout)["selection"]["token"]
     listed = cli_run(world.root, "analytics", "occurrences", token)
     assert listed.exit_code == 0
-    assert "Showing 1-3 of 3." in listed.stderr
+    assert len(listed.stdout.splitlines()) == 4
+    assert "Showing" not in listed.stderr
     relabel(world)
 
     result = cli_run(world.root, "analytics", "occurrences", token)
@@ -206,3 +209,72 @@ def test_the_cli_refuses_a_stale_token_with_a_sentence_and_exit_one(world: world
     assert result.exit_code == 1
     assert result.stdout == ""
     assert "evidence changed since this selection was made" in result.stderr
+
+
+#: A closed vocabulary is refused before the call: Click's usage error, or the MCP argument schema.
+BEFORE_THE_CALL = [
+    ("--metric", "entropy", {"metric": "entropy"}),
+    ("--mode", "guess", {"mode": "guess"}),
+    ("--geometry", "blob", {"geometry_kinds": ["blob"]}),
+    ("--split", "holdout", {"splits": ["holdout"]}),
+]
+
+
+@pytest.mark.parametrize(("flag", "value", "arguments"), BEFORE_THE_CALL)
+def test_a_name_outside_a_closed_vocabulary_is_refused_before_the_call(
+    world: world_.World,
+    flag: str,
+    value: str,
+    arguments: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    argv = ["analytics", "query", "-p", world_.PROJECT, "--metric", "class_counts"]
+    result = cli_run(world.root, *argv, flag, value, "--json")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    called = mcp_call(
+        "query_analytics", **{"project": world_.PROJECT, "metric": "class_counts", **arguments}
+    )
+
+    assert result.exit_code == 2, result.output
+    assert json.loads(result.stdout)["error"]["code"] == "USAGE_ERROR"
+    assert called.is_error is True
+
+
+def test_an_unknown_grouping_is_the_sdks_validation_error_on_both(
+    world: world_.World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    argv = ["analytics", "query", "-p", world_.PROJECT, "--metric", "class_counts"]
+    result = cli_run(world.root, *argv, "--group-by", "colour", "--json")
+    monkeypatch.setenv("VISIONSET_WORKSPACE", str(world.root))
+    called = mcp_call(
+        "query_analytics", project=world_.PROJECT, metric="class_counts", group_by="colour"
+    )
+
+    assert result.exit_code == 1
+    assert json.loads(result.stdout)["error"]["code"] == "VALIDATION_ERROR"
+    assert called.is_error is False
+    assert called.structured_content is not None
+    assert called.structured_content["error"]["code"] == "VALIDATION_ERROR"
+
+
+@pytest.mark.parametrize(
+    ("offset", "note"),
+    [
+        (0, "Showing 2 of 3; --offset 2 for the next page."),
+        (99, "No occurrences at offset 99; the selection has 3."),
+    ],
+)
+def test_the_cli_page_note_counts_what_it_shows(
+    world: world_.World, offset: int, note: str
+) -> None:
+    minted = cli_run(
+        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "class_counts", "--json"
+    )
+    token = json.loads(minted.stdout)["selection"]["token"]
+
+    result = cli_run(
+        world.root, "analytics", "occurrences", token, "--limit", "2", "--offset", str(offset)
+    )
+
+    assert result.exit_code == 0
+    assert note in result.stderr

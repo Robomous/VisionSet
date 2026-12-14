@@ -54,7 +54,7 @@ from __future__ import annotations
 import base64
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal, TypeVar, assert_never
 from uuid import UUID
 
@@ -224,13 +224,9 @@ from visionset.kernel.error_codes import ERROR_CODES
 from visionset.kernel.ports import Exporter, Provider, depth_writing_of, supported_modalities_of
 from visionset.kernel.services import ProposalAcceptance, TrackProposalAcceptance
 from visionset.wire import shapes
+from visionset.wire._moment import moment as _moment
 
 T = TypeVar("T")
-
-
-def _moment(when: datetime) -> str:
-    """A timestamp the way pydantic writes one, because the parity gate compares."""
-    return when.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
 def page(items: Sequence[T]) -> shapes.Page[T]:

@@ -20,6 +20,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     GeometryType,
+    SplitFold,
 )
 from visionset.kernel.services import (
     AnalyticsService,
@@ -77,15 +78,16 @@ def query_analytics(
         list[GeometryType] | None, Field(description="Count only these geometry kinds.")
     ] = None,
     splits: Annotated[
-        list[str] | None,
-        Field(description="Count only these folds (`train`, `val`, `test`) of a split release."),
+        list[SplitFold] | None,
+        Field(description="Count only these folds of a release published with a split recipe."),
     ] = None,
     group_by: Annotated[
         str | None,
         Field(
             description=(
-                "The bucket dimension, one of the metric's `group_by` in the catalogue; "
-                "its first when omitted."
+                "The bucket dimension: `class`, `geometry_kind` or `split`, as "
+                "`list_analytics_metrics` lists per metric; its first when omitted. Any "
+                "other value is `VALIDATION_ERROR`."
             )
         ),
     ] = None,
@@ -146,6 +148,10 @@ def list_selection_occurrences(
     `ANALYTICS_SELECTION_STALE`: query again; an altered one is `ANALYTICS_TOKEN_INVALID`.
     Reads only.
     """
-    with opened_workspace() as workspace, from_arguments():
-        page = AnalyticsService(workspace).resolve_selection(token, limit=limit, offset=offset)
+    with from_arguments():
+        window = shapes.SelectionWindow(limit=limit, offset=offset)
+    with opened_workspace() as workspace:
+        page = AnalyticsService(workspace).resolve_selection(
+            token, limit=window.limit, offset=window.offset
+        )
     return shapes.occurrence_page(page)

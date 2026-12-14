@@ -20,6 +20,7 @@ from uuid import uuid4
 from pydantic import ValidationError
 from tests.cli._flow import run as cli_run
 from tests.fixtures.media import write_image
+from tests.mcp._flow import call as mcp_call
 from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import TAG, World
@@ -390,6 +391,11 @@ class CliVerbs(_Analytics):
     def _an_cli(self: Any, *argv: str) -> Outcome:
         result = cli_run(self.world.root, "analytics", *argv, "--json")
         body = json.loads(result.stdout)
+        if result.exit_code == 2:
+            # A name outside a closed vocabulary is Click's usage error, before the call:
+            # REST's 422 for the same value, spelled USAGE_ERROR at exit 2.
+            assert body["error"]["code"] == "USAGE_ERROR", body
+            return refused("VALIDATION_ERROR", None)
         if result.exit_code == 0:
             return {"body": body}
         assert result.exit_code == 1 and "error" in body, (result.exit_code, body)
@@ -433,7 +439,14 @@ def _mcp_scope(scope: str) -> dict[str, Any]:
 
 class McpVerbs(_Analytics):
     def _an_mcp(self: Any, tool: str, **arguments: Any) -> Outcome:
-        return self._fold(tool, lambda body: {"body": body}, **arguments)
+        result = mcp_call(tool, **arguments)
+        if result.is_error:
+            # The same vocabulary, refused by the tool's argument schema before the body runs.
+            assert "validation error" in result.content[0].text, result.content
+            return refused("VALIDATION_ERROR", None)
+        body = result.structured_content
+        assert body is not None
+        return _envelope(body, self.names) if "error" in body else {"body": body}
 
     def _a_metrics(self: Any, scope: str) -> Outcome:
         return self._an_mcp("list_analytics_metrics", **_mcp_scope(scope))
@@ -488,6 +501,9 @@ SCENARIOS: tuple[Scenario, ...] = (
     ),
     _query("analytics-unknown-grouping", "VALIDATION_ERROR", group_by="colour"),
     _query("analytics-unknown-split", "VALIDATION_ERROR", splits=["holdout"]),
+    _query("analytics-unknown-geometry", "VALIDATION_ERROR", geometry_kinds=["blob"]),
+    _query("analytics-unknown-metric", "VALIDATION_ERROR", metric="entropy"),
+    _query("analytics-unknown-mode", "VALIDATION_ERROR", mode="guess"),
     _query("analytics-too-few-bins", "VALIDATION_ERROR", bins=1),
     _query("analytics-too-many-bins", "VALIDATION_ERROR", bins=65),
     _query("analytics-most-bins", bins=64),

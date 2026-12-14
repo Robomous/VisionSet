@@ -8,7 +8,8 @@ answers 422. A metric this build does not compute is an answer, not a failure: e
 
 from __future__ import annotations
 
-from typing import Annotated
+from enum import StrEnum
+from typing import Annotated, get_args
 
 import typer
 from pydantic import ValidationError
@@ -30,6 +31,7 @@ from visionset.kernel.domain import (
     AnalyticsStatus,
     GeometryType,
     OccurrencePage,
+    SplitFold,
 )
 from visionset.kernel.services import (
     AnalyticsService,
@@ -48,6 +50,9 @@ ReleaseOption = Annotated[
     str | None,
     typer.Option("--release", help="A release tag; omit for the dataset's trunk as it stands."),
 ]
+Fold = StrEnum("Fold", {fold: fold for fold in get_args(SplitFold)})  # type: ignore[misc]
+"""``SplitFold`` as an enum: Typer reads a list of choices from an enum, not a ``Literal``."""
+
 LimitOption = Annotated[int, typer.Option("--limit", help="How many to return: 1 to 200.")]
 
 
@@ -97,15 +102,15 @@ def analytics_query(
         typer.Option("--geometry", help="Count only this geometry kind. Repeat for several."),
     ] = None,
     splits: Annotated[
-        list[str] | None,
-        typer.Option(
-            "--split", help="Count only this fold of a release: train, val or test. Repeatable."
-        ),
+        list[Fold] | None,
+        typer.Option("--split", help="Count only this fold of a release. Repeat for several."),
     ] = None,
     group_by: Annotated[
         str | None,
         typer.Option(
-            "--group-by", help="The bucket dimension: class, geometry_kind or split; see metrics."
+            "--group-by",
+            help="The bucket dimension: class, geometry_kind or split, as `metrics` lists "
+            "per metric; its first when omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -139,7 +144,7 @@ def analytics_query(
                     "filters": {
                         "classes": classes or [],
                         "geometry_kinds": geometry_kinds or [],
-                        "splits": splits or [],
+                        "splits": [str(one) for one in splits or ()],
                     },
                     "group_by": group_by,
                     "bins": bins,
@@ -200,11 +205,14 @@ def analytics_occurrences(
 
     A token whose scope changed since the query is refused as stale: query again.
     """
+    try:
+        window = wire_analytics.SelectionWindow(limit=limit, offset=offset)
+    except ValidationError as exc:
+        raise refused_input(validation_summary(exc)) from exc
     with opened_workspace(workspace) as service:
-        try:
-            page = AnalyticsService(service).resolve_selection(token, limit=limit, offset=offset)
-        except ValidationError as exc:
-            raise refused_input(validation_summary(exc)) from exc
+        page = AnalyticsService(service).resolve_selection(
+            token, limit=window.limit, offset=window.offset
+        )
     if json_out:
         document(wire_analytics.occurrence_page(page))
         return
@@ -217,5 +225,7 @@ def _print_occurrences(page: OccurrencePage, offset: int) -> None:
         [[str(one.asset_id), str(one.occurrence_id or "-")] for one in page.items],
     )
     shown = len(page.items)
-    first = offset + 1 if shown else offset
-    note(f"Showing {first}-{offset + shown} of {page.total}.")
+    if not shown:
+        note(f"No occurrences at offset {offset}; the selection has {page.total}.")
+    elif offset + shown < page.total:
+        note(f"Showing {shown} of {page.total}; --offset {offset + shown} for the next page.")

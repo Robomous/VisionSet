@@ -10,12 +10,13 @@ against its ``server/analytics_models.py`` partner.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC
 
-from pydantic import ConfigDict, with_config
+from pydantic import BaseModel, ConfigDict, Field, with_config
 from typing_extensions import TypedDict
 
 from visionset.kernel import domain
+from visionset.kernel.domain import ANALYTICS_MAX_LIMIT
+from visionset.wire._moment import moment
 
 closed = with_config(ConfigDict(extra="forbid"))
 
@@ -114,6 +115,19 @@ class OccurrenceRefPage(TypedDict):
     total: int
 
 
+class SelectionWindow(BaseModel):
+    """The caller's page of a selection, judged before the service is called.
+
+    The bounds are ``AnalyticsService.resolve_selection``'s own, so a surface refuses exactly
+    what the SDK refuses, and a validation error raised inside the service stays internal.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limit: int = Field(ge=1, le=ANALYTICS_MAX_LIMIT)
+    offset: int = Field(ge=0)
+
+
 def metric_info(value: domain.AnalyticsMetricInfo) -> AnalyticsMetricInfo:
     """One catalogue entry: unit, groupings, and whether this build computes the metric."""
     return {
@@ -156,7 +170,7 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
             "kind": scope.kind.value,
             "id": str(scope.id),
             "evidence_revision": scope.evidence_revision,
-            "computed_at": scope.computed_at.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+            "computed_at": moment(scope.computed_at),
         },
         "metric": value.metric.value,
         "status": value.status.value,

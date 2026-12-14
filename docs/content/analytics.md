@@ -34,14 +34,22 @@ visionset analytics occurrences TOKEN --limit 20 --offset 20
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
 buckets, then the selection token for everything counted and the next cursor. An unavailable
-metric prints its reason and exits 0. A refusal exits 1, with its code under `--json`.
+metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
+`list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
 The MCP tools are `list_analytics_metrics`, `query_analytics` and `list_selection_occurrences`.
 A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` result with
-`isError` false. Bounds and refusals are the ones below on every surface, judged by the SDK: a
-number, filter, token or cursor out of bounds is `VALIDATION_ERROR` or the analytics code. A name
-outside a closed vocabulary (metric, geometry kind, mode) is refused before the call, by
-Click at exit 2 or by the MCP argument schema.
+`isError` false.
+
+Bounds and refusals are the ones below on every surface. Two kinds of bad value are refused at
+different points:
+
+- An unknown `metric`, `mode`, geometry kind or split is refused before the call: by Click at
+  exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true). REST
+  answers 422 `VALIDATION_ERROR`.
+- Everything else is judged by the SDK: `bins`, `limit`, `offset`, the class filter, an unknown
+  `group_by` (`class`, `geometry_kind` or `split`), and tokens and cursors. Its refusal is
+  `VALIDATION_ERROR` or an analytics code, at CLI exit 1 or in the MCP error result.
 
 ## A query
 
