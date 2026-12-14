@@ -424,7 +424,8 @@ class WorkspaceService:
             WorkspaceSchemaMismatch: its schema is not the one its stamp names, so
                 it cannot be upgraded; refused before any backup is written.
             WorkspaceDiskFull: the pre-migration backup ran out of space.
-            WorkspaceNotWritable: the pre-migration backup could not be written.
+            WorkspaceNotWritable: the pre-migration backup could not be written,
+                or the workspace directory could not be opened to lock it.
             WorkspaceBusy: another connection held the database too long for the
                 pre-migration snapshot.
             BackupDestinationRefused: the pre-migration backup's directory exists,

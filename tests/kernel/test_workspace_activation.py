@@ -628,6 +628,35 @@ def test_a_process_that_opens_the_workspace_during_the_backup_is_refused_before_
     assert len(_backups(root)) == 1
 
 
+def test_an_upgrade_that_cannot_lock_the_directory_is_refused_not_writable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _released(tmp_path, FIXTURES["v0.2.0"])
+    db = root / "visionset.db"
+    markers, dump = _markers(db), _dump(db)
+    monkeypatch.setattr(store_module, "hold_alone", _unopenable)
+    with pytest.raises(WorkspaceNotWritable):
+        WorkspaceService.open(root)
+    assert (_markers(db), _dump(db)) == (markers, dump)
+    assert _backups(root) == []
+
+
+def test_markers_that_change_before_the_exclusion_refuse_the_upgrade_before_the_backup(
+    tmp_path: Path,
+) -> None:
+    root = _released(tmp_path, FIXTURES["v0.2.0"])
+    db = root / "visionset.db"
+
+    def an_older_build_migrates_first() -> SqliteDatabaseArchive:
+        _edit(db, "UPDATE _visionset_meta SET format_version = 38")
+        return SqliteDatabaseArchive()
+
+    with pytest.raises(WorkspaceBusy, match="changed while it was being opened"):
+        WorkspaceService.open(root, database_archive_factory=an_older_build_migrates_first)
+    assert _markers(db) == (None, [(1, 38)])
+    assert not (root / BACKUPS_DIRNAME).exists()
+
+
 def test_markers_that_change_after_classification_refuse_the_upgrade_busy(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

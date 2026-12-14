@@ -1018,7 +1018,8 @@ class MetadataStore(Protocol):
         """Hold the store against every other opener from here to the upgrade's commit.
 
         Raises ``WorkspaceBusy`` when another process or handle has the store open, or
-        its markers changed since :meth:`check_upgrade`.
+        its markers changed since :meth:`check_upgrade`, and ``WorkspaceNotWritable`` when
+        the store's directory cannot be opened to hold it.
         """
         ...
 

@@ -1679,10 +1679,12 @@ class SqliteMetadataStore:
         Raises:
             WorkspaceBusy: another VisionSet holds the directory, another connection has
                 the database open, or the markers changed since they were classified.
+            WorkspaceNotWritable: the directory cannot be opened to lock it.
         """
         where = self._db_path.parent
         try:
-            held = hold_alone(where)
+            with storage_faults("locking the workspace for an upgrade", "directory"):
+                held = hold_alone(where)
         except DirectoryInUse as exc:
             raise WorkspaceBusy(
                 f"{where} is in use by another VisionSet, so it was not upgraded. Nothing "
