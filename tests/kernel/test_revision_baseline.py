@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from pathlib import Path
-from typing import Final
+from typing import Final, cast
 
 import pytest
 from alembic.script import ScriptDirectory
@@ -206,7 +206,17 @@ def test_a_fresh_file_is_stamped_at_the_baseline_and_keeps_its_keys(tmp_path: Pa
 def test_a_second_upgrade_of_the_baseline_writes_nothing(tmp_path: Path) -> None:
     path = _managed(tmp_path / "managed.db")
     before = (_catalog(path), _markers(path))
-    _managed(path)
+    engine = create_engine(f"sqlite:///{path}")
+    try:
+        with engine.connect() as connection:
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            driver = cast(sqlite3.Connection, connection.connection.dbapi_connection)
+            changes = driver.total_changes
+            assert upgrade(connection, packaged_chain()) == FORMATS[-1][0]
+            assert driver.total_changes == changes
+            connection.commit()
+    finally:
+        engine.dispose()
     assert (_catalog(path), _markers(path)) == before
 
 
