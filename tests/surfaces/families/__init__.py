@@ -8,6 +8,7 @@ and ``McpVerbs``; a verb defined on a mixin is mixed into the matching driver in
 from __future__ import annotations
 
 from tests.surfaces.families import (
+    analytics,
     assets,
     batches,
     connections,
@@ -37,6 +38,7 @@ MODULES = (
     labels,
     tracks,
     datasets,
+    analytics,
     releases,
     recipes,
     connections,

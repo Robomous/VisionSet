@@ -1,0 +1,231 @@
+# usage: from visionset.cli.analytics import analytics_app
+"""``visionset analytics`` — the metric catalogue, one metric over a dataset or release, drill-down.
+
+Thin over ``AnalyticsService``: bounds, tokens and cursors are the domain's to judge,
+so a value out of range exits 1 with ``VALIDATION_ERROR`` under ``--json``, as REST
+answers 422. A metric this build does not compute is an answer, not a failure: exit 0.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Annotated, get_args
+
+import typer
+from pydantic import ValidationError
+
+from visionset.cli._errors import refused_input, validation_summary
+from visionset.cli._output import JsonOption, document, note, table
+from visionset.cli._resolve import ProjectOption
+from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_BINS,
+    ANALYTICS_DEFAULT_LIMIT,
+    AnalyticsMetric,
+    AnalyticsMetricInfo,
+    AnalyticsMode,
+    AnalyticsQuery,
+    AnalyticsResult,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    AnalyticsStatus,
+    GeometryType,
+    OccurrencePage,
+    SplitFold,
+)
+from visionset.kernel.services import (
+    AnalyticsService,
+    ProjectService,
+    ReleaseService,
+    WorkspaceService,
+)
+from visionset.wire import analytics as wire_analytics
+
+analytics_app = typer.Typer(
+    help="Dataset analytics: the metric catalogue, a metric over a dataset or release, drill-down.",
+    no_args_is_help=True,
+)
+
+ReleaseOption = Annotated[
+    str | None,
+    typer.Option("--release", help="A release tag; omit for the dataset's trunk as it stands."),
+]
+Fold = StrEnum("Fold", {fold: fold for fold in get_args(SplitFold)})  # type: ignore[misc]
+"""``SplitFold`` as an enum: Typer reads a list of choices from an enum, not a ``Literal``."""
+
+LimitOption = Annotated[int, typer.Option("--limit", help="How many to return: 1 to 200.")]
+
+
+def _scope(workspace: WorkspaceService, project: str, release: str | None) -> AnalyticsScopeRef:
+    if release is not None:
+        found = ReleaseService(workspace).resolve(project, release)
+        return AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=found.id)
+    resolved = ProjectService(workspace).resolve(project)
+    dataset = ProjectService(workspace).get_dataset(resolved.id)
+    return AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=dataset.id)
+
+
+@analytics_app.command("metrics")
+def analytics_metrics(
+    project: ProjectOption,
+    release: ReleaseOption = None,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List every metric: its unit, its groupings, and whether this build computes it."""
+    with opened_workspace(workspace) as service:
+        scope = _scope(service, project, release)
+        found = AnalyticsService(service).list_metrics(scope)
+    if json_out:
+        document(wire_analytics.metric_page(found))
+        return
+    table(("METRIC", "UNIT", "GROUP BY", "AVAILABLE"), [_metric_row(one) for one in found])
+
+
+def _metric_row(info: AnalyticsMetricInfo) -> list[str]:
+    groupings = ", ".join(one.value for one in info.group_by) or "-"
+    served = "yes" if info.available else f"no: {info.reason}"
+    return [info.name.value, info.unit, groupings, served]
+
+
+@analytics_app.command("query")
+def analytics_query(
+    project: ProjectOption,
+    metric: Annotated[AnalyticsMetric, typer.Option("--metric", help="A catalogue name.")],
+    release: ReleaseOption = None,
+    classes: Annotated[
+        list[str] | None,
+        typer.Option("--class", help="Count only this class. Repeat for several; at most 16."),
+    ] = None,
+    geometry_kinds: Annotated[
+        list[GeometryType] | None,
+        typer.Option("--geometry", help="Count only this geometry kind. Repeat for several."),
+    ] = None,
+    splits: Annotated[
+        list[Fold] | None,
+        typer.Option("--split", help="Count only this fold of a release. Repeat for several."),
+    ] = None,
+    group_by: Annotated[
+        str | None,
+        typer.Option(
+            "--group-by",
+            help="The bucket dimension: class, geometry_kind or split, as `metrics` lists "
+            "per metric; its first when omitted.",
+        ),
+    ] = None,
+    bins: Annotated[
+        int, typer.Option("--bins", help="Histogram bins, for metrics that have one: 2 to 64.")
+    ] = ANALYTICS_DEFAULT_BINS,
+    limit: LimitOption = ANALYTICS_DEFAULT_LIMIT,
+    cursor: Annotated[
+        str | None, typer.Option("--cursor", help="The previous page's next cursor.")
+    ] = None,
+    mode: Annotated[
+        AnalyticsMode,
+        typer.Option("--mode", help="read uses stored evidence; compute may derive from it."),
+    ] = AnalyticsMode.READ,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """Measure one metric over a project's dataset trunk, or over a release with --release.
+
+    Read-only whatever the mode. Prints the unit, denominator, coverage, evidence
+    revision and buckets in key order; --json carries each bucket's selection token
+    for `analytics occurrences`. A metric this build does not compute prints its
+    reason and exits 0.
+    """
+    with opened_workspace(workspace) as service:
+        scope = _scope(service, project, release)
+        try:
+            query = AnalyticsQuery.model_validate(
+                {
+                    "scope": scope,
+                    "metric": metric,
+                    "filters": {
+                        "classes": classes or [],
+                        "geometry_kinds": geometry_kinds or [],
+                        "splits": [str(one) for one in splits or ()],
+                    },
+                    "group_by": group_by,
+                    "bins": bins,
+                    "limit": limit,
+                    "cursor": cursor,
+                    "mode": mode,
+                }
+            )
+        except ValidationError as exc:
+            raise refused_input(validation_summary(exc)) from exc
+        found = AnalyticsService(service).query(query)
+    if json_out:
+        document(wire_analytics.result(found))
+        return
+    _print_result(found)
+
+
+def _print_result(result: AnalyticsResult) -> None:
+    scope = result.scope
+    typer.echo(
+        f"{result.metric.value} over {scope.kind.value} {scope.id}: {result.status.value}"
+        f" (evidence revision {scope.evidence_revision})"
+    )
+    typer.echo(f"unit: {result.unit}")
+    if result.status is not AnalyticsStatus.AVAILABLE:
+        typer.echo(f"reason: {result.reason}")
+        return
+    if result.denominator is not None:
+        typer.echo(f"denominator: {result.denominator.value} {result.denominator.name}")
+    if result.coverage is not None:
+        c = result.coverage
+        typer.echo(
+            f"coverage: {c.total} total, {c.measured} measured, {c.missing} missing, "
+            f"{c.stale} stale"
+        )
+    if result.provenance is not None:
+        typer.echo(f"algorithm: {result.provenance.algorithm} v{result.provenance.version}")
+    group = result.group_by.value.upper() if result.group_by is not None else "KEY"
+    table(
+        (group, "VALUE", "ASSETS"),
+        [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
+    )
+    if result.selection is not None:
+        typer.echo(f"selection ({result.selection.assets} asset(s)): {result.selection.token}")
+    if result.next_cursor is not None:
+        typer.echo(f"next cursor: {result.next_cursor}")
+
+
+@analytics_app.command("occurrences")
+def analytics_occurrences(
+    token: Annotated[str, typer.Argument(help="A selection token from `analytics query`.")],
+    limit: LimitOption = ANALYTICS_DEFAULT_LIMIT,
+    offset: Annotated[int, typer.Option("--offset", help="How many to skip.")] = 0,
+    json_out: JsonOption = False,
+    workspace: WorkspaceOption = None,
+) -> None:
+    """List the asset and frame-occurrence ids behind a selection token, a page at a time.
+
+    A token whose scope changed since the query is refused as stale: query again.
+    """
+    try:
+        window = wire_analytics.SelectionWindow(limit=limit, offset=offset)
+    except ValidationError as exc:
+        raise refused_input(validation_summary(exc)) from exc
+    with opened_workspace(workspace) as service:
+        page = AnalyticsService(service).resolve_selection(
+            token, limit=window.limit, offset=window.offset
+        )
+    if json_out:
+        document(wire_analytics.occurrence_page(page))
+        return
+    _print_occurrences(page, offset)
+
+
+def _print_occurrences(page: OccurrencePage, offset: int) -> None:
+    table(
+        ("ASSET", "OCCURRENCE"),
+        [[str(one.asset_id), str(one.occurrence_id or "-")] for one in page.items],
+    )
+    shown = len(page.items)
+    if not shown:
+        note(f"No occurrences at offset {offset}; the selection has {page.total}.")
+    elif offset + shown < page.total:
+        note(f"Showing {shown} of {page.total}; --offset {offset + shown} for the next page.")

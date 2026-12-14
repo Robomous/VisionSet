@@ -11,6 +11,7 @@ from visionset import __version__
 from visionset.cli._errors import unexpected_failure
 from visionset.cli._output import document, reset_json_requested
 from visionset.cli._shapes import Refusal
+from visionset.cli.analytics import analytics_app
 from visionset.cli.annotations import annotation_app
 from visionset.cli.assets import asset_app
 from visionset.cli.background_jobs import background_job_app
@@ -115,6 +116,7 @@ app.add_typer(annotation_app, name="annotation")
 app.add_typer(track_app, name="track")
 app.add_typer(dataset_app, name="dataset")
 app.add_typer(release_app, name="release")
+app.add_typer(analytics_app, name="analytics")
 app.command("export")(export)
 app.add_typer(format_app, name="format")
 app.add_typer(geometry_app, name="geometry")

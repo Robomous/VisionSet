@@ -1,0 +1,216 @@
+# usage: from visionset.wire import analytics
+"""Dataset analytics as the CLI and MCP publish them, key for key the REST API's shapes.
+
+Beside ``wire/__init__.py`` rather than in it, because that module is already the
+largest in the package. Its TypedDicts live here too rather than in ``shapes.py``,
+which is at its own size. ``tests/cli/test_json_contract.py`` holds each projection
+against its ``server/analytics_models.py`` partner.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+
+from pydantic import BaseModel, ConfigDict, Field, with_config
+from typing_extensions import TypedDict
+
+from visionset.kernel import domain
+from visionset.kernel.domain import ANALYTICS_MAX_LIMIT
+from visionset.wire._moment import moment
+
+closed = with_config(ConfigDict(extra="forbid"))
+
+
+@closed
+class AnalyticsMetricInfo(TypedDict):
+    name: str
+    unit: str
+    group_by: list[str]
+    available: bool
+    reason: str | None
+
+
+@closed
+class AnalyticsMetricPage(TypedDict):
+    items: list[AnalyticsMetricInfo]
+    total: int
+
+
+@closed
+class AnalyticsScope(TypedDict):
+    kind: str
+    id: str
+    evidence_revision: str
+    computed_at: str
+
+
+@closed
+class AnalyticsDenominator(TypedDict):
+    name: str
+    value: int
+
+
+@closed
+class AnalyticsCoverage(TypedDict):
+    total: int
+    measured: int
+    missing: int
+    stale: int
+
+
+@closed
+class AnalyticsProvenance(TypedDict):
+    algorithm: str
+    version: int
+    params_hash: str
+
+
+@closed
+class AnalyticsHistogram(TypedDict):
+    edges: list[float]
+    counts: list[int]
+
+
+@closed
+class SelectionRef(TypedDict):
+    token: str
+    assets: int
+
+
+@closed
+class AnalyticsBucket(TypedDict):
+    key: str
+    value: int | float
+    assets: int
+    selection: SelectionRef
+
+
+@closed
+class AnalyticsResult(TypedDict):
+    schema_version: int
+    scope: AnalyticsScope
+    metric: str
+    status: str
+    reason: str | None
+    unit: str | None
+    group_by: str | None
+    denominator: AnalyticsDenominator | None
+    coverage: AnalyticsCoverage | None
+    provenance: AnalyticsProvenance | None
+    buckets: list[AnalyticsBucket]
+    histogram: AnalyticsHistogram | None
+    next_cursor: str | None
+    selection: SelectionRef | None
+
+
+@closed
+class OccurrenceRef(TypedDict):
+    asset_id: str
+    occurrence_id: str | None
+
+
+@closed
+class OccurrenceRefPage(TypedDict):
+    items: list[OccurrenceRef]
+    total: int
+
+
+class SelectionWindow(BaseModel):
+    """The caller's page of a selection, judged before the service is called.
+
+    The bounds are ``AnalyticsService.resolve_selection``'s own, so a surface refuses exactly
+    what the SDK refuses, and a validation error raised inside the service stays internal.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    limit: int = Field(ge=1, le=ANALYTICS_MAX_LIMIT)
+    offset: int = Field(ge=0)
+
+
+def metric_info(value: domain.AnalyticsMetricInfo) -> AnalyticsMetricInfo:
+    """One catalogue entry: unit, groupings, and whether this build computes the metric."""
+    return {
+        "name": value.name.value,
+        "unit": value.unit,
+        "group_by": [one.value for one in value.group_by],
+        "available": value.available,
+        "reason": value.reason,
+    }
+
+
+def metric_page(values: Sequence[domain.AnalyticsMetricInfo]) -> AnalyticsMetricPage:
+    """The whole catalogue, in the envelope every listing uses."""
+    return {"items": [metric_info(one) for one in values], "total": len(values)}
+
+
+def selection_ref(value: domain.SelectionRef) -> SelectionRef:
+    return {"token": value.token, "assets": value.assets}
+
+
+def bucket(value: domain.AnalyticsBucket) -> AnalyticsBucket:
+    return {
+        "key": value.key,
+        "value": value.value,
+        "assets": value.assets,
+        "selection": selection_ref(value.selection),
+    }
+
+
+def result(value: domain.AnalyticsResult) -> AnalyticsResult:
+    """What a query measured, over what, by which algorithm, and how completely."""
+    scope = value.scope
+    denominator = value.denominator
+    coverage = value.coverage
+    provenance = value.provenance
+    histogram = value.histogram
+    return {
+        "schema_version": value.schema_version,
+        "scope": {
+            "kind": scope.kind.value,
+            "id": str(scope.id),
+            "evidence_revision": scope.evidence_revision,
+            "computed_at": moment(scope.computed_at),
+        },
+        "metric": value.metric.value,
+        "status": value.status.value,
+        "reason": value.reason,
+        "unit": value.unit,
+        "group_by": None if value.group_by is None else value.group_by.value,
+        "denominator": None
+        if denominator is None
+        else {"name": denominator.name, "value": denominator.value},
+        "coverage": None
+        if coverage is None
+        else {
+            "total": coverage.total,
+            "measured": coverage.measured,
+            "missing": coverage.missing,
+            "stale": coverage.stale,
+        },
+        "provenance": None
+        if provenance is None
+        else {
+            "algorithm": provenance.algorithm,
+            "version": provenance.version,
+            "params_hash": provenance.params_hash,
+        },
+        "buckets": [bucket(one) for one in value.buckets],
+        "histogram": None
+        if histogram is None
+        else {"edges": list(histogram.edges), "counts": list(histogram.counts)},
+        "next_cursor": value.next_cursor,
+        "selection": None if value.selection is None else selection_ref(value.selection),
+    }
+
+
+def occurrence_ref(value: domain.OccurrenceRef) -> OccurrenceRef:
+    return {
+        "asset_id": str(value.asset_id),
+        "occurrence_id": None if value.occurrence_id is None else str(value.occurrence_id),
+    }
+
+
+def occurrence_page(value: domain.OccurrencePage) -> OccurrenceRefPage:
+    """One page of the occurrences behind a selection; ``total`` counts them all."""
+    return {"items": [occurrence_ref(one) for one in value.items], "total": value.total}
