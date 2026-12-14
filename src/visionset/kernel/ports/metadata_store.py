@@ -7,7 +7,7 @@ written against this file cannot accidentally depend on SQLite.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractContextManager
 from datetime import datetime
 from typing import Final, Protocol, TypeVar, runtime_checkable
@@ -990,9 +990,7 @@ class MetadataStore(Protocol):
         """
         ...
 
-    def initialize(
-        self, *, creating: bool = False, began: Callable[[], None] | None = None
-    ) -> None:
+    def initialize(self, *, creating: bool = False) -> None:
         """Create or upgrade the storage schema, in one transaction. Idempotent.
 
         Raises ``WorkspaceFormatTooNew`` if the store was written by a later build:
@@ -1001,9 +999,9 @@ class MetadataStore(Protocol):
         anything is written, and ``WorkspaceBusy`` if another opener holds it or it
         changed since :meth:`check_upgrade` classified it. On an empty store,
         ``WorkspaceAlreadyExists`` if someone else gave it a schema first, as is any store
-        but an empty one when ``creating``; ``began`` is
-        called once the creating transaction holds the store, so only a failure after
-        that call is this one's to undo.
+        but an empty one when ``creating``. A ``creating`` call that fails removes a store
+        it made, unless another creator's schema is in it by then; it never removes one
+        that existed before it.
         """
         ...
 

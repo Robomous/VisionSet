@@ -317,15 +317,11 @@ class WorkspaceService:
         created_root = not root.exists()
         root.mkdir(parents=True, exist_ok=True)
         metadata_store: MetadataStore | None = None
-        creating = False
-
-        def began() -> None:
-            nonlocal creating
-            creating = True
-
+        initialized = False
         try:
             metadata_store = metadata_store_factory(db_path)
-            metadata_store.initialize(creating=True, began=began)
+            metadata_store.initialize(creating=True)
+            initialized = True
             blob_store = blob_store_factory(blobs_dir)
             workspace = Workspace(name=name or root.name, root_dir=str(root))
             with metadata_store.unit_of_work() as uow:
@@ -333,9 +329,9 @@ class WorkspaceService:
         except BaseException:
             if metadata_store is not None:
                 metadata_store.close()
-            # Before its own transaction began creating, the database may be another
-            # init's that won the race, so nothing but an empty directory is removed.
-            if creating:
+            # A failed initialize() has already removed a database of its own, and the
+            # database may be another init's that won the race.
+            if initialized:
                 _undo_init(root, created_root=created_root)
             elif created_root:
                 _remove_if_empty(root)

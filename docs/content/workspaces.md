@@ -164,13 +164,15 @@ rather than passing a path; `visionset init` settled the neighbouring question t
 way, and [At a terminal](#at-a-terminal) below has it — with no path it means *here*, never
 the resolver's answer, because the resolver walks upward and `init` must not.
 
-`initialize()` creates the schema in one transaction under `BEGIN IMMEDIATE`, and only once
-that transaction has seen the file still table-less does the attempt own what it is building.
-If anything fails after that, `init` removes what it created and nothing else: the whole
-directory if `init` made it, otherwise just the database and `blobs/`. If it fails before,
-it removes nothing but a directory it made and left empty. "Fails safely" means a directory
-that already held something is never touched, and neither is a database someone else gave a
-schema.
+`initialize()` creates the schema in one transaction under `BEGIN IMMEDIATE`, once that
+transaction has seen the file still table-less. If `initialize()` fails, it removes the
+database only if it made the file itself and, under the file's exclusive lock, finds it still
+table-less or holding the schema it just committed: another init waiting for the write lock
+may have given the file its own schema once this one rolled back. If anything fails after
+`initialize()` returns, `init` removes what it created and nothing else: the whole directory
+if `init` made it, otherwise just the database and `blobs/`. A directory `init` made and left
+empty is removed either way. "Fails safely" means a directory that already held something is
+never touched, and neither is a database someone else gave a schema.
 
 A new workspace carries both markers - the baseline revision in `alembic_version` and the
 head's `format_version` - and the same schema an upgraded one ends up with.

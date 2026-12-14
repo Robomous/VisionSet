@@ -127,6 +127,9 @@ _REHEARSAL: Final = "checking that the workspace can be upgraded"
 #: Room for the copy, its journal and what the migrations add to it, as a multiple
 #: of the database and its write-ahead log.
 _REHEARSAL_HEADROOM: Final = 3
+
+_SIDECARS: Final = ("-wal", "-shm", "-journal")
+
 #: Exact names, not a prefix: ``SQLITE_READONLY_DBMOVED`` means the file was moved or
 #: deleted under an open connection, which is not a permission problem.
 _READONLY_ERROR_NAMES: Final = (
@@ -1521,9 +1524,7 @@ class SqliteMetadataStore:
             stored = _stored_format_version(connection)
         return UNINITIALIZED if stored is None else stored
 
-    def initialize(
-        self, *, creating: bool = False, began: Callable[[], None] | None = None
-    ) -> None:
+    def initialize(self, *, creating: bool = False) -> None:
         """Create or upgrade the storage schema. Idempotent.
 
         The file is classified from one read-only snapshot first, and a file this build
@@ -1538,12 +1539,13 @@ class SqliteMetadataStore:
         locking mode, so no other connection can hold the file meanwhile; the markers
         read again; the pending legacy steps, the bridge and the revisions, or on a
         table-less file every revision from the baseline; the schema compared with the
-        head's inside the transaction; ``COMMIT``. ``began`` is called once that
-        transaction has confirmed a table-less file is still table-less, so a failure
-        after it is this call's own.
+        head's inside the transaction; ``COMMIT``.
 
         ``creating`` refuses every file but a table-less one, for a caller about to add
-        the rows that make it a workspace.
+        the rows that make it a workspace. A file that did not exist when such a call
+        began is removed if the call fails, but only while it is still table-less or
+        holds the schema this call committed, and only under its exclusive lock: another
+        creator may have taken it over once this call rolled back.
 
         Raises:
             WorkspaceAlreadyExists: a table-less file gained tables before the write lock,
@@ -1554,6 +1556,9 @@ class SqliteMetadataStore:
                 classification, a legacy step or the schema comparison refuses it.
         """
         expected, self._classified = self._classified, None
+        if creating:
+            self._create()
+            return
         # The workspace row is the caller's: ``init`` writes it after this returns, and
         # ``open`` has :meth:`check_upgrade` require it before anything is written.
         evidence, found = self._classify(workspace_row=False)
@@ -1561,9 +1566,7 @@ class SqliteMetadataStore:
             raise self._changed()
         if found.state is WorkspaceState.EMPTY:
             self._set_wal()
-            self._write(evidence, creating=True, began=began)
-        elif creating:
-            raise self._taken()
+            self._write(evidence, creating=True)
         elif found.refusal is not None:
             raise found.refusal
         elif found.at_head:
@@ -1572,8 +1575,50 @@ class SqliteMetadataStore:
             self._set_wal()
         else:
             self._set_wal()
-            self._write(evidence, creating=False, began=began)
+            self._write(evidence, creating=False)
         self._hold_presence()
+
+    def _create(self) -> None:
+        made = not self._db_path.exists()
+        committed = False
+        try:
+            evidence, found = self._classify(workspace_row=False)
+            if found.state is not WorkspaceState.EMPTY:
+                raise self._taken()
+            self._set_wal()
+            self._write(evidence, creating=True)
+            committed = True
+            self._hold_presence()
+        except BaseException:
+            if made:
+                self._remove_own(committed=committed)
+            raise
+
+    def _remove_own(self, *, committed: bool) -> None:
+        """Remove the file this store made, unless another creator's schema is in it.
+
+        Best-effort and without waiting: a file someone else holds is theirs to keep.
+        """
+        self.close()
+        try:
+            connection = sqlite3.connect(
+                f"{self._db_path.as_uri()}?mode=rw", uri=True, timeout=0, isolation_level=None
+            )
+        except sqlite3.Error:
+            return
+        try:
+            connection.execute("PRAGMA locking_mode = EXCLUSIVE")
+            connection.execute("BEGIN IMMEDIATE")
+            (tables,) = connection.execute("SELECT count(*) FROM sqlite_master").fetchone()
+            if tables and not committed:
+                return
+            # Unlinked while the lock is still held, so no creator can start on it between.
+            for name in (self._db_path.name, *(f"{self._db_path.name}{s}" for s in _SIDECARS)):
+                self._db_path.with_name(name).unlink(missing_ok=True)
+        except (sqlite3.Error, OSError):
+            return
+        finally:
+            connection.close()
 
     def check_upgrade(self, *, workspace_row: bool = False) -> bool:
         """Refuse what :meth:`initialize` would refuse, writing nothing; say if it upgrades.
@@ -1695,9 +1740,7 @@ class SqliteMetadataStore:
         with _readable(self._db_path), self._engine.connect() as connection:
             connection.exec_driver_sql("PRAGMA journal_mode = WAL")
 
-    def _write(
-        self, classified: Evidence, *, creating: bool, began: Callable[[], None] | None
-    ) -> None:
+    def _write(self, classified: Evidence, *, creating: bool) -> None:
         # The engine's idle connections would hold the shared lock exclusive mode needs.
         self._engine.dispose()
         with _readable(self._db_path), self._engine.connect() as connection:
@@ -1715,8 +1758,6 @@ class SqliteMetadataStore:
                 if creating:
                     if again.tables:
                         raise self._taken()
-                    if began is not None:
-                        began()
                     upgrade(connection, self._chain)
                 elif _markers(again) != _markers(classified):
                     now = decide(again, self._chain.formats, self._db_path, workspace_row=False)

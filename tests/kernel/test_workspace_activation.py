@@ -820,6 +820,141 @@ def test_an_init_that_fails_after_creating_the_schema_removes_what_it_made(
         assert list(root.iterdir()) == []
 
 
+def _failing_journal_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_wal = SqliteMetadataStore._set_wal
+
+    def switch_then_fail(self: SqliteMetadataStore) -> None:
+        real_wal(self)
+        raise RuntimeError("injected: after the journal mode")
+
+    monkeypatch.setattr(SqliteMetadataStore, "_set_wal", switch_then_fail)
+
+
+def _failing_write_lock(monkeypatch: pytest.MonkeyPatch) -> None:
+    real_init = SqliteMetadataStore.__init__
+
+    def refuse_begin_immediate(_connection: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if statement.startswith("BEGIN IMMEDIATE"):
+            raise RuntimeError("injected: at BEGIN IMMEDIATE")
+
+    def init(self: SqliteMetadataStore, *args: Any, **kwargs: Any) -> None:
+        real_init(self, *args, **kwargs)
+        event.listen(self.engine, "before_cursor_execute", refuse_begin_immediate)
+
+    monkeypatch.setattr(SqliteMetadataStore, "__init__", init)
+
+
+FAULTS_BEFORE_THE_SCHEMA = {
+    "the journal mode": _failing_journal_mode,
+    "the write lock": _failing_write_lock,
+}
+
+
+@pytest.mark.parametrize("fault", FAULTS_BEFORE_THE_SCHEMA)
+@pytest.mark.parametrize("created", [True, False], ids=["a directory it made", "an empty one"])
+def test_an_init_that_fails_before_creating_the_schema_removes_the_file_it_made(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, created: bool, fault: str
+) -> None:
+    root = tmp_path / "ws"
+    if not created:
+        root.mkdir(mode=0o750)
+        before = root.stat()
+    FAULTS_BEFORE_THE_SCHEMA[fault](monkeypatch)
+    with pytest.raises(RuntimeError, match="injected"):
+        WorkspaceService.init(root)
+
+    assert root.exists() is not created
+    if not created:
+        assert list(root.iterdir()) == []
+        after = root.stat()
+        assert (after.st_ino, after.st_mode) == (before.st_ino, before.st_mode)
+
+
+def test_an_init_that_fails_after_committing_the_schema_removes_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+
+    def fail(self: SqliteMetadataStore) -> None:
+        raise RuntimeError("injected: after the commit")
+
+    monkeypatch.setattr(SqliteMetadataStore, "_hold_presence", fail)
+    with pytest.raises(RuntimeError, match="injected"):
+        WorkspaceService.init(root)
+    assert list(root.iterdir()) == []
+
+
+def test_init_leaves_a_table_less_file_it_did_not_create(tmp_path: Path) -> None:
+    root = tmp_path / "ws"
+    root.mkdir()
+    db = root / "visionset.db"
+    db.write_bytes(b"")
+    with pytest.raises(WorkspaceAlreadyExists):
+        WorkspaceService.init(root)
+    assert sorted(path.name for path in root.iterdir()) == ["visionset.db"]
+    assert db.read_bytes() == b""
+
+
+@pytest.mark.parametrize("fault", FAULTS_BEFORE_THE_SCHEMA)
+def test_a_failed_creation_leaves_a_table_less_file_it_did_not_create(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    """The guard ``init`` passed is not the store's: the file appeared between them."""
+    db = tmp_path / "visionset.db"
+    db.write_bytes(b"")
+    FAULTS_BEFORE_THE_SCHEMA[fault](monkeypatch)
+    store = SqliteMetadataStore(db)
+    try:
+        with pytest.raises(RuntimeError, match="injected"):
+            store.initialize(creating=True)
+    finally:
+        store.close()
+    assert db.is_file()
+
+
+def test_a_failed_init_keeps_the_schema_another_creator_committed_after_its_rollback(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The other creator waited out this one's write lock and won it once this one rolled back.
+
+    It passed its own guard before this init made the file, so the file is not this init's to
+    remove once it holds a schema, though this init made it.
+    """
+    root = tmp_path / "ws"
+    db = root / "visionset.db"
+    real_upgrade = store_module.upgrade
+    real_remove = SqliteMetadataStore._remove_own
+    winner: list[list[str]] = []
+
+    def fail_once(connection: Connection, chain: Any) -> str | None:
+        monkeypatch.setattr(store_module, "upgrade", real_upgrade)
+        real_upgrade(connection, chain)
+        raise RuntimeError("injected: creating the schema failed")
+
+    def the_waiting_creator_wins_first(self: SqliteMetadataStore, **kwargs: Any) -> None:
+        other = SqliteMetadataStore(db)
+        try:
+            other.initialize(creating=True)
+            with other.unit_of_work() as uow:
+                uow.workspaces.add(Workspace(name="winner", root_dir=str(root)))
+        finally:
+            other.close()
+        winner.append(_dump(db))
+        real_remove(self, **kwargs)
+
+    monkeypatch.setattr(store_module, "upgrade", fail_once)
+    monkeypatch.setattr(SqliteMetadataStore, "_remove_own", the_waiting_creator_wins_first)
+    with pytest.raises(RuntimeError, match="injected"):
+        WorkspaceService.init(root, name="loser")
+
+    assert winner, "the failed init never reached its cleanup"
+    assert _workspace_names(db) == ["winner"]
+    assert _dump(db) == winner[0]
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.workspace.name == "winner"
+
+
 # --- what the archive reads ---------------------------------------------------------
 
 
