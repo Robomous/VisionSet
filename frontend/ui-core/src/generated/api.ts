@@ -5191,6 +5191,8 @@ export interface components {
             assets: number;
             /** Key */
             key: string;
+            /** Per Asset */
+            per_asset: number | null;
             selection: components["schemas"]["SelectionRefOut"];
             /** Value */
             value: number;
@@ -5239,7 +5241,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5252,7 +5254,7 @@ export interface components {
          * @description A metric in the analytics catalogue.
          * @enum {string}
          */
-        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison";
+        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison" | "class_distribution" | "split_breakdown" | "image_dimensions" | "object_count_histogram" | "spatial_distribution" | "review_status_breakdown" | "reviewed_negatives";
         /** AnalyticsMetricInfoOut */
         AnalyticsMetricInfoOut: {
             /** Available */
@@ -5329,6 +5331,8 @@ export interface components {
             buckets: components["schemas"]["AnalyticsBucketOut"][];
             coverage: components["schemas"]["AnalyticsCoverageOut"] | null;
             denominator: components["schemas"]["AnalyticsDenominatorOut"] | null;
+            /** Denominators */
+            denominators: components["schemas"]["AnalyticsDenominatorOut"][];
             group_by: components["schemas"]["AnalyticsGroupBy"] | null;
             histogram: components["schemas"]["AnalyticsHistogramOut"] | null;
             metric: components["schemas"]["AnalyticsMetric"];

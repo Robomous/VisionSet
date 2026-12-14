@@ -133,6 +133,7 @@ class AnalyticsBucketOut(BaseModel):
     key: str
     value: int | float
     assets: int
+    per_asset: float | None
     selection: SelectionRefOut
 
 
@@ -147,6 +148,7 @@ class AnalyticsResultOut(BaseModel):
     unit: str | None
     group_by: AnalyticsGroupBy | None
     denominator: AnalyticsDenominatorOut | None
+    denominators: list[AnalyticsDenominatorOut]
     coverage: AnalyticsCoverageOut | None
     provenance: AnalyticsProvenanceOut | None
     buckets: list[AnalyticsBucketOut]

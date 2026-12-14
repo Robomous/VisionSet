@@ -58,6 +58,13 @@ class AnalyticsMetric(StrEnum):
     SPLIT_LEAKAGE = "split_leakage"
     DISAGREEMENT = "disagreement"
     COMPARISON = "comparison"
+    CLASS_DISTRIBUTION = "class_distribution"
+    SPLIT_BREAKDOWN = "split_breakdown"
+    IMAGE_DIMENSIONS = "image_dimensions"
+    OBJECT_COUNT_HISTOGRAM = "object_count_histogram"
+    SPATIAL_DISTRIBUTION = "spatial_distribution"
+    REVIEW_STATUS_BREAKDOWN = "review_status_breakdown"
+    REVIEWED_NEGATIVES = "reviewed_negatives"
 
 
 class AnalyticsGroupBy(StrEnum):
@@ -66,6 +73,9 @@ class AnalyticsGroupBy(StrEnum):
     CLASS = "class"
     GEOMETRY_KIND = "geometry_kind"
     SPLIT = "split"
+    WIDTH = "width"
+    HEIGHT = "height"
+    ASPECT_RATIO = "aspect_ratio"
 
 
 class AnalyticsMode(StrEnum):
@@ -159,7 +169,11 @@ class AnalyticsDenominator(BaseModel):
 
 
 class AnalyticsCoverage(BaseModel):
-    """Of the scope's assets: how many were measured, and how many lacked or had stale evidence."""
+    """Of what a metric considered, in its unit: how many were measured, missing or stale.
+
+    That is the scope's assets, except for a metric whose unit is annotations and that can
+    fail to place one, such as `spatial_distribution`, where it counts annotations.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -199,6 +213,8 @@ class AnalyticsBucket(BaseModel):
     key: str
     value: int | float
     assets: int = Field(ge=0)
+    #: ``value`` per asset of the population the metric's documentation names, when it has one.
+    per_asset: float | None = None
     selection: SelectionRef
 
 
@@ -215,6 +231,8 @@ class AnalyticsResult(BaseModel):
     unit: str | None = None
     group_by: AnalyticsGroupBy | None = None
     denominator: AnalyticsDenominator | None = None
+    #: Every denominator a metric reports, ``denominator`` first, when it has more than one.
+    denominators: tuple[AnalyticsDenominator, ...] = ()
     coverage: AnalyticsCoverage | None = None
     provenance: AnalyticsProvenance | None = None
     buckets: tuple[AnalyticsBucket, ...] = ()
@@ -264,6 +282,12 @@ class SelectionPayload(BaseModel):
     group_by: AnalyticsGroupBy | None
     bucket: str | None
     filters: AnalyticsFilters
+    bins: int | None = Field(
+        default=None,
+        ge=ANALYTICS_MIN_BINS,
+        le=ANALYTICS_MAX_BINS,
+        exclude_if=lambda value: value is None,
+    )
 
 
 def _canonical_bytes(document: Any) -> bytes:
