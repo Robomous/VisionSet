@@ -80,6 +80,10 @@ error envelope, and the three gate words.
 | `propose_tracks` | `job_id`, `connection`, `source_id`, `start`, `end`, `mode`?, `prompt`?, `association`?, `minimum_confidence`? | Run a detector over a range of a sequence and link its boxes into tracks. |
 | `get_track_proposals` | `job_id`, `run_id`? | Read the tracks a finished tracking run of this job proposed. Writes nothing. |
 | `accept_track_proposals` | `job_id`, `origin`, `tracks` | Store proposed tracks `propose_tracks` returned, as a person's acceptance. All or none. |
+| `propose_sequence` | `job_id`, `connection`, `source_id`, `start`, `end`, `seeds`, `direction`, `runtime`? | Carry one object from its confirmed keyframes through a range of a sequence. |
+| `get_sequence_run` | `job_id`, `run_id` | Read where a propose run of this job stands, and its proposals once it ended. |
+| `review_sequence_proposals` | `job_id`, `origin`, `proposals`, `rejected`? | Read each proposal's status: `pending`, `accepted`, `rejected` or `stale`. Writes nothing. |
+| `accept_sequence_proposals` | `job_id`, `origin`, `proposals` | Store proposals `propose_sequence` returned, as reviewed labels. All or none. |
 | `create_track` | `source_id`, `label_class`, `external_id`? | Start an empty track of one class on a video, image-sequence or point-cloud-sequence source. |
 | `start_track` | `job_id`, `occurrence_id`, `annotation_id` | Start a track of the annotation's class on the occurrence's source, observing it there. |
 | `observe_track` | `job_id`, `track_id`, `occurrence_id`, `annotation_id` | Record that the track is seen at an occurrence, as an annotation drawn there. |
