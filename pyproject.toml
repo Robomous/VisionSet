@@ -523,6 +523,7 @@ name = "SQLAlchemy stays inside the persistence adapter"
 type = "protected"
 protected_modules = ["sqlalchemy"]
 allowed_importers = [
+    "visionset.kernel.adapters._dialect",
     "visionset.kernel.adapters._tables",
     "visionset.kernel.adapters._mappers",
     "visionset.kernel.adapters.migrations",
