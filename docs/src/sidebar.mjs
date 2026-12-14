@@ -125,6 +125,7 @@ export const sidebar = [
       { slug: "datasets" },
       { slug: "releases" },
       { slug: "quality" },
+      { slug: "analytics" },
       { slug: "preprocessing" },
       { slug: "events" },
       { slug: "background-jobs" },

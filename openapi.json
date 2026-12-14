@@ -107,6 +107,506 @@
         "title": "AdmissionOut",
         "type": "object"
       },
+      "AnalyticsBucketOut": {
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/SelectionRefOut"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "value",
+          "assets",
+          "selection"
+        ],
+        "title": "AnalyticsBucketOut",
+        "type": "object"
+      },
+      "AnalyticsCoverageOut": {
+        "properties": {
+          "measured": {
+            "title": "Measured",
+            "type": "integer"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "integer"
+          },
+          "stale": {
+            "title": "Stale",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "measured",
+          "missing",
+          "stale"
+        ],
+        "title": "AnalyticsCoverageOut",
+        "type": "object"
+      },
+      "AnalyticsDenominatorOut": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "value"
+        ],
+        "title": "AnalyticsDenominatorOut",
+        "type": "object"
+      },
+      "AnalyticsFiltersBody": {
+        "additionalProperties": false,
+        "description": "Narrow what is counted. An empty list does not filter.",
+        "properties": {
+          "classes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "geometry_kinds": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/GeometryType"
+            },
+            "title": "Geometry Kinds",
+            "type": "array"
+          },
+          "splits": {
+            "default": [],
+            "items": {
+              "enum": [
+                "train",
+                "val",
+                "test"
+              ],
+              "type": "string"
+            },
+            "title": "Splits",
+            "type": "array"
+          }
+        },
+        "title": "AnalyticsFiltersBody",
+        "type": "object"
+      },
+      "AnalyticsGroupBy": {
+        "description": "The one dimension a metric's buckets are keyed by.",
+        "enum": [
+          "class",
+          "geometry_kind",
+          "split"
+        ],
+        "title": "AnalyticsGroupBy",
+        "type": "string"
+      },
+      "AnalyticsHistogramOut": {
+        "properties": {
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "edges": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Edges",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "counts"
+        ],
+        "title": "AnalyticsHistogramOut",
+        "type": "object"
+      },
+      "AnalyticsMetric": {
+        "description": "A metric in the analytics catalogue.",
+        "enum": [
+          "class_counts",
+          "geometry_distribution",
+          "quality_issue_counts",
+          "diversity",
+          "split_leakage",
+          "disagreement",
+          "comparison"
+        ],
+        "title": "AnalyticsMetric",
+        "type": "string"
+      },
+      "AnalyticsMetricInfoOut": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "group_by": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsGroupBy"
+            },
+            "title": "Group By",
+            "type": "array"
+          },
+          "name": {
+            "$ref": "#/components/schemas/AnalyticsMetric"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "unit": {
+            "title": "Unit",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "unit",
+          "group_by",
+          "available",
+          "reason"
+        ],
+        "title": "AnalyticsMetricInfoOut",
+        "type": "object"
+      },
+      "AnalyticsMetricPage": {
+        "description": "The analytics catalogue; an unavailable metric says why.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsMetricInfoOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "AnalyticsMetricPage",
+        "type": "object"
+      },
+      "AnalyticsMode": {
+        "description": "`read` uses stored evidence only; `compute` may derive from it. Neither infers or writes.",
+        "enum": [
+          "read",
+          "compute"
+        ],
+        "title": "AnalyticsMode",
+        "type": "string"
+      },
+      "AnalyticsProvenanceOut": {
+        "properties": {
+          "algorithm": {
+            "title": "Algorithm",
+            "type": "string"
+          },
+          "params_hash": {
+            "title": "Params Hash",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "algorithm",
+          "version",
+          "params_hash"
+        ],
+        "title": "AnalyticsProvenanceOut",
+        "type": "object"
+      },
+      "AnalyticsQueryBody": {
+        "additionalProperties": false,
+        "description": "One metric over this scope. Read-only whatever the mode.",
+        "properties": {
+          "bins": {
+            "default": 20,
+            "maximum": 64.0,
+            "minimum": 2.0,
+            "title": "Bins",
+            "type": "integer"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cursor"
+          },
+          "filters": {
+            "$ref": "#/components/schemas/AnalyticsFiltersBody",
+            "default": {
+              "classes": [],
+              "geometry_kinds": [],
+              "splits": []
+            }
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsGroupBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200.0,
+            "minimum": 1.0,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "metric": {
+            "$ref": "#/components/schemas/AnalyticsMetric"
+          },
+          "mode": {
+            "$ref": "#/components/schemas/AnalyticsMode",
+            "default": "read"
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "title": "AnalyticsQueryBody",
+        "type": "object"
+      },
+      "AnalyticsResultOut": {
+        "description": "What a query measured, over what, by which algorithm, and how completely.",
+        "properties": {
+          "buckets": {
+            "items": {
+              "$ref": "#/components/schemas/AnalyticsBucketOut"
+            },
+            "title": "Buckets",
+            "type": "array"
+          },
+          "coverage": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsCoverageOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "denominator": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsDenominatorOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_by": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsGroupBy"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "histogram": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsHistogramOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/AnalyticsMetric"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          },
+          "provenance": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsProvenanceOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "schema_version": {
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/AnalyticsScopeOut"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SelectionRefOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/AnalyticsStatus"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "schema_version",
+          "scope",
+          "metric",
+          "status",
+          "reason",
+          "unit",
+          "group_by",
+          "denominator",
+          "coverage",
+          "provenance",
+          "buckets",
+          "histogram",
+          "next_cursor",
+          "selection"
+        ],
+        "title": "AnalyticsResultOut",
+        "type": "object"
+      },
+      "AnalyticsScopeKind": {
+        "description": "What an analytics query reads. `view` is reserved and refused.",
+        "enum": [
+          "dataset",
+          "release",
+          "view"
+        ],
+        "title": "AnalyticsScopeKind",
+        "type": "string"
+      },
+      "AnalyticsScopeOut": {
+        "properties": {
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "evidence_revision": {
+            "title": "Evidence Revision",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AnalyticsScopeKind"
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "evidence_revision",
+          "computed_at"
+        ],
+        "title": "AnalyticsScopeOut",
+        "type": "object"
+      },
+      "AnalyticsStatus": {
+        "description": "Whether a result could be measured; `unavailable` and `stale` carry a reason.",
+        "enum": [
+          "available",
+          "unavailable",
+          "stale"
+        ],
+        "title": "AnalyticsStatus",
+        "type": "string"
+      },
       "AnnotationCreate": {
         "additionalProperties": false,
         "description": "One annotation to store, judged against the version its batch pinned.",
@@ -7348,6 +7848,55 @@
         "title": "ObservedLabelOut",
         "type": "object"
       },
+      "OccurrenceRefOut": {
+        "properties": {
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          }
+        },
+        "required": [
+          "asset_id",
+          "occurrence_id"
+        ],
+        "title": "OccurrenceRefOut",
+        "type": "object"
+      },
+      "OccurrenceRefPage": {
+        "description": "Occurrences behind a selection, by asset then occurrence id.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/OccurrenceRefOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "OccurrenceRefPage",
+        "type": "object"
+      },
       "OfferOut": {
         "description": "One question a model answers: a task, the prompt it is asked with, its shapes.\n\nIndivisible: a model offering boxes for words and masks for a point does not\nanswer boxes for a point, so a client filters on offers whole and never pairs\na task from one with a prompt or a shape from another.",
         "properties": {
@@ -11849,6 +12398,25 @@
         "title": "SchemaVersionPage",
         "type": "object"
       },
+      "SelectionRefOut": {
+        "description": "Resolve at `GET /analytics/selections/{token}/occurrences`. Not an authorization.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "token": {
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "assets"
+        ],
+        "title": "SelectionRefOut",
+        "type": "object"
+      },
       "SemanticEffect": {
         "description": "What an augmentation does to what a label *means*, beyond where it is.\n\n``preserves`` changes no meaning. ``mirrors`` swaps the frame's handedness,\nso a class or keypoint named for a side \u2014 ``left_turn``, ``right_eye`` \u2014\nnow names the other one. ``reorients`` turns the frame's axes, so a class\nwhose meaning is tied to up, down or reading direction may not survive it.\n``recolors`` changes hue, saturation or colour balance, so a class defined\nby its colour \u2014 a traffic light's state, a ripe fruit \u2014 may not survive it.\n``occludes`` hides part of the picture, so what a label covers may no\nlonger be visible. ``obscures`` lowers the whole picture's visibility, so\nan image-level class of weather or visibility - a clear day, light haze -\nmay no longer be true of it. A compatibility check reads this; the\noperation never renames anything.",
         "enum": [
@@ -14665,6 +15233,131 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/analytics/selections/{token}/occurrences": {
+      "get": {
+        "description": "The occurrences behind a selection token, by asset then occurrence id. Read-only.\n\nA token minted before its scope's evidence changed is refused as stale. Refusals:\n`docs/content/analytics.md`.",
+        "operationId": "list_selection_occurrences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          },
+          {
+            "description": "How many occurrences to return.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "description": "How many occurrences to return.",
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "How many items to skip. Counts from the start of the collection.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "How many items to skip. Counts from the start of the collection.",
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OccurrenceRefPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Selection Occurrences",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
     "/augmentation-operations": {
       "get": {
         "description": "Every augmentation a recipe step can name, once per registered version.\n\n`op` and `version` are what an `augment` step takes, and `parameters` are\nwhat its `amount` and `params` accept. A registered version never changes,\nso a stored recipe keeps meaning what it meant. Whether an operation can\nrun over one release's labels is `POST /releases/{release_id}/recipe-assessment`'s\nanswer, judged by the same registry.",
@@ -16857,6 +17550,204 @@
         "summary": "Get Dataset",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/analytics/metrics": {
+      "get": {
+        "description": "Every analytics metric, with its unit, groupings and whether this build computes it.",
+        "operationId": "list_analytics_metrics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsMetricPage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Analytics Metrics",
+        "tags": [
+          "analytics"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/analytics/query": {
+      "post": {
+        "description": "Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Limits and\nrefusals: `docs/content/analytics.md`.",
+        "operationId": "query_dataset_analytics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsQueryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The resource's state refuses this request"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Query Dataset Analytics",
+        "tags": [
+          "analytics"
         ]
       }
     },
@@ -28811,6 +29702,105 @@
         "summary": "Get Release",
         "tags": [
           "releases"
+        ]
+      }
+    },
+    "/releases/{release_id}/analytics/query": {
+      "post": {
+        "description": "Measure one metric over a release's frozen contents. Read-only: nothing is written.\n\nAn unserved metric is `status=unavailable` with a reason, never an error. Limits and\nrefusals: `docs/content/analytics.md`.",
+        "operationId": "query_release_analytics",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "release_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Release Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyticsQueryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResultOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Query Release Analytics",
+        "tags": [
+          "analytics"
         ]
       }
     },

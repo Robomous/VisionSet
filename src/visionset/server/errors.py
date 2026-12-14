@@ -44,6 +44,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
 from visionset.kernel import (
+    AnalyticsScopeUnsupported,
+    AnalyticsSelectionStale,
+    AnalyticsTokenInvalid,
     AnnotationAlreadyObserved,
     AnnotationGeometryOutOfBounds,
     AnnotationNotAtOccurrence,
@@ -573,6 +576,10 @@ _HTTP: Final[dict[type[VisionSetError], _Http]] = {
     ExampleModelMismatch: _Http(409),
     ExampleBankNotEmbedded: _Http(409),
     SuggestionCandidatesExceeded: _Http(422),
+    # Re-run the query: a selection names occurrences at one evidence revision.
+    AnalyticsSelectionStale: _Http(409),
+    AnalyticsScopeUnsupported: _Http(422),
+    AnalyticsTokenInvalid: _Http(422),
     TrackGeometryMismatch: _Http(409),
     OccurrenceAlreadyObserved: _Http(409),
     AnnotationAlreadyObserved: _Http(409),

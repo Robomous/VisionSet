@@ -1,0 +1,168 @@
+# usage: from visionset.server.analytics_models import AnalyticsQueryBody, AnalyticsResultOut
+"""Dataset analytics queries, results and selections on the wire.
+
+Beside ``models.py`` rather than in it, for the reason ``signal_models.py`` is: the
+module is at its size ceiling. A class docstring ships verbatim in ``openapi.json``.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Self
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from visionset.kernel.domain import (
+    ANALYTICS_DEFAULT_BINS,
+    ANALYTICS_DEFAULT_LIMIT,
+    ANALYTICS_MAX_BINS,
+    ANALYTICS_MAX_LIMIT,
+    ANALYTICS_MIN_BINS,
+    AnalyticsFilters,
+    AnalyticsGroupBy,
+    AnalyticsMetric,
+    AnalyticsMetricInfo,
+    AnalyticsMode,
+    AnalyticsQuery,
+    AnalyticsResult,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    AnalyticsStatus,
+    GeometryType,
+    OccurrencePage,
+    SplitFold,
+)
+from visionset.server.page import Page
+
+
+class AnalyticsFiltersBody(BaseModel):
+    """Narrow what is counted. An empty list does not filter."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    classes: list[str] = []
+    geometry_kinds: list[GeometryType] = []
+    splits: list[SplitFold] = []
+
+
+class AnalyticsQueryBody(BaseModel):
+    """One metric over this scope. Read-only whatever the mode."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    metric: AnalyticsMetric
+    filters: AnalyticsFiltersBody = AnalyticsFiltersBody()
+    group_by: AnalyticsGroupBy | None = None
+    bins: int = Field(default=ANALYTICS_DEFAULT_BINS, ge=ANALYTICS_MIN_BINS, le=ANALYTICS_MAX_BINS)
+    limit: int = Field(default=ANALYTICS_DEFAULT_LIMIT, ge=1, le=ANALYTICS_MAX_LIMIT)
+    cursor: str | None = None
+    mode: AnalyticsMode = AnalyticsMode.READ
+
+    def to_query(self, kind: AnalyticsScopeKind, scope_id: UUID) -> AnalyticsQuery:
+        return AnalyticsQuery(
+            scope=AnalyticsScopeRef(kind=kind, id=scope_id),
+            metric=self.metric,
+            filters=AnalyticsFilters.model_validate(self.filters.model_dump()),
+            group_by=self.group_by,
+            bins=self.bins,
+            limit=self.limit,
+            cursor=self.cursor,
+            mode=self.mode,
+        )
+
+
+class AnalyticsMetricInfoOut(BaseModel):
+    name: AnalyticsMetric
+    unit: str
+    group_by: list[AnalyticsGroupBy]
+    available: bool
+    reason: str | None
+
+    @classmethod
+    def of(cls, info: AnalyticsMetricInfo) -> Self:
+        return cls.model_validate(info.model_dump(mode="json"))
+
+
+class AnalyticsMetricPage(Page[AnalyticsMetricInfoOut]):
+    """The analytics catalogue; an unavailable metric says why."""
+
+
+class AnalyticsScopeOut(BaseModel):
+    kind: AnalyticsScopeKind
+    id: UUID
+    evidence_revision: str
+    computed_at: datetime
+
+
+class AnalyticsDenominatorOut(BaseModel):
+    name: str
+    value: int
+
+
+class AnalyticsCoverageOut(BaseModel):
+    total: int
+    measured: int
+    missing: int
+    stale: int
+
+
+class AnalyticsProvenanceOut(BaseModel):
+    algorithm: str
+    version: int
+    params_hash: str
+
+
+class AnalyticsHistogramOut(BaseModel):
+    edges: list[float]
+    counts: list[int]
+
+
+class SelectionRefOut(BaseModel):
+    """Resolve at `GET /analytics/selections/{token}/occurrences`. Not an authorization."""
+
+    token: str
+    assets: int
+
+
+class AnalyticsBucketOut(BaseModel):
+    key: str
+    value: float
+    assets: int
+    selection: SelectionRefOut
+
+
+class AnalyticsResultOut(BaseModel):
+    """What a query measured, over what, by which algorithm, and how completely."""
+
+    schema_version: int
+    scope: AnalyticsScopeOut
+    metric: AnalyticsMetric
+    status: AnalyticsStatus
+    reason: str | None
+    unit: str | None
+    group_by: AnalyticsGroupBy | None
+    denominator: AnalyticsDenominatorOut | None
+    coverage: AnalyticsCoverageOut | None
+    provenance: AnalyticsProvenanceOut | None
+    buckets: list[AnalyticsBucketOut]
+    histogram: AnalyticsHistogramOut | None
+    next_cursor: str | None
+    selection: SelectionRefOut | None
+
+    @classmethod
+    def of(cls, result: AnalyticsResult) -> Self:
+        return cls.model_validate(result.model_dump(mode="json"))
+
+
+class OccurrenceRefOut(BaseModel):
+    asset_id: UUID
+    occurrence_id: UUID | None
+
+
+class OccurrenceRefPage(Page[OccurrenceRefOut]):
+    """Occurrences behind a selection, by asset then occurrence id."""
+
+    @classmethod
+    def of(cls, page: OccurrencePage) -> Self:
+        return cls.model_validate(page.model_dump(mode="json"))

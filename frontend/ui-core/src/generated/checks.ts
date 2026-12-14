@@ -36,6 +36,48 @@ import type { components, operations } from "./api";
 
 type Schemas = components["schemas"];
 
+export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split"] as const);
+
+export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
+  /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison"] as const);
+
+export const checkAnalyticsMetricInfoOut: Check<Schemas["AnalyticsMetricInfoOut"]> =
+  /*#__PURE__*/ object({ "available": [true, isBoolean], "group_by": [true, arrayOf(checkAnalyticsGroupBy)], "name": [true, checkAnalyticsMetric], "reason": [true, either([isString, isNull] as const)], "unit": [true, isString] } as const);
+
+export const checkAnalyticsMetricPage: Check<Schemas["AnalyticsMetricPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkAnalyticsMetricInfoOut)], "total": [true, isInteger] } as const);
+
+export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
+
+export const checkAnalyticsBucketOut: Check<Schemas["AnalyticsBucketOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "key": [true, isString], "selection": [true, checkSelectionRefOut], "value": [true, isNumber] } as const);
+
+export const checkAnalyticsCoverageOut: Check<Schemas["AnalyticsCoverageOut"]> =
+  /*#__PURE__*/ object({ "measured": [true, isInteger], "missing": [true, isInteger], "stale": [true, isInteger], "total": [true, isInteger] } as const);
+
+export const checkAnalyticsDenominatorOut: Check<Schemas["AnalyticsDenominatorOut"]> =
+  /*#__PURE__*/ object({ "name": [true, isString], "value": [true, isInteger] } as const);
+
+export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]> =
+  /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
+
+export const checkAnalyticsProvenanceOut: Check<Schemas["AnalyticsProvenanceOut"]> =
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "params_hash": [true, isString], "version": [true, isInteger] } as const);
+
+export const checkAnalyticsScopeKind: Check<Schemas["AnalyticsScopeKind"]> =
+  /*#__PURE__*/ oneOf(["dataset", "release", "view"] as const);
+
+export const checkAnalyticsScopeOut: Check<Schemas["AnalyticsScopeOut"]> =
+  /*#__PURE__*/ object({ "computed_at": [true, isString], "evidence_revision": [true, isString], "id": [true, isString], "kind": [true, checkAnalyticsScopeKind] } as const);
+
+export const checkAnalyticsStatus: Check<Schemas["AnalyticsStatus"]> =
+  /*#__PURE__*/ oneOf(["available", "unavailable", "stale"] as const);
+
+export const checkAnalyticsResultOut: Check<Schemas["AnalyticsResultOut"]> =
+  /*#__PURE__*/ object({ "buckets": [true, arrayOf(checkAnalyticsBucketOut)], "coverage": [true, either([checkAnalyticsCoverageOut, isNull] as const)], "denominator": [true, either([checkAnalyticsDenominatorOut, isNull] as const)], "group_by": [true, either([checkAnalyticsGroupBy, isNull] as const)], "histogram": [true, either([checkAnalyticsHistogramOut, isNull] as const)], "metric": [true, checkAnalyticsMetric], "next_cursor": [true, either([isString, isNull] as const)], "provenance": [true, either([checkAnalyticsProvenanceOut, isNull] as const)], "reason": [true, either([isString, isNull] as const)], "schema_version": [true, isInteger], "scope": [true, checkAnalyticsScopeOut], "selection": [true, either([checkSelectionRefOut, isNull] as const)], "status": [true, checkAnalyticsStatus], "unit": [true, either([isString, isNull] as const)] } as const);
+
 export const checkBboxBody: Check<Schemas["BboxBody"]> =
   /*#__PURE__*/ object({ "height": [true, isNumber], "type": [true, lit("bbox")], "width": [true, isNumber], "x": [true, isNumber], "y": [true, isNumber] } as const);
 
@@ -485,6 +527,12 @@ export const checkJobOut: Check<Schemas["JobOut"]> =
 
 export const checkJobPage: Check<Schemas["JobPage"]> =
   /*#__PURE__*/ object({ "items": [true, arrayOf(checkJobOut)], "total": [true, isInteger] } as const);
+
+export const checkOccurrenceRefOut: Check<Schemas["OccurrenceRefOut"]> =
+  /*#__PURE__*/ object({ "asset_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)] } as const);
+
+export const checkOccurrenceRefPage: Check<Schemas["OccurrenceRefPage"]> =
+  /*#__PURE__*/ object({ "items": [true, arrayOf(checkOccurrenceRefOut)], "total": [true, isInteger] } as const);
 
 export const checkPreLabelConfirmationOut: Check<Schemas["PreLabelConfirmationOut"]> =
   /*#__PURE__*/ object({ "below_threshold": [true, isInteger], "confirmed": [true, arrayOf(isString)], "job_id": [true, isString], "min_confidence": [true, either([isNumber, isNull] as const)], "not_model_labeled": [true, isInteger], "unscored": [true, isInteger] } as const);
@@ -957,6 +1005,7 @@ export const checkHealth: Check<operations["health"]["responses"][200]["content"
   /*#__PURE__*/ mapOf(isString);
 export const checkInferenceDownloadSize = checkDownloadSizeOut;
 export const checkLaunchThumbnailBackfill = checkBackgroundJobOut;
+export const checkListAnalyticsMetrics = checkAnalyticsMetricPage;
 export const checkListAssetAnnotations = checkAnnotationPage;
 export const checkListAssetBatches = checkBatchPage;
 export const checkListAssetEmbeddings = checkEmbeddingListOut;
@@ -983,6 +1032,7 @@ export const checkListProviders = checkProviderPage;
 export const checkListRecipePresets = checkRecipePresetPage;
 export const checkListReleases = checkReleasePage;
 export const checkListSchemaVersions = checkSchemaVersionPage;
+export const checkListSelectionOccurrences = checkOccurrenceRefPage;
 export const checkListSources = checkSourcePage;
 export const checkListTracks = checkTrackPage;
 export const checkMergeTracks = checkTrackOut;
@@ -1000,6 +1050,8 @@ export const checkProposeSequenceJob = checkBackgroundJobOut;
 export const checkProposeTracksJob = checkBackgroundJobOut;
 export const checkPublishRelease = checkReleaseOut;
 export const checkPublishSchemaDraft = checkSchemaPublicationOut;
+export const checkQueryDatasetAnalytics = checkAnalyticsResultOut;
+export const checkQueryReleaseAnalytics = checkAnalyticsResultOut;
 export const checkRegisterImageSource = checkSourceOut;
 export const checkRegisterPointCloudSource = checkSourceOut;
 export const checkRemoveBatchAssets = checkBatchMembershipOut;

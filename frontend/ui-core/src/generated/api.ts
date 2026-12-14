@@ -8,6 +8,29 @@
  * lie in a browser where the value is a Blob. Read those through `response.blob()`.
  */
 export interface paths {
+    "/analytics/selections/{token}/occurrences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Selection Occurrences
+         * @description The occurrences behind a selection token, by asset then occurrence id. Read-only.
+         *
+         *     A token minted before its scope's evidence changed is refused as stale. Refusals:
+         *     `docs/content/analytics.md`.
+         */
+        get: operations["list_selection_occurrences"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/augmentation-operations": {
         parameters: {
             query?: never;
@@ -706,6 +729,49 @@ export interface paths {
         get: operations["get_dataset"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/analytics/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Analytics Metrics
+         * @description Every analytics metric, with its unit, groupings and whether this build computes it.
+         */
+        get: operations["list_analytics_metrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/datasets/{dataset_id}/analytics/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Dataset Analytics
+         * @description Measure one metric over the dataset's trunk as it stands. Read-only: nothing is written.
+         *
+         *     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
+         *     refusals: `docs/content/analytics.md`.
+         */
+        post: operations["query_dataset_analytics"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4295,6 +4361,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/releases/{release_id}/analytics/query": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Query Release Analytics
+         * @description Measure one metric over a release's frozen contents. Read-only: nothing is written.
+         *
+         *     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
+         *     refusals: `docs/content/analytics.md`.
+         */
+        post: operations["query_release_analytics"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/releases/{release_id}/assignment": {
         parameters: {
             query?: never;
@@ -5096,6 +5185,194 @@ export interface components {
             /** State */
             state: string;
         };
+        /** AnalyticsBucketOut */
+        AnalyticsBucketOut: {
+            /** Assets */
+            assets: number;
+            /** Key */
+            key: string;
+            selection: components["schemas"]["SelectionRefOut"];
+            /** Value */
+            value: number;
+        };
+        /** AnalyticsCoverageOut */
+        AnalyticsCoverageOut: {
+            /** Measured */
+            measured: number;
+            /** Missing */
+            missing: number;
+            /** Stale */
+            stale: number;
+            /** Total */
+            total: number;
+        };
+        /** AnalyticsDenominatorOut */
+        AnalyticsDenominatorOut: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+        };
+        /**
+         * AnalyticsFiltersBody
+         * @description Narrow what is counted. An empty list does not filter.
+         */
+        AnalyticsFiltersBody: {
+            /**
+             * Classes
+             * @default []
+             */
+            classes: string[];
+            /**
+             * Geometry Kinds
+             * @default []
+             */
+            geometry_kinds: components["schemas"]["GeometryType"][];
+            /**
+             * Splits
+             * @default []
+             */
+            splits: ("train" | "val" | "test")[];
+        };
+        /**
+         * AnalyticsGroupBy
+         * @description The one dimension a metric's buckets are keyed by.
+         * @enum {string}
+         */
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split";
+        /** AnalyticsHistogramOut */
+        AnalyticsHistogramOut: {
+            /** Counts */
+            counts: number[];
+            /** Edges */
+            edges: number[];
+        };
+        /**
+         * AnalyticsMetric
+         * @description A metric in the analytics catalogue.
+         * @enum {string}
+         */
+        AnalyticsMetric: "class_counts" | "geometry_distribution" | "quality_issue_counts" | "diversity" | "split_leakage" | "disagreement" | "comparison";
+        /** AnalyticsMetricInfoOut */
+        AnalyticsMetricInfoOut: {
+            /** Available */
+            available: boolean;
+            /** Group By */
+            group_by: components["schemas"]["AnalyticsGroupBy"][];
+            name: components["schemas"]["AnalyticsMetric"];
+            /** Reason */
+            reason: string | null;
+            /** Unit */
+            unit: string;
+        };
+        /**
+         * AnalyticsMetricPage
+         * @description The analytics catalogue; an unavailable metric says why.
+         */
+        AnalyticsMetricPage: {
+            /** Items */
+            items: components["schemas"]["AnalyticsMetricInfoOut"][];
+            /** Total */
+            total: number;
+        };
+        /**
+         * AnalyticsMode
+         * @description `read` uses stored evidence only; `compute` may derive from it. Neither infers or writes.
+         * @enum {string}
+         */
+        AnalyticsMode: "read" | "compute";
+        /** AnalyticsProvenanceOut */
+        AnalyticsProvenanceOut: {
+            /** Algorithm */
+            algorithm: string;
+            /** Params Hash */
+            params_hash: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * AnalyticsQueryBody
+         * @description One metric over this scope. Read-only whatever the mode.
+         */
+        AnalyticsQueryBody: {
+            /**
+             * Bins
+             * @default 20
+             */
+            bins: number;
+            /** Cursor */
+            cursor?: string | null;
+            /**
+             * @default {
+             *       "classes": [],
+             *       "geometry_kinds": [],
+             *       "splits": []
+             *     }
+             */
+            filters: components["schemas"]["AnalyticsFiltersBody"];
+            group_by?: components["schemas"]["AnalyticsGroupBy"] | null;
+            /**
+             * Limit
+             * @default 50
+             */
+            limit: number;
+            metric: components["schemas"]["AnalyticsMetric"];
+            /** @default read */
+            mode: components["schemas"]["AnalyticsMode"];
+        };
+        /**
+         * AnalyticsResultOut
+         * @description What a query measured, over what, by which algorithm, and how completely.
+         */
+        AnalyticsResultOut: {
+            /** Buckets */
+            buckets: components["schemas"]["AnalyticsBucketOut"][];
+            coverage: components["schemas"]["AnalyticsCoverageOut"] | null;
+            denominator: components["schemas"]["AnalyticsDenominatorOut"] | null;
+            group_by: components["schemas"]["AnalyticsGroupBy"] | null;
+            histogram: components["schemas"]["AnalyticsHistogramOut"] | null;
+            metric: components["schemas"]["AnalyticsMetric"];
+            /** Next Cursor */
+            next_cursor: string | null;
+            provenance: components["schemas"]["AnalyticsProvenanceOut"] | null;
+            /** Reason */
+            reason: string | null;
+            /** Schema Version */
+            schema_version: number;
+            scope: components["schemas"]["AnalyticsScopeOut"];
+            selection: components["schemas"]["SelectionRefOut"] | null;
+            status: components["schemas"]["AnalyticsStatus"];
+            /** Unit */
+            unit: string | null;
+        };
+        /**
+         * AnalyticsScopeKind
+         * @description What an analytics query reads. `view` is reserved and refused.
+         * @enum {string}
+         */
+        AnalyticsScopeKind: "dataset" | "release" | "view";
+        /** AnalyticsScopeOut */
+        AnalyticsScopeOut: {
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /** Evidence Revision */
+            evidence_revision: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["AnalyticsScopeKind"];
+        };
+        /**
+         * AnalyticsStatus
+         * @description Whether a result could be measured; `unavailable` and `stale` carry a reason.
+         * @enum {string}
+         */
+        AnalyticsStatus: "available" | "unavailable" | "stale";
         /**
          * AnnotationCreate
          * @description One annotation to store, judged against the version its batch pinned.
@@ -8270,6 +8547,26 @@ export interface components {
              */
             track_id: string;
         };
+        /** OccurrenceRefOut */
+        OccurrenceRefOut: {
+            /**
+             * Asset Id
+             * Format: uuid
+             */
+            asset_id: string;
+            /** Occurrence Id */
+            occurrence_id: string | null;
+        };
+        /**
+         * OccurrenceRefPage
+         * @description Occurrences behind a selection, by asset then occurrence id.
+         */
+        OccurrenceRefPage: {
+            /** Items */
+            items: components["schemas"]["OccurrenceRefOut"][];
+            /** Total */
+            total: number;
+        };
         /**
          * OfferOut
          * @description One question a model answers: a task, the prompt it is asked with, its shapes.
@@ -10362,6 +10659,16 @@ export interface components {
             total: number;
         };
         /**
+         * SelectionRefOut
+         * @description Resolve at `GET /analytics/selections/{token}/occurrences`. Not an authorization.
+         */
+        SelectionRefOut: {
+            /** Assets */
+            assets: number;
+            /** Token */
+            token: string;
+        };
+        /**
          * SemanticEffect
          * @description What an augmentation does to what a label *means*, beyond where it is.
          *
@@ -11668,6 +11975,87 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_selection_occurrences: {
+        parameters: {
+            query?: {
+                /** @description How many occurrences to return. */
+                limit?: number;
+                /** @description How many items to skip. Counts from the start of the collection. */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OccurrenceRefPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_augmentation_operations: {
         parameters: {
             query?: never;
@@ -13177,6 +13565,153 @@ export interface operations {
             };
             /** @description No such resource */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    list_analytics_metrics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsMetricPage"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    query_dataset_analytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dataset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsQueryBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsResultOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The resource's state refuses this request */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -21611,6 +22146,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleaseOut"];
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description No such resource */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request payload is not processable */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unhandled server error, with an incident id */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The workspace is busy; retry after the header says */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    query_release_analytics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                release_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalyticsQueryBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalyticsResultOut"];
                 };
             };
             /** @description Missing or invalid bearer token */

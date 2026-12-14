@@ -16,10 +16,13 @@ tables the surfaces use, so it cannot drift from what they answer.
 The framework's own codes - `VALIDATION_ERROR`, `NOT_FOUND`, `METHOD_NOT_ALLOWED`, `UNAUTHORIZED`
 and `INTERNAL_ERROR` - are not raised by the kernel and are described in [api.md](api.md).
 
-193 codes, alphabetical.
+196 codes, alphabetical.
 
 | Code | Status | Meaning | Remedy | Retry with |
 | --- | --- | --- | --- | --- |
+| `ANALYTICS_SCOPE_UNSUPPORTED` | 422 | An analytics query names a scope kind that is reserved and not served yet (`view`). |  |  |
+| `ANALYTICS_SELECTION_STALE` | 409 | A selection token was minted at another evidence revision than its scope holds now. |  |  |
+| `ANALYTICS_TOKEN_INVALID` | 422 | An analytics selection token or cursor is malformed, tampered with, or not this query's. |  |  |
 | `ANNOTATION_ALREADY_OBSERVED` | 409 | Another observation already names that annotation. |  |  |
 | `ANNOTATION_GEOMETRY_OUT_OF_BOUNDS` | 422 | A spatial annotation has no overlap with its measured asset, or a mask is not its size. |  |  |
 | `ANNOTATION_NOT_AT_OCCURRENCE` | 422 | The annotation sits on an asset other than the one the occurrence decoded to. |  |  |
