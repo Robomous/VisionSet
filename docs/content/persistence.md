@@ -656,8 +656,9 @@ plug in and what it would have to provide:
 - **No file lifecycle.** Backup, the upgrade rehearsal on a copy, WAL and its sidecar files all
   assume the database is one file; a server engine needs its own answer to each.
 
-The [SQLite boundary](architecture/backend/sqlite-boundary.md) page inventories every SQLite-specific
-construct and the equivalents a second engine has not answered.
+The [SQLite boundary](architecture/backend/sqlite-boundary.md) page inventories the SQLite-specific
+constructs inside the adapters, the few that leak outside them, and the equivalents a second
+engine has not answered.
 
 A connection option - a URL, credentials, a server address - would be a separate decision about
 the public surface, not part of this boundary. Note that `SqliteMetadataStore.engine` is public

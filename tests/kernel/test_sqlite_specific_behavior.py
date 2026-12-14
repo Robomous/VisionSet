@@ -18,6 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy import Engine, Table, create_engine, insert, select
 from sqlalchemy.exc import IntegrityError
 
@@ -27,6 +28,9 @@ from visionset.kernel.adapters.sqlite_metadata_store import _is_one_of
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     PRE_LABEL_JOB_TYPE,
+    Annotation,
+    BboxGeometry,
+    ClassificationGeometry,
     GeometryType,
     OrphanGuard,
 )
@@ -291,6 +295,17 @@ def test_the_orphan_predicate_reads_the_geometry_type_and_the_class(engine: Engi
     assert _matching(engine, OrphanGuard(label_class="x", geometry=GeometryType.MASK)) == set()
 
 
+def test_the_geometry_type_is_compared_exactly_not_as_a_pattern(engine: Engine) -> None:
+    _labelled(engine, "box", {})
+    _labelled(engine, "upper", {}, {"type": "BBOX"})
+    _labelled(engine, "tag", {}, TAG)
+    _labelled(engine, "wildcard", {}, {"type": "classificationXtag"})
+    _labelled(engine, "prefix", {}, {"type": "bbox-extra"})
+    assert _matching(engine, OrphanGuard(label_class="x", geometry=GeometryType.BBOX)) == {"box"}
+    tag = OrphanGuard(label_class="x", geometry=GeometryType.CLASSIFICATION_TAG)
+    assert _matching(engine, tag) == {"tag"}
+
+
 ATTRIBUTE_CASES: dict[str, dict[str, Any]] = {
     "present-string": {"k": "red"},
     "missing": {},
@@ -302,8 +317,18 @@ ATTRIBUTE_CASES: dict[str, dict[str, Any]] = {
     "other-key": {"other": "red"},
     "quote-in-key": {'k"': "red"},
     "dotted-key": {"a.b": "red"},
+    "upper-key": {"K": "red"},
+    "upper-option": {"k": "RED"},
 }
-CARRIES_K = {"present-string", "null-value", "nested-object", "number", "boolean", "list"}
+CARRIES_K = {
+    "present-string",
+    "null-value",
+    "nested-object",
+    "number",
+    "boolean",
+    "list",
+    "upper-option",
+}
 
 
 @pytest.mark.parametrize(
@@ -399,6 +424,21 @@ def test_a_destroyed_table_page_is_found_by_the_full_and_the_quick_check(db_path
     archive = SqliteDatabaseArchive()
     assert archive.integrity(db_path) != "ok"
     assert archive.integrity(db_path, quick=True) != "ok"
+
+
+def test_an_index_that_disagrees_with_its_table_is_found_only_by_the_full_check(
+    db_path: Path,
+) -> None:
+    _populate(db_path)
+    with sqlite3.connect(db_path) as connection:
+        connection.execute("PRAGMA writable_schema = ON")
+        connection.execute(
+            "UPDATE sqlite_master SET sql = 'CREATE INDEX ix_annotation_label_class "
+            "ON annotation (provenance)' WHERE name = 'ix_annotation_label_class'"
+        )
+    archive = SqliteDatabaseArchive()
+    assert archive.integrity(db_path, quick=True) == "ok"
+    assert "missing from index" in archive.integrity(db_path)
 
 
 def test_a_file_that_is_not_a_database_is_reported_unreadable(tmp_path: Path) -> None:
@@ -506,3 +546,75 @@ def test_a_snapshot_refuses_to_overwrite_a_target_that_exists(
     target.write_bytes(b"")
     with pytest.raises(FileExistsError):
         SqliteDatabaseArchive().snapshot(db_path, target, where="backup", outside=True)
+
+
+# --- the SQL predicate and the Python guard agree -----------------------------
+
+
+def _domain(label: str, geometry: Any, attributes: dict[str, Any]) -> Annotation:
+    return Annotation(
+        asset_id=uuid4(),
+        label_class=label,
+        schema_version=1,
+        geometry=geometry,
+        attributes=attributes,
+        provenance="human",
+    )
+
+
+BOX_GEOMETRY = BboxGeometry(x=0, y=0, width=1, height=1)
+
+PARITY_ANNOTATIONS = [
+    _domain("x", BOX_GEOMETRY, {}),
+    _domain("x", BOX_GEOMETRY, {"k": "red"}),
+    _domain("x", BOX_GEOMETRY, {"k": "RED"}),
+    _domain("x", BOX_GEOMETRY, {"k": 1}),
+    _domain("x", BOX_GEOMETRY, {"k": 1.5}),
+    _domain("x", BOX_GEOMETRY, {"k": True}),
+    _domain("x", BOX_GEOMETRY, {"k": ""}),
+    _domain("x", BOX_GEOMETRY, {"other": "red"}),
+    _domain("x", BOX_GEOMETRY, {'k"': "red", "a.b": "red"}),
+    _domain("x", ClassificationGeometry(), {"k": "red"}),
+    _domain("x", ClassificationGeometry(), {}),
+    _domain("y", BOX_GEOMETRY, {"k": "red"}),
+]
+
+PARITY_GUARDS = [
+    OrphanGuard(label_class="x"),
+    OrphanGuard(label_class="x", geometry=GeometryType.BBOX),
+    OrphanGuard(label_class="x", geometry=GeometryType.CLASSIFICATION_TAG),
+    OrphanGuard(label_class="x", geometry=GeometryType.POLYGON),
+    OrphanGuard(label_class="x", attribute="k"),
+    OrphanGuard(label_class="x", attribute="k", option="red"),
+    OrphanGuard(label_class="x", attribute="k", option="1"),
+    OrphanGuard(label_class="x", attribute="k", option="true"),
+    OrphanGuard(label_class="x", attribute="k", option=""),
+    OrphanGuard(label_class="x", attribute="k", unset=True),
+    OrphanGuard(label_class="x", attribute='k"'),
+    OrphanGuard(label_class="x", attribute="a.b", option="red"),
+    OrphanGuard(label_class="x", geometry=GeometryType.BBOX, attribute="k", option="red"),
+    OrphanGuard(label_class="x", geometry=GeometryType.CLASSIFICATION_TAG, attribute="k"),
+    OrphanGuard(label_class="y", attribute="k", unset=True),
+]
+
+
+@pytest.mark.parametrize("guard", PARITY_GUARDS, ids=repr)
+def test_the_sql_predicate_selects_what_the_python_guard_matches(
+    engine: Engine, guard: OrphanGuard
+) -> None:
+    for position, annotation in enumerate(PARITY_ANNOTATIONS):
+        _annotation(
+            engine,
+            annotation.asset_id,
+            annotation.label_class,
+            annotation.geometry.model_dump(mode="json"),
+            attributes=annotation.attributes,
+            model_ref=str(position),
+        )
+    expected = {str(n) for n, a in enumerate(PARITY_ANNOTATIONS) if guard.matches(a)}
+    assert _matching(engine, guard) == expected
+
+
+def test_a_guard_for_an_unset_attribute_cannot_name_an_option() -> None:
+    with pytest.raises(ValidationError, match="cannot name an option"):
+        OrphanGuard(label_class="x", attribute="k", option="red", unset=True)
