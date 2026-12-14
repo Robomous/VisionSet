@@ -399,7 +399,9 @@ implementation beyond the contract above; each issue may meet a clause another w
     unknown revision at a known format, and a file without `alembic_version` stamped above L;
   - given a revision the packaged chain does not know, the runner surfaces Alembic's own error;
     classification (rule h) is what turns that into `WORKSPACE_SCHEMA_MISMATCH` before any write;
-  - a test that a table rebuild keeps the expression and partial indexes.
+  - a test that a table rebuild keeps the expression and partial indexes;
+  - the table above puts c2 before d, so a later build's file whose `workspace` no longer holds
+    exactly one row is refused as corrupt, not as too new. #1863 may revisit the order.
 - **#1863**
   - **open point:** a way to detect, on SQLite, that another process has the workspace open, so
     an upgrade can be refused `WORKSPACE_BUSY` before it writes; WAL readers do not block a

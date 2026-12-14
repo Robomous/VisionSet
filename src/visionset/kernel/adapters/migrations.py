@@ -75,10 +75,12 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Final
 from uuid import uuid4
 
 from sqlalchemy import Connection, inspect, literal_column, select, text
+from sqlalchemy.exc import NoSuchTableError, OperationalError
 from sqlalchemy.schema import CreateColumn, CreateIndex
 
 from visionset.kernel.adapters._legacy_tables import (
@@ -1187,3 +1189,75 @@ def verify_pre_baseline_conversion(
             f"({'; '.join(problems)}), so nothing was changed. Open it with the VisionSet "
             f"that wrote it"
         )
+
+
+# --- running the chain ---------------------------------------------------------
+
+
+def pending_legacy_steps(connection: Connection, stored: int | None) -> list[Migration]:
+    """The migrations a file stamped ``stored`` has not run yet, read before any of them runs."""
+    reached = BASELINE_VERSION if is_pre_baseline(connection, stored) else stored
+    return [migration for migration in MIGRATIONS if reached is None or migration.version > reached]
+
+
+def run_legacy_steps(connection: Connection, stored: int | None, db_path: Path | str) -> None:
+    """Run what a file stamped ``stored`` is missing, inside the caller's transaction.
+
+    Converts a 0.0.1b1 or 0.0.1b2 file first and verifies the conversion after the
+    chain. Writes no stamp: that is the caller's, in the same transaction.
+
+    Raises:
+        WorkspaceCorrupt: a 0.0.1b1 or 0.0.1b2 file is damaged.
+        WorkspaceSchemaMismatch: the file lacks a table or column the chain implies,
+            or a conversion did not carry it intact.
+    """
+    converting = is_pre_baseline(connection, stored)
+    pending = pending_legacy_steps(connection, stored)
+    before = convert_pre_baseline(connection) if converting else None
+    for migration in pending:
+        _run(migration, connection, stored, db_path)
+    if before is not None:
+        verify_pre_baseline_conversion(connection, before)
+
+
+def _run(
+    migration: Migration, connection: Connection, stored: int | None, db_path: Path | str
+) -> None:
+    """Run one migration, refusing a file that lacks a table or column the chain implies.
+
+    ``NoSuchTableError`` is not a ``DatabaseError``, so the store's translation would let
+    it out raw. Any other failure, and a missing name the file does have, is a fault of
+    the migration rather than of the file, and propagates as it is. The refusal rolls the
+    whole migration transaction back.
+    """
+    try:
+        migration.upgrade(connection)
+    except (NoSuchTableError, OperationalError) as exc:
+        missing = f"no such table: {exc}" if isinstance(exc, NoSuchTableError) else str(exc.orig)
+        if not _absent(connection, missing):
+            raise
+        raise WorkspaceSchemaMismatch(
+            f"{db_path} is stamped at format_version {stored}, but migration "
+            f"{migration.version} ({migration.name}) failed on it ({missing}), so it was "
+            f"written by a build that numbered its schema differently. Nothing was "
+            f"migrated: it still holds format_version {stored} and its data as they "
+            f"were. Keep using the VisionSet that wrote it, or create a new workspace "
+            f"and import the data again"
+        ) from exc
+
+
+def _absent(connection: Connection, message: str) -> bool:
+    """Whether ``message`` names a table or a declared column this file really lacks."""
+    kind, _, name = message.partition(": ")
+    inspector = inspect(connection)
+    if kind == "no such table":
+        return not inspector.has_table(name)
+    if kind != "no such column":
+        return False
+    table, _, column = name.rpartition(".")
+    return any(
+        inspector.has_table(declared)
+        and column not in {found["name"] for found in inspector.get_columns(declared)}
+        for declared, declaration in LEGACY.tables.items()
+        if column in declaration.columns and table in ("", declared)
+    )

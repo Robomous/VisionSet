@@ -91,6 +91,39 @@ def upgrade(connection: Connection, chain: RevisionChain) -> str | None:
     return head
 
 
+def stamp_baseline(connection: Connection, chain: RevisionChain) -> str:
+    """Record the chain's first revision on a file that already holds its schema.
+
+    Runs no revision: Alembic writes ``alembic_version`` and ``format_version`` follows it,
+    inside the caller's transaction. What the stamp vouches for is the caller's to have
+    verified first: the file is at the end of the legacy chain, its format_version L and
+    its schema generation L's. Nothing here checks either.
+
+    Raises:
+        RuntimeError: ``connection`` holds no SQLite transaction yet, the chain has other
+            than one base revision or no format for it, the file already has an
+            ``alembic_version`` table, or ``_visionset_meta`` does not hold exactly the
+            one row the stamp replaces.
+    """
+    _require_transaction(connection)
+    if _has_table(connection, "alembic_version"):
+        raise RuntimeError("the file already has alembic_version, so it is never restamped")
+    ids = connection.exec_driver_sql("SELECT id FROM _visionset_meta").scalars().all()
+    if ids != [1]:
+        raise RuntimeError(f"_visionset_meta holds rows {ids}, not the one row id = 1")
+    with as_file(chain.directory) as directory:
+        script = ScriptDirectory(directory, version_locations=[directory])
+        bases = script.get_bases()
+        if len(bases) != 1 or bases[0] not in chain.formats:
+            raise RuntimeError(f"the chain's base revisions {bases} are not one with a format")
+        (base,) = bases
+        MigrationContext.configure(connection, opts={"script": script}).stamp(script, base)
+    connection.exec_driver_sql(
+        "UPDATE _visionset_meta SET format_version = ? WHERE id = 1", (chain.formats[base],)
+    )
+    return base
+
+
 def _run(connection: Connection, chain: RevisionChain, root: object) -> str | None:
     with as_file(chain.directory) as directory:
         script = ScriptDirectory(directory, version_locations=[directory])
@@ -151,8 +184,12 @@ def _refusal(denied: list[str]) -> RuntimeError:
 
 
 def _has_meta_table(connection: Connection) -> bool:
+    return _has_table(connection, "_visionset_meta")
+
+
+def _has_table(connection: Connection, name: str) -> bool:
     found = connection.exec_driver_sql(
-        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_visionset_meta'"
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
     )
     return found.first() is not None
 

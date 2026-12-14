@@ -47,7 +47,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.engine import URL, CursorResult
-from sqlalchemy.exc import DatabaseError, IntegrityError, NoSuchTableError, OperationalError
+from sqlalchemy.exc import DatabaseError, IntegrityError, OperationalError
 from sqlalchemy.orm import Session, aliased
 
 from visionset.kernel.adapters import _mappers as m
@@ -55,13 +55,9 @@ from visionset.kernel.adapters import _tables as t
 from visionset.kernel.adapters._dialect import require as require_dialect
 from visionset.kernel.adapters._tables import META_TABLE, Base, MetaRow
 from visionset.kernel.adapters.migrations import (
-    BASELINE_VERSION,
     FORMAT_VERSION,
-    MIGRATIONS,
-    Migration,
-    convert_pre_baseline,
-    is_pre_baseline,
-    verify_pre_baseline_conversion,
+    pending_legacy_steps,
+    run_legacy_steps,
 )
 from visionset.kernel.adapters.storage_faults import disk_full, not_writable, storage_faults
 from visionset.kernel.domain import (
@@ -314,64 +310,16 @@ def _refuse_if_too_new(stored: int | None) -> None:
         )
 
 
-def _absent(connection: Connection, message: str) -> bool:
-    """Whether ``message`` names a table or a declared column this file really lacks."""
-    kind, _, name = message.partition(": ")
-    inspector = inspect(connection)
-    if kind == "no such table":
-        return not inspector.has_table(name)
-    if kind != "no such column":
-        return False
-    table, _, column = name.rpartition(".")
-    return any(
-        inspector.has_table(declared)
-        and column not in {found["name"] for found in inspector.get_columns(declared)}
-        for declared, declaration in Base.metadata.tables.items()
-        if column in declaration.columns and table in ("", declared)
-    )
-
-
-def _run(migration: Migration, connection: Connection, stored: int | None, db_path: Path) -> None:
-    """Run one migration, refusing a file that lacks a table or column the chain implies.
-
-    ``NoSuchTableError`` is not a ``DatabaseError``, so ``_readable`` would let it
-    out raw. Any other failure, and a missing name the file does have, is a fault
-    of the migration rather than of the file, and propagates as it is. The refusal
-    rolls the whole migration transaction back.
-    """
-    try:
-        migration.upgrade(connection)
-    except (NoSuchTableError, OperationalError) as exc:
-        missing = f"no such table: {exc}" if isinstance(exc, NoSuchTableError) else str(exc.orig)
-        if not _absent(connection, missing):
-            raise
-        raise WorkspaceSchemaMismatch(
-            f"{db_path} is stamped at format_version {stored}, but migration "
-            f"{migration.version} ({migration.name}) failed on it ({missing}), so it was "
-            f"written by a build that numbered its schema differently. Nothing was "
-            f"migrated: it still holds format_version {stored} and its data as they "
-            f"were. Keep using the VisionSet that wrote it, or create a new workspace "
-            f"and import the data again"
-        ) from exc
-
-
 def _upgrade(connection: Connection, db_path: Path) -> None:
     """Migrate the file behind ``connection`` and stamp it, in one transaction."""
     stored = _stored_format_version(connection)
     _refuse_if_too_new(stored)
-    converting = is_pre_baseline(connection, stored)
-    reached = BASELINE_VERSION if converting else stored
-    pending = [mig for mig in MIGRATIONS if reached is None or mig.version > reached]
-    if not pending:
+    if not pending_legacy_steps(connection, stored):
         return
     # pysqlite opens a transaction only before DML, so DDL would run in
     # autocommit and a failed migration could not roll its schema back.
     connection.exec_driver_sql("BEGIN")
-    before = convert_pre_baseline(connection) if converting else None
-    for migration in pending:
-        _run(migration, connection, stored, db_path)
-    if before is not None:
-        verify_pre_baseline_conversion(connection, before)
+    run_legacy_steps(connection, stored, db_path)
     _stamp(connection, FORMAT_VERSION)
 
 
