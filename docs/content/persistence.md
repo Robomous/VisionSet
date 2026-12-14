@@ -69,7 +69,7 @@ distinct, so a nullable column would let every image directory collide with noth
 an index is not a query, so no service gains a JSON path from it. That is also why neither it nor
 `uq_annotation_asset_classification`, which is partial, can use `checkfirst`: SQLAlchemy cannot
 *reflect* an index built from an expression or a predicate — see
-[Appending a migration](#appending-a-migration) for what a migration does instead.
+[The frozen legacy chain](#the-frozen-legacy-chain) for what a migration does instead.
 
 The two layers reach different distances on purpose. `COLLATE NOCASE` folds ASCII only;
 `WorkspaceService` compares with Unicode `casefold` over an NFC-normalized, stripped string.
@@ -478,23 +478,33 @@ column. Three things about it are deliberate:
 It runs on every open, fresh ones included, which is what makes a disagreement between
 reflection and `_tables` fail one named test rather than every workspace this build creates.
 
-### Appending a migration
+### The frozen legacy chain
 
-Append a `Migration` with the next version and an `upgrade` taking a live `Connection`.
-Never edit an existing migration - a workspace already stamped at that version will never
-run it again. `FORMAT_VERSION` is derived from the list, so it cannot drift.
+The `Migration` list is frozen at format 40. No entry is appended and none is edited - a
+workspace already stamped at a version never runs it again. Every schema change after that is
+an Alembic revision after the baseline revision, which maps to format 41 and builds exactly the
+schema the frozen chain ends at; the decision record
+[A workspace database has one revision and one format](architecture/decisions/a-workspace-database-has-one-revision-and-one-format.md)
+is the contract. The revision chain ships with the package, but opening a workspace still runs
+only the legacy chain: wiring the revisions into `initialize()` comes in later issues of the
+epic [#1858](https://github.com/Robomous/VisionSet/issues/1858). `FORMAT_VERSION` is derived
+from the list, so it cannot drift.
 
-Four rules govern every entry after the baseline, and none of them applies to the baseline
-itself — which is why they are written down here rather than left in the history of the
-deleted code:
+The legacy migrations build their schema from `_legacy_tables`, a frozen copy of what
+`_tables` declared at format 40, never from `_tables` itself; a test pins the DDL that copy
+compiles to, and an import contract keeps the chain away from `_tables` and the mappers.
 
-**It must be idempotent.** Migration 1 is `create_all` of *today's* metadata, not a frozen
-snapshot: adding a table, column or index to `_tables` retroactively changes what a fresh
-database gets. So a later migration exists only for already-stamped databases, and yet it
-still runs against the fresh one that already carries its change. Share the one schema
-object with `_tables` rather than repeating the DDL - `checkfirst=True` on a `Table` or an
-`Index`, an inspector check for a column (SQLite has no `ADD COLUMN IF NOT EXISTS`), and
-`CreateColumn` / `CreateIndex` to compile the DDL from the object itself.
+Four rules governed every entry after the baseline while the chain grew, and none of them
+applies to the baseline itself. They are written down here because they explain the code that
+stays:
+
+**It must be idempotent.** Migration 1 is `create_all` of the whole frozen metadata, so a
+fresh database already holds what every later migration adds. A later migration exists only
+for already-stamped databases, and yet it still runs against the fresh one that already
+carries its change. Each one shares the one schema object with `_legacy_tables` rather than
+repeating the DDL - `checkfirst=True` on a `Table` or an `Index`, an inspector check for a
+column (SQLite has no `ADD COLUMN IF NOT EXISTS`), and `CreateColumn` / `CreateIndex` to
+compile the DDL from the object itself.
 
 **SQLAlchemy cannot reflect a partial or expression-based index**, so `checkfirst` reports
 one absent and re-issues a `CREATE` that then fails on every fresh database. Those ask
@@ -527,7 +537,7 @@ belongs to `WorkspaceService`; see [workspaces.md](workspaces.md).
 ### What the tests still guard
 
 `tests/kernel/test_migrations.py` kept the machinery and dropped the per-generation cases.
-What remains is what a second migration will be judged against:
+What remains is what the frozen chain is still judged against:
 
 - `_schema()`, which normalizes every `CREATE` statement SQLite has on file. This is the
   comparison that caught a column declared in the wrong position, and it is the piece that
