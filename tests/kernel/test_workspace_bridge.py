@@ -448,6 +448,18 @@ def test_the_bridge_needs_the_callers_begin(tmp_path: Path) -> None:
     assert _files(path) == before
 
 
+def test_the_bridge_refuses_a_begin_sqlalchemy_reports_but_sqlite_never_issued(
+    tmp_path: Path,
+) -> None:
+    path = _released(tmp_path, "v0.2.0")
+    before = _files(path)
+    with _connected(path, begin="SELECT 1") as connection:
+        assert connection.in_transaction() and not _driver(connection).in_transaction
+        with pytest.raises(RuntimeError, match="begin a transaction on the connection first"):
+            upgrade_workspace(connection, packaged_chain())
+    assert _files(path) == before
+
+
 def test_the_bridge_refuses_a_connection_without_foreign_keys(tmp_path: Path) -> None:
     path = _released(tmp_path, "v0.1.0")
     before = _files(path)
@@ -531,6 +543,30 @@ _MISMATCHES = {
             "name VARCHAR COLLATE NOCASE NOT NULL CHECK (length(name) < 0)",
         ),
         "the definition of table 'project' differs",
+    ),
+    "a foreign key without its cascade": (
+        _rewritten(
+            "project",
+            "REFERENCES workspace (id) ON DELETE CASCADE",
+            "REFERENCES workspace (id)",
+        ),
+        "the foreign keys of table 'project' differs",
+    ),
+    "two columns swapped": (
+        _rewritten(
+            "project",
+            "description VARCHAR, \n\tcreated_at VARCHAR,",
+            "created_at VARCHAR, \n\tdescription VARCHAR,",
+        ),
+        "the column order of table 'project' differs",
+    ),
+    "a key index with another collation": (
+        _rewritten("project", "PRIMARY KEY (id)", "PRIMARY KEY (id COLLATE NOCASE)"),
+        "index 'sqlite_autoindex_project_1' of table 'project' differs",
+    ),
+    "a key index in another direction": (
+        _rewritten("project", "PRIMARY KEY (id)", "PRIMARY KEY (id DESC)"),
+        "index 'sqlite_autoindex_project_1' of table 'project' differs",
     ),
     "a table whose name holds a quote": (
         """CREATE TABLE "a'b" (id INTEGER); CREATE INDEX "i'x" ON "a'b" (id);""",
