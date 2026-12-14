@@ -277,6 +277,15 @@ from visionset.kernel.domain.example_bank import (
     bank_entry_order,
     example_bank_revision,
 )
+from visionset.kernel.domain.example_suggestion import (
+    MAXIMUM_SUGGESTION_CANDIDATES,
+    SCORE_DIGITS,
+    SUGGESTION_AGGREGATION,
+    ExampleSuggestion,
+    ExampleSuggestions,
+    SuggestionCounts,
+    SuggestionEvidence,
+)
 from visionset.kernel.domain.export_budget import (
     DEFAULT_EXPORT_BUDGET,
     DEFAULT_EXPORT_MAX_BYTES,
@@ -1581,6 +1590,13 @@ __all__ = [
     "ExampleBankEntry",
     "bank_entry_order",
     "example_bank_revision",
+    "MAXIMUM_SUGGESTION_CANDIDATES",
+    "SCORE_DIGITS",
+    "SUGGESTION_AGGREGATION",
+    "ExampleSuggestion",
+    "ExampleSuggestions",
+    "SuggestionCounts",
+    "SuggestionEvidence",
     "AnnotationExample",
     "ExampleChange",
     "ExampleChangeKind",
