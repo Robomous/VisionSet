@@ -297,7 +297,7 @@ def _catalog(driver: sqlite3.Connection) -> _Catalog:
 
 def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
     indexes = {}
-    for row in driver.execute(f"PRAGMA index_list('{table}')"):
+    for row in driver.execute(f"PRAGMA index_list({_quoted(table)})"):
         (sql,) = driver.execute(
             "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?", (row[1],)
         ).fetchone() or (None,)
@@ -306,14 +306,14 @@ def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
             row[3],
             row[4],
             None if sql is None else " ".join(sql.split()),
-            tuple(driver.execute(f"PRAGMA index_xinfo('{row[1]}')")),
+            tuple(driver.execute(f"PRAGMA index_xinfo({_quoted(row[1])})")),
         )
-    columns = driver.execute(f"PRAGMA table_xinfo('{table}')").fetchall()
+    columns = driver.execute(f"PRAGMA table_xinfo({_quoted(table)})").fetchall()
     return {
         "columns": {row[1]: row[1:] for row in columns},
         "order": tuple(row[1] for row in columns),
         "foreign keys": sorted(
-            row[2:] for row in driver.execute(f"PRAGMA foreign_key_list('{table}')")
+            row[2:] for row in driver.execute(f"PRAGMA foreign_key_list({_quoted(table)})")
         ),
         "indexes": indexes,
     }
@@ -369,7 +369,11 @@ def _refused(
 
 
 def _columns(connection: Connection, table: str) -> set[str]:
-    return {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info('{table}')")}
+    return {row[1] for row in connection.exec_driver_sql(f"PRAGMA table_info({_quoted(table)})")}
+
+
+def _quoted(identifier: str) -> str:
+    return '"' + identifier.replace('"', '""') + '"'
 
 
 def _where(connection: Connection) -> Path | str:

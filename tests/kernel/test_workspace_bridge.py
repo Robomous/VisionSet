@@ -532,6 +532,14 @@ _MISMATCHES = {
         ),
         "the definition of table 'project' differs",
     ),
+    "a table whose name holds a quote": (
+        """CREATE TABLE "a'b" (id INTEGER); CREATE INDEX "i'x" ON "a'b" (id);""",
+        """table "a'b" is not part of it""",
+    ),
+    "a table whose name holds a double quote": (
+        'CREATE TABLE "a""b" (id INTEGER);',
+        """table 'a"b' is not part of it""",
+    ),
 }
 
 
