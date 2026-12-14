@@ -20,6 +20,7 @@ from visionset.kernel.domain import (
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
     ANALYTICS_MIN_BINS,
+    AnalyticsEmbeddingModel,
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsMetric,
@@ -30,10 +31,12 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    EmbeddingModel,
     GeometryType,
     OccurrencePage,
     SplitFold,
 )
+from visionset.server.embedding_models import EmbeddingModelOut
 from visionset.server.models import WIRE_TEXT_MAX_LENGTH
 from visionset.server.page import Page
 
@@ -62,8 +65,13 @@ class AnalyticsQueryBody(BaseModel):
     limit: int = Field(default=ANALYTICS_DEFAULT_LIMIT, ge=1, le=ANALYTICS_MAX_LIMIT)
     cursor: str | None = None
     mode: AnalyticsMode = AnalyticsMode.READ
+    #: The vectors `diversity` and `split_leakage` compare: `curated`, the model
+    #: `GET /datasets/{dataset_id}/embeddings` judges. Omitted, no vector is read.
+    embedding_model: AnalyticsEmbeddingModel | None = None
 
-    def to_query(self, kind: AnalyticsScopeKind, scope_id: UUID) -> AnalyticsQuery:
+    def to_query(
+        self, kind: AnalyticsScopeKind, scope_id: UUID, model: EmbeddingModel | None = None
+    ) -> AnalyticsQuery:
         return AnalyticsQuery(
             scope=AnalyticsScopeRef(kind=kind, id=scope_id),
             metric=self.metric,
@@ -73,6 +81,7 @@ class AnalyticsQueryBody(BaseModel):
             limit=self.limit,
             cursor=self.cursor,
             mode=self.mode,
+            embedding_model=model,
         )
 
 
@@ -115,6 +124,8 @@ class AnalyticsProvenanceOut(BaseModel):
     algorithm: str
     version: int
     params_hash: str
+    thresholds: dict[str, float] | None
+    embedding_model: EmbeddingModelOut | None
 
 
 class AnalyticsHistogramOut(BaseModel):

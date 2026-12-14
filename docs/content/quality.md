@@ -189,8 +189,9 @@ Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the 
 ### What image signals cannot tell you
 
 - **Embedding outliers are not available.** Finding images unlike the rest of a dataset needs image
-  embeddings. VisionSet stores them (#1769) but no outlier or near-duplicate diagnostic reads them
-  yet (#1723), and no signal stands in for one.
+  embeddings. VisionSet stores them (#1769) but no outlier diagnostic reads them yet (#1723), and
+  no signal stands in for one. Near-duplicate groups of stored vectors are the analytics
+  [`diversity`](analytics.md#a-result) metric, not a signal.
 - **Whether a signal matters.** A threshold is a number, not a judgment about the task.
 - **Local defects.** Every measurement is over the whole image, so a sharp background behind a
   blurred subject reads as sharp.
@@ -414,7 +415,8 @@ not mean the labels are right or the dataset is fit to use.
 
 - **Whether a label is correct.** A box on the wrong object, or the wrong class, is schema-valid.
 - **Near-duplicates and leakage nobody declared.** Only identical bytes are compared, and the split
-  report only keeps declared groups together.
+  report only keeps declared groups together. The analytics [`diversity` and
+  `split_leakage`](analytics.md#a-result) metrics compare stored embedding vectors when asked to.
 - **Label noise and inconsistency** between annotators.
 - **Privacy, licensing or safety of the content.**
 - **Whether the dataset covers the real world.** Class counts show what is labeled, not what is

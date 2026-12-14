@@ -17,6 +17,7 @@ from typing_extensions import TypedDict
 from visionset.kernel import domain
 from visionset.kernel.domain import ANALYTICS_MAX_LIMIT
 from visionset.wire._moment import moment
+from visionset.wire.shapes import EmbeddingModelIdentity
 
 closed = with_config(ConfigDict(extra="forbid"))
 
@@ -63,6 +64,8 @@ class AnalyticsProvenance(TypedDict):
     algorithm: str
     version: int
     params_hash: str
+    thresholds: dict[str, float] | None
+    embedding_model: EmbeddingModelIdentity | None
 
 
 @closed
@@ -198,6 +201,14 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
             "algorithm": provenance.algorithm,
             "version": provenance.version,
             "params_hash": provenance.params_hash,
+            "thresholds": None if provenance.thresholds is None else dict(provenance.thresholds),
+            "embedding_model": None
+            if provenance.embedding_model is None
+            else {
+                "model_id": provenance.embedding_model.model_id,
+                "revision": provenance.embedding_model.revision,
+                "preprocessing_hash": provenance.embedding_model.preprocessing_hash,
+            },
         },
         "buckets": [bucket(one) for one in value.buckets],
         "histogram": None

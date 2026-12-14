@@ -45,6 +45,9 @@ def test_the_catalogue_lists_every_metric(client: TestClient, dataset: str) -> N
         "image_dimensions",
         "object_count_histogram",
         "spatial_distribution",
+        "quality_issue_counts",
+        "split_leakage",
+        "diversity",
     }
     assert served == {metric.value: metric.value in built for metric in AnalyticsMetric}
     assert client.get(f"/datasets/{uuid4()}/analytics/metrics").json()["code"] == (
@@ -78,7 +81,7 @@ def test_a_release_query_and_unavailable_metrics(client: TestClient, dataset: st
     counted = client.post(f"/releases/{release}/analytics/query", json={"metric": "class_counts"})
     assert counted.json()["scope"]["evidence_revision"] == release
     assert [b["key"] for b in counted.json()["buckets"]] == ["sign"]
-    later = client.post(f"/releases/{release}/analytics/query", json={"metric": "diversity"})
+    later = client.post(f"/releases/{release}/analytics/query", json={"metric": "disagreement"})
     assert later.status_code == 200
     assert later.json()["status"] == "unavailable" and later.json()["reason"]
     missing = client.post(f"/releases/{uuid4()}/analytics/query", json={"metric": "class_counts"})

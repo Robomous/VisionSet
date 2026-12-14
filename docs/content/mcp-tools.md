@@ -101,7 +101,7 @@ error envelope, and the three gate words.
 | `get_image_signals` | `project`, `min_short_edge`?, `max_aspect_ratio`?, `min_sharpness`?, `min_brightness`?, `max_brightness`?, `max_clipped_fraction`?, `min_contrast`? | Measure blur, exposure and resolution of every image in a project's dataset. |
 | `get_suspect_annotations` | `project`, `predictions`?, `min_confidence`?, `match_iou`?, `geometry_iou`?, `duplicate_iou`? | Rank a project's reviewed dataset labels by evidence that they may be wrong. |
 | `list_analytics_metrics` | `project`, `tag`? | List every analytics metric: its unit, its groupings, and whether this build computes it. |
-| `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
+| `query_analytics` | `project`, `metric`, `tag`?, `classes`?, `geometry_kinds`?, `splits`?, `group_by`?, `bins`?, `limit`?, `cursor`?, `mode`?, `embedding_model`? | Measure one metric over a project's dataset trunk, or over a release with `tag`. |
 | `list_selection_occurrences` | `token`, `limit`?, `offset`? | List the asset and frame-occurrence ids behind a selection, by asset then occurrence. |
 | `publish_release` | `project`, `tag`, `split`?, `allow_unreviewed`?, `exclude_estimated_depth`? | Freeze the project's dataset as an immutable, tagged release. |
 | `list_releases` | `project` | List a project's releases, newest last, with everything each one publishes. |

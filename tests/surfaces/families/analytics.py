@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from typing import Any, Final
 from uuid import uuid4
 
@@ -25,6 +26,7 @@ from tests.surfaces._scenario import ALL, Scenario
 from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
 from tests.surfaces._world import TAG, World
 
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_TOKEN_LENGTH,
@@ -37,10 +39,15 @@ from visionset.kernel.domain import (
     Annotation,
     BboxGeometry,
     ClassificationGeometry,
+    EmbeddingRequest,
+    EmbeddingResult,
+    EmbeddingSubject,
+    EmbeddingVector,
     LabelClass,
     PolygonGeometry,
     SelectionPayload,
     SplitRecipe,
+    asset_embedding_key,
     decode_token,
     encode_token,
     selection_token,
@@ -51,6 +58,7 @@ from visionset.kernel.services import (
     AnnotationService,
     BatchService,
     DatasetService,
+    EmbeddingService,
     IngestService,
     JobService,
     ProjectService,
@@ -134,6 +142,48 @@ def composed(world: World) -> None:
         )
 
 
+class _Chosen:
+    """Answers each asset key its chosen vector."""
+
+    def __init__(self, by_key: dict[str, list[float]]) -> None:
+        self.by_key = by_key
+
+    def embed(self, request: EmbeddingRequest) -> Iterator[EmbeddingResult]:
+        for key in request.expected_keys():
+            yield EmbeddingResult(key, EmbeddingVector.of(self.by_key[key]))
+
+
+def seeded_with_vectors(world: World) -> None:
+    """`seeded`, but the release is cut train and test, and each asset holds a vector under the
+    curated model: one asset in each fold near-duplicates, the third apart from both."""
+    assert world.dataset_id is not None
+    with WorkspaceService.open(world.root) as workspace:
+        releases = ReleaseService(workspace)
+        release = releases.publish(
+            world.dataset_id, TAG, split=SplitRecipe(train=0.5, val=0.0, test=0.5)
+        )
+        world.release_id = release.id
+        cut = releases.assignment(release.id)
+        assert cut.train and cut.test, cut
+        near, near_too = cut.train[0], cut.test[0]
+        with workspace.unit_of_work() as uow:
+            for asset_id in world.assets[:2]:
+                uow.annotations.add(_polygon(asset_id))
+            hashes = {asset_id: uow.assets.get(asset_id).content_hash for asset_id in world.assets}
+        model = workspace_embedder(workspace).model
+        chosen = {near: [1.0, 0.0, 0.0, 0.0], near_too: [0.99, 0.05, 0.0, 0.0]}
+        by_key = {
+            asset_embedding_key(hashes[asset_id], model): chosen.get(asset_id, [0.0, 1.0, 0.0, 0.0])
+            for asset_id in world.assets
+        }
+        EmbeddingService(workspace).embed(
+            world.project_id,
+            [EmbeddingSubject.of_asset(asset_id) for asset_id in world.assets],
+            model,
+            _Chosen(by_key),
+        )
+
+
 def seeded_with_another_dataset(world: World) -> None:
     """`seeded`, and a second project whose promoted trunk has a `lane` and a `sign`."""
     seeded(world)
@@ -163,10 +213,13 @@ def seeded_with_another_dataset(world: World) -> None:
 
 
 def _revision(kind: str, value: str) -> str:
+    value, plus, vectors = value.partition("+")
+    if plus:
+        assert _DIGEST.fullmatch(vectors), vectors
     if kind == "dataset":
         assert _DIGEST.fullmatch(value), value
-        return "<revision>"
-    return value
+        value = "<revision>"
+    return f"{value}+<vectors>" if plus else value
 
 
 def _decoded(surface: Any, token: str | None) -> Any:
@@ -176,6 +229,10 @@ def _decoded(surface: Any, token: str | None) -> Any:
     assert isinstance(document, dict), token
     if "kind" in document:
         document["revision"] = _revision(document["kind"], document["revision"])
+        if "vectors" in document:
+            # The vectors digest names each asset by its per-workspace id.
+            assert _DIGEST.fullmatch(document["vectors"]), document
+            document["vectors"] = "<vectors>"
     else:
         # A cursor's `params` digests its scope's id as well as its knobs.
         document.update(revision="<revision>", params="<params>")
@@ -342,8 +399,11 @@ def _filters(knobs: dict[str, Any]) -> dict[str, Any]:
     return {k: knobs[k] for k in ("classes", "geometry_kinds", "splits") if k in knobs}
 
 
+_BODY_KEYS: Final = ("metric", "group_by", "bins", "limit", "mode", "embedding_model")
+
+
 def _body(knobs: dict[str, Any]) -> dict[str, Any]:
-    body = {k: v for k, v in knobs.items() if k in ("metric", "group_by", "bins", "limit", "mode")}
+    body = {k: v for k, v in knobs.items() if k in _BODY_KEYS}
     if knobs.get("cursor") is not None:
         body["cursor"] = knobs["cursor"]
     filters = _filters(knobs)
@@ -370,13 +430,20 @@ class SdkVerbs(_Analytics):
         )
 
     def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
-        def act(service: AnalyticsService) -> Any:
-            query = AnalyticsQuery.model_validate(
-                {"scope": _sdk_scope(self.world, scope), **_body(knobs)}
-            )
-            return plain(wire_analytics.result(service.query(query)))
+        def guarded(workspace: WorkspaceService) -> Outcome:
+            body = _body(knobs)
+            if body.get("embedding_model") == "curated":
+                body["embedding_model"] = workspace_embedder(workspace).model
+            try:
+                query = AnalyticsQuery.model_validate(
+                    {"scope": _sdk_scope(self.world, scope), **body}
+                )
+                found = AnalyticsService(workspace).query(query)
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+            return {"body": plain(wire_analytics.result(found))}
 
-        return self._an_sdk(act)
+        return self._try(guarded)
 
     def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
         window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
@@ -445,6 +512,7 @@ class CliVerbs(_Analytics):
             ("bins", "--bins"),
             ("limit", "--limit"),
             ("mode", "--mode"),
+            ("embedding_model", "--model"),
         ):
             if key in knobs:
                 argv += [flag, str(knobs[key])]
@@ -670,8 +738,16 @@ SCENARIOS: tuple[Scenario, ...] = (
     _query("analytics-filtered", classes=["lane"], geometry_kinds=["polygon"]),
     _query("analytics-first-page", limit=1),
     _query("analytics-next-page", limit=1, cursor="next"),
-    _query("analytics-unavailable-metric", metric="diversity"),
+    _query("analytics-unavailable-metric", metric="disagreement"),
+    _query("analytics-diversity-needs-a-model", metric="diversity"),
+    _query(
+        "analytics-diversity-of-the-curated-model", metric="diversity", embedding_model="curated"
+    ),
+    _query("analytics-unknown-embedding-model", "VALIDATION_ERROR", embedding_model="mine"),
     _query("analytics-split-over-a-trunk-is-unavailable", group_by="split"),
+    _query("analytics-quality-issues", metric="quality_issue_counts", mode="compute"),
+    _query("analytics-quality-issues-need-compute", metric="quality_issue_counts"),
+    _query("analytics-leakage-over-a-trunk-is-unavailable", metric="split_leakage"),
     _query("analytics-stale-cursor", "ANALYTICS_SELECTION_STALE", limit=1, cursor="stale"),
     _query("analytics-garbage-cursor", "ANALYTICS_TOKEN_INVALID", cursor="garbage"),
     _query("analytics-overlong-cursor", "ANALYTICS_TOKEN_INVALID", cursor="long"),
@@ -698,6 +774,46 @@ SCENARIOS: tuple[Scenario, ...] = (
         {**_COUNTS, "group_by": "split"},
         ALL,
         prepare=seeded,
+    ),
+    Scenario(
+        "analytics-release-split-leakage",
+        "promoted",
+        "analytics_query_release",
+        {"metric": "split_leakage"},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-release-leakage-with-the-curated-model",
+        "promoted",
+        "analytics_query_release",
+        {"metric": "split_leakage", "embedding_model": "curated"},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-diversity-over-stored-vectors",
+        "promoted",
+        "analytics_query",
+        {"metric": "diversity", "embedding_model": "curated"},
+        ALL,
+        prepare=seeded_with_vectors,
+    ),
+    Scenario(
+        "analytics-release-diversity-over-stored-vectors",
+        "promoted",
+        "analytics_query_release",
+        {"metric": "diversity", "embedding_model": "curated"},
+        ALL,
+        prepare=seeded_with_vectors,
+    ),
+    Scenario(
+        "analytics-release-leakage-over-stored-vectors",
+        "promoted",
+        "analytics_query_release",
+        {"metric": "split_leakage", "embedding_model": "curated"},
+        ALL,
+        prepare=seeded_with_vectors,
     ),
     Scenario(
         "analytics-release-unavailable-metric",
