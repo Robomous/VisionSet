@@ -1,7 +1,8 @@
 """The baseline: every table and index of the final legacy generation, from its own text.
 
 Each statement is the ``CREATE`` text SQLite stored for a database the legacy chain
-built to its last generation, so a fresh file and a legacy one hold the same schema.
+built to its last generation, with only its whitespace re-wrapped, so a fresh file and a
+legacy one hold the same schema up to whitespace, which is what the comparison test checks.
 The format marker's table is the adapter's, as the version table is Alembic's.
 """
 
