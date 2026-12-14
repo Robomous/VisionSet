@@ -123,7 +123,7 @@ def test_a_fresh_database_is_created_at_the_current_generation(tmp_path: Path) -
 
 
 def test_the_baseline_creates_every_table_the_row_classes_declare(tmp_path: Path) -> None:
-    """``_tables`` is generation 1, so nothing may be declared and not created."""
+    """The baseline must create every table ``_tables`` declares."""
     store = SqliteMetadataStore(tmp_path / "visionset.db")
     store.initialize()
     with store.engine.connect() as connection:
@@ -197,8 +197,8 @@ def _at_generation_one(path: Path) -> None:
 
     **Not by walking a current file backwards** — there are no downgrade paths
     and inventing one here would be inventing the thing under test. It creates
-    the tables from today's metadata and then *drops the columns the later
-    migrations add*, which is what a generation-1 file genuinely lacked, and
+    the tables from the frozen ``_legacy_tables`` metadata and then *drops the
+    columns the later migrations add*, which is what a generation-1 file lacked, and
     re-stamps the version to match. Dropping is safe for exactly the reason the
     columns are the shape they are: none carries a foreign key, and SQLite
     refuses to drop one that does. Migration 16 reshaped an index rather than
@@ -1058,7 +1058,7 @@ def test_the_newest_columns_are_declared_last_on_their_row_class(
     With one baseline there is no migrated file to compare against, and this is
     deliberately the weaker claim: it pins the *declared* tail and asserts the
     baseline puts it on disk in that order. A tautology today — ``create_all``
-    emits declared order — and not one tomorrow, because the moment a migration
+    emits declared order — and not one tomorrow, because the moment a revision
     appends a column to one of these tables, a reordering silently splits the two
     creation paths and there would be nothing on record saying which order was
     right. This is that record.
@@ -1300,7 +1300,7 @@ def test_the_backfill_leaves_an_ambiguous_label_alone_rather_than_guessing(tmp_p
 def test_a_second_run_does_not_overwrite_an_attribution_already_there(tmp_path: Path) -> None:
     """The ``job_id IS NULL`` guard, which is what makes re-running safe.
 
-    Migration 1 is ``create_all`` of *today's* metadata, so a fresh database
+    Migration 1 is ``create_all`` of the frozen metadata, so a fresh database
     already carries the column and then runs this migration anyway — and a
     service may have written a value the migration must not touch.
     """

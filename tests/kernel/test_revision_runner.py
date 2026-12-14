@@ -16,7 +16,7 @@ from visionset.kernel.adapters import revisions
 from visionset.kernel.adapters._tables import MetaRow
 from visionset.kernel.adapters.revision_runner import RevisionChain, packaged_chain, upgrade
 
-_STAMP = 7
+_UNSTAMPED: list[int] = []
 
 
 @pytest.fixture
@@ -24,7 +24,6 @@ def engine(tmp_path: Path) -> Iterator[Engine]:
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     with engine.begin() as connection:
         MetaRow.__table__.create(connection)
-        connection.execute(text(f"INSERT INTO _visionset_meta VALUES (1, {_STAMP})"))
     yield engine
     engine.dispose()
 
@@ -42,21 +41,21 @@ def _driver(connection: Connection) -> sqlite3.Connection:
     return cast(sqlite3.Connection, connection.connection.dbapi_connection)
 
 
-def _markers(connection: Connection) -> tuple[list[str] | None, int]:
+def _markers(connection: Connection) -> tuple[list[str] | None, list[int]]:
     names = inspect(connection).get_table_names()
     revision = (
         list(connection.execute(text("SELECT version_num FROM alembic_version")).scalars())
         if "alembic_version" in names
         else None
     )
-    stamp = connection.execute(text("SELECT format_version FROM _visionset_meta")).scalar_one()
-    return revision, stamp
+    stamps = connection.execute(text("SELECT format_version FROM _visionset_meta")).scalars()
+    return revision, list(stamps)
 
 
-def _committed(engine: Engine) -> tuple[list[str] | None, int, bool]:
+def _committed(engine: Engine) -> tuple[list[str] | None, list[int], bool]:
     with engine.connect() as connection:
-        revision, stamp = _markers(connection)
-        return revision, stamp, inspect(connection).has_table("widget")
+        revision, stamps = _markers(connection)
+        return revision, stamps, inspect(connection).has_table("widget")
 
 
 def test_pending_revisions_run_in_the_callers_transaction(engine: Engine, tmp_path: Path) -> None:
@@ -65,13 +64,13 @@ def test_pending_revisions_run_in_the_callers_transaction(engine: Engine, tmp_pa
         assert upgrade(connection, _chain(tmp_path)) == "t2"
 
         assert connection.in_transaction() and _driver(connection).in_transaction
-        assert _markers(connection) == (["t2"], FORMATS["t2"])
+        assert _markers(connection) == (["t2"], [FORMATS["t2"]])
         columns = {column["name"] for column in inspect(connection).get_columns("widget")}
         assert columns == {"id", "name", "size"}
-        assert _committed(engine) == (None, _STAMP, False)
+        assert _committed(engine) == (None, _UNSTAMPED, False)
 
         connection.rollback()
-    assert _committed(engine) == (None, _STAMP, False)
+    assert _committed(engine) == (None, _UNSTAMPED, False)
 
 
 def test_the_callers_commit_keeps_every_revision_and_both_markers(
@@ -81,7 +80,7 @@ def test_the_callers_commit_keeps_every_revision_and_both_markers(
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         upgrade(connection, _chain(tmp_path))
         connection.commit()
-    assert _committed(engine) == (["t2"], FORMATS["t2"], True)
+    assert _committed(engine) == (["t2"], [FORMATS["t2"]], True)
 
 
 def test_a_failing_second_revision_rolls_back_the_first_and_both_markers(
@@ -91,9 +90,9 @@ def test_a_failing_second_revision_rolls_back_the_first_and_both_markers(
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         with pytest.raises(IntegrityError):
             upgrade(connection, _chain(tmp_path, failing_second=True))
-        assert _markers(connection) == (["t1"], FORMATS["t1"])
+        assert _markers(connection) == (["t1"], [FORMATS["t1"]])
         connection.rollback()
-    assert _committed(engine) == (None, _STAMP, False)
+    assert _committed(engine) == (None, _UNSTAMPED, False)
 
 
 def test_only_the_pending_revisions_run(engine: Engine, tmp_path: Path) -> None:
@@ -101,7 +100,7 @@ def test_only_the_pending_revisions_run(engine: Engine, tmp_path: Path) -> None:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         upgrade(connection, _chain(tmp_path, through=1))
         connection.commit()
-    assert _committed(engine) == (["t1"], FORMATS["t1"], True)
+    assert _committed(engine) == (["t1"], [FORMATS["t1"]], True)
 
     with engine.connect() as connection:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
@@ -109,7 +108,7 @@ def test_only_the_pending_revisions_run(engine: Engine, tmp_path: Path) -> None:
         rows = connection.execute(text("SELECT id, name, size FROM widget")).all()
         assert [tuple(row) for row in rows] == [(1, "first", None)]
         connection.commit()
-    assert _committed(engine) == (["t2"], FORMATS["t2"], True)
+    assert _committed(engine) == (["t2"], [FORMATS["t2"]], True)
 
 
 def test_nothing_pending_writes_nothing(engine: Engine, tmp_path: Path) -> None:
@@ -138,7 +137,7 @@ def test_a_connection_without_the_callers_begin_is_refused(
             assert connection.in_transaction() and not _driver(connection).in_transaction
         with pytest.raises(RuntimeError, match="BEGIN"):
             upgrade(connection, _chain(tmp_path))
-    assert _committed(engine) == (None, _STAMP, False)
+    assert _committed(engine) == (None, _UNSTAMPED, False)
 
 
 def test_a_revision_without_a_format_is_refused_before_it_runs(
@@ -149,7 +148,7 @@ def test_a_revision_without_a_format_is_refused_before_it_runs(
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         with pytest.raises(RuntimeError, match="disagree"):
             upgrade(connection, RevisionChain(directory, formats_through(1)))
-        assert _markers(connection) == (None, _STAMP)
+        assert _markers(connection) == (None, _UNSTAMPED)
         assert not inspect(connection).has_table("widget")
         connection.rollback()
 
@@ -199,7 +198,7 @@ def test_a_revision_cannot_end_or_escape_the_callers_transaction(
         assert _driver(connection).in_transaction
         _driver(connection).execute("PRAGMA foreign_keys").fetchall()
         connection.rollback()
-    assert _committed(engine) == (None, _STAMP, False)
+    assert _committed(engine) == (None, _UNSTAMPED, False)
     with engine.connect() as connection:
         assert not inspect(connection).has_table("half")
 
@@ -216,7 +215,7 @@ def test_a_revision_cannot_release_a_savepoint_the_caller_opened(
         assert _driver(connection).in_transaction
         connection.exec_driver_sql("ROLLBACK TO outer_work")
         connection.exec_driver_sql("RELEASE outer_work")
-    assert _committed(engine) == (None, _STAMP, False)
+    assert _committed(engine) == (None, _UNSTAMPED, False)
 
 
 def test_a_transaction_sqlalchemy_does_not_know_about_is_refused(
@@ -258,6 +257,10 @@ def test_a_format_without_a_revision_file_is_refused(engine: Engine, tmp_path: P
 def test_a_meta_table_with_two_rows_is_refused_and_left_unchanged(
     engine: Engine, tmp_path: Path
 ) -> None:
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        upgrade(connection, _chain(tmp_path, through=1))
+        connection.commit()
     with engine.begin() as connection:
         connection.execute(text("INSERT INTO _visionset_meta VALUES (2, 8)"))
     with engine.connect() as connection:
@@ -269,8 +272,25 @@ def test_a_meta_table_with_two_rows_is_refused_and_left_unchanged(
         rows = connection.execute(
             text("SELECT id, format_version FROM _visionset_meta ORDER BY id")
         )
-        assert [tuple(row) for row in rows] == [(1, _STAMP), (2, 8)]
-        assert not inspect(connection).has_table("alembic_version")
+        assert [tuple(row) for row in rows] == [(1, FORMATS["t1"]), (2, 8)]
+        assert _markers(connection)[0] == ["t1"]
+        columns = {column["name"] for column in inspect(connection).get_columns("widget")}
+        assert columns == {"id", "name"}
+
+
+def test_a_format_marker_without_a_recorded_revision_is_refused_before_any_revision_runs(
+    engine: Engine, tmp_path: Path
+) -> None:
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO _visionset_meta VALUES (1, 7)"))
+    with engine.connect() as connection:
+        connection.exec_driver_sql("BEGIN IMMEDIATE")
+        with pytest.raises(RuntimeError, match="no revision is recorded"):
+            upgrade(connection, _chain(tmp_path))
+        assert _markers(connection) == (None, [7])
+        assert not inspect(connection).has_table("widget")
+        connection.rollback()
+    assert _committed(engine) == (None, [7], False)
 
 
 def test_an_empty_meta_table_on_a_fresh_file_is_stamped(tmp_path: Path) -> None:
@@ -281,5 +301,5 @@ def test_an_empty_meta_table_on_a_fresh_file_is_stamped(tmp_path: Path) -> None:
         connection.exec_driver_sql("BEGIN IMMEDIATE")
         upgrade(connection, _chain(tmp_path))
         connection.commit()
-    assert _committed(engine) == (["t2"], FORMATS["t2"], True)
+    assert _committed(engine) == (["t2"], [FORMATS["t2"]], True)
     engine.dispose()

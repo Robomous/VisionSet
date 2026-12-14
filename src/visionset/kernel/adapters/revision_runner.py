@@ -27,6 +27,13 @@ from visionset.kernel.adapters.revisions import FORMATS
 #: savepoint, reach another file, or set what SQLite ignores or refuses mid-transaction.
 _UNSAFE_PRAGMAS = frozenset({"journal_mode", "foreign_keys", "locking_mode"})
 
+#: The format marker's table, which the adapter creates on a fresh file as Alembic creates its
+#: own. Every build reads it, so its shape never changes, and no revision may name it.
+_META_TABLE = (
+    "CREATE TABLE _visionset_meta (\n\tid INTEGER NOT NULL, \n\tformat_version INTEGER NOT NULL, "
+    "\n\tPRIMARY KEY (id)\n)"
+)
+
 
 @dataclass(frozen=True)
 class RevisionChain:
@@ -51,7 +58,8 @@ def upgrade(connection: Connection, chain: RevisionChain) -> str | None:
         RuntimeError: ``connection`` holds no SQLite transaction yet, a revision in the
             directory and the chain's formats disagree, a revision tried to end the
             transaction or issue a statement it may not, or ``_visionset_meta`` does not hold
-            exactly the one row the stamp replaces.
+            exactly the one row the stamp replaces, or holds any row while no revision is
+            recorded.
     """
     _require_transaction(connection)
     driver = _driver(connection)
@@ -97,8 +105,9 @@ def _run(connection: Connection, chain: RevisionChain, root: object) -> str | No
             if not _driver(connection).in_transaction or connection.get_transaction() is not root:
                 raise RuntimeError("a revision ended the caller's transaction")
             (head,) = heads
+            if not current and not _has_meta_table(connection):
+                connection.exec_driver_sql(_META_TABLE)
             ids = connection.exec_driver_sql("SELECT id FROM _visionset_meta").scalars().all()
-            # An empty table is a fresh file's, created by the chain's own first revision.
             if not ids and not current:
                 sql = "INSERT INTO _visionset_meta (id, format_version) VALUES (1, ?)"
             elif ids == [1]:
@@ -122,6 +131,13 @@ def _run(connection: Connection, chain: RevisionChain, root: object) -> str | No
             for revision in reversed(list(script.iterate_revisions("head", current)))
         )
         if steps:
+            if not current and _has_meta_table(connection):
+                ids = connection.exec_driver_sql("SELECT id FROM _visionset_meta").scalars().all()
+                if ids:
+                    raise RuntimeError(
+                        f"_visionset_meta holds rows {ids} but no revision is recorded, "
+                        "so the runner will not restamp it"
+                    )
             with Operations.context(context):
                 context.run_migrations()
         return context.get_current_revision()
@@ -132,6 +148,13 @@ def _refusal(denied: list[str]) -> RuntimeError:
         f"a revision tried what it may not inside the caller's transaction (authorizer "
         f"action:argument {denied}); the transaction is still open for the caller to roll back"
     )
+
+
+def _has_meta_table(connection: Connection) -> bool:
+    found = connection.exec_driver_sql(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '_visionset_meta'"
+    )
+    return found.first() is not None
 
 
 def _driver(connection: Connection) -> sqlite3.Connection:

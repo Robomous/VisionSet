@@ -16,8 +16,8 @@ data of a file whose markers it cannot account for.
 ## Terms
 
 - **L, the final legacy generation**: the last entry of `MIGRATIONS` merged before the baseline
-  revision lands. It is 40 (`class_example_bank_entry`, #1857) at the time of writing, and #1861
-  records the final value. 0.2.0 shipped format 37; 38 to 40 are unreleased.
+  revision lands. It is 40 (`class_example_bank_entry`, #1857): #1861 froze the chain there and
+  maps the baseline to 41. 0.2.0 shipped format 37; 38 to 40 are unreleased.
 - **A pre-Alembic build**: any build whose highest known format `P` is at most L. Every release up
   to 0.2.0 and every build of `main` before the cutover is one.
 - **A managed build**: a build that carries the revision chain. Its **head** is the newest
@@ -245,7 +245,7 @@ step 7 is what keeps a revision from running twice.
   rebuild names its full pinned table and re-creates every index from its own text;
 - drop or rebuild a table without counting and preserving its dependent rows. Every connection
   sets `PRAGMA foreign_keys = ON`, under which `DROP TABLE` cascades silently (today's rule,
-  [appending a migration](../../persistence.md#appending-a-migration));
+  [the frozen legacy chain](../../persistence.md#the-frozen-legacy-chain));
 - write `_visionset_meta` or `alembic_version` from its own code;
 - read anything but the database: no blob, file, environment variable, network or model cache;
 - define a downgrade. There is none to run.
@@ -388,7 +388,11 @@ implementation beyond the contract above; each issue may meet a clause another w
   - a test pinning L from the legacy list, never a literal, and the baseline at
     `MIGRATIONS[-1].version + 1`;
   - mapping tests: total over the packaged chain, one head, contiguous from `L + 1`, and the
-    head's format equal to `latest_format_version`.
+    head's format equal to `latest_format_version`. That last test is deferred until the runner
+    is wired into opening a workspace (#1862, #1863): until then `latest_format_version` is L;
+  - the frozen copy fixes the schema only. The legacy chain's data backfills still import live
+    domain code, and the store's `_absent` and `_first_gap` still read `_tables`; both are left
+    to the bridge and cutover issues.
 - **#1862**
   - classification tests for rules a to j and c2: several `_visionset_meta` rows (today an
     untranslated error), several `alembic_version` rows, zero or several `workspace` rows, an
