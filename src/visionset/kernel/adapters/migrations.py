@@ -12,8 +12,9 @@ when this chain froze at its last entry, and a fresh database is created directl
 at it. The three rules below hold for every entry appended before the freeze.
 
 **The chain is frozen.** No entry is appended or edited: every later schema or
-data change is an Alembic revision under ``revisions/``, and nothing here reads
-``_tables``, so a change there cannot change what a migration does.
+data change is an Alembic revision under ``revisions/``. The schema these
+migrations build comes from ``_legacy_tables``, never ``_tables``, so a change
+there cannot change it. Their data backfills still call live domain code.
 
 **There are no downgrade paths, deliberately.** Nothing here walks a file
 backwards and the tests no longer do either. A downgrade is a compatibility

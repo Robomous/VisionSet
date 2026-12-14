@@ -1,8 +1,8 @@
 """The generation-L schema, frozen for the legacy migration chain.
 
 A copy of what ``_tables`` declared when the chain froze. The legacy migrations read
-this and never ``_tables``, so a later change to ``_tables`` cannot change what a
-frozen migration does. Never edit it.
+this and never ``_tables``, so a later change to ``_tables`` cannot change the schema a
+frozen migration builds. Never edit it.
 """
 
 from typing import Final
