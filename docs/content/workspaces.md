@@ -477,8 +477,9 @@ things say so:
   whichever build opened it, so a connection that cannot take an exclusive lock within the busy
   timeout has company. An open `WorkspaceService` keeps one idle connection for its whole life for
   this reason;
-- the upgrade transaction runs in exclusive locking mode, so a connection opened while the backup
-  was being taken is refused too, and the markers are read again under the lock.
+- the upgrade transaction runs in exclusive locking mode, so a connection to the WAL database
+  opened while the backup was being taken, and that has read it since, is refused too; one that
+  has not read it yet holds no lock and is not seen. The markers are read again under the lock.
 
 The limits are SQLite's and the platform's. A database still in rollback-journal mode keeps no
 lock while idle, so an older build holding one open between statements is not seen - every

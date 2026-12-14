@@ -420,9 +420,17 @@ implementation beyond the contract above; each issue may meet a clause another w
     while it is open, idle or not and whichever build opened it, so a connection in exclusive
     locking mode that cannot read the file within the busy timeout means another opener: that is
     `WORKSPACE_BUSY`. An open workspace keeps one idle connection for its lifetime so it is seen.
-    (3) The upgrade transaction itself runs in exclusive locking mode, closing the window between
-    the check and `BEGIN IMMEDIATE`. (4) The markers are re-read under the exclusion and under
-    the write lock. Failure modes: a crash releases both kinds of lock, and the rolled-back
+    (3) The upgrade transaction itself runs in exclusive locking mode, so a WAL connection that
+    opened the file between the check and `BEGIN IMMEDIATE` is refused too, but only once it has
+    read the file: until then it holds no lock. (4) The markers are re-read under the exclusion
+    and under the write lock; the `workspace`-row count is not among them, and a change to it
+    after classification is caught by the row check `open` makes once the upgrade returns.
+    (5) `init` holds the directory with the same lock until it returns or has undone its work, so
+    a second `init` is `WORKSPACE_BUSY`; `initialize()` in its create-only mode refuses any file
+    but a table-less one `WORKSPACE_ALREADY_EXISTS`, and a failed one removes the file only if it
+    made it and, under the file's exclusive lock, finds it still table-less or holding the
+    schema it committed, so where the directory lock is skipped a creator that won the write
+    lock after a rollback keeps its schema. Failure modes: a crash releases both kinds of lock, and the rolled-back
     transaction leaves both markers as they were; a rollback-journal file holds no lock while
     idle, so an opener between statements on a file not yet switched to WAL is not seen; on
     Windows (no `flock`) and where a network file system refuses the lock, the directory lock is
