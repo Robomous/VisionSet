@@ -14,7 +14,7 @@ bytes. Release scope reads blobs exactly as ``ReleaseService.verify`` does.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from itertools import islice
 from typing import Final
 from uuid import UUID
@@ -326,6 +326,23 @@ class QualityService:
         images = sorted(
             (str(one.id), one.content_hash) for one in members if one.modality == "image"
         )
+        measured, findings = self.measure_images(images, limits)
+        return assemble_signals(
+            subject_id=str(dataset.id),
+            assets=len(members),
+            measured=measured,
+            skipped=len(members) - len(images),
+            thresholds=limits,
+            findings=findings,
+        )
+
+    def measure_images(
+        self, images: Iterable[tuple[str, str]], limits: ImageSignalThresholds
+    ) -> tuple[int, list[Finding]]:
+        """How many ``(asset id, content hash)`` images decoded, and every finding, uncapped.
+
+        Media that is missing or does not decode is an ``IMAGE_UNMEASURABLE`` finding.
+        """
         blobs = self._workspace.blob_store
         findings: list[Finding] = []
         measured = 0
@@ -338,14 +355,7 @@ class QualityService:
                 continue
             measured += 1
             findings.extend(judge(asset_id, found, limits))
-        return assemble_signals(
-            subject_id=str(dataset.id),
-            assets=len(members),
-            measured=measured,
-            skipped=len(members) - len(images),
-            thresholds=limits,
-            findings=findings,
-        )
+        return measured, findings
 
     def assess_suspect_annotations(
         self,
@@ -467,20 +477,25 @@ class QualityService:
         if sizeless:
             issues.append(_listed(scope, QualityCode.ASSET_SIZE_MISSING, sizeless))
 
-        by_hash: dict[str, int] = {}
-        for one in assets:
-            by_hash[one.content_hash] = by_hash.get(one.content_hash, 0) + 1
-        repeated = [content for content, seen in by_hash.items() if seen > 1]
+        repeated = content_groups((one.asset_id, one.content_hash) for one in assets)
         if repeated:
             issues.append(
                 _issue(
                     scope,
                     QualityCode.DUPLICATE_CONTENT,
-                    sum(by_hash[one] - 1 for one in repeated),
-                    evidence=repeated,
+                    sum(len(group) - 1 for group in repeated.values()),
+                    evidence=list(repeated),
                 )
             )
         return issues
+
+
+def content_groups(assets: Iterable[tuple[UUID, str]]) -> dict[str, list[UUID]]:
+    """Every content hash two or more of ``(asset id, content hash)`` share, with their ids."""
+    by_hash: dict[str, list[UUID]] = {}
+    for asset_id, content_hash in assets:
+        by_hash.setdefault(content_hash, []).append(asset_id)
+    return {content: ids for content, ids in by_hash.items() if len(ids) > 1}
 
 
 def _members_now(

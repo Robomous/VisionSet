@@ -115,6 +115,7 @@ class AnalyticsProvenanceOut(BaseModel):
     algorithm: str
     version: int
     params_hash: str
+    thresholds: dict[str, float] | None
 
 
 class AnalyticsHistogramOut(BaseModel):

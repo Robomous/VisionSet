@@ -249,7 +249,9 @@
           "split",
           "width",
           "height",
-          "aspect_ratio"
+          "aspect_ratio",
+          "issue",
+          "split_pair"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -382,6 +384,20 @@
             "title": "Params Hash",
             "type": "string"
           },
+          "thresholds": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thresholds"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -390,7 +406,8 @@
         "required": [
           "algorithm",
           "version",
-          "params_hash"
+          "params_hash",
+          "thresholds"
         ],
         "title": "AnalyticsProvenanceOut",
         "type": "object"

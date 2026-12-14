@@ -5241,7 +5241,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5289,6 +5289,10 @@ export interface components {
             algorithm: string;
             /** Params Hash */
             params_hash: string;
+            /** Thresholds */
+            thresholds: {
+                [key: string]: number;
+            } | null;
             /** Version */
             version: number;
         };

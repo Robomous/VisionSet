@@ -85,9 +85,9 @@ def query_analytics(
         str | None,
         Field(
             description=(
-                "The bucket dimension: `class`, `geometry_kind`, `split`, `width`, `height` or "
-                "`aspect_ratio`, as `list_analytics_metrics` lists per metric; its first when "
-                "omitted, and none for a metric that lists none. Any "
+                "The bucket dimension: `class`, `geometry_kind`, `split`, `width`, `height`, "
+                "`aspect_ratio`, `issue` or `split_pair`, as `list_analytics_metrics` lists per "
+                "metric; its first when omitted, and none for a metric that lists none. Any "
                 "other value is `VALIDATION_ERROR`."
             )
         ),
@@ -101,7 +101,10 @@ def query_analytics(
     ] = None,
     mode: Annotated[
         AnalyticsMode,
-        Field(description="`read` uses stored evidence; `compute` may derive from it."),
+        Field(
+            description="`read` uses stored evidence; `compute` may derive from it, and "
+            "decodes every image for `quality_issue_counts`."
+        ),
     ] = AnalyticsMode.READ,
 ) -> shapes.AnalyticsResult | Refusal:
     """Measure one metric over a project's dataset trunk, or over a release with `tag`.
@@ -110,8 +113,9 @@ def query_analytics(
     `unit`, `denominator`, `coverage`, `provenance` and the scope's `evidence_revision`;
     `buckets` come in the metric's order, at most `limit` per page, with `next_cursor` for the
     rest. Each bucket's `selection.token`, and the result's own, resolves with
-    `list_selection_occurrences`. A metric this build does not compute, or a split
-    grouping over a scope without folds, is `status=unavailable` with a `reason`.
+    `list_selection_occurrences`. A metric this build does not compute, a split
+    grouping over a scope without folds, or `quality_issue_counts` in `read` mode, is
+    `status=unavailable` with a `reason`.
     A cursor from another query is `ANALYTICS_TOKEN_INVALID`; one issued before the
     scope changed is `ANALYTICS_SELECTION_STALE`: query again.
     """

@@ -63,7 +63,14 @@ from visionset.kernel.errors import (
     NoSplitRecipe,
 )
 from visionset.kernel.services._analytics_composition import MEASURES, answer
+from visionset.kernel.services._analytics_curation import (
+    curation_algorithm,
+    curation_digest,
+    curation_refusal,
+    measure_curation,
+)
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
 
@@ -81,9 +88,7 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         AnalyticsMetricInfo(name=metric, unit=unit, group_by=(), available=False, reason=_NOT_YET)
         for metric, unit in (
             (AnalyticsMetric.GEOMETRY_DISTRIBUTION, "annotations"),
-            (AnalyticsMetric.QUALITY_ISSUE_COUNTS, "issues"),
             (AnalyticsMetric.DIVERSITY, "score"),
-            (AnalyticsMetric.SPLIT_LEAKAGE, "assets"),
             (AnalyticsMetric.DISAGREEMENT, "annotations"),
             (AnalyticsMetric.COMPARISON, "annotations"),
         )
@@ -105,6 +110,18 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
     *(
         AnalyticsMetricInfo(name=metric, unit="assets", group_by=(), available=False, reason=_JOB)
         for metric in (AnalyticsMetric.REVIEW_STATUS_BREAKDOWN, AnalyticsMetric.REVIEWED_NEGATIVES)
+    ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.QUALITY_ISSUE_COUNTS,
+        unit="issues",
+        group_by=(AnalyticsGroupBy.ISSUE,),
+        available=True,
+    ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.SPLIT_LEAKAGE,
+        unit="groups",
+        group_by=(AnalyticsGroupBy.SPLIT_PAIR,),
+        available=True,
     ),
 )
 _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
@@ -128,6 +145,7 @@ class _Member:
     fold: str | None
     width: int | None
     height: int | None
+    content_hash: str
     modality: str
 
 
@@ -152,6 +170,7 @@ class AnalyticsService:
         self._workspace = workspace
         self._datasets = DatasetService(workspace)
         self._releases = ReleaseService(workspace)
+        self._quality = QualityService(workspace)
 
     def list_metrics(self, scope: AnalyticsScopeRef) -> tuple[AnalyticsMetricInfo, ...]:
         """Every metric in the catalogue, served or not, for a scope that exists.
@@ -171,8 +190,9 @@ class AnalyticsService:
     def query(self, query: AnalyticsQuery) -> AnalyticsResult:
         """Measure one metric over one scope. Never infers, never writes, whatever the mode.
 
-        A metric this build does not compute, or a split grouping or filter over a
-        scope without folds, is ``status=unavailable`` with a reason, not an error.
+        A metric this build does not compute, a split grouping or filter over a
+        scope without folds, or image signals in ``read`` mode, is
+        ``status=unavailable`` with a reason, not an error.
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
@@ -192,7 +212,7 @@ class AnalyticsService:
         )
         info = _INFO[query.metric]
         group_by = (query.group_by or info.group_by[0]) if info.group_by else None
-        params = query.params_hash(group_by)
+        params = query.params_hash(group_by, curation_algorithm(group_by))
         bound = _bound(query, params)
         after = _read_cursor(query.cursor, bound, evidence.revision)
 
@@ -212,6 +232,8 @@ class AnalyticsService:
             return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
         if _needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(_NO_SPLITS)
+        if refusal := curation_refusal(group_by, query.mode):
+            return unavailable(refusal)
 
         def selection(bucket: str | None, asset_count: int) -> SelectionRef:
             payload = SelectionPayload(
@@ -223,6 +245,7 @@ class AnalyticsService:
                 bucket=bucket,
                 filters=query.filters,
                 bins=query.bins if query.metric in MEASURES else None,
+                algorithm=curation_digest(group_by),
             )
             return SelectionRef(token=selection_token(payload), assets=asset_count)
 
@@ -242,7 +265,11 @@ class AnalyticsService:
                 selection=selection,
                 cursor=lambda last: _cursor(last, bound, evidence.revision),
             )
-        counts, assets = _tally(evidence.members, query.filters, group_by)
+        curated = measure_curation(self._quality, evidence.members, query.filters, group_by)
+        if curated is None:
+            counts, assets = _tally(evidence.members, query.filters, group_by)
+        else:
+            counts, assets = curated.counts, curated.assets
         keys = sorted(counts)
         remaining = [key for key in keys if after is None or key > after]
         page = remaining[: query.limit]
@@ -255,15 +282,22 @@ class AnalyticsService:
             status=AnalyticsStatus.AVAILABLE,
             unit=info.unit,
             group_by=group_by,
-            denominator=AnalyticsDenominator(name=info.unit, value=sum(counts.values())),
-            coverage=AnalyticsCoverage(
+            denominator=curated.denominator
+            if curated
+            else AnalyticsDenominator(name=info.unit, value=sum(counts.values())),
+            coverage=curated.coverage
+            if curated
+            else AnalyticsCoverage(
                 total=len(evidence.members),
                 measured=len(evidence.members),
                 missing=0,
                 stale=0,
             ),
             provenance=AnalyticsProvenance(
-                algorithm=str(query.metric), version=_ALGORITHM_VERSION, params_hash=params
+                algorithm=str(query.metric),
+                version=curated.version if curated else _ALGORITHM_VERSION,
+                params_hash=params,
+                thresholds=curated.thresholds if curated else None,
             ),
             buckets=tuple(
                 AnalyticsBucket(
@@ -290,7 +324,8 @@ class AnalyticsService:
             AnalyticsTokenInvalid: the token is malformed, too long, altered, or names a
                 metric, grouping or filter its scope cannot answer.
             AnalyticsScopeUnsupported: the token names a ``view`` scope.
-            AnalyticsSelectionStale: the scope's evidence revision moved since the token was minted.
+            AnalyticsSelectionStale: the scope's evidence revision, or the metric's thresholds or
+                algorithm version, moved since the token was minted.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
             WorkspaceCorrupt: a member names a missing asset, or a manifest is unreadable.
@@ -313,11 +348,21 @@ class AnalyticsService:
             raise AnalyticsSelectionStale(
                 f"the {payload.kind}'s evidence changed since this selection was made; query again"
             )
+        if payload.algorithm != curation_digest(group_by):
+            raise AnalyticsSelectionStale(
+                "the metric's thresholds or algorithm changed since this selection was made; "
+                "query again"
+            )
         measure = MEASURES.get(payload.metric)
+        curated = measure_curation(
+            self._quality, evidence.members, payload.filters, group_by, payload.bucket
+        )
+        assets: Mapping[str, Iterable[UUID]]
         if measure is not None:
             bins = payload.bins or ANALYTICS_DEFAULT_BINS
-            measured = measure(evidence.members, payload.filters, group_by, bins)
-            assets: Mapping[str, Iterable[UUID]] = measured.assets
+            assets = measure(evidence.members, payload.filters, group_by, bins).assets
+        elif curated is not None:
+            assets = curated.assets
         else:
             _, assets = _tally(evidence.members, payload.filters, group_by)
         if payload.bucket is None:
@@ -353,6 +398,7 @@ class AnalyticsService:
                         fold=None,
                         width=asset.width,
                         height=asset.height,
+                        content_hash=asset.content_hash,
                         modality=asset.modality,
                     )
                 )
@@ -392,6 +438,7 @@ class AnalyticsService:
                 fold=folds.get(asset.asset_id),
                 width=asset.width,
                 height=asset.height,
+                content_hash=asset.content_hash,
                 modality=asset.modality,
             )
             for asset in manifest.assets
@@ -418,7 +465,7 @@ class AnalyticsService:
 
 
 def _needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
-    return group_by is AnalyticsGroupBy.SPLIT or bool(filters.splits)
+    return group_by in (AnalyticsGroupBy.SPLIT, AnalyticsGroupBy.SPLIT_PAIR) or bool(filters.splits)
 
 
 def _refuse_reserved(kind: AnalyticsScopeKind) -> None:

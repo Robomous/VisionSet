@@ -37,7 +37,7 @@ import type { components, operations } from "./api";
 type Schemas = components["schemas"];
 
 export const checkAnalyticsGroupBy: Check<Schemas["AnalyticsGroupBy"]> =
-  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio"] as const);
+  /*#__PURE__*/ oneOf(["class", "geometry_kind", "split", "width", "height", "aspect_ratio", "issue", "split_pair"] as const);
 
 export const checkAnalyticsMetric: Check<Schemas["AnalyticsMetric"]> =
   /*#__PURE__*/ oneOf(["class_counts", "geometry_distribution", "quality_issue_counts", "diversity", "split_leakage", "disagreement", "comparison", "class_distribution", "split_breakdown", "image_dimensions", "object_count_histogram", "spatial_distribution", "review_status_breakdown", "reviewed_negatives"] as const);
@@ -64,7 +64,7 @@ export const checkAnalyticsHistogramOut: Check<Schemas["AnalyticsHistogramOut"]>
   /*#__PURE__*/ object({ "counts": [true, arrayOf(isInteger)], "edges": [true, arrayOf(isNumber)] } as const);
 
 export const checkAnalyticsProvenanceOut: Check<Schemas["AnalyticsProvenanceOut"]> =
-  /*#__PURE__*/ object({ "algorithm": [true, isString], "params_hash": [true, isString], "version": [true, isInteger] } as const);
+  /*#__PURE__*/ object({ "algorithm": [true, isString], "params_hash": [true, isString], "thresholds": [true, either([mapOf(isNumber), isNull] as const)], "version": [true, isInteger] } as const);
 
 export const checkAnalyticsScopeKind: Check<Schemas["AnalyticsScopeKind"]> =
   /*#__PURE__*/ oneOf(["dataset", "release", "view"] as const);

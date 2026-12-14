@@ -49,7 +49,8 @@ different points:
   exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true). REST
   answers 422 `VALIDATION_ERROR`.
 - Everything else is judged by the SDK: `bins`, `limit`, `offset`, the class filter, an unknown
-  `group_by`, and tokens and cursors. Its refusal is
+  `group_by` (`class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue` or
+  `split_pair`), and tokens and cursors. Its refusal is
   `VALIDATION_ERROR` or an analytics code, at CLI exit 1 or in the MCP error result.
 
 ## A query
@@ -58,7 +59,7 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
 | `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
@@ -75,15 +76,16 @@ so paging through a large dataset reads it once per page.
 A result carries `schema_version`, the `scope` with its `evidence_revision` and `computed_at`,
 `status`, `unit`, a `denominator`, `denominators` when a metric has more than one (the first is
 `denominator`), `coverage` (`total`, `measured`, `missing`, `stale`), `provenance` (`algorithm`,
-`version`, `params_hash`), `buckets` in the metric's order, an optional `histogram`,
-`next_cursor`, and a `selection` for everything counted. A bucket has a `key`, a `value`, the
-distinct `assets` behind it, a `per_asset` mean where the metric defines one (null when its population is empty), and its own
-`selection`, which resolves to exactly those assets. An available result may still carry a
-`reason`: it names what `coverage.missing` counts.
+`version`, `params_hash`, and the `thresholds` a metric judged by, or null), `buckets` in the
+metric's order, an optional `histogram`, `next_cursor`, and a `selection` for everything counted.
+A bucket has a `key`, a `value`, the distinct `assets` behind it, a `per_asset` mean where the
+metric defines one (null when its population is empty), and its own `selection`, which resolves
+to exactly those assets. An available result may still carry a `reason`: it names what
+`coverage.missing` counts.
 
-`status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, or a
-split grouping or filter over a scope without split folds, answers `unavailable` with a `reason`.
-That is a normal result, not an error.
+`status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
+split grouping or filter over a scope without split folds, or `quality_issue_counts` in `read` mode
+answers `unavailable` with a `reason`. That is a normal result, not an error.
 
 ## Metrics
 
@@ -98,6 +100,8 @@ three frames is three objects on three assets.
 | `image_dimensions` | `width`, `height`, `aspect_ratio` | Assets in the bin | The same assets | Measured assets | Assets |
 | `object_count_histogram` | none | Assets with that many annotations | The same assets | Assets | Assets |
 | `spatial_distribution` | none | Annotations centred in the cell | Assets carrying them | Placed annotations | Annotations |
+| `quality_issue_counts` | `issue` | Images with the signal, or shared content hashes | Assets behind them | Assets the filters keep | Assets |
+| `split_leakage` | `split_pair` | Content hashes shared across the two folds | Their assets in those folds | Distinct content hashes | Assets |
 
 `class_counts` agrees with `GET /datasets/{dataset_id}/stats` over a dataset.
 
@@ -138,6 +142,47 @@ whose size is not the asset's; and a centre outside the image.
 `review_status_breakdown` and `reviewed_negatives` are catalogued and always `unavailable`: review
 progress is per-job evidence that neither a dataset's trunk nor a release records.
 
+`quality_issue_counts` (grouped by `issue`) counts the [image signals](quality.md#image-signals) per
+code over the scope's images, and adds a `DUPLICATE_CONTENT` bucket whose value is the number of
+content hashes two or more assets share; three copies of one image are one group. It scores nothing
+of its own: the signals are the dataset image-signal report's, measured under the default
+thresholds and without its evidence cap. `provenance.thresholds` lists the thresholds and
+`provenance.version` is the image-signal algorithm version. Both are bound into `params_hash` and
+into every selection token, so a cursor minted under other thresholds or another version is
+`ANALYTICS_TOKEN_INVALID` and a token is `ANALYTICS_SELECTION_STALE`.
+
+It decodes images, so it needs `mode=compute`; `read` answers `unavailable`. A token minted by a
+`compute` query, or built by hand, resolves to exactly what a `compute` query would show.
+`coverage.total` is every asset in the scope, whatever the filters, as for `class_counts`.
+`coverage.measured` counts the images decoded among the assets the filters keep, and
+`coverage.missing` the images there whose media is missing or does not decode, which are also the
+`IMAGE_UNMEASURABLE` bucket. Assets that are not images are in neither. A token resolved after media
+vanished returns the then-current `IMAGE_UNMEASURABLE` set. The denominator is the assets the
+filters keep: a class or geometry filter keeps the assets carrying a matching label, and a split
+filter the assets in those folds. A signal is never a defect, and nothing is removed.
+
+`DUPLICATE_CONTENT` is exact bytes only, and on a dataset's trunk it is always zero, because a
+project holds one asset per content hash. It fires only on a release whose manifest was built by hand
+or imported. A zero means none were found by hash, not that no two images look alike.
+
+**Cost.** Each query page and each drill-down page of a signal bucket decodes every image in scope
+again, one at a time; nothing is cached, there is no hard bound yet, and `limit` bounds the buckets
+returned, not the images decoded. The `DUPLICATE_CONTENT` value and its drill-down read content
+hashes only and decode no image.
+
+`split_leakage` (grouped by `split_pair`) answers over a release published with a split recipe; a
+dataset's trunk or a release without one is `unavailable`. A bucket such as `train:test` counts the
+content hashes that assets in both folds share, and its selection resolves to those assets; an
+asset in no fold is not counted. The denominator is every distinct content hash in the folds
+judged, singletons included. A group spanning all three folds counts once in each of its three
+pairs, so the buckets can sum to more than the groups that leak.
+
+This is an exact-hash invariant check. The split recipe always puts identical bytes in one fold,
+so any release it cut reads zero; a zero means the invariant was verified, not that the folds hold
+no similar images. A bucket means a release's folds break that guarantee. Nothing is reassigned or
+removed. Near-duplicates and cross-split similarity need embedding evidence, which no metric reads
+yet (#1844); they are a later slice.
+
 Every other catalogued metric not listed above answers `unavailable` in this build.
 
 ## Evidence revisions and selection tokens
@@ -147,15 +192,17 @@ digest of its members, their content hashes, recorded sizes and modalities, and 
 it moves whenever the trunk does.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
-grouping, the bucket, the filters and, for the metrics above other than `class_counts`, the bins,
-with a digest over them, and is at most 8192 characters. It is not an authorization, and it is not secret.
+grouping, the bucket, the filters and, for the metrics above other than `class_counts`,
+`quality_issue_counts` and `split_leakage`, the bins, plus a digest of the thresholds and
+algorithm version for `quality_issue_counts`, with a digest over them, and is at most 8192
+characters. It is not an authorization, and it is not secret.
 Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.
 
 | Refusal | When |
 | --- | --- |
-| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's. Run the query again |
+| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, or a token's thresholds or algorithm version are not the current ones. Run the query again |
 | 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |

@@ -209,7 +209,9 @@ ANALYTICS_RESULT = AnalyticsResult(
     group_by="class",
     denominator=AnalyticsDenominator(name="annotations", value=3),
     coverage=AnalyticsCoverage(total=4, measured=4, missing=0, stale=0),
-    provenance=AnalyticsProvenance(algorithm="class_counts", version=1, params_hash="p" * 64),
+    provenance=AnalyticsProvenance(
+        algorithm="class_counts", version=1, params_hash="p" * 64, thresholds={"min_contrast": 10.0}
+    ),
     buckets=(
         AnalyticsBucket(key="lane", value=1, assets=1, selection=_SELECTION),
         AnalyticsBucket(key="sign", value=2.5, assets=2, selection=_SELECTION),

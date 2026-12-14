@@ -109,8 +109,9 @@ def analytics_query(
         str | None,
         typer.Option(
             "--group-by",
-            help="The bucket dimension: class, geometry_kind, split, width, height or "
-            "aspect_ratio, as `metrics` lists per metric; its first when omitted.",
+            help="The bucket dimension: class, geometry_kind, split, width, height, "
+            "aspect_ratio, issue or split_pair, as `metrics` lists per metric; its first when "
+            "omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -122,7 +123,11 @@ def analytics_query(
     ] = None,
     mode: Annotated[
         AnalyticsMode,
-        typer.Option("--mode", help="read uses stored evidence; compute may derive from it."),
+        typer.Option(
+            "--mode",
+            help="read uses stored evidence; compute may derive from it, and decodes every "
+            "image for quality_issue_counts.",
+        ),
     ] = AnalyticsMode.READ,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
@@ -184,6 +189,9 @@ def _print_result(result: AnalyticsResult) -> None:
         )
     if result.provenance is not None:
         typer.echo(f"algorithm: {result.provenance.algorithm} v{result.provenance.version}")
+        if result.provenance.thresholds is not None:
+            given = ", ".join(f"{k}={v:g}" for k, v in sorted(result.provenance.thresholds.items()))
+            typer.echo(f"thresholds: {given}")
     if result.reason is not None:
         typer.echo(f"note: {result.reason}")
     if result.histogram is not None:

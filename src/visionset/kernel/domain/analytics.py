@@ -76,6 +76,8 @@ class AnalyticsGroupBy(StrEnum):
     WIDTH = "width"
     HEIGHT = "height"
     ASPECT_RATIO = "aspect_ratio"
+    ISSUE = "issue"
+    SPLIT_PAIR = "split_pair"
 
 
 class AnalyticsMode(StrEnum):
@@ -150,15 +152,22 @@ class AnalyticsQuery(BaseModel):
     cursor: str | None = None
     mode: AnalyticsMode = AnalyticsMode.READ
 
-    def params_hash(self, group_by: AnalyticsGroupBy | None) -> str:
-        """A digest of the knobs that shape the answer, with ``group_by`` as resolved."""
-        return _digest(
-            {
-                "filters": self.filters.model_dump(mode="json"),
-                "group_by": None if group_by is None else str(group_by),
-                "bins": self.bins,
-            }
-        )
+    def params_hash(
+        self, group_by: AnalyticsGroupBy | None, algorithm: dict[str, Any] | None = None
+    ) -> str:
+        """A digest of the knobs that shape the answer, with ``group_by`` as resolved.
+
+        ``algorithm`` is what a metric judges by beyond the query, such as its thresholds
+        and version, so a change to it invalidates cursors minted before.
+        """
+        document: dict[str, Any] = {
+            "filters": self.filters.model_dump(mode="json"),
+            "group_by": None if group_by is None else str(group_by),
+            "bins": self.bins,
+        }
+        if algorithm is not None:
+            document["algorithm"] = algorithm
+        return _digest(document)
 
 
 class AnalyticsDenominator(BaseModel):
@@ -173,6 +182,10 @@ class AnalyticsCoverage(BaseModel):
 
     That is the scope's assets, except for a metric whose unit is annotations and that can
     fail to place one, such as `spatial_distribution`, where it counts annotations.
+    ``total`` is every asset in the scope, whatever the filters. ``measured`` is every asset
+    for a metric read from labels, folds or content hashes; for ``quality_issue_counts`` it is
+    the images decoded among the assets the filters keep, and ``missing`` the images there
+    whose media is missing or does not decode.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -189,6 +202,8 @@ class AnalyticsProvenance(BaseModel):
     algorithm: str
     version: int = Field(ge=1)
     params_hash: str
+    #: The thresholds the algorithm judged by, for a metric that has any.
+    thresholds: dict[str, float] | None = None
 
 
 class AnalyticsHistogram(BaseModel):
@@ -288,6 +303,8 @@ class SelectionPayload(BaseModel):
         le=ANALYTICS_MAX_BINS,
         exclude_if=lambda value: value is None,
     )
+    #: The algorithm digest a metric with thresholds or a versioned algorithm was judged by.
+    algorithm: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _canonical_bytes(document: Any) -> bytes:

@@ -63,6 +63,7 @@ class AnalyticsProvenance(TypedDict):
     algorithm: str
     version: int
     params_hash: str
+    thresholds: dict[str, float] | None
 
 
 @closed
@@ -198,6 +199,7 @@ def result(value: domain.AnalyticsResult) -> AnalyticsResult:
             "algorithm": provenance.algorithm,
             "version": provenance.version,
             "params_hash": provenance.params_hash,
+            "thresholds": None if provenance.thresholds is None else dict(provenance.thresholds),
         },
         "buckets": [bucket(one) for one in value.buckets],
         "histogram": None
