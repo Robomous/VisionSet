@@ -23,6 +23,7 @@ from typing import Final
 from fastapi import APIRouter
 
 from visionset.server.routes import (
+    analytics,
     annotations,
     assets,
     background_jobs,
@@ -88,6 +89,9 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     datasets.router,
     releases.project_router,
     releases.router,
+    analytics.dataset_router,
+    analytics.release_router,
+    analytics.router,
     formats.router,
     formats.targets_router,
     preprocessing_recipes.router,

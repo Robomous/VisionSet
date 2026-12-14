@@ -1052,6 +1052,21 @@ class SuggestionCandidatesExceeded(VisionSetError):
     """A suggestion request names more candidate regions than one call may score."""
 
 
+class AnalyticsScopeUnsupported(VisionSetError):
+    """An analytics query names a scope kind that is reserved and not served yet (`view`)."""
+
+
+class AnalyticsTokenInvalid(VisionSetError):
+    """An analytics selection token or cursor is malformed, tampered with, or not this query's."""
+
+
+class AnalyticsSelectionStale(VisionSetError):
+    """A selection token was minted at another evidence revision than its scope holds now.
+
+    Run the query again and use the token it returns.
+    """
+
+
 class AnnotationNotAtOccurrence(VisionSetError):
     """The annotation sits on an asset other than the one the occurrence decoded to."""
 

@@ -15,6 +15,7 @@ from visionset.kernel.domain.layout import (
     EXPORTS_DIRNAME,
 )
 from visionset.kernel.services._job_start import JobStart
+from visionset.kernel.services.analytics_service import AnalyticsService
 from visionset.kernel.services.annotation_service import AnnotationService
 from visionset.kernel.services.backup_service import BackupService
 from visionset.kernel.services.batch_service import BatchService, FinishedBatch
@@ -57,6 +58,7 @@ from visionset.kernel.services.workspace_service import (
 )
 
 __all__ = [
+    "AnalyticsService",
     "BACKUPS_DIRNAME",
     "BLOBS_DIRNAME",
     "DB_FILENAME",

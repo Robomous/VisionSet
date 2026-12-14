@@ -89,6 +89,13 @@ _EXAMPLE_SUGGESTION_NO_ADAPTER_YET = (
 )
 
 SDK_BINDINGS: Final[dict[str, dict[str, Binding]]] = {
+    "AnalyticsService": _service(
+        {
+            "list_metrics": "list_analytics_metrics",
+            "query": "query_dataset_analytics query_release_analytics",
+            "resolve_selection": "list_selection_occurrences",
+        }
+    ),
     "AnnotationService": _service(
         {
             "add": "add_annotations",

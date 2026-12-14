@@ -1,5 +1,14 @@
 {
   "error_classes": {
+    "AnalyticsScopeUnsupported": [
+      "VisionSetError"
+    ],
+    "AnalyticsSelectionStale": [
+      "VisionSetError"
+    ],
+    "AnalyticsTokenInvalid": [
+      "VisionSetError"
+    ],
     "AnnotationAlreadyObserved": [
       "VisionSetError"
     ],
@@ -619,6 +628,9 @@
     }
   },
   "error_codes": {
+    "AnalyticsScopeUnsupported": "ANALYTICS_SCOPE_UNSUPPORTED",
+    "AnalyticsSelectionStale": "ANALYTICS_SELECTION_STALE",
+    "AnalyticsTokenInvalid": "ANALYTICS_TOKEN_INVALID",
     "AnnotationAlreadyObserved": "ANNOTATION_ALREADY_OBSERVED",
     "AnnotationGeometryOutOfBounds": "ANNOTATION_GEOMETRY_OUT_OF_BOUNDS",
     "AnnotationNotAtOccurrence": "ANNOTATION_NOT_AT_OCCURRENCE",
@@ -843,6 +855,20 @@
     }
   },
   "services": {
+    "AnalyticsService": {
+      "bases": [
+        "object"
+      ],
+      "constructor": {
+        "parameters": [{"annotation": "WorkspaceService", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "workspace"}],
+        "returns": "None"
+      },
+      "members": {
+        "list_metrics": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsScopeRef", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "scope"}], "returns": "tuple[AnalyticsMetricInfo, ...]"},
+        "query": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "AnalyticsQuery", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "query"}], "returns": "AnalyticsResult"},
+        "resolve_selection": {"kind": "method", "parameters": [{"annotation": null, "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "self"}, {"annotation": "str", "default": null, "kind": "POSITIONAL_OR_KEYWORD", "name": "token"}, {"annotation": "int", "default": "50", "kind": "KEYWORD_ONLY", "name": "limit"}, {"annotation": "int", "default": "0", "kind": "KEYWORD_ONLY", "name": "offset"}], "returns": "OccurrencePage"}
+      }
+    },
     "AnnotationService": {
       "bases": [
         "object"

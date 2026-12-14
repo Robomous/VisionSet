@@ -1,0 +1,319 @@
+# usage: from visionset.kernel.domain import AnalyticsQuery, AnalyticsResult, SelectionRef
+"""Dataset analytics: one query and evidence contract shared by every metric.
+
+A query names a scope (a dataset's trunk or a release), one metric and its knobs;
+a result says what was measured, over what, by which algorithm and at which
+evidence revision, and hands back stateless selection tokens that resolve to the
+occurrences behind a bucket. ``ANALYTICS_SCHEMA_VERSION`` only grows additively
+within 0.x.
+
+The enums below travel on the wire as themselves, so their docstrings are written
+for a client reading the contract.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+from datetime import datetime
+from enum import StrEnum
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
+from visionset.kernel.domain.release import SplitFold
+from visionset.kernel.domain.schema import GeometryType
+
+ANALYTICS_SCHEMA_VERSION = 1
+ANALYTICS_MIN_BINS = 2
+ANALYTICS_MAX_BINS = 64
+ANALYTICS_DEFAULT_BINS = 20
+ANALYTICS_MAX_LIMIT = 200
+ANALYTICS_DEFAULT_LIMIT = 50
+#: Classes one filter may name. With the name ceiling it is what bounds a selection token.
+ANALYTICS_MAX_FILTER_CLASSES = 16
+#: The longest token or cursor accepted; anything longer is refused unread.
+ANALYTICS_MAX_TOKEN_LENGTH = 8192
+_TOKEN_DIGEST_HEX = 32
+
+
+class AnalyticsScopeKind(StrEnum):
+    """What an analytics query reads. `view` is reserved and refused."""
+
+    DATASET = "dataset"
+    RELEASE = "release"
+    VIEW = "view"
+
+
+class AnalyticsMetric(StrEnum):
+    """A metric in the analytics catalogue."""
+
+    CLASS_COUNTS = "class_counts"
+    GEOMETRY_DISTRIBUTION = "geometry_distribution"
+    QUALITY_ISSUE_COUNTS = "quality_issue_counts"
+    DIVERSITY = "diversity"
+    SPLIT_LEAKAGE = "split_leakage"
+    DISAGREEMENT = "disagreement"
+    COMPARISON = "comparison"
+
+
+class AnalyticsGroupBy(StrEnum):
+    """The one dimension a metric's buckets are keyed by."""
+
+    CLASS = "class"
+    GEOMETRY_KIND = "geometry_kind"
+    SPLIT = "split"
+
+
+class AnalyticsMode(StrEnum):
+    """`read` uses stored evidence only; `compute` may derive from it. Neither infers or writes."""
+
+    READ = "read"
+    COMPUTE = "compute"
+
+
+class AnalyticsStatus(StrEnum):
+    """Whether a result could be measured; `unavailable` and `stale` carry a reason."""
+
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+    STALE = "stale"
+
+
+class AnalyticsScopeRef(BaseModel):
+    """The scope a query names."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: AnalyticsScopeKind
+    id: UUID
+
+
+class AnalyticsScope(BaseModel):
+    """The scope a result was measured over, and the evidence revision it saw."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: AnalyticsScopeKind
+    id: UUID
+    #: A release's own id for a release; a digest of the trunk's members and labels for a dataset.
+    evidence_revision: str = Field(min_length=1)
+    computed_at: datetime
+
+
+class AnalyticsFilters(BaseModel):
+    """Narrow what is counted. An empty list does not filter."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    classes: tuple[str, ...] = Field(default=(), max_length=ANALYTICS_MAX_FILTER_CLASSES)
+    geometry_kinds: tuple[GeometryType, ...] = Field(default=(), max_length=len(GeometryType))
+    splits: tuple[SplitFold, ...] = Field(default=(), max_length=3)
+
+    @field_validator("classes")
+    @classmethod
+    def _bounded_names(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not 1 <= len(name) <= NAME_MAX_LENGTH for name in value):
+            raise ValueError(f"a class filter is 1 to {NAME_MAX_LENGTH} characters")
+        return tuple(sorted(set(value)))
+
+    @field_validator("geometry_kinds", "splits")
+    @classmethod
+    def _canonical(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(sorted(set(value)))
+
+
+class AnalyticsQuery(BaseModel):
+    """One metric over one scope."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    scope: AnalyticsScopeRef
+    metric: AnalyticsMetric
+    filters: AnalyticsFilters = AnalyticsFilters()
+    group_by: AnalyticsGroupBy | None = None
+    bins: int = Field(default=ANALYTICS_DEFAULT_BINS, ge=ANALYTICS_MIN_BINS, le=ANALYTICS_MAX_BINS)
+    limit: int = Field(default=ANALYTICS_DEFAULT_LIMIT, ge=1, le=ANALYTICS_MAX_LIMIT)
+    cursor: str | None = None
+    mode: AnalyticsMode = AnalyticsMode.READ
+
+    def params_hash(self, group_by: AnalyticsGroupBy | None) -> str:
+        """A digest of the knobs that shape the answer, with ``group_by`` as resolved."""
+        return _digest(
+            {
+                "filters": self.filters.model_dump(mode="json"),
+                "group_by": None if group_by is None else str(group_by),
+                "bins": self.bins,
+            }
+        )
+
+
+class AnalyticsDenominator(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    value: int = Field(ge=0)
+
+
+class AnalyticsCoverage(BaseModel):
+    """Of the scope's assets: how many were measured, and how many lacked or had stale evidence."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    total: int = Field(ge=0)
+    measured: int = Field(ge=0)
+    missing: int = Field(ge=0)
+    stale: int = Field(ge=0)
+
+
+class AnalyticsProvenance(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    algorithm: str
+    version: int = Field(ge=1)
+    params_hash: str
+
+
+class AnalyticsHistogram(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    edges: tuple[float, ...]
+    counts: tuple[int, ...]
+
+
+class SelectionRef(BaseModel):
+    """A stateless token naming the occurrences behind a bucket. Not an authorization."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    token: str
+    assets: int = Field(ge=0)
+
+
+class AnalyticsBucket(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    key: str
+    value: int | float
+    assets: int = Field(ge=0)
+    selection: SelectionRef
+
+
+class AnalyticsResult(BaseModel):
+    """What one query measured, over what, by which algorithm, and how completely."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    schema_version: int = ANALYTICS_SCHEMA_VERSION
+    scope: AnalyticsScope
+    metric: AnalyticsMetric
+    status: AnalyticsStatus
+    reason: str | None = None
+    unit: str | None = None
+    group_by: AnalyticsGroupBy | None = None
+    denominator: AnalyticsDenominator | None = None
+    coverage: AnalyticsCoverage | None = None
+    provenance: AnalyticsProvenance | None = None
+    buckets: tuple[AnalyticsBucket, ...] = ()
+    histogram: AnalyticsHistogram | None = None
+    next_cursor: str | None = None
+    selection: SelectionRef | None = None
+
+
+class AnalyticsMetricInfo(BaseModel):
+    """One catalogue entry: what a metric measures in, how it groups, and whether it is served."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: AnalyticsMetric
+    unit: str
+    group_by: tuple[AnalyticsGroupBy, ...]
+    available: bool
+    reason: str | None = None
+
+
+class OccurrenceRef(BaseModel):
+    """An asset, and the frame occurrence it was seen at when it has one."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    asset_id: UUID
+    occurrence_id: UUID | None = None
+
+
+class OccurrencePage(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    items: tuple[OccurrenceRef, ...]
+    total: int = Field(ge=0)
+
+
+class SelectionPayload(BaseModel):
+    """What a selection token carries: enough to re-derive its occurrences statelessly."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    v: int = 1
+    kind: AnalyticsScopeKind
+    id: UUID
+    revision: str
+    metric: AnalyticsMetric
+    group_by: AnalyticsGroupBy | None
+    bucket: str | None
+    filters: AnalyticsFilters
+
+
+def _canonical_bytes(document: Any) -> bytes:
+    return json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def _digest(document: Any) -> str:
+    return hashlib.sha256(_canonical_bytes(document)).hexdigest()
+
+
+def _b64(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _unb64(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
+
+
+def encode_token(document: Any) -> str:
+    """``base64url(canonical JSON).digest``: tamper-evident, not secret."""
+    body = _canonical_bytes(document)
+    return f"{_b64(body)}.{hashlib.sha256(body).hexdigest()[:_TOKEN_DIGEST_HEX]}"
+
+
+def decode_token(token: str) -> Any | None:
+    """The document ``token`` carries, or ``None`` when it is malformed, too long, or altered."""
+    if len(token) > ANALYTICS_MAX_TOKEN_LENGTH:
+        return None
+    body_text, _, digest = token.partition(".")
+    try:
+        body = _unb64(body_text)
+    except ValueError:
+        return None
+    if hashlib.sha256(body).hexdigest()[:_TOKEN_DIGEST_HEX] != digest:
+        return None
+    try:
+        return json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+
+
+def selection_token(payload: SelectionPayload) -> str:
+    return encode_token(payload.model_dump(mode="json"))
+
+
+def read_selection(token: str) -> SelectionPayload | None:
+    document = decode_token(token)
+    if document is None:
+        return None
+    try:
+        return SelectionPayload.model_validate(document)
+    except ValidationError:
+        return None

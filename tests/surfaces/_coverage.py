@@ -21,6 +21,7 @@ I_BATCH_CLI: Final = 1619
 I_MCP_GAPS: Final = 1622
 I_SEQUENCE_CLI: Final = 1766
 I_SEQUENCE_MCP: Final = 1767
+I_ANALYTICS: Final = 1849
 
 
 @dataclass(frozen=True)
@@ -483,6 +484,15 @@ OPERATIONS: Final[dict[str, Operation]] = {
     "get_project_dataset": Operation(_o("project dataset"), _FOLDED, _v("project_dataset_read")),
     "get_dataset": Operation(_o("dataset show"), _FOLDED, _v("dataset_read")),
     "dataset_stats": Operation(_o("dataset stats"), _o("dataset_stats"), _v("dataset_stats_read")),
+    **{
+        key: Operation(_todo(I_ANALYTICS), _todo(I_ANALYTICS), Pending(I_ANALYTICS))
+        for key in (
+            "list_analytics_metrics",
+            "query_dataset_analytics",
+            "query_release_analytics",
+            "list_selection_occurrences",
+        )
+    },
     "dataset_quality": Operation(
         _o("dataset quality"), _o("get_quality_report"), _v("quality_dataset")
     ),
