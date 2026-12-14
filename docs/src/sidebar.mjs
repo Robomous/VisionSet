@@ -54,6 +54,7 @@ export const sidebar = [
           { slug: "architecture/backend/providers" },
           { slug: "architecture/backend/formats" },
           { slug: "architecture/backend/preprocessing-drivers" },
+          { slug: "architecture/backend/sqlite-boundary" },
         ],
       },
       {
