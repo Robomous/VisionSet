@@ -266,6 +266,15 @@ _CASES: dict[str, tuple[_Build, str, WorkspaceState, type[VisionSetError] | None
         WorkspaceState.FUTURE,
         WorkspaceFormatTooNew,
     ),
+    "a file stamped above the head without a workspace row": (
+        lambda p: _edit(
+            _legacy_at_l(p),
+            f"DELETE FROM workspace;UPDATE _visionset_meta SET format_version = {HEAD_FORMAT + 1};",
+        ),
+        "c2",
+        WorkspaceState.INCONSISTENT,
+        WorkspaceCorrupt,
+    ),
     "a legacy file at L": (_legacy_at_l, "e", WorkspaceState.LEGACY, None),
     "no revision, stamped above L": (
         lambda p: _edit(_legacy_at_l(p), f"UPDATE _visionset_meta SET format_version = {L + 1};"),

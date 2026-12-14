@@ -99,7 +99,11 @@ def read_evidence(connection: Connection) -> Evidence:
 
 
 def decide(evidence: Evidence, formats: Mapping[str, int], where: object) -> Classification:
-    """Rules a to j and c2, in order; the first that matches decides."""
+    """Rules a to j and c2, in order; the first that matches decides.
+
+    The record's table puts c2 before d, so a later build's file whose ``workspace`` no
+    longer holds one row is refused as corrupt rather than as too new; #1863 may revisit.
+    """
     if not evidence.tables:
         return _refused(
             WorkspaceState.EMPTY,
