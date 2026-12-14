@@ -210,7 +210,13 @@ ANALYTICS_RESULT = AnalyticsResult(
     denominator=AnalyticsDenominator(name="annotations", value=3),
     coverage=AnalyticsCoverage(total=4, measured=4, missing=0, stale=0),
     provenance=AnalyticsProvenance(
-        algorithm="class_counts", version=1, params_hash="p" * 64, thresholds={"min_contrast": 10.0}
+        algorithm="class_counts",
+        version=1,
+        params_hash="p" * 64,
+        thresholds={"min_contrast": 10.0},
+        embedding_model=EmbeddingModel(
+            model_id="siglip", revision="a" * 40, preprocessing_hash="p"
+        ),
     ),
     buckets=(
         AnalyticsBucket(key="lane", value=1, assets=1, selection=_SELECTION),
@@ -222,10 +228,10 @@ ANALYTICS_RESULT = AnalyticsResult(
 )
 ANALYTICS_UNAVAILABLE = AnalyticsResult(
     scope=ANALYTICS_RESULT.scope,
-    metric=AnalyticsMetric.DIVERSITY,
+    metric=AnalyticsMetric.DISAGREEMENT,
     status=AnalyticsStatus.UNAVAILABLE,
     reason="not computed by this build yet",
-    unit="score",
+    unit="annotations",
 )
 OCCURRENCES = OccurrencePage(
     items=(

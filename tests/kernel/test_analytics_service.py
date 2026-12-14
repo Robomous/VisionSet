@@ -36,6 +36,7 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    EmbeddingModel,
     GeometryType,
     SelectionPayload,
     SplitRecipe,
@@ -45,6 +46,7 @@ from visionset.kernel.domain import (
     encode_token,
     selection_token,
 )
+from visionset.kernel.domain.embedding import MAX_EMBEDDING_FIELD_LENGTH
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.services import (
     AnalyticsService,
@@ -447,6 +449,13 @@ def test_the_largest_selection_a_query_can_mint_fits_the_token_limit() -> None:
         group_by=AnalyticsGroupBy.GEOMETRY_KIND,
         bucket=longest,
         filters=filters,
+        algorithm="a" * 64,
+        embedding_model=EmbeddingModel(
+            model_id="m" * MAX_EMBEDDING_FIELD_LENGTH,
+            revision="b" * 64,
+            preprocessing_hash="p" * MAX_EMBEDDING_FIELD_LENGTH,
+        ),
+        vectors="c" * 64,
     )
     assert ANALYTICS_MAX_FILTER_CLASSES == 16
     assert len(selection_token(payload)) <= ANALYTICS_MAX_TOKEN_LENGTH
@@ -455,7 +464,7 @@ def test_the_largest_selection_a_query_can_mint_fits_the_token_limit() -> None:
 @pytest.mark.parametrize(
     "change",
     [
-        {"metric": "diversity"},
+        {"metric": "disagreement"},
         {"group_by": None},
         {"group_by": "split"},
         {"filters": {"classes": [], "geometry_kinds": [], "splits": ["train"]}},
@@ -486,7 +495,9 @@ def test_the_default_grouping_is_the_one_hashed_and_reported(tmp_path: Path) -> 
     assert [b.key for b in resumed.buckets] == ["sign", "tag"]
 
     ungrouped = service.query(
-        _query(AnalyticsScopeKind.DATASET, fixture.dataset_id, metric="diversity", group_by="class")
+        _query(
+            AnalyticsScopeKind.DATASET, fixture.dataset_id, metric="disagreement", group_by="class"
+        )
     )
     assert ungrouped.status is AnalyticsStatus.UNAVAILABLE and ungrouped.group_by is None
 

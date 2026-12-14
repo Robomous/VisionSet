@@ -5216,6 +5216,12 @@ export interface components {
             value: number;
         };
         /**
+         * AnalyticsEmbeddingModel
+         * @description The embedding model a client names: `curated` is the workspace's curated model.
+         * @enum {string}
+         */
+        AnalyticsEmbeddingModel: "curated";
+        /**
          * AnalyticsFiltersBody
          * @description Narrow what is counted. An empty list does not filter.
          */
@@ -5241,7 +5247,7 @@ export interface components {
          * @description The one dimension a metric's buckets are keyed by.
          * @enum {string}
          */
-        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair";
+        AnalyticsGroupBy: "class" | "geometry_kind" | "split" | "width" | "height" | "aspect_ratio" | "issue" | "split_pair" | "similarity";
         /** AnalyticsHistogramOut */
         AnalyticsHistogramOut: {
             /** Counts */
@@ -5287,6 +5293,7 @@ export interface components {
         AnalyticsProvenanceOut: {
             /** Algorithm */
             algorithm: string;
+            embedding_model: components["schemas"]["EmbeddingModelOut"] | null;
             /** Params Hash */
             params_hash: string;
             /** Thresholds */
@@ -5308,6 +5315,7 @@ export interface components {
             bins: number;
             /** Cursor */
             cursor?: string | null;
+            embedding_model?: components["schemas"]["AnalyticsEmbeddingModel"] | null;
             /**
              * @default {
              *       "classes": [],

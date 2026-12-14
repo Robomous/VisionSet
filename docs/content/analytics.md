@@ -29,6 +29,7 @@ result are key for key the REST bodies. A project names its dataset; `--release 
 visionset analytics metrics --project road-signs
 visionset analytics query --project road-signs --metric class_counts --group-by geometry_kind
 visionset analytics query --project road-signs --release v1 --metric class_counts --split train
+visionset analytics query --project road-signs --metric diversity --model curated
 visionset analytics occurrences TOKEN --limit 20 --offset 20
 ```
 
@@ -45,13 +46,13 @@ A refusal is the usual `{"error": {"code", "message", "retry_with", "hint"}}` re
 Bounds and refusals are the ones below on every surface. Two kinds of bad value are refused at
 different points:
 
-- An unknown `metric`, `mode`, geometry kind or split is refused before the call: by Click at
+- An unknown `metric`, `mode`, `embedding_model`, geometry kind or split is refused before the call: by Click at
   exit 2 (`USAGE_ERROR` under `--json`), and by the MCP argument schema (`isError` true). REST
   answers 422 `VALIDATION_ERROR`.
 - Everything else is judged by the SDK: `bins`, `limit`, `offset`, the class filter, an unknown
-  `group_by` (`class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue` or
-  `split_pair`), and tokens and cursors. Its refusal is
-  `VALIDATION_ERROR` or an analytics code, at CLI exit 1 or in the MCP error result.
+  `group_by` (`class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`,
+  `split_pair` or `similarity`), and tokens and cursors. Its refusal is `VALIDATION_ERROR` or an
+  analytics code, at CLI exit 1 or in the MCP error result.
 
 ## A query
 
@@ -59,11 +60,12 @@ different points:
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
 | `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
-| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
+| `group_by` | One of `class`, `geometry_kind`, `split`, `width`, `height`, `aspect_ratio`, `issue`, `split_pair`, `similarity`, as the catalogue lists per metric | At most one; the metric's first grouping when omitted. A metric that lists none takes none |
 | `bins` | Histogram bins, or grid cells per side for `spatial_distribution` | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
+| `embedding_model` | Whose stored vectors `diversity` and `split_leakage` compare: `curated`, the model [embedding evidence](quality.md#embedding-evidence) judges (`--model` on the CLI). Any other metric ignores it, and answers as if it were omitted | Omitted, no vector is read |
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.
 
@@ -76,16 +78,17 @@ so paging through a large dataset reads it once per page.
 A result carries `schema_version`, the `scope` with its `evidence_revision` and `computed_at`,
 `status`, `unit`, a `denominator`, `denominators` when a metric has more than one (the first is
 `denominator`), `coverage` (`total`, `measured`, `missing`, `stale`), `provenance` (`algorithm`,
-`version`, `params_hash`, and the `thresholds` a metric judged by, or null), `buckets` in the
-metric's order, an optional `histogram`, `next_cursor`, and a `selection` for everything counted.
-A bucket has a `key`, a `value`, the distinct `assets` behind it, a `per_asset` mean where the
-metric defines one (null when its population is empty), and its own `selection`, which resolves
-to exactly those assets. An available result may still carry a `reason`: it names what
-`coverage.missing` counts.
+`version`, `params_hash`, the `thresholds` a metric judged by, and the `embedding_model` whose
+vectors it compared, each null when it has none), `buckets` in the metric's order, an optional
+`histogram`, `next_cursor`, and a `selection` for everything counted. A bucket has a `key`, a
+`value`, the distinct `assets` behind it, a `per_asset` mean where the metric defines one (null
+when its population is empty), and its own `selection`, which resolves to exactly those assets.
+An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
-split grouping or filter over a scope without split folds, or `quality_issue_counts` in `read` mode
-or over more images than it decodes answers `unavailable` with a `reason`. That is a normal result, not an error.
+split grouping or filter over a scope without split folds, `quality_issue_counts` in `read` mode
+or over more images than it decodes, `diversity` without an `embedding_model`, or a comparison of
+more vectors than a query compares answers `unavailable` with a `reason`. That is a normal result, not an error.
 
 ## Metrics
 
@@ -101,7 +104,8 @@ three frames is three objects on three assets.
 | `object_count_histogram` | none | Assets with that many annotations | The same assets | Assets | Assets |
 | `spatial_distribution` | none | Annotations centred in the cell | Assets carrying them | Placed annotations | Annotations |
 | `quality_issue_counts` | `issue` | Images with the signal, or shared content hashes | Assets behind them | Assets the filters keep | Assets |
-| `split_leakage` | `split_pair` | Content hashes shared across the two folds | Their assets in those folds | Distinct content hashes | Assets |
+| `split_leakage` | `split_pair` | Groups shared across the two folds, by content hash or, with a model, by vector | Their assets in those folds | Distinct content hashes | Assets, or vectors with a model |
+| `diversity` | `similarity` | Near-duplicate groups, or singletons | Their assets | Vectors compared | Vectors |
 
 `class_counts` agrees with `GET /datasets/{dataset_id}/stats` over a dataset.
 
@@ -186,8 +190,52 @@ pairs, so the buckets can sum to more than the groups that leak.
 This is an exact-hash invariant check. The split recipe always puts identical bytes in one fold,
 so any release it cut reads zero; a zero means the invariant was verified, not that the folds hold
 no similar images. A bucket means a release's folds break that guarantee. Nothing is reassigned or
-removed. Near-duplicates and cross-split similarity need embedding evidence, which no metric reads
-yet (#1844); they are a later slice.
+removed.
+
+With an `embedding_model`, `split_leakage` also counts near-duplicate groups of stored vectors, as
+`diversity` finds them below, whose assets sit in more than one fold. Their buckets are keyed
+`similar:train:test` and so on, beside the exact-hash ones, and resolve to the assets of those
+groups in the two folds. A copy with identical bytes has an identical vector, so an exact-hash
+group whose copies both hold a current vector is also a near-duplicate one: the exact and
+`similar:` buckets overlap, and summing them counts the same leak twice. `coverage.measured`,
+`missing` and `stale` then count the vectors, and the vector bound below applies. Without a model
+nothing changes. Over the vector bound the model-bound query is `unavailable` as a whole, exact
+buckets included, and its reason says so; the same query without `embedding_model` reads no
+vector and still answers the exact-hash buckets.
+
+`diversity` (grouped by `similarity`) answers only when the query names an `embedding_model`;
+without one it is `unavailable` with a reason that says to name one. It compares the whole-asset
+vectors of that model stored for the assets the filters keep; region vectors are not compared. An
+asset's vector is current when it is stored under the key its content and the model give now, the
+judgement [embedding evidence](quality.md#embedding-evidence) makes. An asset holding only
+vectors of another model or revision, or of other content, counts in `coverage.stale`, and one
+holding none in `coverage.missing`; neither is compared, and nothing is computed or deleted.
+The partition is per whole-asset vector, unlike embedding evidence, which counts assets and
+regions apart: an asset whose only current vector is a region vector counts as missing, and one
+holding another model's asset vector beside a current region vector counts as stale. A current
+vector that cannot be compared, all zero or of another dimension than most of the scope's, also
+counts as missing rather than failing the query. `coverage.measured` is the vectors compared,
+which is also the denominator.
+
+Two assets are near-duplicates when the cosine of their vectors is at least 0.95
+(`ANALYTICS_NEAR_DUPLICATE_COSINE`), and a group joins every asset reachable through such pairs,
+so two members of one group can be further apart than that. The `near_duplicate` bucket counts
+the groups and resolves to their assets; `singleton` counts the compared assets in no group. Both
+are values of the unit `groups`: a singleton is a group of one. `provenance.thresholds` carries
+`min_cosine`, `provenance.embedding_model` the model and its revision, and both are bound into
+`params_hash` and every token. A near-duplicate is a finding for a person to review: nothing is
+deleted, merged or moved to another fold. Uniqueness, representativeness and outlier scores, and
+their histograms, are not computed yet.
+
+**Vector bound.** Every pair of vectors is compared in pure Python, so the time grows with the
+square of their number: 500 vectors of 768 dimensions take about 3 seconds on a laptop, per
+query page and per drill-down page, with nothing cached. `ANALYTICS_MAX_COMPARED_VECTORS` is 500,
+counted after the filters over current vectors only, before any vector is read. A query over it
+answers `unavailable` with `scope too large: N vectors exceed the 500 an analytics query compares;
+narrow it with class, geometry or split filters`, and a drill-down over it is
+`ANALYTICS_TOKEN_INVALID` with the same sentence. Exact-hash `split_leakage` buckets and their
+drill-downs read no vector. The scope's members themselves are still read whole, one annotation
+read per member as for every metric, and held in memory for the query; that read is not bounded.
 
 Every other catalogued metric not listed above answers `unavailable` in this build.
 
@@ -195,21 +243,28 @@ Every other catalogued metric not listed above answers `unavailable` in this bui
 
 A release's evidence revision is its own id, because a release never changes. A dataset's is a
 digest of its members, their content hashes, recorded sizes and modalities, and their labels, so
-it moves whenever the trunk does.
+it moves whenever the trunk does. A query that compared stored vectors appends `+` and a digest
+of which vectors were current, so storing or replacing one moves the revision even of a release;
+a query that read no vector keeps the plain revision.
 
 A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
-grouping, the bucket, the filters and, for the metrics above other than `class_counts`,
-`quality_issue_counts` and `split_leakage`, the bins, plus a digest of the thresholds and
-algorithm version for `quality_issue_counts`, with a digest over them, and is at most 8192
-characters. It is not an authorization, and it is not secret.
+grouping, the bucket, the filters and, for `class_distribution`, `split_breakdown`,
+`image_dimensions`, `object_count_histogram` and `spatial_distribution`, the bins, plus a digest
+of the thresholds and algorithm version for `quality_issue_counts`, and for a query that compared
+vectors the model and a digest of which stored vectors were current, with a digest over them, and
+is at most 8192 characters. A vector stored or replaced since then makes a token that compared
+vectors, and a cursor of such a query, `ANALYTICS_SELECTION_STALE`; a cursor under another model
+is `ANALYTICS_TOKEN_INVALID`, checked even when the answer is `unavailable`. A token is not an
+authorization, and it is not secret: anyone holding it can read what it encodes, and the model it
+names is trusted on resolve within the project its scope belongs to.
 Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.
 
 | Refusal | When |
 | --- | --- |
-| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, or a token's thresholds or algorithm version are not the current ones. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer, or a signal bucket over more images than a query decodes |
+| 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, a token's thresholds or algorithm version are not the current ones, or the stored vectors it compared changed, checked before the vector bound. Run the query again |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer, a signal bucket over more images than a query decodes, a vector bucket over more vectors than a query compares, or a `diversity` selection naming no model |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 

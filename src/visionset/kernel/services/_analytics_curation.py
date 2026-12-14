@@ -3,8 +3,10 @@
 Nothing here scores anything. Image signals are ``QualityService.measure_images`` under the
 default thresholds, and a duplicate group is ``content_groups``, the grouping the release
 quality report names ``DUPLICATE_CONTENT`` by. A leaking group is one of those groups whose
-assets sit in more than one fold of the release's own assignment. Reads only, and decodes
-pixels only for the buckets that are image signals.
+assets sit in more than one fold of the release's own assignment; with an embedding model,
+a near-duplicate group of their stored vectors whose assets do too. Diversity counts those
+near-duplicate groups and the assets in none. Reads only, decodes pixels only for the
+buckets that are image signals, and reads vectors only for the buckets that compare them.
 """
 
 from __future__ import annotations
@@ -23,14 +25,33 @@ from visionset.kernel.domain import (
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsMode,
+    EmbeddingModel,
     ImageSignalThresholds,
     QualityCode,
 )
-from visionset.kernel.domain.analytics import ANALYTICS_MAX_DECODED_IMAGES
+from visionset.kernel.domain.analytics import (
+    ANALYTICS_MAX_DECODED_IMAGES,
+    ANALYTICS_NEAR_DUPLICATE_COSINE,
+)
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
+from visionset.kernel.services._analytics_similarity import (
+    NEAR_DUPLICATE_VERSION,
+    VectorSource,
+    groups_of,
+    judge,
+    too_many,
+)
 from visionset.kernel.services.quality_service import QualityService, content_groups
 
-CURATION_GROUPINGS: Final = frozenset({AnalyticsGroupBy.ISSUE, AnalyticsGroupBy.SPLIT_PAIR})
+CURATION_GROUPINGS: Final = frozenset(
+    {AnalyticsGroupBy.ISSUE, AnalyticsGroupBy.SPLIT_PAIR, AnalyticsGroupBy.SIMILARITY}
+)
+NEAR_DUPLICATE: Final = "near_duplicate"
+SINGLETON: Final = "singleton"
+SIMILAR: Final = "similar:"
+_NEEDS_MODEL: Final = (
+    "diversity compares stored embedding vectors; name the embedding model whose vectors to compare"
+)
 _FOLD_ORDER: Final = ("train", "val", "test")
 _LEAKAGE_VERSION: Final = 1
 _MEASURES_PIXELS: Final = (
@@ -67,27 +88,49 @@ class Curated:
     coverage: AnalyticsCoverage
     thresholds: dict[str, float] | None
     version: int
-    #: Set, with nothing measured, when the scope holds more images than a query decodes.
+    #: Set, with nothing measured, when the scope holds more than a query decodes or compares.
     refusal: str | None = None
+    embedding_model: EmbeddingModel | None = None
+    #: A digest of the current vectors compared, for a result that compared any.
+    vectors: str | None = None
 
 
-def curation_refusal(group_by: AnalyticsGroupBy | None, mode: AnalyticsMode) -> str | None:
-    """Why this grouping cannot be answered in this mode, or ``None``."""
+def curation_refusal(
+    group_by: AnalyticsGroupBy | None, mode: AnalyticsMode, model: EmbeddingModel | None = None
+) -> str | None:
+    """Why this grouping cannot be answered in this mode or without a model, or ``None``."""
     if group_by is AnalyticsGroupBy.ISSUE and mode is AnalyticsMode.READ:
         return _MEASURES_PIXELS
+    if group_by is AnalyticsGroupBy.SIMILARITY and model is None:
+        return _NEEDS_MODEL
     return None
 
 
-def curation_algorithm(group_by: AnalyticsGroupBy | None) -> dict[str, Any] | None:
-    """What a grouping judges by beyond the query: its thresholds and algorithm version."""
-    if group_by is not AnalyticsGroupBy.ISSUE:
-        return None
-    return {"thresholds": _thresholds(ImageSignalThresholds()), "version": IMAGE_SIGNALS_VERSION}
+def curation_algorithm(
+    group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
+) -> dict[str, Any] | None:
+    """What a query judges by beyond its knobs: thresholds, algorithm versions and model."""
+    if group_by is AnalyticsGroupBy.ISSUE:
+        algorithm: dict[str, Any] = {
+            "thresholds": _thresholds(ImageSignalThresholds()),
+            "version": IMAGE_SIGNALS_VERSION,
+        }
+    else:
+        algorithm = {}
+    if model is not None and compares_vectors(group_by):
+        algorithm["model"] = model.model_dump(mode="json")
+        algorithm["near_duplicate"] = {
+            "min_cosine": ANALYTICS_NEAR_DUPLICATE_COSINE,
+            "version": NEAR_DUPLICATE_VERSION,
+        }
+    return algorithm or None
 
 
-def curation_digest(group_by: AnalyticsGroupBy | None) -> str | None:
+def curation_digest(
+    group_by: AnalyticsGroupBy | None, model: EmbeddingModel | None = None
+) -> str | None:
     """A digest of :func:`curation_algorithm`, bound into the selection tokens it mints."""
-    algorithm = curation_algorithm(group_by)
+    algorithm = curation_algorithm(group_by, model)
     if algorithm is None:
         return None
     body = json.dumps(algorithm, sort_keys=True, separators=(",", ":")).encode("utf-8")
@@ -100,11 +143,14 @@ def measure_curation(
     filters: AnalyticsFilters,
     group_by: AnalyticsGroupBy | None,
     only: str | None = None,
+    model: EmbeddingModel | None = None,
+    vectors: VectorSource | None = None,
 ) -> Curated | None:
     """The buckets of a curation grouping, or ``None`` for any other grouping.
 
     ``only`` names the one bucket a caller needs; every bucket is measured when it is
-    ``None``. The duplicate bucket alone decodes no image.
+    ``None``. The duplicate bucket alone decodes no image, and an exact-hash leakage bucket
+    alone reads no vector.
     """
     if group_by not in CURATION_GROUPINGS:
         return None
@@ -112,7 +158,27 @@ def measure_curation(
     chosen = [one for one in scope if _admitted(one, filters)]
     if group_by is AnalyticsGroupBy.ISSUE:
         return _issues(quality, scope, chosen, pixels=only != QualityCode.DUPLICATE_CONTENT)
-    return _leakage(scope, chosen)
+    if model is None or vectors is None:
+        return None if group_by is AnalyticsGroupBy.SIMILARITY else _leakage(scope, chosen)
+    if group_by is AnalyticsGroupBy.SIMILARITY:
+        return _diversity(scope, chosen, model, vectors)
+    if not reads_vectors(group_by, only):
+        return _leakage(scope, chosen)
+    return _leakage(scope, chosen, model, vectors)
+
+
+def compares_vectors(group_by: AnalyticsGroupBy | None) -> bool:
+    """Whether a named embedding model shapes this grouping; any other ignores it."""
+    return group_by in (AnalyticsGroupBy.SIMILARITY, AnalyticsGroupBy.SPLIT_PAIR)
+
+
+def reads_vectors(group_by: AnalyticsGroupBy | None, bucket: str | None) -> bool:
+    """Whether resolving this bucket compares stored vectors."""
+    if group_by is AnalyticsGroupBy.SIMILARITY:
+        return True
+    return group_by is AnalyticsGroupBy.SPLIT_PAIR and (
+        bucket is None or bucket.startswith(SIMILAR)
+    )
 
 
 def _admitted(member: _Member, filters: AnalyticsFilters) -> bool:
@@ -180,27 +246,116 @@ def _issues(
     )
 
 
-def _leakage(scope: Sequence[_Member], members: Sequence[_Member]) -> Curated:
+def _leakage(
+    scope: Sequence[_Member],
+    members: Sequence[_Member],
+    model: EmbeddingModel | None = None,
+    vectors: VectorSource | None = None,
+) -> Curated:
     fold_of = {one.asset_id: one.fold for one in members if one.fold is not None}
     folded = [one for one in members if one.asset_id in fold_of]
     counts: dict[str, int] = {}
     assets: dict[str, set[UUID]] = {}
-    for ids in content_groups((one.asset_id, one.content_hash) for one in folded).values():
+
+    def spread(prefix: str, ids: Sequence[UUID]) -> None:
         folds = sorted({fold_of[i] for i in ids}, key=_fold_rank)
         for left, right in combinations(folds, 2):
-            key = f"{left}:{right}"
+            key = f"{prefix}{left}:{right}"
             counts[key] = counts.get(key, 0) + 1
             assets.setdefault(key, set()).update(i for i in ids if fold_of[i] in (left, right))
+
+    for ids in content_groups((one.asset_id, one.content_hash) for one in folded).values():
+        spread("", ids)
+    coverage = AnalyticsCoverage(total=len(scope), measured=len(scope), missing=0, stale=0)
+    judged = None
+    if model is not None and vectors is not None:
+        judged = judge(vectors, folded, model)
+        if refusal := too_many(judged):
+            refusal += "; or drop embedding_model for the exact-hash buckets alone"
+            return _refused(scope, members, refusal, model, judged.digest)
+        compared = groups_of(vectors, judged)
+        for group in compared.groups:
+            spread(SIMILAR, group)
+        coverage = AnalyticsCoverage(
+            total=len(scope),
+            measured=len(compared.usable),
+            missing=judged.missing + compared.unusable,
+            stale=judged.stale,
+        )
     return Curated(
         counts=counts,
         assets=assets,
         denominator=AnalyticsDenominator(
             name="groups", value=len({one.content_hash for one in folded})
         ),
-        coverage=AnalyticsCoverage(total=len(scope), measured=len(scope), missing=0, stale=0),
-        thresholds=None,
+        coverage=coverage,
+        thresholds=None if model is None else _near_duplicate_thresholds(),
         version=_LEAKAGE_VERSION,
+        embedding_model=model,
+        vectors=None if judged is None else judged.digest,
     )
+
+
+def _diversity(
+    scope: Sequence[_Member],
+    members: Sequence[_Member],
+    model: EmbeddingModel,
+    vectors: VectorSource,
+) -> Curated:
+    judged = judge(vectors, members, model)
+    if refusal := too_many(judged):
+        return _refused(scope, members, refusal, model, judged.digest)
+    compared = groups_of(vectors, judged)
+    groups = compared.groups
+    grouped = {asset_id for group in groups for asset_id in group}
+    alone = set(compared.usable) - grouped
+    counts: dict[str, int] = {}
+    assets: dict[str, set[UUID]] = {}
+    if groups:
+        counts[NEAR_DUPLICATE] = len(groups)
+        assets[NEAR_DUPLICATE] = grouped
+    if alone:
+        counts[SINGLETON] = len(alone)
+        assets[SINGLETON] = alone
+    return Curated(
+        counts=counts,
+        assets=assets,
+        denominator=AnalyticsDenominator(name="assets", value=len(compared.usable)),
+        coverage=AnalyticsCoverage(
+            total=len(scope),
+            measured=len(compared.usable),
+            missing=judged.missing + compared.unusable,
+            stale=judged.stale,
+        ),
+        thresholds=_near_duplicate_thresholds(),
+        version=NEAR_DUPLICATE_VERSION,
+        embedding_model=model,
+        vectors=judged.digest,
+    )
+
+
+def _refused(
+    scope: Sequence[_Member],
+    members: Sequence[_Member],
+    refusal: str,
+    model: EmbeddingModel,
+    digest: str,
+) -> Curated:
+    return Curated(
+        counts={},
+        assets={},
+        denominator=AnalyticsDenominator(name="assets", value=len(members)),
+        coverage=AnalyticsCoverage(total=len(scope), measured=0, missing=0, stale=0),
+        thresholds=_near_duplicate_thresholds(),
+        version=NEAR_DUPLICATE_VERSION,
+        refusal=refusal,
+        embedding_model=model,
+        vectors=digest,
+    )
+
+
+def _near_duplicate_thresholds() -> dict[str, float]:
+    return {"min_cosine": ANALYTICS_NEAR_DUPLICATE_COSINE}
 
 
 def _fold_rank(fold: str) -> int:

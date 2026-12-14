@@ -13,13 +13,15 @@ from uuid import UUID
 
 from fastapi import Query
 
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_LIMIT,
     ANALYTICS_MAX_LIMIT,
     AnalyticsScopeKind,
     AnalyticsScopeRef,
+    EmbeddingModel,
 )
-from visionset.kernel.services import AnalyticsService
+from visionset.kernel.services import AnalyticsService, WorkspaceService
 from visionset.server.analytics_models import (
     AnalyticsMetricInfoOut,
     AnalyticsMetricPage,
@@ -59,7 +61,7 @@ def query_dataset_analytics(
     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
     refusals: `docs/content/analytics.md`.
     """
-    query = body.to_query(AnalyticsScopeKind.DATASET, dataset_id)
+    query = body.to_query(AnalyticsScopeKind.DATASET, dataset_id, _model(workspace, body))
     return AnalyticsResultOut.of(AnalyticsService(workspace).query(query))
 
 
@@ -72,7 +74,7 @@ def query_release_analytics(
     An unserved metric is `status=unavailable` with a reason, never an error. Limits and
     refusals: `docs/content/analytics.md`.
     """
-    query = body.to_query(AnalyticsScopeKind.RELEASE, release_id)
+    query = body.to_query(AnalyticsScopeKind.RELEASE, release_id, _model(workspace, body))
     return AnalyticsResultOut.of(AnalyticsService(workspace).query(query))
 
 
@@ -90,3 +92,7 @@ def list_selection_occurrences(
     """
     page = AnalyticsService(workspace).resolve_selection(token, limit=limit, offset=offset)
     return OccurrenceRefPage.of(page)
+
+
+def _model(workspace: WorkspaceService, body: AnalyticsQueryBody) -> EmbeddingModel | None:
+    return None if body.embedding_model is None else workspace_embedder(workspace).model

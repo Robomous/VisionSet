@@ -189,13 +189,13 @@ def test_the_cli_summary_names_unit_denominator_coverage_revision_and_buckets(
 
 def test_the_cli_prints_why_a_metric_is_unavailable_and_exits_zero(world: world_.World) -> None:
     result = cli_run(
-        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "diversity"
+        world.root, "analytics", "query", "-p", world_.PROJECT, "--metric", "disagreement"
     )
 
     assert result.exit_code == 0, result.output
-    assert "diversity over dataset " in result.stdout
+    assert "disagreement over dataset " in result.stdout
     assert ": unavailable (evidence revision " in result.stdout
-    assert "unit: score" in result.stdout
+    assert "unit: annotations" in result.stdout
     assert "reason: not computed by this build yet" in result.stdout
 
 

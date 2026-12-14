@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Final
@@ -38,6 +38,7 @@ from visionset.kernel.domain import (
     AnalyticsGroupBy,
     AnalyticsMetric,
     AnalyticsMetricInfo,
+    AnalyticsMode,
     AnalyticsProvenance,
     AnalyticsQuery,
     AnalyticsResult,
@@ -45,11 +46,13 @@ from visionset.kernel.domain import (
     AnalyticsScopeKind,
     AnalyticsScopeRef,
     AnalyticsStatus,
+    EmbeddingVector,
     Geometry,
     OccurrencePage,
     OccurrenceRef,
     SelectionPayload,
     SelectionRef,
+    StoredEmbedding,
     annotation_revision,
     decode_token,
     encode_token,
@@ -64,12 +67,15 @@ from visionset.kernel.errors import (
 )
 from visionset.kernel.services._analytics_composition import MEASURES, answer
 from visionset.kernel.services._analytics_curation import (
+    compares_vectors,
     curation_algorithm,
     curation_digest,
     curation_refusal,
     measure_curation,
+    reads_vectors,
 )
 from visionset.kernel.services.dataset_service import DatasetService, assets_of
+from visionset.kernel.services.embedding_service import EmbeddingService
 from visionset.kernel.services.quality_service import QualityService
 from visionset.kernel.services.release_service import ReleaseService
 from visionset.kernel.services.workspace_service import WorkspaceService
@@ -88,7 +94,6 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         AnalyticsMetricInfo(name=metric, unit=unit, group_by=(), available=False, reason=_NOT_YET)
         for metric, unit in (
             (AnalyticsMetric.GEOMETRY_DISTRIBUTION, "annotations"),
-            (AnalyticsMetric.DIVERSITY, "score"),
             (AnalyticsMetric.DISAGREEMENT, "annotations"),
             (AnalyticsMetric.COMPARISON, "annotations"),
         )
@@ -123,6 +128,12 @@ CATALOGUE: Final[tuple[AnalyticsMetricInfo, ...]] = (
         group_by=(AnalyticsGroupBy.SPLIT_PAIR,),
         available=True,
     ),
+    AnalyticsMetricInfo(
+        name=AnalyticsMetric.DIVERSITY,
+        unit="groups",
+        group_by=(AnalyticsGroupBy.SIMILARITY,),
+        available=True,
+    ),
 )
 _INFO: Final[Mapping[AnalyticsMetric, AnalyticsMetricInfo]] = {
     info.name: info for info in CATALOGUE
@@ -154,6 +165,7 @@ class _Evidence:
     revision: str
     members: tuple[_Member, ...]
     has_folds: bool
+    project_id: UUID
 
 
 class _Window(BaseModel):
@@ -171,6 +183,7 @@ class AnalyticsService:
         self._datasets = DatasetService(workspace)
         self._releases = ReleaseService(workspace)
         self._quality = QualityService(workspace)
+        self._embeddings = EmbeddingService(workspace)
 
     def list_metrics(self, scope: AnalyticsScopeRef) -> tuple[AnalyticsMetricInfo, ...]:
         """Every metric in the catalogue, served or not, for a scope that exists.
@@ -191,9 +204,12 @@ class AnalyticsService:
         """Measure one metric over one scope. Never infers, never writes, whatever the mode.
 
         A metric this build does not compute, a split grouping or filter over a
-        scope without folds, image signals in ``read`` mode, or image signals over more
-        images than ``ANALYTICS_MAX_DECODED_IMAGES``, is ``status=unavailable`` with a
-        reason, not an error.
+        scope without folds, image signals in ``read`` mode, image signals over more
+        images than ``ANALYTICS_MAX_DECODED_IMAGES``, ``diversity`` without an
+        ``embedding_model``, or a vector comparison over more current vectors than
+        ``ANALYTICS_MAX_COMPARED_VECTORS``, is ``status=unavailable`` with a reason, not an
+        error. A cursor is checked whatever the answer. The model is ignored by a metric that
+        compares no vectors. A stored vector that cannot be compared counts as missing.
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
@@ -201,7 +217,9 @@ class AnalyticsService:
             AnalyticsSelectionStale: the cursor was issued at another evidence revision.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
-            WorkspaceCorrupt: a member names a missing asset, or a manifest is unreadable.
+            EmbeddingNotFound: a vector listed for a member was removed before it was read.
+            WorkspaceCorrupt: a member names a missing asset, a manifest is unreadable, or a
+                stored vector's blob is gone or does not match its descriptor.
         """
         _refuse_reserved(query.scope.kind)
         evidence = self._evidence(query.scope)
@@ -213,13 +231,17 @@ class AnalyticsService:
         )
         info = _INFO[query.metric]
         group_by = (query.group_by or info.group_by[0]) if info.group_by else None
-        params = query.params_hash(group_by, curation_algorithm(group_by))
+        model = query.embedding_model if compares_vectors(group_by) else None
+        params = query.params_hash(group_by, curation_algorithm(group_by, model))
         bound = _bound(query, params)
-        after = _read_cursor(query.cursor, bound, evidence.revision)
+        cursor = _read_cursor(query.cursor, bound)
+        after = None if cursor is None else cursor[0]
+        if model is None:
+            _check_cursor(cursor, evidence.revision)
 
-        def unavailable(reason: str) -> AnalyticsResult:
+        def unavailable(reason: str, revision: str = evidence.revision) -> AnalyticsResult:
             return AnalyticsResult(
-                scope=scope,
+                scope=scope.model_copy(update={"evidence_revision": revision}),
                 metric=query.metric,
                 status=AnalyticsStatus.UNAVAILABLE,
                 reason=reason,
@@ -233,8 +255,10 @@ class AnalyticsService:
             return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
         if _needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(_NO_SPLITS)
-        if refusal := curation_refusal(group_by, query.mode):
+        if refusal := curation_refusal(group_by, query.mode, model):
             return unavailable(refusal)
+
+        compared: str | None = None
 
         def selection(bucket: str | None, asset_count: int) -> SelectionRef:
             payload = SelectionPayload(
@@ -246,7 +270,9 @@ class AnalyticsService:
                 bucket=bucket,
                 filters=query.filters,
                 bins=query.bins if query.metric in MEASURES else None,
-                algorithm=curation_digest(group_by),
+                algorithm=curation_digest(group_by, model),
+                embedding_model=model,
+                vectors=compared if reads_vectors(group_by, bucket) else None,
             )
             return SelectionRef(token=selection_token(payload), assets=asset_count)
 
@@ -266,13 +292,27 @@ class AnalyticsService:
                 selection=selection,
                 cursor=lambda last: _cursor(last, bound, evidence.revision),
             )
-        curated = measure_curation(self._quality, evidence.members, query.filters, group_by)
+        curated = measure_curation(
+            self._quality,
+            evidence.members,
+            query.filters,
+            group_by,
+            model=model,
+            vectors=self._vectors(evidence.project_id),
+        )
+        revision = evidence.revision
+        if curated is not None and curated.vectors is not None:
+            compared = curated.vectors
+            revision = f"{evidence.revision}+{curated.vectors}"
+            scope = scope.model_copy(update={"evidence_revision": revision})
         if curated is not None and curated.refusal is not None:
-            return unavailable(curated.refusal)
+            return unavailable(curated.refusal, revision)
         if curated is None:
             counts, assets = _tally(evidence.members, query.filters, group_by)
         else:
             counts, assets = curated.counts, curated.assets
+        if model is not None:
+            _check_cursor(cursor, revision)
         keys = sorted(counts)
         remaining = [key for key in keys if after is None or key > after]
         page = remaining[: query.limit]
@@ -301,6 +341,7 @@ class AnalyticsService:
                 version=curated.version if curated else _ALGORITHM_VERSION,
                 params_hash=params,
                 thresholds=curated.thresholds if curated else None,
+                embedding_model=curated.embedding_model if curated else None,
             ),
             buckets=tuple(
                 AnalyticsBucket(
@@ -311,7 +352,7 @@ class AnalyticsService:
                 )
                 for key in page
             ),
-            next_cursor=_cursor(page[-1], bound, evidence.revision) if more else None,
+            next_cursor=_cursor(page[-1], bound, revision) if more else None,
             selection=selection(None, len(everything)),
         )
 
@@ -326,13 +367,18 @@ class AnalyticsService:
         Raises:
             AnalyticsTokenInvalid: the token is malformed, too long, altered, or names a
                 metric, grouping or filter its scope cannot answer, such as a signal bucket
-                over more images than ``ANALYTICS_MAX_DECODED_IMAGES``.
+                over more images than ``ANALYTICS_MAX_DECODED_IMAGES``, a vector bucket over
+                more current vectors than ``ANALYTICS_MAX_COMPARED_VECTORS``, or a
+                ``diversity`` selection naming no model.
             AnalyticsScopeUnsupported: the token names a ``view`` scope.
-            AnalyticsSelectionStale: the scope's evidence revision, or the metric's thresholds or
-                algorithm version, moved since the token was minted.
+            AnalyticsSelectionStale: the scope's evidence revision, the metric's thresholds or
+                algorithm version, or the stored vectors it compared moved since the token was
+                minted; checked before the vector bound.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
-            WorkspaceCorrupt: a member names a missing asset, or a manifest is unreadable.
+            EmbeddingNotFound: a vector listed for a member was removed before it was read.
+            WorkspaceCorrupt: a member names a missing asset, a manifest is unreadable, or a
+                stored vector's blob is gone or does not match its descriptor.
         """
         window = _Window(limit=limit, offset=offset)
         payload = read_selection(token)
@@ -348,19 +394,31 @@ class AnalyticsService:
         evidence = self._evidence(scope)
         if _needs_folds(group_by, payload.filters) and not evidence.has_folds:
             raise AnalyticsTokenInvalid("the selection token names splits its scope does not have")
+        if curation_refusal(group_by, AnalyticsMode.COMPUTE, payload.embedding_model):
+            raise AnalyticsTokenInvalid("the selection token names no embedding model to compare")
         if evidence.revision != payload.revision:
             raise AnalyticsSelectionStale(
                 f"the {payload.kind}'s evidence changed since this selection was made; query again"
             )
-        if payload.algorithm != curation_digest(group_by):
+        if payload.algorithm != curation_digest(group_by, payload.embedding_model):
             raise AnalyticsSelectionStale(
                 "the metric's thresholds or algorithm changed since this selection was made; "
                 "query again"
             )
         measure = MEASURES.get(payload.metric)
         curated = measure_curation(
-            self._quality, evidence.members, payload.filters, group_by, payload.bucket
+            self._quality,
+            evidence.members,
+            payload.filters,
+            group_by,
+            payload.bucket,
+            model=payload.embedding_model,
+            vectors=self._vectors(evidence.project_id),
         )
+        if payload.vectors != (curated.vectors if curated else None):
+            raise AnalyticsSelectionStale(
+                "the stored embedding vectors changed since this selection was made; query again"
+            )
         if curated is not None and curated.refusal is not None:
             raise AnalyticsTokenInvalid(curated.refusal)
         assets: Mapping[str, Iterable[UUID]]
@@ -420,7 +478,12 @@ class AnalyticsService:
         revision = hashlib.sha256(
             json.dumps(document, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest()
-        return _Evidence(revision=revision, members=tuple(members), has_folds=False)
+        return _Evidence(
+            revision=revision,
+            members=tuple(members),
+            has_folds=False,
+            project_id=dataset.project_id,
+        )
 
     def _release_evidence(self, release_id: UUID) -> _Evidence:
         release = self._releases.get(release_id)
@@ -449,7 +512,15 @@ class AnalyticsService:
             )
             for asset in manifest.assets
         )
-        return _Evidence(revision=str(release.id), members=members, has_folds=has_folds)
+        return _Evidence(
+            revision=str(release.id),
+            members=members,
+            has_folds=has_folds,
+            project_id=self._datasets.get(release.dataset_id).project_id,
+        )
+
+    def _vectors(self, project_id: UUID) -> _StoredVectors:
+        return _StoredVectors(self._workspace, self._embeddings, project_id)
 
     def _occurrences(self, chosen: set[UUID]) -> list[OccurrenceRef]:
         found: dict[UUID, list[UUID | None]] = {}
@@ -468,6 +539,22 @@ class AnalyticsService:
             for asset_id in chosen
             for occurrence_id in found.get(asset_id, [None])
         ]
+
+
+@dataclass(frozen=True)
+class _StoredVectors:
+    """The stored vectors of one project, read through the embedding store and service."""
+
+    workspace: WorkspaceService
+    embeddings: EmbeddingService
+    project_id: UUID
+
+    def held(self, asset_ids: Sequence[UUID]) -> dict[UUID, list[StoredEmbedding]]:
+        with self.workspace.unit_of_work() as uow:
+            return uow.embeddings.for_assets(asset_ids)
+
+    def read(self, asset_id: UUID, key: str) -> EmbeddingVector:
+        return self.embeddings.read(self.project_id, asset_id, key)
 
 
 def _needs_folds(group_by: AnalyticsGroupBy | None, filters: AnalyticsFilters) -> bool:
@@ -521,7 +608,8 @@ def _cursor(after: str, params: str, revision: str) -> str:
     return encode_token({"after": after, "params": params, "revision": revision})
 
 
-def _read_cursor(cursor: str | None, params: str, revision: str) -> str | None:
+def _read_cursor(cursor: str | None, params: str) -> tuple[str, str] | None:
+    """The cursor's ``(after, revision)``, refusing one malformed or minted for other parameters."""
     if cursor is None:
         return None
     document = decode_token(cursor)
@@ -529,9 +617,13 @@ def _read_cursor(cursor: str | None, params: str, revision: str) -> str | None:
         not isinstance(document, dict)
         or set(document) != {"after", "params", "revision"}
         or not isinstance(document["after"], str)
+        or not isinstance(document["revision"], str)
         or document["params"] != params
     ):
         raise AnalyticsTokenInvalid("the cursor is malformed or belongs to another query")
-    if document["revision"] != revision:
+    return document["after"], document["revision"]
+
+
+def _check_cursor(cursor: tuple[str, str] | None, revision: str) -> None:
+    if cursor is not None and cursor[1] != revision:
         raise AnalyticsSelectionStale("the scope's evidence changed since this cursor was issued")
-    return document["after"]

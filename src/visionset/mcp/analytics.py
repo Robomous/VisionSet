@@ -11,9 +11,11 @@ from typing import Annotated
 
 from pydantic import Field
 
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    AnalyticsEmbeddingModel,
     AnalyticsMetric,
     AnalyticsMode,
     AnalyticsQuery,
@@ -86,9 +88,9 @@ def query_analytics(
         Field(
             description=(
                 "The bucket dimension: `class`, `geometry_kind`, `split`, `width`, `height`, "
-                "`aspect_ratio`, `issue` or `split_pair`, as `list_analytics_metrics` lists per "
-                "metric; its first when omitted, and none for a metric that lists none. Any "
-                "other value is `VALIDATION_ERROR`."
+                "`aspect_ratio`, `issue`, `split_pair` or `similarity`, as "
+                "`list_analytics_metrics` lists per metric; its first when omitted, and none for "
+                "a metric that lists none. Any other value is `VALIDATION_ERROR`."
             )
         ),
     ] = None,
@@ -106,6 +108,13 @@ def query_analytics(
             "decodes every image for `quality_issue_counts`."
         ),
     ] = AnalyticsMode.READ,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        Field(
+            description="The stored vectors `diversity` and `split_leakage` compare: `curated`, "
+            "the model `get_embedding_evidence` judges. Omitted, no vector is read."
+        ),
+    ] = None,
 ) -> shapes.AnalyticsResult | Refusal:
     """Measure one metric over a project's dataset trunk, or over a release with `tag`.
 
@@ -136,6 +145,9 @@ def query_analytics(
                     "limit": limit,
                     "cursor": cursor,
                     "mode": mode,
+                    "embedding_model": None
+                    if embedding_model is None
+                    else workspace_embedder(workspace).model,
                 }
             )
         return shapes.result(AnalyticsService(workspace).query(query))

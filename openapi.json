@@ -199,6 +199,14 @@
         "title": "AnalyticsDenominatorOut",
         "type": "object"
       },
+      "AnalyticsEmbeddingModel": {
+        "description": "The embedding model a client names: `curated` is the workspace's curated model.",
+        "enum": [
+          "curated"
+        ],
+        "title": "AnalyticsEmbeddingModel",
+        "type": "string"
+      },
       "AnalyticsFiltersBody": {
         "additionalProperties": false,
         "description": "Narrow what is counted. An empty list does not filter.",
@@ -251,7 +259,8 @@
           "height",
           "aspect_ratio",
           "issue",
-          "split_pair"
+          "split_pair",
+          "similarity"
         ],
         "title": "AnalyticsGroupBy",
         "type": "string"
@@ -380,6 +389,16 @@
             "title": "Algorithm",
             "type": "string"
           },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingModelOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "params_hash": {
             "title": "Params Hash",
             "type": "string"
@@ -407,7 +426,8 @@
           "algorithm",
           "version",
           "params_hash",
-          "thresholds"
+          "thresholds",
+          "embedding_model"
         ],
         "title": "AnalyticsProvenanceOut",
         "type": "object"
@@ -433,6 +453,16 @@
               }
             ],
             "title": "Cursor"
+          },
+          "embedding_model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AnalyticsEmbeddingModel"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "filters": {
             "$ref": "#/components/schemas/AnalyticsFiltersBody",

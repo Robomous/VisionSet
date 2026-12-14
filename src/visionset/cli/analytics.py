@@ -18,9 +18,11 @@ from visionset.cli._errors import refused_input, validation_summary
 from visionset.cli._output import JsonOption, document, note, table
 from visionset.cli._resolve import ProjectOption
 from visionset.cli._workspace import WorkspaceOption, opened_workspace
+from visionset.inference import workspace_embedder
 from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
+    AnalyticsEmbeddingModel,
     AnalyticsMetric,
     AnalyticsMetricInfo,
     AnalyticsMode,
@@ -110,8 +112,8 @@ def analytics_query(
         typer.Option(
             "--group-by",
             help="The bucket dimension: class, geometry_kind, split, width, height, "
-            "aspect_ratio, issue or split_pair, as `metrics` lists per metric; its first when "
-            "omitted.",
+            "aspect_ratio, issue, split_pair or similarity, as `metrics` lists per metric; its "
+            "first when omitted.",
         ),
     ] = None,
     bins: Annotated[
@@ -129,6 +131,14 @@ def analytics_query(
             "image for quality_issue_counts.",
         ),
     ] = AnalyticsMode.READ,
+    embedding_model: Annotated[
+        AnalyticsEmbeddingModel | None,
+        typer.Option(
+            "--model",
+            help="The stored vectors diversity and split_leakage compare: curated, the model "
+            "`dataset embeddings` judges. Omitted, no vector is read.",
+        ),
+    ] = None,
     json_out: JsonOption = False,
     workspace: WorkspaceOption = None,
 ) -> None:
@@ -156,6 +166,9 @@ def analytics_query(
                     "limit": limit,
                     "cursor": cursor,
                     "mode": mode,
+                    "embedding_model": None
+                    if embedding_model is None
+                    else workspace_embedder(service).model,
                 }
             )
         except ValidationError as exc:
@@ -192,6 +205,9 @@ def _print_result(result: AnalyticsResult) -> None:
         if result.provenance.thresholds is not None:
             given = ", ".join(f"{k}={v:g}" for k, v in sorted(result.provenance.thresholds.items()))
             typer.echo(f"thresholds: {given}")
+        if result.provenance.embedding_model is not None:
+            model = result.provenance.embedding_model
+            typer.echo(f"embedding model: {model.model_id} at {model.revision}")
     if result.reason is not None:
         typer.echo(f"note: {result.reason}")
     if result.histogram is not None:

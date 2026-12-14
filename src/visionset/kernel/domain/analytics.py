@@ -23,6 +23,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from visionset.kernel.domain.embedding import EmbeddingModel
 from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.domain.release import SplitFold
 from visionset.kernel.domain.schema import GeometryType
@@ -39,6 +40,11 @@ ANALYTICS_MAX_FILTER_CLASSES = 16
 ANALYTICS_MAX_TOKEN_LENGTH = 8192
 #: Images one query or drill-down page may decode, counted after its filters.
 ANALYTICS_MAX_DECODED_IMAGES = 1000
+#: Vectors one query or drill-down page may compare, counted after its filters. Every pair is
+#: compared in pure Python, so the time grows with the square of this.
+ANALYTICS_MAX_COMPARED_VECTORS = 500
+#: The cosine at or above which two asset vectors are near-duplicates.
+ANALYTICS_NEAR_DUPLICATE_COSINE = 0.95
 _TOKEN_DIGEST_HEX = 32
 
 
@@ -80,6 +86,7 @@ class AnalyticsGroupBy(StrEnum):
     ASPECT_RATIO = "aspect_ratio"
     ISSUE = "issue"
     SPLIT_PAIR = "split_pair"
+    SIMILARITY = "similarity"
 
 
 class AnalyticsMode(StrEnum):
@@ -87,6 +94,12 @@ class AnalyticsMode(StrEnum):
 
     READ = "read"
     COMPUTE = "compute"
+
+
+class AnalyticsEmbeddingModel(StrEnum):
+    """The embedding model a client names: `curated` is the workspace's curated model."""
+
+    CURATED = "curated"
 
 
 class AnalyticsStatus(StrEnum):
@@ -114,6 +127,7 @@ class AnalyticsScope(BaseModel):
     kind: AnalyticsScopeKind
     id: UUID
     #: A release's own id for a release; a digest of the trunk's members and labels for a dataset.
+    #: A query that compared stored vectors appends ``+`` and a digest of the vectors it read.
     evidence_revision: str = Field(min_length=1)
     computed_at: datetime
 
@@ -153,6 +167,8 @@ class AnalyticsQuery(BaseModel):
     limit: int = Field(default=ANALYTICS_DEFAULT_LIMIT, ge=1, le=ANALYTICS_MAX_LIMIT)
     cursor: str | None = None
     mode: AnalyticsMode = AnalyticsMode.READ
+    #: The model whose stored asset vectors similarity metrics compare.
+    embedding_model: EmbeddingModel | None = None
 
     def params_hash(
         self, group_by: AnalyticsGroupBy | None, algorithm: dict[str, Any] | None = None
@@ -206,6 +222,8 @@ class AnalyticsProvenance(BaseModel):
     params_hash: str
     #: The thresholds the algorithm judged by, for a metric that has any.
     thresholds: dict[str, float] | None = None
+    #: The model whose stored vectors were compared, for a metric that reads them.
+    embedding_model: EmbeddingModel | None = None
 
 
 class AnalyticsHistogram(BaseModel):
@@ -307,6 +325,11 @@ class SelectionPayload(BaseModel):
     )
     #: The algorithm digest a metric with thresholds or a versioned algorithm was judged by.
     algorithm: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    embedding_model: EmbeddingModel | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+    #: A digest of the stored vectors a similarity bucket compared.
+    vectors: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 def _canonical_bytes(document: Any) -> bytes:
