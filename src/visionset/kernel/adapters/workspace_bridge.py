@@ -258,15 +258,19 @@ def upgrade_workspace(connection: Connection, chain: RevisionChain) -> str | Non
 def first_legacy_difference(connection: Connection) -> str | None:
     """How the file differs from the frozen generation-L schema, or ``None``.
 
-    Compared on what SQLite holds - columns, keys and every index with its text -
-    because SQLAlchemy cannot reflect an expression or partial index. Extra tables,
-    columns and indexes count as much as missing ones: the stamp about to be written
-    vouches for exactly this schema.
+    Compared on what SQLite holds - columns, keys, every index with its text, and the
+    whitespace-normalised text of every table, index, trigger and view - because
+    SQLAlchemy cannot reflect an expression or partial index, a ``CHECK`` or a
+    ``COLLATE``. Extra objects of any kind count as much as missing ones: the stamp about
+    to be written vouches for exactly this schema.
     """
     return _first_difference(_catalog(_driver(connection)), _legacy_catalog())
 
 
-_Catalog = dict[str, dict[str, object]]
+@dataclass(frozen=True)
+class _Catalog:
+    tables: dict[str, dict[str, object]]
+    objects: dict[tuple[str, str], str | None]
 
 
 @cache
@@ -281,14 +285,14 @@ def _legacy_catalog() -> _Catalog:
 
 
 def _catalog(driver: sqlite3.Connection) -> _Catalog:
-    names = [
-        row[0]
-        for row in driver.execute(
-            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite\\_%'"
-            " ESCAPE '\\' ORDER BY name"
+    objects = {
+        (kind, name): None if sql is None else " ".join(sql.split())
+        for kind, name, sql in driver.execute(
+            "SELECT type, name, sql FROM sqlite_master WHERE name NOT LIKE 'sqlite\\_%' ESCAPE '\\'"
         )
-    ]
-    return {name: _table_shape(driver, name) for name in names}
+    }
+    tables = sorted(name for kind, name in objects if kind == "table")
+    return _Catalog({name: _table_shape(driver, name) for name in tables}, objects)
 
 
 def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
@@ -304,9 +308,10 @@ def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
             None if sql is None else " ".join(sql.split()),
             tuple(driver.execute(f"PRAGMA index_xinfo('{row[1]}')")),
         )
+    columns = driver.execute(f"PRAGMA table_xinfo('{table}')").fetchall()
     return {
-        "columns": {row[1]: row[1:] for row in driver.execute(f"PRAGMA table_xinfo('{table}')")},
-        "order": tuple(row[1] for row in driver.execute(f"PRAGMA table_xinfo('{table}')")),
+        "columns": {row[1]: row[1:] for row in columns},
+        "order": tuple(row[1] for row in columns),
         "foreign keys": sorted(
             row[2:] for row in driver.execute(f"PRAGMA foreign_key_list('{table}')")
         ),
@@ -315,12 +320,12 @@ def _table_shape(driver: sqlite3.Connection, table: str) -> dict[str, object]:
 
 
 def _first_difference(found: _Catalog, frozen: _Catalog) -> str | None:
-    for table in sorted(found.keys() | frozen.keys()):
-        if table not in found:
+    for table in sorted(found.tables.keys() | frozen.tables.keys()):
+        if table not in found.tables:
             return f"table {table!r} is missing"
-        if table not in frozen:
+        if table not in frozen.tables:
             return f"table {table!r} is not part of it"
-        have, want = found[table], frozen[table]
+        have, want = found.tables[table], frozen.tables[table]
         for part, singular in (("columns", "column"), ("indexes", "index")):
             held = cast(dict[str, object], have[part])
             declared = cast(dict[str, object], want[part])
@@ -334,6 +339,13 @@ def _first_difference(found: _Catalog, frozen: _Catalog) -> str | None:
         for part, described in (("order", "column order"), ("foreign keys", "foreign keys")):
             if have[part] != want[part]:
                 return f"the {described} of table {table!r} differs"
+    for kind, name in sorted(found.objects.keys() | frozen.objects.keys()):
+        if (kind, name) not in found.objects:
+            return f"{kind} {name!r} is missing"
+        if (kind, name) not in frozen.objects:
+            return f"{kind} {name!r} is not part of it"
+        if found.objects[kind, name] != frozen.objects[kind, name]:
+            return f"the definition of {kind} {name!r} differs"
     return None
 
 

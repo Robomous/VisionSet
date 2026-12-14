@@ -489,6 +489,13 @@ def test_a_legacy_step_that_deletes_an_annotation_cascades_to_its_observation(
         connection.close()
 
 
+def _rewritten(table: str, old: str, new: str) -> str:
+    return (
+        "PRAGMA writable_schema = ON;"
+        f"UPDATE sqlite_master SET sql = replace(sql, '{old}', '{new}') WHERE name = '{table}';"
+    )
+
+
 _MISMATCHES = {
     "an extra column": ("ALTER TABLE project ADD COLUMN colour VARCHAR;", "'colour'"),
     "a missing column": ("ALTER TABLE annotation DROP COLUMN derivation;", "'derivation'"),
@@ -511,6 +518,19 @@ _MISMATCHES = {
         "ALTER TABLE project DROP COLUMN created_at;"
         "ALTER TABLE project ADD COLUMN created_at INTEGER;",
         "'created_at'",
+    ),
+    "an extra trigger": (
+        "CREATE TRIGGER wipe AFTER INSERT ON project BEGIN DELETE FROM project; END;",
+        "trigger 'wipe' is not part of it",
+    ),
+    "an extra view": ("CREATE VIEW extra_view AS SELECT 1;", "view 'extra_view' is not part of it"),
+    "a column given a CHECK and a COLLATE": (
+        _rewritten(
+            "project",
+            "name VARCHAR NOT NULL",
+            "name VARCHAR COLLATE NOCASE NOT NULL CHECK (length(name) < 0)",
+        ),
+        "the definition of table 'project' differs",
     ),
 }
 
