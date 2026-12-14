@@ -118,3 +118,17 @@ def test_a_token_naming_the_reserved_view_scope_is_422(client: TestClient, datas
 
     response = client.get(f"/analytics/selections/{view}/occurrences")
     assert response.status_code == 422 and response.json()["code"] == "ANALYTICS_SCOPE_UNSUPPORTED"
+
+
+@pytest.mark.parametrize("scope", ["datasets", "releases"])
+def test_a_blank_class_filter_is_a_validation_error_not_a_server_error(
+    client: TestClient, dataset: str, scope: str
+) -> None:
+    target = dataset
+    if scope == "releases":
+        target = client.post(f"/datasets/{dataset}/releases", json={"tag": "v1"}).json()["id"]
+    lenient = TestClient(client.app, raise_server_exceptions=False, headers=client.headers)
+    body = {"metric": "class_counts", "filters": {"classes": [""]}}
+
+    response = lenient.post(f"/{scope}/{target}/analytics/query", json=body)
+    assert response.status_code == 422 and response.json()["code"] == "VALIDATION_ERROR"

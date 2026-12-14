@@ -8,7 +8,7 @@ module is at its size ceiling. A class docstring ships verbatim in ``openapi.jso
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Self
+from typing import Annotated, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,8 +34,10 @@ from visionset.kernel.domain import (
     OccurrencePage,
     SplitFold,
 )
-from visionset.server.models import WireText
+from visionset.server.models import WIRE_TEXT_MAX_LENGTH
 from visionset.server.page import Page
+
+ClassName = Annotated[str, Field(min_length=1, max_length=WIRE_TEXT_MAX_LENGTH)]
 
 
 class AnalyticsFiltersBody(BaseModel):
@@ -43,7 +45,7 @@ class AnalyticsFiltersBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    classes: list[WireText] = Field(default=[], max_length=ANALYTICS_MAX_FILTER_CLASSES)
+    classes: list[ClassName] = Field(default=[], max_length=ANALYTICS_MAX_FILTER_CLASSES)
     geometry_kinds: list[GeometryType] = Field(default=[], max_length=len(GeometryType))
     splits: list[SplitFold] = Field(default=[], max_length=3)
 

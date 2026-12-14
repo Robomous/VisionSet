@@ -195,6 +195,7 @@
             "default": [],
             "items": {
               "maxLength": 255,
+              "minLength": 1,
               "type": "string"
             },
             "maxItems": 16,
