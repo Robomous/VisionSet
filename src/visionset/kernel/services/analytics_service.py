@@ -191,8 +191,9 @@ class AnalyticsService:
         """Measure one metric over one scope. Never infers, never writes, whatever the mode.
 
         A metric this build does not compute, a split grouping or filter over a
-        scope without folds, or image signals in ``read`` mode, is
-        ``status=unavailable`` with a reason, not an error.
+        scope without folds, image signals in ``read`` mode, or image signals over more
+        images than ``ANALYTICS_MAX_DECODED_IMAGES``, is ``status=unavailable`` with a
+        reason, not an error.
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
@@ -266,6 +267,8 @@ class AnalyticsService:
                 cursor=lambda last: _cursor(last, bound, evidence.revision),
             )
         curated = measure_curation(self._quality, evidence.members, query.filters, group_by)
+        if curated is not None and curated.refusal is not None:
+            return unavailable(curated.refusal)
         if curated is None:
             counts, assets = _tally(evidence.members, query.filters, group_by)
         else:
@@ -322,7 +325,8 @@ class AnalyticsService:
 
         Raises:
             AnalyticsTokenInvalid: the token is malformed, too long, altered, or names a
-                metric, grouping or filter its scope cannot answer.
+                metric, grouping or filter its scope cannot answer, such as a signal bucket
+                over more images than ``ANALYTICS_MAX_DECODED_IMAGES``.
             AnalyticsScopeUnsupported: the token names a ``view`` scope.
             AnalyticsSelectionStale: the scope's evidence revision, or the metric's thresholds or
                 algorithm version, moved since the token was minted.
@@ -357,6 +361,8 @@ class AnalyticsService:
         curated = measure_curation(
             self._quality, evidence.members, payload.filters, group_by, payload.bucket
         )
+        if curated is not None and curated.refusal is not None:
+            raise AnalyticsTokenInvalid(curated.refusal)
         assets: Mapping[str, Iterable[UUID]]
         if measure is not None:
             bins = payload.bins or ANALYTICS_DEFAULT_BINS

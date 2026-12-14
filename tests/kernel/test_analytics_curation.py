@@ -31,6 +31,7 @@ from visionset.kernel.domain import (
     SplitRecipe,
     canonical_bytes,
 )
+from visionset.kernel.domain.analytics import ANALYTICS_MAX_DECODED_IMAGES
 from visionset.kernel.services import (
     AnalyticsService,
     DatasetService,
@@ -487,3 +488,88 @@ def test_a_member_outside_every_fold_is_not_leakage(
     assert result.status is AnalyticsStatus.AVAILABLE
     assert result.buckets == ()
     assert result.denominator is not None and result.denominator.value == 4
+
+
+# --- the decode bound -----------------------------------------------------------------------
+
+
+def _capped(monkeypatch: pytest.MonkeyPatch, cap: int) -> None:
+    monkeypatch.setattr(_analytics_curation, "ANALYTICS_MAX_DECODED_IMAGES", cap)
+
+
+def _decodes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(*_: object) -> object:
+        raise AssertionError("an image was decoded")
+
+    monkeypatch.setattr(QualityService, "measure_images", refuse)
+
+
+def test_the_bound_is_a_thousand_images() -> None:
+    assert ANALYTICS_MAX_DECODED_IMAGES == 1000
+
+
+def test_a_scope_at_the_bound_is_measured_and_one_over_is_refused_undecoded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+
+    _capped(monkeypatch, 4)
+    at = service.query(_issues(fixture.dataset_id))
+    assert at.status is AnalyticsStatus.AVAILABLE
+    assert _row(at, C.IMAGE_TOO_SMALL) == (4, 4)
+
+    _capped(monkeypatch, 3)
+    _decodes_nothing(monkeypatch)
+    over = service.query(_issues(fixture.dataset_id))
+    assert over.status is AnalyticsStatus.UNAVAILABLE
+    assert over.reason == (
+        "scope too large: 4 images exceed the 3 an analytics query decodes; "
+        "narrow it with class, geometry or split filters"
+    )
+    assert over.buckets == () and over.selection is None and over.denominator is None
+
+
+def test_filters_that_bring_a_scope_under_the_bound_are_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, (first, second, *_) = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+    _capped(monkeypatch, 3)
+
+    signs = service.query(_issues(fixture.dataset_id, filters={"classes": ["sign"]}))
+
+    assert signs.status is AnalyticsStatus.AVAILABLE
+    assert _row(signs, C.IMAGE_TOO_SMALL) == (2, 2)
+    assert _drilled(service, signs, C.IMAGE_TOO_SMALL) == {first, second}
+
+
+def test_a_signal_drill_down_over_the_bound_is_refused_undecoded(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+    token = next(
+        b for b in service.query(_issues(fixture.dataset_id)).buckets if b.key == C.IMAGE_TOO_SMALL
+    ).selection.token
+
+    _capped(monkeypatch, 3)
+    _decodes_nothing(monkeypatch)
+    with pytest.raises(AnalyticsTokenInvalid, match="scope too large: 4 images exceed the 3"):
+        service.resolve_selection(token)
+
+
+def test_duplicates_and_leakage_read_hashes_and_ignore_the_bound(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fixture, _ = _seeded(tmp_path)
+    release, _ = _with_twin(fixture, _split(fixture))
+    service = AnalyticsService(fixture.workspace)
+    result = service.query(_ask(AnalyticsScopeKind.RELEASE, release.id, QUALITY, mode="compute"))
+    (duplicate,) = [b for b in result.buckets if b.key == DUPLICATE]
+
+    _capped(monkeypatch, 1)
+    _decodes_nothing(monkeypatch)
+    assert service.resolve_selection(duplicate.selection.token).total == 2
+    leakage = service.query(_leak(release.id))
+    assert leakage.status is AnalyticsStatus.AVAILABLE

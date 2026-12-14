@@ -85,7 +85,7 @@ to exactly those assets. An available result may still carry a `reason`: it name
 
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
 split grouping or filter over a scope without split folds, or `quality_issue_counts` in `read` mode
-answers `unavailable` with a `reason`. That is a normal result, not an error.
+or over more images than it decodes answers `unavailable` with a `reason`. That is a normal result, not an error.
 
 ## Metrics
 
@@ -166,9 +166,15 @@ project holds one asset per content hash. It fires only on a release whose manif
 or imported. A zero means none were found by hash, not that no two images look alike.
 
 **Cost.** Each query page and each drill-down page of a signal bucket decodes every image in scope
-again, one at a time; nothing is cached, there is no hard bound yet, and `limit` bounds the buckets
-returned, not the images decoded. The `DUPLICATE_CONTENT` value and its drill-down read content
-hashes only and decode no image.
+again, one at a time, and nothing is cached. `limit` bounds the buckets returned, not the images
+decoded. What bounds the decoding is `ANALYTICS_MAX_DECODED_IMAGES`, 1,000 images, counted after
+the class, geometry and split filters and over image assets only. A query over more answers
+`unavailable` without decoding anything, with the reason `scope too large: N images exceed the 1000
+an analytics query decodes; narrow it with class, geometry or split filters`. A signal-bucket
+drill-down over more is refused as 422 `ANALYTICS_TOKEN_INVALID` with the same sentence; a token
+minted before a dataset grew past the bound is refused as `ANALYTICS_SELECTION_STALE` first,
+because its evidence revision moved. The `DUPLICATE_CONTENT` value and its drill-down, and
+`split_leakage`, read content hashes only, decode no image and are not bounded this way.
 
 `split_leakage` (grouped by `split_pair`) answers over a release published with a split recipe; a
 dataset's trunk or a release without one is `unavailable`. A bucket such as `train:test` counts the
@@ -203,7 +209,7 @@ once with `occurrence_id` null.
 | Refusal | When |
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's, or a token's thresholds or algorithm version are not the current ones. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer, or a signal bucket over more images than a query decodes |
 | 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 

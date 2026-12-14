@@ -26,6 +26,7 @@ from visionset.kernel.domain import (
     ImageSignalThresholds,
     QualityCode,
 )
+from visionset.kernel.domain.analytics import ANALYTICS_MAX_DECODED_IMAGES
 from visionset.kernel.domain.image_signals import IMAGE_SIGNALS_VERSION
 from visionset.kernel.services.quality_service import QualityService, content_groups
 
@@ -66,6 +67,8 @@ class Curated:
     coverage: AnalyticsCoverage
     thresholds: dict[str, float] | None
     version: int
+    #: Set, with nothing measured, when the scope holds more images than a query decodes.
+    refusal: str | None = None
 
 
 def curation_refusal(group_by: AnalyticsGroupBy | None, mode: AnalyticsMode) -> str | None:
@@ -140,6 +143,18 @@ def _issues(
     images = sorted(
         (str(one.asset_id), one.content_hash) for one in members if one.modality == "image"
     )
+    if pixels and len(images) > ANALYTICS_MAX_DECODED_IMAGES:
+        return Curated(
+            counts={},
+            assets={},
+            denominator=AnalyticsDenominator(name="assets", value=len(members)),
+            coverage=AnalyticsCoverage(total=len(scope), measured=0, missing=0, stale=0),
+            thresholds=_thresholds(limits),
+            version=IMAGE_SIGNALS_VERSION,
+            refusal=f"scope too large: {len(images)} images exceed the "
+            f"{ANALYTICS_MAX_DECODED_IMAGES} an analytics query decodes; narrow it with class, "
+            "geometry or split filters",
+        )
     measured, findings = quality.measure_images(images, limits) if pixels else (0, [])
     assets: dict[str, set[UUID]] = {}
     counts: dict[str, int] = {}

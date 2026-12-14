@@ -37,6 +37,8 @@ ANALYTICS_DEFAULT_LIMIT = 50
 ANALYTICS_MAX_FILTER_CLASSES = 16
 #: The longest token or cursor accepted; anything longer is refused unread.
 ANALYTICS_MAX_TOKEN_LENGTH = 8192
+#: Images one query or drill-down page may decode, counted after its filters.
+ANALYTICS_MAX_DECODED_IMAGES = 1000
 _TOKEN_DIGEST_HEX = 32
 
 
