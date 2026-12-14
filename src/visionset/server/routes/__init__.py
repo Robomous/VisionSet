@@ -75,6 +75,7 @@ ROUTERS: Final[tuple[APIRouter, ...]] = (
     assets.project_router,
     depth.router,
     embeddings.router,
+    embeddings.dataset_router,
     batches.project_router,
     batches.router,
     jobs.router,

@@ -1951,3 +1951,49 @@ class EmbeddingRow(TypedDict):
 class EmbeddingList(TypedDict):
     model: EmbeddingModelIdentity
     items: list[EmbeddingRow]
+
+
+@closed
+class RegionExtractionRule(TypedDict):
+    context_margin: float
+    min_side: int
+    square: bool
+    mask_outside: bool
+
+
+@closed
+class EmbeddingProvenanceRow(TypedDict):
+    model_id: str
+    revision: str
+    preprocessing_hash: str
+    vectors: int
+
+
+@closed
+class StaleEmbeddingRow(TypedDict):
+    key: str
+    asset_id: str
+    annotation_id: str | None
+    occurrence_id: str | None
+    kind: str
+    reason: str
+
+
+@closed
+class EmbeddingEvidence(TypedDict):
+    version: int
+    subject_id: str
+    model: EmbeddingModelIdentity
+    extraction: RegionExtractionRule
+    assets: int
+    assets_current: int
+    assets_stale_only: int
+    assets_without: int
+    regions_eligible: int
+    regions_current: int
+    vectors_stored: int
+    vectors_stale: int
+    provenance: list[EmbeddingProvenanceRow]
+    stale: list[StaleEmbeddingRow]
+    stale_total: int
+    truncated: bool

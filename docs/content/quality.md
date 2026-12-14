@@ -189,8 +189,8 @@ Missing or corrupt media is `IMAGE_UNMEASURABLE` here and is never a crash; the 
 ### What image signals cannot tell you
 
 - **Embedding outliers are not available.** Finding images unlike the rest of a dataset needs image
-  embeddings, which VisionSet does not compute yet (#1723). Until it does, no surface offers an
-  outlier or near-duplicate diagnostic, and no signal stands in for one.
+  embeddings. VisionSet stores them (#1769) but no outlier or near-duplicate diagnostic reads them
+  yet (#1723), and no signal stands in for one.
 - **Whether a signal matters.** A threshold is a number, not a judgment about the task.
 - **Local defects.** Every measurement is over the whole image, so a sharp background behind a
   blurred subject reads as sharp.
@@ -236,8 +236,8 @@ was produced.
   on its own.
 - **The reviewed labels themselves**, for duplicates. This needs no predictions.
 - **Embeddings are not available.** Finding a label whose crop looks unlike the rest of its class
-  needs image embeddings, which VisionSet does not compute yet (#1723). Until it does, no finding is
-  embedding-based and none stands in for one.
+  needs image embeddings. VisionSet stores them (#1769) but no finding reads them yet (#1723), so none
+  is embedding-based and none stands in for one.
 
 **What is reviewed.** Every label on a trunk member, except one whose job holds its asset at
 `unannotated`, `pre_labeled` or `skipped` (the [keyframe rule](annotations.md#keyframes-a-judged-annotation-at-an-occurrence)):
@@ -306,6 +306,79 @@ A ranking is worth what it finds before a person runs out of time. To measure it
 The kernel's tests hold this on a fixed synthetic fixture: a wrong class, a shifted box and a
 duplicate rank above three clean controls, and the clean controls raise nothing under the default
 thresholds. A finding is only as good as the model behind it; a weak model raises weak suspicions.
+
+## Embedding evidence
+
+The embedding-evidence report says which trunk members carry stored embeddings and which stored
+vectors are stale. It is a separate, read-only report beside the quality report, not part of it,
+and it neither adds a quality issue nor changes `DatasetStats`. **A stale vector is evidence, not a
+defect**: nothing is recomputed, deleted or moved, and a stale vector stays stored, as embedding
+always leaves it.
+
+```python
+quality.assess_embeddings(dataset.id, model)  # the default region rule
+quality.assess_embeddings(dataset.id, model, RegionExtraction(mask_outside=True))
+```
+
+| Surface | Call |
+| --- | --- |
+| SDK | `QualityService.assess_embeddings(dataset_id, model, extraction=DEFAULT_REGION_EXTRACTION)` |
+| REST | `GET /datasets/{id}/embeddings?context_margin=&min_side=&square=&mask_outside=` |
+| CLI | `visionset dataset embeddings -p PROJECT [--context-margin F --min-side N --no-square --mask-outside] [--json]` |
+| MCP | `get_embedding_evidence(project, context_margin?, min_side?, square?, mask_outside?)` |
+
+The SDK judges against the `EmbeddingModel` it is given; REST, the CLI and MCP judge against the
+curated SigLIP 2 model, whose identity is known without loading its weights. The region rule
+takes the same four parameters, and the same defaults, as listing an asset's embeddings. An
+unknown dataset is `DATASET_NOT_FOUND`.
+
+A vector is **current** when its key is one its asset or one of its annotations would get now
+under the model and rule named, the same judgment as listing one asset's embeddings, and
+**stale** otherwise. Only that model is judged: a vector of any other model is stale.
+
+### What the evidence carries
+
+`version` (currently 1), `subject_id` (the dataset's id), `model` and `extraction` (what it was
+judged against), then:
+
+| Field | Counts |
+| --- | --- |
+| `assets` | trunk members |
+| `assets_current` | members holding at least one current vector |
+| `assets_stale_only` | members holding vectors, none current |
+| `assets_without` | members holding no vector; the three partition `assets` |
+| `regions_eligible` | 2D regions embedding would compute today: on an image a person stands confirmed for, with pixels to crop |
+| `regions_current` | eligible regions whose current key is stored |
+| `vectors_stored`, `vectors_stale` | stored vectors, and how many of them are stale |
+| `provenance` | stored vectors per `model_id`, `revision` and `preprocessing_hash`, sorted by those |
+| `stale`, `stale_total`, `truncated` | at most 20 stale vectors sorted by asset id then key, the exact count, and whether the list is cut |
+
+Each stale row has `key`, `asset_id`, `annotation_id` and `occurrence_id` (null for a whole-asset
+vector), `kind` and a `reason`, tried in this order:
+
+| Reason | Meaning |
+| --- | --- |
+| `model_changed` | the vector's model id, revision or preprocessing hash is not the model judged |
+| `content_changed` | a whole-asset vector of that model whose key differs. Defensive: an asset's content hash never changes once stored, so no current write path produces it |
+| `annotation_gone` | its annotation is deleted, or no longer has a 2D region |
+| `occurrence_changed` | its annotation is now observed at another occurrence, or at none |
+| `region_changed` | its geometry moved, or the region rule differs from the one it was computed under |
+
+The reason is derived from the stored descriptor alone, with no blob read and no model run. The
+region rule a vector was computed under is not stored, so a moved geometry and another rule are
+one reason, `region_changed`. Adding a reason or a field does not change `version`; removing,
+renaming or re-meaning one does.
+
+### Cost
+
+The report reads descriptors and annotations, never a vector's bytes. It loads every member's asset
+record up front, as the other dataset reports do, so its memory grows with the number of members.
+It then walks the members in id order, reading descriptors 500 members at a time and one member's
+annotations at a time, and keeps at most 40 stale rows between members, so memory does not grow
+with the number of annotations or stale vectors. The work does: one annotation read per member, one
+observation read per 2D annotation, and one crop computation per region of a confirmed image, so it
+takes time in proportion to the trunk's labels. No bound caps either yet; analytics that reuse this
+read over large datasets need a bounded query first (#1847). The browser does not show it.
 
 ## How it fits with publishing and exporting
 

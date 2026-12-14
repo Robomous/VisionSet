@@ -4840,6 +4840,100 @@
         "title": "DraftTextSpecBody",
         "type": "object"
       },
+      "EmbeddingEvidenceOut": {
+        "additionalProperties": false,
+        "description": "The trunk's stored vectors judged against one model and region rule. Changes nothing.",
+        "properties": {
+          "assets": {
+            "title": "Assets",
+            "type": "integer"
+          },
+          "assets_current": {
+            "title": "Assets Current",
+            "type": "integer"
+          },
+          "assets_stale_only": {
+            "title": "Assets Stale Only",
+            "type": "integer"
+          },
+          "assets_without": {
+            "title": "Assets Without",
+            "type": "integer"
+          },
+          "extraction": {
+            "$ref": "#/components/schemas/RegionExtractionOut"
+          },
+          "model": {
+            "$ref": "#/components/schemas/EmbeddingModelOut"
+          },
+          "provenance": {
+            "items": {
+              "$ref": "#/components/schemas/EmbeddingProvenanceOut"
+            },
+            "title": "Provenance",
+            "type": "array"
+          },
+          "regions_current": {
+            "title": "Regions Current",
+            "type": "integer"
+          },
+          "regions_eligible": {
+            "title": "Regions Eligible",
+            "type": "integer"
+          },
+          "stale": {
+            "items": {
+              "$ref": "#/components/schemas/StaleEmbeddingOut"
+            },
+            "title": "Stale",
+            "type": "array"
+          },
+          "stale_total": {
+            "title": "Stale Total",
+            "type": "integer"
+          },
+          "subject_id": {
+            "title": "Subject Id",
+            "type": "string"
+          },
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "vectors_stale": {
+            "title": "Vectors Stale",
+            "type": "integer"
+          },
+          "vectors_stored": {
+            "title": "Vectors Stored",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "subject_id",
+          "model",
+          "extraction",
+          "assets",
+          "assets_current",
+          "assets_stale_only",
+          "assets_without",
+          "regions_eligible",
+          "regions_current",
+          "vectors_stored",
+          "vectors_stale",
+          "provenance",
+          "stale",
+          "stale_total",
+          "truncated"
+        ],
+        "title": "EmbeddingEvidenceOut",
+        "type": "object"
+      },
       "EmbeddingListOut": {
         "additionalProperties": false,
         "description": "The vectors an asset carries, judged against the model and region rule asked.",
@@ -5049,6 +5143,36 @@
           "reason"
         ],
         "title": "EmbeddingOutcomeOut",
+        "type": "object"
+      },
+      "EmbeddingProvenanceOut": {
+        "additionalProperties": false,
+        "description": "How many stored vectors one model, revision and preprocessing produced.",
+        "properties": {
+          "model_id": {
+            "title": "Model Id",
+            "type": "string"
+          },
+          "preprocessing_hash": {
+            "title": "Preprocessing Hash",
+            "type": "string"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "string"
+          },
+          "vectors": {
+            "title": "Vectors",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model_id",
+          "revision",
+          "preprocessing_hash",
+          "vectors"
+        ],
+        "title": "EmbeddingProvenanceOut",
         "type": "object"
       },
       "EmbeddingRunOut": {
@@ -10781,6 +10905,36 @@
         "title": "RegionEmbedRequest",
         "type": "object"
       },
+      "RegionExtractionOut": {
+        "additionalProperties": false,
+        "description": "The region extraction rule the evidence was judged under.",
+        "properties": {
+          "context_margin": {
+            "title": "Context Margin",
+            "type": "number"
+          },
+          "mask_outside": {
+            "title": "Mask Outside",
+            "type": "boolean"
+          },
+          "min_side": {
+            "title": "Min Side",
+            "type": "integer"
+          },
+          "square": {
+            "title": "Square",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "context_margin",
+          "min_side",
+          "square",
+          "mask_outside"
+        ],
+        "title": "RegionExtractionOut",
+        "type": "object"
+      },
       "ReleaseCreate": {
         "additionalProperties": false,
         "description": "What publishing a release needs.",
@@ -12490,6 +12644,63 @@
           "message"
         ],
         "title": "SplitWarningOut",
+        "type": "object"
+      },
+      "StaleEmbeddingOut": {
+        "additionalProperties": false,
+        "description": "A stored vector whose key no subject would get now, and why.",
+        "properties": {
+          "annotation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Annotation Id"
+          },
+          "asset_id": {
+            "format": "uuid",
+            "title": "Asset Id",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "occurrence_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurrence Id"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "asset_id",
+          "annotation_id",
+          "occurrence_id",
+          "kind",
+          "reason"
+        ],
+        "title": "StaleEmbeddingOut",
         "type": "object"
       },
       "StepCompatibilityOut": {
@@ -17106,6 +17317,139 @@
         "summary": "List Dataset Changes",
         "tags": [
           "datasets"
+        ]
+      }
+    },
+    "/datasets/{dataset_id}/embeddings": {
+      "get": {
+        "description": "Embedding coverage of the dataset's trunk, and which stored vectors are stale, and why.\n\nJudged against the curated model and the region rule given here. Read-only: reads no\nvector and no weights, and changes nothing. An unknown dataset is `DATASET_NOT_FOUND`.\nSee `docs/content/quality.md#embedding-evidence`.",
+        "operationId": "dataset_embedding_evidence",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "dataset_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Dataset Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "context_margin",
+            "required": false,
+            "schema": {
+              "default": 0.1,
+              "maximum": 4.0,
+              "minimum": 0.0,
+              "title": "Context Margin",
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "min_side",
+            "required": false,
+            "schema": {
+              "default": 32,
+              "maximum": 4096,
+              "minimum": 1,
+              "title": "Min Side",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "square",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Square",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "mask_outside",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Mask Outside",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmbeddingEvidenceOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid bearer token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such resource"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request payload is not processable"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unhandled server error, with an incident id"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The workspace is busy; retry after the header says"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Dataset Embedding Evidence",
+        "tags": [
+          "embeddings"
         ]
       }
     },

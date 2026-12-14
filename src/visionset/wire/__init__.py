@@ -116,6 +116,7 @@ from visionset.kernel.domain import (
     DraftKeypointSpec,
     DraftLabelClass,
     DraftTextSpec,
+    EmbeddingEvidence,
     EmbeddingListing,
     EmbeddingModel,
     EmbeddingOutcome,
@@ -2662,3 +2663,49 @@ def embedding_list(
 ) -> shapes.EmbeddingList:
     """The vectors assets carry, judged against ``model``."""
     return {"model": embedding_model(model), "items": [embedding_row(one) for one in items]}
+
+
+def embedding_evidence(value: EmbeddingEvidence) -> shapes.EmbeddingEvidence:
+    """What a dataset's stored vectors cover, and which are stale under the model asked."""
+    rule = value.extraction
+    return {
+        "version": value.version,
+        "subject_id": value.subject_id,
+        "model": embedding_model(value.model),
+        "extraction": {
+            "context_margin": rule.context_margin,
+            "min_side": rule.min_side,
+            "square": rule.square,
+            "mask_outside": rule.mask_outside,
+        },
+        "assets": value.assets,
+        "assets_current": value.assets_current,
+        "assets_stale_only": value.assets_stale_only,
+        "assets_without": value.assets_without,
+        "regions_eligible": value.regions_eligible,
+        "regions_current": value.regions_current,
+        "vectors_stored": value.vectors_stored,
+        "vectors_stale": value.vectors_stale,
+        "provenance": [
+            {
+                "model_id": one.model_id,
+                "revision": one.revision,
+                "preprocessing_hash": one.preprocessing_hash,
+                "vectors": one.vectors,
+            }
+            for one in value.provenance
+        ],
+        "stale": [
+            {
+                "key": one.key,
+                "asset_id": str(one.asset_id),
+                "annotation_id": None if one.annotation_id is None else str(one.annotation_id),
+                "occurrence_id": None if one.occurrence_id is None else str(one.occurrence_id),
+                "kind": one.kind.value,
+                "reason": one.reason.value,
+            }
+            for one in value.stale
+        ],
+        "stale_total": value.stale_total,
+        "truncated": value.truncated,
+    }

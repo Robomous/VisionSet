@@ -333,6 +333,18 @@ export const checkDownloadSizeOut: Check<Schemas["DownloadSizeOut"]> =
 export const checkEmbeddingModelOut: Check<Schemas["EmbeddingModelOut"]> =
   /*#__PURE__*/ object({ "model_id": [true, isString], "preprocessing_hash": [true, isString], "revision": [true, isString] } as const);
 
+export const checkEmbeddingProvenanceOut: Check<Schemas["EmbeddingProvenanceOut"]> =
+  /*#__PURE__*/ object({ "model_id": [true, isString], "preprocessing_hash": [true, isString], "revision": [true, isString], "vectors": [true, isInteger] } as const);
+
+export const checkRegionExtractionOut: Check<Schemas["RegionExtractionOut"]> =
+  /*#__PURE__*/ object({ "context_margin": [true, isNumber], "mask_outside": [true, isBoolean], "min_side": [true, isInteger], "square": [true, isBoolean] } as const);
+
+export const checkStaleEmbeddingOut: Check<Schemas["StaleEmbeddingOut"]> =
+  /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "key": [true, isString], "kind": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "reason": [true, isString] } as const);
+
+export const checkEmbeddingEvidenceOut: Check<Schemas["EmbeddingEvidenceOut"]> =
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "assets_current": [true, isInteger], "assets_stale_only": [true, isInteger], "assets_without": [true, isInteger], "extraction": [true, checkRegionExtractionOut], "model": [true, checkEmbeddingModelOut], "provenance": [true, arrayOf(checkEmbeddingProvenanceOut)], "regions_current": [true, isInteger], "regions_eligible": [true, isInteger], "stale": [true, arrayOf(checkStaleEmbeddingOut)], "stale_total": [true, isInteger], "subject_id": [true, isString], "truncated": [true, isBoolean], "vectors_stale": [true, isInteger], "vectors_stored": [true, isInteger], "version": [true, isInteger] } as const);
+
 export const checkEmbeddingOut: Check<Schemas["EmbeddingOut"]> =
   /*#__PURE__*/ object({ "annotation_id": [true, either([isString, isNull] as const)], "asset_id": [true, isString], "content_hash": [true, isString], "created_at": [true, isString], "current": [true, isBoolean], "dimension": [true, isInteger], "key": [true, isString], "kind": [true, isString], "model_id": [true, isString], "occurrence_id": [true, either([isString, isNull] as const)], "preprocessing_hash": [true, isString], "revision": [true, isString] } as const);
 
@@ -884,6 +896,7 @@ export const checkCreatePreprocessingRecipe = checkPreprocessingRecipeOut;
 export const checkCreateProject = checkProjectOut;
 export const checkCreateSchemaVersion = checkSchemaPublicationOut;
 export const checkCreateTrack = checkTrackOut;
+export const checkDatasetEmbeddingEvidence = checkEmbeddingEvidenceOut;
 export const checkDatasetImageSignals = checkImageSignalReportOut;
 export const checkDatasetQuality = checkQualityReportOut;
 export const checkDatasetStats = checkDatasetStatsOut;

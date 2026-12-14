@@ -105,6 +105,7 @@ SHIPPED = {
     "embed_assets",
     "embed_confirmed_regions",
     "list_asset_embeddings",
+    "get_embedding_evidence",
     "dataset_stats",
     "list_dataset_changes",
     "get_image_signals",

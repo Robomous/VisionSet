@@ -1,4 +1,4 @@
-"""Behavioral parity scenarios for dataset embeddings (#1769).
+"""Behavioral parity scenarios for dataset embeddings (#1769) and their evidence (#1844).
 
 Embedding whole images, embedding the regions of confirmed assets, and listing what an asset
 carries, with the same stand-in for the SigLIP 2 driver on every surface. A region's key holds
@@ -8,6 +8,7 @@ never what it is.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 from uuid import UUID
 
@@ -20,7 +21,12 @@ from tests.surfaces.families.sources import ref
 
 from visionset import wire
 from visionset.kernel.domain import EmbeddingSubject, RegionExtraction
-from visionset.kernel.services import EmbeddingService, WorkspaceService
+from visionset.kernel.services import (
+    EmbeddingService,
+    ProjectService,
+    QualityService,
+    WorkspaceService,
+)
 
 MISSING_WEIGHTS = "embed-weights-missing"
 
@@ -39,6 +45,7 @@ def serve_embedder(monkeypatch: pytest.MonkeyPatch, *, missing_weights: bool = F
     for module in ("visionset.server.routes.embeddings", "visionset.mcp.embeddings"):
         monkeypatch.setattr(f"{module}.workspace_embedder", lambda ws: fake)
         monkeypatch.setattr(f"{module}.embedding_session", session)
+    monkeypatch.setattr("visionset.cli.datasets.workspace_embedder", lambda ws: fake)
     monkeypatch.setattr("visionset.cli.embed.SiglipEmbedder", lambda read, **options: fake)
 
 
@@ -84,6 +91,30 @@ def _listed(surface: Any, value: dict[str, Any]) -> Outcome:
         model=value["model"],
         items=[surface._scrub({k: v for k, v in one.items() if k not in dropped}) for one in items],
     )
+
+
+def _evidence(surface: Any, value: dict[str, Any]) -> Outcome:
+    stale = [
+        surface._scrub(
+            {
+                **{k: v for k, v in one.items() if k not in {"key", "annotation_id"}},
+                "annotation_id": one["annotation_id"] is not None,
+            }
+        )
+        for one in value["stale"]
+    ]
+    return ok(
+        **{k: v for k, v in value.items() if k not in {"subject_id", "stale"}},
+        stale=sorted(stale, key=lambda one: json.dumps(one, sort_keys=True)),
+    )
+
+
+def with_a_moved_region(world: World) -> None:
+    _embedded(world, regions=True, assets=True)
+    with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
+        (moved, *_) = uow.annotations.list(world.assets[0])
+        geometry = moved.geometry.model_copy(update={"x": moved.geometry.x + 1})
+        uow.annotations.update(moved.model_copy(update={"geometry": geometry}))
 
 
 def _assets(world: World, assets: list[int | str]) -> list[UUID]:
@@ -132,6 +163,16 @@ class SdkVerbs:
 
         return self._try(act)
 
+    def embed_evidence(self: Any, mask_outside: bool = False) -> Outcome:
+        def act(ws: WorkspaceService) -> Outcome:
+            dataset = ProjectService(ws).get_dataset(self.world.project_id)
+            evidence = QualityService(ws).assess_embeddings(
+                dataset.id, MODEL, _extraction(mask_outside)
+            )
+            return _evidence(self, plain(wire.embedding_evidence(evidence)))
+
+        return self._try(act)
+
 
 class RestVerbs:
     def embed_assets(self: Any, assets: list[int | str]) -> Outcome:
@@ -160,6 +201,13 @@ class RestVerbs:
             params={"mask_outside": mask_outside},
         )
         return self._fold(self._answer(response, 200), lambda value: _listed(self, value))
+
+    def embed_evidence(self: Any, mask_outside: bool = False) -> Outcome:
+        response = self.client.get(
+            f"/datasets/{self.world.dataset_id}/embeddings",
+            params={"mask_outside": mask_outside},
+        )
+        return self._fold(self._answer(response, 200), lambda value: _evidence(self, value))
 
 
 class CliVerbs:
@@ -190,6 +238,16 @@ class CliVerbs:
             *(["--mask-outside"] if mask_outside else []),
         )
         return self._fold(code, body, lambda value: _listed(self, value))
+
+    def embed_evidence(self: Any, mask_outside: bool = False) -> Outcome:
+        code, body = self._run(
+            "dataset",
+            "embeddings",
+            "--project",
+            PROJECT,
+            *(["--mask-outside"] if mask_outside else []),
+        )
+        return self._fold(code, body, lambda value: _evidence(self, value))
 
 
 class McpVerbs:
@@ -222,6 +280,14 @@ class McpVerbs:
             lambda value: _listed(self, value),
             project=PROJECT,
             asset_id=str(ref(self.world, asset)),
+            mask_outside=mask_outside,
+        )
+
+    def embed_evidence(self: Any, mask_outside: bool = False) -> Outcome:
+        return self._fold(
+            "get_embedding_evidence",
+            lambda value: _evidence(self, value),
+            project=PROJECT,
             mask_outside=mask_outside,
         )
 
@@ -333,5 +399,31 @@ SCENARIOS: tuple[Scenario, ...] = (
         {"asset": "unknown"},
         ALL,
         refusal="ASSET_NOT_FOUND",
+    ),
+    Scenario(
+        "embed-evidence-before-any-vector",
+        "promoted",
+        "embed_evidence",
+        {},
+        ALL,
+        expected={"vectors_stored": 0, "regions_current": 0, "stale": []},
+    ),
+    Scenario(
+        "embed-evidence-of-a-moved-region",
+        "promoted",
+        "embed_evidence",
+        {},
+        ALL,
+        prepare=with_a_moved_region,
+        expected={"vectors_stale": 1, "stale.0.reason": "region_changed", "truncated": False},
+    ),
+    Scenario(
+        "embed-evidence-under-another-region-rule",
+        "promoted",
+        "embed_evidence",
+        {"mask_outside": True},
+        ALL,
+        prepare=with_embedded_regions_and_assets,
+        expected={"extraction.mask_outside": True, "assets_current": 1},
     ),
 )

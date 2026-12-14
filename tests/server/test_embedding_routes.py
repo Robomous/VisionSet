@@ -315,3 +315,18 @@ def test_an_asset_request_takes_no_region_rule(
 
     assert response.status_code == 422
     assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+def test_embedding_evidence_refuses_an_unknown_dataset_and_a_rule_out_of_range(
+    client: TestClient, embedder: FakeEmbedder, confirmed: tuple[str, str, list[str]]
+) -> None:
+    project, _, _ = confirmed
+    dataset = client.get(f"/projects/{project}/dataset").json()["id"]
+
+    missing = client.get(f"/datasets/{uuid4()}/embeddings")
+    wide = client.get(f"/datasets/{dataset}/embeddings?context_margin=-1")
+    served = client.get(f"/datasets/{dataset}/embeddings")
+
+    assert (missing.status_code, missing.json()["code"]) == (404, "DATASET_NOT_FOUND")
+    assert wide.status_code == 422
+    assert served.status_code == 200 and served.json()["model"]["model_id"] == MODEL.model_id

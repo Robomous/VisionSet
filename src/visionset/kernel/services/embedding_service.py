@@ -25,7 +25,7 @@ The provider is passed to :meth:`embed` and runs outside any transaction.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from io import BytesIO
@@ -267,7 +267,7 @@ class EmbeddingService:
         with self._workspace.unit_of_work() as uow:
             asset = self._require_asset(uow, project_id, asset_id)
             held = uow.embeddings.for_asset(asset.id)
-            current = self._current_keys(uow, asset, model, extraction)
+            current = current_keys(uow, asset, model, extraction)
         return tuple(EmbeddingListing(embedding=row, current=row.key in current) for row in held)
 
     def current(
@@ -393,30 +393,6 @@ class EmbeddingService:
         elif observation is not None:
             occurrence_id = observation.occurrence_id
         return occurrence_id
-
-    def _current_keys(
-        self,
-        uow: UnitOfWork,
-        asset: Asset,
-        model: EmbeddingModel,
-        extraction: RegionExtraction,
-    ) -> frozenset[str]:
-        keys = {asset_embedding_key(asset.content_hash, model)}
-        for annotation in uow.annotations.list(asset.id):
-            if annotation.geometry.type in _NO_REGION_GEOMETRIES:
-                continue
-            observation = uow.observation_of(annotation.id)
-            keys.add(
-                region_embedding_key(
-                    asset.content_hash,
-                    annotation.id,
-                    None if observation is None else observation.occurrence_id,
-                    annotation.geometry,
-                    model,
-                    extraction,
-                )
-            )
-        return frozenset(keys)
 
     def _members(
         self,
@@ -588,6 +564,41 @@ def _region(
         asset.content_hash, annotation.id, occurrence_id, annotation.geometry, model, extraction
     )
     return RegionTarget(key, annotation.id, occurrence_id, annotation.geometry, crop)
+
+
+def current_regions(
+    uow: UnitOfWork, asset: Asset, model: EmbeddingModel, extraction: RegionExtraction
+) -> Iterator[tuple[Annotation, UUID | None, EmbeddingKey]]:
+    """Each 2D annotation of the asset, its occurrence and the key its region would get now."""
+    for annotation in uow.annotations.list(asset.id):
+        if annotation.geometry.type in _NO_REGION_GEOMETRIES:
+            continue
+        observation = uow.observation_of(annotation.id)
+        occurrence_id = None if observation is None else observation.occurrence_id
+        yield (
+            annotation,
+            occurrence_id,
+            region_embedding_key(
+                asset.content_hash,
+                annotation.id,
+                occurrence_id,
+                annotation.geometry,
+                model,
+                extraction,
+            ),
+        )
+
+
+def current_keys(
+    uow: UnitOfWork, asset: Asset, model: EmbeddingModel, extraction: RegionExtraction
+) -> frozenset[str]:
+    """Every key the asset and its annotations would get now under ``model`` and ``extraction``."""
+    return frozenset(
+        {
+            asset_embedding_key(asset.content_hash, model),
+            *(key for _, _, key in current_regions(uow, asset, model, extraction)),
+        }
+    )
 
 
 def _confirmed(uow: UnitOfWork, asset_ids: Sequence[UUID]) -> frozenset[UUID]:

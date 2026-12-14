@@ -100,6 +100,7 @@ visionset release split-preview --project P --split TRAIN,VAL,TEST [--seed N] [-
 visionset release split-report TAG --project P [--json]
 visionset release quality TAG --project P [--format F | --target T] [--json]   # always exit 0 when produced
 visionset dataset quality --project P [--json]
+visionset dataset embeddings --project P [--mask-outside] [--json]   # read-only coverage and stale vectors
 visionset dataset image-signals --project P [--min-short-edge N] [--min-sharpness X] [--json]   # info only, always exit 0 when produced
 visionset dataset suspect-annotations --project P [--predictions FILE] [--json]   # suspicions only, always exit 0 when produced
 visionset dataset show --project P
@@ -902,6 +903,10 @@ each member with its label summary, promotion and release tags; `total` counts t
 an offset past the end is an empty page. `annotations ASSET_ID --project P` →
 `DatasetService.annotations_for`: the **promoted** labels, never a batch's drafts (those are
 `annotation list`); an asset the dataset does not hold is `ASSET_NOT_IN_DATASET`.
+`embeddings --project P [--context-margin F] [--min-side N] [--no-square] [--mask-outside]` →
+`QualityService.assess_embeddings`: which members carry current, stale or no vectors under the
+curated model and the region rule named, and why each listed vector is stale; reads no weights and
+changes nothing (see [quality.md](quality.md#embedding-evidence)).
 `image-signals --project P [--min-short-edge N] [--max-aspect-ratio X] [--min-sharpness X]
 [--min-brightness X] [--max-brightness X] [--max-clipped-fraction X] [--min-contrast X]` →
 `QualityService.assess_image_signals`: blur, exposure and resolution signals for every image in the
