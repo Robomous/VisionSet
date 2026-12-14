@@ -547,16 +547,20 @@ each rule on a real copy of the chain. It reads the files and never edits one.
 | More than one head, a merge revision, a second root, a cycle | The revision graph is read from each file's literal `revision` and `down_revision`. The chain is linear, so two revisions written in parallel are resolved by re-parenting the one merged second, never by a merge revision. |
 | A missing ancestor, an id declared twice | A `down_revision` no file declares names the file and the id; a deleted parent leaves its child dangling. |
 | A format table that is not total, in chain order, one above the legacy chain's last format and rising by one | `FORMATS` against the revision files and `MIGRATIONS[-1].version`. |
-| An edited or removed released revision | `scripts/released_revisions.json` records each revision's file name and SHA-256. Line endings and trailing whitespace are normalised away; indentation and every other character count. |
+| An edited, renamed or removed recorded revision, or a revision with no manifest entry | `scripts/released_revisions.json` records each revision's file name and SHA-256. Line endings and trailing whitespace are normalised away; indentation and every other character count. |
 | Schema drift | The chain is run from an empty file and compared with `_tables`, in the two layers below. |
 
-**A revision that merged to `main` is recorded, and a recorded one is frozen.** Whoever merges
-or releases a revision appends it with `uv run python scripts/check_revisions.py --record <id>`.
-`--record` only appends: a recorded id whose text changed is refused, and nothing rewrites an
-entry. Editing a recorded revision and its hash together would defeat the check, so CI also runs
-`--against` with the base branch, which fails when the base branch's manifest has an entry the pull
-request removed or changed. A revision not yet recorded is still yours to edit while it is in
-review.
+**Every revision is recorded, and a recorded one is frozen.** The gate fails on a revision file
+with no entry in `scripts/released_revisions.json`, so the pull request that adds a revision
+records it in the same change with `uv run python scripts/check_revisions.py --record <id>`
+(a revision still in review is re-recorded by deleting its own entry from that same
+uncommitted change; nothing already on `main` can be). `--record` only appends: a recorded id
+whose text changed is refused. Editing a merged revision and its hash together would defeat the
+check, so CI also runs `--against <base commit>`, which fails when an entry the base commit
+recorded was removed or changed in the pull request. A base with no manifest is held to the
+revision files it contains, hashed as they are, so the change that introduced the manifest could
+not rewrite the baseline either. The hash ignores line endings and trailing whitespace on each
+line, which includes trailing whitespace inside a triple-quoted string.
 
 **Schema drift is compared twice, because SQLite hides things from reflection.** The first layer
 is Alembic's own autogenerate comparison over reflection, with type and server-default
@@ -584,6 +588,11 @@ that draft, as explicit `op` calls or SQL that pin the schema, importing nothing
 until it is silent. A reviewer reads the revision, not the draft: SQLite cannot alter most
 things in place, and a generated rebuild of a populated table does not count the children
 `ON DELETE CASCADE` would delete.
+
+**A table rename is a table rebuild.** `ALTER TABLE ... RENAME` makes SQLite rewrite the stored
+`CREATE` text with quoted names, which no `_tables` declaration produces, so the stored-text
+layer would stay red for good. Create the new table, copy the rows, drop the old one, counting
+what `ON DELETE CASCADE` would remove first.
 
 **Data migrations** are statements in the revision, inside the transaction the caller already
 holds: no `commit`, no `PRAGMA`, no `batch_alter_table` without `copy_from`. The drift gate sees

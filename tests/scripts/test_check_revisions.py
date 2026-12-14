@@ -73,8 +73,16 @@ def _formats(directory: Path) -> list[tuple[str, int]]:
     return [(i, LEGACY_LAST + 1 + n) for n, i in enumerate(cr.chain_order(revisions))]
 
 
+def _recorded(directory: Path) -> dict[str, Any]:
+    manifest = cr.load_manifest(cr.MANIFEST_PATH)
+    for revision in cr.read_revisions(directory)[0]:
+        entry = {"file": revision.file, "sha256": cr.digest(revision.text)}
+        manifest["revisions"].setdefault(revision.id, entry)
+    return manifest
+
+
 def _run(directory: Path, manifest: dict[str, Any] | None = None) -> list[str]:
-    released = cr.load_manifest(cr.MANIFEST_PATH) if manifest is None else manifest
+    released = _recorded(directory) if manifest is None else manifest
     return cr.check_all(directory, released, _formats(directory), LEGACY_LAST)
 
 
@@ -144,7 +152,13 @@ def test_a_revision_declared_twice_fails(chain: Path) -> None:
 def test_a_cycle_fails(chain: Path) -> None:
     _add(chain, "aaaa00000001", "aaaa00000002")
     _add(chain, "aaaa00000002", "aaaa00000001")
-    assert _run(chain, {"revisions": {}})
+    assert "the revisions contain a cycle" in _run(chain)
+
+
+def test_a_second_root_fails(chain: Path) -> None:
+    _add(chain, "bbbb00000001", None)
+    problems = _run(chain)
+    assert any(f"2 roots with no down_revision: {BASELINE}, bbbb00000001" in p for p in problems)
 
 
 def test_an_unreadable_revision_is_named(chain: Path) -> None:
@@ -214,25 +228,162 @@ def test_a_rewritten_or_removed_manifest_entry_fails_against_an_earlier_one() ->
     assert cr.check_manifest_append_only({"revisions": {}}, old) == []
 
 
-def test_against_reads_the_manifest_from_a_git_revision(tmp_path: Path) -> None:
-    def git(*args: str) -> None:
-        subprocess.run(["git", "-C", str(tmp_path), *args], check=True, capture_output=True)
+class _Repo:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        root.mkdir()
+        self.git("init", "-q")
+        self.git("config", "user.email", "t@example.invalid")
+        self.git("config", "user.name", "t")
+        self.revisions = root / "revisions"
+        self.manifest = root / "scripts" / "released_revisions.json"
+        self.manifest.parent.mkdir()
+        self.revisions.mkdir()
 
-    git("init", "-q")
-    git("config", "user.email", "t@example.invalid")
-    git("config", "user.name", "t")
-    manifest = tmp_path / "scripts" / "released_revisions.json"
-    manifest.parent.mkdir()
-    (tmp_path / "keep").write_text("x", encoding="utf-8")
-    git("add", "keep")
-    git("commit", "-qm", "before the manifest")
-    assert cr.manifest_at("HEAD", manifest, tmp_path) == {"revisions": {}}
-    manifest.write_text(cr.MANIFEST_PATH.read_text(encoding="utf-8"), encoding="utf-8")
-    git("add", "scripts")
-    git("commit", "-qm", "manifest")
-    assert BASELINE in cr.manifest_at("HEAD", manifest, tmp_path)["revisions"]
+    def git(self, *args: str) -> None:
+        subprocess.run(["git", "-C", str(self.root), *args], check=True, capture_output=True)
+
+    def commit(self, message: str) -> None:
+        self.git("add", "-A")
+        self.git("commit", "-qm", message)
+
+    def at(self, rev: str) -> dict[str, Any]:
+        return cr.manifest_at(rev, self.manifest, self.revisions, self.root)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> _Repo:
+    return _Repo(tmp_path / "repo")
+
+
+def test_a_base_before_the_chain_records_nothing(repo: _Repo) -> None:
+    (repo.root / "keep").write_text("x", encoding="utf-8")
+    repo.commit("before the chain")
+    assert repo.at("HEAD") == {"revisions": {}}
     with pytest.raises(SystemExit, match="cannot read nonsense"):
-        cr.manifest_at("nonsense", manifest, tmp_path)
+        repo.at("nonsense")
+
+
+def test_a_base_with_revisions_and_no_manifest_is_held_to_those_revisions(
+    repo: _Repo, chain: Path
+) -> None:
+    shutil.copy(chain / f"{BASELINE}_baseline.py", repo.revisions)
+    (repo.revisions / "__init__.py").write_text("", encoding="utf-8")
+    repo.commit("revisions, no manifest")
+    assert repo.at("HEAD")["revisions"] == cr.load_manifest(cr.MANIFEST_PATH)["revisions"]
+    assert cr.check_manifest_append_only(repo.at("HEAD"), {"revisions": {}}) != []
+
+
+def test_a_base_with_a_manifest_reads_that_manifest(repo: _Repo) -> None:
+    repo.manifest.write_text(cr.MANIFEST_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+    repo.commit("manifest")
+    assert BASELINE in repo.at("HEAD")["revisions"]
+
+
+def test_main_against_fails_on_a_rewritten_entry_and_passes_on_an_append(
+    repo: _Repo, chain: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for source in chain.glob("*.py"):
+        shutil.copy(source, repo.revisions)
+    shutil.copy(cr.MANIFEST_PATH, repo.manifest)
+    repo.commit("base")
+    for name, value in (
+        ("REPO_ROOT", repo.root),
+        ("REVISIONS_DIR", repo.revisions),
+        ("MANIFEST_PATH", repo.manifest),
+    ):
+        monkeypatch.setattr(cr, name, value)
+    assert cr.main(["--against", "HEAD"]) == 0
+
+    baseline = repo.revisions / f"{BASELINE}_baseline.py"
+    baseline.write_text(baseline.read_text(encoding="utf-8") + "# edited\n", encoding="utf-8")
+    rewritten = json.loads(repo.manifest.read_text(encoding="utf-8"))
+    rewritten["revisions"][BASELINE]["sha256"] = cr.digest(baseline.read_text(encoding="utf-8"))
+    repo.manifest.write_text(json.dumps(rewritten), encoding="utf-8")
+    assert cr.main([]) == 0
+    capsys.readouterr()
+    assert cr.main(["--against", "HEAD"]) == 1
+    assert f"manifest entry {BASELINE} was rewritten" in capsys.readouterr().err
+
+
+def test_main_exits_nonzero_on_a_failing_chain_and_zero_on_a_passing_one(
+    chain: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(cr, "REVISIONS_DIR", chain)
+    assert cr.main([]) == 0
+    _add(chain, "aaaa00000001", BASELINE)
+    assert cr.main([]) == 1
+    assert "aaaa00000001 (aaaa00000001_step.py) has no manifest entry" in capsys.readouterr().err
+
+
+def test_the_format_rule_runs_through_check_all_and_main(
+    chain: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    problems = cr.check_all(chain, _recorded(chain), [(BASELINE, 99)], LEGACY_LAST)
+    assert problems == [
+        f"revision {BASELINE} maps to format 99; the table starts one above the legacy "
+        f"chain's last ({LEGACY_LAST}) and rises by one, so {LEGACY_LAST + 1}"
+    ]
+    monkeypatch.setattr(cr, "REVISIONS_DIR", chain)
+    monkeypatch.setattr(cr, "FORMATS", ((BASELINE, LEGACY_LAST + 2),))
+    assert cr.main([]) == 1
+
+
+def test_an_unrecorded_revision_fails_a_recorded_one_passes_and_an_edit_after_fails(
+    chain: Path, tmp_path: Path
+) -> None:
+    manifest = tmp_path / "released.json"
+    shutil.copy(cr.MANIFEST_PATH, manifest)
+    step = _add(chain, "aaaa00000001", BASELINE)
+    unrecorded = _run(chain, cr.load_manifest(manifest))
+    assert len(unrecorded) == 1
+    assert "aaaa00000001 (aaaa00000001_step.py) has no manifest entry" in unrecorded[0]
+    assert "--record aaaa00000001" in unrecorded[0]
+
+    assert cr.record(chain, manifest, ["aaaa00000001"]) == []
+    assert _run(chain, cr.load_manifest(manifest)) == []
+
+    step.write_text(step.read_text(encoding="utf-8") + "\nEXTRA = 1\n", encoding="utf-8")
+    assert any("was edited" in p for p in _run(chain, cr.load_manifest(manifest)))
+
+
+def test_a_revision_that_sorts_before_the_baseline_keeps_the_chain_order(chain: Path) -> None:
+    _add(chain, "00000000000a", BASELINE)
+    found, _ = cr.read_revisions(chain)
+    assert [r.id for r in found] == ["00000000000a", BASELINE]
+    assert cr.chain_order(found) == [BASELINE, "00000000000a"]
+    in_chain_order = [(BASELINE, LEGACY_LAST + 1), ("00000000000a", LEGACY_LAST + 2)]
+    assert cr.check_formats(cr.chain_order(found), in_chain_order, LEGACY_LAST) == []
+    in_file_order = [("00000000000a", LEGACY_LAST + 1), (BASELINE, LEGACY_LAST + 2)]
+    assert cr.check_formats(cr.chain_order(found), in_file_order, LEGACY_LAST)
+
+
+def test_a_name_assigned_twice_is_refused_and_an_annotated_template_is_read(
+    chain: Path,
+) -> None:
+    (chain / "twice.py").write_text(
+        f'revision = "aaaa00000001"\ndown_revision = "{BASELINE}"\nrevision = "other"\n',
+        encoding="utf-8",
+    )
+    problems = _run(chain)
+    assert any(
+        p.startswith("twice.py: cannot read") and "revision is assigned 2 times" in p
+        for p in problems
+    )
+    (chain / "twice.py").unlink()
+
+    (chain / "annotated.py").write_text(
+        "from typing import Union\n\n"
+        f'revision: str = "aaaa00000001"\ndown_revision: Union[str, None] = "{BASELINE}"\n\n\n'
+        "def upgrade() -> None:\n    pass\n",
+        encoding="utf-8",
+    )
+    found, read_problems = cr.read_revisions(chain)
+    assert read_problems == []
+    assert [(r.id, r.down) for r in found if r.file == "annotated.py"] == [
+        ("aaaa00000001", (BASELINE,))
+    ]
+    assert _run(chain) == []
 
 
 @pytest.mark.parametrize(
@@ -278,14 +429,14 @@ def test_an_index_the_declared_schema_lacks_is_drift(chain: Path) -> None:
 
 
 def test_a_declared_table_the_chain_never_builds_is_drift(chain: Path) -> None:
-    declared = MetaData()
-    for table in cr.Base.metadata.tables.values():
-        table.to_metadata(declared)
-    Table("promised", declared, Column("id", Integer, primary_key=True))
-    revisions, _ = cr.read_revisions(chain)
-    problems = cr.check_drift(chain, revisions, declared)
-    assert any("remove_table" not in p and "promised" in p for p in problems)
-    assert any("table promised: the chain does not build it" in p for p in problems)
+    promised = Table("promised", cr.Base.metadata, Column("id", Integer, primary_key=True))
+    try:
+        problems = cr.check_drift(chain, cr.read_revisions(chain)[0])
+    finally:
+        cr.Base.metadata.remove(promised)
+    assert len(problems) == 2
+    assert problems[0].startswith("schema drift (autogenerate): ('add_table', Table('promised'")
+    assert problems[1] == "schema drift (stored DDL): table promised: the chain does not build it"
 
 
 def test_a_chain_that_cannot_build_an_empty_file_is_reported(chain: Path) -> None:

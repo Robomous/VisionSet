@@ -70,7 +70,7 @@ def test_the_installed_chain_is_the_released_chain_and_builds_the_declared_schem
     assert problems == []
     assert cr.check_history(found) == []
     assert cr.check_released(shipped, found, cr.load_manifest(cr.MANIFEST_PATH)) == []
-    assert [r.id for r in found] == [name for name, _ in revisions.FORMATS]
+    assert cr.chain_order(found) == [name for name, _ in revisions.FORMATS]
 
     declared = tmp_path / "declared.db"
     cr._declare(cr.Base.metadata, declared)

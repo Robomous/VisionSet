@@ -92,6 +92,7 @@ def digest(text: str) -> str:
 
 
 def _literal(tree: ast.Module, name: str) -> Any:
+    values = []
     for node in tree.body:
         if isinstance(node, ast.Assign):
             targets, value = node.targets, node.value
@@ -100,31 +101,37 @@ def _literal(tree: ast.Module, name: str) -> Any:
         else:
             continue
         if any(isinstance(t, ast.Name) and t.id == name for t in targets):
-            return ast.literal_eval(value)
-    raise LookupError(name)
+            values.append(value)
+    if not values:
+        raise LookupError(name)
+    if len(values) > 1:
+        raise ValueError(f"{name} is assigned {len(values)} times, and Python keeps the last")
+    return ast.literal_eval(values[0])
+
+
+def parse_revision(name: str, text: str) -> tuple[Revision | None, str | None]:
+    try:
+        tree = ast.parse(text)
+        revision = _literal(tree, "revision")
+        down = _literal(tree, "down_revision")
+    except (SyntaxError, LookupError, ValueError) as exc:
+        return None, f"{name}: cannot read a literal revision and down_revision ({exc!r})"
+    parents = () if down is None else (down,) if isinstance(down, str) else tuple(down)
+    if not isinstance(revision, str) or not all(isinstance(p, str) for p in parents):
+        return None, f"{name}: revision and down_revision must be strings"
+    return Revision(revision, parents, name, text), None
 
 
 def read_revisions(directory: Path) -> tuple[list[Revision], list[str]]:
     found: list[Revision] = []
     problems: list[str] = []
     for path in sorted(directory.glob("*.py")):
-        if path.name == "__init__.py":
-            continue
-        text = path.read_text(encoding="utf-8")
-        try:
-            tree = ast.parse(text)
-            revision = _literal(tree, "revision")
-            down = _literal(tree, "down_revision")
-        except (SyntaxError, LookupError, ValueError) as exc:
-            problems.append(
-                f"{path.name}: cannot read a literal revision and down_revision ({exc!r})"
-            )
-            continue
-        parents = () if down is None else (down,) if isinstance(down, str) else tuple(down)
-        if not isinstance(revision, str) or not all(isinstance(p, str) for p in parents):
-            problems.append(f"{path.name}: revision and down_revision must be strings")
-            continue
-        found.append(Revision(revision, parents, path.name, text))
+        if path.name != "__init__.py":
+            revision, problem = parse_revision(path.name, path.read_text(encoding="utf-8"))
+            if revision is not None:
+                found.append(revision)
+            if problem is not None:
+                problems.append(problem)
     return found, problems
 
 
@@ -227,6 +234,16 @@ def check_released(
         else:
             problems.append(f"released revision {revision_id} ({entry['file']}) was removed")
     return problems
+
+
+def check_recorded(revisions: Sequence[Revision], manifest: Mapping[str, Any]) -> list[str]:
+    recorded = manifest.get("revisions", {})
+    return [
+        f"revision {r.id} ({r.file}) has no manifest entry: record it in the same change with "
+        f"`uv run python scripts/check_revisions.py --record {r.id}`"
+        for r in revisions
+        if r.id not in recorded
+    ]
 
 
 def check_manifest_append_only(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[str]:
@@ -334,14 +351,17 @@ def check_all(
     legacy_last: int,
     declared: MetaData = Base.metadata,
 ) -> list[str]:
-    revisions, problems = read_revisions(directory)
-    problems += check_history(revisions)
-    problems += check_released(directory, revisions, manifest)
-    if problems:
-        return problems + ["format mapping and schema drift not evaluated: the history is broken"]
-    problems += check_formats(chain_order(revisions), formats, legacy_last)
-    problems += check_drift(directory, revisions, declared)
-    return problems
+    revisions, structural = read_revisions(directory)
+    structural += check_history(revisions)
+    other = check_released(directory, revisions, manifest) + check_recorded(revisions, manifest)
+    if structural:
+        return (
+            structural
+            + other
+            + ["format mapping and schema drift not evaluated: the history is broken"]
+        )
+    other += check_formats(chain_order(revisions), formats, legacy_last)
+    return other + check_drift(directory, revisions, declared)
 
 
 def load_manifest(path: Path) -> dict[str, Any]:
@@ -370,25 +390,40 @@ def record(directory: Path, manifest_path: Path, ids: Sequence[str]) -> list[str
     return problems
 
 
-def manifest_at(rev: str, manifest_path: Path, root: Path = REPO_ROOT) -> dict[str, Any]:
-    relative = manifest_path.resolve().relative_to(root.resolve()).as_posix()
-    shown = subprocess.run(
-        ["git", "-C", str(root), "show", f"{rev}:{relative}"],
-        capture_output=True,
-        text=True,
-        check=False,
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["git", "-C", str(root), *args], capture_output=True, text=True, check=False
     )
+
+
+def manifest_at(
+    rev: str,
+    manifest_path: Path = MANIFEST_PATH,
+    revisions_dir: Path = REVISIONS_DIR,
+    root: Path = REPO_ROOT,
+) -> dict[str, Any]:
+    """The manifest ``rev`` recorded.
+
+    A base with no manifest file is not an empty manifest: the revision files it holds stand in
+    for one, hashed as they are. That is how the change that introduces the manifest is held to
+    the revisions already merged, and a base with no revision files records nothing.
+    """
+    relative = manifest_path.resolve().relative_to(root.resolve()).as_posix()
+    shown = _git(root, "show", f"{rev}:{relative}")
     if shown.returncode == 0:
         return json.loads(shown.stdout)
-    exists = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}"],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if exists.returncode != 0:
+    if _git(root, "rev-parse", "--verify", "--quiet", f"{rev}^{{commit}}").returncode != 0:
         raise SystemExit(f"cannot read {rev}: {shown.stderr.strip()}")
-    return {"revisions": {}}
+    folder = revisions_dir.resolve().relative_to(root.resolve()).as_posix()
+    listed = _git(root, "ls-tree", "--name-only", rev, f"{folder}/")
+    entries: dict[str, Any] = {}
+    for name in listed.stdout.split():
+        if name.endswith(".py") and not name.endswith("/__init__.py"):
+            text = _git(root, "show", f"{rev}:{name}").stdout
+            revision, _ = parse_revision(Path(name).name, text)
+            if revision is not None:
+                entries[revision.id] = {"file": revision.file, "sha256": digest(text)}
+    return {"revisions": entries}
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -405,7 +440,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         problems = check_all(REVISIONS_DIR, manifest, FORMATS, MIGRATIONS[-1].version)
         if args.against:
             problems += check_manifest_append_only(
-                manifest_at(args.against, MANIFEST_PATH), manifest
+                manifest_at(args.against, MANIFEST_PATH, REVISIONS_DIR, REPO_ROOT), manifest
             )
     for problem in problems:
         print(f"check_revisions: {problem}", file=sys.stderr)
