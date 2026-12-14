@@ -42,7 +42,7 @@ from visionset.kernel.adapters import workspace_bridge as bridge
 from visionset.kernel.adapters.migrations import FORMAT_VERSION as L
 from visionset.kernel.adapters.migrations import MIGRATIONS, Migration
 from visionset.kernel.adapters.revisions import FORMATS
-from visionset.kernel.domain import FrameOccurrence
+from visionset.kernel.domain import FrameOccurrence, Workspace
 from visionset.kernel.services import BACKUPS_DIRNAME, WorkspaceService
 from visionset.kernel.services import workspace_service as workspace_module
 
@@ -738,33 +738,64 @@ def test_a_new_workspace_holds_both_markers_and_the_schema_a_bridged_one_gets(
     assert bridge._first_difference(catalog(created), catalog(bridged / "visionset.db")) is None
 
 
-def test_an_init_that_loses_the_race_removes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def _workspace_names(db: Path) -> list[str]:
+    connection = sqlite3.connect(db)
+    try:
+        return [name for (name,) in connection.execute("SELECT name FROM workspace")]
+    finally:
+        connection.close()
+
+
+def test_an_init_that_loses_the_race_before_classifying_removes_nothing(
+    tmp_path: Path,
 ) -> None:
+    """The winner commits, row and all, after the loser's guard and before its classification."""
     root = tmp_path / "ws"
     db = root / "visionset.db"
-    real_wal = SqliteMetadataStore._set_wal
     winner: list[list[str]] = []
 
-    def the_other_init_wins_first(self: SqliteMetadataStore) -> None:
-        monkeypatch.setattr(SqliteMetadataStore, "_set_wal", real_wal)
-        other = SqliteMetadataStore(db)
-        other.initialize()
-        other.close()
-        theirs = sqlite3.connect(db)
-        with theirs:
-            theirs.execute("INSERT INTO workspace (id, name) VALUES ('theirs', 'theirs')")
-        theirs.close()
+    def the_other_init_wins_first(path: Path) -> SqliteMetadataStore:
+        WorkspaceService.init(root, name="winner").close()
         winner.append(_dump(db))
-        real_wal(self)
+        return SqliteMetadataStore(path)
 
-    monkeypatch.setattr(SqliteMetadataStore, "_set_wal", the_other_init_wins_first)
+    with pytest.raises(WorkspaceAlreadyExists):
+        WorkspaceService.init(root, name="loser", metadata_store_factory=the_other_init_wins_first)
+
+    assert _workspace_names(db) == ["winner"]
+    assert _dump(db) == winner[0]
+    assert sorted(path.name for path in root.iterdir()) == ["blobs", "visionset.db"]
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.workspace.name == "winner"
+
+
+def test_an_init_that_loses_the_race_before_its_write_lock_removes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The winner commits, row and all, after the loser classified the file table-less."""
+    root = tmp_path / "ws"
+    db = root / "visionset.db"
+    winner: list[list[str]] = []
+
+    def the_other_init_wins_first() -> None:
+        other = SqliteMetadataStore(db)
+        try:
+            other.initialize()
+            with other.unit_of_work() as uow:
+                uow.workspaces.add(Workspace(name="winner", root_dir=str(root)))
+        finally:
+            other.close()
+        winner.append(_dump(db))
+
+    _after_the_journal_mode(monkeypatch, db, the_other_init_wins_first)
     with pytest.raises(WorkspaceAlreadyExists, match="nothing was removed"):
-        WorkspaceService.init(root)
+        WorkspaceService.init(root, name="loser")
 
-    assert db.is_file()
+    assert _workspace_names(db) == ["winner"]
     assert _dump(db) == winner[0]
     assert sorted(path.name for path in root.iterdir()) == ["visionset.db"]
+    with WorkspaceService.open(root) as workspace:
+        assert workspace.workspace.name == "winner"
 
 
 @pytest.mark.parametrize("created", [True, False], ids=["a directory it made", "an empty one"])

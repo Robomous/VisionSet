@@ -990,7 +990,9 @@ class MetadataStore(Protocol):
         """
         ...
 
-    def initialize(self, *, began: Callable[[], None] | None = None) -> None:
+    def initialize(
+        self, *, creating: bool = False, began: Callable[[], None] | None = None
+    ) -> None:
         """Create or upgrade the storage schema, in one transaction. Idempotent.
 
         Raises ``WorkspaceFormatTooNew`` if the store was written by a later build:
@@ -998,7 +1000,8 @@ class MetadataStore(Protocol):
         ``WorkspaceSchemaMismatch`` for a store this build cannot account for, before
         anything is written, and ``WorkspaceBusy`` if another opener holds it or it
         changed since :meth:`check_upgrade` classified it. On an empty store,
-        ``WorkspaceAlreadyExists`` if someone else gave it a schema first; ``began`` is
+        ``WorkspaceAlreadyExists`` if someone else gave it a schema first, as is any store
+        but an empty one when ``creating``; ``began`` is
         called once the creating transaction holds the store, so only a failure after
         that call is this one's to undo.
         """

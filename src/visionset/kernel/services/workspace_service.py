@@ -325,7 +325,7 @@ class WorkspaceService:
 
         try:
             metadata_store = metadata_store_factory(db_path)
-            metadata_store.initialize(began=began)
+            metadata_store.initialize(creating=True, began=began)
             blob_store = blob_store_factory(blobs_dir)
             workspace = Workspace(name=name or root.name, root_dir=str(root))
             with metadata_store.unit_of_work() as uow:

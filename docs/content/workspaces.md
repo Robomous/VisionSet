@@ -152,7 +152,7 @@ place.
 | directory is not empty | `WorkspaceNotEmpty`, naming up to three entries it found |
 | path missing | created, with parents |
 | all clear | database → `initialize()` → `blobs/` → one `workspace` row |
-| the database gained tables before `initialize()` took the write lock | `WorkspaceAlreadyExists`, and nothing is removed: the file is the other creator's |
+| the database has tables when `initialize()` classifies it, or gained them before it took the write lock | `WorkspaceAlreadyExists`, and nothing is removed: the file is the other creator's |
 
 The already-a-workspace check runs *before* the emptiness check on purpose: a workspace
 directory is also non-empty, and "open it instead" is the useful message.

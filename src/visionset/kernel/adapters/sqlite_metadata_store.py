@@ -1521,7 +1521,9 @@ class SqliteMetadataStore:
             stored = _stored_format_version(connection)
         return UNINITIALIZED if stored is None else stored
 
-    def initialize(self, *, began: Callable[[], None] | None = None) -> None:
+    def initialize(
+        self, *, creating: bool = False, began: Callable[[], None] | None = None
+    ) -> None:
         """Create or upgrade the storage schema. Idempotent.
 
         The file is classified from one read-only snapshot first, and a file this build
@@ -1540,8 +1542,12 @@ class SqliteMetadataStore:
         transaction has confirmed a table-less file is still table-less, so a failure
         after it is this call's own.
 
+        ``creating`` refuses every file but a table-less one, for a caller about to add
+        the rows that make it a workspace.
+
         Raises:
-            WorkspaceAlreadyExists: a table-less file gained tables before the write lock.
+            WorkspaceAlreadyExists: a table-less file gained tables before the write lock,
+                or ``creating`` and the file is not table-less.
             WorkspaceBusy: another connection holds the file open, or its markers are
                 not the ones :meth:`check_upgrade` classified and rehearsed.
             WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
@@ -1556,6 +1562,8 @@ class SqliteMetadataStore:
         if found.state is WorkspaceState.EMPTY:
             self._set_wal()
             self._write(evidence, creating=True, began=began)
+        elif creating:
+            raise self._taken()
         elif found.refusal is not None:
             raise found.refusal
         elif found.at_head:
@@ -1706,10 +1714,7 @@ class SqliteMetadataStore:
                     raise
                 if creating:
                     if again.tables:
-                        raise WorkspaceAlreadyExists(
-                            f"{self._db_path} was given a schema by someone else while this "
-                            f"one was being created; it is theirs, and nothing was removed"
-                        )
+                        raise self._taken()
                     if began is not None:
                         began()
                     upgrade(connection, self._chain)
@@ -1755,6 +1760,12 @@ class SqliteMetadataStore:
             f"{self._db_path} is open in another process or handle, and a workspace is only "
             f"upgraded while nothing else has it open, so it was not upgraded. Nothing was "
             f"changed; close the other one and open it again"
+        )
+
+    def _taken(self) -> WorkspaceAlreadyExists:
+        return WorkspaceAlreadyExists(
+            f"{self._db_path} was given a schema by someone else while this one was being "
+            f"created; it is theirs, and nothing was removed"
         )
 
     def _changed(self) -> WorkspaceBusy:
