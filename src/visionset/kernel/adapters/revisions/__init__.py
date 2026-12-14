@@ -1,9 +1,9 @@
 """The workspace schema's Alembic revisions, shipped as files beside this module.
 
-``FORMATS`` is the one ``(revision id, format_version)`` table, in chain order. It is empty
-until the baseline revision lands (#1861).
+``FORMATS`` is the one ``(revision id, format_version)`` table, in chain order. The
+baseline maps to the format after the frozen legacy chain's last.
 """
 
 from typing import Final
 
-FORMATS: Final[tuple[tuple[str, int], ...]] = ()
+FORMATS: Final[tuple[tuple[str, int], ...]] = (("ac4271da53b3", 41),)
