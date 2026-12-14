@@ -7,6 +7,7 @@ partial index. A difference fails unless ``_ACCOUNTED`` names it with its reason
 
 from __future__ import annotations
 
+import hashlib
 import sqlite3
 from pathlib import Path
 from typing import Final
@@ -14,9 +15,12 @@ from typing import Final
 import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine
+from sqlalchemy.dialects import sqlite
+from sqlalchemy.schema import CreateIndex, CreateTable
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
 from visionset.kernel.adapters import SqliteMetadataStore
+from visionset.kernel.adapters._legacy_tables import LEGACY
 from visionset.kernel.adapters.migrations import MIGRATIONS
 from visionset.kernel.adapters.revision_runner import packaged_chain, upgrade
 from visionset.kernel.adapters.revisions import FORMATS
@@ -25,6 +29,9 @@ from visionset.kernel.adapters.revisions import FORMATS
 _ACCOUNTED: Final = {
     "table alembic_version": "Alembic's revision marker, which only a managed file carries",
 }
+
+#: The SHA-256 of every ``CREATE TABLE`` and ``CREATE INDEX`` ``_legacy_tables`` compiles to.
+_LEGACY_DDL_SHA256: Final = "a9cfd702787c22ba2150d08c4031b89bd831b2a5aaee5b1982e378f96805899b"
 
 _Catalog = dict[str, object]
 
@@ -137,6 +144,22 @@ def test_the_legacy_chain_is_frozen_at_the_format_below_the_baseline() -> None:
     assert FORMATS[0][1] == final + 1, (
         "the baseline maps to the format after the legacy chain's last; a migration "
         "appended after the freeze takes the baseline's format"
+    )
+
+
+def test_the_frozen_legacy_schema_compiles_to_the_ddl_it_froze_with() -> None:
+    dialect = sqlite.dialect()
+    statements = []
+    for table in sorted(LEGACY.tables.values(), key=lambda table: table.name):
+        statements.append(str(CreateTable(table).compile(dialect=dialect)).strip())
+        statements.extend(
+            str(CreateIndex(index).compile(dialect=dialect)).strip()
+            for index in sorted(table.indexes, key=lambda index: str(index.name))
+        )
+    digest = hashlib.sha256("\n;\n".join(statements).encode()).hexdigest()
+    assert digest == _LEGACY_DDL_SHA256, (
+        "_legacy_tables is frozen: a schema change is a new Alembic revision, never an edit "
+        "to the frozen copy or the baseline"
     )
 
 
