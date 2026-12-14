@@ -13,7 +13,7 @@ from uuid import uuid4
 import pytest
 from alembic.operations import Operations
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import Connection, create_engine
+from sqlalchemy import Connection, create_engine, event
 from sqlalchemy.exc import SAWarning
 from tests.fixtures.released_workspaces import ReleasedWorkspace, released_workspaces
 
@@ -44,8 +44,14 @@ _INDEXES_NO_REFLECTION_KEEPS = (
 
 
 @contextmanager
-def _connected(path: Path, *, begin: str = "BEGIN IMMEDIATE") -> Iterator[Connection]:
+def _connected(
+    path: Path, *, begin: str = "BEGIN IMMEDIATE", foreign_keys: bool = True
+) -> Iterator[Connection]:
     engine = create_engine(f"sqlite:///{path}")
+    if foreign_keys:
+        event.listen(
+            engine, "connect", lambda driver, _: driver.execute("PRAGMA foreign_keys = ON")
+        )
     try:
         with engine.connect() as connection:
             connection.exec_driver_sql(begin)
@@ -440,6 +446,47 @@ def test_the_bridge_needs_the_callers_begin(tmp_path: Path) -> None:
     finally:
         engine.dispose()
     assert _files(path) == before
+
+
+def test_the_bridge_refuses_a_connection_without_foreign_keys(tmp_path: Path) -> None:
+    path = _released(tmp_path, "v0.1.0")
+    before = _files(path)
+    with _connected(path, foreign_keys=False) as connection:
+        with pytest.raises(RuntimeError, match="foreign_keys"):
+            upgrade_workspace(connection, packaged_chain())
+        assert _driver(connection).total_changes == 0
+    assert _files(path) == before
+    assert _markers(path) == (None, [(1, 31)])
+
+
+def test_a_legacy_step_that_deletes_an_annotation_cascades_to_its_observation(
+    tmp_path: Path,
+) -> None:
+    path = _released(tmp_path, "v0.1.0")
+    connection = sqlite3.connect(path)
+    try:
+        (annotation,) = connection.execute("SELECT id FROM annotation LIMIT 1").fetchone()
+        connection.execute(
+            "INSERT INTO track_observation VALUES ('o1', 't1', 'f1', ?)", (annotation,)
+        )
+        connection.execute(
+            "UPDATE annotation SET geometry = ? WHERE id = ?",
+            ('{"type": "bbox", "x": NaN, "y": 0, "w": 1, "h": 1}', annotation),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    _bridge(path)
+
+    connection = sqlite3.connect(path)
+    try:
+        assert connection.execute(
+            "SELECT count(*) FROM annotation WHERE id = ?", (annotation,)
+        ).fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM track_observation").fetchone() == (0,)
+    finally:
+        connection.close()
 
 
 _MISMATCHES = {

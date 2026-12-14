@@ -224,13 +224,20 @@ def upgrade_workspace(connection: Connection, chain: RevisionChain) -> str | Non
     revisions it is behind. A file at the head writes nothing.
 
     Raises:
-        RuntimeError: ``connection`` holds no SQLite transaction.
+        RuntimeError: ``connection`` holds no SQLite transaction, or reads
+            ``PRAGMA foreign_keys`` other than 1, so the legacy steps' deletes would not
+            cascade as they do when the store opens a file.
         WorkspaceCorrupt, WorkspaceFormatTooNew, WorkspaceSchemaMismatch: the file's
             classification refuses it, a legacy step refuses it, or its schema is not
             generation L's after the legacy steps. Nothing is stamped; the caller's
             rollback leaves the file as it was.
     """
     _require_transaction(connection, "the bridge writes only inside the caller's BEGIN")
+    if connection.exec_driver_sql("PRAGMA foreign_keys").scalar() != 1:
+        raise RuntimeError(
+            "the bridge runs only with PRAGMA foreign_keys = ON, which the legacy steps' "
+            "cascading deletes need: set it on the connection before BEGIN"
+        )
     found = classify(connection, chain)
     if found.refusal is not None:
         raise found.refusal
