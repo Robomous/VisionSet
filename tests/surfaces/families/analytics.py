@@ -1,0 +1,561 @@
+"""Behavioral parity scenarios for dataset analytics (#1849): the catalogue, queries, drill-down.
+
+Each surface runs on its own workspace, so what differs by construction is scrubbed: ids are
+named, a dataset's evidence revision (a digest over per-workspace ids) becomes `<revision>`, and a
+token or cursor is compared by what it decodes to. `tests/surfaces/test_analytics_parity.py`
+runs every surface on one workspace and compares the raw documents, revisions and tokens included.
+
+Cursors and tokens are minted through the surface under test, then changed or replayed. A value
+the domain refuses is one code everywhere; REST lists the failing fields and the other surfaces
+print a sentence, so only the code is compared.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any, Final
+from uuid import uuid4
+
+from pydantic import ValidationError
+from tests.cli._flow import run as cli_run
+from tests.fixtures.media import write_image
+from tests.surfaces._scenario import ALL, Scenario
+from tests.surfaces._surfaces import PROJECT, Outcome, _envelope, ok, plain, refused
+from tests.surfaces._world import TAG, World
+
+from visionset.kernel.domain import (
+    ANALYTICS_MAX_FILTER_CLASSES,
+    ANALYTICS_MAX_TOKEN_LENGTH,
+    AnalyticsFilters,
+    AnalyticsGroupBy,
+    AnalyticsMetric,
+    AnalyticsQuery,
+    AnalyticsScopeKind,
+    AnalyticsScopeRef,
+    Annotation,
+    BboxGeometry,
+    LabelClass,
+    PolygonGeometry,
+    SelectionPayload,
+    SplitRecipe,
+    decode_token,
+    encode_token,
+    selection_token,
+)
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
+from visionset.kernel.services import (
+    AnalyticsService,
+    AnnotationService,
+    BatchService,
+    DatasetService,
+    IngestService,
+    JobService,
+    ProjectService,
+    ReleaseService,
+    SchemaService,
+    SourceService,
+    WorkspaceService,
+)
+from visionset.wire import analytics as wire_analytics
+
+OTHER: Final = "other-signs"
+_DIGEST = re.compile(r"[0-9a-f]{64}")
+_LANE = LabelClass.model_validate({"name": "lane", "geometries": ["polygon"]})
+_SIGN = LabelClass.model_validate({"name": "sign", "geometries": ["bbox"]})
+
+
+def _polygon(asset_id: Any, label_class: str = "lane") -> Annotation:
+    return Annotation(
+        asset_id=asset_id,
+        label_class=label_class,
+        schema_version=1,
+        geometry=PolygonGeometry(points=[(1.0, 1.0), (9.0, 1.0), (5.0, 8.0)]),
+        provenance="human",
+    )
+
+
+def _box(asset_id: Any) -> Annotation:
+    return Annotation(
+        asset_id=asset_id,
+        label_class="sign",
+        schema_version=1,
+        geometry=BboxGeometry(x=1.0, y=2.0, width=10.0, height=8.0),
+        provenance="human",
+    )
+
+
+def relabel(world: World) -> None:
+    """Move the trunk's evidence: one more `lane` label on the first member."""
+    with WorkspaceService.open(world.root) as workspace, workspace.unit_of_work() as uow:
+        uow.annotations.add(_polygon(world.assets[0]))
+
+
+def seeded(world: World) -> None:
+    """A release of the three `sign` boxes split all-train, then two `lane` polygons on the trunk.
+
+    The trunk then has two classes and two geometry kinds; the release has one class and folds.
+    """
+    assert world.dataset_id is not None
+    with WorkspaceService.open(world.root) as workspace:
+        release = ReleaseService(workspace).publish(
+            world.dataset_id, TAG, split=SplitRecipe(train=1.0, val=0.0, test=0.0)
+        )
+        world.release_id = release.id
+        with workspace.unit_of_work() as uow:
+            for asset_id in world.assets[:2]:
+                uow.annotations.add(_polygon(asset_id))
+
+
+def seeded_with_another_dataset(world: World) -> None:
+    """`seeded`, and a second project whose promoted trunk has a `lane` and a `sign`."""
+    seeded(world)
+    incoming = world.root.parent / "other-incoming"
+    incoming.mkdir()
+    write_image(incoming / "other.png", seed=42)
+    with WorkspaceService.open(world.root) as workspace:
+        project = ProjectService(workspace).create(OTHER)
+        SchemaService(workspace).create_version(project.id, [_SIGN, _LANE])
+        source = SourceService(workspace).register_images(project.id, incoming)
+        run = IngestService(workspace).ingest(source.id, batch_name="other")
+        assert run.batch_id is not None
+        batches = BatchService(workspace)
+        (asset,) = [one.id for one in batches.assets(run.batch_id)]
+        batches.approve(run.batch_id)
+        (job,) = batches.jobs(run.batch_id)
+        batches.start(run.batch_id)
+        jobs = JobService(workspace)
+        jobs.start(job.id)
+        AnnotationService(workspace).add(job.id, [_box(asset), _polygon(asset)])
+        jobs.complete(job.id)
+        batches.complete(run.batch_id)
+        DatasetService(workspace).promote(run.batch_id)
+        world.named["other"] = ProjectService(workspace).get_dataset(project.id).id
+        world.named["other-project"] = project.id
+        world.named["other-asset"] = asset
+
+
+def _revision(kind: str, value: str) -> str:
+    if kind == "dataset":
+        assert _DIGEST.fullmatch(value), value
+        return "<revision>"
+    return value
+
+
+def _decoded(surface: Any, token: str | None) -> Any:
+    if token is None:
+        return None
+    document = decode_token(token)
+    assert isinstance(document, dict), token
+    if "kind" in document:
+        document["revision"] = _revision(document["kind"], document["revision"])
+    else:
+        # A cursor's `params` digests its scope's id as well as its knobs.
+        document.update(revision="<revision>", params="<params>")
+    return surface._scrub(document)
+
+
+def _result(surface: Any, body: dict[str, Any]) -> Outcome:
+    scope = dict(body["scope"])
+    scope.pop("computed_at")
+    scope["evidence_revision"] = _revision(scope["kind"], scope["evidence_revision"])
+    return ok(
+        **surface._scrub(
+            {
+                **body,
+                "scope": scope,
+                "buckets": [
+                    {**one, "selection": {**one["selection"], "token": None}}
+                    for one in body["buckets"]
+                ],
+                "selection": None,
+                "next_cursor": None,
+            }
+        ),
+        tokens=[_decoded(surface, one["selection"]["token"]) for one in body["buckets"]],
+        everything=None
+        if body["selection"] is None
+        else {
+            "assets": body["selection"]["assets"],
+            "token": _decoded(surface, body["selection"]["token"]),
+        },
+        cursor=_decoded(surface, body["next_cursor"]),
+    )
+
+
+def _validation(outcome: Outcome) -> Outcome:
+    found = outcome.get("refused")
+    if found is not None and found["code"] == "VALIDATION_ERROR":
+        return refused("VALIDATION_ERROR", None)
+    return outcome
+
+
+def _view_token() -> str:
+    return selection_token(
+        SelectionPayload(
+            kind=AnalyticsScopeKind.VIEW,
+            id=uuid4(),
+            revision="r",
+            metric=AnalyticsMetric.CLASS_COUNTS,
+            group_by=AnalyticsGroupBy.CLASS,
+            bucket=None,
+            filters=AnalyticsFilters(),
+        )
+    )
+
+
+def _retargeted(token: str, dataset_id: Any, *, resigned: bool) -> str:
+    """``token`` naming another dataset: with its old digest kept, or signed afresh."""
+    document = decode_token(token)
+    assert isinstance(document, dict)
+    document["id"] = str(dataset_id)
+    if resigned:
+        return encode_token(document)
+    return f"{encode_token(document).partition('.')[0]}.{token.rpartition('.')[2]}"
+
+
+class _Analytics:
+    """The scenario logic; each driver supplies `_a_metrics`, `_a_query` and `_a_occurrences`.
+
+    Each primitive answers ``{"body": document}`` or a refusal.
+    """
+
+    def _an_first(self: Any, scope: str, knobs: dict[str, Any]) -> dict[str, Any]:
+        answer = self._a_query(scope, {**knobs, "cursor": None})
+        assert "body" in answer, answer
+        return answer["body"]
+
+    def _an_cursor(self: Any, scope: str, knobs: dict[str, Any], cursor: str | None) -> str | None:
+        if cursor == "garbage":
+            return "not-a-cursor"
+        if cursor == "long":
+            return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
+        if cursor == "next":
+            return self._an_first(scope, knobs)["next_cursor"]
+        if cursor == "stale":
+            minted = self._an_first(scope, knobs)["next_cursor"]
+            relabel(self.world)
+            return minted
+        if cursor == "other":
+            return self._an_first("other", knobs)["next_cursor"]
+        assert cursor is None, cursor
+        return None
+
+    def _an_answer(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
+        cursor = self._an_cursor(scope, knobs, knobs.get("cursor"))
+        answer = self._a_query(scope, {**knobs, "cursor": cursor})
+        if "body" in answer:
+            return _result(self, answer["body"])
+        return _validation(answer)
+
+    def analytics_metrics(self: Any, scope: str = "dataset") -> Outcome:
+        answer = self._a_metrics(scope)
+        if "body" in answer:
+            return ok(page=self._scrub(answer["body"]))
+        return _validation(answer)
+
+    def analytics_query(self: Any, **knobs: Any) -> Outcome:
+        return self._an_answer("dataset", knobs)
+
+    def analytics_query_release(self: Any, **knobs: Any) -> Outcome:
+        return self._an_answer("release", knobs)
+
+    def _an_token(self: Any, token: str, scope: str) -> str:
+        if token == "garbage":
+            return "not-a-token"
+        if token == "long":
+            return "a" * (ANALYTICS_MAX_TOKEN_LENGTH + 1)
+        if token == "view":
+            return _view_token()
+        body = self._an_first(scope, {"metric": "class_counts"})
+        minted = (
+            body["selection"]["token"]
+            if token != "bucket"
+            else body["buckets"][-1]["selection"]["token"]
+        )
+        if token == "stale":
+            relabel(self.world)
+        elif token in ("retargeted", "resigned"):
+            return _retargeted(minted, self.world.named["other"], resigned=token == "resigned")
+        else:
+            assert token in ("all", "bucket"), token
+        return minted
+
+    def analytics_occurrences(
+        self: Any,
+        token: str = "all",
+        scope: str = "dataset",
+        limit: int | None = None,
+        offset: int | None = None,
+    ) -> Outcome:
+        answer = self._a_occurrences(self._an_token(token, scope), limit, offset)
+        if "body" not in answer:
+            return _validation(answer)
+        page = self._scrub(answer["body"])
+        # Order is by asset id, which each workspace draws afresh: a page past the first
+        # names a different asset per run, so only its shape is comparable here.
+        items = sorted(page["items"], key=json.dumps)
+        if offset:
+            items = [{**one, "asset_id": "<asset>"} for one in items]
+        return ok(items=items, total=page["total"])
+
+
+def _sdk_scope(world: World, scope: str) -> AnalyticsScopeRef:
+    if scope == "release":
+        return AnalyticsScopeRef(kind=AnalyticsScopeKind.RELEASE, id=world.release_id)
+    found = world.named["other"] if scope == "other" else world.dataset_id
+    return AnalyticsScopeRef(kind=AnalyticsScopeKind.DATASET, id=found)
+
+
+def _filters(knobs: dict[str, Any]) -> dict[str, Any]:
+    return {k: knobs[k] for k in ("classes", "geometry_kinds", "splits") if k in knobs}
+
+
+def _body(knobs: dict[str, Any]) -> dict[str, Any]:
+    body = {k: v for k, v in knobs.items() if k in ("metric", "group_by", "bins", "limit", "mode")}
+    if knobs.get("cursor") is not None:
+        body["cursor"] = knobs["cursor"]
+    filters = _filters(knobs)
+    if filters:
+        body["filters"] = filters
+    return body
+
+
+class SdkVerbs(_Analytics):
+    def _an_sdk(self: Any, act: Any) -> Outcome:
+        def guarded(workspace: WorkspaceService) -> Outcome:
+            try:
+                return {"body": act(AnalyticsService(workspace))}
+            except ValidationError:
+                return refused("VALIDATION_ERROR", None)
+
+        return self._try(guarded)
+
+    def _a_metrics(self: Any, scope: str) -> Outcome:
+        return self._an_sdk(
+            lambda service: plain(
+                wire_analytics.metric_page(service.list_metrics(_sdk_scope(self.world, scope)))
+            )
+        )
+
+    def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
+        def act(service: AnalyticsService) -> Any:
+            query = AnalyticsQuery.model_validate(
+                {"scope": _sdk_scope(self.world, scope), **_body(knobs)}
+            )
+            return plain(wire_analytics.result(service.query(query)))
+
+        return self._an_sdk(act)
+
+    def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
+        window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
+        return self._an_sdk(
+            lambda service: plain(
+                wire_analytics.occurrence_page(service.resolve_selection(token, **window))
+            )
+        )
+
+
+class RestVerbs(_Analytics):
+    def _an_rest(self: Any, response: Any) -> Outcome:
+        answer = self._answer(response, 200)
+        return answer if "refused" in answer else {"body": answer}
+
+    def _a_metrics(self: Any, scope: str) -> Outcome:
+        found = self.world.named["other"] if scope == "other" else self.world.dataset_id
+        return self._an_rest(self.client.get(f"/datasets/{found}/analytics/metrics"))
+
+    def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
+        if scope == "release":
+            path = f"/releases/{self.world.release_id}/analytics/query"
+        else:
+            found = self.world.named["other"] if scope == "other" else self.world.dataset_id
+            path = f"/datasets/{found}/analytics/query"
+        return self._an_rest(self.client.post(path, json=_body(knobs)))
+
+    def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
+        params = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
+        return self._an_rest(
+            self.client.get(f"/analytics/selections/{token}/occurrences", params=params)
+        )
+
+
+def _scope_flags(scope: str) -> list[str]:
+    if scope == "release":
+        return ["--project", PROJECT, "--release", TAG]
+    return ["--project", OTHER if scope == "other" else PROJECT]
+
+
+class CliVerbs(_Analytics):
+    def _an_cli(self: Any, *argv: str) -> Outcome:
+        result = cli_run(self.world.root, "analytics", *argv, "--json")
+        body = json.loads(result.stdout)
+        if result.exit_code == 0:
+            return {"body": body}
+        assert result.exit_code == 1 and "error" in body, (result.exit_code, body)
+        assert "Error: " in result.stderr, result.stderr
+        return _envelope(body, self.names)
+
+    def _a_metrics(self: Any, scope: str) -> Outcome:
+        return self._an_cli("metrics", *_scope_flags(scope))
+
+    def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
+        argv = ["query", *_scope_flags(scope), "--metric", knobs["metric"]]
+        argv += [f"--class={one}" for one in knobs.get("classes", [])]
+        argv += [f"--geometry={one}" for one in knobs.get("geometry_kinds", [])]
+        argv += [f"--split={one}" for one in knobs.get("splits", [])]
+        for key, flag in (
+            ("group_by", "--group-by"),
+            ("bins", "--bins"),
+            ("limit", "--limit"),
+            ("mode", "--mode"),
+        ):
+            if key in knobs:
+                argv += [flag, str(knobs[key])]
+        if knobs.get("cursor") is not None:
+            argv += ["--cursor", knobs["cursor"]]
+        return self._an_cli(*argv)
+
+    def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
+        argv = ["occurrences", token]
+        if limit is not None:
+            argv += ["--limit", str(limit)]
+        if offset is not None:
+            argv += ["--offset", str(offset)]
+        return self._an_cli(*argv)
+
+
+def _mcp_scope(scope: str) -> dict[str, Any]:
+    if scope == "release":
+        return {"project": PROJECT, "tag": TAG}
+    return {"project": OTHER if scope == "other" else PROJECT}
+
+
+class McpVerbs(_Analytics):
+    def _an_mcp(self: Any, tool: str, **arguments: Any) -> Outcome:
+        return self._fold(tool, lambda body: {"body": body}, **arguments)
+
+    def _a_metrics(self: Any, scope: str) -> Outcome:
+        return self._an_mcp("list_analytics_metrics", **_mcp_scope(scope))
+
+    def _a_query(self: Any, scope: str, knobs: dict[str, Any]) -> Outcome:
+        arguments = {k: v for k, v in knobs.items() if v is not None}
+        return self._an_mcp("query_analytics", **_mcp_scope(scope), **arguments)
+
+    def _a_occurrences(self: Any, token: str, limit: int | None, offset: int | None) -> Outcome:
+        window = {k: v for k, v in (("limit", limit), ("offset", offset)) if v is not None}
+        return self._an_mcp("list_selection_occurrences", token=token, **window)
+
+
+_COUNTS: Final = {"metric": "class_counts"}
+_TOO_MANY = [f"c{i}" for i in range(ANALYTICS_MAX_FILTER_CLASSES + 1)]
+
+
+def _query(name: str, refusal: str | None = None, **knobs: Any) -> Scenario:
+    return Scenario(
+        name,
+        "promoted",
+        "analytics_query",
+        {**_COUNTS, **knobs},
+        ALL,
+        refusal=refusal,
+        prepare=seeded_with_another_dataset if knobs.get("cursor") == "other" else seeded,
+    )
+
+
+SCENARIOS: tuple[Scenario, ...] = (
+    Scenario("analytics-catalogue", "promoted", "analytics_metrics", {}, ALL, prepare=seeded),
+    Scenario(
+        "analytics-catalogue-of-a-release",
+        "promoted",
+        "analytics_metrics",
+        {"scope": "release"},
+        ("cli", "mcp"),
+        prepare=seeded,
+    ),
+    _query("analytics-class-counts"),
+    _query("analytics-by-geometry-kind", group_by="geometry_kind"),
+    _query("analytics-filtered", classes=["lane"], geometry_kinds=["polygon"]),
+    _query("analytics-first-page", limit=1),
+    _query("analytics-next-page", limit=1, cursor="next"),
+    _query("analytics-unavailable-metric", metric="diversity"),
+    _query("analytics-split-over-a-trunk-is-unavailable", group_by="split"),
+    _query("analytics-stale-cursor", "ANALYTICS_SELECTION_STALE", limit=1, cursor="stale"),
+    _query("analytics-garbage-cursor", "ANALYTICS_TOKEN_INVALID", cursor="garbage"),
+    _query("analytics-overlong-cursor", "ANALYTICS_TOKEN_INVALID", cursor="long"),
+    _query(
+        "analytics-cursor-of-another-dataset", "ANALYTICS_TOKEN_INVALID", limit=1, cursor="other"
+    ),
+    _query("analytics-unknown-grouping", "VALIDATION_ERROR", group_by="colour"),
+    _query("analytics-unknown-split", "VALIDATION_ERROR", splits=["holdout"]),
+    _query("analytics-too-few-bins", "VALIDATION_ERROR", bins=1),
+    _query("analytics-too-many-bins", "VALIDATION_ERROR", bins=65),
+    _query("analytics-most-bins", bins=64),
+    _query("analytics-zero-limit", "VALIDATION_ERROR", limit=0),
+    _query("analytics-limit-over-the-cap", "VALIDATION_ERROR", limit=201),
+    _query("analytics-limit-at-the-cap", limit=200),
+    _query("analytics-too-many-classes", "VALIDATION_ERROR", classes=_TOO_MANY),
+    _query("analytics-overlong-class", "VALIDATION_ERROR", classes=["x" * (NAME_MAX_LENGTH + 1)]),
+    Scenario(
+        "analytics-release-by-split",
+        "promoted",
+        "analytics_query_release",
+        {**_COUNTS, "group_by": "split"},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-release-unavailable-metric",
+        "promoted",
+        "analytics_query_release",
+        {"metric": "comparison"},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-occurrences-of-everything",
+        "promoted",
+        "analytics_occurrences",
+        {},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-occurrences-of-a-bucket-paged",
+        "promoted",
+        "analytics_occurrences",
+        {"token": "bucket", "limit": 1, "offset": 1},
+        ALL,
+        prepare=seeded,
+    ),
+    Scenario(
+        "analytics-occurrences-of-a-release",
+        "promoted",
+        "analytics_occurrences",
+        {"scope": "release"},
+        ALL,
+        prepare=seeded,
+    ),
+    *(
+        Scenario(
+            f"analytics-occurrences-{name}",
+            "promoted",
+            "analytics_occurrences",
+            arguments,
+            ALL,
+            refusal=code,
+            prepare=seeded_with_another_dataset if "other" in name else seeded,
+        )
+        for name, arguments, code in (
+            ("stale", {"token": "stale"}, "ANALYTICS_SELECTION_STALE"),
+            ("garbage", {"token": "garbage"}, "ANALYTICS_TOKEN_INVALID"),
+            ("overlong", {"token": "long"}, "ANALYTICS_TOKEN_INVALID"),
+            ("view-scope", {"token": "view"}, "ANALYTICS_SCOPE_UNSUPPORTED"),
+            ("other-retargeted", {"token": "retargeted"}, "ANALYTICS_TOKEN_INVALID"),
+            ("other-resigned", {"token": "resigned"}, "ANALYTICS_SELECTION_STALE"),
+            ("zero-limit", {"limit": 0}, "VALIDATION_ERROR"),
+            ("limit-over-the-cap", {"limit": 201}, "VALIDATION_ERROR"),
+            ("negative-offset", {"offset": -1}, "VALIDATION_ERROR"),
+        )
+    ),
+)

@@ -49,6 +49,7 @@ from mcp.types import ToolAnnotations
 from visionset import __version__
 from visionset.kernel.domain import IMPLEMENTED_GEOMETRIES, GeometryType
 from visionset.mcp import (
+    analytics,
     annotations,
     assets,
     backups,
@@ -190,6 +191,9 @@ TOOLS: Final[tuple[tuple[Callable[..., Any], ToolAnnotations], ...]] = (
     (datasets.list_dataset_changes, READS),
     (datasets.get_image_signals, READS),
     (datasets.get_suspect_annotations, READS),
+    (analytics.list_analytics_metrics, READS),
+    (analytics.query_analytics, READS),
+    (analytics.list_selection_occurrences, READS),
     (releases.publish_release, WRITES),
     (releases.list_releases, READS),
     (releases.list_release_assets, READS),

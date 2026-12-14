@@ -57,6 +57,7 @@ offers ranges at one rate and no exact counts. See [Ingest](ingest.md#server-sid
 | Quality report of a dataset or a release | yes, the Dataset section's *Quality* panel (draft, release) | `GET /datasets/{id}/quality`, `GET /releases/{id}/quality` | `dataset quality`, `release quality` | `get_quality_report` |
 | Embedding evidence of a dataset | **no** | `GET /datasets/{id}/embeddings` | `dataset embeddings` | `get_embedding_evidence` |
 | Image-quality signals of a dataset | **no** | `GET /datasets/{id}/image-signals` | `dataset image-signals` | `get_image_signals` |
+| Analytics of a dataset or a release, and the occurrences behind a count | **no** | `GET /datasets/{id}/analytics/metrics`, `POST /datasets/{id}/analytics/query`, `POST /releases/{id}/analytics/query`, `GET /analytics/selections/{token}/occurrences` | `analytics metrics`, `analytics query`, `analytics occurrences` | `list_analytics_metrics`, `query_analytics`, `list_selection_occurrences` |
 | Suspect annotations of a dataset | **no** | `POST /datasets/{id}/suspect-annotations` | `dataset suspect-annotations` | `get_suspect_annotations` |
 | Preview a split before publishing | **no** | **no** | `release split-preview` | `preview_split` |
 | See what a release's split cut | **no** | `GET /releases/{id}/split-report` | `release split-report` | `get_split_report` |

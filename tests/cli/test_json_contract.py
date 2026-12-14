@@ -101,6 +101,16 @@ from visionset.inference import (
 from visionset.inference.runtime import decide, profile_of
 from visionset.kernel.domain import (
     AUGMENT_OPERATIONS,
+    AnalyticsBucket,
+    AnalyticsCoverage,
+    AnalyticsDenominator,
+    AnalyticsHistogram,
+    AnalyticsMetric,
+    AnalyticsProvenance,
+    AnalyticsResult,
+    AnalyticsScope,
+    AnalyticsScopeKind,
+    AnalyticsStatus,
     AnnotationSummary,
     AssetCalibration,
     AssetProgress,
@@ -136,6 +146,8 @@ from visionset.kernel.domain import (
     ModelCapability,
     ObservedFrame,
     ObservedLabel,
+    OccurrencePage,
+    OccurrenceRef,
     ParameterKind,
     PlanKey,
     PlanMismatch,
@@ -152,6 +164,7 @@ from visionset.kernel.domain import (
     ReplayOutcome,
     ReplayResult,
     RestoreSummary,
+    SelectionRef,
     SplitAssignment,
     StaleEmbedding,
     StaleReason,
@@ -170,8 +183,55 @@ from visionset.kernel.domain import (
     recipe_presets,
 )
 from visionset.kernel.services import ProposalAcceptance
-from visionset.server import embedding_evidence_models, inference_models, models, signal_models
+from visionset.kernel.services.analytics_service import CATALOGUE
+from visionset.server import (
+    analytics_models,
+    embedding_evidence_models,
+    inference_models,
+    models,
+    signal_models,
+)
+from visionset.wire import analytics as wire_analytics
 from visionset.wire import shapes
+
+_SELECTION = SelectionRef(token="eyJ9.0f", assets=2)
+#: Every optional block filled, so each nested leaf carries a value.
+ANALYTICS_RESULT = AnalyticsResult(
+    scope=AnalyticsScope(
+        kind=AnalyticsScopeKind.DATASET,
+        id=uuid4(),
+        evidence_revision="e" * 64,
+        computed_at=datetime(2026, 12, 14, 9, 30, 1, 123456, tzinfo=UTC),
+    ),
+    metric=AnalyticsMetric.CLASS_COUNTS,
+    status=AnalyticsStatus.AVAILABLE,
+    unit="annotations",
+    group_by="class",
+    denominator=AnalyticsDenominator(name="annotations", value=3),
+    coverage=AnalyticsCoverage(total=4, measured=4, missing=0, stale=0),
+    provenance=AnalyticsProvenance(algorithm="class_counts", version=1, params_hash="p" * 64),
+    buckets=(
+        AnalyticsBucket(key="lane", value=1, assets=1, selection=_SELECTION),
+        AnalyticsBucket(key="sign", value=2.5, assets=2, selection=_SELECTION),
+    ),
+    histogram=AnalyticsHistogram(edges=(0.0, 0.5, 1.0), counts=(2, 1)),
+    next_cursor="eyJ9.1a",
+    selection=_SELECTION,
+)
+ANALYTICS_UNAVAILABLE = AnalyticsResult(
+    scope=ANALYTICS_RESULT.scope,
+    metric=AnalyticsMetric.DIVERSITY,
+    status=AnalyticsStatus.UNAVAILABLE,
+    reason="not computed by this build yet",
+    unit="score",
+)
+OCCURRENCES = OccurrencePage(
+    items=(
+        OccurrenceRef(asset_id=uuid4(), occurrence_id=uuid4()),
+        OccurrenceRef(asset_id=uuid4()),
+    ),
+    total=5,
+)
 
 #: One stale region on a tracked occurrence and one provenance row, so every nested leaf,
 #: nullable or not, carries a value.
@@ -740,6 +800,42 @@ PAIRS: list[tuple[str, Mapping[str, Any], type[BaseModel]]] = [
         models.WorkspaceSettingsOut,
     ),
     ("workspace_settings_off", wire.workspace_settings(SETTINGS_OFF), models.WorkspaceSettingsOut),
+    (
+        "analytics_metric_info",
+        wire_analytics.metric_info(CATALOGUE[1]),
+        analytics_models.AnalyticsMetricInfoOut,
+    ),
+    (
+        "analytics_metric_page",
+        wire_analytics.metric_page(CATALOGUE),
+        analytics_models.AnalyticsMetricPage,
+    ),
+    (
+        "analytics_result",
+        wire_analytics.result(ANALYTICS_RESULT),
+        analytics_models.AnalyticsResultOut,
+    ),
+    (
+        "analytics_result_unavailable",
+        wire_analytics.result(ANALYTICS_UNAVAILABLE),
+        analytics_models.AnalyticsResultOut,
+    ),
+    (
+        "analytics_bucket",
+        wire_analytics.bucket(ANALYTICS_RESULT.buckets[0]),
+        analytics_models.AnalyticsBucketOut,
+    ),
+    ("selection_ref", wire_analytics.selection_ref(_SELECTION), analytics_models.SelectionRefOut),
+    (
+        "occurrence_ref",
+        wire_analytics.occurrence_ref(OCCURRENCES.items[0]),
+        analytics_models.OccurrenceRefOut,
+    ),
+    (
+        "occurrence_page",
+        wire_analytics.occurrence_page(OCCURRENCES),
+        analytics_models.OccurrenceRefPage,
+    ),
 ]
 
 
@@ -754,6 +850,27 @@ def test_the_projection_matches_the_rest_contract(
     assert set(payload) == set(model.model_fields)
     model.model_validate(payload)
     json.dumps(payload)
+
+
+@pytest.mark.parametrize("value", [ANALYTICS_RESULT, ANALYTICS_UNAVAILABLE])
+def test_an_analytics_result_agrees_value_for_value_with_the_rest_model(
+    value: AnalyticsResult,
+) -> None:
+    served = analytics_models.AnalyticsResultOut.of(value)
+
+    assert wire_analytics.result(value) == served.model_dump(mode="json")
+
+
+def test_the_catalogue_and_an_occurrence_page_agree_value_for_value_with_the_rest_models() -> None:
+    catalogue = analytics_models.AnalyticsMetricPage(
+        items=[analytics_models.AnalyticsMetricInfoOut.of(one) for one in CATALOGUE],
+        total=len(CATALOGUE),
+    )
+
+    assert wire_analytics.metric_page(CATALOGUE) == catalogue.model_dump(mode="json")
+    assert wire_analytics.occurrence_page(OCCURRENCES) == (
+        analytics_models.OccurrenceRefPage.of(OCCURRENCES).model_dump(mode="json")
+    )
 
 
 def test_embedding_evidence_agrees_value_for_value_with_the_rest_model() -> None:
@@ -1214,6 +1331,14 @@ SHAPES: dict[str, Any] = {
     "workspace_verification": shapes.WorkspaceVerification,
     "restore_summary": shapes.RestoreSummary,
     "export_replay": shapes.ExportReplay,
+    "analytics_metric_info": wire_analytics.AnalyticsMetricInfo,
+    "analytics_metric_page": wire_analytics.AnalyticsMetricPage,
+    "analytics_result": wire_analytics.AnalyticsResult,
+    "analytics_result_unavailable": wire_analytics.AnalyticsResult,
+    "analytics_bucket": wire_analytics.AnalyticsBucket,
+    "selection_ref": wire_analytics.SelectionRef,
+    "occurrence_ref": wire_analytics.OccurrenceRef,
+    "occurrence_page": wire_analytics.OccurrenceRefPage,
 }
 
 EVERY_PAYLOAD = [(label, payload) for label, payload, _ in PAIRS] + SURFACE_DEFINED

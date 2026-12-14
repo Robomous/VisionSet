@@ -44,6 +44,7 @@ from visionset.mcp import preprocessing as mcp_preprocessing
 from visionset.mcp import projects as mcp_projects
 from visionset.mcp import schemas as mcp_schemas
 from visionset.mcp.main import DESTRUCTIVE_TOOLS, build_server
+from visionset.wire import analytics as wire_analytics
 from visionset.wire import shapes
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -341,6 +342,9 @@ class Reshaped:
 
 
 CLI_JSON: dict[str, Any] = {
+    "analytics metrics": wire_analytics.AnalyticsMetricPage,
+    "analytics occurrences": wire_analytics.OccurrenceRefPage,
+    "analytics query": wire_analytics.AnalyticsResult,
     "annotation add": shapes.Page[shapes.Annotation],
     "annotation delete": shapes.AnnotationsDeleted,
     "annotation list": shapes.Page[shapes.Annotation],
