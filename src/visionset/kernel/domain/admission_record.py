@@ -4,7 +4,9 @@
 evidence and verdict, and the artifact manifest that pins its files - and states
 it per runtime. Nothing here is measured: the byte count is the sum of the sizes
 the manifest lists. A runtime the manifest records no run on is stated as having
-no evidence, and its runtime verdict is pending, never assumed to pass.
+no evidence, and its runtime verdict is pending, never assumed to pass. A question
+the entry's family declares that its manifest does not offer is a finding: it
+would be served without having been verified.
 """
 
 from __future__ import annotations
@@ -24,7 +26,8 @@ from visionset.kernel.domain.admission import (
     strictest,
 )
 from visionset.kernel.domain.artifact import ARTIFACT_SUFFIXES, SHA256_PATTERN, ArtifactManifest
-from visionset.kernel.domain.inference import OFFERED_DEVICES, CuratedModel
+from visionset.kernel.domain.inference import OFFERED_DEVICES, CuratedModel, ServedFamily
+from visionset.kernel.domain.offers import OfferKey
 
 WEIGHT_FORMATS: Final = frozenset({"safetensors", "onnx"})
 """Weight formats that load no code."""
@@ -69,6 +72,17 @@ class AdmissionRecord(BaseModel):
     #: The listed sizes of the ``.safetensors`` and ``.onnx`` files, summed.
     weight_bytes: int
     runtime_evidence: RuntimeEvidence
+    #: The ``(task, prompt)`` questions the manifest's ``offers`` were verified to
+    #: answer. Empty without a manifest.
+    offered: frozenset[OfferKey]
+    #: The questions the entry's family declares: what a schema-prompted run, a
+    #: pipeline stage or find-by-phrase is matched against. Suggest matches none.
+    declared: frozenset[OfferKey]
+
+    @property
+    def unverified(self) -> frozenset[OfferKey]:
+        """Questions the family declares and the manifest does not offer."""
+        return self.declared - self.offered
 
     @property
     def runtime_verdict(self) -> AdmissionVerdict:
@@ -86,7 +100,8 @@ class AdmissionRecord(BaseModel):
 
     @property
     def findings(self) -> tuple[str, ...]:
-        """Why this record's files could not back an admission; empty when they can."""
+        """Why this record could not back an admission: its files, or a question its family
+        declares that its manifest does not offer. Empty when it can."""
         found: list[str] = []
         if not self.has_manifest:
             return ("no artifact manifest pins its files",)
@@ -101,7 +116,18 @@ class AdmissionRecord(BaseModel):
             found.append("no weights in a trusted format")
         if self.weight_bytes <= 0:
             found.append("no pinned weight bytes")
+        if not self.offered:
+            found.append("the manifest offers no verified question")
+        if not self.declared:
+            found.append("its family declares no question")
+        if self.unverified:
+            found.append(f"declared but not offered: {', '.join(offer_names(self.unverified))}")
         return tuple(found)
+
+
+def offer_names(offers: Iterable[OfferKey]) -> tuple[str, ...]:
+    """``task: prompt`` per question, sorted."""
+    return tuple(sorted(f"{task.value}: {prompt.value}" for task, prompt in offers))
 
 
 def _format(path: str) -> str:
@@ -111,6 +137,7 @@ def _format(path: str) -> str:
 def admission_records(
     entries: Iterable[CuratedModel],
     manifests: Mapping[tuple[str, str], ArtifactManifest],
+    families: Mapping[str, ServedFamily],
     *,
     runtimes: Iterable[str] = OFFERED_DEVICES,
 ) -> tuple[AdmissionRecord, ...]:
@@ -118,7 +145,8 @@ def admission_records(
 
     ``manifests`` is keyed by ``(model_id, revision)``. Each entry gets a record
     for every runtime in ``runtimes`` and for every runtime its manifest records
-    beyond them, so no recorded run is dropped.
+    beyond them, so no recorded run is dropped. ``families`` is keyed by family
+    name; an entry whose family it lacks declares nothing.
 
     Raises:
         ValueError: a manifest's model id, revision or source revision is not its
@@ -150,6 +178,11 @@ def admission_records(
                 item.license for item in entry.evidence.weights_license if item.license is not None
             )
         files = manifest.files if manifest is not None else ()
+        offered = frozenset(
+            (offer.task, offer.prompt) for offer in (manifest.offers if manifest else ())
+        )
+        family = families.get(entry.family)
+        declared = frozenset(offer.key for offer in (family.offers if family else ()))
         recorded = manifest.runtimes if manifest is not None else ()
         for runtime in (*wanted, *(one for one in recorded if one not in wanted)):
             records.append(
@@ -171,6 +204,8 @@ def admission_records(
                     runtime_evidence=RuntimeEvidence.RECORDED
                     if runtime in recorded
                     else RuntimeEvidence.NONE,
+                    offered=offered,
+                    declared=declared,
                 )
             )
     return tuple(records)
