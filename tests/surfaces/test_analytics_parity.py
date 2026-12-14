@@ -297,5 +297,11 @@ def test_the_cli_prints_every_denominator_the_edges_and_what_went_unmeasured(
     assert shares.exit_code == widths.exit_code == reviewed.exit_code == 0
     lines = shares.stdout.splitlines()
     assert "denominator: 5 annotations" in lines and "denominator: 3 assets" in lines
-    assert "edges: 32, 32.5, 33" in widths.stdout.splitlines()
+    assert [
+        line.split() for line in widths.stdout.splitlines() if line.startswith(("BIN", "0 ", "1 "))
+    ] == [
+        ["BIN", "RANGE", "VALUE", "ASSETS"],
+        ["0", "[32.0,", "32.5)", "3", "3"],
+        ["1", "[32.5,", "33.0]", "0", "0"],
+    ]
     assert "reason: review progress is per-job evidence" in reviewed.stdout

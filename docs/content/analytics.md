@@ -33,7 +33,8 @@ visionset analytics occurrences TOKEN --limit 20 --offset 20
 ```
 
 Without `--json`, `query` prints the status, evidence revision, unit, denominator, coverage and the
-buckets, then the selection token for everything counted and the next cursor. An unavailable
+buckets (a histogram's as `BIN` and its exact `RANGE`), then the selection token for everything
+counted and the next cursor. An unavailable
 metric prints its reason and exits 0. `analytics metrics` also takes `--release`, and
 `list_analytics_metrics` a `tag`; REST has no catalogue route for a release.
 
@@ -76,7 +77,7 @@ A result carries `schema_version`, the `scope` with its `evidence_revision` and 
 `denominator`), `coverage` (`total`, `measured`, `missing`, `stale`), `provenance` (`algorithm`,
 `version`, `params_hash`), `buckets` in the metric's order, an optional `histogram`,
 `next_cursor`, and a `selection` for everything counted. A bucket has a `key`, a `value`, the
-distinct `assets` behind it, a `per_asset` mean where the metric defines one, and its own
+distinct `assets` behind it, a `per_asset` mean where the metric defines one (null when its population is empty), and its own
 `selection`, which resolves to exactly those assets. An available result may still carry a
 `reason`: it names what `coverage.missing` counts.
 
@@ -106,8 +107,9 @@ over the annotations denominator and `assets` over the assets denominator, every
 
 `split_breakdown` lists `train`, `val` and `test` in that order, empty folds included, for a
 release published with a split recipe. A fold's `assets` counts its unannotated assets too, and
-`per_asset` is the fold's annotations per asset. Over a dataset, or a release without a split
-recipe, it is `unavailable`.
+`per_asset` is the fold's annotations per asset, null for an empty fold. With a class or geometry
+filter, a fold's `assets`, and its selection, are only the assets carrying a matching annotation.
+Over a dataset, or a release without a split recipe, it is `unavailable`.
 
 `image_dimensions` bins each asset's recorded width, height, or width divided by height. With
 `bins` = n, the n + 1 `histogram.edges` are equal-width from the smallest measured value to the
@@ -124,7 +126,8 @@ an asset and found nothing is job evidence, which a trunk or release does not ke
 
 `spatial_distribution` places each annotation's centre, the middle of its axis-aligned extent,
 divided by the asset's width and height, on an n by n grid. Cell `i` spans `[i / n, (i + 1) / n)`
-on each axis, the last cell closed. Keys are `x,y` cell indexes from the top-left, ordered by row
+on each axis, the last cell closed; the cell is computed in exact arithmetic, so a centre on a
+boundary lands in the cell it opens. Keys are `x,y` cell indexes from the top-left, ordered by row
 then column, and only non-empty cells are listed. The extent is exact for `bbox`, `obb`,
 `polygon`, `polyline` and `keypoints` (unlabelled vertices excluded) and is a `mask`'s enclosing
 box. These are never placed, and land in `coverage.missing` with a `reason` naming them:

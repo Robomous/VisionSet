@@ -17,6 +17,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 from uuid import UUID, uuid4
 
 import pytest
@@ -211,8 +212,12 @@ def test_split_breakdown_counts_assets_and_objects_per_fold_of_a_release(seeded:
     assert sum(assets for _, _, assets in expected) == 6
     assert [(d.name, d.value) for d in result.denominators] == [("annotations", 10), ("assets", 6)]
     assert _members(seeded, result) == folds
-    for bucket in result.buckets:
-        assert bucket.per_asset == (bucket.value / bucket.assets if bucket.assets else 0.0)
+    assert result.buckets[-1].key == "test" and result.buckets[-1].per_asset is None
+    assert {b.key: b.per_asset for b in result.buckets[:2]} == {
+        fold: sum(OBJECTS[index[one]] for one in members) / len(members)
+        for fold, members in folds.items()
+        if fold != "test"
+    }
     _drilled(seeded, result)
     train_only = seeded.query("split_breakdown", RELEASE, filters={"splits": ["train"]})
     assert [b.key for b in train_only.buckets] == ["train"]
@@ -500,3 +505,61 @@ def test_spatial_skips_an_outside_centre_a_foreign_mask_and_an_unlabelled_skelet
         1.0,
         10.0,
     )
+
+
+SIGNS: Final = {"classes": ["sign", "lane"], "geometry_kinds": ["bbox"]}
+
+
+def test_a_class_and_geometry_filter_narrows_every_new_metric_and_its_drill_down(
+    seeded: Seeded,
+) -> None:
+    shares = seeded.query("class_distribution", filters=SIGNS)
+    assert _rows(shares) == [("sign", 4, 3)]
+    assert [(d.name, d.value) for d in shares.denominators] == [("annotations", 4), ("assets", 6)]
+    assert _members(seeded, shares) == {"sign": seeded.ids(0, 1, 2)}
+    _drilled(seeded, shares)
+
+    widths = seeded.query("image_dimensions", bins=4, filters=SIGNS)
+    assert _rows(widths) == [("0", 1, 1), ("1", 0, 0), ("2", 0, 0), ("3", 1, 1)]
+    assert list(_members(seeded, widths).values()) == [seeded.ids(0), set(), set(), seeded.ids(1)]
+    assert widths.coverage is not None
+    assert (widths.coverage.total, widths.coverage.missing) == (3, 1)
+    _drilled(seeded, widths)
+
+    grid = seeded.query("spatial_distribution", bins=3, filters=SIGNS)
+    assert _rows(grid) == [("0,0", 2, 2), ("2,2", 1, 1)]
+    assert _members(seeded, grid) == {"0,0": seeded.ids(0, 1), "2,2": seeded.ids(1)}
+    assert grid.coverage is not None
+    assert (grid.coverage.total, grid.coverage.missing) == (4, 1)
+    _drilled(seeded, grid)
+
+    signs = {seeded.a[0]: 1, seeded.a[1]: 2, seeded.a[2]: 1}
+    assignment = seeded.fixture.releases.assignment(seeded.release)
+    carrying = {
+        fold: set(getattr(assignment, fold)) & set(signs) for fold in ("train", "val", "test")
+    }
+    folds = seeded.query("split_breakdown", RELEASE, filters=SIGNS)
+    assert _rows(folds) == [
+        (fold, sum(signs[one] for one in members), len(members))
+        for fold, members in carrying.items()
+    ]
+    assert _members(seeded, folds) == carrying
+    assert folds.denominators[1].value == 3
+    _drilled(seeded, folds)
+
+
+def test_a_centre_on_a_cell_boundary_rounds_once_and_the_far_edge_is_the_last_cell() -> None:
+    member = _Member(
+        uuid4(),
+        (
+            _label(BboxGeometry(x=1053.0, y=0.0, width=2.0, height=2.0)),
+            _label(BboxGeometry(x=1970.0, y=1970.0, width=4.0, height=4.0)),
+        ),
+        width=1972,
+        height=1972,
+    )
+
+    measured = spatial_distribution([member], AnalyticsFilters(), None, 58)
+
+    assert int(1054 / 1972 * 58) == 30
+    assert dict(measured.values) == {"31,0": 1, "57,57": 1}

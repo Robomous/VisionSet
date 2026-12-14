@@ -187,12 +187,27 @@ def _print_result(result: AnalyticsResult) -> None:
     if result.reason is not None:
         typer.echo(f"note: {result.reason}")
     if result.histogram is not None:
-        typer.echo(f"edges: {', '.join(f'{edge:g}' for edge in result.histogram.edges)}")
-    group = result.group_by.value.upper() if result.group_by is not None else "KEY"
-    table(
-        (group, "VALUE", "ASSETS"),
-        [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
-    )
+        edges = result.histogram.edges
+        last = len(edges) - 2
+        table(
+            ("BIN", "RANGE", "VALUE", "ASSETS"),
+            [
+                [
+                    one.key,
+                    f"[{edges[int(one.key)]!r}, {edges[int(one.key) + 1]!r}"
+                    + ("]" if int(one.key) == last else ")"),
+                    str(one.value),
+                    str(one.assets),
+                ]
+                for one in result.buckets
+            ],
+        )
+    else:
+        group = result.group_by.value.upper() if result.group_by is not None else "KEY"
+        table(
+            (group, "VALUE", "ASSETS"),
+            [[one.key, str(one.value), str(one.assets)] for one in result.buckets],
+        )
     if result.selection is not None:
         typer.echo(f"selection ({result.selection.assets} asset(s)): {result.selection.token}")
     if result.next_cursor is not None:

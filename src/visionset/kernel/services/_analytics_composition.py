@@ -15,6 +15,7 @@ from __future__ import annotations
 from bisect import bisect_right
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import Final, Protocol
 from uuid import UUID
 
@@ -84,7 +85,7 @@ class Measured:
     denominators: tuple[AnalyticsDenominator, ...]
     coverage: AnalyticsCoverage
     reason: str | None = None
-    per_asset: Mapping[str, float] = field(default_factory=dict)
+    per_asset: Mapping[str, float | None] = field(default_factory=dict)
     histogram: AnalyticsHistogram | None = None
 
     def everything(self) -> frozenset[UUID]:
@@ -118,8 +119,14 @@ def _coverage(total: int, measured: int) -> AnalyticsCoverage:
     return AnalyticsCoverage(total=total, measured=measured, missing=total - measured, stale=0)
 
 
-def _ratio(value: int, of: int) -> float:
-    return value / of if of else 0.0
+def _ratio(value: int, of: int) -> float | None:
+    return value / of if of else None
+
+
+def _carrying(population: list[MemberEvidence], filters: AnalyticsFilters) -> list[MemberEvidence]:
+    if not (filters.classes or filters.geometry_kinds):
+        return population
+    return [member for member in population if _matching(member, filters)]
 
 
 def _tallied(missing: Mapping[str, int]) -> str | None:
@@ -161,7 +168,7 @@ def split_breakdown(
     group_by: AnalyticsGroupBy | None,
     bins: int,
 ) -> Measured:
-    population = _in_splits(members, filters)
+    population = _carrying(_in_splits(members, filters), filters)
     keys = tuple(fold for fold in FOLDS if not filters.splits or fold in filters.splits)
     values = dict.fromkeys(keys, 0)
     assets: dict[str, set[UUID]] = {key: set() for key in keys}
@@ -218,9 +225,7 @@ def image_dimensions(
     group_by: AnalyticsGroupBy | None,
     bins: int,
 ) -> Measured:
-    population = _in_splits(members, filters)
-    if filters.classes or filters.geometry_kinds:
-        population = [member for member in population if _matching(member, filters)]
+    population = _carrying(_in_splits(members, filters), filters)
     measured: list[tuple[UUID, float]] = []
     missing: dict[str, int] = {}
     for member in population:
@@ -311,8 +316,12 @@ def extent(geometry: Geometry) -> tuple[float, float, float, float] | None:
     return min(xs), min(ys), max(xs), max(ys)
 
 
-def _cell(value: float, bins: int) -> int:
-    return min(int(value * bins), bins - 1)
+def _cell(low: float, high: float, size: int, bins: int) -> int | None:
+    """The cell of the centre of ``[low, high]`` on an axis of ``size``, rounded once, exactly."""
+    doubled = Fraction(low) + Fraction(high)
+    if not 0 <= doubled <= 2 * size:
+        return None
+    return min(int(doubled * bins / (2 * size)), bins - 1)
 
 
 def spatial_distribution(
@@ -348,12 +357,12 @@ def spatial_distribution(
             if box is None:
                 skip("annotation(s) with no labelled pixel or vertex")
                 continue
-            x = (box[0] + box[2]) / 2 / width
-            y = (box[1] + box[3]) / 2 / height
-            if not (0.0 <= x <= 1.0 and 0.0 <= y <= 1.0):
+            row = _cell(box[1], box[3], height, bins)
+            column = _cell(box[0], box[2], width, bins)
+            if row is None or column is None:
                 skip("annotation(s) centred outside the image")
                 continue
-            cell = (_cell(y, bins), _cell(x, bins))
+            cell = (row, column)
             values[cell] = values.get(cell, 0) + 1
             found.setdefault(cell, set()).add(member.asset_id)
     cells = sorted(values)
