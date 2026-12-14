@@ -96,7 +96,8 @@ def stamp_baseline(connection: Connection, chain: RevisionChain) -> str:
 
     Runs no revision: Alembic writes ``alembic_version`` and ``format_version`` follows it,
     inside the caller's transaction. What the stamp vouches for is the caller's to have
-    verified first.
+    verified first: the file is at the end of the legacy chain, its format_version L and
+    its schema generation L's. Nothing here checks either.
 
     Raises:
         RuntimeError: ``connection`` holds no SQLite transaction yet, the chain has other
