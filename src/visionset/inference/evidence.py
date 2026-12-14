@@ -51,7 +51,7 @@ def _pypi(
 
 
 TRANSFORMERS: Final = _pypi(
-    "transformers", "5.26.0", "Apache-2.0", "Apache 2.0 License", on=date(2026, 12, 6)
+    "transformers", "5.27.0", "Apache-2.0", "Apache 2.0 License", on=date(2026, 12, 13)
 )
 
 CUDA: Final = Evidence(
@@ -89,7 +89,7 @@ RUNTIME: Final[tuple[Evidence, ...]] = (
         "Apache-2.0",
         "License :: OSI Approved :: Apache Software License",
     ),
-    _pypi("huggingface-hub", "2.5.0", "Apache-2.0"),
+    _pypi("huggingface-hub", "2.7.0", "Apache-2.0", on=date(2026, 12, 13)),
     PILLOW,
     NUMPY,
     CUDA,
