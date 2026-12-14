@@ -7,36 +7,40 @@ single-writer store does not need a migration framework, and ``format_version``
 would then have to be kept in sync with a second ledger by hand.
 
 **Generation 1 is the baseline; everything after it is an ordinary migration.**
-Today's ``_tables`` *is* generation 1, and a fresh database is created directly
-at it. The three rules below hold for every entry appended since.
+``_legacy_tables`` is generation 1, a frozen copy of what ``_tables`` declared
+when this chain froze at its last entry, and a fresh database is created directly
+at it. The three rules below hold for every entry appended before the freeze.
+
+**The chain is frozen.** No entry is appended or edited: every later schema or
+data change is an Alembic revision under ``revisions/``, and nothing here reads
+``_tables``, so a change there cannot change what a migration does.
 
 **There are no downgrade paths, deliberately.** Nothing here walks a file
 backwards and the tests no longer do either. A downgrade is a compatibility
 promise, and a promise is owed to somebody: it comes back when there is a
 published release whose files this build has to keep opening, and not before.
 
-**Adding a migration.** Append a ``Migration`` with the next version number and
-an ``upgrade`` that takes a live connection. Do NOT edit an existing one — a
-workspace already stamped at that version will never run it again.
-``FORMAT_VERSION`` is derived from the list, so it cannot drift from reality.
+**No migration is added or edited.** The baseline revision maps to the format
+after the last one, so an appended entry would claim that revision's format,
+and a test refuses it; a workspace already stamped at a version never runs it
+again. ``FORMAT_VERSION`` is derived from the list.
 
-Three rules, plus a fourth that lives in the tests: a migration that adds a
+Three rules held while the chain grew, plus a fourth in the tests: a migration that adds a
 **column** must also have that column dropped in
 ``tests/kernel/test_migrations.py``'s ``_at_generation_one``, or it finds the
 column already present, returns early, and the fresh-versus-migrated comparison
 passes while exercising nothing.
 
 * **Every migration after the first must be idempotent.** Migration 1 is
-  ``create_all`` of *today's* metadata, not a frozen snapshot, so adding a
-  table, column or index to ``_tables`` retroactively changes what a fresh
-  database gets. A later migration therefore exists only for already-stamped
-  databases, and yet it still runs against the fresh one that already carries
-  its change — hence ``checkfirst`` / ``IF NOT EXISTS``, and hence sharing the
-  one schema object with ``_tables`` rather than repeating the DDL. Note that
-  SQLAlchemy cannot *reflect* a partial or expression-based index, so
-  ``checkfirst`` reports one absent and re-issues a ``CREATE`` that then fails
-  on every fresh database; those ask SQLite instead, through
-  ``CreateIndex(..., if_not_exists=True)``.
+  ``create_all`` of the whole generation-L metadata, so a fresh database already
+  holds what every later migration adds. A later migration therefore exists only
+  for already-stamped databases, and yet it still runs against the fresh one
+  that already carries its change — hence ``checkfirst`` / ``IF NOT EXISTS``,
+  and hence sharing the one schema object with ``_legacy_tables`` rather than
+  repeating the DDL. Note that SQLAlchemy cannot *reflect* a partial or
+  expression-based index, so ``checkfirst`` reports one absent and re-issues a
+  ``CREATE`` that then fails on every fresh database; those ask SQLite instead,
+  through ``CreateIndex(..., if_not_exists=True)``.
 * **A column arriving by ``ALTER`` is declared last on its row class**, because
   SQLite appends it — anywhere else the ``create_all`` path and the migration
   path emit different ``CREATE TABLE`` text.
@@ -76,7 +80,11 @@ from uuid import uuid4
 from sqlalchemy import Connection, inspect, literal_column, select, text
 from sqlalchemy.schema import CreateColumn, CreateIndex
 
-from visionset.kernel.adapters._tables import PRE_LABEL_LIVE_UNIQUE, SOURCE_ORIGIN_UNIQUE, Base
+from visionset.kernel.adapters._legacy_tables import (
+    LEGACY,
+    PRE_LABEL_LIVE_UNIQUE,
+    SOURCE_ORIGIN_UNIQUE,
+)
 from visionset.kernel.domain import (
     ANNOTATION_JOB_KEY,
     PRE_LABEL_JOB_TYPE,
@@ -98,12 +106,12 @@ class Migration:
 
 
 def _create_baseline_schema(connection: Connection) -> None:
-    """Create every table, index and constraint that ``_tables`` declares.
+    """Create every table, index and constraint that ``_legacy_tables`` declares.
 
     ``create_all`` is ``checkfirst`` by default, which is what makes running it
     against a file that already has the schema a no-op rather than an error.
     """
-    Base.metadata.create_all(connection)
+    LEGACY.create_all(connection)
 
 
 def _add_column(connection: Connection, table: str, column: str) -> None:
@@ -112,20 +120,18 @@ def _add_column(connection: Connection, table: str, column: str) -> None:
     Idempotent by asking the file rather than by ``IF NOT EXISTS``, which SQLite
     has no spelling for on ``ADD COLUMN`` — that check *is* the idempotency the
     module docstring requires, and it matters because migration 1 is
-    ``create_all`` of *today's* metadata: a fresh database already carries every
-    column below, and then runs this anyway.
+    ``create_all`` of the generation-L metadata: a fresh database already carries
+    every column below, and then runs this anyway.
 
     The DDL comes from the shared ``Column`` object through ``CreateColumn``,
     never hand-written, so the two creation paths cannot drift in type or
     nullability. What ``CreateColumn`` silently omits is a ``REFERENCES`` clause,
     which is why neither column here declares a foreign key — see their
-    docstrings in ``_tables``.
+    docstrings in ``_tables`` at the freeze.
     """
     if column in {found["name"] for found in inspect(connection).get_columns(table)}:
         return
-    definition = CreateColumn(Base.metadata.tables[table].columns[column]).compile(
-        bind=connection.engine
-    )
+    definition = CreateColumn(LEGACY.tables[table].columns[column]).compile(bind=connection.engine)
     connection.execute(text(f"ALTER TABLE {table} ADD COLUMN {definition}"))
 
 
@@ -190,18 +196,18 @@ def _add_job_queue(connection: Connection) -> None:
     about what a job *is*, not a dodge around this rule).
 
     ``create_all`` restricted to the one table, rather than a bare
-    ``Base.metadata.create_all(connection)``: unrestricted it would also create
+    ``LEGACY.create_all(connection)``: unrestricted it would also create
     anything else a *later* baseline happens to declare, which would let this
     migration silently do a future one's work on an old file. ``checkfirst`` is
     on by default and is this migration's idempotency — migration 1 is
-    ``create_all`` of today's metadata, so a fresh database already has this
-    table and then runs this anyway.
+    ``create_all`` of the generation-L metadata, so a fresh database already has
+    this table and then runs this anyway.
 
     **Nothing to backfill.** A queue's contents are in-flight work, and a
     workspace written before the executor existed had none. The empty table is
     the honest starting state rather than a shortcut.
     """
-    Base.metadata.create_all(connection, tables=[Base.metadata.tables["job"]])
+    LEGACY.create_all(connection, tables=[LEGACY.tables["job"]])
 
 
 def _add_schema_provenance(connection: Connection) -> None:
@@ -231,7 +237,7 @@ def _add_inference_connections(connection: Connection) -> None:
     table rather than after it.
 
     ``create_all`` restricted to this one table, never a bare
-    ``Base.metadata.create_all``, for migration 4's reason: unrestricted it would
+    ``LEGACY.create_all``, for migration 4's reason: unrestricted it would
     also create whatever a *later* baseline happens to declare, letting this
     migration silently do a future one's work on an old file. ``checkfirst`` is on
     by default and is what makes a re-run a no-op.
@@ -240,7 +246,7 @@ def _add_inference_connections(connection: Connection) -> None:
     connections, which is exactly what an empty table says — and the product it
     describes is one where nothing predicts until somebody configures where.
     """
-    Base.metadata.create_all(connection, tables=[Base.metadata.tables["inference_connection"]])
+    LEGACY.create_all(connection, tables=[LEGACY.tables["inference_connection"]])
 
 
 def _add_model_family(connection: Connection) -> None:
@@ -304,7 +310,7 @@ def _add_schema_drafts(connection: Connection) -> None:
     so an existing workspace starts with none. The empty table is the honest
     starting state rather than a shortcut.
     """
-    Base.metadata.create_all(connection, tables=[Base.metadata.tables["schema_draft"]])
+    LEGACY.create_all(connection, tables=[LEGACY.tables["schema_draft"]])
 
 
 def _add_provider_id(connection: Connection) -> None:
@@ -429,7 +435,7 @@ def _add_preprocessing_recipes(connection: Connection) -> None:
     an export that applied none is exactly what every earlier export was, so an
     existing workspace starts with an empty table and loses nothing.
     """
-    Base.metadata.create_all(connection, tables=[Base.metadata.tables["preprocessing_recipes"]])
+    LEGACY.create_all(connection, tables=[LEGACY.tables["preprocessing_recipes"]])
 
 
 def _add_video_imports(connection: Connection) -> None:
@@ -446,11 +452,11 @@ def _add_video_imports(connection: Connection) -> None:
     starts with two empty tables and loses nothing; its old video sources go on
     reading exactly as they did.
     """
-    Base.metadata.create_all(
+    LEGACY.create_all(
         connection,
         tables=[
-            Base.metadata.tables["video_import"],
-            Base.metadata.tables["video_import_frame"],
+            LEGACY.tables["video_import"],
+            LEGACY.tables["video_import_frame"],
         ],
     )
 
@@ -570,10 +576,10 @@ def _add_frame_occurrences(connection: Connection) -> None:
     Idempotent: a position already held is skipped, and the earliest asset
     written at a position is the one kept.
     """
-    occurrences = Base.metadata.tables["frame_occurrence"]
+    occurrences = LEGACY.tables["frame_occurrence"]
     occurrences.create(connection, checkfirst=True)
-    asset = Base.metadata.tables["asset"]
-    source = Base.metadata.tables["source"]
+    asset = LEGACY.tables["asset"]
+    source = LEGACY.tables["source"]
     held = {
         (row.source_id, row.position)
         for row in connection.execute(select(occurrences.c.source_id, occurrences.c.position))
@@ -615,14 +621,14 @@ def _add_tracks(connection: Connection) -> None:
     Nothing is backfilled: no earlier generation recorded a track.
     """
     for name in ("track", "track_observation"):
-        Base.metadata.tables[name].create(connection, checkfirst=True)
+        LEGACY.tables[name].create(connection, checkfirst=True)
 
 
 def _allow_unknown_frame_timing(connection: Connection) -> None:
     """``frame_occurrence.timestamp`` becomes nullable: timing a source never recorded.
 
     SQLite cannot relax ``NOT NULL`` in place, so the table is rebuilt from
-    ``_tables``. Dropping it would cascade to ``track_observation`` silently, so
+    ``_legacy_tables``. Dropping it would cascade to ``track_observation`` silently, so
     both tables are copied into temporary tables in rowid order, dropped child
     first, recreated and filled back, all inside the migration transaction.
     Every value is kept as it was: a ``0`` an earlier CVAT import wrote for
@@ -632,7 +638,7 @@ def _allow_unknown_frame_timing(connection: Connection) -> None:
     columns = inspect(connection).get_columns("frame_occurrence")
     if next(column for column in columns if column["name"] == "timestamp")["nullable"]:
         return
-    tables = [Base.metadata.tables[name] for name in ("frame_occurrence", "track_observation")]
+    tables = [LEGACY.tables[name] for name in ("frame_occurrence", "track_observation")]
     for table in tables:
         connection.execute(
             text(
@@ -760,7 +766,7 @@ def _add_annotation_inference(connection: Connection) -> None:
     ``model_ref`` stays where it was, untouched, and so does every release
     manifest: the record is not a field of one.
     """
-    Base.metadata.tables["inference_provenance"].create(connection, checkfirst=True)
+    LEGACY.tables["inference_provenance"].create(connection, checkfirst=True)
     _add_column(connection, "annotation", "inference_id")
 
 
@@ -831,7 +837,7 @@ def _add_live_pre_label_index(connection: Connection) -> None:
 
 
 def _restore(connection: Connection, name: str) -> None:
-    listed = ", ".join(Base.metadata.tables[name].columns.keys())
+    listed = ", ".join(LEGACY.tables[name].columns.keys())
     connection.execute(
         text(f"INSERT INTO {name} ({listed}) SELECT {listed} FROM kept_{name} ORDER BY rowid")
     )
@@ -844,7 +850,7 @@ def _add_asset_depth(connection: Connection) -> None:
     Created whole and empty, migration 25's kind. **Nothing to backfill**: no
     earlier generation stored a depth map anywhere.
     """
-    Base.metadata.tables["asset_depth"].create(connection, checkfirst=True)
+    LEGACY.tables["asset_depth"].create(connection, checkfirst=True)
 
 
 def _add_asset_embedding(connection: Connection) -> None:
@@ -853,7 +859,7 @@ def _add_asset_embedding(connection: Connection) -> None:
     Created whole and empty, migration 36's kind. **Nothing to backfill**: no
     earlier generation stored an embedding anywhere.
     """
-    Base.metadata.tables["asset_embedding"].create(connection, checkfirst=True)
+    LEGACY.tables["asset_embedding"].create(connection, checkfirst=True)
 
 
 def _add_class_example_bank_entry(connection: Connection) -> None:
@@ -862,7 +868,7 @@ def _add_class_example_bank_entry(connection: Connection) -> None:
     Created whole and empty, migration 36's kind. **Nothing to backfill**: no
     earlier generation kept a bank of examples.
     """
-    Base.metadata.tables["class_example_bank_entry"].create(connection, checkfirst=True)
+    LEGACY.tables["class_example_bank_entry"].create(connection, checkfirst=True)
 
 
 #: A source a model's estimate was attached with: ``<model_id>@<revision>``, the

@@ -525,12 +525,21 @@ protected_modules = ["sqlalchemy"]
 allowed_importers = [
     "visionset.kernel.adapters._dialect",
     "visionset.kernel.adapters._tables",
+    "visionset.kernel.adapters._legacy_tables",
     "visionset.kernel.adapters._mappers",
     "visionset.kernel.adapters.migrations",
     "visionset.kernel.adapters.sqlite_metadata_store",
     "visionset.kernel.adapters.revision_runner",
     "visionset.kernel.adapters.revisions",
 ]
+
+# The legacy chain is frozen at its last generation and reads only its own copy of that
+# schema, so a change to the evolving tables cannot change what a frozen migration does.
+[[tool.importlinter.contracts]]
+name = "The frozen legacy chain never reads the evolving tables or mappers"
+type = "forbidden"
+source_modules = ["visionset.kernel.adapters.migrations", "visionset.kernel.adapters._legacy_tables"]
+forbidden_modules = ["visionset.kernel.adapters._tables", "visionset.kernel.adapters._mappers"]
 
 [[tool.importlinter.contracts]]
 name = "Alembic stays inside the revision runner and its revisions"
