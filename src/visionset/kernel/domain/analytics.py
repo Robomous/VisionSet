@@ -21,8 +21,9 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.domain.release import SplitFold
 from visionset.kernel.domain.schema import GeometryType
 
@@ -32,6 +33,10 @@ ANALYTICS_MAX_BINS = 64
 ANALYTICS_DEFAULT_BINS = 20
 ANALYTICS_MAX_LIMIT = 200
 ANALYTICS_DEFAULT_LIMIT = 50
+#: Classes one filter may name. With the name ceiling it is what bounds a selection token.
+ANALYTICS_MAX_FILTER_CLASSES = 16
+#: The longest token or cursor accepted; anything longer is refused unread.
+ANALYTICS_MAX_TOKEN_LENGTH = 8192
 _TOKEN_DIGEST_HEX = 32
 
 
@@ -104,16 +109,21 @@ class AnalyticsFilters(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    classes: tuple[str, ...] = ()
-    geometry_kinds: tuple[GeometryType, ...] = ()
-    splits: tuple[SplitFold, ...] = ()
+    classes: tuple[str, ...] = Field(default=(), max_length=ANALYTICS_MAX_FILTER_CLASSES)
+    geometry_kinds: tuple[GeometryType, ...] = Field(default=(), max_length=len(GeometryType))
+    splits: tuple[SplitFold, ...] = Field(default=(), max_length=3)
 
-    def canonical(self) -> dict[str, list[str]]:
-        return {
-            "classes": sorted(set(self.classes)),
-            "geometry_kinds": sorted({str(kind) for kind in self.geometry_kinds}),
-            "splits": sorted(set(self.splits)),
-        }
+    @field_validator("classes")
+    @classmethod
+    def _bounded_names(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not 1 <= len(name) <= NAME_MAX_LENGTH for name in value):
+            raise ValueError(f"a class filter is 1 to {NAME_MAX_LENGTH} characters")
+        return tuple(sorted(set(value)))
+
+    @field_validator("geometry_kinds", "splits")
+    @classmethod
+    def _canonical(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(sorted(set(value)))
 
 
 class AnalyticsQuery(BaseModel):
@@ -130,11 +140,12 @@ class AnalyticsQuery(BaseModel):
     cursor: str | None = None
     mode: AnalyticsMode = AnalyticsMode.READ
 
-    def params_hash(self) -> str:
+    def params_hash(self, group_by: AnalyticsGroupBy | None) -> str:
+        """A digest of the knobs that shape the answer, with ``group_by`` as resolved."""
         return _digest(
             {
-                "filters": self.filters.canonical(),
-                "group_by": None if self.group_by is None else str(self.group_by),
+                "filters": self.filters.model_dump(mode="json"),
+                "group_by": None if group_by is None else str(group_by),
                 "bins": self.bins,
             }
         )
@@ -186,7 +197,7 @@ class AnalyticsBucket(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     key: str
-    value: float
+    value: int | float
     assets: int = Field(ge=0)
     selection: SelectionRef
 
@@ -253,7 +264,6 @@ class SelectionPayload(BaseModel):
     group_by: AnalyticsGroupBy | None
     bucket: str | None
     filters: AnalyticsFilters
-    filter_hash: str
 
 
 def _canonical_bytes(document: Any) -> bytes:
@@ -279,7 +289,9 @@ def encode_token(document: Any) -> str:
 
 
 def decode_token(token: str) -> Any | None:
-    """The document ``token`` carries, or ``None`` when it is malformed or its digest disagrees."""
+    """The document ``token`` carries, or ``None`` when it is malformed, too long, or altered."""
+    if len(token) > ANALYTICS_MAX_TOKEN_LENGTH:
+        return None
     body_text, _, digest = token.partition(".")
     try:
         body = _unb64(body_text)
@@ -289,7 +301,7 @@ def decode_token(token: str) -> Any | None:
         return None
     try:
         return json.loads(body)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
 
 
@@ -305,7 +317,3 @@ def read_selection(token: str) -> SelectionPayload | None:
         return SelectionPayload.model_validate(document)
     except ValidationError:
         return None
-
-
-def filter_hash(filters: AnalyticsFilters) -> str:
-    return _digest(filters.canonical())

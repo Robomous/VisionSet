@@ -51,7 +51,6 @@ from visionset.kernel.domain import (
     annotation_revision,
     decode_token,
     encode_token,
-    filter_hash,
     read_selection,
     selection_token,
 )
@@ -151,7 +150,7 @@ class AnalyticsService:
 
         Raises:
             AnalyticsScopeUnsupported: the scope kind is ``view``.
-            AnalyticsTokenInvalid: the cursor is malformed or was issued for other parameters.
+            AnalyticsTokenInvalid: the cursor is malformed, too long, or for other parameters.
             AnalyticsSelectionStale: the cursor was issued at another evidence revision.
             DatasetNotFound: no such dataset in this workspace.
             ReleaseNotFound: no such release in this workspace.
@@ -165,11 +164,11 @@ class AnalyticsService:
             evidence_revision=evidence.revision,
             computed_at=datetime.now(UTC),
         )
-        params = query.params_hash()
+        info = _INFO[query.metric]
+        group_by = (query.group_by or info.group_by[0]) if info.group_by else None
+        params = query.params_hash(group_by)
         bound = _bound(query, params)
         after = _read_cursor(query.cursor, bound, evidence.revision)
-        info = _INFO[query.metric]
-        group_by = query.group_by or AnalyticsGroupBy.CLASS
 
         def unavailable(reason: str) -> AnalyticsResult:
             return AnalyticsResult(
@@ -183,9 +182,9 @@ class AnalyticsService:
 
         if not info.available:
             return unavailable(info.reason or _NOT_YET)
-        if group_by not in info.group_by:
-            return unavailable(f"{query.metric} cannot be grouped by {group_by}")
-        if (group_by is AnalyticsGroupBy.SPLIT or query.filters.splits) and not evidence.has_folds:
+        if group_by is None or group_by not in info.group_by:
+            return unavailable(f"{query.metric} cannot be grouped by {query.group_by}")
+        if _needs_folds(group_by, query.filters) and not evidence.has_folds:
             return unavailable(_NO_SPLITS)
 
         counts, assets = _tally(evidence.members, query.filters, group_by)
@@ -203,7 +202,6 @@ class AnalyticsService:
                 group_by=group_by,
                 bucket=bucket,
                 filters=query.filters,
-                filter_hash=filter_hash(query.filters),
             )
             return SelectionRef(token=selection_token(payload), assets=asset_count)
 
@@ -246,7 +244,8 @@ class AnalyticsService:
         asset with none appears once with ``occurrence_id`` null.
 
         Raises:
-            AnalyticsTokenInvalid: the token is malformed or its digest disagrees.
+            AnalyticsTokenInvalid: the token is malformed, too long, altered, or names a
+                metric, grouping or filter its scope cannot answer.
             AnalyticsScopeUnsupported: the token names a ``view`` scope.
             AnalyticsSelectionStale: the scope's evidence revision moved since the token was minted.
             DatasetNotFound: no such dataset in this workspace.
@@ -255,16 +254,21 @@ class AnalyticsService:
         """
         window = _Window(limit=limit, offset=offset)
         payload = read_selection(token)
-        if payload is None or payload.filter_hash != filter_hash(payload.filters):
+        if payload is None:
             raise AnalyticsTokenInvalid("the selection token is malformed or was altered")
         _refuse_reserved(payload.kind)
+        info = _INFO[payload.metric]
+        group_by = payload.group_by
+        if not info.available or group_by is None or group_by not in info.group_by:
+            raise AnalyticsTokenInvalid("the selection token names no answerable metric grouping")
         scope = AnalyticsScopeRef(kind=payload.kind, id=payload.id)
         evidence = self._evidence(scope)
+        if _needs_folds(group_by, payload.filters) and not evidence.has_folds:
+            raise AnalyticsTokenInvalid("the selection token names splits its scope does not have")
         if evidence.revision != payload.revision:
             raise AnalyticsSelectionStale(
                 f"the {payload.kind}'s evidence changed since this selection was made; query again"
             )
-        group_by = payload.group_by or AnalyticsGroupBy.CLASS
         _, assets = _tally(evidence.members, payload.filters, group_by)
         if payload.bucket is None:
             chosen = set[UUID]().union(*assets.values())
@@ -351,6 +355,10 @@ class AnalyticsService:
             for asset_id in chosen
             for occurrence_id in found.get(asset_id, [None])
         ]
+
+
+def _needs_folds(group_by: AnalyticsGroupBy, filters: AnalyticsFilters) -> bool:
+    return group_by is AnalyticsGroupBy.SPLIT or bool(filters.splits)
 
 
 def _refuse_reserved(kind: AnalyticsScopeKind) -> None:

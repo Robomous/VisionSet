@@ -25,14 +25,18 @@ analytics yet.
 | Field | Meaning | Limits |
 | --- | --- | --- |
 | `metric` | A catalogue name, for example `class_counts` | |
-| `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | |
-| `group_by` | One of `class`, `geometry_kind`, `split` | At most one; the metric's default when omitted |
+| `filters` | `classes`, `geometry_kinds`, `splits`; an empty list does not filter | At most 16 classes of 1 to 255 characters |
+| `group_by` | One of `class`, `geometry_kind`, `split` | At most one; the metric's first grouping when omitted |
 | `bins` | Histogram bins, for metrics that have a histogram | 2 to 64, default 20 |
 | `limit` | Buckets per page | 1 to 200, default 50 |
 | `cursor` | The previous page's `next_cursor` | |
 | `mode` | `read` uses stored evidence only; `compute` may derive from stored evidence | Default `read` |
 
 Neither mode runs inference or writes anything. A value out of bounds is 422 `VALIDATION_ERROR`.
+
+Every query and every selection page reads the whole scope: a dataset's trunk, one annotation
+read per member, or a release's manifest. `limit` and `offset` bound the response, not the read,
+so paging through a large dataset reads it once per page.
 
 ## A result
 
@@ -55,8 +59,8 @@ agrees with `GET /datasets/{dataset_id}/stats`.
 A release's evidence revision is its own id, because a release never changes. A dataset's is a
 digest of its members, their content hashes and their labels, so it moves whenever the trunk does.
 
-A selection token is stateless: it encodes the scope, the evidence revision, the metric, the bucket
-and the filters, with a digest over them. It is not an authorization, and it is not secret.
+A selection token is stateless: it encodes the scope, the evidence revision, the metric, the
+grouping, the bucket and the filters, with a digest over them, and is at most 8192 characters. It is not an authorization, and it is not secret.
 Resolving it lists `asset_id` and `occurrence_id` pairs ordered by asset then occurrence. An asset
 seen at two positions of a clip appears once per occurrence, and an asset outside any clip appears
 once with `occurrence_id` null.
@@ -64,8 +68,8 @@ once with `occurrence_id` null.
 | Refusal | When |
 | --- | --- |
 | 409 `ANALYTICS_SELECTION_STALE` | The scope's evidence revision is not the token's or cursor's. Run the query again |
-| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, altered, or from another query |
-| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved (SDK only) |
+| 422 `ANALYTICS_TOKEN_INVALID` | The token or cursor is malformed, too long, altered, from another query, or names a metric, grouping or split its scope cannot answer |
+| 422 `ANALYTICS_SCOPE_UNSUPPORTED` | The scope kind is `view`, which is reserved |
 | 404 `DATASET_NOT_FOUND`, `RELEASE_NOT_FOUND` | The scope does not exist |
 
 A token minted for one dataset never resolves against another: changing the scope it names breaks
@@ -73,5 +77,8 @@ its digest or its evidence revision.
 
 ## Compatibility
 
-`schema_version` is 1. Within 0.x it only grows: new fields and new metrics are added, and
-existing ones keep their meaning.
+`schema_version` is 1. Within 0.x a minor release may add fields, metrics, groupings and scope
+kinds, and existing ones keep their meaning. The metric, grouping, scope-kind and status
+vocabularies are closed enums in `openapi.json`, so a client generated from an older contract
+refuses a value it does not know: regenerate it, or treat those values as open when reading a
+response.

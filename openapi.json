@@ -121,8 +121,15 @@
             "$ref": "#/components/schemas/SelectionRefOut"
           },
           "value": {
-            "title": "Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "title": "Value"
           }
         },
         "required": [
@@ -187,8 +194,10 @@
           "classes": {
             "default": [],
             "items": {
+              "maxLength": 255,
               "type": "string"
             },
+            "maxItems": 16,
             "title": "Classes",
             "type": "array"
           },
@@ -197,6 +206,7 @@
             "items": {
               "$ref": "#/components/schemas/GeometryType"
             },
+            "maxItems": 9,
             "title": "Geometry Kinds",
             "type": "array"
           },
@@ -210,6 +220,7 @@
               ],
               "type": "string"
             },
+            "maxItems": 3,
             "title": "Splits",
             "type": "array"
           }

@@ -52,7 +52,7 @@ export const checkSelectionRefOut: Check<Schemas["SelectionRefOut"]> =
   /*#__PURE__*/ object({ "assets": [true, isInteger], "token": [true, isString] } as const);
 
 export const checkAnalyticsBucketOut: Check<Schemas["AnalyticsBucketOut"]> =
-  /*#__PURE__*/ object({ "assets": [true, isInteger], "key": [true, isString], "selection": [true, checkSelectionRefOut], "value": [true, isNumber] } as const);
+  /*#__PURE__*/ object({ "assets": [true, isInteger], "key": [true, isString], "selection": [true, checkSelectionRefOut], "value": [true, either([isInteger, isNumber] as const)] } as const);
 
 export const checkAnalyticsCoverageOut: Check<Schemas["AnalyticsCoverageOut"]> =
   /*#__PURE__*/ object({ "measured": [true, isInteger], "missing": [true, isInteger], "stale": [true, isInteger], "total": [true, isInteger] } as const);

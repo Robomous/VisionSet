@@ -17,6 +17,7 @@ from visionset.kernel.domain import (
     ANALYTICS_DEFAULT_BINS,
     ANALYTICS_DEFAULT_LIMIT,
     ANALYTICS_MAX_BINS,
+    ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
     ANALYTICS_MIN_BINS,
     AnalyticsFilters,
@@ -33,6 +34,7 @@ from visionset.kernel.domain import (
     OccurrencePage,
     SplitFold,
 )
+from visionset.server.models import WireText
 from visionset.server.page import Page
 
 
@@ -41,9 +43,9 @@ class AnalyticsFiltersBody(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    classes: list[str] = []
-    geometry_kinds: list[GeometryType] = []
-    splits: list[SplitFold] = []
+    classes: list[WireText] = Field(default=[], max_length=ANALYTICS_MAX_FILTER_CLASSES)
+    geometry_kinds: list[GeometryType] = Field(default=[], max_length=len(GeometryType))
+    splits: list[SplitFold] = Field(default=[], max_length=3)
 
 
 class AnalyticsQueryBody(BaseModel):
@@ -127,7 +129,7 @@ class SelectionRefOut(BaseModel):
 
 class AnalyticsBucketOut(BaseModel):
     key: str
-    value: float
+    value: int | float
     assets: int
     selection: SelectionRefOut
 

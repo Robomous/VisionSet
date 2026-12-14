@@ -12,7 +12,7 @@ from tests.server._api import api_client
 from tests.server._flow import promoted_dataset
 from tests.server._jobs import InlineDispatcher
 
-from visionset.kernel.domain import AnalyticsMetric
+from visionset.kernel.domain import AnalyticsMetric, decode_token, encode_token
 
 
 @pytest.fixture()
@@ -56,6 +56,7 @@ def test_a_dataset_query_counts_and_its_selection_resolves(
     assert body["status"] == "available"
     assert body["scope"]["kind"] == "dataset" and body["scope"]["id"] == dataset
     assert [(b["key"], b["value"], b["assets"]) for b in body["buckets"]] == [("sign", 3, 3)]
+    assert '"value":3,' in response.text
     assert body["denominator"] == {"name": "annotations", "value": 3}
     token = body["buckets"][0]["selection"]["token"]
 
@@ -85,7 +86,8 @@ def test_a_release_query_and_unavailable_metrics(client: TestClient, dataset: st
         {"metric": "class_counts", "bins": 1},
         {"metric": "class_counts", "limit": 201},
         {"metric": "class_counts", "group_by": ["class", "split"]},
-        {"metric": "class_counts", "scope": {"kind": "view"}},
+        {"metric": "class_counts", "filters": {"classes": [f"c{i}" for i in range(17)]}},
+        {"metric": "class_counts", "filters": {"classes": ["x" * 256]}},
         {"metric": "nothing"},
     ],
 )
@@ -106,3 +108,13 @@ def test_selection_refusals(client: TestClient, dataset: str) -> None:
     assert client.delete(f"/datasets/{dataset}/assets/{asset}").status_code == 204
     stale = client.get(f"/analytics/selections/{token}/occurrences")
     assert stale.status_code == 409 and stale.json()["code"] == "ANALYTICS_SELECTION_STALE"
+
+
+def test_a_token_naming_the_reserved_view_scope_is_422(client: TestClient, dataset: str) -> None:
+    body = client.post(f"/datasets/{dataset}/analytics/query", json={"metric": "class_counts"})
+    document = decode_token(body.json()["buckets"][0]["selection"]["token"])
+    assert isinstance(document, dict)
+    view = encode_token({**document, "kind": "view"})
+
+    response = client.get(f"/analytics/selections/{view}/occurrences")
+    assert response.status_code == 422 and response.json()["code"] == "ANALYTICS_SCOPE_UNSUPPORTED"

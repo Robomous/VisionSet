@@ -5,6 +5,8 @@ Everything runs through the real services over a real workspace with ingested im
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import inspect
 from pathlib import Path
 from uuid import UUID, uuid4
@@ -23,7 +25,9 @@ from visionset.kernel import (
 )
 from visionset.kernel.domain import (
     ANALYTICS_MAX_BINS,
+    ANALYTICS_MAX_FILTER_CLASSES,
     ANALYTICS_MAX_LIMIT,
+    ANALYTICS_MAX_TOKEN_LENGTH,
     AnalyticsFilters,
     AnalyticsGroupBy,
     AnalyticsMetric,
@@ -33,11 +37,15 @@ from visionset.kernel.domain import (
     AnalyticsScopeRef,
     AnalyticsStatus,
     GeometryType,
+    SelectionPayload,
     SplitRecipe,
+    analytics,
     canonical_bytes,
     decode_token,
     encode_token,
+    selection_token,
 )
+from visionset.kernel.domain.names import NAME_MAX_LENGTH
 from visionset.kernel.services import (
     AnalyticsService,
     DatasetService,
@@ -108,6 +116,7 @@ def test_class_counts_are_exact_and_agree_with_the_dataset_stats(tmp_path: Path)
         ("sign", 3, 2),
         ("tag", 1, 1),
     ]
+    assert all(type(b.value) is int for b in result.buckets)
     assert result.denominator is not None and result.denominator.value == 5
     assert result.coverage is not None
     assert (result.coverage.total, result.coverage.measured) == (4, 4)
@@ -319,6 +328,9 @@ def test_the_view_scope_is_reserved(tmp_path: Path) -> None:
         {"limit": ANALYTICS_MAX_LIMIT + 1},
         {"group_by": ["class", "split"]},
         {"filters": {"colors": ["red"]}},
+        {"filters": {"classes": [f"c{i}" for i in range(ANALYTICS_MAX_FILTER_CLASSES + 1)]}},
+        {"filters": {"classes": [""]}},
+        {"filters": {"classes": ["x" * (NAME_MAX_LENGTH + 1)]}},
     ],
 )
 def test_query_bounds_are_validated(knobs: dict[str, object]) -> None:
@@ -394,3 +406,93 @@ def test_a_selection_keeps_each_frame_occurrence_of_a_deduplicated_asset(tmp_pat
     page = service.resolve_selection(frozen.selection.token)
     assert [(ref.asset_id, ref.occurrence_id) for ref in page.items] == expected
     world.workspace.close()
+
+
+def _forged(document: object) -> str:
+    """A token with a correct digest over whatever bytes ``document`` serializes to."""
+    body = document if isinstance(document, bytes) else str(document).encode()
+    text = base64.urlsafe_b64encode(body).rstrip(b"=").decode()
+    return f"{text}.{hashlib.sha256(body).hexdigest()[:32]}"
+
+
+def test_a_deeply_nested_or_overlong_token_is_invalid_not_a_crash(tmp_path: Path) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+    nested = _forged(b"[" * 2000 + b"]" * 2000)
+    assert len(nested) <= ANALYTICS_MAX_TOKEN_LENGTH
+    document = decode_token(service.query(_dataset(fixture)).buckets[0].selection.token)
+    assert isinstance(document, dict)
+    overlong = encode_token({**document, "bucket": "x" * ANALYTICS_MAX_TOKEN_LENGTH})
+
+    for token in (nested, overlong):
+        with pytest.raises(AnalyticsTokenInvalid):
+            service.resolve_selection(token)
+        with pytest.raises(AnalyticsTokenInvalid):
+            service.query(_dataset(fixture, cursor=token))
+
+
+def test_the_largest_selection_a_query_can_mint_fits_the_token_limit() -> None:
+    longest = "x" * NAME_MAX_LENGTH
+    filters = AnalyticsFilters(
+        classes=tuple(f"{i:02d}{longest}"[:NAME_MAX_LENGTH] for i in range(16)),
+        geometry_kinds=tuple(GeometryType),
+        splits=("train", "val", "test"),
+    )
+    payload = SelectionPayload(
+        kind=AnalyticsScopeKind.RELEASE,
+        id=uuid4(),
+        revision="f" * 64,
+        metric=CLASS_COUNTS,
+        group_by=AnalyticsGroupBy.GEOMETRY_KIND,
+        bucket=longest,
+        filters=filters,
+    )
+    assert ANALYTICS_MAX_FILTER_CLASSES == 16
+    assert len(selection_token(payload)) <= ANALYTICS_MAX_TOKEN_LENGTH
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"metric": "diversity"},
+        {"group_by": None},
+        {"group_by": "split"},
+        {"filters": {"classes": [], "geometry_kinds": [], "splits": ["train"]}},
+    ],
+)
+def test_a_selection_naming_what_its_scope_cannot_answer_is_invalid(
+    tmp_path: Path, change: dict[str, object]
+) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+    document = decode_token(service.query(_dataset(fixture)).buckets[0].selection.token)
+    assert isinstance(document, dict)
+
+    with pytest.raises(AnalyticsTokenInvalid):
+        service.resolve_selection(encode_token({**document, **change}))
+
+
+def test_the_default_grouping_is_the_one_hashed_and_reported(tmp_path: Path) -> None:
+    fixture, _ = _seeded(tmp_path)
+    service = AnalyticsService(fixture.workspace)
+
+    implicit = service.query(_dataset(fixture, limit=1))
+    explicit = service.query(_dataset(fixture, limit=1, group_by="class"))
+    assert implicit.group_by is AnalyticsGroupBy.CLASS
+    assert implicit.provenance == explicit.provenance
+    assert implicit.next_cursor == explicit.next_cursor
+    resumed = service.query(_dataset(fixture, group_by="class", cursor=implicit.next_cursor))
+    assert [b.key for b in resumed.buckets] == ["sign", "tag"]
+
+    ungrouped = service.query(
+        _query(AnalyticsScopeKind.DATASET, fixture.dataset_id, metric="diversity", group_by="class")
+    )
+    assert ungrouped.status is AnalyticsStatus.UNAVAILABLE and ungrouped.group_by is None
+
+
+def test_a_decoder_recursion_failure_is_an_invalid_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    def deep(_: bytes) -> object:
+        raise RecursionError
+
+    monkeypatch.setattr(analytics.json, "loads", deep)
+    assert decode_token(encode_token({"after": "x"})) is None
