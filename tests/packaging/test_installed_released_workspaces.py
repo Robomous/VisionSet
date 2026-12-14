@@ -120,3 +120,4 @@ def test_the_installed_wheel_upgrades_a_released_workspace_and_its_backup_restor
     assert state.markers(restored) == HEAD_MARKERS
     assert state.rows(restored, before_columns) == before_rows
     assert state.constraints(restored) == fresh
+    assert list(foreign_cwd.iterdir()) == []

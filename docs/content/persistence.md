@@ -629,15 +629,22 @@ keys and indexes) against a workspace `init` created.
 uv run pytest tests/kernel/test_workspace_upgrade.py tests/kernel/test_workspace_activation.py -q
 
 # the installed wheel: the same invariants through the packaged interpreter, opt-in
-uv build --wheel --out-dir dist
-VISIONSET_WHEEL=dist/visionset-*.whl uv run pytest tests/packaging/test_installed_released_workspaces.py -q
+bash scripts/build_dist.sh && VISIONSET_REQUIRE_WHEEL=1 uv run pytest tests/packaging/test_installed_released_workspaces.py -q
 ```
+
+To test a wheel built another way, name it: `VISIONSET_WHEEL=/path/to/visionset-<version>-py3-none-any.whl`
+in place of `VISIONSET_REQUIRE_WHEEL=1`.
 
 The kernel matrix fails an upgrade at the backup, a legacy step, the baseline stamp, the
 `alembic_version` write, the `format_version` write and the schema check. After each, the
 original rows, blobs and markers are intact, a backup that restores exists where one was due, and
 a retry upgrades once. The wheel test checks that a second open takes no further backup and that
 the backup restores the released workspace, rows and blobs equal, before upgrading it again.
+
+Known limits. The runtime schema check (`_refuse_a_gap`) looks only for missing tables and
+columns, so a revision that omits an index or a uniqueness rule is caught by this matrix's
+constraint comparison and nowhere at runtime. The fixtures carry no `CHECK` constraints and leave
+several tables empty (9 in v0.1.0, 11 in v0.2.0), so those tables are compared by schema alone.
 
 ### What the tests still guard
 

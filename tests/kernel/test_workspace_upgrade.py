@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from sqlalchemy import event
 from tests.cli._flow import RENDERING, run, runner
 from tests.fixtures import workspace_state as state
 from tests.fixtures.released_workspaces import (
@@ -36,7 +37,7 @@ from visionset.kernel import (
     WorkspaceFormatTooNew,
     WorkspaceSchemaMismatch,
 )
-from visionset.kernel.adapters import SqliteDatabaseArchive
+from visionset.kernel.adapters import SqliteDatabaseArchive, SqliteMetadataStore
 from visionset.kernel.adapters._tables import META_TABLE
 from visionset.kernel.adapters.revisions import FORMATS
 from visionset.kernel.domain import BboxGeometry
@@ -495,7 +496,9 @@ def test_the_published_release_still_verifies_after_the_upgrade(
     fixture: ReleasedWorkspace, materialize: Materialize
 ) -> None:
     root = materialize(fixture)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
     WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
 
     with WorkspaceService.open(root) as workspace:
         (project,) = ProjectService(workspace).list()
@@ -526,18 +529,37 @@ def test_a_fresh_workspace_is_created_at_the_head_and_repeats_nothing(tmp_path: 
 
 
 @pytest.mark.parametrize("fixture", CUTOVER)
-def test_a_second_open_does_no_work(fixture: ReleasedWorkspace, materialize: Materialize) -> None:
+def test_a_second_open_does_no_work(
+    fixture: ReleasedWorkspace, materialize: Materialize, monkeypatch: pytest.MonkeyPatch
+) -> None:
     root = materialize(fixture)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
     WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
     upgraded = state.dump(root)
     blobs = state.blob_hashes(root)
     backups = _backups(root)
     assert len(backups) == 1
 
+    written: list[str] = []
+    real = SqliteMetadataStore.__init__
+
+    def record(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        words = statement.split()
+        if words and words[0].upper() not in {"SELECT", "PRAGMA", "BEGIN", "COMMIT", "ROLLBACK"}:
+            written.append(" ".join(words))
+
+    def init(self: SqliteMetadataStore, *args: Any, **kwargs: Any) -> None:
+        real(self, *args, **kwargs)
+        event.listen(self.engine, "before_cursor_execute", record)
+
+    monkeypatch.setattr(SqliteMetadataStore, "__init__", init)
     for _ in range(3):
         with WorkspaceService.open(root) as workspace:
             assert workspace.format_version == HEAD_FORMAT
+    monkeypatch.undo()
 
+    assert written == [], "an open at the head wrote"
     assert state.dump(root) == upgraded
     assert state.markers(root) == HEAD_MARKERS
     assert state.blob_hashes(root) == blobs
@@ -550,7 +572,9 @@ def test_a_write_after_the_upgrade_survives_a_reopen_beside_the_released_content
 ) -> None:
     root = materialize(fixture)
     before = _snapshot(root)
+    assert state.markers(root) == (None, [(1, fixture.format_version)])
     WorkspaceService.open(root).close()
+    assert state.markers(root) == HEAD_MARKERS
     backups = _backups(root)
     incoming = tmp_path / "incoming"
     incoming.mkdir()
