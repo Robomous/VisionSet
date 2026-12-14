@@ -86,6 +86,10 @@ when its population is empty), a `facet` (a second key some metrics split a buck
 otherwise), and its own `selection`, which resolves to exactly those assets.
 An available result may still carry a `reason`: it names what `coverage.missing` counts.
 
+`coverage` counts in the metric's own unit: assets for most metrics, annotations for
+`spatial_distribution`, model labels for `confidence_distribution`, and vectors for `diversity`
+and for `split_leakage` with a model.
+
 `status` is `available`, `unavailable` or `stale`. A metric this build does not compute yet, a
 split grouping or filter over a scope without split folds, `quality_issue_counts` in `read` mode
 or over more images than it decodes, `diversity` without an `embedding_model`, or a comparison of
@@ -279,14 +283,19 @@ resolves to the label's asset and frame occurrences.
 
 | Reason | Which labels | Score |
 | --- | --- | --- |
-| `duplicate` | Each of two same-class labels on one asset whose boxes overlap at IoU 0.8 or more (the suspect-annotation duplicate rule) | 2 + IoU |
+| `duplicate` | Each of two same-class labels on one asset whose bounding boxes overlap at IoU 0.8 or more; other geometries are not compared | 2 + IoU |
 | `low_confidence` | An unreviewed model label reporting a confidence below 0.5 | 2 - confidence |
 | `unreviewed_model` | Any other unreviewed model label | 1 - confidence, or 1 with no score |
 
+The `duplicate` threshold and overlap measure are the suspect-annotation report's, but the queue
+weighs every stored label, reviewed or not. The quality report's suspect findings weigh judged
+labels only, so the two can list different duplicates.
+
 The ranges do not overlap, so a duplicate always ranks first. A label can appear once per
 reason. Entries are ordered by score, highest first, then by annotation id, then by reason,
-and are paged by `limit` and `next_cursor` like any other buckets. Reading the queue changes
-nothing: it never accepts, edits or deletes a label.
+and are paged by `limit` and `next_cursor` like any other buckets. Every page and every selection
+resolve re-reads the scope and re-ranks the whole queue: paging bounds the response, not the
+read. Reading the queue changes nothing: it never accepts, edits or deletes a label.
 
 ### Metrics that need predictions
 

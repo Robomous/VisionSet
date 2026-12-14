@@ -5202,7 +5202,10 @@ export interface components {
             /** Value */
             value: number;
         };
-        /** AnalyticsCoverageOut */
+        /**
+         * AnalyticsCoverageOut
+         * @description In the metric's unit: assets, or annotations (spatial) or model labels (confidence).
+         */
         AnalyticsCoverageOut: {
             /** Measured */
             measured: number;

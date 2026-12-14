@@ -167,6 +167,7 @@
         "type": "object"
       },
       "AnalyticsCoverageOut": {
+        "description": "In the metric's unit: assets, or annotations (spatial) or model labels (confidence).",
         "properties": {
           "measured": {
             "title": "Measured",

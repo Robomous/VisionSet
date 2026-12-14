@@ -437,3 +437,42 @@ def test_the_review_metrics_write_nothing_and_reach_no_inference_port(
         s for s in statements if s.split(None, 1)[0].upper() in {"INSERT", "UPDATE", "DELETE"}
     ]
     assert writes == []
+
+
+def test_a_label_queued_for_two_reasons_drills_and_pages_once_per_reason(tmp_path: Path) -> None:
+    world = _World(tmp_path)
+    world.store("unscored", _model(world.empty, "sign", None))
+    world.store(
+        "imported",
+        Annotation(
+            asset_id=world.empty,
+            label_class="sign",
+            schema_version=1,
+            geometry=BboxGeometry(x=30.0, y=30.0, width=10.0, height=8.0),
+            provenance="import",
+            attributes={"tier": "a"},
+        ),
+    )
+    unscored = str(world.ids["unscored"])
+
+    walked: list[tuple[str, str | None, float | int]] = []
+    cursor = None
+    while True:
+        page = world.query("review_queue", limit=1, cursor=cursor)
+        assert len(page.buckets) == 1
+        (entry,) = page.buckets
+        walked.append((entry.key, entry.facet, entry.value))
+        if entry.key == unscored:
+            assert world.assets(entry.selection.token) == {world.empty}
+        cursor = page.next_cursor
+        if cursor is None:
+            break
+
+    whole = world.query("review_queue")
+    assert walked == [(b.key, b.facet, b.value) for b in whole.buckets]
+    assert len(walked) == len(set(walked)) == 5
+    assert [(f, v) for k, f, v in walked if k == unscored] == [
+        ("duplicate", 3.0),
+        ("unreviewed_model", 1.0),
+    ]
+    assert sum(1 for _, facet, _ in walked if facet == "duplicate") == 4

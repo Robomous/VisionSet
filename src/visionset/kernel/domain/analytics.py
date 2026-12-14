@@ -204,8 +204,9 @@ class AnalyticsDenominator(BaseModel):
 class AnalyticsCoverage(BaseModel):
     """Of what a metric considered, in its unit: how many were measured, missing or stale.
 
-    That is the scope's assets, except for a metric whose unit is annotations and that can
-    fail to place one, such as `spatial_distribution`, where it counts annotations.
+    That is the scope's assets for most metrics, annotations for `spatial_distribution`, which
+    can fail to place one, model labels for `confidence_distribution`, and vectors for
+    `diversity` and for `split_leakage` with a model.
     ``total`` is every asset in the scope, whatever the filters. ``measured`` is every asset
     for a metric read from labels, folds or content hashes; for ``quality_issue_counts`` it is
     the images decoded among the assets the filters keep, and ``missing`` the images there
